@@ -33,7 +33,6 @@ import com.npdev.dsl.v1.settings.NpdevSettings;
 import com.npdev.dsl.v1.settings.SettingResolver;
 import com.npdev.dsl.v1.settings.SettingTarget;
 import com.npdev.generator.output.GeneratedSourceWriter;
-import com.npdev.generator.packs.BuiltinPackComposer;
 import com.npdev.generator.templates.TemplateEngine;
 
 import java.util.ArrayList;
@@ -599,6 +598,7 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         }
 
         List<CompiledContext> contexts = model == null ? List.of() : model.getContexts();
+        Set<String> aggregateParts = aggregatePartConcepts(model);
         List<Map<String, Object>> conceptNodes = new ArrayList<>();
         for (CompiledConcept concept : concepts) {
             CompiledField idField = idField(concept);
@@ -650,7 +650,8 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             node.put("frameMode", resolveFrameMode(concept, settingResolver));
             node.put("guidePage", resolveGuidePage(concept, settingResolver, knownGuidePageNames, guidePages.defaultGuidePage()));
             node.put("fields", manifestFields(concept, conceptsByName(concepts), settingResolver, contexts,
-                    extensionFieldOrigins.getOrDefault(concept.getName(), Map.of())));
+                    extensionFieldOrigins.getOrDefault(concept.getName(), Map.of()),
+                    aggregateParts.contains(concept.getName())));
             node.put("list", manifestList(concept, idField, declaredColumnsByConcept.get(concept.getName())));
             node.put("documents", documentsByConcept.getOrDefault(concept.getName(), List.of()));
             // UI-0: list views the concept offers. Always starts with "table"; board/calendar views
@@ -738,12 +739,33 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         }
     }
 
+    /** Every concept an aggregate lists as a collection (at any depth); the roots are not parts. */
+    private static Set<String> aggregatePartConcepts(CompiledModel model) {
+        Set<String> parts = new LinkedHashSet<>();
+        if (model != null && model.getAggregates() != null) {
+            for (com.npdev.dsl.v1.compiled.CompiledAggregate aggregate : model.getAggregates()) {
+                collectAggregateParts(aggregate.collections(), parts);
+            }
+        }
+        return parts;
+    }
+
+    private static void collectAggregateParts(List<com.npdev.dsl.v1.compiled.CompiledAggregateCollection> collections, Set<String> parts) {
+        for (com.npdev.dsl.v1.compiled.CompiledAggregateCollection collection : collections) {
+            if (collection.concept() != null) {
+                parts.add(collection.concept());
+            }
+            collectAggregateParts(collection.collections(), parts);
+        }
+    }
+
     private static List<Map<String, Object>> manifestFields(
             CompiledConcept concept,
             Map<String, CompiledConcept> conceptsByName,
             SettingResolver settingResolver,
             List<CompiledContext> contexts,
-            Map<String, String> extensionFieldOrigins
+            Map<String, String> extensionFieldOrigins,
+            boolean aggregatePart
     ) {
         List<Map<String, Object>> fields = new ArrayList<>();
         for (CompiledField field : concept.getFieldsInDeclaredOrder()) {
@@ -822,6 +844,14 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             node.put("enumName", enumName(concept, field));
             node.put("defaultEnumValue", defaultEnumValue(field));
             reference.ifPresent(value -> {
+                if (!aggregatePart) {
+                    // Label-only lookup: the browser asks GET /api/concepts/_labels?from=<sourceConcept>.<sourceField>
+                    // when this person may read the source record but not the target (the plain GET answers 403/404).
+                    // Ordinary top-level concept fields only -- an aggregate part is read through its root, so it keeps
+                    // today's quiet raw-id / <missing> fallback; nested object/array properties carry no reference at all.
+                    value.put("sourceConcept", concept.getName());
+                    value.put("sourceField", field.getName());
+                }
                 node.put("reference", value);
                 node.put("tableDisplay", referenceTableDisplayMetadata());
             });
@@ -929,15 +959,7 @@ public final class BusinessUiEmitter extends AbstractEmitter {
 
     /** True for concepts contributed by a built-in platform pack (the internal NPDev tables). */
     private static boolean isAdminConcept(CompiledConcept concept) {
-        String name = concept == null ? null : concept.getName();
-        if (name == null) {
-            return false;
-        }
-        int sep = name.indexOf("::");
-        if (sep < 0) {
-            return false;
-        }
-        return BuiltinPackComposer.BUILTIN_PACK_ALIASES.contains(name.substring(0, sep));
+        return concept != null && com.npdev.dsl.v1.compiled.ReferenceLabelSpec.isBuiltinPackConcept(concept.getName());
     }
 
     /**
@@ -1583,24 +1605,9 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         return Optional.of(reference);
     }
 
+    /** One definition with the runtime's label-only lookup ({@code GET /api/concepts/_labels}): see ReferenceLabelSpec. */
     private static String referenceTarget(CompiledField field, Map<String, CompiledConcept> conceptsByName) {
-        String direct = field.getReferenceTarget();
-        if (direct != null && !direct.isBlank()) {
-            return direct.trim();
-        }
-
-        String semanticTarget = field.getReferenceSemantics() == null
-                ? null
-                : firstNonBlank(field.getReferenceSemantics().getTarget(), null);
-        if (semanticTarget != null && !semanticTarget.isBlank()) {
-            return semanticTarget;
-        }
-
-        if (!canInferReference(field)) {
-            return null;
-        }
-
-        return inferReferenceTargetFromIdField(field, conceptsByName);
+        return com.npdev.dsl.v1.compiled.ReferenceLabelSpec.referenceTarget(field, conceptsByName);
     }
 
     private static CompiledField fieldByName(CompiledConcept concept, String fieldName) {
@@ -1613,37 +1620,6 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             }
         }
         return null;
-    }
-
-    private static boolean canInferReference(CompiledField field) {
-        if (field == null || field.isId() || field.getName() == null || field.getName().isBlank()) {
-            return false;
-        }
-        String fieldName = field.getName().trim();
-        if (!fieldName.endsWith("Id") || fieldName.length() <= 2) {
-            return false;
-        }
-        String type = manifestType(field);
-        return "uuid".equals(type) || "string".equals(type) || "reference".equals(type);
-    }
-
-    private static String inferReferenceTargetFromIdField(
-            CompiledField field,
-            Map<String, CompiledConcept> conceptsByName
-    ) {
-        String fieldName = field.getName().trim();
-        String foundTarget = null;
-        for (CompiledConcept candidate : conceptsByName.values()) {
-            CompiledField candidateId = idField(candidate);
-            if (!fieldName.equals(candidateId.getName())) {
-                continue;
-            }
-            if (foundTarget != null) {
-                return null;
-            }
-            foundTarget = candidate.getName();
-        }
-        return foundTarget;
     }
 
     /**
@@ -1890,20 +1866,9 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         return null;
     }
 
+    /** One definition with the runtime's label-only lookup ({@code GET /api/concepts/_labels}): see ReferenceLabelSpec. */
     private static String inferReferenceDisplayField(CompiledConcept target) {
-        List<String> preferred = List.of("displayName", "fullName", "name", "title", "label", "description", "email", "code");
-        for (String candidate : preferred) {
-            String found = firstExistingField(target, candidate);
-            if (found != null) {
-                return found;
-            }
-        }
-        for (CompiledField field : target.getFields()) {
-            if (isFilterable(field) && !field.isId()) {
-                return field.getName();
-            }
-        }
-        return idField(target).getName();
+        return com.npdev.dsl.v1.compiled.ReferenceLabelSpec.inferDisplayField(target);
     }
 
     /** Purely a guard against a pathological/self-referential schema hanging generation -- not a

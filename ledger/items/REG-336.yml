@@ -39,6 +39,18 @@ detail: |
   PROVEN LIVE 2026-11-18 in a booted dom-sales app (headless browser, port 8421): the sales order list shows "Acme Industries" and not the
   code C-001; the Browse... customer picker shows a Name column ("Acme Industries") beside Code; the field shows "Acme Industries" after a
   pick. The picker dialog is a table read column by column, so form-inputs.js adds a leading name column when reference.labelVia is set.
+  NOTE 2026-11-30 (label-only lookup, owner decision "anyone who can read the source record sees the target's display label only"): a
+  role that may read the source (a Lot) but not the target (its Warehouse, or a Customer's Organization) used to get <missing: id> /
+  the raw id. The server now answers GET /api/concepts/_labels?from=<Source>.<field>&ids=... with the label alone, and loadReferenceLabel
+  asks it on a 403/404 of the target GET (reference.sourceConcept/sourceField, published for ordinary concept fields only). For a satellite
+  target the route returns the hop's name as __viaLabel, and viaLabel/labelRows skip their own base GET when a row already carries it.
+  Test: BusinessUiEmitterLabelOnlyLookupTest. Contract: docs/UI_CONTRACT.md "Reference labels for a record the person may not read".
+  Real-app proof 2026-11-30 (pharmacy-chain, lotmanager_user): 17 of 17 API checks and the Lot screen shows the warehouse code. The first
+  version read the target through the gateway with its own access.read, which in real packs is the ROLE rule, so it answered empty rows:
+  ConceptGateway.readForLabel skips only that rule (tenant, soft delete, field visibility kept). Independent review found: a person who
+  may WRITE the source can point it at a target id they know and read its label (UUIDs; documented in UI_CONTRACT as a known limit,
+  owner decision pending whether it becomes a boundary or the write path validates the target's read rule); a `via` (business-key)
+  reference is enumerable, so it gets no label (no pack declares `via`).
 files:
   - NPDevContract/packs/sales/pack.json
   - NPDevContract/packs/purchasing/pack.json

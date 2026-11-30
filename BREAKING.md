@@ -6,6 +6,14 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-11-30 — `/api/concepts/{concept}/page`, `/export.csv` and `/batch` now check the caller's role (security fix)
+
+These routes talked to the concept gateway directly and the gateway's own evaluator is allow-all, so any signed-in role could list, export, change or delete a concept that declares no role-bearing `access.read`/`access.write` -- found live: a plain app role listed `identity::Credential` (`passwordHash`), `identity::User` and `identity::UserSession` through `/page`. They now call `checkCrudPermission` first (`LIST` for page and export, `UPDATE` / `DELETE` for the batch routes, once before the per-row loop): 403 and an audit row for a denied role, 401 without a context, 503 if the gate bean is absent. `ConceptQueryController` lost its two-argument constructor so no caller can leave the gate out. In-process readers (`GatewayConceptReads`, `GlobalSearchService`, panels) still use the allow-all evaluator and are a separate follow-up.
+
+## 2026-11-30 — anyone who may read a record now sees the display label of what its references point at, even without read access to the target (REG-336)
+
+A new route `GET /api/concepts/_labels?from=<Source>.<field>&ids=...` answers the target's display label only, gated by read access to the SOURCE concept (built-in concepts excluded); the generated UI's reference manifest gains `reference.sourceConcept` / `sourceField` (ordinary concept fields only, not aggregate parts), and `loadReferenceLabel` asks the route when the target's own GET answers 403 or 404 instead of showing `<missing: id>` or the raw id. The label cache key now includes the field's display rules. No model keyword changed; see `docs/UI_CONTRACT.md`.
+
 ## 2026-11-25 — a generated form no longer offers the fields the platform keeps, an H2 datetime always reads back in UTC, and the shell logo is the app name (REG-360)
 
 A `derivedExpression` field and the target of a concept `rollups[]` entry are now `readOnly` in the generated manifest (the id already was), so the create and edit forms, the CSV import and the bulk edit no longer offer them as inputs; lists and detail views still show them. `H2Dialect.readValue` and `SqlServerDialect.readValue` respell every `OffsetDateTime` read from H2 or a `DATETIMEOFFSET` in UTC: they had kept the offset the row was written with, so one list mixed `...Z` and `...-03:00` and the single-record read disagreed with both; a client that compared the strings must compare the instants. The top-bar logo of a generated app is `manifest.appName` (it was whichever page was open when the shell mounted). The ride-hailing sample's `fareFor` rounds to a whole cent and its reference fields declare `previewFields`.

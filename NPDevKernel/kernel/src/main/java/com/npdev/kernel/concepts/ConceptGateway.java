@@ -11,6 +11,18 @@ public interface ConceptGateway {
     List<ConceptRecord> list(ConceptListRequest request, ExecutionContext context);
 
     /**
+     * Label-only counterpart of {@link #read}, for {@code GET /api/concepts/_labels}: the SAME tenant isolation, soft-delete
+     * exclusion and field visibility ({@code hidden}, {@code sensitive}, field-level {@code access.read}) -- but the concept's
+     * OWN row-level {@code access.read} is not evaluated. The authorization for the label comes from the SOURCE record the
+     * caller can read and which points at this one (proven by the caller of this method), not from the target's read rule: in
+     * the packs that rule is where a role is kept out of the target, which is exactly what a label must not need. The default
+     * is the strict {@link #read}, so a gateway that cannot narrow a read never widens it by accident.
+     */
+    default Optional<ConceptRecord> readForLabel(ConceptReadRequest request, ExecutionContext context) {
+        return read(request, context);
+    }
+
+    /**
      * LNCH-5: tenant- and permission-enforced paged query (filter/sort/page) returning a
      * {@link ConceptPage}. The default evaluates the query in memory over {@link #list} results, so
      * any gateway gets correct behaviour for free; {@code DefaultConceptGateway} overrides it to push

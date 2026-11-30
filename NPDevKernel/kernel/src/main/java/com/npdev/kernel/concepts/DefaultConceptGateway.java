@@ -128,6 +128,16 @@ public final class DefaultConceptGateway implements ConceptGateway {
 
     @Override
     public Optional<ConceptRecord> read(ConceptReadRequest request, ExecutionContext context) {
+        return readRecord(request, context, true);
+    }
+
+    /** Label-only read: tenant, soft delete and field visibility apply; the concept's own row-level access.read does not. */
+    @Override
+    public Optional<ConceptRecord> readForLabel(ConceptReadRequest request, ExecutionContext context) {
+        return readRecord(request, context, false);
+    }
+
+    private Optional<ConceptRecord> readRecord(ConceptReadRequest request, ExecutionContext context, boolean applyRowReadRule) {
         ExecutionContext effectiveContext = normalizeContext(context);
         String tenantId = enforceTenant(request.tenantId(), effectiveContext, "CONCEPT_READ", request.conceptName(), request.id());
         enforcePermission(effectiveContext, "concept.read", request.conceptName(), "CONCEPT_READ", request.id());
@@ -151,9 +161,9 @@ public final class DefaultConceptGateway implements ConceptGateway {
         // itself) -- a denied row is treated identically to "not found" (see isRowReadable's
         // javadoc: never confirms a row exists outside the caller's scope).
         Optional<ConceptRecord> record = store.findById(tenantId, request.conceptName(), request.id())
-                .filter(item -> semanticPolicy.isRowReadable(item, requestContext))
+                .filter(item -> !applyRowReadRule || semanticPolicy.isRowReadable(item, requestContext))
                 .map(item -> semanticPolicy.filterVisibleFields(item, requestContext));
-        audit(effectiveContext, "CONCEPT_READ", request.conceptName(), request.id(),
+        audit(effectiveContext, applyRowReadRule ? "CONCEPT_READ" : "CONCEPT_READ_LABEL", request.conceptName(), request.id(),
                 record.isPresent() ? "SUCCESS" : "NOT_FOUND", record.isPresent() ? "allowed" : "not_found", tenantId);
         trace(requestContext, record.isPresent() ? "SUCCESS" : "NOT_FOUND",
                 record.isPresent() ? "allowed" : "not_found", decision);

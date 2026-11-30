@@ -146,6 +146,11 @@ rule, and the join in a grouped query.
 `displayField` is what a human sees in the picker instead of a UUID. `onDelete` decides what
 happens to this row when the target is deleted, and it is enforced in the database.
 
+A person who may read the record that holds the reference but not the target concept still sees
+the target's display name, and nothing else: when the target itself is refused (403/404), the
+screen asks `GET /api/concepts/_labels?from=<Concept>.<field>&ids=...`, which answers with the
+display label only. There is no model keyword for it.
+
 See the whole shape at once:
 
 ```sh

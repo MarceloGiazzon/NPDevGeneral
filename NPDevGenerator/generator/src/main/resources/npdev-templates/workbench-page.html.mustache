@@ -1890,6 +1890,7 @@
   var refLabelCache = {};
   function referenceLabel(ref, row) {
     var text = function (x) { return x == null ? "" : String(x); };
+    if (row && row.__viaLabel) return text(row.__viaLabel);
     if (ref.displayTemplate) {
       return ref.displayTemplate.replace(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g, function (_, n) { return text(row[n]); })
         .replace(/\{\s*([A-Za-z0-9_]+)\s*\}/g, function (_, n) { return text(row[n]); });
@@ -1901,15 +1902,60 @@
   // A via-reference stores the target's anchor field, not its id: find the target row by listing the
   // endpoint filtered on the raw value and matching the anchor -- the business UI's loadReferenceLabel.
   function isViaReference(ref) { return !!(ref.via && ref.anchorField && ref.anchorField !== ref.targetIdField); }
+  // Label-only lookup, as in the business UI's loadReferenceLabel: a person who may read the SOURCE record but not the
+  // TARGET concept (403/404 on its own GET) is still shown the target's display name, and nothing else, by
+  // GET /api/concepts/_labels?from=<Source>.<field>&ids=... -- coalesced per Source.field, 50 ids a request. The
+  // answer is a stand-in row carrying only __viaLabel; null (id left out, any failure) keeps the quiet raw value.
+  var labelOnlyBatches = {};
+  function labelOnlyRow(ref, id) {
+    id = String(id);
+    if (!ref.sourceConcept || !ref.sourceField || id.indexOf(",") >= 0) return Promise.resolve(null);
+    var from = ref.sourceConcept + "." + ref.sourceField;
+    var batch = labelOnlyBatches[from];
+    if (!batch) {
+      batch = labelOnlyBatches[from] = { waiting: {} };
+      setTimeout(function (b) { delete labelOnlyBatches[from]; flushLabelOnly(ref, from, b); }, 30, batch);
+    }
+    if (!batch.waiting[id]) {
+      var slot = {};
+      slot.promise = new Promise(function (resolve) { slot.resolve = resolve; });
+      batch.waiting[id] = slot;
+    }
+    return batch.waiting[id].promise;
+  }
+  function flushLabelOnly(ref, from, batch) {
+    var ids = Object.keys(batch.waiting);
+    for (var start = 0; start < ids.length; start += 50) {
+      (function (chunk) {
+        var q = new URLSearchParams({ from: from, ids: chunk.join(",") });
+        fetch("/api/concepts/_labels?" + q.toString(), { headers: authHeaders() })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (p) {
+            var rows = (p && p.rows) || {};
+            var shown = Object.assign({}, ref, {
+              displayField: (p && p.displayField) || ref.displayField,
+              displayFields: (p && p.displayFields) || [],
+              displayTemplate: (p && p.displayTemplate) || ""
+            });
+            chunk.forEach(function (id) {
+              var row = Object.prototype.hasOwnProperty.call(rows, id) ? rows[id] : null;
+              batch.waiting[id].resolve(row && typeof row === "object" ? { __viaLabel: referenceLabel(shown, row) } : null);
+            });
+          })
+          .catch(function () { chunk.forEach(function (id) { batch.waiting[id].resolve(null); }); });
+      })(ids.slice(start, start + 50));
+    }
+  }
   function fetchReferenceRow(ref, id) {
     if (!isViaReference(ref)) {
       return fetch(ref.endpointBase + "/" + encodeURIComponent(id), { headers: authHeaders() })
-        .then(function (r) { return r.ok ? r.json() : null; });
+        .then(function (r) { return r.ok ? r.json() : (r.status === 403 || r.status === 404 ? labelOnlyRow(ref, id) : null); });
     }
     var q = new URLSearchParams({ page: "0", size: "20", filter: String(id) });
     return fetch(ref.endpointBase + "?" + q.toString(), { headers: authHeaders() })
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) { return r.ok ? r.json() : (r.status === 403 || r.status === 404 ? labelOnlyRow(ref, id) : null); })
       .then(function (p) {
+        if (p && p.__viaLabel) return p;
         var rows = (p && Array.isArray(p.content)) ? p.content : [];
         return rows.filter(function (x) { return String(x[ref.anchorField]) === String(id); })[0] || null;
       });

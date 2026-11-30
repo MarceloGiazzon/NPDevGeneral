@@ -2626,10 +2626,16 @@
   }
 
   function referenceCacheKey(reference, rawId) {
+    // The last part is how the label is built: two fields reaching one target with different display rules
+    // (a template here, two columns there) must not share a cached label. The key still starts with the
+    // target concept, which invalidateReferenceLabelsForConcept relies on.
+    const shown = reference.displayTemplate
+      || (Array.isArray(reference.displayFields) && reference.displayFields.length ? reference.displayFields : [reference.displayField]).join(",");
     return [
       text(reference.targetConcept),
       text(reference.targetIdField),
-      text(rawId)
+      text(rawId),
+      text(shown)
     ].join("|");
   }
 
@@ -2665,6 +2671,70 @@
       return;
     }
     await Promise.all(tasks);
+  }
+
+  // Label-only lookup (owner decision, 2026-11-30): a person who may read the SOURCE record (a Lot) but not the TARGET
+  // concept (its Warehouse) gets 403/404 from the target's own GET, which used to leave the raw id on screen. The server
+  // answers GET /api/concepts/_labels?from=<Source>.<field>&ids=a,b,... with the target's display label ONLY, for the
+  // ids that source field holds. The failing GETs of one page return one by one, so the ids are coalesced over a short
+  // window into one request per Source.field (chunks of 50); an id the server leaves out of `rows` keeps today's quiet
+  // <missing> / raw-id outcome, because the caller then falls through to the original error.
+  const LABEL_ONLY_BATCH_MS = 30;
+  const LABEL_ONLY_MAX_IDS = 50;
+  const labelOnlyBatches = {};
+
+  function labelOnlyLookup(reference, rawId) {
+    const from = text(reference.sourceConcept) + "." + text(reference.sourceField);
+    if (rawId.indexOf(",") >= 0) {
+      return Promise.resolve(null); // the route takes a comma-separated list
+    }
+    let batch = labelOnlyBatches[from];
+    if (!batch) {
+      const created = { waiting: {} };
+      batch = labelOnlyBatches[from] = created;
+      setTimeout(function () {
+        delete labelOnlyBatches[from];
+        flushLabelOnlyBatch(from, created);
+      }, LABEL_ONLY_BATCH_MS);
+    }
+    if (!batch.waiting[rawId]) {
+      const slot = {};
+      slot.promise = new Promise(function (resolve) { slot.resolve = resolve; });
+      batch.waiting[rawId] = slot;
+    }
+    return batch.waiting[rawId].promise;
+  }
+
+  function flushLabelOnlyBatch(from, batch) {
+    const ids = Object.keys(batch.waiting);
+    for (let start = 0; start < ids.length; start += LABEL_ONLY_MAX_IDS) {
+      const chunk = ids.slice(start, start + LABEL_ONLY_MAX_IDS);
+      const params = new URLSearchParams({ from: from, ids: chunk.join(",") });
+      fetchJson("/api/concepts/_labels?" + params.toString(), { method: "GET", headers: headers() })
+        .then(function (payload) {
+          const rows = payload && payload.rows && typeof payload.rows === "object" ? payload.rows : {};
+          chunk.forEach(function (id) {
+            const row = Object.prototype.hasOwnProperty.call(rows, id) ? rows[id] : null;
+            batch.waiting[id].resolve(row && typeof row === "object" ? { payload: payload, row: row } : null);
+          });
+        })
+        .catch(function () {
+          // 400 / 403 / anything else: no label this way -- each caller falls through to its original error
+          chunk.forEach(function (id) { batch.waiting[id].resolve(null); });
+        });
+    }
+  }
+
+  // The label of one id, from the label route's answer. The server decides which fields may be shown, so the display
+  // rules come from the RESPONSE; the reference's own columns are not used on this path.
+  function labelFromLabelOnlyAnswer(reference, hit) {
+    const shown = Object.assign({}, reference, {
+      displayField: hit.payload.displayField || reference.displayField,
+      displayFields: Array.isArray(hit.payload.displayFields) ? hit.payload.displayFields : [],
+      displayTemplate: hit.payload.displayTemplate || "",
+      labelVia: null
+    });
+    return lookupLabel(shown, hit.row);
   }
 
   async function loadReferenceLabel(field, rawId) {
@@ -2705,6 +2775,25 @@
         row: row
       };
       return state.referenceLabels[key].label;
+    }).catch(function (error) {
+      // The target's own GET was refused (403) or found nothing (404): this person may still be allowed to see the
+      // target's display name through the source field that holds the id. Anything the label route does not
+      // answer rethrows the ORIGINAL error into the classification below, unchanged.
+      if (!(error && (error.status === 403 || error.status === 404)) || !reference.sourceConcept || !reference.sourceField) {
+        throw error;
+      }
+      const current = state.referenceLabels[key];
+      if (current && current.status === "resolved") {
+        return current.label; // a picker filled this in while the lookup was in flight
+      }
+      return labelOnlyLookup(reference, rawId).then(function (hit) {
+        if (!hit) {
+          throw error;
+        }
+        const label = labelFromLabelOnlyAnswer(reference, hit);
+        state.referenceLabels[key] = { status: "resolved", label: label || rawId, row: hit.row };
+        return state.referenceLabels[key].label;
+      });
     }).catch(function (error) {
       // Decide by the HTTP status the error carries (fetchJson sets it). Since R7.1 .message is a friendly
       // sentence, so matching the message text never saw a 404 or a 403 and every one fell through to the
@@ -3506,6 +3595,9 @@
   // (or that fails) just leaves the satellite's own label (its code) in place. A page labels at most 60 rows this way.
   const viaLabelCache = {};
   function viaLabel(reference, row) {
+    if (row && row.__viaLabel) {
+      return Promise.resolve(text(row.__viaLabel)); // the label route already named it: no GET on the base record
+    }
     const via = reference && reference.labelVia;
     const rawId = via && row ? row[via.field] : null;
     if (!rawId) {

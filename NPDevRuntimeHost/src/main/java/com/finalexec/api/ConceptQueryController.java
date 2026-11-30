@@ -1,7 +1,13 @@
 package com.finalexec.api;
 
+import com.finalexec.config.ModelHolder;
+import com.npdev.dsl.v1.compiled.CompiledConcept;
+import com.npdev.dsl.v1.compiled.CompiledField;
+import com.npdev.dsl.v1.compiled.ReferenceLabelSpec;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptReadRequest;
 import com.npdev.kernel.concepts.ConceptPage;
@@ -29,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -53,10 +60,275 @@ public class ConceptQueryController {
 
     private final RuntimeContextService runtimeContextService;
     private final ConceptGateway conceptGateway;
+    private final ModelHolder modelHolder;
+    private final GeneratedCrudRuntimeSupport crudSupport;
 
-    public ConceptQueryController(RuntimeContextService runtimeContextService, ConceptGateway conceptGateway) {
+    /** No two-argument constructor on purpose: every caller states its role gate, so the routes below never run unguarded. */
+    @Autowired
+    public ConceptQueryController(
+            RuntimeContextService runtimeContextService,
+            ConceptGateway conceptGateway,
+            ModelHolder modelHolder,
+            GeneratedCrudRuntimeSupport crudSupport
+    ) {
         this.runtimeContextService = runtimeContextService;
         this.conceptGateway = conceptGateway;
+        this.modelHolder = modelHolder;
+        this.crudSupport = crudSupport;
+    }
+
+    // --- Label-only reference lookup -------------------------------------------------------------
+
+    /** At most this many reference values per {@code /_labels} call. */
+    static final int MAX_LABEL_IDS = 50;
+    /** Pointer proof pages through at most this many {@link ConceptQuery#MAX_LIMIT}-row windows of the source. */
+    static final int POINTER_PROOF_MAX_PAGES = 5;
+    static final String VIA_LABEL_KEY = "__viaLabel";
+
+    /**
+     * Label-only reference lookup: whoever may read a SOURCE record (Lot) sees the display label of the record its
+     * reference field points at (Warehouse), without read on the target concept -- and nothing else of it.
+     *
+     * <p>{@code GET /api/concepts/_labels?from=<SourceConcept>.<field>&ids=v1,v2,...} (ids also repeatable, at most
+     * {@value #MAX_LABEL_IDS}). Every id must pass, in order: an authenticated caller; {@code from} names a reference
+     * field of a persisted concept whose target is persisted (else 404) and not a built-in platform concept (else
+     * 403); the caller's role may READ the source (the CRUD service's own {@code isCrudPermitted}, else 403);
+     * POINTER PROOF -- a source row the caller can actually see (tenant, row-level {@code access.read}, field
+     * visibility all applied by the gateway) holds that exact value in {@code field}; the target row read through
+     * the gateway's label-only read ({@code readForLabel}/{@code queryForLabel}: tenant, field visibility incl.
+     * {@code sensitive}, soft delete -- but NOT the target concept's own {@code access.read}, which in the packs is
+     * where a role is kept out of the target; the pointer proof above is the authorization) exists.
+     * Only the anchor/id and the label fields ({@code displayTemplate}'s placeholders, else the one display field --
+     * {@link ReferenceLabelSpec#labelFields}) are projected; a satellite target adds {@code __viaLabel}, its base
+     * record's display field, read the same way. An id failing any check, or throwing, is simply absent from
+     * {@code rows} -- "forbidden" and "does not exist" are indistinguishable.
+     */
+    @GetMapping("/_labels")
+    public Map<String, Object> labels(HttpServletRequest request,
+                                      @RequestParam(name = "from", required = false) String from) {
+        if (conceptGateway == null || modelHolder == null || crudSupport == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "label lookup not configured");
+        }
+        ExecutionContext context = runtimeContextService.currentContext(request);
+        if (context == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "unauthorized");
+        }
+        List<String> ids = parseLabelIds(request.getParameterValues("ids"));
+        if (from == null || from.isBlank() || from.lastIndexOf('.') <= 0 || from.lastIndexOf('.') == from.length() - 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from must be <SourceConcept>.<field>");
+        }
+        String sourceName = from.substring(0, from.lastIndexOf('.')).trim();
+        String fieldName = from.substring(from.lastIndexOf('.') + 1).trim();
+
+        Map<String, CompiledConcept> concepts = ReferenceLabelSpec.persistedConceptsByName(modelHolder.get());
+        CompiledConcept source = concepts.get(sourceName);
+        CompiledField field = source == null ? null : fieldNamed(source, fieldName);
+        String targetName = field == null ? null : ReferenceLabelSpec.referenceTarget(field, concepts);
+        CompiledConcept target = targetName == null ? null : concepts.get(targetName);
+        if (target == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown reference: " + from);
+        }
+        if (field.getReferenceSemantics() != null && field.getReferenceSemantics().isMultiple()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "multi-valued reference has no label lookup: " + from);
+        }
+        if (ReferenceLabelSpec.isBuiltinPackConcept(target.getName())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "labels of a built-in concept are never disclosed");
+        }
+        if (!crudSupport.isCrudPermitted(source.getName(), "READ", context)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "forbidden: " + source.getName() + ".READ");
+        }
+
+        String targetIdField = ReferenceLabelSpec.idField(target).getName();
+        String anchorField = ReferenceLabelSpec.anchorField(field, target);
+        String displayField = ReferenceLabelSpec.displayField(field, target);
+        String displayTemplate = ReferenceLabelSpec.declaredDisplayTemplate(field);
+        List<String> labelFields = ReferenceLabelSpec.labelFields(field, target);
+        Optional<ReferenceLabelSpec.LabelVia> labelVia = ReferenceLabelSpec.labelVia(target, concepts)
+                .filter(via -> !ReferenceLabelSpec.isBuiltinPackConcept(via.baseConcept()));
+
+        // A reference matched on a business-key anchor (`via`) gets no label this way: the anchor is enumerable (WH-01,
+        // WH-02, ...) and need not be unique, so a caller who may write the source could walk the whole target table through
+        // this route, and the row the label came from could be one outside the caller's scope. No pack declares `via` today;
+        // such a reference keeps the quiet `<missing: id>` / raw-id fallback. Plain id references are the supported case.
+        boolean anchored = !anchorField.equals(targetIdField);
+        Set<String> proven = anchored ? Set.of() : provenPointers(source, field.getName(), ids, context);
+        Map<String, ConceptRecord> targets = proven.isEmpty()
+                ? Map.of()
+                : readTargets(target, proven, context);
+
+        Map<String, Object> rows = new LinkedHashMap<>();
+        for (String id : ids) {
+            ConceptRecord record = targets.get(id);
+            if (record == null) {
+                continue;
+            }
+            try {
+                Map<String, Object> row = projectLabelRow(record, anchorField, targetIdField, labelFields);
+                if (labelVia.isPresent()) {
+                    String viaLabel = viaLabel(labelVia.get(), record, context);
+                    if (viaLabel != null) {
+                        row.put(VIA_LABEL_KEY, viaLabel);
+                    }
+                }
+                if (row.containsKey(VIA_LABEL_KEY) || labelFields.stream().anyMatch(row::containsKey)) {
+                    rows.put(id, row);
+                }
+            } catch (RuntimeException failClosed) {
+                // any failure while evaluating one id leaves that id out
+            }
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("displayField", displayField);
+        response.put("displayFields", labelFields);
+        response.put("displayTemplate", displayTemplate == null ? "" : displayTemplate);
+        response.put("targetIdField", targetIdField);
+        response.put("anchorField", anchorField);
+        response.put("rows", rows);
+        return response;
+    }
+
+    /** {@code ids} from one comma-separated and/or repeated parameter: trimmed, blanks dropped, deduplicated, order
+     *  kept; none or more than {@value #MAX_LABEL_IDS} is a 400. */
+    static List<String> parseLabelIds(String[] raw) {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        if (raw != null) {
+            for (String chunk : raw) {
+                if (chunk == null) {
+                    continue;
+                }
+                for (String part : chunk.split(",")) {
+                    String id = part.trim();
+                    if (!id.isEmpty()) {
+                        ids.add(id);
+                    }
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ids must not be empty");
+        }
+        if (ids.size() > MAX_LABEL_IDS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "at most " + MAX_LABEL_IDS + " ids per call");
+        }
+        return List.copyOf(ids);
+    }
+
+    /** The values among {@code ids} that some source row the caller can SEE holds in {@code field} (the field itself
+     *  visible too). The gateway applies tenant, row-level read and field visibility. Fail closed: an error proves
+     *  nothing. Bounded at {@value #POINTER_PROOF_MAX_PAGES} pages; a value referenced only beyond that window, or
+     *  only by rows the store returns after many unreadable ones, gets no label (never a wrong one). */
+    private Set<String> provenPointers(CompiledConcept source, String field, List<String> ids, ExecutionContext context) {
+        Set<String> proven = new java.util.HashSet<>();
+        String sourceId = ReferenceLabelSpec.idField(source).getName();
+        try {
+            int offset = 0;
+            for (int pageNo = 0; pageNo < POINTER_PROOF_MAX_PAGES; pageNo++) {
+                List<Object> pending = new ArrayList<>();
+                for (String id : ids) {
+                    if (!proven.contains(id)) {
+                        pending.add(id);
+                    }
+                }
+                ConceptQuery query = new ConceptQuery(
+                        List.of(ConceptQuery.Filter.in(field, pending)),
+                        List.of(ConceptQuery.Sort.asc(sourceId)), offset, ConceptQuery.MAX_LIMIT);
+                ConceptPage page = conceptGateway.query(
+                        new ConceptQueryRequest(source.getName(), context.tenantId(), query), context);
+                for (ConceptRecord record : page.items()) {
+                    Object value = record.data() == null ? null : record.data().get(field);
+                    if (value != null && ids.contains(String.valueOf(value))) {
+                        proven.add(String.valueOf(value));
+                    }
+                }
+                if (proven.size() == ids.size() || !page.hasMore() || page.items().isEmpty() && offset > 0) {
+                    break;
+                }
+                offset += ConceptQuery.MAX_LIMIT;
+            }
+        } catch (RuntimeException failClosed) {
+            // whatever was proven before the failure stands; nothing else does
+        }
+        return proven;
+    }
+
+    /** The target records for the proven ids, keyed by the id sent, read through the gateway's label-only read as the caller. */
+    private Map<String, ConceptRecord> readTargets(CompiledConcept target, Set<String> ids, ExecutionContext context) {
+        Map<String, ConceptRecord> out = new LinkedHashMap<>();
+        for (String id : ids) {
+            try {
+                conceptGateway.readForLabel(new ConceptReadRequest(target.getName(), id, context.tenantId()), context)
+                        .ifPresent(record -> out.put(id, record));
+            } catch (RuntimeException failClosed) {
+                // absent
+            }
+        }
+        return out;
+    }
+
+    /** {anchor, label fields the caller can see} -- nothing else of the target record. */
+    private static Map<String, Object> projectLabelRow(ConceptRecord record, String anchorField, String targetIdField,
+                                                       List<String> labelFields) {
+        Map<String, Object> data = record.data() == null ? Map.of() : record.data();
+        Map<String, Object> row = new LinkedHashMap<>();
+        Object anchor = anchorField.equals(targetIdField) ? record.id() : data.get(anchorField);
+        row.put(anchorField, anchor);
+        for (String labelField : labelFields) {
+            if (labelField.equals(targetIdField) && !data.containsKey(labelField)) {
+                row.put(labelField, record.id());
+            } else if (data.containsKey(labelField) && data.get(labelField) != null) {
+                row.put(labelField, data.get(labelField));
+            }
+        }
+        return row;
+    }
+
+    /** A satellite's base-record label, one hop, read through the gateway as the caller; {@code null} when the link
+     *  or the base record or its display field is not visible. */
+    private String viaLabel(ReferenceLabelSpec.LabelVia via, ConceptRecord satellite, ExecutionContext context) {
+        Object link = satellite.data() == null ? null : satellite.data().get(via.linkField());
+        if (link == null || String.valueOf(link).isBlank()) {
+            return null;
+        }
+        try {
+            return conceptGateway.readForLabel(
+                            new ConceptReadRequest(via.baseConcept(), String.valueOf(link), context.tenantId()), context)
+                    .map(base -> base.data() == null ? null : base.data().get(via.displayField()))
+                    .map(String::valueOf)
+                    .filter(text -> !text.isBlank())
+                    .orElse(null);
+        } catch (RuntimeException failClosed) {
+            return null;
+        }
+    }
+
+    private static CompiledField fieldNamed(CompiledConcept concept, String name) {
+        for (CompiledField candidate : concept.getFields()) {
+            if (candidate != null && name.equals(candidate.getName())) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The ROLE-level gate the generated CRUD routes apply ({@code <operation>:<concept>}, see
+     * {@code GeneratedCrudRuntimeSupport#checkCrudPermission}). The routes below talk to the gateway directly, and the
+     * gateway's own evaluator is allow-all, so without this a signed-in role the CRUD layer denies could list, export,
+     * change or delete any concept that declares no role-bearing {@code access.read}/{@code access.write} -- found live on
+     * 2026-11-30: a plain app role read {@code identity::Credential}, {@code identity::User} and {@code identity::UserSession}
+     * through {@code /page}. Fail closed: no context is 401, no gate bean is 503; a denial is 403 and audited.
+     */
+    private ExecutionContext authorized(HttpServletRequest request, String concept, String operation) {
+        ExecutionContext context = runtimeContextService.currentContext(request);
+        if (context == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "unauthorized");
+        }
+        if (crudSupport == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "permission check not configured");
+        }
+        crudSupport.checkCrudPermission(concept, operation, context);
+        return context;
     }
 
     @GetMapping("/{concept}/page")
@@ -65,7 +337,7 @@ public class ConceptQueryController {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "concept gateway not configured");
         }
         ConceptQuery query = parseConceptQuery(request.getParameterMap());
-        ExecutionContext context = runtimeContextService.currentContext(request);
+        ExecutionContext context = authorized(request, concept, "LIST");
         try {
             ConceptPage result = conceptGateway.query(new ConceptQueryRequest(concept, context.tenantId(), query), context);
             List<Map<String, Object>> items = new ArrayList<>(result.items().size());
@@ -114,7 +386,7 @@ public class ConceptQueryController {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "concept gateway not configured");
         }
         ConceptQuery baseQuery = parseConceptQuery(request.getParameterMap());
-        ExecutionContext context = runtimeContextService.currentContext(request);
+        ExecutionContext context = authorized(request, concept, "LIST");   // before any header or row leaves
 
         ConceptQuery firstPageQuery = new ConceptQuery(baseQuery.filters(), baseQuery.sorts(), 0, EXPORT_PAGE_SIZE);
         ConceptPage firstPage;
@@ -264,7 +536,8 @@ public class ConceptQueryController {
         if (ops == null || ops.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "batch operations list must not be empty");
         }
-        ExecutionContext context = runtimeContextService.currentContext(request);
+        // once, before the loop: the per-row catch below would otherwise swallow a 403 into a "failed" row
+        ExecutionContext context = authorized(request, concept, "UPDATE");
         int succeeded = 0;
         List<Map<String, Object>> results = new ArrayList<>();
         for (Map<String, Object> op : ops) {
@@ -321,7 +594,7 @@ public class ConceptQueryController {
         if (ids == null || ids.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ids must not be empty");
         }
-        ExecutionContext context = runtimeContextService.currentContext(request);
+        ExecutionContext context = authorized(request, concept, "DELETE");   // once, before the loop (see batchUpdate)
         int succeeded = 0;
         List<Map<String, Object>> results = new ArrayList<>();
         for (String id : ids) {

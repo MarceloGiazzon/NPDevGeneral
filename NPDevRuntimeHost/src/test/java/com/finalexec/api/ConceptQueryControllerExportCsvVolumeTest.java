@@ -77,7 +77,9 @@ class ConceptQueryControllerExportCsvVolumeTest {
         Mockito.when(runtimeContextService.currentContext(Mockito.any()))
                 .thenReturn(ExecutionContext.of("tenant-a", "test-actor"));
 
-        ConceptQueryController controller = new ConceptQueryController(runtimeContextService, countingGateway);
+        // the volume test is about paging, not authorization: a plain mock gate permits (checkCrudPermission is a void no-op)
+        ConceptQueryController controller = new ConceptQueryController(runtimeContextService, countingGateway, null,
+                Mockito.mock(com.npdev.runtime.support.GeneratedCrudRuntimeSupport.class));
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/concepts/Widget/export.csv");
         MockHttpServletResponse response = new MockHttpServletResponse();
 

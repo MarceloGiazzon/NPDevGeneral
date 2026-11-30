@@ -46,6 +46,36 @@ shows a `transitions` entry or an `invocations` route as if reaching it were gua
 oversight: no per-actor filter exists anywhere in the platform for those six catalogs today, so this
 endpoint composes what actually exists rather than inventing six new filters.
 
+## Reference labels for a record the person may not read
+
+A screen shows what a reference points at by its display name (a Lot lists its Warehouse as "North depot", not as an id).
+The generated UI first reads the target's own record (`GET <references[].endpointBase>/{id}`). A person who may read the
+Lot but not Warehouses gets 403 or 404 there, so on exactly those two statuses it asks the label route instead:
+
+`GET /api/concepts/_labels?from=<SourceConcept>.<field>&ids=<id1>,<id2>,...` — at most 50 ids; the UI sends one request per
+source field for the ids a page needs, not one per row. The manifest names the source for it: an ordinary concept's
+reference field carries `reference.sourceConcept` and `reference.sourceField` (a reference inside an aggregate part, or inside
+a nested object, carries neither and keeps the quiet fallback below).
+
+- **Who may ask.** A person who can read the *source* record sees the target's display name — nothing else. The route checks
+  the caller's read right on the source concept, not on the target. Built-in concepts (identity, admin) are never served this
+  way (403). The caller must be able to SEE a source record that holds the id, so for a person who can only READ the source, the
+  source's own tenant, row and field rules decide which ids are answered. **Known limit:** a person who can also WRITE the source
+  can point it at a target id they already know and then read that target's label (a write is checked for tenant and existence of
+  the target, not for the target's read rule). Ids are UUIDs, so this needs an id the person already holds; for that reason a
+  reference matched on a business-key anchor (`via`, enumerable) gets no label from this route at all and keeps the quiet
+  `<missing>` / raw-id fallback. On the target, tenant isolation and field rules still apply (a `sensitive` or access-ruled label field gives
+  no label), but the target concept's own `access.read` is deliberately not evaluated: in the packs that rule is where a role is
+  kept out of the target, and a label must not need it.
+- **What comes back.** `rows` maps each id you sent to the label fields only (never the target's other columns), plus
+  `displayField`, `displayFields`, `displayTemplate`, `targetIdField` and `anchorField` so the client builds the label the
+  same way a full row would be. The projection is the reference's `displayTemplate` placeholders when it has one, else its
+  single `displayField`; a satellite's label (see `labelVia`) arrives as `__viaLabel`. The server decides which fields are
+  shown; the client uses the answer's display rules, not its own.
+- **What a miss looks like.** An id that is not allowed or not found is absent from `rows` — never an error. The screen then
+  shows what it always showed: `<missing: id>` for a 404, the raw id for a 403. 400 means a bad `from` or more than 50 ids;
+  403 means no read right on the source, or a built-in target.
+
 ## The platform's catalogs — and which ones this endpoint exposes
 
 The generator emits thirteen named catalogs into every app's `compiled-metadata.json`. The bundle
@@ -56,7 +86,7 @@ endpoint exposes eight of them as scoped arrays, plus the single matching `conce
 | `fields` | yes, filtered | What data, of what type, required, unique, referencing what? |
 | `layout` | yes, raw | How should it be shown? Widget, label, group, section, order, `visibleWhen`/`enabledWhen`/`readonlyWhen`/`requiredWhen`. |
 | `enums` | yes, raw | Allowed values, with label, order, icon and badge hints. |
-| `references` | yes, raw | How to render a picker: display field, search fields, preview card, inline-create. |
+| `references` | yes, raw | How to render a picker: display field, search fields, preview card, inline-create. A person who may not read the target still gets its display name through the label route above. |
 | `actions` | yes, filtered | What a user may do: label, confirmation text, success message, danger level. |
 | `transitions` | yes, raw | Legal state changes, with guards and required payload. |
 | `validation` | yes, raw | What must hold, and where it is enforced. |

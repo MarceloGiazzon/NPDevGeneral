@@ -387,6 +387,89 @@ def lint_pack(path: Path) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
+_ROLE_TOKEN = re.compile(r"role\('([A-Za-z0-9_-]+)'\)")
+_BUILTIN_PACKS = ("identity", "workspace", "tracing")   # administrator-only concepts; the label lookup never serves them
+_INFERRED_LABEL_FIELDS = ("displayName", "fullName", "name", "title", "label", "description", "email", "code")
+
+
+def _read_roles(concept: dict) -> set[str] | None:
+    """The role tokens a concept's access.read names; None = open to every signed-in user (no role named)."""
+    access = concept.get("access")
+    expr = access.get("read") if isinstance(access, dict) else None
+    if not isinstance(expr, str) or not expr.strip():
+        return None
+    tokens = set(_ROLE_TOKEN.findall(expr))
+    if "'ADMIN'" in expr:
+        tokens.add("ADMIN")
+    return tokens or None
+
+
+def lint_references(packs_dir: Path, pack_id: str) -> tuple[list[str], list[str], list[str]]:
+    """reference-reach: for every reference field of `pack_id` in the composed consumer, how a person who may read the source row
+    but NOT the target concept sees it. The platform answers with a label-only lookup (the target's display name, nothing else),
+    so such a reference is no longer a defect - but the label must be one the author CHOSE and may expose.
+    Returns (errors, warnings, notes); notes are for the log only. Approximation on purpose, like the access lint: a read
+    expression is reduced to the role tokens it names, and one that names none counts as open to every signed-in user."""
+    packs: dict[str, dict] = {}
+    for file in sorted(packs_dir.glob("*/pack.json")):
+        try:
+            doc = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        packs[str(doc.get("pack") or file.parent.name)] = doc
+    index = {(pid, c["name"]): c for pid, doc in packs.items() for c in doc.get("concepts", []) if isinstance(c, dict) and "name" in c}
+    errors: list[str] = []
+    warnings: list[str] = []
+    notes: list[str] = []
+    for concept in (packs.get(pack_id) or {}).get("concepts", []):
+        if not isinstance(concept, dict):
+            continue
+        source_roles = _read_roles(concept)
+        for fld in concept.get("fields", []):
+            ref = fld.get("reference") if isinstance(fld, dict) else None
+            if fld.get("type") != "reference" or not isinstance(ref, dict) or not ref.get("target"):
+                continue
+            target_pack, _, target_name = str(ref["target"]).rpartition("::")
+            target_pack = target_pack or pack_id
+            if target_pack in _BUILTIN_PACKS:
+                continue
+            target = index.get((target_pack, target_name))
+            if target is None:
+                continue
+            where = f"{concept['name']}.{fld['name']}"
+            target_fields: dict[str, dict] = {}
+            chain, link = [], target
+            while isinstance(link, dict) and len(chain) < 8:   # a specialization inherits its parent's fields
+                chain.append(link)
+                parent_pack, _, parent_name = str(link.get("specializes") or "").rpartition("::")
+                link = index.get((parent_pack or target_pack, parent_name)) if link.get("specializes") else None
+            for member in reversed(chain):
+                target_fields.update({f["name"]: f for f in member.get("fields", []) if isinstance(f, dict) and "name" in f})
+            declared = ref.get("displayField")
+            if declared and declared not in target_fields:
+                errors.append(f"{where}.reference.displayField - '{declared}' is not a field of {target_name} (it has "
+                              f"{', '.join(sorted(target_fields)[:8])}): the label would fall back to the raw id - name a real field")
+                continue
+            target_roles = _read_roles(target)
+            missing = (source_roles if source_roles is not None else {"every signed-in user"}) - target_roles if target_roles else set()
+            if not missing:
+                continue
+            label_field = declared or next((n for n in _INFERRED_LABEL_FIELDS if n in target_fields), None)
+            who = ", ".join(sorted(missing))
+            if not declared:
+                warnings.append(f"{where}.reference - roles that read {concept['name']} but not {target_name} ({who}) see only a label, "
+                                f"and no displayField is declared: add \"displayField\" so the name they see is the one you chose")
+                continue
+            shown = target_fields[label_field]
+            restricted = shown.get("sensitive") is True or (isinstance(shown.get("access"), dict) and shown["access"].get("read"))
+            if restricted:
+                warnings.append(f"{where}.reference - roles that read {concept['name']} but not {target_name} ({who}) get no label: "
+                                f"'{label_field}' is sensitive or has its own read rule - choose a plain name field, or accept the raw id")
+            else:
+                notes.append(f"{where} -> {target_pack}::{target_name}: {who} see only '{label_field}' (label-only lookup)")
+    return errors, warnings, notes
+
+
 def compose_scratch(pack_id: str, scratch: Path, find) -> tuple[Path, list[str], list[str]]:
     """Build a throwaway consumer model around the pack and every pack it depends on.
     Returns (model.json path, composition order, role tokens). Raises WorkshopError for a missing dependency."""
@@ -985,8 +1068,11 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
     # rung 3: secure -- the access lint (errors fail; warnings are reported, never silently dropped)
     started = time.monotonic()
     lint_errors, lint_warnings = lint_pack(pack_path)
-    (run / "access-lint.txt").write_text("\n".join([f"error: {e}" for e in lint_errors] + [f"warning: {w}" for w in lint_warnings]) + "\n",
-                                         encoding="utf-8")
+    reach_errors, reach_warnings, reach_notes = lint_references(run / "compose" / "packs", pack_id)   # reference-reach
+    lint_errors += reach_errors
+    lint_warnings += reach_warnings
+    (run / "access-lint.txt").write_text("\n".join([f"error: {e}" for e in lint_errors] + [f"warning: {w}" for w in lint_warnings]
+                                                   + [f"note: {n}" for n in reach_notes]) + "\n", encoding="utf-8")
     if lint_errors:
         _step(steps, "access-lint", started, "fail", f"{len(lint_errors)} error(s), {len(lint_warnings)} warning(s)", "access-lint.txt")
         feedback.extend(lint_errors)

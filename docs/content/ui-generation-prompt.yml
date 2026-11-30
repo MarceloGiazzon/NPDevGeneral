@@ -48,6 +48,8 @@ sections:
     6. Evaluate `visibleWhen` / `enabledWhen` / `readonlyWhen` / `requiredWhen` from `layout`.
        Do not reimplement these rules; they are enforced server-side and must agree with the UI.
     7. Render `references` with the declared `displayTemplate`, `searchFields`, and `pickerColumns`.
+       If reading the referenced record answers 403/404, ask `GET /api/concepts/_labels?from=<Concept>.<field>&ids=a,b`
+       (max 50) for its display label only; an id missing from `rows` keeps the raw value. See `docs/UI_CONTRACT.md`.
     8. Honor `dangerLevel` and `confirmationText` on actions. A `dangerLevel: high` action MUST confirm
        before firing.
     9. Show `enums` using their `label`, ordered by `order`, with `iconHint`/`badgeHint` when present.
