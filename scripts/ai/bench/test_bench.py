@@ -136,6 +136,56 @@ class OpenAICompatTests(unittest.TestCase):
         self.assertEqual(comp.completion_tokens, 7)
         self.assertEqual(waits, list(backends.RETRY_BACKOFF_SECONDS[:2]))
 
+    def _cut_short_server(self, cuts):
+        """A server whose first `cuts` answers announce 500 bytes and send 10, then close (an IncompleteRead on the client)."""
+        class Cutting(_ChatHandler):
+            left = cuts
+
+            def do_POST(self):
+                if Cutting.left > 0:
+                    Cutting.left -= 1
+                    self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                    self.send_response(200)
+                    self.send_header("Content-Length", "500")
+                    self.end_headers()
+                    self.wfile.write(b"0123456789")
+                    self.wfile.flush()
+                    self.close_connection = True
+                    return
+                super().do_POST()
+
+        srv = HTTPServer(("127.0.0.1", 0), Cutting)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return srv
+
+    def test_a_body_cut_short_is_retried_then_succeeds(self):
+        srv = self._cut_short_server(1)
+        waits = []
+        try:
+            info = backends.BackendInfo("t", "local", f"http://127.0.0.1:{srv.server_port}/v1", "m")
+            backend = backends.OpenAICompatBackend(info, api_key="k")
+            backend._sleep = waits.append
+            comp = backend.complete([{"role": "user", "content": "hi"}])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(comp.completion_tokens, 7)
+        self.assertEqual(waits, list(backends.RETRY_BACKOFF_SECONDS[:1]))
+
+    def test_a_body_always_cut_short_is_an_unreachable_backend_error_not_a_harness_crash(self):
+        srv = self._cut_short_server(99)
+        try:
+            info = backends.BackendInfo("t", "local", f"http://127.0.0.1:{srv.server_port}/v1", "m")
+            backend = backends.OpenAICompatBackend(info, api_key="k", backoff=(0, 0))
+            backend._sleep = lambda s: None
+            with self.assertRaises(backends.BackendError) as ctx:
+                backend.complete([{"role": "user", "content": "hi"}])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertIn("IncompleteRead", str(ctx.exception))
+        self.assertEqual(backends.classify_backend_error(str(ctx.exception)), "unreachable")
+
     def test_connection_error_does_not_leak_key(self):
         info = backends.BackendInfo("t", "local", "http://127.0.0.1:1/v1", "m")
         with self.assertRaises(backends.BackendError) as ctx:

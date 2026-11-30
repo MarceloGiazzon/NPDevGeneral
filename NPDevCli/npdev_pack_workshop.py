@@ -306,12 +306,15 @@ def find_pack_dir(root: Path, pack_id: str, version: str | None = None) -> Path 
     return max(candidates, key=lambda c: c[0])[1] if candidates else None
 
 
-def make_pack_finder(root: Path):
-    """pack id -> pack.json path: the workshop's newest version first, then the repo's built-in packs."""
+def make_pack_finder(root: Path, pinned: dict[str, str] | None = None):
+    """pack id -> pack.json path: the workshop's newest version first, then the repo's built-in packs.
+    `pinned` ({packId: version}) names the exact version of the pack UNDER TEST: testing alpha@1.0.0 while alpha@1.0.1 exists
+    must compose 1.0.0, not the newest (wave 4, 2026-11-29: storage-units@1.0.0 was judged on 1.0.1's text)."""
     builtin = _repo_root() / "NPDevContract" / "packs"
+    pinned = pinned or {}
 
     def find(pack_id: str) -> Path | None:
-        folder = find_pack_dir(root, pack_id)
+        folder = find_pack_dir(root, pack_id, pinned.get(pack_id))
         if folder:
             return folder / "pack.json"
         path = builtin / pack_id / "pack.json"
@@ -443,7 +446,9 @@ def compose_scratch(pack_id: str, scratch: Path, find) -> tuple[Path, list[str],
         model.setdefault("provides", {})["capabilities"] = sorted(caps)
     if not target.get("concepts"):
         # a data-type / capability-only pack cannot validate alone: one probe concept, one field per domainType
-        model["concepts"] = [{"name": "Probe", "ui": {"label": "Probe"}, "fields": [
+        # (open on purpose: once a dependency brings roles, default-deny asks every concept for a rule, and this one belongs to the harness,
+        # not to the pack -- wave 8, 2026-11-30: e-signature and boleto had to drop their pack dependencies to compose)
+        model["concepts"] = [{"name": "Probe", "ui": {"label": "Probe"}, "access": {"read": "true", "write": "true"}, "fields": [
             {"name": "id", "type": "uuid", "id": True, "required": True, "ui": {"label": "Id"}}]
             + [{"name": "f" + t["name"], "type": "string", "domainType": t["name"], "ui": {"label": t["name"]}}
                for t in target.get("domainTypes", [])]}]
@@ -699,7 +704,7 @@ def _consumer_roles(order: list[str], find, role_names: set[str]) -> list[dict]:
 
 
 def assemble_consumer(cli, run: Path, pack_id: str, order: list[str], find, users: list[dict], example_text: str | None,
-                      update=None) -> dict:
+                      update=None, version: str | None = None) -> dict:
     """Write run/consumer/definition/ in the AppGen app layout (config.json, model.json, db.definition.json, packs/) --
     the folder `scripts/appgen/Build-NpdevApp.ps1 -AppFolder run/consumer` reads. The model is the pack's own
     example-model.json when it sent one, else the composed scratch model with roles for the probe identities.
@@ -724,13 +729,15 @@ def assemble_consumer(cli, run: Path, pack_id: str, order: list[str], find, user
         if not ok:
             tail = text.strip().splitlines()[-1][:200] if text.strip() else "no reason given"
             raise BootUnavailable(f"npdev pack update could not lock the consumer's packs: {tail}")
-    name = f"packprobe-{pack_id}"
+    # one consumer per pack VERSION: two versions of one id tested in a row (or side by side) must not share a folder, an
+    # H2 file or a port (wave 4, 2026-11-29)
+    name = f"packprobe-{pack_id}" + (f"-{version.replace('.', '-')}" if version else "")
     port = _free_port()
     out = _build_root(cli) / "generated-finalapps" / name
     # Regeneration spares `data`, `logs` and `secrets` (the generated-app filesystem contract), so the H2 file of the
     # PREVIOUS test of this pack survived and the next boot was refused ("destructive change(s) requiring an explicit
     # acknowledgment", leads 2026-11-26: contacts_v1 -> contacts_v2). This consumer is a throwaway the workshop owns
-    # (its name is packprobe-<pack>): its data starts empty on every run, as the config's own note promises.
+    # (its name is packprobe-<pack>-<version>): its data starts empty on every run, as the config's own note promises.
     try:
         shutil.rmtree(out / "App" / "data")
     except FileNotFoundError:
@@ -935,7 +942,7 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
     # rung 2: composes -- the pack and its dependencies in a throwaway consumer, validated by the model validator
     started = time.monotonic()
     try:
-        model_path, order, roles = compose_scratch(pack_id, run / "compose", make_pack_finder(root))
+        model_path, order, roles = compose_scratch(pack_id, run / "compose", make_pack_finder(root, {pack_id: version}))
     except WorkshopError as exc:
         (run / "compose.txt").write_text(str(exc) + "\n", encoding="utf-8")
         _step(steps, "compose", started, "fail", str(exc), "compose.txt")
@@ -1000,7 +1007,7 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
     derived_skipped: list[str] = []
     if not probe_files and derive_probes:
         import npdev_pack_probe_derive
-        finder = make_pack_finder(root)
+        finder = make_pack_finder(root, {pack_id: version})
         composed = {pid: json.loads(finder(pid).read_text(encoding="utf-8")) for pid in order}
         derived_docs, derived_skipped = npdev_pack_probe_derive.derive(pack_id, composed[pack_id], composed)
     if not probe_files and not derived_docs and not screens:
@@ -1051,8 +1058,9 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
     app_users = users + [reader] if reader else users
     example_path = folder / "example-model.json"
     try:
-        consumer = assemble_consumer(cli, run, pack_id, order, make_pack_finder(root), app_users,
-                                     example_path.read_text(encoding="utf-8") if example_path.is_file() else None, update=update)
+        consumer = assemble_consumer(cli, run, pack_id, order, make_pack_finder(root, {pack_id: version}), app_users,
+                                     example_path.read_text(encoding="utf-8") if example_path.is_file() else None, update=update,
+                                     version=version)
     except BootUnavailable as exc:
         _step(steps, "behavior-probes", started, "skipped", f"the consumer could not be assembled: {exc}")
         if populate:
@@ -1307,17 +1315,34 @@ def write_feedback(root: Path, batch: str) -> tuple[Path, str]:
     return path, text
 
 
-def promote_pack(root: Path, pack_id: str, version: str, confirm: bool) -> dict:
-    """Owner-confirmed promotion: stage the pack in the NPR layout under <root>/npr-staging/ and record the owner review.
+REVIEWERS = ("owner", "machine")
+
+
+def declares_no_concepts(folder: Path) -> bool:
+    """A pack made only of domain types, rules, capabilities or functions has no concept and so no row to probe: the
+    ladder skips 'behavior-probes' for it by design (owner, 2026-11-29: 'a pack does not need concepts')."""
+    try:
+        pack = json.loads((folder / "pack.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(pack, dict) and not pack.get("concepts")
+
+
+def promote_pack(root: Path, pack_id: str, version: str, confirm: bool, reviewer: str = "owner") -> dict:
+    """Confirmed promotion: stage the pack in the NPR layout under <root>/npr-staging/ and record WHO reviewed it
+    (`reviewer`: the owner, or the machine when the owner delegated the review, 2026-11-29).
     NEVER publishes: pushing to the public NPR is a separate act that always asks the owner."""
+    if reviewer not in REVIEWERS:
+        raise WorkshopError(f"the reviewer is one of {', '.join(REVIEWERS)}, not '{reviewer}'")
     folder = find_pack_dir(root, pack_id, version)
     if folder is None:
         raise WorkshopError(f"{pack_id}@{version} is not in the workshop; ingest it first")
     found = latest_verdict(root, pack_id, version)
     rung = highest_rung(found[0] if found else None)
-    if found is None or found[0]["status"] == "rejected" or RUNGS.index(rung) < RUNGS.index("probed"):
-        raise WorkshopError(f"{pack_id}@{version} has only reached '{rung}'; promotion needs 'probed' (run `npdev pack workshop test` "
-                            f"and fix what it reports -- no pack goes out without probes)")
+    needed = "secure" if declares_no_concepts(folder) else "probed"   # nothing to probe in a pack without concepts
+    if found is None or found[0]["status"] == "rejected" or RUNGS.index(rung) < RUNGS.index(needed):
+        raise WorkshopError(f"{pack_id}@{version} has only reached '{rung}'; promotion needs '{needed}' (run `npdev pack workshop test` "
+                            f"and fix what it reports -- no pack with concepts goes out without probes)")
     import npdev_pack_evidence
     try:
         # built BEFORE the confirmation question, so the owner reads what the run proved before confirming it
@@ -1325,9 +1350,10 @@ def promote_pack(root: Path, pack_id: str, version: str, confirm: bool) -> dict:
     except LookupError as exc:
         raise WorkshopError(f"{exc}; run `npdev pack workshop test {pack_id}@{version}` first") from None
     if not confirm:
-        raise WorkshopError(f"{pack_id}@{version} reached '{rung}' and can be promoted, but promotion records the OWNER's review: "
+        raise WorkshopError(f"{pack_id}@{version} reached '{rung}' and can be promoted, but promotion records a review: "
                             f"read the evidence ({evidence['page']}: {evidence['summary']['line']}) and the rules sheet "
-                            f"(scripts/pack-repo/generate-pack-rules-sheet.py), then re-run with --confirm")
+                            f"(scripts/pack-repo/generate-pack-rules-sheet.py), then re-run with --confirm "
+                            f"(--by machine when the owner delegated the review)")
     verdict, _ = found
     stage = root / "npr-staging" / "packs" / pack_id / version
     if stage.exists():
@@ -1344,7 +1370,9 @@ def promote_pack(root: Path, pack_id: str, version: str, confirm: bool) -> dict:
     run = root / "runs" / f"{pack_id}@{version}" / stamp
     run.mkdir(parents=True, exist_ok=True)
     steps = [s for s in verdict["steps"] if s["step"] not in ("owner-review", "publish")]
-    steps.append({"step": "owner-review", "result": "pass", "detail": f"owner confirmed with --confirm; {evidence['summary']['line']}",
+    who = ("promoted by machine: the owner delegated the review, and the machine read the verdict, the exposure matrix and the rules"
+           if reviewer == "machine" else "owner confirmed with --confirm")
+    steps.append({"step": "owner-review", "result": "pass", "detail": f"{who}; {evidence['summary']['line']}",
                   "evidence": f"{npdev_pack_evidence.EVIDENCE_DIR}/evidence.html"})
     steps.append({"step": "publish", "result": "skipped", "detail": "staged only; publishing to the public NPR is a separate owner act"})
     reviewed = {"schemaVersion": "npdev-pack-verdict.v1", "pack": pack_id, "version": version, "status": "reviewed", "steps": steps}
@@ -1387,9 +1415,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     feedback = sub.add_parser("feedback", help="One paste-ready text for the authoring AI, from the latest verdicts of a batch.")
     feedback.add_argument("batch", help="batch id, e.g. w1-modules")
     feedback.add_argument("--root", default=None, help="workshop root")
-    promote = sub.add_parser("promote", help="After the OWNER reviewed a probed pack: stage it for the NPR (never publishes).")
+    promote = sub.add_parser("promote", help="After a review of a probed pack (or a secure pack with no concepts): stage it for the NPR (never publishes).")
     promote.add_argument("pack", help="<packId>@<version>")
-    promote.add_argument("--confirm", action="store_true", help="the owner has read the rules sheet and says yes")
+    promote.add_argument("--confirm", action="store_true", help="the reviewer has read the evidence and the rules sheet and says yes")
+    promote.add_argument("--by", choices=REVIEWERS, default="owner",
+                         help="who reviewed: the owner (default) or the machine, when the owner delegated the review (recorded in the verdict)")
     promote.add_argument("--root", default=None, help="workshop root")
     promote.add_argument("--json", action="store_true")
     import npdev_pack_slice
@@ -1482,9 +1512,10 @@ def _main_t5(cli, args: argparse.Namespace, command: str) -> int:
             pack_id, _, version = args.pack.partition("@")
             if not version:
                 raise WorkshopError("promote needs <packId>@<version> (a promotion is for one exact version)")
-            result = promote_pack(root, pack_id, version, args.confirm)
+            result = promote_pack(root, pack_id, version, args.confirm, args.by)
             print(json.dumps(result, indent=2) if args.json else
-                  f"{pack_id}@{version}: REVIEWED, staged at {result['staging']}\n  evidence: {result['summary']}\n  page:     {result['evidence']}\n"
+                  f"{pack_id}@{version}: REVIEWED ({'promoted by machine' if args.by == 'machine' else 'by the owner'}), staged at {result['staging']}\n"
+                  f"  evidence: {result['summary']}\n  page:     {result['evidence']}\n"
                   f"(nothing was published; pushing to the public NPR is a separate owner act)")
     except WorkshopError as exc:
         print(f"refused: {exc}", file=sys.stderr)

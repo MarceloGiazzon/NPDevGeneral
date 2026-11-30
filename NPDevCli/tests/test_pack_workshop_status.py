@@ -23,10 +23,11 @@ class StatusTest(unittest.TestCase):
         self.root = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-    def pack(self, pack, version="1.0.0", area="crm"):
+    def pack(self, pack, version="1.0.0", area="crm", concepts=True):
         folder = self.root / "packs" / area / pack / version
         folder.mkdir(parents=True)
-        (folder / "pack.json").write_text(json.dumps({"pack": pack, "version": version}), encoding="utf-8")
+        doc = {"pack": pack, "version": version, **({"concepts": [{"name": "Thing"}]} if concepts else {"domainTypes": [{"name": "Cep"}]})}
+        (folder / "pack.json").write_text(json.dumps(doc), encoding="utf-8")
         (folder / "probes").mkdir()
         (folder / "probes" / "p.json").write_text("{}", encoding="utf-8")
         (folder / "handoff.json").write_text("{}", encoding="utf-8")
@@ -146,6 +147,40 @@ class StatusTest(unittest.TestCase):
         self.assertEqual({s["step"]: s["result"] for s in staged["steps"]}["owner-review"], "pass")
         self.assertEqual({s["step"]: s["result"] for s in staged["steps"]}["publish"], "skipped")
         self.assertEqual(ws.status_rows(self.root)[0]["rung"], "reviewed")
+
+    def test_a_pack_without_concepts_is_promotable_at_secure_because_there_is_nothing_to_probe(self):
+        self.pack("alpha", concepts=False)
+        self.verdict("alpha", "secure", [_step("static"), _step("compose"), _step("access-lint"), _step("behavior-probes", "skipped")])
+        with self.assertRaises(ws.WorkshopError) as ctx:
+            ws.promote_pack(self.root, "alpha", "1.0.0", False)
+        self.assertIn("--confirm", str(ctx.exception))
+        result = ws.promote_pack(self.root, "alpha", "1.0.0", True)
+        self.assertEqual(result["status"], "reviewed")
+        # a pack that declares concepts still needs its probes
+        self.pack("beta")
+        self.verdict("beta", "secure", [_step("static"), _step("compose"), _step("access-lint")])
+        with self.assertRaises(ws.WorkshopError) as ctx:
+            ws.promote_pack(self.root, "beta", "1.0.0", True)
+        self.assertIn("needs 'probed'", str(ctx.exception))
+        # ... and a concept-free pack that was REJECTED below secure is still refused
+        self.pack("gamma", concepts=False)
+        self.verdict("gamma", "rejected", [_step("static"), _step("compose", "fail")])
+        with self.assertRaises(ws.WorkshopError):
+            ws.promote_pack(self.root, "gamma", "1.0.0", True)
+
+    def test_the_review_records_who_made_it(self):
+        self.pack("alpha")
+        self.verdict("alpha", "probed", [_step("static"), _step("compose"), _step("access-lint"), _step("behavior-probes")])
+        with self.assertRaises(ws.WorkshopError):
+            ws.promote_pack(self.root, "alpha", "1.0.0", True, "somebody")
+        result = ws.promote_pack(self.root, "alpha", "1.0.0", True, "machine")
+        staged = json.loads((Path(result["staging"]) / "verdict.json").read_text(encoding="utf-8"))
+        detail = {s["step"]: s.get("detail", "") for s in staged["steps"]}["owner-review"]
+        self.assertIn("promoted by machine", detail)
+        self.assertIn("delegated", detail)
+        result = ws.promote_pack(self.root, "alpha", "1.0.0", True)
+        staged = json.loads((Path(result["staging"]) / "verdict.json").read_text(encoding="utf-8"))
+        self.assertIn("owner confirmed", {s["step"]: s.get("detail", "") for s in staged["steps"]}["owner-review"])
 
     def run_with_results(self, stamp="20261114-100000", screens=True):
         """A probed run with a probe result, an exposure matrix, a log holding a throwaway key, and (optionally) screens."""

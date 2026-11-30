@@ -63,7 +63,7 @@ def run_shoot(engine_root: Path, base_url: str, out_dir: Path, users: list[dict]
         raise ScreensUnavailable("node is not on PATH")
     if not SHOOT_SCRIPT.is_file():
         raise ScreensUnavailable(f"{SHOOT_SCRIPT.name} is missing from the CLI folder")
-    payload = [{"name": u["name"], "role": u.get("role", ""), "key": keys[u["name"]]} for u in users]
+    payload = [{"name": u["name"], "role": u.get("role", ""), "key": keys[u["name"]], "token": u.get("token", "")} for u in users]
     handle, tmp = tempfile.mkstemp(prefix="npdev-screens-", suffix=".json")
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:

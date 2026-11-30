@@ -1447,7 +1447,7 @@
     }
     var save = el('<button class="btn">' + S('action.save') + '</button>'); save.onclick = function () { commitDraft(S('workbench.saved'), S('workbench.saving')); };
     barDiv.append(save);
-    // Lifecycle transition actions available from the current state (e.g. "Confirmar Saída"): set the
+    // Lifecycle transition actions available from the current state (e.g. "Confirm Exit"): set the
     // status field to the target state and commit; the persistence adapter enforces the legal transition.
     var lc = store.descriptor.lifecycle;
     if (lc && lc.statusField && si.value) {

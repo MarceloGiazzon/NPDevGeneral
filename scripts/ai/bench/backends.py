@@ -10,6 +10,7 @@ Owner decision 2026-10-19: NO PAID API SPEND. So:
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -191,7 +192,12 @@ class OpenAICompatBackend:
                 # never echo request headers (they carry the key); cap the response body
                 raise BackendError(f"HTTP {exc.code} from {self.info.base_url}: "
                                    f"{exc.read().decode('utf-8', 'replace')[:1500]}") from None
-            except (urllib.error.URLError, OSError, ValueError) as exc:
+            except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
+                if isinstance(exc, http.client.IncompleteRead) and attempt < len(self._backoff):
+                    # the provider cut the body short (a free tier dropping the connection): transient, retry like a 5xx.
+                    # Left uncaught it escaped as a HARNESS error and the whole run vanished from the matrix (wave 4, 2026-11-29)
+                    self._sleep(self._backoff[attempt])
+                    continue
                 raise BackendError(f"model call failed: {type(exc).__name__}: {str(exc)[:200]}") from None
         try:
             text = payload["choices"][0]["message"]["content"] or ""

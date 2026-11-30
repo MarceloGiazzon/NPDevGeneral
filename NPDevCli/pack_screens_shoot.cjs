@@ -11,7 +11,10 @@ const { chromium } = require(path.join(scrapRoot, "node_modules", "playwright"))
 
 const users = JSON.parse(fs.readFileSync(usersFile, "utf8"));
 const KEYS = ["npdev.shell.token", "npdev.businessUi.apiKey"];
-const MAX_SECTIONS = 12;                 // per identity: a pack screen set, not a crawl
+const MAX_SECTIONS = Number(process.env.NPDEV_SCREENS_MAX_SECTIONS || 12);   // per identity: a pack screen set, not a crawl
+// optional: concept names (PascalCase, comma separated) to photograph instead of the first MAX_SECTIONS sections of the menu --
+// a composed sample app has 100+ sections and its walkthrough names the few that matter
+const ONLY = (process.env.NPDEV_SCREENS_ONLY || "").split(",").map((s) => s.trim()).filter(Boolean);
 const BENIGN = [/theme\.css/i, /\b401\b/, /\b403\b/, /Failed to load resource/i];
 
 const slug = (s) => String(s).replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
@@ -29,8 +32,10 @@ const slug = (s) => String(s).replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/
 
   for (const user of users) {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    // a user with a bearer `token` (a real password login) is signed in the way a person is: token only, no API key;
+    // otherwise the static probe key goes into both slots, as before
     await ctx.addInitScript((pairs) => { for (const [k, v] of pairs) localStorage.setItem(k, v); },
-      KEYS.map((k) => [k, user.key]));
+      user.token ? [["npdev.shell.token", user.token]] : KEYS.map((k) => [k, user.key]));
     const page = await ctx.newPage();
     const errors = [];
     page.on("console", (m) => {
@@ -49,16 +54,29 @@ const slug = (s) => String(s).replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/
     const seen = new Set();
     for (const link of links) {
       const hash = link.href.slice(link.href.indexOf("#"));
+      if (ONLY.length && !ONLY.some((c) => hash.endsWith("--" + c))) continue;
       if (seen.has(hash) || seen.size >= MAX_SECTIONS) continue;
       seen.add(hash);
       await page.goto(base + "/npdev-business-ui/" + hash, { waitUntil: "networkidle", timeout: 20000 }).catch(() => {});
       const id = hash.slice(1);
-      const visible = await page.waitForSelector("#" + id, { state: "visible", timeout: 8000 }).then(() => true).catch(() => false);
+      let visible = await page.waitForSelector("#" + id, { state: "visible", timeout: 8000 }).then(() => true).catch(() => false);
       await page.waitForTimeout(1200);
+      // a big composed app can answer its first requests slowly; the UI then claims "You are offline" over an empty table although the
+      // server is fine (event-and-tour-platform, 2026-11-30: 10 of 15 admin screens). Reload up to twice before photographing, and say so.
+      const isOffline = () => page.evaluate(() => /You are offline/i.test(document.body.innerText)).catch(() => false);
+      let retries = 0;
+      while (retries < 2 && await isOffline()) {
+        retries += 1;
+        await page.waitForTimeout(3000);
+        await page.reload({ waitUntil: "networkidle", timeout: 20000 }).catch(() => {});
+        visible = await page.waitForSelector("#" + id, { state: "visible", timeout: 8000 }).then(() => true).catch(() => false);
+        await page.waitForTimeout(1500);
+      }
+      const stillOffline = retries > 0 ? await isOffline() : false;
       let rows = null;
       // data rows have several cells; the "No X yet." empty state is one row with a single cell and is not a record
       if (visible) rows = await page.$$eval("#" + id + " table tbody tr", (t) => t.filter((tr) => tr.children.length > 1).length).catch(() => null);
-      await shot(page, user, link.label || id, { section: id, panelVisible: visible, rows });
+      await shot(page, user, link.label || id, { section: id, panelVisible: visible, rows, ...(retries ? { offlineRetries: retries, stillOffline } : {}) });
     }
     manifest.push({ user: user.name, role: user.role, navLinks: links.length, consoleErrors: errors.slice(0, 10) });
     await ctx.close();

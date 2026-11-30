@@ -816,6 +816,23 @@ class LadderTest(unittest.TestCase):
         verdict = self.ladder4(None, None, version="1.0.0")
         self.assertIn("identity 'rep'", verdict["feedbackForAi"][0])
 
+    def test_an_older_version_is_composed_as_itself_and_each_version_has_its_own_consumer(self):
+        # wave 4 (2026-11-29): `test leads@1.0.0` composed the NEWEST leads, and both versions shared packprobe-leads
+        old = _put(self.root, _pack(version="1.0.0"))
+        newer = _pack(version="1.0.1")
+        newer["concepts"][0]["name"] = "NewerLead"
+        new = _put(self.root, newer)
+        names = {}
+        for version, folder in (("1.0.0", old), ("1.0.1", new)):
+            self._put_probe(folder, self._probe())
+            verdict = ws.test_pack(_FakeCli(self.root), self.root, "leads", version, stamp="20261129-100000", validate=_ok_report,
+                                   update=_update_ok, boot=_no_boot)
+            run = Path(verdict["_run"])
+            composed = (run / "compose" / "packs" / "leads" / "pack.json").read_text(encoding="utf-8")
+            self.assertEqual("NewerLead" in composed, version == "1.0.1", version)
+            names[version] = json.loads((run / "consumer" / "definition" / "config.json").read_text(encoding="utf-8"))["scenario"]["name"]
+        self.assertEqual(names, {"1.0.0": "packprobe-leads-1-0-0", "1.0.1": "packprobe-leads-1-0-1"})
+
     def test_default_boot_is_skipped_not_rejected_and_the_consumer_is_assembled(self):
         folder = _put(self.root, _pack())
         self._put_probe(folder, self._probe())
@@ -827,8 +844,8 @@ class LadderTest(unittest.TestCase):
         definition = Path(verdict["_run"]) / "consumer" / "definition"
         config = json.loads((definition / "config.json").read_text(encoding="utf-8"))
         model = json.loads((definition / "model.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["scenario"]["name"], "packprobe-leads")
-        self.assertIn("generated-finalapps/packprobe-leads", config["scenario"]["outputRoot"])
+        self.assertEqual(config["scenario"]["name"], f"packprobe-leads-{verdict['version'].replace('.', '-')}")
+        self.assertIn(f"generated-finalapps/packprobe-leads-{verdict['version'].replace('.', '-')}", config["scenario"]["outputRoot"])
         self.assertGreater(config["runtime"]["serverPort"], 0)
         self.assertEqual(model["roles"], [{"name": "REP", "concepts": {"leads::Lead": ["read", "create", "update", "delete"]}}])
         self.assertTrue((definition / "packs" / "leads" / "pack.json").is_file())
