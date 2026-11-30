@@ -2706,11 +2706,15 @@
       };
       return state.referenceLabels[key].label;
     }).catch(function (error) {
-      const missing = /not found|404/i.test(error.message || "");
+      // Decide by the HTTP status the error carries (fetchJson sets it). Since R7.1 .message is a friendly
+      // sentence, so matching the message text never saw a 404 or a 403 and every one fell through to the
+      // banner below (pharmacy-chain, 2026-11-30: a lot manager reading a lot of a warehouse they may not
+      // read). The text match stays only for errors built without a status, such as the via lookup's own.
+      const missing = error.status === 404 || (!error.status && /not found|404/i.test(error.message || ""));
       // Pigmentampas 2026-10-09: a member may hold a reference to a row they may not read
       // (identity::User). That is access working, not a failure -- show the raw value quietly
       // instead of an error banner on every screen.
-      const forbidden = !missing && /forbidden|403/i.test(error.message || "");
+      const forbidden = !missing && (error.status === 403 || (!error.status && /forbidden|403/i.test(error.message || "")));
       state.referenceLabels[key] = {
         status: missing ? "missing" : (forbidden ? "forbidden" : "failed"),
         label: missing ? platformString("app.reference.missing", "<missing: {id}>", { id: rawId }) : rawId,

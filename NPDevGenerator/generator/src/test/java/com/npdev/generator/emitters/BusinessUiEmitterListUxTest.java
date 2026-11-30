@@ -61,6 +61,19 @@ public class BusinessUiEmitterListUxTest {
     }
 
     @Test
+    void referenceLabelLookupClassifiesByHttpStatusNotByMessage() throws Exception {
+        // pharmacy-chain, 2026-11-30: errorMessage() turns a 404 into "That record no longer exists." and a 403 into
+        // "You don't have permission to do that.", so a classifier reading the message text never saw either and every
+        // label lookup for a row the person may not read raised the red banner. The status is on the error.
+        String js = emitAppJs();
+        assertTrue(js.contains("const missing = error.status === 404 || (!error.status && /not found|404/i.test(error.message || \"\"));"),
+                "a 404 on a label lookup is read from error.status");
+        assertTrue(js.contains("const forbidden = !missing && (error.status === 403 || (!error.status && /forbidden|403/i.test(error.message || \"\")));"),
+                "a 403 on a label lookup is read from error.status");
+        assertTrue(js.contains("if (!missing && !forbidden) {"), "only a real failure raises the banner");
+    }
+
+    @Test
     void deleteConfirmationNamesTheRecord() throws Exception {
         String js = emitAppJs();
         assertFalse(js.contains("Delete this record?"));
