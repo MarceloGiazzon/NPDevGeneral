@@ -350,7 +350,9 @@ public class {{entityName}}ServiceBase {
         runtimeSupport.checkOptimisticVersion("{{conceptName}}", existing, source);
         String previousLifecycleStatus = runtimeSupport.captureLifecycleStatus("{{conceptName}}", existing);
         Map<String, Object> updatePayload = runtimeSupport.buildUpdateInvariantPayload("{{conceptName}}", id, existing, source);
-        runtimeSupport.enforceBondTargetTenant("{{conceptName}}", updatePayload, crudCtx);
+        // REG-336: `existing` (the stored row, read above for the merge) lets the check hold only a CHANGED reference to
+        // the target's strict read -- re-sending the stored value keeps today's tenant + existence check.
+        runtimeSupport.enforceBondTargetTenant("{{conceptName}}", updatePayload, crudCtx, existing);
         enforceWithKernel("{{conceptName}}", updatePayload);
         enforceUniqueFields(updatePayload, id);
 {{#codaAllowed}}

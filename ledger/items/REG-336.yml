@@ -51,6 +51,13 @@ detail: |
   may WRITE the source can point it at a target id they know and read its label (UUIDs; documented in UI_CONTRACT as a known limit,
   owner decision pending whether it becomes a boundary or the write path validates the target's read rule); a `via` (business-key)
   reference is enumerable, so it gets no label (no pack declares `via`).
+  CLOSED 2026-11-30 (owner: close it by validating the write): GeneratedCrudRuntimeSupport.enforceBondTargetTenant now holds a
+  reference that a user's CRUD create/update SETS to a new value to the target's STRICT read (ConceptGateway.read: tenant, access.read,
+  field visibility; a `via` anchor through query on the same anchor) whenever the target concept declares access.read; a miss is the
+  same 422 bond_target_not_found a nonexistent id gets. The update passes the stored record it already read for the merge, so a value
+  re-sent unchanged keeps the old tenant + existence check (a lot manager still edits a Lot's quantity). Unchanged too: targets without
+  access.read, built-in targets (never labelled), seeding/scheduler (ExecutionContext.isSystem), in-process callers with no actor and no
+  HTTP request, a support bean without a gateway. Test: GeneratedCrudRuntimeSupportBondTargetReadScopeTest.
 files:
   - NPDevContract/packs/sales/pack.json
   - NPDevContract/packs/purchasing/pack.json

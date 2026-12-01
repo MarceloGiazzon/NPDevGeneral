@@ -284,6 +284,63 @@ class ConceptLabelLookupTest {
         org.junit.jupiter.api.Assertions.assertEquals("C-001", untouched.data().get("code"), "the refused batch must not have written or deleted");
     }
 
+    /**
+     * REG-336 write-then-label oracle through the gateway batch route: a CLERK who may write Lot but not read Warehouse
+     * must not point a Lot at another warehouse (it would then read that warehouse's label from /_labels); a refusal is
+     * a failed row worded exactly like a missing id, re-sending the stored pointer still updates, and a role the
+     * Warehouse read rule lets in may change it. Real GeneratedCrudRuntimeSupport over the same gateway (only the role
+     * gate is stubbed).
+     */
+    @Test
+    void batchUpdateCannotPlantAPointerAtATargetTheWriterCannotRead() throws Exception {
+        CompiledModel model = model();
+        ConceptGatewaySemanticPolicy policy = RuntimeConceptGatewaySemanticPolicies.fromCompiledModel(model);
+        com.npdev.kernel.KernelRunner kernelRunner = new com.npdev.kernel.KernelRunner(
+                (com.npdev.kernel.ports.EventBus) event -> { },
+                new com.npdev.kernel.ports.InvariantEngine() {
+                    @Override
+                    public List<String> evaluate(String entityName, Object payload) {
+                        return List.of();
+                    }
+                });
+        GeneratedCrudRuntimeSupport real = new GeneratedCrudRuntimeSupport(() -> model, kernelRunner, null, null, null, null)
+                .withConceptGateway(gateway).withFieldDefaults(policy);
+        GeneratedCrudRuntimeSupport crud = Mockito.spy(real);
+        Mockito.doNothing().when(crud).checkCrudPermission(anyString(), anyString(), any());
+        MockMvc batch = MockMvcBuilders.standaloneSetup(
+                new ConceptQueryController(contextService, gateway, new ModelHolder(model), crud)).build();
+        org.springframework.test.web.servlet.ResultActions planted;
+
+        caller("bob", "CLERK");
+        planted = batch.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/concepts/Lot/batch")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("[{\"id\":\"l2\",\"fields\":{\"warehouseId\":\"w1\"}},{\"id\":\"l2\",\"fields\":{\"warehouseId\":\"nope\"}}]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.succeeded").value(0))
+                .andExpect(jsonPath("$.results[0].status").value("failed"))
+                .andExpect(jsonPath("$.results[1].status").value("failed"));
+        String body = planted.andReturn().getResponse().getContentAsString();
+        com.fasterxml.jackson.databind.JsonNode results = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body).get("results");
+        org.junit.jupiter.api.Assertions.assertEquals(results.get(1).get("reason").asText(), results.get(0).get("reason").asText(),
+                "an unreadable target and a missing one must be refused in the same words");
+        org.junit.jupiter.api.Assertions.assertEquals("w3", store.findById(T1, "Lot", "l2").orElseThrow().data().get("warehouseId"));
+
+        batch.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/concepts/Lot/batch")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("[{\"id\":\"l2\",\"fields\":{\"code\":\"L2-EDITED\",\"warehouseId\":\"w3\"}}]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].status").value("updated"));
+        org.junit.jupiter.api.Assertions.assertEquals("L2-EDITED", store.findById(T1, "Lot", "l2").orElseThrow().data().get("code"));
+
+        caller("bob", "CLERK", "MANAGER");
+        batch.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/concepts/Lot/batch")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("[{\"id\":\"l2\",\"fields\":{\"warehouseId\":\"w1\"}}]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].status").value("updated"));
+        org.junit.jupiter.api.Assertions.assertEquals("w1", store.findById(T1, "Lot", "l2").orElseThrow().data().get("warehouseId"));
+    }
+
     @Test
     void aMissingGateBeanFailsClosed() throws Exception {
         caller("alice", "CLERK");

@@ -188,6 +188,15 @@ public class ConceptQueryController {
         return response;
     }
 
+    /** The batch route's row id as the UUID the CRUD payload builder takes; null for a non-UUID id. */
+    private static java.util.UUID uuidOrNull(String id) {
+        try {
+            return id == null ? null : java.util.UUID.fromString(id);
+        } catch (IllegalArgumentException notAUuid) {
+            return null;
+        }
+    }
+
     /** {@code ids} from one comma-separated and/or repeated parameter: trimmed, blanks dropped, deduplicated, order
      *  kept; none or more than {@value #MAX_LABEL_IDS} is a 400. */
     static List<String> parseLabelIds(String[] raw) {
@@ -560,6 +569,12 @@ public class ConceptQueryController {
                         Map<String, Object> merged = new LinkedHashMap<>(current.data());
                         merged.putAll(fields);
                         merged.put("id", id);
+                        // REG-336: the same reference check a generated-CRUD update runs (tenant + existence, and the
+                        // target's strict read for a CHANGED reference) -- without it this route could plant a pointer
+                        // that /_labels then answers. A refusal is a failed row worded like a missing target.
+                        crudSupport.enforceBondTargetTenant(concept,
+                                crudSupport.buildUpdateInvariantPayload(concept, uuidOrNull(id), current.data(), fields),
+                                context, current.data());
                         conceptGateway.save(new ConceptWriteRequest(concept, id, context.tenantId(), merged), context);
                         result.put("status", "updated");
                         succeeded++;

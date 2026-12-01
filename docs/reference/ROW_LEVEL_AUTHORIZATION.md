@@ -214,6 +214,11 @@ is stored.
   in this tenant -- denies the write. The reference check runs under the caller's own read scope, so a
   caller who cannot *read* the parent gets `422 bond_target_not_found` before the write rule is reached; give
   the parent a read scope the writers satisfy.
+- **Any reference, not only parents (REG-336).** A generated-CRUD create or update that sets a reference to a NEW value
+  whose target concept declares `access.read` requires the writer to be able to read that target row (on the
+  reference's own anchor, `via` included); otherwise `422 bond_target_not_found`, worded like a missing row. A value
+  the update merely re-sends is not re-checked; targets without `access.read`, built-in targets and seeding keep
+  the tenant + existence check.
 - **Validated at model time.** Both arguments must be quoted names; the first must be a reference field of
   this concept and the second a field of the concept it targets. A malformed call, an unknown field or a
   non-reference first argument is a validation error, not a runtime lockout.

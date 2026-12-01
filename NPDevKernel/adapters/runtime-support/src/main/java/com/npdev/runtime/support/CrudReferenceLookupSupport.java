@@ -115,6 +115,20 @@ final class CrudReferenceLookupSupport {
             Object value,
             ExecutionContext explicitContext
     ) {
+        return existsByAnchorViaConceptGateway(entity, anchor, value, explicitContext, false);
+    }
+
+    // existenceOnly (REG-336): the scalar bond check's tenant + existence question, the one the JDBC engine's
+    // SELECT answers -- an id anchor is read with readForLabel, so the target's own row-level access.read does not
+    // turn an UNCHANGED reference into a refusal (the strict read is GeneratedCrudRuntimeSupport's separate check
+    // for a changed one). A `via` anchor keeps the list below.
+    boolean existsByAnchorViaConceptGateway(
+            CompiledConcept entity,
+            CompiledField anchor,
+            Object value,
+            ExecutionContext explicitContext,
+            boolean existenceOnly
+    ) {
         if (conceptGateway == null) {
             return false;
         }
@@ -122,9 +136,10 @@ final class CrudReferenceLookupSupport {
             ExecutionContext context = explicitContext != null ? explicitContext : resolveCurrentCrudContext();
             String anchorName = anchor.getName();
             if ("id".equalsIgnoreCase(anchorName)) {
-                return conceptGateway.read(
-                        new ConceptReadRequest(entity.getName(), String.valueOf(value), context.tenantId()),
-                        context
+                ConceptReadRequest request = new ConceptReadRequest(entity.getName(), String.valueOf(value), context.tenantId());
+                return (existenceOnly
+                        ? conceptGateway.readForLabel(request, context)
+                        : conceptGateway.read(request, context)
                 ).isPresent();
             }
             return conceptGateway.list(new ConceptListRequest(entity.getName(), context.tenantId()), context)

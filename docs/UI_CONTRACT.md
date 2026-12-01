@@ -60,11 +60,14 @@ a nested object, carries neither and keeps the quiet fallback below).
 - **Who may ask.** A person who can read the *source* record sees the target's display name — nothing else. The route checks
   the caller's read right on the source concept, not on the target. Built-in concepts (identity, admin) are never served this
   way (403). The caller must be able to SEE a source record that holds the id, so for a person who can only READ the source, the
-  source's own tenant, row and field rules decide which ids are answered. **Known limit:** a person who can also WRITE the source
-  can point it at a target id they already know and then read that target's label (a write is checked for tenant and existence of
-  the target, not for the target's read rule). Ids are UUIDs, so this needs an id the person already holds; for that reason a
-  reference matched on a business-key anchor (`via`, enumerable) gets no label from this route at all and keeps the quiet
-  `<missing>` / raw-id fallback. On the target, tenant isolation and field rules still apply (a `sensitive` or access-ruled label field gives
+  source's own tenant, row and field rules decide which ids are answered. **A write cannot plant a pointer:** when a person's
+  create or update SETS a reference to a new value and the target concept declares an `access.read`, the target must be one that
+  person could read (tenant, the target's `access.read`, field visibility); otherwise the write is refused with the same
+  `422 bond_target_not_found` a nonexistent id gets, so "forbidden" and "does not exist" look alike. An update that re-sends the
+  value already stored is not re-checked (editing a Lot's quantity still works for a person who cannot read its Warehouse); a
+  target with no `access.read`, a built-in target, and model seeding keep the plain tenant + existence check. A reference matched
+  on a business-key anchor (`via`, enumerable) is checked on the same anchor, and still gets no label from this route at all (it
+  keeps the quiet `<missing>` / raw-id fallback). On the target, tenant isolation and field rules still apply (a `sensitive` or access-ruled label field gives
   no label), but the target concept's own `access.read` is deliberately not evaluated: in the packs that rule is where a role is
   kept out of the target, and a label must not need it.
 - **What comes back.** `rows` maps each id you sent to the label fields only (never the target's other columns), plus

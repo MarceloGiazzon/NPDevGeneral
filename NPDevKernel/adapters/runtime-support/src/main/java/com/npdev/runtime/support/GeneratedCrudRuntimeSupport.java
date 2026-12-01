@@ -493,6 +493,27 @@ public final class GeneratedCrudRuntimeSupport {
      * same existence-plus-tenant guarantee.
      */
     public void enforceBondTargetTenant(String entityName, Map<String, Object> payload, ExecutionContext context) {
+        enforceBondTargetTenant(entityName, payload, context, null);
+    }
+
+    /**
+     * REG-336 (write-then-label oracle, closed 2026-11-30): as {@link #enforceBondTargetTenant(String, Map,
+     * ExecutionContext)}, plus -- for a reference whose TARGET concept declares a concept-level {@code access.read}
+     * -- the target must be one the caller could STRICTLY read ({@link ConceptGateway#read}: tenant, the target's
+     * {@code access.read}, field visibility), else the same {@code bond_target_not_found} refusal a missing row gets,
+     * so "forbidden" and "does not exist" stay indistinguishable. Without it, a role that may write the source but not
+     * read the target could point the reference at any target id it knows and read that target's label back through
+     * {@code GET /api/concepts/_labels} (whose pointer proof is "a source row the caller can see holds the id").
+     * <p>
+     * Only a value that CHANGES is held to the strict read: {@code existing} is the stored record on an update (null on
+     * a create), and a reference equal to its stored value keeps today's tenant + existence check, so a caller who
+     * cannot read the target can still edit the record's other fields while the form re-sends the reference. A target
+     * with no {@code access.read}, a built-in pack target (identity/workspace/tracing: never labelled), a platform
+     * principal (seeding, the scheduler) and a non-request caller with no actor keep today's behaviour too, as does a
+     * support bean without a ConceptGateway.
+     */
+    public void enforceBondTargetTenant(String entityName, Map<String, Object> payload, ExecutionContext context,
+                                        Object existing) {
         boolean inMemoryBusinessData = entityManager == null && conceptGateway != null;
         if (payload == null || (!inMemoryBusinessData && dataSource == null)) {
             return;
@@ -523,13 +544,20 @@ public final class GeneratedCrudRuntimeSupport {
             if (anchor == null) {
                 continue;
             }
-            boolean exists = inMemoryBusinessData
-                    ? referenceLookupSupport.existsByAnchorViaConceptGateway(targetEntity, anchor, rawValue, context)
-                    : bondTargetExistsForTenant(
-                            SqlIdentifierSupport.tableName(targetEntity),
-                            SqlIdentifierSupport.columnName(anchor),
-                            rawValue,
-                            callerTenant);
+            boolean strict = requiresStrictTargetRead(targetEntity, context)
+                    && !referenceUnchanged(entity, field, rawValue, existing);
+            boolean exists;
+            if (strict) {
+                exists = strictlyReadableTarget(targetEntity, anchor, rawValue, context);
+            } else {
+                exists = inMemoryBusinessData
+                        ? referenceLookupSupport.existsByAnchorViaConceptGateway(targetEntity, anchor, rawValue, context, true)
+                        : bondTargetExistsForTenant(
+                                SqlIdentifierSupport.tableName(targetEntity),
+                                SqlIdentifierSupport.columnName(anchor),
+                                rawValue,
+                                callerTenant);
+            }
             if (!exists) {
                 throw new InvariantViolationException(List.of(new InvariantViolationDetail(
                         "bond_target_not_found",
@@ -540,6 +568,81 @@ public final class GeneratedCrudRuntimeSupport {
                         false
                 )));
             }
+        }
+    }
+
+    /** REG-336: whether a reference to {@code target} written by {@code context} must pass the strict read. */
+    private boolean requiresStrictTargetRead(CompiledConcept target, ExecutionContext context) {
+        if (conceptGateway == null || target == null || context == null) {
+            return false;
+        }
+        // Built-in pack concepts (identity::User for createdBy/assignee, ...) are never labelled by /_labels, so pointing
+        // at one discloses nothing; their writers keep today's check.
+        if (com.npdev.dsl.v1.compiled.ReferenceLabelSpec.isBuiltinPackConcept(target.getName())) {
+            return false;
+        }
+        // Platform principals (seeding, the cron scheduler) -- recognised by instance identity, never by a spoofable id.
+        if (ExecutionContext.isSystem(context)) {
+            return false;
+        }
+        // No actor and no HTTP request: in-process code calling the service outside any request (the CRUD context
+        // resolver answers anonymous() there). An anonymous caller INSIDE a request is still checked (fail closed).
+        if (!context.hasActor() && !(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes)) {
+            return false;
+        }
+        // The gateway's own semantic policy decides (it is what the strict read evaluates); the compiled model's
+        // access.read is the fallback when no policy is wired, and an OR so a wrapper whose hasRowReadScope still
+        // answers the interface default (false) can never switch the check off.
+        boolean modelDeclaresReadRule = target.getAccess() != null && target.getAccess().getRead() != null
+                && !target.getAccess().getRead().isBlank();
+        return modelDeclaresReadRule || (fieldDefaults != null && fieldDefaults.hasRowReadScope(target.getName()));
+    }
+
+    /** REG-336: true when an update re-sends the reference value the stored record already holds. */
+    private boolean referenceUnchanged(CompiledConcept entity, CompiledField field, Object incoming, Object existing) {
+        if (existing == null) {
+            return false;
+        }
+        Object stored = readObjectValue(existing, field.getName());
+        if (stored == null) {
+            return false;
+        }
+        Object normalizedStored = normalizeFieldValue(entity, field, stored);
+        return Objects.equals(normalizedStored, incoming)
+                || String.valueOf(normalizedStored).equals(String.valueOf(incoming));
+    }
+
+    /**
+     * REG-336: the strict read of the target the reference names, on the same anchor the existence check uses (the
+     * target id, or the {@code via} business-key field): the id through {@link ConceptGateway#read}, a {@code via}
+     * anchor through {@link ConceptGateway#query} (row-level read applied per row) and only where the anchor field
+     * itself is visible to the caller. A gateway access denial is "not found"; any other failure throws (REG-288).
+     */
+    private boolean strictlyReadableTarget(CompiledConcept target, CompiledField anchor, Object value,
+                                           ExecutionContext context) {
+        String anchorName = anchor.getName();
+        try {
+            if (anchor.isId() || "id".equalsIgnoreCase(anchorName)) {
+                return conceptGateway.read(
+                        new com.npdev.kernel.concepts.ConceptReadRequest(target.getName(), String.valueOf(value), context.tenantId()),
+                        context
+                ).isPresent();
+            }
+            com.npdev.kernel.concepts.ConceptQuery query = new com.npdev.kernel.concepts.ConceptQuery(
+                    List.of(com.npdev.kernel.concepts.ConceptQuery.Filter.eq(anchorName, value)),
+                    List.of(), 0, com.npdev.kernel.concepts.ConceptQuery.MAX_LIMIT);
+            return conceptGateway.query(
+                            new com.npdev.kernel.concepts.ConceptQueryRequest(target.getName(), context.tenantId(), query),
+                            context)
+                    .items().stream()
+                    .anyMatch(record -> record.data() != null
+                            && com.npdev.runtime.support.crud.valuecoercion.ValueCoercionSupport.referenceValuesEqual(
+                                    record.data().get(anchorName), value));
+        } catch (com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException denied) {
+            return false;
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException(
+                    "Checking reference target " + target.getName() + " through the ConceptGateway failed", failure);
         }
     }
 
