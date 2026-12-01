@@ -1,19 +1,24 @@
 {
-  "closedAt": "2026-12-01T01:34:16.1247255Z",
+  "closedAt": "2026-12-01T10:56:49.8506673Z",
   "branch": "main",
-  "head": "090ffb440",
-  "headSubject": "fix(crud): a write cannot plant a reference to a target the writer cannot read (closes the write-then-label oracle)",
-  "summary": "Built and shipped option A, the label-only reference lookup (GET /api/concepts/_labels, ConceptGateway.readForLabel, ReferenceLabelSpec, browser fallback, workshop reference-reach). The real-app test found a defect unit tests missed (target access.read carries the role rule) and a security hole (page, export.csv and batch let any signed-in role read identity::Credential), both fixed; then the write-then-label oracle was closed by validating reference writes. Commits f0318b7f2 and 090ffb440 are on origin/main. Also wrote the e-signature and boleto spec and saved the rule that subagents default to Sonnet and Opus (deep) only when the owner asks.",
-  "nextStep": "In a FRESH session with no other agent running Gradle or restaging libs: author e-signature 1.1.0 and boleto 1.1.0 from D:\\WorkSpace\\NPDev\\PackWorkshop\\wave9\\p2-esignature-boleto-spec.md (owner accepted its 3 decisions: dependency chain boleto to receivables to payments to pix-charge, 1.1.0 data-only with flows in 1.2.0, evidence and return files editable by documentAdmin, receivablesManager and ADMIN with reviewNotes). Hand-write the 1.1.0 folders because w3_build.py hard-codes 1.0.0, test them under locked_test.py to rung probed, then rebuild the ~9 sample apps that depend on them. After that: P3 builder pre-flight in w3_build.py, P4 clinic 1.1.0, then the pilot (event-checkin, barbershop, lab) with 3 general-purpose agents, never deep. Before that, optionally run python scripts/quality/run_selected.py --level low once, because it was not re-run after commit 090ffb440.",
-  "plan": "D:\\WorkSpace\\NPDev\\PackWorkshop\\wave9\\PLAN.md (wave 9) and D:\\WorkSpace\\NPDev\\PackWorkshop\\wave9\\p2-esignature-boleto-spec.md (P2 spec, nothing authored yet)",
+  "head": "af5d1265e",
+  "headSubject": "chore(security-sweep): triage the REG-336 access-denied catch and the REG-363 kernelControlled guards",
+  "summary": "REG-363 fixed and closed (4e4280ecc): the access.write rule now answers before unique, invariant and bond checks on create and update (generator test red then green, probes 103, 165 of 165 behavior probes). w3_build.py checklist lines fixed, AGENT_BRIEF.md round 1 lessons added. ROUND1 table in sample_apps_v2.py adds the 19 round 1 packs to 16 apps; all 16 composed and were built for real on the restaged generator, all GREEN (seed full, walkthrough rows, 0 console errors). Roadmap: 7 packs now module, clinical-record-retention folded into clinic, catalog regenerated. Full local gate: generator, runtimeHost, kernel passed; aiKnowledge failed only on local CRLF shebang files (fixed locally, blobs were LF). CI red on the previous commit was the untriaged REG-336 catch in the security sweep; triaged in af5d1265, and all 6 workflows are green on af5d1265. Nothing published to the NPR.",
+  "nextStep": "(1) Owner decision: publish the 19 wave 9 packs and the three 1.1.0 packs from D:\\WorkSpace\\NPDev\\PackWorkshop\\npr-staging\\packs to the NPR (held, public and hard to undo). (2) Optionally regenerate the sample-apps evidence: python D:\\WorkSpace\\NPDev\\PackWorkshop\\authoring\\compose_apps.py (all 22), then build_sample_apps_md.py, build_team_page.py, build_team_zip.py. (3) A later rentals pack version can drop the Lease.guarantee workaround now that REG-363 is fixed. (4) Wave 9 round 2: mrp, payroll-br, accounting-br, marketplace were deferred until bank-reconciliation passed, which it has.",
+  "plan": "",
   "blocked": "",
-  "verified": "Ran BEFORE the final changes (state of the label-read fix, before the via and queryForLabel removal, the page role gate and the write validation): run_selected level low, all PASSED: dsl full suite, check-ui-i18n, behavior probes, canary plus conformance-generate plus panel provenance, exposure matrix, twin-pair. Ran AFTER the final changes: kernel concepts tests 170, runtime-support 19 classes 100 tests (11 new), generator ServiceBase tests 12, RuntimeHost 49 tests including ConceptLabelLookupTest 19, ReferenceLabelSpecTest, workshop tests 107 (7 new), doc-inventory, no-markdown-reads, record-surfaces, ui-i18n, twin-pair; live on a rebuilt pharmacy-chain app: seeds 234 of 234, walkthrough 11 of 11, 0 console errors, labels 17 of 17, page returns 403 for plain roles on identity concepts, write validation 13 of 13. NOT run: the full run_selected set or run-all-gates after the last change, Postgres, the in-process readers (GatewayConceptReads, GlobalSearchService, panels still use the allow-all evaluator), and the root cause of an intermittent Cant-reach-the-server banner seen in 2 of 11 browser runs is unproven.",
-  "dirtyCount": 0,
-  "dirtyFiles": [],
+  "verified": "none",
+  "dirtyCount": 5,
+  "dirtyFiles": [
+    " M NPDevCli/npdev_pack_probe_derive.py",
+    " M NPDevCli/npdev_pack_slice.py",
+    " M ledger/session-state/current.json",
+    " M ledger/session-state/history.jsonl",
+    " M scripts/ai/bench/pack_slice_arm.py"
+  ],
   "unpushed": 0,
   "landedCommits": [
-    "090ffb440 fix(crud): a write cannot plant a reference to a target the writer cannot read (closes the write-then-label oracle)",
-    "f0318b7f2 feat(refs): label-only reference lookup (_labels) + fix: role gate on /page, /export.csv and /batch",
-    "44ad19b25 docs(ledger): session handoff -- 22 apps rebuilt on the restaged generator, wave 9 planned by four agents, 133 unreadable cross-pack references found, owner decision pending"
+    "af5d1265e chore(security-sweep): triage the REG-336 access-denied catch and the REG-363 kernelControlled guards",
+    "4e4280ecc fix(crud): a caller who may not write is refused 403 before any unique, invariant or bond answer (REG-363)"
   ]
 }
