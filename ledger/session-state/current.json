@@ -1,24 +1,21 @@
 {
-  "closedAt": "2026-12-01T10:56:49.8506673Z",
+  "closedAt": "2026-12-01T16:26:09.9083052Z",
   "branch": "main",
-  "head": "af5d1265e",
-  "headSubject": "chore(security-sweep): triage the REG-336 access-denied catch and the REG-363 kernelControlled guards",
-  "summary": "REG-363 fixed and closed (4e4280ecc): the access.write rule now answers before unique, invariant and bond checks on create and update (generator test red then green, probes 103, 165 of 165 behavior probes). w3_build.py checklist lines fixed, AGENT_BRIEF.md round 1 lessons added. ROUND1 table in sample_apps_v2.py adds the 19 round 1 packs to 16 apps; all 16 composed and were built for real on the restaged generator, all GREEN (seed full, walkthrough rows, 0 console errors). Roadmap: 7 packs now module, clinical-record-retention folded into clinic, catalog regenerated. Full local gate: generator, runtimeHost, kernel passed; aiKnowledge failed only on local CRLF shebang files (fixed locally, blobs were LF). CI red on the previous commit was the untriaged REG-336 catch in the security sweep; triaged in af5d1265, and all 6 workflows are green on af5d1265. Nothing published to the NPR.",
-  "nextStep": "(1) Owner decision: publish the 19 wave 9 packs and the three 1.1.0 packs from D:\\WorkSpace\\NPDev\\PackWorkshop\\npr-staging\\packs to the NPR (held, public and hard to undo). (2) Optionally regenerate the sample-apps evidence: python D:\\WorkSpace\\NPDev\\PackWorkshop\\authoring\\compose_apps.py (all 22), then build_sample_apps_md.py, build_team_page.py, build_team_zip.py. (3) A later rentals pack version can drop the Lease.guarantee workaround now that REG-363 is fixed. (4) Wave 9 round 2: mrp, payroll-br, accounting-br, marketplace were deferred until bank-reconciliation passed, which it has.",
-  "plan": "",
-  "blocked": "",
-  "verified": "none",
-  "dirtyCount": 5,
+  "head": "4553ed51b",
+  "headSubject": "docs(ledger): session handoff -- REG-363 fixed, 16 sample apps rebuilt with the round 1 packs, CI green on af5d1265",
+  "summary": "Finished the plan while the owner was away: REG-363 fixed and closed (4e4280ecc, write rule answers before unique/invariant/bond), 16 sample apps rebuilt with the 19 round 1 packs all GREEN, roadmap and catalog updated, security-sweep triage (af5d1265) turned CI green. Then rebuilt the sample-apps evidence (22 apps composed, SAMPLE_APPS.md, team page, 92 MB zip) outside the repo; the republish of the private team artifact was blocked by the auto-mode permission check.",
+  "nextStep": "Ask the owner whether the 88 app screenshots in D:\\WorkSpace\\NPDev\\PackWorkshop\\sample-apps-share\\site may be republished to artifact https://claude.ai/artifact/C1DCG1YwkitCSj93BXv1sJ (the publish was denied as possible sensitive-information leakage; the page is built, copy it to the scratchpad and republish the same url if yes). Then the owner decisions: publish the 19 wave 9 packs and the three 1.1.0 packs from D:\\WorkSpace\\NPDev\\PackWorkshop\\npr-staging\\packs to the NPR (held, public). Optional after that: rentals pack version without the Lease.guarantee workaround, and wave 9 round 2 packs (mrp, payroll-br, accounting-br, marketplace).",
+  "plan": "D:\\WorkSpace\\NPDev\\PackWorkshop\\wave9\\PLAN.md",
+  "blocked": "Republishing the private team artifact C1DCG1YwkitCSj93BXv1sJ: denied by the auto-mode classifier (sensitive information leakage); needs the owner's yes.",
+  "verified": "RAN: ServiceBaseWriteScopeBeforeUniqueTest red then green; ServiceBase* generator tests; behavior probes 165 of 165 (new probes 103 pass); check-dsl-coverage, check-dsl-behavior-witness, check-twin-pair, doc-inventory, no-markdown-reads, record-surfaces, schema-mirror; run-all-gates: generator, runtimeHost, kernel passed, aiKnowledge failed only on local CRLF shebang files (fixed locally, blobs LF); 16 sample apps built for real, all GREEN (seed full, walkthrough rows, 0 console errors); CI on 4553ed51b all 6 workflows green (Engine support after a rerun of a Maven 429). NOT RUN: DSL tests, canary boot smoke, exposure matrix, h2local/Postgres variant of probe 103, the new probe against the old template.",
+  "dirtyCount": 3,
   "dirtyFiles": [
     " M NPDevCli/npdev_pack_probe_derive.py",
     " M NPDevCli/npdev_pack_slice.py",
-    " M ledger/session-state/current.json",
-    " M ledger/session-state/history.jsonl",
     " M scripts/ai/bench/pack_slice_arm.py"
   ],
   "unpushed": 0,
   "landedCommits": [
-    "af5d1265e chore(security-sweep): triage the REG-336 access-denied catch and the REG-363 kernelControlled guards",
-    "4e4280ecc fix(crud): a caller who may not write is refused 403 before any unique, invariant or bond answer (REG-363)"
+    "4553ed51b docs(ledger): session handoff -- REG-363 fixed, 16 sample apps rebuilt with the round 1 packs, CI green on af5d1265"
   ]
 }
