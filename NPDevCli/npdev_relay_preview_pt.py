@@ -95,6 +95,7 @@ TEMPLATES_PT = {
     "PACK_NEW": "Nada é substituído: este é um pacote novo.",
     "PACK_NEW_VERSION": "A versão {old} passa a ser a {new}{change_text}.",
     "PACK_ACCESS": "{label}: visto por {read_text}; alterado por {write_text}.",
+    "PACK_ACCESS_DELETE": "{label}: excluído por {delete_text}.",
     "PACK_LIFECYCLE": "{label} passa por: {states_text}.",
     "PACK_QUERY": "Busca {name}: lê registros de {concept}.",
     "PACK_NEEDS": "Pede ao app que o usar: {names_text}.",
@@ -192,6 +193,8 @@ def _line_text(code: str, p: dict):
     if code == "PACK_ACCESS":
         return template.format(label=p["label"], read_text=_who_pt(p["read_kind"], p["read_roles"]),
                                write_text=_who_pt(p["write_kind"], p["write_roles"]))
+    if code == "PACK_ACCESS_DELETE":
+        return template.format(label=p["label"], delete_text=_who_pt(p["delete_kind"], p["delete_roles"]))
     if code == "PACK_LIFECYCLE":
         return template.format(label=p["label"], states_text=_join(p["states"]))
     if code == "PACK_NEEDS":

@@ -34,13 +34,16 @@ detail: |
   ORACLE MEASUREMENT (probe cf-delete-rule-answer-for-a-caller-who-cannot-read-the-row): a caller who cannot read a row gets 404 on delete, and 404 for a missing id too: no existence oracle on delete.
   LIMITS / FOLLOW-UPS: restore of a soft-deleted row is a direct store call gated only by the coarse DELETE permission and is NOT gated by access.delete (decision D3, later). The generated grid cannot evaluate
   the rule per row, so the delete button is still shown; the server refusal (403) reaches the user (decision D4, later). A database cascade bypasses the child's rule (warned, not blocked). The relay's
-  human-readable PACK_ACCESS preview line does not yet say who may delete.
+  human-readable PACK_ACCESS preview line did not say who may delete: fixed afterwards (PACK_ACCESS_DELETE, en and pt, only when a pack declares access.delete; REG-365 = restore, REG-366 = the UI button).
   VERIFICATION 2026-12-01: dsl, kernel and targeted generator/Python tests green (RED first, see the guard); canonical JSON of dsl-conformance-max byte-identical before/after; run_selected (11 commands incl. the
   full behaviour-probe set, canary, ride-hailing exposure matrix) green. scripts/quality/run-shell-scenarios.ps1 failed twice during implementation on net::ERR_NETWORK_CHANGED browser errors (a different set of
   routines each run, no baseline) and was re-run by the Opus reviewer on a quiet network: all five golden scenarios passed against dsl-conformance-max with the new WidgetPostingSlot concept, accessibility baseline kept
   (3m51s, digest D:\WorkSpace\NPDev\Build\digest-logs\20261201T204814Z-pwsh--NoProfile--File.log), so the failures were environmental. The generator gate (scripts/quality/run-generator-gate.ps1, 7m52s, 853 emitted files
   clean, deterministic generation) passed after the change. Not run: whole runtimehost-core tests, full NPDevCli/NPDevMcp suites, aiKnowledge (daily gate).
-  Phase 2 (not done here): re-issue the five packs that carry the "DELETE to ADMIN only" limitation with access.delete rules.
+  Phase 2 DONE 2026-12-01 (pack workshop, outside the repo): the five packs that carried the "DELETE to ADMIN only" limitation were re-issued with access.delete rules, each BROWSED in the workshop ladder and
+  machine-promoted to npr-staging (NOT published to the public NPR): accounting-br 1.0.1 (72 probe steps), payroll-br 1.0.1 (103), mrp 1.0.1 (102), marketplace 1.0.1 (94), rentals 1.2.0 (110). Every delete
+  refusal is paired with a delete the same role may do. PayItem, JournalLine and the other concepts whose delete would only repeat their write rule were left without a delete rule on purpose. Runtime note: the
+  staged generator runtime that app builds read (AppGen\generator-runtime\current) had to be re-staged with -RuntimeRoot first; its dsl jar was stale.
 guard:
   kind: test
   ref: NPDevKernel/kernel/src/test/java/com/npdev/kernel/concepts/DefaultConceptGatewayDeleteRuleTest.java

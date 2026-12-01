@@ -206,6 +206,26 @@ class IngestPackTests(EngineCase):
         concept["access"] = {**(concept.get("access") or {}), "delete": "$user.roles.contains('ADMIN')"}
         self.assertIn("May delete: <b>ADMIN</b>", npdev_pack_sheet.render(ruled))
 
+    def test_the_plain_preview_says_who_may_delete_only_when_the_pack_declares_it_in_both_languages(self):
+        """REG-364: a PACK_ACCESS_DELETE line next to PACK_ACCESS, English and Portuguese, absent without access.delete."""
+        import copy
+        import npdev_pack_sheet as sheet
+        import npdev_relay_preview_pt as pt
+
+        plain = sheet.plain_preview(copy.deepcopy(GOOD))
+        self.assertNotIn("PACK_ACCESS_DELETE", [l["code"] for l in plain["lines"]])
+        ruled = copy.deepcopy(GOOD)
+        concept = ruled["concepts"][0]
+        concept["access"] = {**(concept.get("access") or {}), "delete": "$user.roles.contains('ADMIN')"}
+        preview = sheet.plain_preview(ruled)
+        self.assertEqual([l["code"] for l in preview["lines"]].count("PACK_ACCESS_DELETE"), 1)
+        english = " ".join(preview["sentences"])
+        self.assertIn("removed by ADMIN.", english)
+        self.assertNotIn("$user", english)  # no expression syntax reaches a person
+        portuguese = " ".join(pt.localize_preview(preview, "Portuguese (Brazil)")["sentences"])
+        self.assertIn("excluído por ADMIN.", portuguese)
+        self.assertNotIn("removed by", portuguese)
+
 
 class RealValidatorTests(EngineCase):
     def setUp(self):

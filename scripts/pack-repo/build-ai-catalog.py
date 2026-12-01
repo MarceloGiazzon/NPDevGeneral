@@ -126,18 +126,22 @@ def concept_text(concept: dict) -> str:
 
 
 def role_text(token: str, doc: dict) -> str:
-    writes, reads = [], []
+    writes, reads, deletes = [], [], []
     for concept in doc.get("concepts", []):
         access = concept.get("access") or {}
         if f"role('{token}')" in str(access.get("write", "")):
             writes.append(concept["name"])
         if f"role('{token}')" in str(access.get("read", "")):
             reads.append(concept["name"])
+        if f"role('{token}')" in str(access.get("delete", "")):
+            deletes.append(concept["name"])
     bits = []
     if writes:
         bits.append("writes " + ", ".join(writes[:3]))
     if reads:
         bits.append("reads " + ", ".join(reads[:3]))
+    if deletes:
+        bits.append("deletes " + ", ".join(deletes[:3]))
     return f"{token} -> " + ("; ".join(bits) if bits else "see the pack's access rules")
 
 

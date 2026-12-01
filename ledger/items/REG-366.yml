@@ -1,0 +1,20 @@
+id: REG-366
+title: >-
+  The generated screens still offer a Delete button on a row that access.delete refuses: the grid cannot evaluate the rule per row, so a person clicks, waits and gets a 403
+type: GAP
+severity: LOW
+status: OPEN
+opened: 2026-12-01
+source: >-
+  REG-364 (optional access.delete), open follow-up D4 recorded in its detail: the server enforces the rule (a refused delete answers 403, probed), but no per-row "can delete" hint reaches the generated UI.
+surface: generator/ui, runtimehost
+files:
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/business-ui-app.mustache
+detail: |
+  WHAT: the generated grid and form show Delete wherever the coarse permission allows it. With access.delete the answer depends on the stored row (status, owner, parent), which the browser does not know, so the
+  button is shown for a posted or paid row and the server answers 403 after the click. The 403 reaches the person as the usual refusal message; nothing is lost or leaked.
+  WHY IT MATTERS: usability only (a button that cannot work, and a wasted round trip). Security is not affected: the rule is enforced server-side on every delete path.
+  OPTIONS: (a) leave it and keep the plain refusal text; (b) the list/get response carries a per-row hint such as `_can` {delete: bool} computed by the same gateway call that judges the rule (one extra rule
+  evaluation per row, needs a size/cost check on large grids); (c) hide the button only for rows whose status is a lifecycle terminal state (cheap, covers the common case, not exact).
+  DECISION NEEDED (owner): which option. Default recommendation: (a) now; revisit (b) when a screen shows many rows with a delete rule. Any text added to the generated UI needs an English and a Portuguese catalogue id.
+  NOT DONE: nothing is changed here.

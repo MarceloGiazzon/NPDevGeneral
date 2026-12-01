@@ -302,6 +302,11 @@ def plain_preview(pack: dict, base: dict | None = None, gate: dict | None = None
         (read_kind, read_roles), (write_kind, write_roles) = who_kind(access.get("read")), who_kind(access.get("write"))
         lines.append(_line("PACK_ACCESS", f"{label}: seen by {_who_en(read_kind, read_roles)}; changed by {_who_en(write_kind, write_roles)}.",
                            label=label, read_kind=read_kind, read_roles=read_roles, write_kind=write_kind, write_roles=write_roles))
+        # REG-364: access.delete is its own rule; said only when the pack declares one (absent, a delete follows the write rule)
+        if isinstance(access.get("delete"), str) and access["delete"].strip():
+            delete_kind, delete_roles = who_kind(access.get("delete"))
+            lines.append(_line("PACK_ACCESS_DELETE", f"{label}: removed by {_who_en(delete_kind, delete_roles)}.",
+                               label=label, delete_kind=delete_kind, delete_roles=delete_roles))
         life = concept.get("lifecycle")
         if isinstance(life, dict) and life.get("states"):
             states = [label_of(s, str(s.get("value", "?"))) for s in life["states"] if isinstance(s, dict)]

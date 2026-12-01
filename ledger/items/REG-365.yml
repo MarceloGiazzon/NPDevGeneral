@@ -1,0 +1,22 @@
+id: REG-365
+title: >-
+  A soft-deleted row can be restored by anyone who holds the coarse DELETE permission, whatever the concept's access.delete rule says: restore is a direct store call and the delete rule is never asked
+type: GAP
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-01
+source: >-
+  REG-364 (optional access.delete), open follow-up D3 recorded in its detail: the implementation gates the delete path (gateway.delete, hard and soft) but not the restore of a soft-deleted row.
+surface: kernel/concepts
+files:
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/DefaultConceptGateway.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports/ConceptStore.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/ConceptGatewaySemanticPolicy.java
+detail: |
+  WHAT: a concept with softDelete and an access.delete rule refuses the delete of a row the rule does not admit, but a row that WAS deleted (while its status allowed it) can be brought back by a caller whose
+  only credential is the coarse concept.delete permission, because restore goes straight to the store and never consults ConceptGatewaySemanticPolicy.isRowDeletable (or any rule).
+  WHY IT MATTERS: low today. Of the workshop packs only 2 declare softDelete at all (counted 2026-12-01; none of the five packs re-issued with access.delete does), and no generated screen calls restore for a role that could not delete the row. It becomes a real hole the day a pack combines
+  softDelete with access.delete to keep history: a manager who may delete a DRAFT row could also revive a row an admin deleted.
+  DECISION NEEDED (owner): gate restore by the SAME access.delete rule (judged on the stored, deleted row), or by access.write, or leave it to the coarse permission and say so in the guide. Default
+  recommendation: the same access.delete rule, because "who may remove a row" and "who may bring it back" should not differ silently.
+  NOT DONE: nothing is changed here. The workshop guide says restore is not gated yet (guide bullet "Who may DELETE a row").

@@ -237,7 +237,7 @@ row afterwards. `access.delete` closes that gap. It is optional:
 ```json
 "access": {
   "write":  "ownerEmail == $user.id",
-  "delete": "$user.roles.contains('ADMIN') || (ownerEmail == $user.id && status != 'POSTED')"
+  "delete": "$user.roles.contains('ADMIN') || ownerEmail == $user.id && status != 'POSTED'"
 }
 ```
 
