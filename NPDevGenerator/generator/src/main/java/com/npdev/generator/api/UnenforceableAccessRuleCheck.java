@@ -98,6 +98,9 @@ final class UnenforceableAccessRuleCheck {
         if (hasText(concept.getAccess().getWrite())) {
             declared.add("access.write");
         }
+        if (hasText(concept.getAccess().getDelete())) {
+            declared.add("access.delete");
+        }
         return declared;
     }
 

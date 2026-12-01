@@ -593,7 +593,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
         // thrown before authorization ever ran. The previous-record FETCH above stays (enforceRowWritable
         // needs it); only the semantic-validation USE of that data must wait until authorization passes.
         enforcePermission(effectiveContext, "concept.delete", request.conceptName(), "CONCEPT_DELETE", request.id());
-        enforceRowWritable(requestContext, "CONCEPT_DELETE");
+        // REG-364: a declared access.delete judges the stored row; without one this is the write rule, as before.
+        enforceRowDeletable(requestContext, "CONCEPT_DELETE");
 
         ConceptSemanticDecision decision = evaluateRuleProfiles(
                 requestContext,
@@ -862,6 +863,18 @@ public final class DefaultConceptGateway implements ConceptGateway {
         if (semanticPolicy.isRowWritable(requestContext, store::findById)) {
             return;
         }
+        denyRowScope(requestContext, action);
+    }
+
+    /** REG-364: the delete twin of {@link #enforceRowWritable}: same refusal, code, audit and trace. */
+    private void enforceRowDeletable(ConceptGatewayRequestContext requestContext, String action) {
+        if (semanticPolicy.isRowDeletable(requestContext, store::findById)) {
+            return;
+        }
+        denyRowScope(requestContext, action);
+    }
+
+    private void denyRowScope(ConceptGatewayRequestContext requestContext, String action) {
         ExecutionContext context = requestContext.executionContext();
         String message = "Concept Gateway denied row-level write access for concept " + requestContext.conceptName();
         audit(context, action, requestContext.conceptName(), requestContext.id(), "DENIED", "row_scope_denied", requestContext.tenantId());

@@ -98,6 +98,17 @@ class UnenforceableAccessRuleCheckTest {
         assertTrue(rejected.getMessage().contains("config.json"), rejected.getMessage());
     }
 
+    /** REG-364: access.delete is enforced by the same kernel gate, so it is just as unenforceable without it. */
+    @Test
+    void aDeleteRuleWithKernelControlDisabledIsRejected() throws Exception {
+        String deleteOnly = WITH_ACCESS_RULES.replace("\"write\":", "\"delete\":");
+        IllegalStateException rejected = assertThrows(IllegalStateException.class,
+                () -> UnenforceableAccessRuleCheck.verify(compile(deleteOnly), kernelControlled(false)));
+
+        assertTrue(rejected.getMessage().contains("access.delete"), rejected.getMessage());
+        assertTrue(rejected.getMessage().contains("Ticket"), rejected.getMessage());
+    }
+
     @Test
     void accessRulesWithKernelControlEnabledGenerateNormally() throws Exception {
         // The default, and by far the common case -- it must not become collateral damage.

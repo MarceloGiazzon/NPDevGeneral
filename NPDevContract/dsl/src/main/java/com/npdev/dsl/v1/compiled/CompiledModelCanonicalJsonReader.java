@@ -942,7 +942,9 @@ public final class CompiledModelCanonicalJsonReader {
                 ? null
                 : new CompiledPublicRead(optionalText(publicNode, "where"), toStringList(publicNode.get("fields")),
                         optionalText(publicNode, "scope"));
-        return new CompiledConceptAccess(optionalText(node, "read"), optionalText(node, "write"), publicRead);
+        // REG-364: access.delete, the reader half of the canonical pair (twin-pair rule concept-access-delete-seams).
+        return new CompiledConceptAccess(optionalText(node, "read"), optionalText(node, "write"),
+                optionalText(node, "delete"), publicRead);
     }
 
     /** PACK-2 (ledger; PACK-ROADMAP.md card PK-1 steps 5-7): reads {@code origin:

@@ -357,6 +357,17 @@ def lint_pack(path: Path) -> tuple[list[str], list[str]]:
         if not access:
             warnings.append(f"{c['name']}.access - the concept has no access rule of its own, so it relies on the consuming app's "
                             f"roles - add access.read / access.write, or open it on purpose with \"true\"")
+        # REG-364: a database cascade deletes (nullify rewrites) child rows WITHOUT their own row rules, so a child's
+        # access.delete (or a parentField write rule) only guards a direct delete -- guard the parent or use restrict.
+        guard = "access.delete" if access.get("delete") else ("the parentField rule in access.write" if "parentField(" in write else "")
+        if guard:
+            for fld in c.get("fields", []):
+                ref = fld.get("reference") if isinstance(fld, dict) else None
+                on_delete = (ref or {}).get("onDelete") if isinstance(ref, dict) else None
+                if on_delete in ("cascade", "nullify"):
+                    warnings.append(f"{c['name']}.access.delete - {guard} is not consulted when {ref.get('target')} is deleted "
+                                    f"(onDelete {on_delete}: the database {'deletes' if on_delete == 'cascade' else 'rewrites'} the "
+                                    f"{c['name']} rows) - guard {ref.get('target')} with access.delete, or use onDelete restrict")
         for fld in sorted(set(re.findall(r"&&\s*(\w+)\s*==\s*\$user\.id", write))):
             if not re.search(rf"\b{fld}\s*==\s*null", write):
                 errors.append(f"{c['name']}.access.write - it requires '{fld} == $user.id' but has no '{fld} == null' alternative: "

@@ -234,6 +234,30 @@ class LadderTest(unittest.TestCase):
         self.assertEqual(verdict["status"], "rejected")
         self.assertIn("owner == null", verdict["feedbackForAi"][0])
 
+    def test_delete_rule_is_not_held_to_the_own_record_null_rule(self):
+        """REG-364: a delete never sees a null owner, so access.delete needs no '== null' alternative."""
+        doc = _pack()
+        doc["concepts"][0]["access"] = {"read": "true", "write": "true",
+                                        "delete": "role('rep') && owner == $user.id && status != 'POSTED'"}
+        _put(self.root, doc)
+        verdict = self.run_ladder()
+        self.assertEqual(verdict["status"], "secure")
+        self.assertFalse([line for line in verdict.get("feedbackForAi", []) if "owner == null" in line])
+
+    def test_cascade_under_a_delete_rule_is_a_warning_naming_the_parent(self):
+        """REG-364: onDelete cascade removes children without their own rules, so the child's delete rule is bypassed."""
+        doc = _pack()
+        doc["concepts"].append({
+            "name": "LeadLine", "access": {"read": "true", "write": "true", "delete": "role('rep')"},
+            "fields": [{"name": "id", "type": "uuid", "id": True, "required": True},
+                       {"name": "leadId", "type": "reference", "reference": {"target": "leads::Lead", "onDelete": "cascade"}}]})
+        _put(self.root, doc)
+        verdict = self.run_ladder()
+        self.assertEqual(verdict["status"], "secure")
+        text = " ".join(verdict["feedbackForAi"])
+        self.assertIn("LeadLine.access.delete", text)
+        self.assertIn("onDelete cascade", text)
+
     def test_concept_without_access_is_a_warning_not_a_failure(self):
         doc = _pack()
         del doc["concepts"][0]["access"]

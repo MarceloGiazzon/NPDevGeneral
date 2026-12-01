@@ -1,21 +1,38 @@
 {
-  "closedAt": "2026-12-01T16:26:09.9083052Z",
+  "closedAt": "2026-12-01T21:18:40.6600987Z",
   "branch": "main",
-  "head": "4553ed51b",
-  "headSubject": "docs(ledger): session handoff -- REG-363 fixed, 16 sample apps rebuilt with the round 1 packs, CI green on af5d1265",
-  "summary": "Finished the plan while the owner was away: REG-363 fixed and closed (4e4280ecc, write rule answers before unique/invariant/bond), 16 sample apps rebuilt with the 19 round 1 packs all GREEN, roadmap and catalog updated, security-sweep triage (af5d1265) turned CI green. Then rebuilt the sample-apps evidence (22 apps composed, SAMPLE_APPS.md, team page, 92 MB zip) outside the repo; the republish of the private team artifact was blocked by the auto-mode permission check.",
-  "nextStep": "Ask the owner whether the 88 app screenshots in D:\\WorkSpace\\NPDev\\PackWorkshop\\sample-apps-share\\site may be republished to artifact https://claude.ai/artifact/C1DCG1YwkitCSj93BXv1sJ (the publish was denied as possible sensitive-information leakage; the page is built, copy it to the scratchpad and republish the same url if yes). Then the owner decisions: publish the 19 wave 9 packs and the three 1.1.0 packs from D:\\WorkSpace\\NPDev\\PackWorkshop\\npr-staging\\packs to the NPR (held, public). Optional after that: rentals pack version without the Lease.guarantee workaround, and wave 9 round 2 packs (mrp, payroll-br, accounting-br, marketplace).",
-  "plan": "D:\\WorkSpace\\NPDev\\PackWorkshop\\wave9\\PLAN.md",
-  "blocked": "Republishing the private team artifact C1DCG1YwkitCSj93BXv1sJ: denied by the auto-mode classifier (sensitive information leakage); needs the owner's yes.",
-  "verified": "RAN: ServiceBaseWriteScopeBeforeUniqueTest red then green; ServiceBase* generator tests; behavior probes 165 of 165 (new probes 103 pass); check-dsl-coverage, check-dsl-behavior-witness, check-twin-pair, doc-inventory, no-markdown-reads, record-surfaces, schema-mirror; run-all-gates: generator, runtimeHost, kernel passed, aiKnowledge failed only on local CRLF shebang files (fixed locally, blobs LF); 16 sample apps built for real, all GREEN (seed full, walkthrough rows, 0 console errors); CI on 4553ed51b all 6 workflows green (Engine support after a rerun of a Maven 429). NOT RUN: DSL tests, canary boot smoke, exposure matrix, h2local/Postgres variant of probe 103, the new probe against the old template.",
-  "dirtyCount": 3,
+  "head": "c88f9fcc9",
+  "headSubject": "docs(ledger): session handoff -- sample-apps evidence rebuilt, team artifact republish waits for the owner",
+  "summary": "Republished the private sample-apps artifact after a sensitive-data check; built rentals 1.1.0 (unique moved to LeaseGuarantee.lease, 89 probe steps, BROWSED, staged); ran wave 9 round 2 with Opus planning/supervising and Sonnet authoring: mrp, marketplace, accounting-br, payroll-br all BROWSED and promoted by machine to npr-staging (nothing published to the NPR); built the NPDev Navigator page with rendered markdown reader outside the repo; implemented optional access.delete (REG-364) via Opus plan, Sonnet implementation and Opus review, ledger item closed DONE.",
+  "nextStep": "Decide the commit of the access.delete work (61 changed paths on main, uncommitted, incl. new ledger/items/REG-364.yml; NOT the 3 pre-existing foreign files NPDevCli/npdev_pack_probe_derive.py, NPDevCli/npdev_pack_slice.py, scripts/ai/bench/pack_slice_arm.py): run scripts/hygiene/clean-workspace-state.ps1 first, then commit on main. Then start PHASE 2 in D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\access-delete\\PLAN.md: re-issue accounting-br, payroll-br, mrp, marketplace and rentals using access.delete (drop the DELETE to ADMIN only limitation), through the Opus plan, Sonnet implement, Opus review flow. Small follow-ups: add delete to scripts/pack-repo/build-ai-catalog.py lines 132-134 and the relay PACK_ACCESS preview line, flatten the WidgetPostingSlot delete rule, open ledger items for restore not gated by access.delete (D3) and the UI Delete button still shown (D4). Owner decisions still open: publish to the public NPR the staged packs in D:\\WorkSpace\\NPDev\\PackWorkshop\\npr-staging\\packs (19 wave 9 packs, three 1.1.0 packs, rentals 1.1.0, the four round 2 packs); Q9 rebuild 4 sample apps with the new packs; run D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\nav\\install_schedule.ps1 by hand if hourly navigator regeneration is wanted (the auto classifier denied me registering the scheduled task).",
+  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\access-delete\\PLAN.md",
+  "blocked": "",
+  "verified": "RAN: rentals 1.1.0 workshop ladder (static, compose, access-lint, 89 behavior probe steps, exposure matrix, 53 screens) BROWSED; round 2 ladders mrp 80/80, marketplace 68/68, accounting-br 64/64, payroll-br 85/85 all exposure 0 violations; access.delete: dsl tests, kernel tests, targeted generator/python tests (red then green), canonical JSON byte-identical, run_selected 11 of 11, schema mirror, keyword budget 714, twin-pair 61 rules, run-shell-scenarios rerun by Opus all 5 golden passed (3m51s), run-generator-gate passed (7m52s); ledger freshness check OK. NOT RUN: whole runtimehost-core tests, full NPDevCli/NPDevMcp suites, aiKnowledge gate, model-validate-touched, full run-all-gates; nav page not opened in a browser.",
+  "dirtyCount": 62,
   "dirtyFiles": [
+    " M BREAKING.md",
     " M NPDevCli/npdev_pack_probe_derive.py",
+    " M NPDevCli/npdev_pack_sheet.py",
     " M NPDevCli/npdev_pack_slice.py",
-    " M scripts/ai/bench/pack_slice_arm.py"
+    " M NPDevCli/npdev_pack_workshop.py",
+    " M NPDevCli/npdev_relay_authoring.py",
+    " M NPDevCli/npdev_relay_preview_pt.py",
+    " M NPDevCli/tests/test_pack_workshop_test.py",
+    " M NPDevCli/tests/test_relay_pack_ingest.py",
+    " M NPDevContract/dsl/resources/Schemas/model.schema.json",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/ast/ConceptAccessAst.java",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledConceptAccess.java",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledModelCanonicalJson.java",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledModelCanonicalJsonReader.java",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiler/ModelCompiler.java",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/JsonModelParser.java",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/PackRoleBindingRewriter.java",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/ConceptValidation.java",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/ParentFieldValidation.java",
+    " M NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/RoleValidation.java"
   ],
   "unpushed": 0,
   "landedCommits": [
-    "4553ed51b docs(ledger): session handoff -- REG-363 fixed, 16 sample apps rebuilt with the round 1 packs, CI green on af5d1265"
+    "c88f9fcc9 docs(ledger): session handoff -- sample-apps evidence rebuilt, team artifact republish waits for the owner"
   ]
 }

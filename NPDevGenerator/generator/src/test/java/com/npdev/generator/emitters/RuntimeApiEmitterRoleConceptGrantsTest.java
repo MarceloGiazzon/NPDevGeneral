@@ -53,6 +53,20 @@ class RuntimeApiEmitterRoleConceptGrantsTest {
                   ]
                 },
                 {
+                  "name": "Ledger",
+                  "access": {
+                    "delete": "$user.roles.contains('ADMIN')"
+                  },
+                  "fields": [
+                    {
+                      "name": "id",
+                      "type": "uuid",
+                      "id": true,
+                      "required": true
+                    }
+                  ]
+                },
+                {
                   "name": "Orphan",
                   "fields": [
                     {
@@ -163,6 +177,14 @@ class RuntimeApiEmitterRoleConceptGrantsTest {
         for (String role : new String[]{"user", "member", "visitor", "auditor"}) {
             assertFalse(hasGrant("read:orphan", role), role + ": " + manifest);
             assertFalse(hasGrant("create:orphan", role), role + ": " + manifest);
+        }
+    }
+
+    /** REG-364: a concept whose only rule is access.delete has an access rule, so it stays open like one with read/write. */
+    @Test
+    void aConceptWithOnlyADeleteRuleCountsAsHavingAnAccessRule() {
+        for (String role : new String[]{"user", "member", "visitor", "auditor"}) {
+            assertTrue(hasGrant("create:ledger", role), role + ": " + manifest);
         }
     }
 

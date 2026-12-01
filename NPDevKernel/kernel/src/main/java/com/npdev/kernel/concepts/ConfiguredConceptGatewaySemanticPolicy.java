@@ -119,7 +119,7 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         if (access == null) {
             return null;
         }
-        return new AccessRules(access.getRead(), access.getWrite());
+        return new AccessRules(access.getRead(), access.getWrite(), access.getDelete());
     }
 
     private static FieldDefinition toFieldDefinition(CompiledField field) {
@@ -557,6 +557,26 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     }
 
     /**
+     * REG-364: a declared {@code access.delete} is evaluated on the STORED row alone (a delete writes nothing, so
+     * there is no written row to check). Absent, the decision is the write rule's, unchanged. Seeding bypasses.
+     * With no stored row the rule sees the request data (empty on a delete), the same shape {@link #isRowWritable}
+     * gives a missing row, so a missing id is answered exactly as it is today.
+     */
+    @Override
+    public boolean isRowDeletable(ConceptGatewayRequestContext request, ParentRecordLookup lookup) {
+        ConceptDefinition concept = concept(request);
+        if (concept == null || concept.access() == null || !hasText(concept.access().delete())) {
+            return isRowWritable(request, lookup);
+        }
+        if (ExecutionContext.isSeeding(request.executionContext())) {
+            return true;
+        }
+        Map<String, Object> subject = request.previousRecord().map(ConceptRecord::data).orElse(request.data());
+        return UserScopedExpressions.evaluate(
+                concept.access().delete(), subject, request.executionContext(), parentFieldsOf(concept, request.tenantId(), lookup));
+    }
+
+    /**
      * SEC-16: {@code parentField(referenceField, targetField)} -- the field of the row {@code referenceField}
      * points at. Every way of not finding that row (the field is not a reference, is unset on this row, or
      * names a row that does not exist in this tenant) throws, which the evaluator turns into a denial.
@@ -948,11 +968,19 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         }
     }
 
-    /** LNCH-13: a concept's declarative row-level authorization rule (access: {read, write}). */
-    public record AccessRules(String read, String write) {
+    /**
+     * LNCH-13: a concept's declarative row-level authorization rule (access: {read, write, delete}).
+     * REG-364: {@code delete} is optional; null means {@code write} governs deletes.
+     */
+    public record AccessRules(String read, String write, String delete) {
         public AccessRules {
             read = (read == null || read.isBlank()) ? null : read.trim();
             write = (write == null || write.isBlank()) ? null : write.trim();
+            delete = (delete == null || delete.isBlank()) ? null : delete.trim();
+        }
+
+        public AccessRules(String read, String write) {
+            this(read, write, null);
         }
     }
 }

@@ -50,23 +50,35 @@ final class ParentFieldValidation {
                     + "-- a read rule must stay inside the SQL-translatable subset so it can scope every "
                     + "query and aggregate per caller -- suggestedFix: keep the parent's owner on this concept");
         }
-        String write = access.getWrite();
-        if (!calls(write)) {
+        // access.write and (REG-364) access.delete may both consult the parent row; read may not.
+        validateRule(entityName, "write", access.getWrite(), ownFields, effectiveFieldsOf, errors);
+        validateRule(entityName, "delete", access.getDelete(), ownFields, effectiveFieldsOf, errors);
+    }
+
+    private static void validateRule(
+            String entityName,
+            String ruleName,
+            String rule,
+            List<FieldAst> ownFields,
+            Function<String, List<FieldAst>> effectiveFieldsOf,
+            List<String> errors
+    ) {
+        if (!calls(rule)) {
             return;
         }
-        Matcher any = ANY_CALL.matcher(write);
+        Matcher any = ANY_CALL.matcher(rule);
         int calls = 0;
         while (any.find()) {
             calls++;
         }
-        Matcher good = WELL_FORMED.matcher(write);
+        Matcher good = WELL_FORMED.matcher(rule);
         int wellFormed = 0;
         while (good.find()) {
             wellFormed++;
-            checkCall(entityName, good.group(1), good.group(2), ownFields, effectiveFieldsOf, errors);
+            checkCall(entityName, ruleName, good.group(1), good.group(2), ownFields, effectiveFieldsOf, errors);
         }
         if (wellFormed != calls) {
-            errors.add("Entity " + entityName + " access.write: " + CALL + " takes exactly two quoted field names, "
+            errors.add("Entity " + entityName + " access." + ruleName + ": " + CALL + " takes exactly two quoted field names, "
                     + CALL + "('referenceField', 'targetField') -- suggestedFix: e.g. "
                     + CALL + "('participantId', 'coordinator') == $user.id");
         }
@@ -82,13 +94,14 @@ final class ParentFieldValidation {
 
     private static void checkCall(
             String entityName,
+            String ruleName,
             String referenceField,
             String targetField,
             List<FieldAst> ownFields,
             Function<String, List<FieldAst>> effectiveFieldsOf,
             List<String> errors
     ) {
-        String where = "Entity " + entityName + " access.write: " + CALL + "('" + referenceField + "', '"
+        String where = "Entity " + entityName + " access." + ruleName + ": " + CALL + "('" + referenceField + "', '"
                 + targetField + "')";
         FieldAst reference = find(ownFields, referenceField);
         if (reference == null) {

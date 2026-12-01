@@ -673,7 +673,10 @@ public final class JsonModelParser {
                 }
                 String accessRead = readText(accessNode, "read");
                 String accessWrite = readText(accessNode, "write");
-                access = new ConceptAccessAst(accessRead, accessWrite, readPublicRead(name, accessNode.get("public")));
+                // REG-364: optional access.delete -- one of the seams in twin-pair rule concept-access-delete-seams.
+                String accessDelete = readText(accessNode, "delete");
+                access = new ConceptAccessAst(accessRead, accessWrite, accessDelete,
+                        readPublicRead(name, accessNode.get("public")));
             }
 
             JsonNode conceptEventsNode = ent.get("events");

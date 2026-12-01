@@ -535,6 +535,7 @@ writer.writeRelative(
                     // roles, or a concept with an explicit access rule, keeps the open default.
                     boolean hasAccessRule = concept.getAccess() != null
                             && ((concept.getAccess().getRead() != null && !concept.getAccess().getRead().isBlank())
+                            || (concept.getAccess().getDelete() != null && !concept.getAccess().getDelete().isBlank())
                             || (concept.getAccess().getWrite() != null && !concept.getAccess().getWrite().isBlank()));
                     if (declaredRoleKeys.isEmpty() || hasAccessRule) {
                         holders.add("user");

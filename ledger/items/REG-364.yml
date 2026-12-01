@@ -1,0 +1,48 @@
+id: REG-364
+title: >-
+  access.write also governs delete, so the role that must be able to move a row into a final state (its write rule has to admit the written row) can always delete that row; a concept had no way to say "this row may no longer be deleted"
+type: GAP
+severity: MEDIUM
+status: DONE
+opened: 2026-12-01
+closed: 2026-12-01
+verification: VERIFIED_LIVE
+source: >-
+  Wave 9 round 1 pack authoring (2026-12-01): accounting-br, payroll-br, mrp, marketplace and rentals each carry the limitation "the app must grant DELETE to ADMIN only", because a posted, approved or paid row
+  could be deleted by the same role that posted it. Owner asked for an optional access.delete.
+surface: dsl, kernel/concepts, generator
+files:
+  - NPDevContract/schemas/model.schema.json
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/ast/ConceptAccessAst.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledConceptAccess.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/JsonModelParser.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/PackRoleBindingRewriter.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledModelCanonicalJson.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledModelCanonicalJsonReader.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/AccessCascadeValidation.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/ConfiguredConceptGatewaySemanticPolicy.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/DefaultConceptGateway.java
+  - NPDevSamples/dsl-conformance-max/behavior-probes/104-delete-rule.json
+detail: |
+  DESIGN: an OPTIONAL access.delete expression on a concept (same language as access.write, including parentField), judged on the STORED row only when a delete (hard or soft) is attempted, after the coarse
+  concept.delete permission and before any invariant (REG-48 position). Declared, it alone decides; absent, access.write governs deletes exactly as before (a model without it behaves, and compiles to canonical
+  JSON, byte-identically: checked on dsl-conformance-max). Seeding bypasses it. No ADMIN bypass is added. Every delete path (generated CRUD, flows, batch, aggregate, panels) reaches the one gateway.delete, so one
+  kernel change covers them (ConceptGatewaySemanticPolicy.isRowDeletable, default = isRowWritable; the Live policy delegates).
+  ALSO: validator WARNING (never an error) when a child that guards itself with access.delete or a parentField write rule sits under onDelete cascade/nullify, because the database bypasses the child's rules
+  (AccessCascadeValidation; the pack workshop lint and NPDevMcp/pack_lint.py mirror it). AuthoringDiffGate treats an access.delete change as a reviewed security change like write; the authoring-submission
+  schema kind enum and the relay preview texts (en, pt) gained access.delete. Keyword budget 713 -> 714 with an admission record.
+  ORACLE MEASUREMENT (probe cf-delete-rule-answer-for-a-caller-who-cannot-read-the-row): a caller who cannot read a row gets 404 on delete, and 404 for a missing id too: no existence oracle on delete.
+  LIMITS / FOLLOW-UPS: restore of a soft-deleted row is a direct store call gated only by the coarse DELETE permission and is NOT gated by access.delete (decision D3, later). The generated grid cannot evaluate
+  the rule per row, so the delete button is still shown; the server refusal (403) reaches the user (decision D4, later). A database cascade bypasses the child's rule (warned, not blocked). The relay's
+  human-readable PACK_ACCESS preview line does not yet say who may delete.
+  VERIFICATION 2026-12-01: dsl, kernel and targeted generator/Python tests green (RED first, see the guard); canonical JSON of dsl-conformance-max byte-identical before/after; run_selected (11 commands incl. the
+  full behaviour-probe set, canary, ride-hailing exposure matrix) green. scripts/quality/run-shell-scenarios.ps1 failed twice during implementation on net::ERR_NETWORK_CHANGED browser errors (a different set of
+  routines each run, no baseline) and was re-run by the Opus reviewer on a quiet network: all five golden scenarios passed against dsl-conformance-max with the new WidgetPostingSlot concept, accessibility baseline kept
+  (3m51s, digest D:\WorkSpace\NPDev\Build\digest-logs\20261201T204814Z-pwsh--NoProfile--File.log), so the failures were environmental. The generator gate (scripts/quality/run-generator-gate.ps1, 7m52s, 853 emitted files
+  clean, deterministic generation) passed after the change. Not run: whole runtimehost-core tests, full NPDevCli/NPDevMcp suites, aiKnowledge (daily gate).
+  Phase 2 (not done here): re-issue the five packs that carry the "DELETE to ADMIN only" limitation with access.delete rules.
+guard:
+  kind: test
+  ref: NPDevKernel/kernel/src/test/java/com/npdev/kernel/concepts/DefaultConceptGatewayDeleteRuleTest.java
+  asserts: a declared access.delete refuses a delete the write rule admits (stored row), an absent delete leaves the write rule governing deletes, parentField works in it, seeding bypasses it, a softDelete concept obeys it
+  provenRed: true

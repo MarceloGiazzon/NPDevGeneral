@@ -4,7 +4,7 @@
 
 The complete list of keywords an NPDev model (`model.json`) or pack (`pack.json`) may use: what each one means, where it may appear, whether it is required, and which values it accepts. Every keyword of the DSL is here; a key that is not here is rejected by the schema (`additionalProperties: false`).
 
-Schema version `1.0.0`, DSL version `3.0.0`. **713 keywords** are documented: 676 declared by the model schema (99 object kinds) and 37 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
+Schema version `1.0.0`, DSL version `3.0.0`. **714 keywords** are documented: 677 declared by the model schema (99 object kinds) and 37 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
 
 ## How to read this reference
 
@@ -453,7 +453,8 @@ Row-level authorization of a concept, evaluated per record: which rows a caller 
 | Keyword | Type | Required | Meaning |
 |---|---|---|---|
 | `read` | `string` (min length 1) | optional | Expression evaluated per record that scopes which rows a caller may read; `$user.id`, `$user.tenantId`, `$user.roles` and the row's own fields are available. A row for which it is false is invisible. |
-| `write` | `string` (min length 1) | optional | Expression evaluated per record that scopes which rows a caller may change or delete. |
+| `write` | `string` (min length 1) | optional | Expression evaluated per record that scopes which rows a caller may change; it also governs delete unless access.delete is declared. |
+| `delete` | `string` (min length 1) | optional | Optional expression evaluated on the stored row when a delete (hard or soft) is attempted; when declared it alone decides which rows a caller may delete, otherwise access.write does. |
 | `public` | object | optional | An anonymous, read-only grant served only by the RuntimeHost /api/public/** surface (GET only; writes are never public). where narrows which rows are public (the queries[].where grammar; must not reference $user -- there is no caller); absent means every row. fields is the explicit allow-list of fields served (id is always included). scope concept (default) gives the concept its own public list/get routes; scope aggregate serves it only as a child collection inside a public aggregate root.<br>Keys written inside it:<br>`where` (`string`; optional; min length 1): Filter narrowing which rows are public (the query `where` grammar; it cannot use `$user`). Absent means every row.<br>`fields` (array of `string`; required; min items 1): The allow-list of fields served publicly (the id is always included).<br>`scope` (one of `concept`, `aggregate`; optional): `concept` (default): the concept is publicly readable on its own. `aggregate`: its aggregate is served as a whole. |
 
 Example:
@@ -2315,7 +2316,7 @@ The app's opt-in to delegating work to an outside AI. Absent means denied: no co
 
 ## Coverage
 
-- Keywords documented: 713 (676 model + 37 pack), the same set the keyword budget freezes.
+- Keywords documented: 714 (677 model + 37 pack), the same set the keyword budget freezes.
 - Meaning taken from the schema's own `description`: 256.
-- Meaning written in `scripts/policy/dsl-keyword-meanings/`: 457.
+- Meaning written in `scripts/policy/dsl-keyword-meanings/`: 458.
 - `scripts/quality/check-dsl-keyword-reference.py` fails when a keyword has no meaning, when the meanings data names a keyword the schema no longer has, or when this page is stale against the schema.

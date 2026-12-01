@@ -457,6 +457,42 @@ class AuthoringDiffGateTest {
         assertTrue(result.passed(), result.violations().toString());
     }
 
+    /** REG-364: access.delete is a reviewed security change exactly like access.write. */
+    @Test
+    void anUndeclaredAccessDeleteChangeIsRefused() throws Exception {
+        ModelAst previous = model(conceptModel("1.0", INVOICE_WITH_ACCESS));
+        ModelAst submitted = model(conceptModel("1.1", """
+            [ { "name": "Invoice",
+                "fields": [ { "name": "id", "type": "uuid", "id": true, "required": true },
+                            { "name": "ownerId", "type": "string" } ],
+                "access": { "write": "$user.id == $row.ownerId", "delete": "true" } } ]
+            """));
+        JsonNode manifest = manifest(baseManifest("1.0", "1.1", ""));
+
+        AuthoringDiffGate.GateResult result = AuthoringDiffGate.evaluate(SHA_OK, previous, submitted, manifest);
+
+        assertFalse(result.passed());
+        assertTrue(hasCode(result, "AUTHORING_UNDECLARED_SECURITY_CHANGE"), result.violations().toString());
+    }
+
+    @Test
+    void aDeclaredAccessDeleteChangePasses() throws Exception {
+        ModelAst previous = model(conceptModel("1.0", INVOICE_WITH_ACCESS));
+        ModelAst submitted = model(conceptModel("1.1", """
+            [ { "name": "Invoice",
+                "fields": [ { "name": "id", "type": "uuid", "id": true, "required": true },
+                            { "name": "ownerId", "type": "string" } ],
+                "access": { "write": "$user.id == $row.ownerId", "delete": "false" } } ]
+            """));
+        JsonNode manifest = manifest(baseManifest("1.0", "1.1", """
+            "securityChanges": [ { "kind": "access.delete", "concept": "Invoice", "from": "old", "to": "new", "rationale": "posted rows must stay" } ]
+            """).replace("\"securityChanges\": [],", ""));
+
+        AuthoringDiffGate.GateResult result = AuthoringDiffGate.evaluate(SHA_OK, previous, submitted, manifest);
+
+        assertTrue(result.passed(), result.violations().toString());
+    }
+
     @Test
     void undeclaredSensitiveFlagChangeIsRefused() throws Exception {
         ModelAst previous = model(conceptModel("1.0", """

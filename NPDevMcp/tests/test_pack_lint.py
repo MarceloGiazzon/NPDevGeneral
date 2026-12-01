@@ -28,6 +28,38 @@ def _codes(model):
     return [d["code"] for d in pack_lint.lint_model(model)]
 
 
+class DeleteRuleTest(unittest.TestCase):
+    """REG-364: access.delete is judged on the stored row, so the own-record 'owner == null' rule does not apply to it."""
+
+    def test_delete_rule_needs_no_blank_owner_alternative(self):
+        model = {"concepts": [{"name": "Lead", "fields": [_field("ownerId")],
+                               "access": {"write": "true", "delete": "ownerId == $user.id && status != 'POSTED'"}}]}
+        self.assertEqual([], _codes(model))
+
+    def _model(self, on_delete, child_access):
+        return {"concepts": [
+            {"name": "Entry", "fields": [_field("status")]},
+            {"name": "Line", "access": child_access,
+             "fields": [_field("entryId", "reference", reference={"target": "Entry", "onDelete": on_delete})]}]}
+
+    def test_cascade_under_a_delete_rule_warns_naming_both_concepts(self):
+        found = pack_lint.lint_model(self._model("cascade", {"delete": "$user.roles.contains('ADMIN')"}))
+        cascade = [d for d in found if d["code"] == "LINT_CASCADE_BYPASSES_RULE"]
+        self.assertEqual(1, len(cascade), found)
+        self.assertEqual("warning", cascade[0]["severity"])
+        self.assertIn("Line", cascade[0]["message"])
+        self.assertIn("Entry", cascade[0]["message"])
+
+    def test_cascade_under_a_parent_field_write_rule_warns_too(self):
+        found = pack_lint.lint_model(self._model("cascade", {"write": "parentField('entryId', 'status') == 'DRAFT'"}))
+        self.assertIn("LINT_CASCADE_BYPASSES_RULE", [d["code"] for d in found])
+
+    def test_restrict_and_unruled_children_stay_quiet(self):
+        self.assertNotIn("LINT_CASCADE_BYPASSES_RULE",
+                         _codes(self._model("restrict", {"delete": "$user.roles.contains('ADMIN')"})))
+        self.assertNotIn("LINT_CASCADE_BYPASSES_RULE", _codes(self._model("cascade", {"write": "true"})))
+
+
 class OwnerWriteTest(unittest.TestCase):
     def _lead(self, write):
         return {"concepts": [{"name": "Lead", "fields": [_field("ownerId", defaultExpression="$user.id")],

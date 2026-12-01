@@ -194,6 +194,18 @@ class IngestPackTests(EngineCase):
         self.assertIn("<h1>ratings pack", page)
         self.assertIn("Rating", page)
 
+    def test_the_rules_sheet_says_who_may_delete_only_when_the_pack_declares_it(self):
+        """REG-364: access.delete is its own rule; absent, write governs deletes and the sheet stays as before."""
+        import copy
+        import npdev_pack_sheet
+
+        plain = copy.deepcopy(GOOD)
+        self.assertNotIn("May delete", npdev_pack_sheet.render(plain))
+        ruled = copy.deepcopy(GOOD)
+        concept = ruled["concepts"][0]
+        concept["access"] = {**(concept.get("access") or {}), "delete": "$user.roles.contains('ADMIN')"}
+        self.assertIn("May delete: <b>ADMIN</b>", npdev_pack_sheet.render(ruled))
+
 
 class RealValidatorTests(EngineCase):
     def setUp(self):

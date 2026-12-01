@@ -360,6 +360,8 @@ final class ConceptValidation {
                         e.getName(), "read", e.getAccess().getRead(), effective.fields(), errors);
                 TypedExpressionValidation.validateAccessRule(
                         e.getName(), "write", e.getAccess().getWrite(), effective.fields(), errors);
+                TypedExpressionValidation.validateAccessRule(
+                        e.getName(), "delete", e.getAccess().getDelete(), effective.fields(), errors);
             }
             // SEC-16: parentField('ref', 'field') in access.write -- the reference and the target field must exist.
             ParentFieldValidation.validate(
@@ -902,6 +904,7 @@ final class ConceptValidation {
         }
         validateAccessExpression(entityName, "read", access.getRead(), fieldNames, errors);
         validateAccessExpression(entityName, "write", access.getWrite(), fieldNames, errors);
+        validateAccessExpression(entityName, "delete", access.getDelete(), fieldNames, errors);
     }
 
     private static final Set<String> ROLLUP_FUNCTIONS = Set.of("count", "sum", "min", "max", "avg");
@@ -1160,7 +1163,7 @@ final class ConceptValidation {
                 // expression may ever depend on.
                 errors.add("Entity " + entityName + " access." + label
                         + ": '" + referenced + "' is forbidden here -- $prop.* may never appear inside "
-                        + "access.read/access.write (a runtime-mutable property must never affect an "
+                        + "access.read/access.write/access.delete (a runtime-mutable property must never affect an "
                         + "authorization decision, RC-A4's hard rule / authoring contract rule A9)");
                 continue;
             }

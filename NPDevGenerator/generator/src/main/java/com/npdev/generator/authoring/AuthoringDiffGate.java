@@ -504,6 +504,9 @@ public final class AuthoringDiffGate {
         String submittedRead = submittedAccess == null ? null : submittedAccess.getRead();
         String previousWrite = previousAccess == null ? null : previousAccess.getWrite();
         String submittedWrite = submittedAccess == null ? null : submittedAccess.getWrite();
+        // REG-364: the delete rule is a reviewed security change exactly like write.
+        String previousDelete = previousAccess == null ? null : previousAccess.getDelete();
+        String submittedDelete = submittedAccess == null ? null : submittedAccess.getDelete();
 
         if (!Objects.equals(previousRead, submittedRead)
                 && !securityChangeDeclared(manifest, "access.read", submittedConcept.getName())) {
@@ -512,6 +515,10 @@ public final class AuthoringDiffGate {
         if (!Objects.equals(previousWrite, submittedWrite)
                 && !securityChangeDeclared(manifest, "access.write", submittedConcept.getName())) {
             violations.add(securityViolation("access.write", submittedConcept.getName(), previousWrite, submittedWrite));
+        }
+        if (!Objects.equals(previousDelete, submittedDelete)
+                && !securityChangeDeclared(manifest, "access.delete", submittedConcept.getName())) {
+            violations.add(securityViolation("access.delete", submittedConcept.getName(), previousDelete, submittedDelete));
         }
     }
 

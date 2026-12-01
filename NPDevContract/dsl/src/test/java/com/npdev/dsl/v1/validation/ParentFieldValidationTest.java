@@ -111,6 +111,40 @@ class ParentFieldValidationTest {
         assertTrue(mentions(errors, "access.read", "only supported in access.write"), errors.toString());
     }
 
+    /** REG-364: a delete rule may consult the parent exactly like write; read still may not. */
+    private static List<String> validateDelete(String deleteRule) throws Exception {
+        return validate("{\"delete\": \"" + deleteRule.replace("\"", "\\\"") + "\"}", "");
+    }
+
+    @Test
+    void parentFieldInAccessDeleteWithAReferenceAndATargetFieldPasses() throws Exception {
+        List<String> errors = validateDelete("parentField('participantId', 'coordinator') == $user.id");
+
+        assertTrue(errors.stream().noneMatch(e -> e.contains("access.") || e.contains("parentField")),
+                "a well-formed parentField in delete must validate clean, got: " + errors);
+    }
+
+    @Test
+    void anUnknownReferenceFieldInDeleteIsRefusedNamingAccessDelete() throws Exception {
+        List<String> errors = validateDelete("parentField('participant', 'coordinator') == $user.id");
+
+        assertTrue(mentions(errors, "access.delete", "parentField", "unknown field 'participant'"), errors.toString());
+    }
+
+    @Test
+    void aTargetFieldTheParentDoesNotHaveIsRefusedInDelete() throws Exception {
+        List<String> errors = validateDelete("parentField('participantId', 'owner') == $user.id");
+
+        assertTrue(mentions(errors, "access.delete", "Participant has no field 'owner'"), errors.toString());
+    }
+
+    @Test
+    void malformedArgumentsInDeleteAreRefused() throws Exception {
+        List<String> errors = validateDelete("parentField('participantId') == $user.id");
+
+        assertTrue(mentions(errors, "access.delete", "takes exactly two quoted field names"), errors.toString());
+    }
+
     @Test
     void parentFieldInAFieldLevelRuleIsRefused() throws Exception {
         List<String> errors = validate("{\"write\": \"coordinator == $user.id\"}",

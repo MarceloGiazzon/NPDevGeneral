@@ -134,6 +134,48 @@ class PackRoleBindingRewriteTest {
         assertFalse(resolvedB.resolvedRoot().toString().contains("role('curator')"));
     }
 
+    /** REG-364: a role('x') token inside access.delete must be bound like the ones in read/write, or the rule silently denies. */
+    @Test
+    void aRoleTokenInAnAccessDeleteRuleIsBoundLikeWrite() throws Exception {
+        write("packs/ledger/pack.json", """
+                {
+                  "dslVersion": "3.0.0",
+                  "pack": "ledger",
+                  "version": "1.0.0",
+                  "concepts": [
+                    {
+                      "name": "Entry",
+                      "fields": [
+                        { "name": "id", "type": "uuid", "id": true, "required": true },
+                        { "name": "status", "type": "string" }
+                      ],
+                      "access": {
+                        "write": "$user.roles.contains(role('bookkeeper'))",
+                        "delete": "$user.roles.contains(role('bookkeeper')) && status != 'POSTED'"
+                      }
+                    }
+                  ]
+                }
+                """);
+        Path model = write("model.json", """
+                {
+                  "namespace": "role.binding.delete.test",
+                  "dslVersion": "3.0.0",
+                  "version": "1.0",
+                  "provides": { "roleBindings": { "bookkeeper": "AccountingClerk" } },
+                  "packs": [ { "$ref": "packs/ledger/pack.json" } ]
+                }
+                """);
+
+        ResolvedModelSource resolved = new ModelSourceResolver().resolve(model);
+
+        JsonNode entry = findConcept(resolved.resolvedRoot(), "ledger::Entry");
+        assertEquals("$user.roles.contains('AccountingClerk') && status != 'POSTED'",
+                entry.path("access").path("delete").asText(),
+                "the delete rule must carry the app's concrete role, not the token");
+        assertFalse(resolved.resolvedRoot().toString().contains("role('bookkeeper')"));
+    }
+
     private static final String APPROVAL_PACK = """
             {
               "dslVersion": "3.0.0",

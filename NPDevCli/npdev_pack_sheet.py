@@ -123,7 +123,8 @@ def concept_section(concept: dict) -> str:
                            f"<code>{esc(expr)}</code></li>")
         out.append("</ul>")
     access = concept.get("access") or {}
-    out.append(f"<p class='access'>May read: {who(access.get('read'))}. May change: {who(access.get('write'))}.</p>")
+    delete_text = f" May delete: {who(access.get('delete'))}." if access.get("delete") else ""   # REG-364
+    out.append(f"<p class='access'>May read: {who(access.get('read'))}. May change: {who(access.get('write'))}.{delete_text}</p>")
     out.append("</section>")
     return "\n".join(out)
 

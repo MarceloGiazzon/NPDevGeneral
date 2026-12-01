@@ -355,6 +355,7 @@ public final class ModelCompiler {
             CompiledConceptAccess compiledAccess = concept.getAccess() == null
                     ? null
                     : new CompiledConceptAccess(concept.getAccess().getRead(), concept.getAccess().getWrite(),
+                            concept.getAccess().getDelete(), // REG-364: access.delete (twin-pair rule concept-access-delete-seams)
                             concept.getAccess().getPublicRead() == null ? null : new com.npdev.dsl.v1.compiled.CompiledPublicRead(
                                     concept.getAccess().getPublicRead().where(),
                                     concept.getAccess().getPublicRead().fields(),

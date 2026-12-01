@@ -90,7 +90,8 @@ final class RoleValidation {
                 continue;
             }
             var access = concept.getAccess();
-            if (access != null && (hasText(access.getRead()) || hasText(access.getWrite()))) {
+            if (access != null && (hasText(access.getRead()) || hasText(access.getWrite())
+                    || hasText(access.getDelete()))) {
                 continue;
             }
             if (grantedConcepts.contains(normalize(concept.getName()))) {

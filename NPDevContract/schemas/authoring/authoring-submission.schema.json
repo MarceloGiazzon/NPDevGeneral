@@ -61,13 +61,13 @@
             }
         },
         "securityChanges": {
-            "description": "Every access.read / access.write / permissionRequirements / invariant / sensitive delta between the previous and submitted models (A9, A10). The Custodian independently detects every such delta and refuses any not listed here.",
+            "description": "Every access.read / access.write / access.delete / permissionRequirements / invariant / sensitive delta between the previous and submitted models (A9, A10). The Custodian independently detects every such delta and refuses any not listed here.",
             "type": "array",
             "items": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "kind": {"enum": ["access.read", "access.write", "permissionRequirements", "invariant", "sensitive"]},
+                    "kind": {"enum": ["access.read", "access.write", "access.delete", "permissionRequirements", "invariant", "sensitive"]},
                     "concept": {"type": "string", "description": "The concept name (or, for a procedure/query permissionRequirements delta, the procedure/query name)."},
                     "from": {"type": "string"},
                     "to": {"type": "string"},

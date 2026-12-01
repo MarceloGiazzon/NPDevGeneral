@@ -66,8 +66,9 @@ final class PackRoleBindingRewriter {
     private static final String ASSIGNEE_FIELD = "assignee";
     private static final String ASSIGNEE_ROLES_FIELD = "roles";
     /** Free-form expression strings; the token is substituted as a QUOTED string literal. */
+    // REG-364: "delete" (access.delete) must stay in this set (twin-pair rule concept-access-delete-seams), or role('x') in it is never bound.
     private static final Set<String> QUOTED_STRING_FIELDS =
-            Set.of("read", "write", "visibleWhen", "enabledWhen", "readonlyWhen", "guard");
+            Set.of("read", "write", "delete", "visibleWhen", "enabledWhen", "readonlyWhen", "guard");
 
     private PackRoleBindingRewriter() {
     }

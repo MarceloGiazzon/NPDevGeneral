@@ -1,0 +1,41 @@
+{
+ "$comment": "REG-364 admission record: an optional row rule for deletes. Until now access.write also governed delete, so the role that must move a row into a final state could always delete it; packs worked around it with 'grant DELETE to ADMIN only'.",
+ "schemaVersion": "npdev-keyword-admission.v1",
+ "keyword": "concepts[].access.delete",
+ "slots": [
+  "conceptAccess.delete"
+ ],
+ "rung": 0,
+ "adr": "docs/adr/ADR-0013-twelve-nouns.md",
+ "date": "2026-12-01",
+ "answers": {
+  "declarative": {
+   "value": true,
+   "why": "one per-record condition on the stored row, in the same expression language as access.write; no ordering and no side effects"
+  },
+  "notLower": {
+   "value": true,
+   "why": "access.write cannot express it: a write rule must admit the written row, so the same expression that lets a role post a row also lets it delete the posted row; every delete reaches one kernel gate that only a model-level rule can steer, and a flow or function runs after the delete was already allowed"
+  },
+  "twice": {
+   "value": true,
+   "apps": [
+    "accounting-br",
+    "payroll-br",
+    "mrp",
+    "marketplace",
+    "rentals"
+   ]
+  },
+  "enforced": {
+   "value": true,
+   "probe": "NPDevSamples/dsl-conformance-max/behavior-probes/104-delete-rule.json"
+  },
+  "taught": {
+   "value": true,
+   "bundleLine": "access.delete (optional) is a row rule judged on the stored row when a delete is attempted; absent, access.write governs deletes as before. Example: \"delete\": \"$user.roles.contains('ADMIN') || status != 'POSTED'\"."
+  }
+ },
+ "replaces": [],
+ "budgetDelta": 1
+}

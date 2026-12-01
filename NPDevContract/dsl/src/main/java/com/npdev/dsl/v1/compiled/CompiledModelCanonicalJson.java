@@ -1713,6 +1713,10 @@ public final class CompiledModelCanonicalJson {
         ObjectNode node = JsonNodeFactory.instance.objectNode();
         node.put("read", safe(access.getRead()));
         node.put("write", safe(access.getWrite()));
+        if (access.getDelete() != null) {
+            // REG-364: key omitted when undeclared, so every existing canonical JSON stays byte-identical.
+            node.put("delete", access.getDelete());
+        }
         CompiledPublicRead publicRead = access.getPublicRead();
         if (publicRead != null) {
             // P6: key omitted when undeclared, so every existing canonical JSON stays byte-identical.

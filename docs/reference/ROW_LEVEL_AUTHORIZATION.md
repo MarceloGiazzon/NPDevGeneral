@@ -228,6 +228,42 @@ is stored.
 - Corpus example and live probe: `NPDevSamples/dsl-conformance-max` (`ShelfLayoutNote`,
   `cf-concept-access-write-parent-scope-denies-child-under-another-owners-parent`).
 
+## A delete may have its own rule: `access.delete` (REG-364)
+
+By default `access.write` also governs a delete (judged on the stored row), which means the role that must be
+able to move a row **into** a final state (its write rule has to admit the written row) can also delete that
+row afterwards. `access.delete` closes that gap. It is optional:
+
+```json
+"access": {
+  "write":  "ownerEmail == $user.id",
+  "delete": "$user.roles.contains('ADMIN') || (ownerEmail == $user.id && status != 'POSTED')"
+}
+```
+
+| `access.delete` | `access.write` | A delete is judged by |
+|---|---|---|
+| declared | any | `access.delete`, on the **stored row only** (the incoming data is irrelevant on a delete) |
+| absent | declared | `access.write` on the stored row -- exactly the behaviour before this key existed |
+| absent | absent | no row-level restriction |
+
+- **Same language and checks as `access.write`:** `$user.*`, the row's own fields, `parentField('<ref>', '<field>')`
+  (read through the same parent lookup), the same type, `parentField` and role-token validation. `"true"` and
+  `"false"` are allowed (`"false"` = nobody except seeding deletes).
+- **No ADMIN bypass is added.** ADMIN passes only if the expression says so; start the rule with
+  `$user.roles.contains('ADMIN') ||` when that is wanted. Seeding (`ExecutionContext.isSeeding`) still bypasses every row rule.
+- **Refusal** is the write refusal: `403 ROW_SCOPE_DENIED`, audit action `CONCEPT_DELETE`, reason `row_scope_denied`.
+  It runs at the same position as before (right after the coarse `concept.delete` permission and before any
+  invariant), so it adds no new answer before authorisation. A caller who cannot *read* a row gets `404` for it on
+  delete, the same as for a missing id (measured by probe `cf-delete-rule-answer-for-a-caller-who-cannot-read-the-row`).
+- **Soft delete, flows, batch, aggregates, panels:** all reach the same `gateway.delete`, so they obey the rule
+  with no extra code. A flow marked `runAs: "system"` must be admitted through `$user.isSystem`.
+  `restore` of a soft-deleted row is not gated by it (follow-up).
+- **A database cascade bypasses it.** With `onDelete: cascade` a parent's delete removes its children without
+  consulting *their* `access.delete` or `parentField` write rule (`nullify` rewrites them the same way). The
+  validator and the pack workshop lint WARN about this; guard the parent with `access.delete` or keep `onDelete: restrict`.
+- Corpus example and live probe: `NPDevSamples/dsl-conformance-max` (`WidgetPostingSlot`, probe `104-delete-rule.json`).
+
 ## What's deliberately out of scope
 
 - **Uniqueness pre-checks** (`existsUniqueInConceptStore` and friends) intentionally scan the

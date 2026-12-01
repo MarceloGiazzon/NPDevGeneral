@@ -1019,6 +1019,30 @@
         "scripts/quality/run-ai-beta-gate.ps1",
         "scripts/quality/run-untrusted-extension-beta0-proof.ps1"
       ]
+    },
+    {
+      "id": "concept-access-delete-seams",
+      "citedBy": "REG-364",
+      "description": "A new key of a concept's access block must be threaded through every seam or it parses, validates and is then silently dropped (fail-open) or never role-bound (fail-closed with no error): AST, parser, PackRoleBindingRewriter (the key set that binds role('x') tokens), compiled twin, compiler, the canonical JSON writer AND reader, the kernel AccessRules, and the four schema copies. Each seam carries the REG-364 marker; the next access key adds its own marker to the same files (REG-104/REG-108/REG-209 shape).",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "REG-364"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/ast/ConceptAccessAst.java",
+        "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/JsonModelParser.java",
+        "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/PackRoleBindingRewriter.java",
+        "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledConceptAccess.java",
+        "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiler/ModelCompiler.java",
+        "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledModelCanonicalJson.java",
+        "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledModelCanonicalJsonReader.java",
+        "NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/ConfiguredConceptGatewaySemanticPolicy.java",
+        "NPDevContract/schemas/model.schema.json",
+        "NPDevContract/schemas/authoring/model.schema.json",
+        "NPDevContract/dsl/src/main/resources/schema/model.schema.json",
+        "NPDevContract/dsl/resources/Schemas/model.schema.json"
+      ]
     }
   ]
 }

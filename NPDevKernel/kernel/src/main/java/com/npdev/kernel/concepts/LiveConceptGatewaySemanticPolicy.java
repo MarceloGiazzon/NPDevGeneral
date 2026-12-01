@@ -101,6 +101,11 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public boolean isRowDeletable(ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return current().isRowDeletable(request, parents);
+    }
+
+    @Override
     public boolean hasRowReadScope(String conceptName) {
         return current().hasRowReadScope(conceptName);
     }

@@ -86,6 +86,7 @@ TEMPLATES_PT = {
     "RENAME:field": "Em {concept}, o campo {from_label} passa a se chamar {to_label}. Os dados são mantidos.",
     "SECURITY:access.read": "Quem pode ver {concept} muda: de {from_text} para {to_text}.",
     "SECURITY:access.write": "Quem pode alterar {concept} muda: de {from_text} para {to_text}.",
+    "SECURITY:access.delete": "Quem pode excluir {concept} muda: de {from_text} para {to_text}.",
     "SECURITY:sensitive": "O campo {field} de {concept} agora está {to_text}.",
     "SECURITY:invariant": "As regras que mantêm os dados de {concept} válidos mudam.",
     "SECURITY:permissionRequirements": "As permissões necessárias para usar {concept} mudam: de {from_text} para {to_text}.",

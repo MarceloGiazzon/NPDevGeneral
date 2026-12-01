@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-01 — new optional `access.delete` on a concept (REG-364, additive)
+
+A concept may now declare `access.delete`, a row rule judged on the STORED row when a delete (hard or soft) is attempted, so the role that may move a row into a final state no longer has to be able to delete it. Absent, `access.write` governs deletes exactly as before, and the canonical JSON of a model without it is byte-identical. The validator warns when a child that guards itself with `access.delete` (or a `parentField` write rule) sits under `onDelete: cascade`/`nullify`, because the database bypasses the child's rules. No codemod (pre-users).
+
 ## 2026-12-01 — a create or update by a caller who may not write is refused 403 BEFORE any unique, invariant or bond-target answer (REG-363, security fix)
 
 Generated CRUD now evaluates the concept's `access.write` row and field rules first (`authorizeWriteScope`, a validate-only `ConceptGateway.authorizeFlowWrite`), ahead of the bond-target, invariant and unique checks. A caller who may not write used to be answered 409 `unique_integrity_failed` (or 422) when the value already existed, which told them it existed; they now get 403. A caller who may write sees exactly what they saw before. No model change is needed.

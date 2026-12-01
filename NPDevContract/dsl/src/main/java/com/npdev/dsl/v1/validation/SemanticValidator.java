@@ -150,6 +150,8 @@ public final class SemanticValidator {
         ReferenceIntegrityValidation.validate(effectiveModel, errors);
         RoleValidation.validateRoles(effectiveModel, entitiesByLower, errors);
         RoleValidation.validateDefaultDeny(effectiveModel, errors, semanticWarnings);
+        // REG-364: a child's own delete/parentField rule is not consulted when its parent is cascade-deleted.
+        AccessCascadeValidation.warn(effectiveModel, semanticWarnings);
         WebhookValidation.validateWebhooks(effectiveModel, errors);
         HttpConnectorValidation.validate(effectiveModel, errors);
         SequenceValidation.validateSequences(effectiveModel, errors);

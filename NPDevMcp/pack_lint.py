@@ -10,6 +10,7 @@ Codes:
   LINT_CHILD_LESS_RESTRICTED (warning) child readable by roles that cannot read its row-restricted parent
   LINT_DERIVED_OPTIONAL      (warning) derivedExpression over an optional number
   LINT_UNENFORCED_PROMISE    (warning) summary promises isolation/immutability with nothing enforcing it
+  LINT_CASCADE_BYPASSES_RULE (warning) child guarded by access.delete / a parentField write rule sits under an onDelete cascade or nullify
   LINT_NON_ENGLISH           (warning) non-ASCII text (everything in a model is English)
 """
 
@@ -95,6 +96,24 @@ def _derived(concept: dict, out: list) -> None:
                     f"Make '{name}' required with default 0, or guard the expression."))
 
 
+def _cascade(concept: dict, out: list) -> None:
+    """REG-364: a database cascade deletes (nullify rewrites) child rows WITHOUT their own row rules."""
+    guard = "access.delete" if _access(concept, "delete") else (
+        "the parentField rule in access.write" if "parentField(" in _access(concept, "write") else "")
+    if not guard:
+        return
+    for fld in _fields(concept):
+        ref = fld.get("reference")
+        on_delete = ref.get("onDelete") if isinstance(ref, dict) else None
+        if on_delete in ("cascade", "nullify"):
+            target = ref.get("target")
+            out.append(_diag(
+                "warning", "LINT_CASCADE_BYPASSES_RULE", f"/concepts/{concept['name']}/fields/{fld['name']}",
+                f"{concept['name']}: {guard} is not consulted when {target} is deleted (onDelete {on_delete}: the database "
+                f"{'deletes' if on_delete == 'cascade' else 'rewrites'} the {concept['name']} rows).",
+                f"Guard {target} with access.delete, or use onDelete restrict."))
+
+
 def _promise(model: dict, out: list) -> None:
     meta = model.get("metadata")
     summary = meta.get("summary") if isinstance(meta, dict) else None
@@ -142,6 +161,7 @@ def lint_model(model: Any) -> "list[dict]":
         _owner_write(concept, out)
         _children(model, concept, out)
         _derived(concept, out)
+        _cascade(concept, out)
     _promise(model, out)
     _language(model, out)
     return out

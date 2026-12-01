@@ -66,6 +66,16 @@ public interface ConceptGatewaySemanticPolicy {
     }
 
     /**
+     * REG-364: may the caller delete the row {@code request} names? Judged on the STORED row only (the incoming
+     * data is irrelevant on a delete). A declared {@code access.delete} decides alone; without one the decision
+     * is {@link #isRowWritable(ConceptGatewayRequestContext, ParentRecordLookup)}, exactly as before. The default
+     * keeps every other policy implementation on that fallback.
+     */
+    default boolean isRowDeletable(ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return isRowWritable(request, parents);
+    }
+
+    /**
      * Reads one row of another concept for a write rule's {@code parentField(...)}: tenant-scoped,
      * no row scope of its own (the rule only learns whether it holds, never the parent's data).
      */

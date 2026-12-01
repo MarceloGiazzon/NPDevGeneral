@@ -100,6 +100,7 @@ PREVIEW_TEMPLATES = {
     "RENAME:field": "In {concept}, the field {from_label} is renamed to {to_label}. The data is kept.",
     "SECURITY:access.read": "Who can view {concept} changes: from {from_text} to {to_text}.",
     "SECURITY:access.write": "Who can change {concept} changes: from {from_text} to {to_text}.",
+    "SECURITY:access.delete": "Who can delete {concept} changes: from {from_text} to {to_text}.",
     "SECURITY:sensitive": "The field {field} of {concept} is now {to_text}.",
     "SECURITY:invariant": "The rules that keep the data of {concept} valid change.",
     "SECURITY:permissionRequirements": "The permissions needed to use {concept} change: from {from_text} to {to_text}.",

@@ -118,6 +118,52 @@ class ConceptAccessValidationTest {
                 "expected $prop.* to be refused in access.write, got: " + errors);
     }
 
+    /** REG-364: access.delete is checked with the same rules as access.write. */
+    @Test
+    void validDeleteRulePasses() throws Exception {
+        List<String> errors = validate(modelWithAccess(
+                "{\"write\": \"ownerId == $user.id\", \"delete\": \"$user.roles.contains('ADMIN') || siteId == 'open'\"}"));
+        assertTrue(errors.stream().noneMatch(e -> e.contains("access.")),
+                "unexpected access rule error, got: " + errors);
+    }
+
+    @Test
+    void unknownFieldInDeleteRuleIsCaught() throws Exception {
+        List<String> errors = validate(modelWithAccess("{\"delete\": \"bogusField == $user.id\"}"));
+        assertTrue(errors.stream().anyMatch(e -> e.contains("access.delete") && e.contains("references unknown field bogusField")),
+                "expected an unknown-field error for access.delete, got: " + errors);
+    }
+
+    @Test
+    void nonBooleanDeleteRuleIsRejected() throws Exception {
+        List<String> errors = validate(modelWithAccess("{\"delete\": \"total + 1\"}"));
+        assertTrue(errors.stream().anyMatch(e -> e.contains("access.delete") && e.contains("must evaluate to a boolean")),
+                "expected a boolean-shape error for access.delete, got: " + errors);
+    }
+
+    @Test
+    void syntaxErrorInDeleteRuleIsCaught() throws Exception {
+        List<String> errors = validate(modelWithAccess("{\"delete\": \"ownerId ==\"}"));
+        assertTrue(errors.stream().anyMatch(e -> e.contains("access.delete") && e.contains("syntax error")),
+                "expected a syntax error for access.delete, got: " + errors);
+    }
+
+    @Test
+    void unboundUserReferenceInDeleteRuleIsRefused() throws Exception {
+        List<String> errors = validate(modelWithAccess("{\"delete\": \"ownerId == $user.idd\"}"));
+        assertTrue(errors.stream().anyMatch(e -> e.contains("access.delete") && e.contains("'$user.idd'")),
+                "expected $user.idd to be refused in access.delete, got: " + errors);
+    }
+
+    @Test
+    void propReferenceInAccessDeleteIsRefused() throws Exception {
+        List<String> errors = validate(modelWithAccessAndProperty(
+                "{\"delete\": \"total > $prop.pageRows\"}"));
+        assertTrue(errors.stream().anyMatch(e -> e.contains("access.delete") && e.contains("$prop.pageRows")
+                        && e.contains("forbidden")),
+                "expected $prop.* to be refused in access.delete, got: " + errors);
+    }
+
     @Test
     void modelWithNoAccessBlockHasNoAccessErrors() throws Exception {
         List<String> errors = validate("""

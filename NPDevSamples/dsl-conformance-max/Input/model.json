@@ -877,6 +877,41 @@
       }
     },
     {
+      "name": "WidgetPostingSlot",
+      "truthLevel": "T2",
+      "ui": {
+        "label": "Widget posting slot"
+      },
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "ownerEmail",
+          "type": "string",
+          "required": true,
+          "ui": {
+            "label": "Owner"
+          }
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "ui": {
+            "label": "Status"
+          }
+        }
+      ],
+      "access": {
+        "read": "$user.roles.contains('ADMIN') || ownerEmail == $user.id",
+        "write": "ownerEmail == $user.id",
+        "delete": "$user.roles.contains('ADMIN') || (ownerEmail == $user.id && status != 'POSTED')"
+      }
+    },
+    {
       "name": "ShelfLayoutNote",
       "truthLevel": "T2",
       "ui": {

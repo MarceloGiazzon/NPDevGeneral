@@ -1,0 +1,183 @@
+{
+  "probes": [
+    {
+      "id": "cf-delete-rule-refuses-a-delete-the-write-rule-admits",
+      "keywords": [
+        "conceptAccess.delete"
+      ],
+      "description": "REG-364: WidgetPostingSlot.write is ownerEmail == $user.id, so its owner may move a slot into POSTED, but access.delete refuses the delete of a POSTED slot (ADMIN excepted). Controls on the same rows: the owner's move to POSTED is a 200 (the write rule still admits it), the owner's delete of a DRAFT slot succeeds, and the refused slot is still there afterwards. A non-owner's delete is refused 403/404, never 409/422 (REG-363) and never 500.",
+      "steps": [
+        {
+          "name": "alice creates a DRAFT slot",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_posting_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "DRAFT"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "slot": "$.id"
+          }
+        },
+        {
+          "name": "control: alice moving her slot into POSTED is a write and is still admitted",
+          "apiKey": "${key_alice}",
+          "method": "PUT",
+          "path": "/api/widget_posting_slots/${slot}",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "POSTED"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "name": "alice may not delete her POSTED slot (access.delete), although access.write admits her",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${slot}",
+          "expect": {
+            "status": 403
+          }
+        },
+        {
+          "name": "the refused delete left the slot in place (read as ADMIN)",
+          "method": "GET",
+          "path": "/api/widget_posting_slots/${slot}",
+          "expect": {
+            "status": 200,
+            "text": "POSTED"
+          }
+        },
+        {
+          "name": "bob (not the owner) deleting alice's POSTED slot is refused 403/404, never a 409/422/500",
+          "apiKey": "${key_bob}",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${slot}",
+          "expect": {
+            "status": [
+              403,
+              404
+            ]
+          }
+        },
+        {
+          "name": "control: alice creates another DRAFT slot",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_posting_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "DRAFT"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "draft": "$.id"
+          }
+        },
+        {
+          "name": "control: alice deleting her DRAFT slot succeeds",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${draft}",
+          "expect": {
+            "status": [
+              200,
+              204
+            ]
+          }
+        },
+        {
+          "name": "control: ADMIN may delete the POSTED slot (cleanup, and proof the delete rule is not 'nobody')",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${slot}",
+          "always": true,
+          "expect": {
+            "status": [
+              200,
+              204
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cf-delete-rule-answer-for-a-caller-who-cannot-read-the-row",
+      "keywords": [
+        "conceptAccess.delete"
+      ],
+      "description": "REG-364 oracle measurement: WidgetPostingSlot.read hides alice's rows from bob. A delete by bob of alice's (existing) slot and a delete by bob of a missing id are both asked; each must be 403 or 404 (never 409/422/500). Whether the two answers differ is pre-existing behaviour of the write path and is recorded in the run report, not changed here.",
+      "steps": [
+        {
+          "name": "alice creates a DRAFT slot",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_posting_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "DRAFT"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "slot": "$.id"
+          }
+        },
+        {
+          "name": "bob deletes alice's existing slot that he cannot read",
+          "apiKey": "${key_bob}",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${slot}",
+          "expect": {
+            "status": [
+              403,
+              404
+            ]
+          }
+        },
+        {
+          "name": "bob deletes an id that does not exist",
+          "apiKey": "${key_bob}",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/00000000-0000-0000-0000-000000000000",
+          "expect": {
+            "status": [
+              403,
+              404
+            ]
+          }
+        },
+        {
+          "name": "cleanup: alice deletes her DRAFT slot (the delete rule admits a DRAFT slot)",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${slot}",
+          "always": true,
+          "expect": {
+            "status": [
+              200,
+              204
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
