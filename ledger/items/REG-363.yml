@@ -1,0 +1,40 @@
+id: REG-363
+title: >-
+  A create by a role that may not write answers 409 unique_integrity_failed (or an invariant 422) BEFORE the row-level access.write rule answers 403, so a non-writer learns that a unique value exists
+type: BUG
+severity: MEDIUM
+status: DONE
+opened: 2026-12-01
+closed: 2026-12-01
+verification: VERIFIED_LIVE
+source: >-
+  Wave 9 round 1 pack authoring (2026-12-01): two agents reported it independently and the workshop's behavior-probes reproduced it on real apps in two separate runs --
+  PackWorkshop/runs/rentals@1.0.0/20261201-062629 (step "a leaseTenant cannot create a lease guarantee", as u1: status 409, wanted 403 or 404) and
+  PackWorkshop/runs/studio-classes@1.0.0/20261201-060527 (step "a gymMember cannot create a studio class", as u1: status 409, wanted 403 or 404). Both answered
+  {"code":"unique_integrity_failed","invariant":"unique_field","message":"A unique value already exists for <pack>::<Concept>.<field>"}.
+surface: generator/service-base, runtime-support
+files:
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/service-base.mustache
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java
+detail: |
+  MECHANISM, read in the template before the fix: createFromSource in service-base.mustache runs, in this order, enforceBondTargetTenant (line 238), enforceWithKernel (invariants, line 240),
+  enforceUniqueFields (line 241) and only then enforceWithConceptGateway (line 262), which is where the declared row-level access.write rule can deny. The coarse checkCrudPermission("CREATE")
+  runs first but is the role permission, not the row rule. So a caller whose role passes the coarse check but fails access.write sees the unique 409 / invariant 422 / bond_target_not_found 422
+  first. Probe evidence is only for the unique 409 (and the older bond_target_not_found 422); the invariant order is read from the template, not reproduced. The other non-writer create probes in the same runs answered 403.
+  WHY IT MATTERS: a non-writer can probe for the existence of a unique value (a lease already guaranteed, a class session already taken) in their own tenant. Same family as REG-294 (cross-tenant
+  existence oracle on bond targets) and the 2026-11-30 label-lookup fixes, but inside one tenant between roles.
+  FIX (2026-12-01): service-base.mustache emits a validate-only authorizeWriteScope (ConceptGateway.authorizeFlowWrite: the access.write row rule, then the field rules; no permission check, no
+  semantics, nothing persisted) FIRST in createFromSource and updateFromSource, for kernel-controlled concepts, before enforceBondTargetTenant / enforceWithKernel / enforceUniqueFields. On create,
+  ensureGeneratedId now runs just before it so a denial is audited with the row id. The later enforceWithConceptGateway is unchanged, so an allowed writer sees exactly what it saw before.
+  PROOF: ServiceBaseWriteScopeBeforeUniqueTest (2 tests) was RED on the old template (no authorizeWriteScope in create or update) and is green; the 12 other ServiceBase* generator tests pass (two failed on
+  the first attempt because the new method was emitted for concepts that opted out of kernel control; it is now inside the kernelControlled block). Live: NPDevSamples/dsl-conformance-max gained WidgetScopeSlot
+  (unique code, write rule ownerEmail == $user.id) and behavior-probes/103-write-scope-before-unique.json: a non-writer's create and update onto a taken code answer 403 with no unique_integrity_failed in the
+  body, and the control (a caller who may write, same taken code) still answers 409. Full run: 165 of 165 probes pass, 6 skipped as before (jdbc/restart/live variants).
+  LIMITS: the probe was not run against the old template (the red evidence is the generator test and the two 2026-12-01 workshop runs); the h2local/Postgres variants were not run; the invariant (enforceWithKernel) and
+  bond-target 422 orderings are fixed by the same reorder but only the unique 409 has a live probe. The rentals pack still carries its workaround (unique reference on Lease.guarantee); it can be reverted in a
+  later version, nothing requires it.
+guard:
+  kind: test
+  ref: NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/ServiceBaseWriteScopeBeforeUniqueTest.java
+  asserts: on both create and update the validate-only write-scope check is emitted before enforceBondTargetTenant, enforceWithKernel and enforceUniqueFields
+  provenRed: true

@@ -842,6 +842,41 @@
       }
     },
     {
+      "name": "WidgetScopeSlot",
+      "truthLevel": "T2",
+      "ui": {
+        "label": "Widget scope slot"
+      },
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "ownerEmail",
+          "type": "string",
+          "required": true,
+          "ui": {
+            "label": "Owner"
+          }
+        },
+        {
+          "name": "code",
+          "type": "string",
+          "unique": true,
+          "ui": {
+            "label": "Code"
+          }
+        }
+      ],
+      "access": {
+        "read": "true",
+        "write": "ownerEmail == $user.id"
+      }
+    },
+    {
       "name": "ShelfLayoutNote",
       "truthLevel": "T2",
       "ui": {

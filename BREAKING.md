@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-01 — a create or update by a caller who may not write is refused 403 BEFORE any unique, invariant or bond-target answer (REG-363, security fix)
+
+Generated CRUD now evaluates the concept's `access.write` row and field rules first (`authorizeWriteScope`, a validate-only `ConceptGateway.authorizeFlowWrite`), ahead of the bond-target, invariant and unique checks. A caller who may not write used to be answered 409 `unique_integrity_failed` (or 422) when the value already existed, which told them it existed; they now get 403. A caller who may write sees exactly what they saw before. No model change is needed.
+
 ## 2026-11-30 — setting a reference to a target the writer cannot read is now refused (REG-336, security fix)
 
 A generated-CRUD create or update that sets a reference field to a NEW value, where the target concept declares `access.read`, now requires the writer to be able to read that target (`ConceptGateway.read`: tenant, `access.read`, field visibility, on the reference's own anchor incl. `via`); otherwise `422 bond_target_not_found`, the same answer a nonexistent id gets. It closed the write-then-label oracle of `/api/concepts/_labels` (a Lot writer pointing `warehouse` at any known Warehouse id to read its label). Re-sending the stored value, a target without `access.read`, a built-in target, seeding and in-process callers with no actor keep the old tenant + existence check. `GeneratedCrudRuntimeSupport.enforceBondTargetTenant` gained a four-argument form taking the stored record; the generated service's update passes it.

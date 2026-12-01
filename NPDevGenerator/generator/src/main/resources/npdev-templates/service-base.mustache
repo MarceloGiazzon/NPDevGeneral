@@ -235,8 +235,14 @@ public class {{entityName}}ServiceBase {
             }
         }
         Map<String, Object> createPayload = runtimeSupport.buildCreateInvariantPayload("{{conceptName}}", source);
-        runtimeSupport.enforceBondTargetTenant("{{conceptName}}", createPayload, crudCtx);
         UUID generatedId = runtimeSupport.ensureGeneratedId("{{conceptName}}", createPayload);
+{{#kernelControlled}}
+        // REG-363: the declared access.write row/field rule answers FIRST. Every check below (bond target, invariants,
+        // unique) answers with what already exists, so run before the rule it told a caller who may not write that a
+        // unique value is taken (409) or that a target is missing (422) instead of refusing them (403).
+        authorizeWriteScope("{{conceptName}}", generatedId, createPayload, false);
+{{/kernelControlled}}
+        runtimeSupport.enforceBondTargetTenant("{{conceptName}}", createPayload, crudCtx);
         enforceWithKernel("{{conceptName}}", createPayload);
         enforceUniqueFields(createPayload, null);
 {{#codaAllowed}}
@@ -350,6 +356,10 @@ public class {{entityName}}ServiceBase {
         runtimeSupport.checkOptimisticVersion("{{conceptName}}", existing, source);
         String previousLifecycleStatus = runtimeSupport.captureLifecycleStatus("{{conceptName}}", existing);
         Map<String, Object> updatePayload = runtimeSupport.buildUpdateInvariantPayload("{{conceptName}}", id, existing, source);
+{{#kernelControlled}}
+        // REG-363: the access.write rule answers before the bond / invariant / unique checks (see the create path).
+        authorizeWriteScope("{{conceptName}}", id, updatePayload, true);
+{{/kernelControlled}}
         // REG-336: `existing` (the stored row, read above for the merge) lets the check hold only a CHANGED reference to
         // the target's strict read -- re-sending the stored value keeps today's tenant + existence check.
         runtimeSupport.enforceBondTargetTenant("{{conceptName}}", updatePayload, crudCtx, existing);
@@ -832,6 +842,38 @@ public class {{entityName}}ServiceBase {
         }
     }
 
+{{#kernelControlled}}
+    /**
+     * REG-363: the validate-only {@code access.write} gate -- the row rule, then the field rules, evaluated against the
+     * payload exactly as {@link #enforceWithConceptGateway} will evaluate them, but with no permission check (the coarse
+     * {@code checkCrudPermission} already ran), no semantics and nothing persisted. Called FIRST on create and update so a
+     * caller who may not write is refused (403) before any check whose answer reveals existing data (unique 409, bond
+     * target 422, invariant 422). The later enforceWithConceptGateway still runs, unchanged, for a caller who passes.
+     */
+    private void authorizeWriteScope(String conceptName, UUID id, Map<String, Object> payload, boolean update) {
+        if (conceptGateway == null) {
+            throw new IllegalStateException("ConceptGateway is required for generated CRUD mutations.");
+        }
+        try {
+            conceptGateway.authorizeFlowWrite(conceptName, String.valueOf(id), payload, update, generatedCrudExecutionContext());
+        } catch (ConceptGatewaySemanticException exception) {
+            throw new GeneratedCrudRuntimeSupport.InvariantViolationException(List.of(
+                    new GeneratedCrudRuntimeSupport.InvariantViolationDetail(
+                            exception.code(),
+                            conceptName,
+                            "conceptGateway",
+                            null,
+                            exception.getMessage(),
+                            false
+                    )
+            ));
+        } catch (RuntimeException exception) {
+            throw GeneratedCrudRuntimeSupport.mapDataIntegrityViolation(conceptName, null, exception)
+                    .orElseThrow(() -> exception);
+        }
+    }
+
+{{/kernelControlled}}
 {{#hasCreateFlow}}
     /**
      * REG-120: the same permission/row-scope/rule-profile enforcement {@link #enforceWithConceptGateway}

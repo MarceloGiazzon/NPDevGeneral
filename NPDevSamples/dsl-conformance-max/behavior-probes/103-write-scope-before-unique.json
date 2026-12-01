@@ -1,0 +1,160 @@
+{
+  "probes": [
+    {
+      "id": "cf-write-scope-is-checked-before-unique-on-create",
+      "keywords": [
+        "conceptAccess.write",
+        "field.unique"
+      ],
+      "description": "REG-363: WidgetScopeSlot.code is unique and the concept's write rule is ownerEmail == $user.id. A caller who may not write the row (${key_bob} naming ${key_alice}'s owner) must be answered 403 even when the code is already taken -- a 409 unique_integrity_failed would tell a non-writer that the value exists. The control: a caller who MAY write the row (bob, naming himself as owner) and sends the same taken code still gets the 409, so the unique check itself is not weakened.",
+      "steps": [
+        {
+          "name": "alice creates a slot and takes a code",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_scope_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "code": "ws-${rand}"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "aliceSlot": "$.id",
+            "takenCode": "$.code"
+          }
+        },
+        {
+          "name": "bob may not create a slot for alice, and the taken code must not be revealed (403, not 409)",
+          "apiKey": "${key_bob}",
+          "method": "POST",
+          "path": "/api/concepts/widget_scope_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "code": "${takenCode}"
+          },
+          "expect": {
+            "status": 403,
+            "notText": "unique_integrity_failed"
+          }
+        },
+        {
+          "name": "control: bob creating his OWN slot with the same taken code is still told 409",
+          "apiKey": "${key_bob}",
+          "method": "POST",
+          "path": "/api/concepts/widget_scope_slots",
+          "body": {
+            "ownerEmail": "rep1probe-bob",
+            "code": "${takenCode}"
+          },
+          "expect": {
+            "status": 409,
+            "text": "unique_integrity_failed"
+          }
+        },
+        {
+          "name": "cleanup",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_scope_slots/${aliceSlot}",
+          "always": true
+        }
+      ]
+    },
+    {
+      "id": "cf-write-scope-is-checked-before-unique-on-update",
+      "keywords": [
+        "conceptAccess.write",
+        "field.unique"
+      ],
+      "description": "REG-363, update path: ${key_bob} may read but not write ${key_alice}'s slot, so a PUT that moves it onto a code another row already holds is answered 403, never 409. The control: the owner making the same change is told 409.",
+      "steps": [
+        {
+          "name": "alice creates slot A",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_scope_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "code": "wa-${rand}"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "slotA": "$.id"
+          }
+        },
+        {
+          "name": "alice creates slot B and takes its code",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_scope_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "code": "wb-${rand}"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "slotB": "$.id",
+            "codeB": "$.code"
+          }
+        },
+        {
+          "name": "bob may not move alice's slot A onto B's code, and must not learn B's code exists (403, not 409)",
+          "apiKey": "${key_bob}",
+          "method": "PUT",
+          "path": "/api/widget_scope_slots/${slotA}",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "code": "${codeB}"
+          },
+          "expect": {
+            "status": 403,
+            "notText": "unique_integrity_failed"
+          }
+        },
+        {
+          "name": "control: alice making the same change on her own slot is told 409",
+          "apiKey": "${key_alice}",
+          "method": "PUT",
+          "path": "/api/widget_scope_slots/${slotA}",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "code": "${codeB}"
+          },
+          "expect": {
+            "status": 409,
+            "text": "unique_integrity_failed"
+          }
+        },
+        {
+          "name": "cleanup A",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_scope_slots/${slotA}",
+          "always": true
+        },
+        {
+          "name": "cleanup B",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_scope_slots/${slotB}",
+          "always": true
+        }
+      ]
+    }
+  ]
+}

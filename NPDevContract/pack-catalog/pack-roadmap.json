@@ -265,26 +265,6 @@
       ]
     },
     {
-      "id": "clinical-record-retention",
-      "name": "Clinical record retention",
-      "kind": "rule",
-      "need": "Keep medical records for the legal period",
-      "summary": "Blocks deleting a medical record until 20 years after its last entry.",
-      "area": "compliance",
-      "sectors": [
-        "health"
-      ],
-      "status": "proposed",
-      "wave": 2,
-      "concepts": [],
-      "appliesTo": [
-        "ClinicalNote"
-      ],
-      "requires": [
-        "clinic"
-      ]
-    },
-    {
       "id": "e-signature",
       "name": "Electronic signature",
       "kind": "capability",
@@ -610,7 +590,7 @@
     {
       "id": "aesthetics",
       "name": "Aesthetics",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Perform aesthetic procedures with a consent form and photos",
       "summary": "Aesthetic procedure with a consent form and before-and-after photos.",
       "area": "scheduling",
@@ -623,12 +603,6 @@
         "AestheticProcedure",
         "BeforeAfterPhoto",
         "ProcedureConsent"
-      ],
-      "specializations": [
-        [
-          "AestheticProcedure",
-          "ServiceBooking"
-        ]
       ],
       "requires": [
         "beauty-salon",
@@ -664,7 +638,7 @@
     {
       "id": "barbershop",
       "name": "Barbershop",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Schedule barbershop visits, with a subscription club",
       "summary": "Barbershop scheduling and a subscription club.",
       "area": "scheduling",
@@ -676,16 +650,6 @@
       "concepts": [
         "BarberBooking",
         "BarberClubPlan"
-      ],
-      "specializations": [
-        [
-          "BarberBooking",
-          "ServiceBooking"
-        ],
-        [
-          "BarberClubPlan",
-          "Plan"
-        ]
       ],
       "requires": [
         "beauty-salon",
@@ -991,7 +955,7 @@
     {
       "id": "home-cleaning",
       "name": "Cleaning services",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Schedule cleaning at the customer's address",
       "summary": "Cleaning service scheduled at the address.",
       "area": "scheduling",
@@ -1002,12 +966,6 @@
       "wave": 3,
       "concepts": [
         "CleaningJob"
-      ],
-      "specializations": [
-        [
-          "CleaningJob",
-          "WorkOrder"
-        ]
       ],
       "requires": [
         "field-service"
@@ -1072,7 +1030,7 @@
     {
       "id": "lab",
       "name": "Laboratory",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Collect samples and release lab test results",
       "summary": "Test order, sample collection and result.",
       "area": "scheduling",
@@ -1085,12 +1043,6 @@
         "LabOrder",
         "Sample",
         "LabResult"
-      ],
-      "specializations": [
-        [
-          "LabOrder",
-          "Attendance"
-        ]
       ],
       "requires": [
         "clinic"
@@ -1345,7 +1297,7 @@
     {
       "id": "repair-shop",
       "name": "Repair shop",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Repair customers' devices",
       "summary": "Device intake, repair and return.",
       "area": "scheduling",
@@ -1357,12 +1309,6 @@
       "concepts": [
         "RepairOrder",
         "DeviceIntake"
-      ],
-      "specializations": [
-        [
-          "RepairOrder",
-          "WorkOrder"
-        ]
       ],
       "requires": [
         "field-service"
@@ -1428,7 +1374,7 @@
     {
       "id": "studio-classes",
       "name": "Pilates and yoga studio",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Set up small classes with make-up sessions",
       "summary": "Small classes with make-up sessions.",
       "area": "scheduling",
@@ -1439,12 +1385,6 @@
       "wave": 3,
       "concepts": [
         "StudioClass"
-      ],
-      "specializations": [
-        [
-          "StudioClass",
-          "ClassSession"
-        ]
       ],
       "requires": [
         "gym"
@@ -3561,7 +3501,7 @@
     {
       "id": "restaurant",
       "name": "Restaurant",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Serve tables and close the bill",
       "summary": "Tables, order per table and bill.",
       "area": "sales",
@@ -3574,12 +3514,6 @@
         "DiningTable",
         "TableOrder",
         "TableBill"
-      ],
-      "specializations": [
-        [
-          "TableOrder",
-          "SalesOrder"
-        ]
       ],
       "requires": [
         "kitchen",
@@ -3975,7 +3909,7 @@
       "name": "Dental clinic",
       "kind": "solution",
       "need": "A ready-made system for a dental clinic",
-      "summary": "Combines: dental, online-booking, receivables, messaging, fiscal-br, no-show-policy, clinical-record-retention.",
+      "summary": "Combines: dental, online-booking, receivables, messaging, fiscal-br, no-show-policy, clinic.",
       "area": null,
       "sectors": [
         "health"
@@ -3989,7 +3923,7 @@
         "messaging",
         "fiscal-br",
         "no-show-policy",
-        "clinical-record-retention"
+        "clinic"
       ],
       "requires": [
         "dental",
@@ -3998,7 +3932,7 @@
         "messaging",
         "fiscal-br",
         "no-show-policy",
-        "clinical-record-retention"
+        "clinic"
       ]
     },
     {
