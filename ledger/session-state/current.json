@@ -1,18 +1,19 @@
 {
-  "closedAt": "2026-12-01T22:50:06.8387771Z",
+  "closedAt": "2026-12-02T02:49:49.4559405Z",
   "branch": "main",
-  "head": "839f5d192",
-  "headSubject": "feat(authoring): say who may delete in the pack preview; REG-364 phase 2 closed, restore and UI follow-ups opened (REG-365, REG-366)",
-  "summary": "Pushed access.delete (REG-364, 14e668c00). Phase 2 done in the pack workshop (outside the repo): accounting-br 1.0.1, payroll-br 1.0.1, mrp 1.0.1, marketplace 1.0.1 and rentals 1.2.0 re-issued with access.delete rules, each BROWSED (72/103/102/94/110 probe steps, 0 exposure violations, 0 console errors) and machine-promoted to npr-staging; nothing published to the public NPR. Re-staged AppGen generator runtime (needs -RuntimeRoot, memory saved). Follow-ups committed locally in 839f5d192 (NOT pushed): PACK_ACCESS_DELETE preview line en+pt with test, build-ai-catalog delete, WidgetPostingSlot rule flattened, REG-364 detail updated, REG-365 (restore not gated) and REG-366 (UI Delete button) opened. Checks run: relay unittest 586 OK, run_selected (behavior probes + dsl coverage) green, T0 fast gate passed, keyword reference/budget/ui-i18n/concept-map OK, ledger freshness + doc inventory OK. NOT RUN: full run-all-gates, aiKnowledge gate, run-shell-scenarios after the WidgetPostingSlot flatten (behavior probe 104 passed). Hook note: a hook rewrote plain Bash calls that start long background runs and auto mode could not review them; ptrack run -- ... worked.",
-  "nextStep": "Owner decisions pending: (1) git push origin main for 839f5d192; (2) publish the staged packs in D:\\WorkSpace\\NPDev\\PackWorkshop\\npr-staging\\packs to the public NPR (now includes accounting-br 1.0.1, payroll-br 1.0.1, mrp 1.0.1, marketplace 1.0.1, rentals 1.2.0 plus the wave 9 set); (3) Q9 rebuild the sample apps that use the re-issued packs (build_sample_app.py, restage first); (4) REG-365 restore gating and REG-366 UI delete button need a decision; (5) run D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\nav\\install_schedule.ps1 by hand if hourly navigator regeneration is wanted. If none of these is chosen, the daily full gate (run-all-gates.ps1) is due.",
+  "head": "73953c213",
+  "headSubject": "feat(kernel,ui): gate restore by the delete rule and hide a Delete the server would refuse (REG-365, REG-366)",
+  "summary": "Pushed the earlier commits and 73953c213. Closed REG-365 (restore of a soft-deleted row is judged by access.delete, else access.write) and REG-366 (GET /api/concepts/_can hint; the grid hides a Delete the server would refuse) across kernel, runtimehost-core, RuntimeHost and the generator, with probe 104 extended, a twin-pair rule and a BREAKING entry. In the pack workshop (outside the repo) added ROUND2 (accounting-br, payroll-br, mrp, marketplace, all 1.0.1) to six sample apps, built all six for real and regenerated SAMPLE_APPS.md. The daily full gate then passed on 73953c213 and its coverage-floor ratchet-up (generator, kernel, one more module) is committed with this handoff.",
+  "nextStep": "Nothing is red or waiting on verification. First, if git status -sb in D:\\WorkSpace\\NPDev\\NPDev_General shows main ahead of origin/main, push the handoff and coverage-floor commit (git push origin main). Then the open owner decisions: publish the staged packs in D:\\WorkSpace\\NPDev\\PackWorkshop\\npr-staging\\packs to the public NPR; rebuild the team page and zip with D:\\WorkSpace\\NPDev\\PackWorkshop\\authoring\\build_team_page.py then build_team_zip.py (the zip name is hard-coded to 2026-11-30, so write it under a new name; republishing the claude.ai page is the owner act); run D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\nav\\install_schedule.ps1 by hand if hourly navigator regeneration is wanted. Known limits left open on purpose: the Delete hint covers only concepts that declare access.delete (not a write-rule-only concept, the bulk bar or the Edit button), and run-shell-scenarios was not run after the grid template change.",
   "plan": "",
   "blocked": "",
-  "verified": "none",
-  "dirtyCount": 0,
-  "dirtyFiles": [],
-  "unpushed": 1,
-  "landedCommits": [
-    "839f5d192 feat(authoring): say who may delete in the pack preview; REG-364 phase 2 closed, restore and UI follow-ups opened (REG-365, REG-366)",
-    "14e668c00 feat(dsl): optional access.delete on concept access, cascade warning, kernel gate (REG-364)"
-  ]
+  "verified": "Daily full gate run-all-gates ALL 4 GATES GREEN in 46 min on 73953c213 (generator, runtimeHost 440 s, kernel 339 s, aiKnowledge). Before it: kernel DefaultConceptGateway tests green (restore 9/9, canDelete 7/7; a mutation check turned both guards red, then green after restoring the code); generator BusinessUiEmitter and ServiceBaseRestoreGate tests 148/148; runtimehost-core JdbcBusinessConceptStoreFindDeletedTest 3/3; RuntimeHost ConceptDeleteHintTest 7/7, ConceptLabelLookupTest 19/19, ConceptQueryControllerTest 5/5 run inside a disposable generated app; run_selected --level low green (169/169 behaviour probes including the two new ones, canary build and boot, exposure matrix, twin-pair 62 rules, dsl coverage); real-browser check on dsl-conformance-max (alice POSTED rows show no Delete, ADMIN sees Delete everywhere); six ROUND2 apps built for real (seed 100 percent, walkthrough 100 percent, 0 console errors) and all 22 apps compose. NOT RUN: run-shell-scenarios.",
+  "dirtyCount": 3,
+  "dirtyFiles": [
+    " M ledger/session-state/current.json",
+    " M ledger/session-state/history.jsonl",
+    " M scripts/policy/coverage-baseline.json"
+  ],
+  "unpushed": 0,
+  "landedCommits": []
 }
