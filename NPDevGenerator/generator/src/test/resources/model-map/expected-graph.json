@@ -1,0 +1,236 @@
+{
+  "schema": "npdev-model-graph.v1",
+  "namespace": "mm.test",
+  "version": "1.0",
+  "digest": "50de6c8582492dde",
+  "packs": [
+    {
+      "id": "",
+      "version": null,
+      "concepts": 1
+    },
+    {
+      "id": "crm",
+      "version": null,
+      "concepts": 1
+    },
+    {
+      "id": "shop",
+      "version": "1.2.0",
+      "concepts": 1
+    }
+  ],
+  "concepts": [
+    {
+      "name": "shop::Order",
+      "pack": "shop",
+      "label": "Order",
+      "labels": {
+        "pt-BR": "Pedido"
+      },
+      "softDelete": true,
+      "temporal": false,
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "required": true,
+          "id": true,
+          "unique": false,
+          "sensitive": false,
+          "enumValues": [],
+          "ref": null
+        },
+        {
+          "name": "customer",
+          "type": "reference",
+          "required": true,
+          "id": false,
+          "unique": false,
+          "sensitive": false,
+          "enumValues": [],
+          "ref": "crm::Customer"
+        },
+        {
+          "name": "status",
+          "type": "enum",
+          "required": true,
+          "id": false,
+          "unique": false,
+          "sensitive": false,
+          "enumValues": [
+            "OPEN",
+            "PAID"
+          ],
+          "ref": null
+        }
+      ],
+      "lifecycle": {
+        "statusField": "status",
+        "states": [
+          {
+            "value": "OPEN",
+            "label": "Open",
+            "labels": {
+              "pt-BR": "Aberto"
+            },
+            "initial": true,
+            "terminal": false
+          },
+          {
+            "value": "PAID",
+            "label": "Paid",
+            "labels": {},
+            "initial": false,
+            "terminal": true
+          }
+        ],
+        "transitions": [
+          {
+            "from": "OPEN",
+            "to": "PAID",
+            "label": "Pay",
+            "labels": {},
+            "event": "shop::OrderPaid",
+            "guard": "$user.roles.contains('CASHIER')"
+          }
+        ]
+      },
+      "access": {
+        "read": "$user.roles.contains('CASHIER')",
+        "write": null,
+        "delete": null
+      }
+    },
+    {
+      "name": "crm::Customer",
+      "pack": "crm",
+      "label": "Customer",
+      "labels": {},
+      "softDelete": false,
+      "temporal": false,
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "required": true,
+          "id": true,
+          "unique": false,
+          "sensitive": false,
+          "enumValues": [],
+          "ref": null
+        },
+        {
+          "name": "referrer",
+          "type": "reference",
+          "required": false,
+          "id": false,
+          "unique": false,
+          "sensitive": false,
+          "enumValues": [],
+          "ref": "crm::Customer"
+        }
+      ],
+      "lifecycle": null,
+      "access": {
+        "read": null,
+        "write": null,
+        "delete": null
+      }
+    },
+    {
+      "name": "Note",
+      "pack": "",
+      "label": "Note",
+      "labels": {},
+      "softDelete": false,
+      "temporal": false,
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "required": false,
+          "id": false,
+          "unique": false,
+          "sensitive": false,
+          "enumValues": [],
+          "ref": null
+        }
+      ],
+      "lifecycle": null,
+      "access": {
+        "read": null,
+        "write": null,
+        "delete": null
+      }
+    }
+  ],
+  "flows": [
+    {
+      "name": "shop::Checkout",
+      "pack": "shop",
+      "concept": "shop::Order",
+      "mode": "create",
+      "description": null,
+      "steps": [
+        {
+          "name": "save",
+          "type": "createConcept",
+          "scope": "shop::Order"
+        },
+        {
+          "name": "wait",
+          "type": "await",
+          "awaitEvent": "shop::OrderPaid",
+          "timeoutSeconds": 86400,
+          "taskRoles": [
+            "CASHIER"
+          ],
+          "taskOutcomes": [
+            "Approve",
+            "NO"
+          ],
+          "onTimeout": [
+            {
+              "name": "expire",
+              "type": "callFlow",
+              "flow": "shop::Expire"
+            }
+          ]
+        },
+        {
+          "name": "paid?",
+          "type": "branch",
+          "condition": "$order.status == 'PAID'",
+          "then": [
+            {
+              "name": "notify",
+              "type": "emitEvent",
+              "event": "shop::OrderPaid"
+            }
+          ]
+        },
+        {
+          "name": "done",
+          "type": "return"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "shop::OrderPaid",
+      "pack": "shop",
+      "concept": "shop::Order"
+    },
+    {
+      "name": "Ping",
+      "pack": "",
+      "concept": null
+    }
+  ],
+  "roles": [
+    "ADMIN",
+    "CASHIER"
+  ]
+}

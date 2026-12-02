@@ -1,0 +1,34 @@
+{
+  "namespace": "mm.test", "version": "1.0",
+  "concepts": [
+    {"name": "shop::Order", "ui": {"label": {"default": "Order", "pt-BR": "Pedido"}}, "softDelete": true, "temporal": false,
+     "origin": {"packId": "shop", "packVersion": "1.2.0"},
+     "fields": [
+       {"name": "id", "dslType": "uuid", "id": true, "required": true, "unique": false, "sensitive": false, "enumValues": [], "referenceTarget": ""},
+       {"name": "customer", "dslType": "reference", "id": false, "required": true, "unique": false, "sensitive": false, "enumValues": [], "referenceTarget": "crm::Customer"},
+       {"name": "status", "dslType": "enum", "id": false, "required": true, "unique": false, "sensitive": false, "enumValues": ["OPEN", "PAID"], "referenceTarget": ""}],
+     "lifecycle": {"statusField": "status",
+       "states": [{"value": "OPEN", "label": {"default": "Open", "pt-BR": "Aberto"}, "initial": true, "terminal": false},
+                  {"value": "PAID", "label": "Paid", "initial": false, "terminal": true}],
+       "transitions": [{"from": "OPEN", "to": "PAID", "actionLabel": "Pay", "event": "shop::OrderPaid", "guard": "$user.roles.contains('CASHIER')"}]},
+     "access": {"read": "$user.roles.contains('CASHIER')", "write": "", "delete": null}},
+    {"name": "crm::Customer", "ui": {"label": ""}, "fields": [
+       {"name": "id", "dslType": "uuid", "id": true, "required": true, "enumValues": [], "referenceTarget": ""},
+       {"name": "referrer", "dslType": "reference", "required": false, "enumValues": [], "referenceTarget": "crm::Customer"}],
+     "lifecycle": null, "access": null},
+    {"name": "Note", "fields": [{"name": "text", "dslType": "string", "required": false}], "lifecycle": {"states": []}}
+  ],
+  "flows": [
+    {"name": "shop::Checkout", "concept": "shop::Order", "mode": "create", "description": "",
+     "steps": [
+       {"name": "save", "type": "createConcept", "scope": "shop::Order", "condition": "", "thenSteps": [], "timeoutSeconds": null},
+       {"name": "wait", "type": "await", "awaitEventName": "shop::OrderPaid", "timeoutSeconds": 86400,
+        "task": {"assignee": {"roles": ["CASHIER"]}, "outcomes": [{"value": "OK", "label": "Approve"}, {"value": "NO"}]},
+        "onTimeoutSteps": [{"name": "expire", "type": "callFlow", "flowName": "shop::Expire"}]},
+       {"name": "paid?", "type": "branch", "condition": "$order.status == 'PAID'",
+        "thenSteps": [{"name": "notify", "type": "emitEvent", "eventName": "shop::OrderPaid"}], "elseSteps": []},
+       {"name": "done", "type": "return"}]}
+  ],
+  "events": [{"name": "shop::OrderPaid", "conceptName": "shop::Order"}, {"name": "Ping", "conceptName": ""}],
+  "roles": [{"name": "CASHIER"}, {"name": "ADMIN"}, {"name": ""}]
+}

@@ -21,6 +21,11 @@
       "path": "NPDevKernel/kernel/.../KernelRunner.java",
       "approxSizeKB": 90,
       "note": null
+    },
+    {
+      "path": "NPDevGenerator/.../npdev-vendor/elkjs/elk.bundled.js",
+      "approxSizeKB": 1569,
+      "note": "REG-368: vendored ELK 0.9.3 (minified, 1.6 MB). Never read it; it is pinned by VERSION.json."
     }
   ]
 }

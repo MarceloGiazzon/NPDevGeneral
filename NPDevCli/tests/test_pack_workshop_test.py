@@ -11,6 +11,7 @@ from pathlib import Path
 
 CLI_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CLI_DIR))
+import npdev_model_map  # noqa: E402
 import npdev_pack_workshop as ws  # noqa: E402
 
 
@@ -319,6 +320,58 @@ class LadderTest(unittest.TestCase):
         self.assertEqual(self.steps(verdict)["exposure-matrix"], "skipped")
         self.assertIn("=dev:rep:REP;", record["env"]["NPDEV_AUTH_API_KEYS"])
         self.assertEqual(record["env"]["NPDEV_AUTH_API_KEYS"], record["env"]["NPDEV_AUTH_APIKEYS"])
+
+    # ---- the pack's model map (REG-368): evidence from the consumer the run generated, never a verdict ------------------
+
+    def _boot_with_graph(self, record):
+        def boot(cli, consumer, env):
+            meta = Path(consumer["outputRoot"]) / "App" / "npdev-generated" / "src" / "main" / "resources" / "npdev"
+            meta.mkdir(parents=True)
+            (meta / "model-graph.json").write_text("{}", encoding="utf-8")
+            record["stopped"] = False
+
+            def stop():
+                record["stopped"] = True
+            return "http://probe.invalid", stop
+        return boot
+
+    def _model_map_run(self, bake, boot=None):
+        folder = _put(self.root, _pack())
+        self._put_probe(folder, self._probe())
+        record = {}
+        answers = iter([(201, {"id": "n1"}), (403, {"error": "no"})])
+        with mock.patch.object(npdev_model_map, "bake", bake):
+            verdict = self.ladder4(boot or self._boot_with_graph(record), lambda key, method, path, body: next(answers))
+        return verdict, record
+
+    def test_a_consumer_generated_with_the_model_map_records_a_model_map_step_the_verdict_schema_accepts(self):
+        def bake(app, out, pack=None, view_path=None):
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text("<html></html>", encoding="utf-8")
+            return {"concepts": 3}
+        verdict, record = self._model_map_run(bake)
+        step = [s for s in verdict["steps"] if s["step"] == "model-map"][0]
+        self.assertEqual((step["result"], step["evidence"], step["detail"]), ("pass", "model-map/model-map.html", "3 concept(s) drawn"))
+        self.assertTrue((self.root / "runs" / "leads@1.0.0" / "20261114-100000" / "model-map" / "model-map.html").is_file())
+        self.assertEqual(verdict["status"], "probed")
+        self.assertTrue(record["stopped"])
+
+    def test_a_model_map_that_cannot_be_baked_is_a_skipped_step_and_changes_no_verdict(self):
+        def bake(app, out, pack=None, view_path=None):
+            raise RuntimeError("no page template")
+        verdict, record = self._model_map_run(bake)
+        step = [s for s in verdict["steps"] if s["step"] == "model-map"][0]
+        self.assertEqual(step["result"], "skipped")
+        self.assertIn("no page template", step["detail"])
+        self.assertEqual(verdict["status"], "probed")
+
+    def test_a_consumer_without_a_model_graph_records_no_model_map_step(self):
+        def bake(app, out, pack=None, view_path=None):
+            raise AssertionError("must not be called: there is no graph")
+        record = {}
+        verdict, _ = self._model_map_run(bake, boot=self._boot(record))
+        self.assertNotIn("model-map", self.steps(verdict))
+        self.assertEqual(verdict["status"], "probed")
 
     # ---- rung 4b: the exposure matrix, run with the probe identities' static API keys while the consumer is still up ----
 

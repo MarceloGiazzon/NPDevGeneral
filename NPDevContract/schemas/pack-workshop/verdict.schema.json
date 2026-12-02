@@ -54,6 +54,7 @@
               "access-lint",
               "exposure-matrix",
               "behavior-probes",
+              "model-map",
               "populate",
               "screens",
               "owner-review",

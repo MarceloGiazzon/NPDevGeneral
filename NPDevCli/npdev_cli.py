@@ -40,6 +40,7 @@ import npdev_monitor
 import npdev_config_defaults
 import npdev_desire_paths
 import npdev_diagram
+import npdev_model_map
 import npdev_rename_cascade
 # 'did you mean' hints on validator diagnostics, from the same alias table npdev_desire_paths reads.
 import npdev_validation_hints
@@ -16151,7 +16152,7 @@ HELP_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Start here", ("doctor", "setup", "init", "dev", "validate", "why")),
     ("Build & run", ("generate", "run", "test", "acceptance", "seed", "db", "engines", "capabilities",
                      "widgets")),
-    ("Change a model safely", ("inspect", "impact", "migration", "migrate", "normalize", "add", "author",
+    ("Change a model safely", ("inspect", "model-map", "impact", "migration", "migrate", "normalize", "add", "author",
                                "pack", "import", "truth")),
     ("AI", ("ai", "providers", "mcp", "validator", "review", "loop", "eval", "tester")),
     ("Operate", ("service", "host", "package", "upgrade", "monitor", "bench", "report", "verify",
@@ -17722,6 +17723,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     inspect_usage_parser.add_argument("--output")
 
+    # REG-368: `npdev model-map bake` -- a standalone model-map page for a generated app or a pack.
+    npdev_model_map.add_parser(subparsers)
+
     # R1.6 (roadmap 2026-08-18 R1.6): "what breaks if I change this?" used to take four separate
     # invocations (migration diff, inspect usage, author diff-gate, pack diff) -- composed here into
     # ONE typed report. See run_impact's own docstring for exactly what each leg reuses.
@@ -19048,6 +19052,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_author_diff_gate(args)
         if args.command == "author" and args.author_command == "submit":
             return run_author_submit(args)
+        if args.command == "model-map":
+            return npdev_model_map.run(args)
         if args.command == "inspect" and args.inspect_command == "bonds":
             inspect_bonds(args)
             return 0

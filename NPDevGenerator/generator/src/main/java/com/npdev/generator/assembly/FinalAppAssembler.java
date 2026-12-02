@@ -193,8 +193,8 @@ public final class FinalAppAssembler {
     // and so cannot be enumerated statically here.
     private static final Set<String> RESERVED_WEB_ASSET_FILES =
             Set.of("shell.js", "shell.css", "npdev-review.js", "npdev-xlsx.js", "npdev-i18n.js", "npdev-expr.js", "info.html", "info.json", "model-surface.html", "model-authoring.html",
-                    "npdev-theme.js", "npdev-a11y.css", "npdev-display.js");
-    private static final Set<String> RESERVED_WEB_ASSET_DIRECTORIES = Set.of("npdev-business-ui", "npdev-workbench", "themes", "x");
+                    "npdev-theme.js", "npdev-a11y.css", "npdev-display.js", "model-map.html");
+    private static final Set<String> RESERVED_WEB_ASSET_DIRECTORIES = Set.of("npdev-business-ui", "npdev-workbench", "themes", "x", "npdev-model-map");
 
     private static int mountWebAssets(Options options) throws IOException {
         if (options.webAssetsRoot() == null) {

@@ -49,7 +49,8 @@
     "SchemaPromotionController",
     "ExperienceController",
     "ExperienceEvalController",
-    "LiveController"
+    "LiveController",
+    "ModelMapController"
   ],
   "deferredControllers": [
   ],

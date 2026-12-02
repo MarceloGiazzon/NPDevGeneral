@@ -1,0 +1,15 @@
+{
+  "package": "elkjs",
+  "version": "0.9.3",
+  "license": "EPL-2.0",
+  "purpose": "Graph layout (ELK Layered / Sugiyama) for the generated app's /model-map page and the standalone model-map pages. Vendored (never fetched at runtime) so the page works offline and the layout is deterministic.",
+  "source": "https://registry.npmjs.org/elkjs/-/elkjs-0.9.3.tgz",
+  "shasum": "16711f8ceb09f1b12b99e971b138a8384a529161",
+  "integrity": "sha512-f/ZeWvW/BCXbhGEf1Ujp29EASo/lk1FDnETgNKwJrsVvGZhUWCZyg3xLJjAsxfOmt8KjswHmI5EwCQcPMpOYhQ==",
+  "file": "elk.bundled.js",
+  "fileSha256": "b0745abd7f23cd91690a1587e377edbe19fd7233c783300290936720546216d4",
+  "fileSizeBytes": 1606238,
+  "licenseFile": "LICENSE.md",
+  "vendoredOn": "2026-12-02",
+  "upgradePolicy": "Bump deliberately: take lib/elk.bundled.js from the new tarball, update version/shasum/integrity/fileSha256/fileSizeBytes, rerun the model-map browser test. Never replaced by a build step."
+}

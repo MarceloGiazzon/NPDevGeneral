@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "npdev-diagram-view.v1",
+  "title": "NPDev diagram view (a saved arrangement of /model-map)",
+  "description": "Written by the page's Save view (download), by PUT /api/admin/model-map/views/saved/{id} into <FinalApp>/data/model-map/views/<id>.view.json, and shipped read-only from an app definition's definition/model-map/<id>.view.json. Portable: elements are identified by qualified concept name only; no paths, no machine data. Loading it on a different model is allowed: unknown names are ignored, concepts missing from `concepts` are reported as new and placed under the drawing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "modelDigest", "concepts", "positions", "hidden", "filter", "viewport"],
+  "properties": {
+    "schema": { "const": "npdev-diagram-view.v1" },
+    "name": { "type": "string", "maxLength": 120, "description": "Display name shown in the views list. Optional; the file id is used when absent." },
+    "diagram": { "type": "string", "description": "Namespace (app) or pack id the view was made on. Informational only." },
+    "modelDigest": { "type": "string", "description": "model-graph.json digest at save time. A different digest on load means: the model changed since." },
+    "savedAt": { "type": "string", "description": "ISO-8601 UTC. Informational only." },
+    "concepts": { "type": "array", "items": { "type": "string" }, "description": "Every concept name the model had when saved (visible or not). Decides 'new' and 'gone' on load." },
+    "positions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["x", "y"],
+        "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+      }
+    },
+    "hidden": {
+      "type": "array",
+      "items": { "type": "string", "description": "A concept name, or 'pack:<id>' for a whole pack ('pack:' alone = the app's own concepts)." }
+    },
+    "filter": {
+      "type": "object", "additionalProperties": false, "required": ["q", "mode", "neighbours"],
+      "properties": {
+        "q": { "type": "string" },
+        "mode": { "enum": ["dim", "only"] },
+        "neighbours": { "type": "boolean" }
+      }
+    },
+    "viewport": {
+      "type": "object", "additionalProperties": false, "required": ["s", "tx", "ty"],
+      "properties": { "s": { "type": "number", "exclusiveMinimum": 0 }, "tx": { "type": "number" }, "ty": { "type": "number" } }
+    }
+  }
+}

@@ -169,6 +169,21 @@ sections:
     ./npdev inspect bonds --model <model.json> --diagram bonds.html
     ```
 
+    Every generated app also draws its whole model for an administrator at `/model-map`: concepts
+    grouped by pack, references with their cardinality, each lifecycle and each process (flow), and
+    who may read or write each concept, read from the access rules. Filter it (`pack:payments`,
+    `role:CLINICMANAGER`, `near:Order`, `has:lifecycle`), hide elements or whole packs, drag them,
+    and save the arrangement in the app or as a file to keep or send. **Share as page** writes one
+    HTML file that opens in any browser with no app running. The same page for a pack, or for an
+    app you are not running:
+
+    ```sh
+    ./npdev model-map bake --app <generated app> --out map.html [--pack <pack id>]
+    ```
+
+    Views shipped with the app go in `definition/model-map/<id>.view.json` (save one from the page
+    with **Save view file**); the page opens one named `default` automatically.
+
     **Real app:** `invoice-bonds-demo`.
 
 - level: 2

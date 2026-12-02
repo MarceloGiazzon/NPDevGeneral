@@ -85,6 +85,8 @@ gradlew.bat     text eol=crlf
 # make the checked-out file diverge from the hash that file records as "this is exactly what was
 # downloaded."
 NPDevSamples/scripts/browser/vendor/axe-core/axe.min.js binary
+# REG-368: vendored ELK build, pinned by fileSha256 in the sibling VERSION.json; never let git rewrite its bytes.
+NPDevGenerator/generator/src/main/resources/npdev-vendor/elkjs/elk.bundled.js binary
 
 # THM-10: the Manager hashes these byte for byte (the catalogue index carries a sha256 per file), so git must never rewrite their line endings.
 NPDevManager/fixtures/theme-catalogue/*.json -text

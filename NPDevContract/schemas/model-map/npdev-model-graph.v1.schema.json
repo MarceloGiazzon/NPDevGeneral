@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "npdev-model-graph.v1",
+  "title": "NPDev model graph (what /model-map draws)",
+  "description": "A small projection of compiled-model.json, emitted by the generator to src/main/resources/npdev/model-graph.json and served to ADMIN by GET /api/admin/model-map/graph. Produced by ModelMapGraph.java; reference implementation: reference/extract_graph.js. No timestamps, no absolute paths.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "namespace", "version", "digest", "packs", "concepts", "flows", "events", "roles"],
+  "properties": {
+    "schema": { "const": "npdev-model-graph.v1" },
+    "namespace": { "type": ["string", "null"] },
+    "version": { "type": ["string", "null"] },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{16}$", "description": "Rule R6 of extract_graph.js: identifies the set of concepts and their references, so a saved view can tell that the model changed." },
+    "packs": {
+      "type": "array",
+      "description": "Sorted by id. id \"\" is the app's own concepts (names without ::).",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "version", "concepts"],
+        "properties": {
+          "id": { "type": "string" },
+          "version": { "type": ["string", "null"] },
+          "concepts": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "concepts": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["name", "pack", "label", "labels", "softDelete", "temporal", "fields", "lifecycle", "access"],
+        "properties": {
+          "name": { "type": "string", "description": "Qualified name, e.g. clinic::ClinicAttendance" },
+          "pack": { "type": "string" },
+          "label": { "type": "string", "description": "ui.label when it is a string, else its 'default' entry, else the short name (rule R8)" },
+          "labels": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Per-language labels from a ui.label map, without 'default' (e.g. {\"pt-BR\": \"Organização\"}); {} when none" },
+          "softDelete": { "type": "boolean" },
+          "temporal": { "type": "boolean" },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["name", "type", "required", "id", "unique", "sensitive", "enumValues", "ref"],
+              "properties": {
+                "name": { "type": "string" },
+                "type": { "type": ["string", "null"], "description": "dslType of the compiled field" },
+                "required": { "type": "boolean" },
+                "id": { "type": "boolean" },
+                "unique": { "type": "boolean" },
+                "sensitive": { "type": "boolean" },
+                "enumValues": { "type": "array", "items": { "type": "string" } },
+                "ref": { "type": ["string", "null"], "description": "referenceTarget (qualified concept name) or null" }
+              }
+            }
+          },
+          "lifecycle": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object", "additionalProperties": false, "required": ["statusField", "states", "transitions"],
+                "properties": {
+                  "statusField": { "type": ["string", "null"] },
+                  "states": {
+                    "type": "array", "minItems": 1,
+                    "items": {
+                      "type": "object", "additionalProperties": false, "required": ["value", "label", "labels", "initial", "terminal"],
+                      "properties": {
+                        "value": { "type": "string" }, "label": { "type": ["string", "null"] },
+                        "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+                        "initial": { "type": "boolean" }, "terminal": { "type": "boolean" }
+                      }
+                    }
+                  },
+                  "transitions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object", "additionalProperties": false, "required": ["from", "to", "label", "labels", "event", "guard"],
+                      "properties": {
+                        "from": { "type": "string" }, "to": { "type": "string" },
+                        "label": { "type": ["string", "null"] }, "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+                        "event": { "type": ["string", "null"] },
+                        "guard": { "type": ["string", "null"], "description": "The guard expression, verbatim" }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "access": {
+            "type": "object", "additionalProperties": false, "required": ["read", "write", "delete"],
+            "properties": {
+              "read": { "type": ["string", "null"] },
+              "write": { "type": ["string", "null"] },
+              "delete": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "pack", "concept", "mode", "description", "steps"],
+        "properties": {
+          "name": { "type": "string" }, "pack": { "type": "string" },
+          "concept": { "type": ["string", "null"] }, "mode": { "type": ["string", "null"] },
+          "description": { "type": ["string", "null"] },
+          "steps": { "$ref": "#/$defs/steps" }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "pack", "concept"],
+        "properties": { "name": { "type": "string" }, "pack": { "type": "string" }, "concept": { "type": ["string", "null"] } }
+      }
+    },
+    "roles": { "type": "array", "items": { "type": "string" }, "description": "Sorted." }
+  },
+  "$defs": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "type"],
+        "description": "Optional keys are OMITTED when empty (rule R5).",
+        "properties": {
+          "name": { "type": "string" }, "type": { "type": "string" },
+          "scope": { "type": "string" }, "flow": { "type": "string" }, "event": { "type": "string" },
+          "awaitEvent": { "type": "string" }, "timeoutSeconds": { "type": "number" }, "delaySeconds": { "type": "number" },
+          "condition": { "type": "string" },
+          "taskRoles": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "taskOutcomes": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "then": { "$ref": "#/$defs/steps" }, "else": { "$ref": "#/$defs/steps" }, "loop": { "$ref": "#/$defs/steps" },
+          "onFailure": { "$ref": "#/$defs/steps" }, "onTimeout": { "$ref": "#/$defs/steps" }
+        }
+      }
+    }
+  }
+}

@@ -25,6 +25,7 @@ import com.npdev.generator.emitters.LoginPageEmitter;
 import com.npdev.generator.emitters.ThemeEmitter;
 import com.npdev.generator.emitters.MetadataManifestAssetEmitter;
 import com.npdev.generator.emitters.ModelAuthoringEmitter;
+import com.npdev.generator.emitters.ModelMapEmitter;
 import com.npdev.generator.emitters.ModelSurfaceEmitter;
 import com.npdev.generator.emitters.PluginRequirementAssetEmitter;
 import com.npdev.generator.emitters.RuntimeApiEmitter;
@@ -370,6 +371,10 @@ public final class GeneratorFacade {
         // scaffolding/import-export capability -- also unconditional, also independent of
         // UI_GENERATE_BUSINESS_UI, for the same reason as ModelSurfaceEmitter above.
         new ModelAuthoringEmitter(templates, writer).emit(model);
+        // REG-368: the model map (/model-map) -- the page, its scripts and the vendored ELK under static/, the graph
+        // (npdev/model-graph.json) and the views shipped with the definition on the classpath only. Unconditional,
+        // like ModelSurfaceEmitter: it describes the model, not the business UI.
+        new ModelMapEmitter(templates, writer).emit(model, modelSourcePath);
         // FORM P5-T2: the resolved experiences/screens (+ the client files) -- writes nothing for a model without them.
         new com.npdev.generator.emitters.ExperienceEmitter(templates, writer).emit(model);
         // Wave 2.2: widget reference page, also unconditional -- it describes the widget SYSTEM

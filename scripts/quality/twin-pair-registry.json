@@ -956,9 +956,11 @@
         "\"npdev-theme.js\"",
         "\"npdev-a11y.css\"",
         "\"npdev-display.js\"",
+        "\"model-map.html\"",
         "\"npdev-business-ui\"",
         "\"npdev-workbench\"",
-        "\"themes\""
+        "\"themes\"",
+        "\"npdev-model-map\""
       ],
       "caseSensitive": true,
       "files": [
@@ -1060,6 +1062,19 @@
         "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/RollupConceptStoreDecorator.java",
         "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/TenantControlledConceptStoreDecorator.java",
         "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/live/LiveChangeStoreDecorator.java"
+      ]
+    },
+    {
+      "id": "model-map-standalone-markers",
+      "citedBy": "REG-368 (model map: /model-map page, share as page, npdev model-map bake)",
+      "description": "A standalone model-map page (the page's own 'Share as page' and `npdev model-map bake`) is made by filling three one-line markers in model-map.html -- `const EMBEDDED_GRAPH = ...; //GRAPH_END`, `const BAKED = ...; //BAKED_END`, `const FOCUS_PACK = ...; //FOCUS_END` -- and inlining every /npdev-model-map/ script. The markers are written in the page template, matched by the page's own share code (model-map.js fillMarkers) and matched by the CLI bake (npdev_model_map.py fill_markers). Renaming a marker in one place makes the other produce a page that silently opens EMPTY (no graph), because the line is no longer found -- the CLI refuses loudly, the browser share does not.",
+      "kind": "field-in-all-files",
+      "trackedFields": ["//GRAPH_END", "//BAKED_END", "//FOCUS_END"],
+      "caseSensitive": true,
+      "files": [
+        "NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.html",
+        "NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js",
+        "NPDevCli/npdev_model_map.py"
       ]
     }
   ]

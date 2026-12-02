@@ -1,0 +1,86 @@
+id: REG-368
+title: >-
+  Model map: every generated app draws its own model (concepts, references, lifecycles, processes, who may read/write) at
+  /model-map for ADMIN, with saved views in the app or as files, a standalone shareable page, and the same page baked for
+  each pack's evidence -- generated from the definitions with no user and no AI
+type: FEATURE
+severity: MEDIUM
+status: DONE
+opened: 2026-12-02
+closed: 2026-12-02
+verification: VERIFIED_LIVE
+source: >-
+  Owner request 2026-12-02 (diagram analysis session): "show HOW it works, not only WHAT it does"; graphs generated
+  automatically from the app and pack definitions, an ER graph first, zoom in/out; /model-map inside each generated app,
+  also for packs; save to a file, keep it on a drive, reopen on another machine or send to someone; and saved inside the
+  app. Plan + kit: NPDev_General__OutsideRepo/MODEL_MAP_PLAN_2026-12-02/PLAN.md.
+surface: generator, runtimehost, cli, pack workshop
+files:
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapGraph.java
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.html
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js
+  - NPDevGenerator/generator/src/main/resources/npdev-vendor/elkjs/elk.bundled.js
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/modelmap.en.json
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/modelmap.pt.json
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/api/GeneratorFacade.java
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/assembly/FinalAppAssembler.java
+  - NPDevRuntimeHost/src/main/java/com/finalexec/api/ModelMapController.java
+  - NPDevRuntimeHost/src/main/resources/npdev/runtime-supported-controllers.json
+  - NPDevRuntimeHost/src/main/resources/application.properties
+  - NPDevCli/npdev_model_map.py
+  - NPDevCli/npdev_cli.py
+  - NPDevCli/npdev_pack_workshop.py
+  - NPDevCli/npdev_pack_evidence.py
+  - NPDevCli/relay-ingest-policy.json
+  - NPDevContract/schemas/model-map/npdev-model-graph.v1.schema.json
+  - NPDevContract/schemas/model-map/npdev-diagram-view.v1.schema.json
+  - NPDevContract/schemas/pack-workshop/verdict.schema.json
+detail: |
+  WHAT: the generator emits static/model-map.html (+ static/npdev-model-map/: model-map.js, the vendored ELK 0.9.3 build,
+  npdev-i18n.js, strings.js with the modelmap.* catalogue in en+pt) and npdev/model-graph.json (schema npdev-model-graph.v1,
+  a projection of compiled-model.json: concepts, fields, references, lifecycles, access rules, flows, events, roles). The
+  page holds no model data; GET /api/admin/model-map/graph (ADMIN or SUPERUSER) serves the graph. The page draws an ER map
+  grouped by pack (ELK layered, orthogonal routing, Louvain colours), filters (pack:, role:, field:, ref:, near:, has:...),
+  hides elements or whole packs, drags elements and packs, undoes, opens lifecycle and process diagrams, focuses on a pack
+  (?pack=<id>), saves views in <FinalApp>/data/model-map/views (spared by regeneration) or as npdev-diagram-view.v1 files,
+  shows the views shipped with the definition (definition/model-map/*.view.json), exports SVG and builds a standalone page
+  that opens in any browser. `npdev model-map bake` builds the same standalone page from a generated app; the pack workshop
+  bakes it for every test run (verdict step `model-map`, evidence only, never a rung) and the promotion evidence links it.
+  DECISIONS (owner 2026-12-02): /model-map inside each generated app; also for packs; both saving modes (in the app and
+  as files). Layout runs in the browser (one implementation for apps, packs and shared pages).
+  FOUND WHILE IMPLEMENTING (not in the plan, all fixed here): (1) ModelMapController had two constructors and no @Autowired,
+  so Spring looked for a no-arg one and EVERY app failed to boot ("Process exited before health check passed"); the
+  MockMvc test builds the class by hand and could not see it -- only a real boot did. (2) the pack-workshop verdict schema
+  closes the set of step names, so the new `model-map` step made the whole test run refuse its own verdict; the name is now
+  in pack-workshop/verdict.schema.json and three tests in test_pack_workshop_test.py cover pass / skipped / absent (the
+  first goes red without the schema entry: mutation-checked). (3) web-asset-reserved-names-two-place: the two new reserved
+  names (model-map.html, npdev-model-map) were added to relay-ingest-policy.json and to the rule's trackedFields, so the
+  browser-AI relay refuses a web/ page with those names instead of letting generation fail.
+  VERIFICATION 2026-12-02: kit self-check 6/6 PASS. Generator tests, 0 failures: ModelMapGraphTest 4, ModelMapEmitterTest
+  4, ModelAuthoringEmitterTest 7, FinalAppAssemblerTest 12 + FinalAppAssemblerRegenerationConflictTest 4; deterministic
+  generation check passed (simple-contact-intake). ModelMapControllerTest 4/4 inside a disposable generated app
+  (packprobe-rentals-1-2-0, undone afterwards). CLI: test_model_map + test_cli_usability 20 OK, pack workshop tests 122
+  OK before the three new ones (test_pack_workshop_test.py 64 after), relay pages 33 OK. LIVE, dsl-conformance-max (47
+  concepts): parity_check.js app PARITY OK; test_model_map.js app ALL PASSED, 33 checks, with an ADMIN key and a USER key
+  (USER 403, no credentials 401, bad ids 400, shipped view write 405); the public static page holds no concept name; the
+  served elk.bundled.js has the pinned sha256 b0745abd...6216d4. The shipped-view check was run with a temporary
+  Input/model-map/clinic-overview.view.json (the sample ships none; removed afterwards, not in the corpus): copied
+  byte-identical, listed by the API. Pack: `pack workshop test rentals@1.2.0` PROBED with step model-map PASS (29 concepts
+  drawn); the baked page passes test_model_map.js standalone --pack rentals (7 checks, no API call, no page errors);
+  evidence.html has the "Model map" section and its copy is byte-identical. Portuguese, lifecycle, process and shared
+  screenshots looked at: no [object Object], no black markers, readable. run_selected --level low GREEN (1373 s):
+  check-ui-i18n, 169/169 behaviour probes (6 skipped, 0 known failures), canary build+boot + dsl-conformance-max
+  generation, ride-hailing 142/142, twin-pair (63 rules, the new one OK), panel provenance. By hand: check-ui-i18n,
+  check-twin-pair-consistency, check-doc-inventory, check-no-markdown-reads, check-record-surfaces all OK.
+  NOT RUN: the full gate (run-all-gates.ps1); run-shell-scenarios (no existing page was changed, but the new page was not
+  put through it); the shipped-view check on the real corpus (no corpus model ships a view). run-boundary-lock-check.ps1
+  FAILS before and after this change on 25+ controllers of runtimehost-core/auth (Login, Mfa, ControlPanel...) that were
+  never in runtime-supported-controllers.json, plus missing gradle/workspace/doc reports; ModelMapController is not among
+  its findings (it is classified `allowed`). Not investigated here. KNOWN LIMIT: a pack with many unconnected concepts
+  (dsl-conformance-max "This app": 35) is laid out as one tall column, readable only after zoom.
+guard:
+  kind: test
+  ref: NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/ModelMapGraphTest.java
+  asserts: the projection equals the reference implementation on a snippet covering rules R1-R8, is byte-stable, and its digest changes with references and not with labels
+  provenRed: false
