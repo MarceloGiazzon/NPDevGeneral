@@ -59,6 +59,17 @@
   function fatal(msg) { const f = $('fatal'); f.textContent = msg; f.style.display = 'flex'; }
   function storageGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
   function storageSet(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* blocked storage: the page still works */ } }
+  // The NPDev Manager opens the map already signed in: "model-map.html#npdev-key=<key>" (a fragment, so the key never
+  // reaches the server or its logs), the business screen's own hand-over. Keep the key where that screen keeps it,
+  // use it first on this visit, and wipe it from the address bar and history.
+  let managerKey = null;
+  (function takeKeyFromManager() {
+    const m = /^#npdev-key=([^&]*)/.exec(location.hash || '');
+    if (!m) return;
+    try { managerKey = decodeURIComponent(m[1]).trim() || null; } catch (e) { /* a bad fragment is ignored, never shown */ }
+    if (managerKey) storageSet('npdev.businessUi.apiKey', managerKey);
+    history.replaceState(null, '', location.pathname + location.search);
+  })();
   function rounded(p, r) {
     r = r || 7;
     let d = `M${p[0].x},${p[0].y}`;
@@ -87,7 +98,8 @@
   // ------------------------------------------------------------------ server calls (app mode only)
   function headers(json) {
     const out = { 'X-NPDev-Request': '1' };
-    for (const k of TOKEN_KEYS) { const t = storageGet(k); if (t) { out.Authorization = 'Bearer ' + t; out['X-Api-Key'] = t; break; } }
+    const t = managerKey || TOKEN_KEYS.map(storageGet).find(Boolean);
+    if (t) { out.Authorization = 'Bearer ' + t; out['X-Api-Key'] = t; }
     if (json) out['Content-Type'] = 'application/json';
     return out;
   }
@@ -261,26 +273,133 @@
   }
 
   // ------------------------------------------------------------------ ER layout
+  // A layered layout (ELK) puts every concept that has no reference line in the same layer, so a pack of loose
+  // concepts became one tall column, and packs with no line between them were stacked the same way. The drawing is
+  // therefore cut into pieces first (a piece = concepts joined by reference lines). A piece inside one pack is laid
+  // out alone, and a pack's pieces are packed in rows: linked pieces first, then the loose concepts, in model order.
+  // Packs joined by a line form an island laid out by ELK with the packs as groups, each pack's own pieces riding
+  // along as one block. The islands are packed in rows as well.
+  const GAP = 18, PACK_GAP = 30;
+  const FRAME = { left: 10, top: 26, right: 10, bottom: 10 }; // render() draws a pack's frame this far around its concepts
+  const ER_OPTIONS = { ...ELK_BASE, 'elk.direction': 'RIGHT', 'elk.edgeRouting': 'ORTHOGONAL',
+    'elk.layered.spacing.nodeNodeBetweenLayers': '46', 'elk.spacing.nodeNode': '18', 'elk.spacing.edgeEdge': '8' };
+
+  // the drawing area's shape: a layout that matches it is shown at the largest zoom by fit()
+  function stageShape() {
+    const r = stage.getBoundingClientRect();
+    return r.width > 50 && r.height > 50 ? { w: r.width, h: r.height } : { w: 16, h: 10 };
+  }
+  // rows of boxes ({w, h}) in their order; of the widths a first row can take, the one that fits the stage largest
+  function shelf(items, gap) {
+    const widest = Math.max(0, ...items.map(b => b.w)), S = stageShape();
+    const rows = width => {
+      const at = [];
+      let x = 0, y = 0, rowH = 0, w = 0;
+      for (const b of items) {
+        if (x > 0 && x + b.w > width) { x = 0; y += rowH + gap; rowH = 0; }
+        at.push({ x, y }); x += b.w + gap; rowH = Math.max(rowH, b.h); w = Math.max(w, x - gap);
+      }
+      return { at, miss: Math.max(w / S.w, (y + rowH) / S.h) };
+    };
+    let best = rows(widest);
+    for (let k = 0, first = -gap; k < items.length; k++) {
+      first += gap + items[k].w;
+      if (first <= widest) continue;
+      const r = rows(first);
+      if (r.miss < best.miss - 1e-9) best = r;
+    }
+    return best.at;
+  }
+  // a block = concept positions + line routes, relative to its own top-left corner
+  function place(b, dx, dy, pos, rts) {
+    for (const [i, q] of Object.entries(b.pos)) pos[i] = { x: q.x + dx, y: q.y + dy };
+    for (const [id, pts] of Object.entries(b.routes)) rts[id] = pts.map(q => ({ x: q.x + dx, y: q.y + dy }));
+  }
+  function block(pos, rts, frames) {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    const see = (x, y, w, h) => { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x + w); y2 = Math.max(y2, y + h); };
+    Object.entries(pos).forEach(([i, q]) => see(q.x, q.y, C[i].w, C[i].h));
+    Object.values(rts).forEach(pts => pts.forEach(q => see(q.x, q.y, 0, 0)));
+    (frames || []).forEach(f => see(f.x, f.y, f.w, f.h));
+    const b = { w: x2 - x1, h: y2 - y1, pos: {}, routes: {} };
+    place({ pos, routes: rts }, -x1, -y1, b.pos, b.routes);
+    return b;
+  }
+  function packRows(blocks, gap) {
+    const at = shelf(blocks, gap), pos = {}, rts = {};
+    blocks.forEach((b, k) => place(b, at[k].x, at[k].y, pos, rts));
+    return block(pos, rts);
+  }
+  function pieces(vis, edges) {
+    const up = new Map(vis.map(i => [i, i]));
+    const find = i => (up.get(i) === i ? i : (up.set(i, find(up.get(i))), up.get(i)));
+    edges.forEach(e => { const a = find(e.s), b = find(e.t); if (a !== b) up.set(b, a); });
+    const out = new Map();
+    vis.forEach(i => { const r = find(i); if (!out.has(r)) out.set(r, []); out.get(r).push(i); });
+    return [...out.values()]; // model order of each piece's first concept
+  }
+  async function layPiece(ids, edges) {
+    if (ids.length === 1) return { w: C[ids[0]].w, h: C[ids[0]].h, pos: { [ids[0]]: { x: 0, y: 0 } }, routes: {}, single: true };
+    const inside = new Set(ids), own = edges.filter(e => inside.has(e.s));
+    const { g } = toRoot(await elk.layout({ id: 'root', layoutOptions: ER_OPTIONS,
+      children: ids.map(i => ({ id: i, width: C[i].w, height: C[i].h })),
+      edges: own.map(e => ({ id: e.id, sources: [e.s], targets: [e.t] })) }));
+    const pos = {}, rts = {};
+    g.children.forEach(n => { pos[n.id] = { x: n.x, y: n.y }; });
+    (g.edges || []).forEach(e => { if (e.sections) rts[e.id] = sectionPoints(e); });
+    return block(pos, rts);
+  }
+  async function layIsland(packs, byPack, own, linked, edges) {
+    const pad = `[top=${FRAME.top},left=${FRAME.left},bottom=${FRAME.bottom},right=${FRAME.right}]`, here = new Set(packs);
+    const { g, abs } = toRoot(await elk.layout({
+      id: 'root',
+      layoutOptions: { ...ER_OPTIONS, 'elk.hierarchyHandling': 'INCLUDE_CHILDREN', 'elk.json.edgeCoords': 'ROOT',
+        'elk.aspectRatio': String(stageShape().w / stageShape().h) },
+      children: packs.map(p => ({ id: 'pack:' + p, layoutOptions: { 'elk.padding': pad },
+        children: [...byPack[p].filter(i => linked.has(i)).map(i => ({ id: i, width: C[i].w, height: C[i].h })),
+          ...(own[p] ? [{ id: 'block:' + p, width: own[p].w, height: own[p].h }] : [])] })),
+      edges: edges.filter(e => linked.has(e.s) && here.has(C[e.s].pack)).map(e => ({ id: e.id, sources: [e.s], targets: [e.t] })),
+    }));
+    const pos = {}, rts = {};
+    linked.forEach(i => { if (here.has(C[i].pack)) pos[i] = { x: abs[i].x, y: abs[i].y }; });
+    packs.forEach(p => { if (own[p]) place(own[p], abs['block:' + p].x, abs['block:' + p].y, pos, rts); });
+    (g.edges || []).forEach(e => { if (e.sections) rts[e.id] = sectionPoints(e); });
+    const frames = (g.children || []).map(P => ({ x: P.x, y: P.y, w: P.width, h: P.height }));
+    return block(pos, rts, frames);
+  }
   async function autoLayout(keepUndo) {
     if (keepUndo !== false) pushUndo();
-    const vis = visibleIds(), byPack = {};
+    const vis = visibleIds(), edges = edgesOf(vis), byPack = {};
     vis.forEach(i => (byPack[C[i].pack] = byPack[C[i].pack] || []).push(i));
-    const edges = edgesOf(vis);
-    const laid = toRoot(await elk.layout({
-      id: 'root',
-      layoutOptions: { ...ELK_BASE, 'elk.direction': 'RIGHT', 'elk.edgeRouting': 'ORTHOGONAL', 'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-        'elk.json.edgeCoords': 'ROOT', 'elk.aspectRatio': '1.6', 'elk.layered.spacing.nodeNodeBetweenLayers': '46',
-        'elk.spacing.nodeNode': '18', 'elk.spacing.edgeEdge': '8', 'elk.spacing.componentComponent': '30' },
-      children: Object.keys(byPack).sort().map(p => ({ id: 'pack:' + p, layoutOptions: { 'elk.padding': '[top=26,left=10,bottom=10,right=10]' },
-        children: byPack[p].map(i => ({ id: i, width: C[i].w, height: C[i].h })) })),
-      edges: edges.map(e => ({ id: e.id, sources: [e.s], targets: [e.t] })),
-    }));
-    for (const P of laid.g.children || []) for (const n of P.children || []) view.pos[n.id] = { x: P.x + n.x, y: P.y + n.y };
-    routes = {};
-    for (const e of laid.g.edges || []) {
-      const ed = edges.find(x => x.id === e.id);
-      routes[e.id] = { pts: sectionPoints(e), a: { ...view.pos[ed.s] }, b: { ...view.pos[ed.t] } };
+    const packIds = Object.keys(byPack).sort();
+    // pieces inside one pack -> that pack's own block; a piece across packs joins them into one island
+    const up = new Map(packIds.map(p => [p, p]));
+    const find = p => (up.get(p) === p ? p : (up.set(p, find(up.get(p))), up.get(p)));
+    const local = {}, linked = new Set();
+    for (const piece of pieces(vis, edges)) {
+      const ps = [...new Set(piece.map(i => C[i].pack))];
+      if (ps.length === 1) { (local[ps[0]] = local[ps[0]] || []).push(await layPiece(piece, edges)); continue; }
+      piece.forEach(i => linked.add(i));
+      ps.forEach(p => { const a = find(ps[0]), b = find(p); if (a !== b) up.set(b, a); });
     }
+    const own = {};
+    for (const p of packIds) {
+      if (local[p]) own[p] = packRows([...local[p].filter(b => !b.single), ...local[p].filter(b => b.single)], GAP);
+    }
+    const islands = new Map();
+    packIds.forEach(p => { const r = find(p); if (!islands.has(r)) islands.set(r, []); islands.get(r).push(p); });
+    const blocks = [];
+    for (const packs of islands.values()) {
+      if (packs.length > 1) { blocks.push(await layIsland(packs, byPack, own, linked, edges)); continue; }
+      // a lone pack: its frame is drawn around the concepts, so leave room for it
+      const b = own[packs[0]], f = { w: b.w + FRAME.left + FRAME.right, h: b.h + FRAME.top + FRAME.bottom, pos: {}, routes: {} };
+      place(b, FRAME.left, FRAME.top, f.pos, f.routes);
+      blocks.push(f);
+    }
+    const at = shelf(blocks, PACK_GAP), rts = {};
+    blocks.forEach((b, k) => place(b, at[k].x, at[k].y, view.pos, rts));
+    routes = {};
+    for (const e of edges) if (rts[e.id]) routes[e.id] = { pts: rts[e.id], a: { ...view.pos[e.s] }, b: { ...view.pos[e.t] } };
     render(); fit();
   }
   function elbow(e) {
