@@ -27,8 +27,24 @@
         "onTimeoutSteps": [{"name": "expire", "type": "callFlow", "flowName": "shop::Expire"}]},
        {"name": "paid?", "type": "branch", "condition": "$order.status == 'PAID'",
         "thenSteps": [{"name": "notify", "type": "emitEvent", "eventName": "shop::OrderPaid"}], "elseSteps": []},
-       {"name": "done", "type": "return"}]}
+       {"name": "done", "type": "return"}]},
+    {"name": "shop::Fulfil", "concept": "shop::Order", "mode": "query", "description": "",
+     "trigger": {"kind": "event", "event": "shop::OrderPaid", "condition": "$event.total > 100"},
+     "steps": [
+       {"name": "later", "type": "scheduleEvent", "eventName": "shop::ReminderDue", "delaySeconds": 3600, "dedupeKey": "$input.id"},
+       {"name": "done", "type": "return"}]},
+    {"name": "shop::OnPayment", "trigger": {"kind": "webhook", "webhook": "payment-processor"}, "steps": []},
+    {"name": "shop::Nightly", "trigger": {"kind": "schedule", "event": null, "condition": ""}, "steps": []},
+    {"name": "shop::Quiet", "trigger": null, "steps": []},
+    {"name": "shop::Blank", "trigger": {}, "steps": []}
   ],
-  "events": [{"name": "shop::OrderPaid", "conceptName": "shop::Order"}, {"name": "Ping", "conceptName": ""}],
+  "events": [{"name": "shop::OrderPaid", "conceptName": "shop::Order"}, {"name": "shop::ReminderDue", "conceptName": "shop::Order"},
+             {"name": "Ping", "conceptName": ""}],
+  "webhooks": [
+    {"source": "payment-processor", "hmacSecretEnvVar": "NPDEV_WEBHOOK_PAYMENT_PROCESSOR_SECRET", "eventName": "shop::OrderPaid",
+     "fieldMapping": {"amount": "$.amt"}, "idempotencyKey": "$.id", "signature": {"scheme": "hmac-sha256"}},
+    {"source": "legacy-ping", "eventName": ""}
+  ],
+  "orchestrationRules": [{"name": "OldRule", "trigger": {"type": "event", "event": "Ping"}}],
   "roles": [{"name": "CASHIER"}, {"name": "ADMIN"}, {"name": ""}]
 }

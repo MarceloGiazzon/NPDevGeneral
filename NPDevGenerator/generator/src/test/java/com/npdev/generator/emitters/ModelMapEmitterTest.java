@@ -89,7 +89,11 @@ class ModelMapEmitterTest {
     void writesThePageItsScriptsAndTheGraph() throws Exception {
         Path out = emit(writeModel(temp.resolve("def")), "gen");
         assertArrayEquals(classpath("npdev-templates/model-map/model-map.html"), Files.readAllBytes(out.resolve(RES + "static/model-map.html")));
-        assertArrayEquals(classpath("npdev-templates/model-map/model-map.js"), Files.readAllBytes(out.resolve(RES + "static/npdev-model-map/model-map.js")));
+        String page = Files.readString(out.resolve(RES + "static/model-map.html"), StandardCharsets.UTF_8);
+        for (String script : ModelMapEmitter.PAGE_SCRIPTS) {
+            assertArrayEquals(classpath("npdev-templates/model-map/" + script), Files.readAllBytes(out.resolve(RES + "static/npdev-model-map/" + script)), script);
+            assertTrue(page.contains("<script src=\"/npdev-model-map/" + script + "\"></script>"), "the page loads " + script);
+        }
         assertTrue(Files.readString(out.resolve(RES + "static/npdev-model-map/npdev-i18n.js")).contains("window.NPDevI18n"));
 
         byte[] elk = Files.readAllBytes(out.resolve(RES + "static/npdev-model-map/elk.bundled.js"));
@@ -156,8 +160,10 @@ class ModelMapEmitterTest {
         Path model = writeModel(temp.resolve("def-twice"));
         Path a = emit(model, "gen-a");
         Path b = emit(model, "gen-b");
-        for (String rel : List.of("static/model-map.html", "static/npdev-model-map/model-map.js", "static/npdev-model-map/elk.bundled.js",
-                "static/npdev-model-map/npdev-i18n.js", "static/npdev-model-map/strings.js", "npdev/model-graph.json")) {
+        List<String> files = new java.util.ArrayList<>(List.of("static/model-map.html", "static/npdev-model-map/elk.bundled.js",
+                "static/npdev-model-map/npdev-i18n.js", "static/npdev-model-map/strings.js", "npdev/model-graph.json"));
+        ModelMapEmitter.PAGE_SCRIPTS.forEach(script -> files.add("static/npdev-model-map/" + script));
+        for (String rel : files) {
             assertArrayEquals(Files.readAllBytes(a.resolve(RES + rel)), Files.readAllBytes(b.resolve(RES + rel)), rel);
         }
     }

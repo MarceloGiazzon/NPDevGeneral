@@ -105,6 +105,21 @@
           "name": { "type": "string" }, "pack": { "type": "string" },
           "concept": { "type": ["string", "null"] }, "mode": { "type": ["string", "null"] },
           "description": { "type": ["string", "null"] },
+          "trigger": {
+            "description": "What starts the flow besides a direct call (rule R9): null when nothing declared. Not required: graphs of apps generated before the event view lack it (read as null).",
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object", "additionalProperties": false, "required": ["kind", "event", "condition", "webhook"],
+                "properties": {
+                  "kind": { "type": ["string", "null"], "description": "event, schedule or webhook" },
+                  "event": { "type": ["string", "null"], "description": "kind event: the event name that starts the flow (same string as events[].name / a step's event)" },
+                  "condition": { "type": ["string", "null"], "description": "kind event: the condition over $event, verbatim" },
+                  "webhook": { "type": ["string", "null"], "description": "kind webhook: the inbound door that starts the flow (inbound[].source)" }
+                }
+              }
+            ]
+          },
           "steps": { "$ref": "#/$defs/steps" }
         }
       }
@@ -114,6 +129,17 @@
       "items": {
         "type": "object", "additionalProperties": false, "required": ["name", "pack", "concept"],
         "properties": { "name": { "type": "string" }, "pack": { "type": "string" }, "concept": { "type": ["string", "null"] } }
+      }
+    },
+    "inbound": {
+      "type": "array",
+      "description": "Inbound doors (rule R10), from the compiled webhooks[]: a request to the door emits the event. Not required: graphs of apps generated before the event view lack it (read as empty). Carries no secret, signature or field mapping.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["source", "event"],
+        "properties": {
+          "source": { "type": "string", "description": "The door's wire path segment (e.g. payment-processor); a flow trigger of kind webhook names it" },
+          "event": { "type": ["string", "null"], "description": "The event the door emits" }
+        }
       }
     },
     "roles": { "type": "array", "items": { "type": "string" }, "description": "Sorted." }

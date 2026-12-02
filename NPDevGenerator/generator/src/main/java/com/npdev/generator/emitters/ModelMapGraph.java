@@ -37,7 +37,22 @@ import java.util.TreeMap;
  *       text or the map's {@code default} (else its first value, else the fallback), {@code labels} the map without
  *       {@code default}; applies to the concept's {@code ui.label}, a state's {@code label} and a transition's
  *       {@code actionLabel}.</li>
+ *   <li>R9 {@code flows[].trigger} is the compiled flow trigger: null when the flow has none, else
+ *       {@code {kind, event, condition, webhook}} with R3 nulls ({@code kind} is {@code event}, {@code schedule} or
+ *       {@code webhook}; {@code event}/{@code condition} belong to kind event, {@code webhook} is the inbound door's
+ *       {@code source} for kind webhook);</li>
+ *   <li>R10 {@code inbound} is the compiled {@code webhooks[]} (the inbound doors, derived from
+ *       {@code capabilities[].inbound}) as {@code {source, event}}: the event the door emits when a request arrives. Never
+ *       the secret's variable name, the signature, the idempotency key or the field mapping.</li>
  * </ul>
+ *
+ * <p>Event wiring, for the event view: an event NAME is the same string everywhere (an event of a pack is
+ * {@code pack::Name} in {@code events[]}, in a transition, in a step, in a trigger and in a door; a name the model never
+ * declared is used as written), so emitter and consumer match by exact equality. Emitters: {@code lifecycle.transitions[].event},
+ * the step {@code event} (steps {@code event} and {@code scheduleEvent}) and {@code inbound[].event}. Consumers:
+ * {@code flows[].trigger.event} and the step {@code awaitEvent}. The top-level {@code orchestrationRules[]} of the compiled
+ * model is NOT projected: DSL 3.0 removed it (a flow with an event trigger replaces it; a model that declares it is refused),
+ * so no model compiled today carries it.
  */
 public final class ModelMapGraph {
 
@@ -95,6 +110,7 @@ public final class ModelMapGraph {
             out.put("concept", text(f.get("concept")));
             out.put("mode", text(f.get("mode")));
             out.put("description", text(f.get("description")));
+            out.set("trigger", trigger(f.get("trigger")));
             out.set("steps", steps(f.get("steps")));
         }
 
@@ -105,6 +121,13 @@ public final class ModelMapGraph {
             out.put("name", name);
             out.put("pack", packOf(name));
             out.put("concept", text(e.get("conceptName")));
+        }
+
+        ArrayNode inbound = F.arrayNode();
+        for (JsonNode w : array(model, "webhooks")) {
+            ObjectNode out = inbound.addObject();
+            out.put("source", w.path("source").asText(""));
+            out.put("event", text(w.get("eventName")));
         }
 
         List<String> roleNames = new ArrayList<>();
@@ -127,8 +150,29 @@ public final class ModelMapGraph {
         root.set("concepts", concepts);
         root.set("flows", flows);
         root.set("events", events);
+        root.set("inbound", inbound);
         root.set("roles", roles);
         return root;
+    }
+
+    /** R9. */
+    private static JsonNode trigger(JsonNode t) {
+        if (t == null || !t.isObject()) {
+            return F.nullNode();
+        }
+        String kind = text(t.get("kind"));
+        String event = text(t.get("event"));
+        String condition = text(t.get("condition"));
+        String webhook = text(t.get("webhook"));
+        if (kind == null && event == null && condition == null && webhook == null) {
+            return F.nullNode();
+        }
+        ObjectNode out = F.objectNode();
+        out.put("kind", kind);
+        out.put("event", event);
+        out.put("condition", condition);
+        out.put("webhook", webhook);
+        return out;
     }
 
     private static ObjectNode concept(JsonNode c, String name, String pack) {

@@ -4,8 +4,9 @@
  * saved in the app or as files, a standalone shareable page, SVG export. No AI: layout = ELK layered (Sugiyama),
  * colours = Louvain modularity over pack references, who-may = the access expressions read as text.
  *
- * Standalone markers (twin-pair model-map-standalone-markers): //GRAPH_END //BAKED_END //FOCUS_END
+ * Standalone markers (twin-pair model-map-standalone-markers): //GRAPH_END //BAKED_END //FOCUS_END //COMPARE_END
  * Every visible text goes through NPDevI18n.t (scripts/quality/check-ui-i18n.py).
+ * The extra views (access-matrix.js, event-map.js, version-diff.js) use window.NPDevModelMap, defined at the end.
  */
 (function () {
   'use strict';
@@ -16,7 +17,7 @@
   const VIEW_SCHEMA = 'npdev-diagram-view.v1';
   const HUB_MIN_INBOUND = 7;
   const PALETTE = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759', '#76b7b2', '#b07aa1', '#edc948', '#9c755f', '#ff9da7', '#bab0ac'];
-  const MARKERS = [['EMBEDDED_GRAPH', 'GRAPH_END'], ['BAKED', 'BAKED_END'], ['FOCUS_PACK', 'FOCUS_END']];
+  const MARKERS = [['EMBEDDED_GRAPH', 'GRAPH_END'], ['BAKED', 'BAKED_END'], ['FOCUS_PACK', 'FOCUS_END'], ['COMPARE_GRAPH', 'COMPARE_END']];
   const ELK_BASE = {
     'elk.algorithm': 'layered', 'elk.randomSeed': '1',
     'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
@@ -42,6 +43,7 @@
   let selected = null;
   let ready = false;          // autosave only after start() restored what was saved: render() during start must not overwrite it
   const undoStack = [];
+  const decor = {};           // concept name -> {color, badge, title, dash}: a ring an extra view draws round a concept (never saved)
 
   // ------------------------------------------------------------------ small helpers
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -462,9 +464,13 @@
         y += 15;
       }
       inner += `<text x="10" y="${y}" class="xs">${esc(otherFieldsText(c.more, c.states))}</text>`;
+      const d = decor[i];
+      const ring = d ? `<rect x="-4" y="-4" width="${c.w + 8}" height="${c.h + 8}" rx="9" fill="none" stroke="${d.color}" stroke-width="3"${d.dash ? ' stroke-dasharray="6 3"' : ''}/>`
+        + (d.badge ? `<text x="${c.w + 4}" y="-8" text-anchor="end" class="xs" style="fill:${d.color};font-weight:700">${esc(d.badge)}</text>` : '')
+        + (d.title ? `<title>${esc(d.title)}</title>` : '') : '';
       nodes += `<g class="concept${m && !m.has(i) ? ' dim' : ''}${selected === i ? ' sel' : ''}" data-id="${esc(i)}" transform="translate(${q.x},${q.y})">`
         + `<rect width="${c.w}" height="${c.h}" rx="6" fill="#fff" stroke="${col}" stroke-width="1.3"/><rect width="${c.w}" height="22" rx="6" fill="${tint(col, 0.3)}"/>`
-        + `<text x="10" y="15" class="nm">${esc(c.label)}</text>${inner}</g>`;
+        + `${ring}<text x="10" y="15" class="nm">${esc(c.label)}</text>${inner}</g>`;
     }
     vp.innerHTML = packs + lines + nodes;
     applyVp();
@@ -822,7 +828,10 @@
     const clone = document.documentElement.cloneNode(true);
     clone.querySelector('#vp').innerHTML = '';
     clone.querySelectorAll('#svg > style, #svg > defs').forEach(n => n.remove());
-    ['#tree', '#qinfo', '#hud', '#toast', '#fatal', '#ovBody', '#ovTitle'].forEach(sel => { const n = clone.querySelector(sel); if (n) n.innerHTML = ''; });
+    // #moreViews: the extra views add their buttons again when the shared page starts; [data-mm-transient]: what a view
+    // added to the page for this visit only
+    ['#tree', '#qinfo', '#hud', '#toast', '#fatal', '#ovBody', '#ovTitle', '#moreViews'].forEach(sel => { const n = clone.querySelector(sel); if (n) n.innerHTML = ''; });
+    clone.querySelectorAll('[data-mm-transient]').forEach(n => n.remove());
     clone.querySelector('#overlay').classList.remove('open');
     clone.querySelector('#viewsBox').hidden = true;
     // every script the page loads from its own site: /npdev-model-map/ in an app, a relative folder on a published copy
@@ -835,7 +844,8 @@
       inline.textContent = (await res.text()).replace(/<\/script/gi, '<\\/script');
       tag.replaceWith(inline);
     }
-    return fillMarkers('<!doctype html>\n' + clone.outerHTML, { EMBEDDED_GRAPH: G, BAKED: viewFile(), FOCUS_PACK: focusOn ? focus : null });
+    return fillMarkers('<!doctype html>\n' + clone.outerHTML, { EMBEDDED_GRAPH: G, BAKED: viewFile(), FOCUS_PACK: focusOn ? focus : null,
+      COMPARE_GRAPH: window.NPDevModelMap.compareGraph || null });
   }
   $('bShare').onclick = async () => {
     try {
@@ -952,6 +962,8 @@
     }
     ready = true;
     render();
+    document.querySelectorAll('#moreViews button').forEach(b => { b.disabled = false; });
+    readyHooks.splice(0).forEach(fn => fn());
   }
   function updateTitle() {
     $('title').textContent = focusOn
@@ -959,5 +971,61 @@
       : NPDevI18n.t('modelmap.page.titleApp', 'Model map — {app}', { app: G.namespace || '' });
     document.title = $('title').textContent;
   }
+
+  // ------------------------------------------------------------------ extra views (access-matrix.js, event-map.js, version-diff.js)
+  // Each extra view is its own script, loaded after this one (and inlined like it in a standalone page). It reads the
+  // prepared model and drives the map only through this object, so this file does not know which views exist.
+  // Rules for a view: draw in the overlay (openOverlay) or in #moreViews; anything added elsewhere carries the attribute
+  // data-mm-transient (Share as page strips it); every visible text goes through NPDevI18n.t('modelmap.<area>.<name>').
+  const readyHooks = [];
+  const closeOverlay = () => $('overlay').classList.remove('open');
+  window.NPDevModelMap = {
+    get graph() { return G; },                        // the npdev-model-graph.v1 document (null until ready)
+    get concepts() { return C; },                     // name -> prepared concept: {raw, pack, label, refs, read, write, del, flows, in, w, h}
+    get ids() { return IDS; },                        // concept names in model order
+    get packs() { return PACK; },                     // pack id -> {id, version, color, dep, count}
+    get focusPack() { return focusOn ? focus : null; },
+    get standalone() { return standalone; },
+    get filter() { return { q: view.q, mode: view.mode, neighbours: view.nb }; },
+    compareGraph: null,                               // the other model while version-diff.js compares; Share as page keeps it
+    decor,                                            // concept name -> {color, badge, title, dash}; call render() after a change
+    visibleIds, matchSet, neighbours,
+    esc, short, packOf, packName, txt, tw, tint, shade, parseAccess, rolesIn, toast, download, fileStem,
+    elk, ELK_BASE, PALETTE, toRoot, rounded, sectionPoints, svgWrap, SVG_STYLE, DEFS,
+    render: () => render(),
+    openOverlay, closeOverlay,
+    openLifecycle: id => openOverlay(NPDevI18n.t('modelmap.overlay.lifecycleTitle', 'Lifecycle of {name}', { name: C[id].label }), () => lifecycleSvg(id)),
+    openProcess: name => openOverlay(NPDevI18n.t('modelmap.overlay.flowTitle', 'Process {name}', { name: short(name) }), () => processSvg(name)),
+    // Show one concept on the map: unhide it, keep it visible under the filter, select it and centre the view on it.
+    select(id) {
+      if (!C[id]) return false;
+      closeOverlay();
+      const h = hiddenSet();
+      if (h.has(id)) { pushUndo(); view.hidden = view.hidden.filter(k => k !== id && k !== 'pack:' + C[id].pack); syncTree(); }
+      if (view.mode === 'only' && !visibleIds().includes(id)) { view.mode = 'dim'; document.querySelector('input[name=mode][value=dim]').checked = true; }
+      placeMissing(visibleIds());
+      const r = stage.getBoundingClientRect(), q = view.pos[id];
+      if (q) { view.vp.tx = r.width / 2 - (q.x + C[id].w / 2) * view.vp.s; view.vp.ty = r.height / 2 - (q.y + C[id].h / 2) * view.vp.s; }
+      selected = id; showPanel(id); render();
+      return true;
+    },
+    // Put a query in the Highlight box (same words as typed there); mode 'only' lays the matches out again.
+    setFilter(q, mode) {
+      closeOverlay();
+      view.q = q || ''; $('q').value = view.q;
+      if (mode) { view.mode = mode === 'only' ? 'only' : 'dim'; document.querySelector(`input[name=mode][value=${view.mode}]`).checked = true; }
+      if (view.mode === 'only') autoLayout(); else render();
+    },
+    // A toolbar button for a view, enabled once the model is loaded. spec: {id, label, title?, open()}; label/title already translated.
+    addView(spec) {
+      const b = document.createElement('button');
+      b.id = 'bView-' + spec.id; b.textContent = spec.label; b.disabled = !ready;
+      if (spec.title) b.title = spec.title;
+      b.onclick = () => spec.open();
+      $('moreViews').appendChild(b);
+      return b;
+    },
+    onReady(fn) { if (ready) fn(); else readyHooks.push(fn); },
+  };
   start();
 })();

@@ -10,9 +10,12 @@
     app mode         EMBEDDED_GRAPH is null -> the graph comes from GET /api/admin/model-map/graph (ADMIN only), views from
                      /api/admin/model-map/views. This page itself holds no model data, so it may be served unauthenticated.
     standalone mode  `npdev model-map bake` or the page's own "Share as page" inlined every /npdev-model-map/ script and filled
-                     the three marker lines below. Works from file://, no server.
-  The three marker lines are a contract with model-map.js (share) and NPDevCli/npdev_model_map.py (bake):
-  twin-pair rule model-map-standalone-markers. Keep each on ONE line.
+                     the marker lines below. Works from file://, no server.
+  The four marker lines are a contract with model-map.js (share) and NPDevCli/npdev_model_map.py (bake):
+  twin-pair rule model-map-standalone-markers. Keep each on ONE line. COMPARE_GRAPH (the other model a shared comparison
+  was made against) is the only optional one: pages generated before it existed have three.
+  The extra views (access-matrix.js, event-map.js, version-diff.js) are separate scripts that use window.NPDevModelMap,
+  which model-map.js defines; each adds its own button to #moreViews.
 -->
 <style>
 :root{--bg:#fff;--fg:#222;--muted:#6b7280;--line:#d9dce3;--panel:#f7f8fa;--accent:#2f6fde;--hot:#c0392b}
@@ -67,6 +70,8 @@ button.chip{border:1px solid #c9cdee;cursor:pointer}
   <button id="bShare" title="One HTML file with the diagram and this arrangement inside; it opens in any browser" data-i18n="modelmap.toolbar.share" data-i18n-attrs="title=modelmap.toolbar.shareHint">Share as page</button>
   <button id="bSvg" data-i18n="modelmap.toolbar.exportSvg">Export SVG</button>
   <button id="bReset" data-i18n="modelmap.toolbar.reset">Reset</button>
+  <span class="sep"></span>
+  <span id="moreViews" class="row" style="margin:0"></span>
 </header>
 <aside id="side">
   <section id="viewsBox" hidden>
@@ -118,7 +123,11 @@ button.chip{border:1px solid #c9cdee;cursor:pointer}
 const EMBEDDED_GRAPH = null; //GRAPH_END
 const BAKED = null; //BAKED_END
 const FOCUS_PACK = null; //FOCUS_END
+const COMPARE_GRAPH = null; //COMPARE_END
 </script>
 <script src="/npdev-model-map/model-map.js"></script>
+<script src="/npdev-model-map/access-matrix.js"></script>
+<script src="/npdev-model-map/event-map.js"></script>
+<script src="/npdev-model-map/version-diff.js"></script>
 </body>
 </html>

@@ -173,6 +173,22 @@ stop opens it already signed in. The same page for a pack, or for an app you are
 Views shipped with the app go in `definition/model-map/<id>.view.json` (save one from the page
 with **Save view file**); the page opens one named `default` automatically.
 
+Three more views open from the same toolbar. **Access matrix**: every role against every
+concept, with what the access rules let it read, write and delete (on every row, or only on
+some), ordered so that roles and concepts with the same rights sit together; a rule that names
+no role (owner-only, for example) is marked, never shown as "nobody". Click a role to highlight
+its concepts on the map, or download the matrix as CSV. **Events**: who emits each event (a
+lifecycle transition, a process step, an inbound webhook) and who reacts to it (a process it
+starts or one waiting for it), with the events nobody emits and nobody reacts to flagged.
+**Compare**: load another version of the same model (its `model-graph.json`, or a shared or
+baked page) to see what was added, removed or changed, which changes break whoever relied on
+the older version, and the version bump they suggest. A page shared while comparing opens in
+the comparison, and a pack's comparison can be baked:
+
+```sh
+./npdev model-map bake --app <generated app> --out diff.html --pack <pack id> --compare <older page or model-graph.json>
+```
+
 **Real app:** `invoice-bonds-demo`.
 
 ## 6. Pack, context, fragment — three ways to split a model

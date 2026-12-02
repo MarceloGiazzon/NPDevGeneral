@@ -1,0 +1,100 @@
+id: REG-369
+title: >-
+  Model map, three more views: a role x concept access matrix, the event choreography (who emits each event, who reacts
+  to it) and a comparison with another version of the model (pack 1.0.0 vs 1.0.1, the app last month vs today), in the
+  app, in shared pages and in `npdev model-map bake --compare`
+type: FEATURE
+severity: MEDIUM
+status: DONE
+opened: 2026-12-02
+closed: 2026-12-02
+verification: VERIFIED_LIVE
+source: >-
+  Owner 2026-12-02, after REG-368: "all of them, in sequence; use agents to go faster" for the extra views listed in
+  section 7 of NPDev_General__OutsideRepo/MODEL_MAP_PLAN_2026-12-02/PLAN.md (access matrix, event choreography, version
+  diff). Lab, tests and survey: NPDev_General__OutsideRepo/MODEL_MAP_VIEWS_2026-12-02/.
+surface: generator, cli, docs
+files:
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.html
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/access-matrix.js
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/event-map.js
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/version-diff.js
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/modelmap.en.json
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/modelmap.pt.json
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapGraph.java
+  - NPDevContract/schemas/model-map/npdev-model-graph.v1.schema.json
+  - NPDevCli/npdev_model_map.py
+  - scripts/quality/twin-pair-registry.json
+  - docs/content/npdev-feature-guide.yml
+detail: |
+  WHAT: model-map.js now exposes window.NPDevModelMap (the prepared model, select, setFilter, openOverlay, openProcess,
+  openLifecycle, a `decor` ring drawn round a concept, addView, onReady); each extra view is its own script under
+  static/npdev-model-map/ (ModelMapEmitter.PAGE_SCRIPTS), adds its button to #moreViews and draws in the overlay, so
+  model-map.js does not know which views exist. Share as page clears #moreViews and anything marked data-mm-transient.
+  ACCESS MATRIX (access-matrix.js): roles x concepts, R/W/D per cell for every row / some rows / decided by the row or
+  user / no rule; seriated (nearest-neighbour path + 2-opt on the rows, weighted mean position for the roles) or grouped
+  by pack; sensitive fields marked; click a role -> role: filter on the map, click a concept -> selected; CSV download.
+  Semantics read from the kernel, not guessed: a null/blank rule holds no row back
+  (ConfiguredConceptGatewaySemanticPolicy.isRowReadable / isRowWritable), a blank delete rule follows the write rule
+  (isRowDeletable), ADMIN is no bypass (UserScopedExpressions evaluates the rule as written; docs/reference/
+  ROW_LEVEL_AUTHORIZATION.md), a rule naming no role is shown as such, never as "nobody". The coarse per-concept grants
+  (dev.permissions.json) are not in the graph, and the legend says so.
+  EVENTS (event-map.js): emitter -> event -> reactor with ELK; emitters = lifecycle transitions, process steps (event,
+  scheduleEvent with its delay), inbound doors; reactors = processes started by the event or waiting for it; a door that
+  starts a process directly is drawn door -> process; events nobody emits / nobody reacts to are flagged; scope follows
+  the map (visible concepts) with a whole-model switch and a name box; over 60 events it asks to narrow (per pack) or
+  draw all. GRAPH (additive, schema id unchanged, new keys not required so older graphs stay valid): flows[].trigger
+  (null or {kind event|schedule|webhook, event, condition, webhook}, rule R9) and top-level inbound[] ({source, event},
+  rule R10, from the compiled webhooks[]; never the secret variable, signature or field mapping). Survey of every
+  event-carrying key in 518 compiled models: orchestrationRules is NOT projected (removed in DSL 3.0; one stale 1.0.0
+  model carries it); procedures' eventNameOnSuccess are system events no model construct can name. An event name is the
+  same string everywhere (pack::Name for a pack's event), so emitter and reactor match by equality.
+  COMPARE (version-diff.js): load a model-graph.json or a shared/baked page (its EMBEDDED_GRAPH line); pure
+  diffGraphs(older, newer) over packs, concepts, fields, enum values, lifecycles, guards, access (EFFECTIVE rules: blank
+  or true = open, false = closed, blank delete = write), flows (steps, trigger), events, roles, inbound; each change
+  breaking / additive / changed and a suggested bump (major / minor / patch, worded as a suggestion); rings on the map
+  (green new, amber changed, dashed when breaking), report in the overlay with breaking changes first, JSON download,
+  swap, stop. A page shared while comparing opens in the comparison: the new fourth marker
+  `const COMPARE_GRAPH = ...; //COMPARE_END` (twin-pair model-map-standalone-markers, now four fields) holds the other
+  graph, or {schema npdev-model-compare.v1, otherIs newer, graph} after a swap. The marker is OPTIONAL in
+  npdev_model_map.py: an app generated before it is still baked, and refused only when --compare is given.
+  `npdev model-map bake --compare <graph or page>` bakes a comparison. rentals 1.0.0 -> 1.2.0: 3 concepts changed, 4
+  breaking (field guarantee removed; three new delete rules narrow LEASEMANAGER, whose delete followed the write rule),
+  1 additive, 1 changed; suggested bump major.
+  i18n: 196 new modelmap.access/events/diff ids, en + pt.
+  HOW IT WAS BUILT: the coordinator wrote the shared seam (API, buttons, marker, emitter list) first; three agents then
+  wrote one view each, each in its own files, with its own browser test against a lab mock serving the repo files.
+  VERIFICATION 2026-12-02: generator ModelMapGraphTest 9 + ModelMapEmitterTest 5, 0 failures (the emitter test checks
+  every PAGE_SCRIPTS file byte for byte and that the page loads it); CLI test_model_map 10 OK (6 new: --compare with a
+  graph, a baked page incl. CRLF, a bad file, an old page without the marker refused only with --compare). Corpus: the
+  new projection on all 518 compiled models under Build/generated-finalapps, 518 valid against the schema, 0 secrets.
+  Browser tests against a lab mock serving the repo files (NPDev_General__OutsideRepo/MODEL_MAP_VIEWS_2026-12-02/tests):
+  access matrix ALL PASSED (every one of 7739 cells of clinic-suite equals an independent computation; seriation
+  deterministic, neighbour distance 661 vs 770 in name order; CSV; pt; shared page), events 153 PASS / 41 SKIP / 0 FAIL
+  over 8 graphs (chains on arrow endpoints, flags, >60 events, old graph, pt, shared page), compare 162 PASS (88 unit
+  checks of diffGraphs incl. access semantics, triggers, inbound; swap+share keeps the direction; bake --compare page
+  opens in the comparison); the REG-368 acceptance test 33/33 with the seam and each view. Staged generator runtime
+  proven: every model-map file in generator-0.1.0.jar equals the repo (sha256). LIVE, dsl-conformance-max regenerated
+  from the staged runtime (47 concepts, 75 flows, triggers 5 event / 3 schedule / 2 webhook, 4 inbound doors): the
+  served graph is identical to the agent harness projection of the same model.json; the served scripts equal the repo;
+  access matrix ALL PASSED (235 cells); events 30 PASS / 2 SKIP (nothing over 60 events, no old graph); compare vs the
+  same graph 157 PASS (no change), vs hr-suite 159 PASS (412 changes, major); REG-368 acceptance 31/32, the one FAIL is
+  the shipped-views check (this sample ships no view, as in REG-368). Two TEST defects found live and fixed in the lab
+  test (an open report covered the header button when there was nothing to click; "Suggested" matched inside the model
+  name ApplySuggestedLineProcedure). Screenshots looked at (events, pt matrix, comparison): readable, no overlap.
+  Checks: check-ui-i18n OK (196 new ids), twin-pair 63 OK, doc-inventory, no-markdown-reads, record-surfaces, done-item
+  guards OK; exposure-matrix (run-ride-hailing.ps1) passed; T1 fast gate PASSED (canary build+boot, dsl-conformance-max
+  generation, panel provenance, shell scenarios).
+  NOT RUN: the full gate; the kit's parity_check.js (its reference extract_graph.js, outside the repo, predates R9/R10).
+  The team page's sample-app maps were baked with the earlier page and do not show the new views until re-baked.
+  KNOWN LIMITS: parseAccess (model-map.js) splits on || before parentheses, so `(A || B) && cond` reads A as every row
+  and B as some rows, and `A && B` lists both roles (the raw rule is on hover); the overlay does not stack (a process
+  opened from Events replaces it; Events reopens with its state kept); the matrix cannot show the coarse per-concept
+  grants (not in the graph).
+guard:
+  kind: test
+  ref: NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/ModelMapGraphTest.java
+  asserts: flows[].trigger (event, schedule, webhook, absent, null, empty) and inbound[] are projected, carry no secret, orchestrationRules is not projected, and a graph without the new keys still validates
+  provenRed: false

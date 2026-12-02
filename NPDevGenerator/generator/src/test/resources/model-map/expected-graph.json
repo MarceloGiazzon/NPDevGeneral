@@ -172,6 +172,7 @@
       "concept": "shop::Order",
       "mode": "create",
       "description": null,
+      "trigger": null,
       "steps": [
         {
           "name": "save",
@@ -215,6 +216,77 @@
           "type": "return"
         }
       ]
+    },
+    {
+      "name": "shop::Fulfil",
+      "pack": "shop",
+      "concept": "shop::Order",
+      "mode": "query",
+      "description": null,
+      "trigger": {
+        "kind": "event",
+        "event": "shop::OrderPaid",
+        "condition": "$event.total > 100",
+        "webhook": null
+      },
+      "steps": [
+        {
+          "name": "later",
+          "type": "scheduleEvent",
+          "event": "shop::ReminderDue",
+          "delaySeconds": 3600
+        },
+        {
+          "name": "done",
+          "type": "return"
+        }
+      ]
+    },
+    {
+      "name": "shop::OnPayment",
+      "pack": "shop",
+      "concept": null,
+      "mode": null,
+      "description": null,
+      "trigger": {
+        "kind": "webhook",
+        "event": null,
+        "condition": null,
+        "webhook": "payment-processor"
+      },
+      "steps": []
+    },
+    {
+      "name": "shop::Nightly",
+      "pack": "shop",
+      "concept": null,
+      "mode": null,
+      "description": null,
+      "trigger": {
+        "kind": "schedule",
+        "event": null,
+        "condition": null,
+        "webhook": null
+      },
+      "steps": []
+    },
+    {
+      "name": "shop::Quiet",
+      "pack": "shop",
+      "concept": null,
+      "mode": null,
+      "description": null,
+      "trigger": null,
+      "steps": []
+    },
+    {
+      "name": "shop::Blank",
+      "pack": "shop",
+      "concept": null,
+      "mode": null,
+      "description": null,
+      "trigger": null,
+      "steps": []
     }
   ],
   "events": [
@@ -224,9 +296,24 @@
       "concept": "shop::Order"
     },
     {
+      "name": "shop::ReminderDue",
+      "pack": "shop",
+      "concept": "shop::Order"
+    },
+    {
       "name": "Ping",
       "pack": "",
       "concept": null
+    }
+  ],
+  "inbound": [
+    {
+      "source": "payment-processor",
+      "event": "shop::OrderPaid"
+    },
+    {
+      "source": "legacy-ping",
+      "event": null
     }
   ],
   "roles": [
