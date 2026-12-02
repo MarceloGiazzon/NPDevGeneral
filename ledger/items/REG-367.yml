@@ -1,0 +1,56 @@
+id: REG-367
+title: >-
+  The validator reports the default-deny error (a concept with no access rule that no role lists) only AFTER every schema error is fixed, so an AI that writes a new app pays one extra validator round for it
+type: GAP
+severity: LOW
+status: DONE
+opened: 2026-12-02
+closed: 2026-12-02
+verification: VERIFIED_LIVE
+source: >-
+  REG-361, clinic bench of 2026-11-27 and 2026-11-28 (gemini-3.6-flash, set clinic, arm cards): the first answer was rejected by notification::OutgoingMessage having no read/write rule in all three runs of two
+  different prompt-side attempts (a card member, then one sentence in the core context), and the model ignored both, so the saving cannot come from the prompt.
+surface: contract/dsl, validator
+files:
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/RoleValidation.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/DefaultDenyScan.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/ModelSchemaValidationException.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/JsonModelParser.java
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/cli/ModelValidatorMain.java
+  - NPDevContract/dsl/src/test/java/com/npdev/dsl/v1/validation/DefaultDenyScanTest.java
+  - NPDevContract/dsl/src/test/java/com/npdev/dsl/v1/cli/ModelValidatorMainSchemaRefusalTest.java
+detail: |
+  WHAT: composing an app from packs demands that every concept of every pack in the graph is either given an access rule by its own pack or listed in some role's `concepts` (default deny). The validator finds this
+  only in the semantic phase, which runs after the schema phase passes; a model that has any schema error (an invented key in its own inline flow, `input.mode: read`) is answered with the schema errors alone, and the
+  default-deny error shows in the NEXT round. MEASURED: in the six runs the first answer was invalid every time (1,131 to 1,990 output tokens), each valid after round 2 at 2,321 to 3,752 tokens in all, because the
+  validator's own suggestedFix names the grant and round 2 is cheap. A single round that listed both kinds of error would save the whole second round for any model.
+  NOT A PROMPT PROBLEM: a card member (`addToRoleConcepts`, 0 of 3 first answers valid, reverted, patch in NPDev_General__OutsideRepo/backups/addToRoleConcepts-experiment-20261128.patch) and a core-context sentence
+  (0 of 3, reverted) both had no effect.
+  OPEN QUESTION before building it: the semantic phase assumes a schema-valid model, so running it on a model with schema errors may crash or report noise; the cheap shape is to run ONLY the default-deny scan
+  (it reads roles[] and the concept list) when the schema phase has failed, and report it as a second section of the same answer.
+  DONE 2026-12-02 (owner: "Investigacao para fechar o REG-367"). ROOT CAUSE, read from the code: ModelValidatorMain parses first (JsonModelParser: resolve packs, then JsonModelSchemaValidator, which throws), and only a model that
+  parsed gets an AST for SemanticValidator, so on any schema error the report carries the structural errors alone. The default-deny rule needs only roles[].concepts, each concept's access and its pack, all of which the
+  RESOLVED JSON already holds when the schema throws. FIX: (1) ModelSchemaValidationException carries the resolved root and the pack id of every pack-contributed concept (an extra four-argument constructor; its message and
+  getDiagnostics() are unchanged, so every other caller sees the refusal as before); JsonModelParser attaches them where it catches the schema refusal. (2) RoleValidation.validateDefaultDeny is split into one shared rule,
+  reportDefaultDeny over a small ConceptRuleView record, and the AST reader. (3) New public DefaultDenyScan is the second reader, off the resolved JSON, returning the same ERROR diagnostics through the same
+  ValidationDiagnosticNormalizer. (4) ModelValidatorMain adds the scan to the report only in its schema-refusal branch, so a model that parsed is never reported twice. The two readers cannot drift silently: a new field the rule
+  needs must go into ConceptRuleView, and that breaks the constructor call of BOTH readers at compile time; DefaultDenyScanTest also asserts the diagnostics of both readers are equal field by field on ten shapes.
+  CONSERVATIVE BY DESIGN (a wrong default-deny error on a model the schema already refused would misdirect the author, a missing one only waits a round): errors only (no "model declares no roles" warning, which needs no
+  round and for a model of a hundred concepts would cost tokens); a roles or concepts member of the wrong shape ends the scan; an `access` present in any shape counts as a rule; a concept that `specializes` another is not
+  judged (the resolver lets it inherit the base's access, system flag and pack, which needs the AST). Built-in platform packs (identity, workspace, tracing) stay exempt through the pack-origin map.
+  MEASURED. RED first: a model with one invented concept key and one concept no role grants and no access block, validated with the validateModel task, answered 1 error (the structural one) before the change.
+  REAL MODEL: the clinic first answer of the 2026-11-27 bench (Build/ai-bench/catalog/clinic-cards-20261127c/c1-clinic-cards/attempt-1, six packs) with ONE invented key added to a concept: before 1 error
+  (structural only), after 2 errors -- the structural one and notification::OutgoingMessage has no read/write rule, equal field by field to the diagnostic of the intact model; the identity-pack concepts stay exempt;
+  the intact model's report is unchanged (1 error, 64 warnings, identical default-deny diagnostic to the 2026-11-27 report). TESTS: DefaultDenyScanTest 10, ModelValidatorMainSchemaRefusalTest 4, all green; MUTATION CHECK:
+  with the scan call removed from ModelValidatorMain two of the four CLI tests go RED (same round; reported early equals reported next round) and the two that must not depend on it stay green; code restored. The whole
+  dsl module suite passes (257 classes, 1,604 tests, 0 failures) and the twin-pair check passes (62 rules).
+  NOT MEASURED, STATED PLAINLY: the saving in tokens with a real model (no bench run was made; the clinic bench's earlier first answers were rejected by default deny ALONE, which this does not change -- the round is saved only
+  when the first answer ALSO carries a schema error, as in the 2026-11-28 runs where two of three first answers failed on a schema error of their own inline flow first). The scan covers default deny only: every other
+  semantic error (reference integrity, flows, panels) still waits for the schema errors to be fixed, because it needs the AST. NOTICED, NOT CHANGED: the `concept` field of a default-deny diagnostic is "notification" for
+  `notification::OutgoingMessage` and null for an unqualified name such as `Ride` (ValidationDiagnosticNormalizer's concept patterns stop at the first colon and this message shape matches none); the AST reader has the same
+  behaviour, so the two readers agree, but a consumer that filters on `concept` will not find these.
+guard:
+  kind: test
+  ref: NPDevContract/dsl/src/test/java/com/npdev/dsl/v1/cli/ModelValidatorMainSchemaRefusalTest.java#aSchemaErrorAndAMissingAccessRuleComeBackInTheSameRound
+  asserts: a model the schema refuses and that also has a concept no role grants and no access block comes back from ModelValidatorMain with the structural error AND the default-deny error in one report, the latter equal to the one the next round would give
+  provenRed: true

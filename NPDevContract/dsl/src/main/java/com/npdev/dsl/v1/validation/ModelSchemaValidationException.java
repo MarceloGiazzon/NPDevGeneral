@@ -1,16 +1,50 @@
 package com.npdev.dsl.v1.validation;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 public final class ModelSchemaValidationException extends IOException {
     private final String sourceLabel;
     private final List<ValidationDiagnostic> diagnostics;
+    private final transient JsonNode resolvedRoot;
+    private final Map<String, String> packIdByConceptName;
 
     public ModelSchemaValidationException(String sourceLabel, List<ValidationDiagnostic> diagnostics) {
+        this(sourceLabel, diagnostics, null, Map.of());
+    }
+
+    /**
+     * REG-367: the same refusal, plus the RESOLVED model JSON (packs already composed into {@code concepts[]}) that the
+     * schema refused and the pack each pack-contributed concept came from. The schema stops the parse before any AST
+     * exists, so this is the only thing a caller has to look at the rest of the model with.
+     * It is never part of the message or of {@link #getDiagnostics()}: every other caller sees the refusal as before.
+     */
+    public ModelSchemaValidationException(String sourceLabel, List<ValidationDiagnostic> diagnostics,
+                                          JsonNode resolvedRoot, Map<String, String> packIdByConceptName) {
         super(buildMessage(sourceLabel, diagnostics));
         this.sourceLabel = sourceLabel;
         this.diagnostics = List.copyOf(diagnostics);
+        this.resolvedRoot = resolvedRoot;
+        this.packIdByConceptName = packIdByConceptName == null ? Map.of() : Map.copyOf(packIdByConceptName);
+    }
+
+    /** The resolved model JSON the schema refused, when the parser had one (see the four-argument constructor). */
+    public Optional<JsonNode> getResolvedRoot() {
+        return Optional.ofNullable(resolvedRoot);
+    }
+
+    /** Concept name (as written in the resolved root) to the id of the pack that contributed it; empty for none. */
+    public Map<String, String> getPackIdByConceptName() {
+        return packIdByConceptName;
+    }
+
+    /** This refusal with the resolved model attached; the diagnostics and the message are unchanged. */
+    public ModelSchemaValidationException withResolvedModel(JsonNode root, Map<String, String> packIds) {
+        return new ModelSchemaValidationException(sourceLabel, diagnostics, root, packIds);
     }
 
     public String getSourceLabel() {

@@ -81,28 +81,48 @@ final class RoleValidation {
                 grantedConcepts.add(normalize(concept));
             }
         }
-        List<String> unruled = new java.util.ArrayList<>();
+        List<ConceptRuleView> concepts = new java.util.ArrayList<>();
         for (ConceptAst concept : modelAst.getConcepts()) {
-            if (concept.isSystem()) {
-                continue;
-            }
-            if (concept.getOrigin() != null && BUILTIN_PACK_IDS.contains(concept.getOrigin().packId())) {
-                continue;
-            }
             var access = concept.getAccess();
-            if (access != null && (hasText(access.getRead()) || hasText(access.getWrite())
-                    || hasText(access.getDelete()))) {
+            boolean hasRule = access != null && (hasText(access.getRead()) || hasText(access.getWrite())
+                    || hasText(access.getDelete()));
+            concepts.add(new ConceptRuleView(concept.getName(), concept.isSystem(),
+                    concept.getOrigin() == null ? null : concept.getOrigin().packId(), hasRule));
+        }
+        reportDefaultDeny(concepts, grantedConcepts, !modelAst.getRoles().isEmpty(), errors, warnings);
+    }
+
+    /**
+     * What default deny needs to know about one concept. Built from the AST by {@link #validateDefaultDeny} and, for a
+     * model the schema refused (so no AST exists), from the resolved JSON by {@link DefaultDenyScan} -- ONE rule below,
+     * two readers, kept equal by DefaultDenyScanTest's parity cases (REG-367).
+     */
+    record ConceptRuleView(String name, boolean system, String packId, boolean hasRule) {
+    }
+
+    /** The default-deny rule itself, over {@code concepts}; {@code grantedConcepts} holds normalized role-grant names. */
+    static void reportDefaultDeny(List<ConceptRuleView> concepts, Set<String> grantedConcepts, boolean rolesExist,
+                                  List<String> errors, List<String> warnings) {
+        List<String> unruled = new java.util.ArrayList<>();
+        for (ConceptRuleView concept : concepts) {
+            if (concept.system()) {
                 continue;
             }
-            if (grantedConcepts.contains(normalize(concept.getName()))) {
+            if (concept.packId() != null && BUILTIN_PACK_IDS.contains(concept.packId())) {
                 continue;
             }
-            unruled.add(concept.getName());
+            if (concept.hasRule()) {
+                continue;
+            }
+            if (grantedConcepts.contains(normalize(concept.name()))) {
+                continue;
+            }
+            unruled.add(concept.name());
         }
         if (unruled.isEmpty()) {
             return;
         }
-        if (modelAst.getRoles().isEmpty()) {
+        if (!rolesExist) {
             warnings.add("Model declares no roles, so every signed-in user can read and write these concepts: "
                     + String.join(", ", unruled)
                     + " -- add roles[] with concept grants, or an access rule per concept, to restrict them");

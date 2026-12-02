@@ -8,6 +8,7 @@ import com.npdev.dsl.v1.ast.ModelAst;
 import com.npdev.dsl.v1.ast.TruthLevel;
 import com.npdev.dsl.v1.parser.DeprecationException;
 import com.npdev.dsl.v1.parser.JsonModelParser;
+import com.npdev.dsl.v1.validation.DefaultDenyScan;
 import com.npdev.dsl.v1.validation.ModelSchemaValidationException;
 import com.npdev.dsl.v1.validation.ReleaseGateValidator;
 import com.npdev.dsl.v1.validation.SemanticValidator;
@@ -91,7 +92,9 @@ public final class ModelValidatorMain {
         ModelAst ast = parseCollectingDiagnostics(parser, modelPath, diagnostics);
 
         // Only run semantic validation when the model parsed -- a structurally broken model has
-        // no AST to cross-check, and reporting the parse error alone is the actionable signal.
+        // no AST to cross-check, so the parse error is the actionable signal. The one semantic check
+        // that does not need an AST, default deny, is read off the resolved JSON in
+        // parseCollectingDiagnostics (REG-367), so it arrives in the same round.
         if (ast != null) {
             try {
                 ValidationResult result = new SemanticValidator().validateWithWarnings(ast);
@@ -124,12 +127,16 @@ public final class ModelValidatorMain {
         System.exit("failed".equals(report.get("status").asText()) ? 2 : 0);
     }
 
-    private static ModelAst parseCollectingDiagnostics(
+    static ModelAst parseCollectingDiagnostics(
             JsonModelParser parser, Path modelPath, List<ValidationDiagnostic> diagnostics) {
         try {
             return parser.parse(modelPath);
         } catch (ModelSchemaValidationException schemaError) {
             diagnostics.addAll(schemaError.getDiagnostics());
+            // REG-367: a refused model has no AST, so the semantic phase cannot run -- but the default-deny error needs
+            // only the resolved JSON, and reporting it now saves the author a whole validator round.
+            diagnostics.addAll(DefaultDenyScan.scan(
+                    schemaError.getResolvedRoot().orElse(null), schemaError.getPackIdByConceptName()));
         } catch (DeprecationException deprecation) {
             if (deprecation.getDiagnostic() != null) {
                 diagnostics.add(deprecation.getDiagnostic());

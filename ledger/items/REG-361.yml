@@ -4,8 +4,10 @@ title: >-
   feedback built for the authoring AI named no error for 13 of them (the validator answered in Portuguese and the extractor kept the closing brace)
 type: GAP
 severity: MEDIUM
-status: PARTIAL
+status: DONE
 opened: 2026-11-25
+closed: 2026-12-02
+verification: VERIFIED_LIVE
 source: >-
   REG-356 item D (two more packs `probed`; the wave-2 request that reuses pix-charge), followed up on the owner's instruction of 2026-11-25 to do everything that does not need them. `npdev pack workshop test cep`
   was REJECTED already at the first rung, which prompted re-testing the whole workshop.
@@ -194,6 +196,18 @@ detail: |
   2,775 / 2,321 / 2,746 tokens over two rounds, all three valid after round 2 (the validator's own suggestedFix names the grant, so round 2 is cheap). The model ignores the sentence exactly as it ignored the card field: two prompt-side attempts, six runs,
   zero effect. Reverted (the three docs files back to HEAD). What is left is NOT a prompt change: make the validator report the default-deny error in the SAME round as schema errors (a real saving of a whole round for any model; Java, SemanticValidator).
   ALSO STILL OPEN from REG-356 item D: two packs reaching `probed` on a booted consumer (blocked by this item) and the bench step "a clinic app from packs only under 2k output tokens" (blocked by wave 2 and provider quota).
+  CLOSED 2026-12-02 (owner: "Fechar ledger REG-361"). done_when READ BACK today from `npdev pack workshop status` (python NPDevCli/npdev_cli.py pack workshop status): the six foundation packs are `reviewed` at 1.0.1
+  (cep, cpf-cnpj, phone-br, pix-key, nfe-issuer, pix-charge) and EVERY one of the seven module packs has a version at `reviewed`, which is above the `secure` asked for: audit-log@1.0.4, documents@1.0.2, leads@1.0.2,
+  messaging@1.0.2, multi-company@1.0.3, payables@1.0.3, quotes@1.0.5. The earlier versions of all thirteen (1.0.0 and the intermediate ones) stay REJECTED on purpose: a delivered version is immutable and a fix ships as a
+  higher one, so a status table that still lists them as rejected is not a regression. Guard: the test that was RED before the feedback fix (a schema refusal reaches the authoring AI as real problems) is green today.
+  CARRIED OUT OF THIS ITEM, not lost: (1) the owner's publish of the staged packs to the public NPR is an owner act (the staging is PackWorkshop/npr-staging/packs); (2) any live `mockuper --apply` stays with the Mockuper
+  plan (owner decision D2, Mockuper BLOQUEIOS B-004, request M5) and the `demo/` + cache of the packs needs its I3 run; (3) making the validator report the default-deny error in the SAME round as schema errors, the
+  one idea of the clinic bench that is NOT a prompt change, is filed as REG-367.
 done_when: >-
   The six foundation packs are secure at 1.0.1 (DONE 2026-11-25), and the seven module packs reach at least `secure` against the current schema as higher versions delivered by the authoring AI (wave-2 request, second
   zip), and `npdev pack workshop status` says so.
+guard:
+  kind: test
+  ref: NPDevCli/tests/test_pack_workshop_test.py#test_a_schema_refusal_reaches_the_authoring_ai_with_its_real_problems
+  asserts: a schema refusal of `npdev pack update` reaches the authoring AI as one `where - what - how to fix` line per real problem, never as the closing brace of the refusal JSON
+  provenRed: true

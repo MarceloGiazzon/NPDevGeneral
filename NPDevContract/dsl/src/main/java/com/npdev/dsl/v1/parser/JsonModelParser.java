@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.npdev.dsl.v1.ast.*;
 import com.npdev.dsl.v1.validation.JsonModelSchemaValidator;
+import com.npdev.dsl.v1.validation.ModelSchemaValidationException;
 import com.npdev.dsl.v1.validation.ValidationDiagnostic;
 import com.npdev.dsl.v1.validation.ValidationLayer;
 import com.npdev.dsl.v1.validation.ValidationSeverity;
@@ -455,7 +456,16 @@ public final class JsonModelParser {
         if (!SUPPORTED_DSL_VERSION.equals(dslVersion)) {
             throw new IOException("Unsupported dslVersion '" + dslVersion + "'. Supported value: \"" + SUPPORTED_DSL_VERSION + "\".");
         }
-        schemaValidator.validate(root, sourceLabel);
+        try {
+            schemaValidator.validate(root, sourceLabel);
+        } catch (ModelSchemaValidationException refused) {
+            // REG-367: no AST is built for a refused model, so hand the resolved JSON to the caller that wants to look at
+            // the rest of it (ModelValidatorMain reports the default-deny error in the same round as the schema ones).
+            Map<String, String> packIdByConceptName = new LinkedHashMap<>();
+            originByQualifiedMemberName.getOrDefault("concepts", Map.of())
+                    .forEach((conceptName, origin) -> packIdByConceptName.put(conceptName, origin.packId()));
+            throw refused.withResolvedModel(root, packIdByConceptName);
+        }
 
         String schemaVersion = readText(root, "schemaVersion");
         if (schemaVersion != null && !schemaVersion.isBlank() && !CURRENT_SCHEMA_VERSION.equals(schemaVersion)) {
