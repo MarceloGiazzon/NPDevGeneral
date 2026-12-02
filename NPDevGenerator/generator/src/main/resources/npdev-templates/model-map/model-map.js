@@ -12,7 +12,6 @@
 
   // ------------------------------------------------------------------ constants
   const API = '/api/admin/model-map';
-  const SCRIPT_PREFIX = '/npdev-model-map/';
   const TOKEN_KEYS = ['npdev.shell.token', 'npdev.businessUi.apiKey'];
   const VIEW_SCHEMA = 'npdev-diagram-view.v1';
   const HUB_MIN_INBOUND = 7;
@@ -754,7 +753,13 @@
   $('nb').addEventListener('change', () => { view.nb = $('nb').checked; render(); });
 
   // ------------------------------------------------------------------ view files
-  function storeKey() { return 'npdev.modelMap.view:' + (G.namespace || '') + ':' + (focusOn ? focus : '*') + (BAKED ? ':shared:' + (BAKED.savedAt || '') : ''); } // eslint-disable-line no-undef
+  // In an app the arrangement follows the app (its namespace) across model changes. A standalone page is a snapshot of one
+  // model, and pages of different models can share a namespace and a browser store (pack-workshop consumers, pages opened
+  // from disk or from one site), so there the model's digest is part of the key: one page never restores another's.
+  function storeKey() {
+    return 'npdev.modelMap.view:' + (G.namespace || '') + (standalone ? '@' + (G.digest || '') : '') + ':' + (focusOn ? focus : '*')
+      + (BAKED ? ':shared:' + (BAKED.savedAt || '') : ''); // eslint-disable-line no-undef
+  }
   function viewFile(name) {
     const out = { schema: VIEW_SCHEMA, diagram: focusOn ? focus : (G.namespace || ''), modelDigest: G.digest, savedAt: new Date().toISOString(),
       concepts: IDS, positions: view.pos, hidden: view.hidden, filter: { q: view.q, mode: view.mode, neighbours: view.nb }, viewport: view.vp };
@@ -820,11 +825,12 @@
     ['#tree', '#qinfo', '#hud', '#toast', '#fatal', '#ovBody', '#ovTitle'].forEach(sel => { const n = clone.querySelector(sel); if (n) n.innerHTML = ''; });
     clone.querySelector('#overlay').classList.remove('open');
     clone.querySelector('#viewsBox').hidden = true;
+    // every script the page loads from its own site: /npdev-model-map/ in an app, a relative folder on a published copy
     for (const tag of [...clone.querySelectorAll('script[src]')]) {
-      const src = tag.getAttribute('src');
-      if (!src.startsWith(SCRIPT_PREFIX)) continue;
-      const res = await fetch(src, { credentials: 'same-origin' });
-      if (!res.ok) throw new Error(src + ' ' + res.status);
+      const src = new URL(tag.getAttribute('src'), location.href);
+      if (location.origin === 'null' || src.origin !== location.origin) continue;
+      const res = await fetch(src.href, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(src.pathname + ' ' + res.status);
       const inline = document.createElement('script');
       inline.textContent = (await res.text()).replace(/<\/script/gi, '<\\/script');
       tag.replaceWith(inline);

@@ -161,4 +161,15 @@ class ModelMapEmitterTest {
             assertArrayEquals(Files.readAllBytes(a.resolve(RES + rel)), Files.readAllBytes(b.resolve(RES + rel)), rel);
         }
     }
+
+    @Test
+    void theShellListsTheModelMapForExactlyTheRolesItsApiAdmits() {
+        String shell = new TemplateEngine("npdev-templates/").render("shell.js.mustache", java.util.Map.of(
+                "shellVersion", "t", "uiContractCompatMin", "1", "uiContractCompatMax", "2"));
+        assertTrue(shell.contains("if (modelMap) addLeafLink(container, \"/model-map.html\", shellString(\"shell.nav.modelMap\", \"Model map\"), null);"),
+                "the NPDev section links the model map page");
+        // ModelMapController.requireAdmin admits the literal ADMIN or SUPERUSER role; the link must not offer more or less
+        assertTrue(shell.contains("var modelMap = state.roles.indexOf(\"ADMIN\") !== -1 || state.roles.indexOf(\"SUPERUSER\") !== -1;"));
+        assertTrue(shell.contains("if (!adminConcepts.length && !modelMap) return;"), "a plain ADMIN still gets the section");
+    }
 }

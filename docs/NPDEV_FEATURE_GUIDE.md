@@ -157,13 +157,14 @@ See the whole shape at once:
 ./npdev inspect bonds --model <model.json> --diagram bonds.html
 ```
 
-Every generated app also draws its whole model for an administrator at `/model-map`: concepts
+Every generated app also draws its whole model for an administrator at `/model-map.html`: concepts
 grouped by pack, references with their cardinality, each lifecycle and each process (flow), and
 who may read or write each concept, read from the access rules. Filter it (`pack:payments`,
 `role:CLINICMANAGER`, `near:Order`, `has:lifecycle`), hide elements or whole packs, drag them,
 and save the arrangement in the app or as a file to keep or send. **Share as page** writes one
-HTML file that opens in any browser with no app running. The same page for a pack, or for an
-app you are not running:
+HTML file that opens in any browser with no app running. An administrator finds it in the app's
+menu under **NPDev > Model map**, and in the NPDev Manager **Open the model map** on Start and
+stop opens it already signed in. The same page for a pack, or for an app you are not running:
 
 ```sh
 ./npdev model-map bake --app <generated app> --out map.html [--pack <pack id>]

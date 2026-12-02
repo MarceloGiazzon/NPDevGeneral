@@ -1084,23 +1084,29 @@
     roots.forEach(function (root) { renderMenuNode(container, root, childrenByParent, path); });
   }
 
-  // Auto-derived, super-user-gated platform section: admin concepts (identity/workspace tables)
+  // Auto-derived platform section. Super-user only: admin concepts (identity/workspace tables)
   // plus the fixed INTERNAL surfaces. Never seeded into workspace::Menu -- doing so would
   // duplicate whatever the generic business UI's own nav already lists natively for these same
   // targets (the exact trap documented in BusinessUiEmitter.menuSeedJson).
+  // The model map (REG-368) is listed for exactly the callers its API admits: the literal ADMIN or
+  // SUPERUSER role (ModelMapController.requireAdmin), so a plain ADMIN sees the section with that one link.
   function renderNpdevSection(container, manifest) {
-    if (!state.isSuperUser || !manifest) return;
-    var adminConcepts = (manifest.concepts || []).filter(function (c) { return c.admin; });
-    if (!adminConcepts.length) return;
+    if (!manifest) return;
+    var adminConcepts = state.isSuperUser ? (manifest.concepts || []).filter(function (c) { return c.admin; }) : [];
+    var modelMap = state.roles.indexOf("ADMIN") !== -1 || state.roles.indexOf("SUPERUSER") !== -1;
+    if (!adminConcepts.length && !modelMap) return;
 
     addSectionHeader(container, "NPDev");
-    adminConcepts.forEach(function (concept) {
-      addLeafLink(container, businessHref(concept.conceptName), concept.displayName, null);
-    });
-    addLeafLink(container, businessHref("__store__"), shellString("shell.nav.store", "Store"), null);
-    addLeafLink(container, businessHref("__boxview__"), shellString("shell.nav.boxInspector", "Box Inspector"), null);
-    addLeafLink(container, businessHref("__promotion__"), shellString("shell.nav.promotion", "Promotion"), null);
-    addLeafLink(container, "/npdev-business-ui/ops/executions.html", shellString("shell.nav.executions", "Executions"), null);
+    if (adminConcepts.length) {
+      adminConcepts.forEach(function (concept) {
+        addLeafLink(container, businessHref(concept.conceptName), concept.displayName, null);
+      });
+      addLeafLink(container, businessHref("__store__"), shellString("shell.nav.store", "Store"), null);
+      addLeafLink(container, businessHref("__boxview__"), shellString("shell.nav.boxInspector", "Box Inspector"), null);
+      addLeafLink(container, businessHref("__promotion__"), shellString("shell.nav.promotion", "Promotion"), null);
+      addLeafLink(container, "/npdev-business-ui/ops/executions.html", shellString("shell.nav.executions", "Executions"), null);
+    }
+    if (modelMap) addLeafLink(container, "/model-map.html", shellString("shell.nav.modelMap", "Model map"), null);
   }
 
   // Host-mode-only: business concepts and declared Panels have no natural home in the System tree

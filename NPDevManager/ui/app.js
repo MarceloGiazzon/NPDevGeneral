@@ -1401,6 +1401,7 @@ function setRunState(state) {
   }
   el.dataset.state = state;
   open.hidden = state !== "running";
+  document.getElementById("run-map-btn").hidden = state !== "running";
 }
 
 document.getElementById("run-open-btn").addEventListener("click", () => {
@@ -1421,7 +1422,6 @@ document.getElementById("run-start-btn").addEventListener("click", async () => {
   document.getElementById("run-link").textContent = `http://localhost:${port}`;
   document.getElementById("run-link").href = `http://localhost:${port}`;
   document.getElementById("run-widgets-link").href = `http://localhost:${port}/widget-catalog.html`;
-  document.getElementById("run-model-map-link").href = `http://localhost:${port}/model-map.html`;
   try {
     setRunState("starting");
     await invoke("start_dev", { appDir, port });
@@ -1536,13 +1536,13 @@ document.getElementById("run-widgets-link").addEventListener("click", (event) =>
 });
 
 // The model map is an administrator page: open it signed in, like the app itself.
-document.getElementById("run-model-map-link").addEventListener("click", (event) => {
-  event.preventDefault();
-  const href = event.target.href;
+document.getElementById("run-map-btn").addEventListener("click", () => {
+  const href = document.getElementById("run-link").href;
   if (!href || href.endsWith("#")) return;
+  const baseUrl = href.replace(/\/+$/, "");
   const appDir = document.getElementById("run-app-dir").value.trim() || null;
-  const baseUrl = href.slice(0, href.lastIndexOf("/"));
-  invoke("open_app_signed_in", { baseUrl, appDir, path: "model-map.html" }).catch(() => invoke("open_url", { url: href }));
+  invoke("open_app_signed_in", { baseUrl, appDir, path: "model-map.html" })
+    .catch(() => invoke("open_url", { url: `${baseUrl}/model-map.html` }));
 });
 
 listen("dev-event", (event) => {
