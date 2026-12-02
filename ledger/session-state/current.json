@@ -1,18 +1,20 @@
 {
-  "closedAt": "2026-12-02T21:08:12.2115207Z",
+  "closedAt": "2026-12-02T23:50:24.0669985Z",
   "branch": "main",
-  "head": "d85a73a8b",
-  "headSubject": "feat(generator,cli,docs): model map gets three more views -- access matrix, event choreography, version comparison (REG-369)",
-  "summary": "Model map section-7 views landed (d85a73a8b, REG-369): access matrix (access-matrix.js), event choreography (event-map.js; graph gains flows[].trigger R9 + inbound[] R10, orchestrationRules not projected - removed in DSL 3.0), version comparison (version-diff.js + optional COMPARE_GRAPH marker + npdev model-map bake --compare). Built by 3 Sonnet agents on a shared seam (window.NPDevModelMap, ModelMapEmitter.PAGE_SCRIPTS). Lab + tests: D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\MODEL_MAP_VIEWS_2026-12-02.",
-  "nextStep": "Check GitHub CI on d85a73a8b. Owner review: open /model-map.html in an app (Access matrix / Events / Compare buttons). Offer: re-bake the 22 sample-app maps (backfill_model_maps.py --force, ~6 min) and republish the team page artifact C1DCG1YwkitCSj93BXv1sJ so it shows the new views -- ask before running.",
+  "head": "9d46c1cb9",
+  "headSubject": "feat(cli,generator,docs): public pack pages chain -- privacy scan, pack graphs, site generator, compressed standalone model map (REG-370)",
+  "summary": "Closed the REG-370 plan the owner could decide: answered the four decisions (Pages by Actions workflow; first publish = 5 complete packs, rest later; NO NPR clone yet; compressed standalone page = go), built step 7 (npdev model-map bake and Share as page keep scripts as one deflate-raw+base64 payload unpacked by the new packed-loader.js, 1.89 MB -> 0.86 MB, bake --plain, twin-pair rule model-map-packed-payload, en+pt strings, BREAKING + feature guide), and found accounting-br 1.0.0 -> 1.0.1 breaking/major is CORRECT (secure re-issue narrowed JournalEntry delete, shipped as a patch). Verified: CLI tests 130 OK (18 model-map incl. loader run in node against Python zlib, mutation red), ModelMapEmitterTest 5 OK, real browser test_packed.js and lab app-mode ALL PASSED, check-ui-i18n/twin-pair(64)/doc-inventory/no-markdown-reads OK, selected set green (before step 7) and T1 fast gate green after it. Committed 9d46c1cb9 on main. REG-370 stays PARTIAL: steps 4 (workflow file + enabling Pages) and 6 (publish) need the owner.",
+  "nextStep": "Ask the owner WHICH 5 packs go first (none chosen), then: add --only <ids> to npdev pack workshop site, restage the generator runtime with -RuntimeRoot (so the assets carry packed-loader.js), rebuild the 5-pack site, rerun NPR_PAGES_2026-12-02/test_site.js and test_packed.js, and draft the Pages deploy workflow YAML (Actions, no branch) for the owner to put in the NPR repo. Do NOT prepare the NPR clone and do NOT push to the NPR: owner acts.",
   "plan": "",
   "blocked": "",
   "verified": "none",
-  "dirtyCount": 0,
-  "dirtyFiles": [],
-  "unpushed": 0,
+  "dirtyCount": 2,
+  "dirtyFiles": [
+    " M ledger/session-state/current.json",
+    " M ledger/session-state/history.jsonl"
+  ],
+  "unpushed": 1,
   "landedCommits": [
-    "d85a73a8b feat(generator,cli,docs): model map gets three more views -- access matrix, event choreography, version comparison (REG-369)",
-    "5d35b44b0 docs(ledger): session close -- CI green on 67bbd2e4f, REG-368 follow-ups done"
+    "9d46c1cb9 feat(cli,generator,docs): public pack pages chain -- privacy scan, pack graphs, site generator, compressed standalone model map (REG-370)"
   ]
 }
