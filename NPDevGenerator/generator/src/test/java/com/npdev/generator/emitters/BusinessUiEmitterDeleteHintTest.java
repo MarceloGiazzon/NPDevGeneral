@@ -94,8 +94,14 @@ class BusinessUiEmitterDeleteHintTest {
     @Test
     void theGeneratedScriptAsksForTheRowsItShowsAndHidesARefusedDelete() throws Exception {
         String script = null;
+        // Only text files, in a fixed order: the output also holds PNG icons, and Files.walk's order is the
+        // file system's (hash order on Linux ext4), so reading every file as UTF-8 fails on whichever OS
+        // happens to reach a PNG before the script.
         try (Stream<Path> files = Files.walk(out)) {
-            for (Path file : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
+            for (Path file : (Iterable<Path>) files
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(".js") || p.toString().endsWith(".html"))
+                    .sorted()::iterator) {
                 String text = Files.readString(file);
                 if (text.contains("loadDeleteHints")) {
                     script = text;
