@@ -13,8 +13,11 @@ app, so a pack or an app can be looked at without running it: workshop evidence,
         file is validated (schema npdev-model-graph.v1). An app generated before the page knew about comparing has no
         COMPARE_GRAPH line: that is refused, and only when --compare is given.
 
-Same transformation as the page's own "Share as page" (model-map.js standaloneHtml): every
-<script src="/npdev-model-map/NAME"></script> is replaced by the file's content, and the marker lines are filled.
+Same transformation as the page's own "Share as page" (model-map.js standaloneHtml): the marker lines are filled and every
+<script src="/npdev-model-map/NAME"></script> goes into the page: npdev-i18n.js and strings.js as text, all the others packed
+(deflate-raw + base64, about 0.7 MB instead of 1.7 MB) with the loader packed-loader.js that unpacks them in a browser. --plain
+keeps every script as readable text. The packed format is a contract with packed-loader.js and model-map.js: twin-pair rule
+model-map-packed-payload.
 The markers are a contract with model-map.html and model-map.js: twin-pair rule model-map-standalone-markers
 (//GRAPH_END //BAKED_END //FOCUS_END //COMPARE_END). COMPARE_GRAPH is optional: an app generated before it existed has
 no such line, and is still baked as long as nothing is compared. Stdlib only, never reads markdown.
@@ -23,9 +26,11 @@ no such line, and is still baked as long as nothing is compared. Stdlib only, ne
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import sys
+import zlib
 from pathlib import Path
 
 GRAPH_SCHEMA = "npdev-model-graph.v1"
@@ -37,6 +42,12 @@ GRAPH = Path("npdev") / "model-graph.json"
 SCRIPT_TAG = re.compile(r'<script src="/npdev-model-map/([A-Za-z0-9._-]+)"></script>')
 MARKERS = (("EMBEDDED_GRAPH", "GRAPH_END"), ("BAKED", "BAKED_END"), ("FOCUS_PACK", "FOCUS_END"), ("COMPARE_GRAPH", "COMPARE_END"))
 OPTIONAL_MARKERS = {"COMPARE_GRAPH"}  # absent from pages generated before it existed; required only to carry a value
+# The packed page (twin-pair rule model-map-packed-payload, with model-map.js standaloneHtml and packed-loader.js): the loader
+# needs the text lookup for its own message, so these two stay plain text; every other script travels in the payload.
+PACKED_LOADER = "packed-loader.js"
+PACKED_ID = "mmPacked"
+PACKED_FORMAT = "deflate-raw+base64"
+UNPACKED_SCRIPTS = ("npdev-i18n.js", "strings.js")
 
 
 class BakeError(Exception):
@@ -99,19 +110,55 @@ def load_compare_graph(path: Path) -> dict:
     return graph
 
 
-def inline_scripts(html: str, script_dir: Path) -> str:
-    def replace(match: re.Match) -> str:
-        path = script_dir / match.group(1)
+def _inline(path: Path) -> str:
+    if not path.is_file():
+        raise BakeError(f"{path} not found")
+    body = re.sub(r"</script", r"<\\/script", path.read_text(encoding="utf-8"), flags=re.I)
+    return "<script>\n" + body + "\n</script>"
+
+
+def pack_payload(scripts: list[tuple[str, str]]) -> str:
+    """The packed scripts as the loader reads them: JSON [{name, text}] -> UTF-8 -> deflate-raw -> base64 (one line)."""
+    document = json.dumps([{"name": name, "text": text} for name, text in scripts], ensure_ascii=False, separators=(",", ":"))
+    deflater = zlib.compressobj(9, zlib.DEFLATED, -15)  # wbits -15 = raw deflate, what DecompressionStream('deflate-raw') reads
+    return base64.b64encode(deflater.compress(document.encode("utf-8")) + deflater.flush()).decode("ascii")
+
+
+def inline_scripts(html: str, script_dir: Path, pack: bool = True) -> str:
+    """Every /npdev-model-map/ script goes into the page. Packed (the default): all but UNPACKED_SCRIPTS travel as ONE deflate-raw
+    + base64 payload at the place of the first of them, followed by the loader (packed-loader.js), which appends them to the page
+    in their original order once the marker script has run. An app generated before the loader existed is inlined as plain text."""
+    loader = script_dir / PACKED_LOADER
+    if not pack or not loader.is_file():
+        return SCRIPT_TAG.sub(lambda m: _inline(script_dir / m.group(1)), html)
+    names = [m.group(1) for m in SCRIPT_TAG.finditer(html)]
+    packed = [n for n in names if n not in UNPACKED_SCRIPTS]
+    if not packed:
+        return SCRIPT_TAG.sub(lambda m: _inline(script_dir / m.group(1)), html)
+    scripts = []
+    for name in packed:
+        path = script_dir / name
         if not path.is_file():
             raise BakeError(f"{path} not found")
-        body = path.read_text(encoding="utf-8")
-        body = re.sub(r"</script", r"<\\/script", body, flags=re.I)
-        return "<script>\n" + body + "\n</script>"
+        scripts.append((name, path.read_text(encoding="utf-8")))
+    payload = (f'<script type="text/plain" id="{PACKED_ID}" data-format="{PACKED_FORMAT}">'
+               + pack_payload(scripts) + "</script>\n" + _inline(loader))
+    placed = False
+
+    def replace(match: re.Match) -> str:
+        nonlocal placed
+        name = match.group(1)
+        if name in UNPACKED_SCRIPTS:
+            return _inline(script_dir / name)
+        if placed:
+            return ""
+        placed = True
+        return payload
     return SCRIPT_TAG.sub(replace, html)
 
 
 def bake(app: Path, out: Path, pack: str | None = None, view_path: Path | None = None,
-         compare_path: Path | None = None) -> dict:
+         compare_path: Path | None = None, plain: bool = False) -> dict:
     resources = resources_of(app)
     graph_file = resources / GRAPH
     if not graph_file.is_file():
@@ -130,10 +177,10 @@ def bake(app: Path, out: Path, pack: str | None = None, view_path: Path | None =
     other = load_compare_graph(compare_path) if compare_path is not None else None
     html = (resources / PAGE).read_text(encoding="utf-8")
     html = fill_markers(html, {"EMBEDDED_GRAPH": graph, "BAKED": view, "FOCUS_PACK": pack, "COMPARE_GRAPH": other})
-    html = inline_scripts(html, resources / SCRIPT_DIR)
+    html = inline_scripts(html, resources / SCRIPT_DIR, pack=not plain)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8", newline="\n")
-    return {"out": str(out), "bytes": out.stat().st_size, "concepts": len(graph.get("concepts") or []),
+    return {"out": str(out), "bytes": out.stat().st_size, "packed": f'id="{PACKED_ID}"' in html, "concepts": len(graph.get("concepts") or []),
             "packs": len(pack_ids), "pack": pack, "view": str(view_path) if view_path else None, "digest": graph.get("digest"),
             "compare": str(compare_path) if compare_path else None,
             "compareDigest": other.get("digest") if other else None}
@@ -150,18 +197,21 @@ def add_parser(subparsers) -> None:
     bake_p.add_argument("--view", default=None, help="A npdev-diagram-view.v1 file to open with.")
     bake_p.add_argument("--compare", default=None,
                         help="Another version of the model (a model-graph.json or a baked/shared page): the page opens comparing with it.")
+    bake_p.add_argument("--plain", action="store_true",
+                        help="Keep every script readable inside the page (about 1.7 MB) instead of packing them (about 0.7 MB; "
+                             "the packed page needs a browser with DecompressionStream: Chrome/Edge 103+, Firefox 113+, Safari 16.4+).")
     bake_p.add_argument("--json", action="store_true", help="Print the result as JSON.")
 
 
 def run(args) -> int:
     if getattr(args, "model_map_command", None) != "bake":
-        print("usage: npdev model-map bake --app <generated app> --out <file.html> [--pack ID] [--view FILE] [--compare FILE]",
+        print("usage: npdev model-map bake --app <generated app> --out <file.html> [--pack ID] [--view FILE] [--compare FILE] [--plain]",
               file=sys.stderr)
         return 2
     try:
         result = bake(Path(args.app).expanduser(), Path(args.out).expanduser(), args.pack,
                       Path(args.view).expanduser() if args.view else None,
-                      Path(args.compare).expanduser() if args.compare else None)
+                      Path(args.compare).expanduser() if args.compare else None, plain=args.plain)
     except BakeError as exc:
         print(f"model-map bake: {exc}", file=sys.stderr)
         return 2

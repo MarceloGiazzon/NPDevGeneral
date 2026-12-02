@@ -1,0 +1,121 @@
+id: REG-370
+title: >-
+  The public pack repo (NPR) pages must show, for every pack: the model map, the evidence, the seeds and the screenshots
+  -- and nothing private may travel with them (steps 1, 2, 3, 5 and 7 are done and proven in a real browser; the Pages workflow
+  and the publish into the NPR are not)
+type: FEATURE
+severity: HIGH
+status: PARTIAL
+opened: 2026-12-02
+verification: LOCAL_PROOF_DONE
+source: >-
+  Owner 2026-12-02, after REG-368/369: "we have to support the graphs in the pages of the pack repo -- graphs, evidence,
+  seeds, screenshots ... this is mandatory". Decisions the same day: screenshots only for the LATEST version of each pack;
+  seeds may live in a file (a json); "start with 5". Plan and measurements: memory npr-pages-must-show-maps-evidence-seeds-screens.
+surface: pack-workshop, cli, npr
+files:
+  - NPDevCli/npdev_pack_scrub.py
+  - NPDevCli/pack-scrub-policy.json
+  - NPDevCli/npdev_pack_workshop.py
+  - NPDevCli/npdev_pack_evidence.py
+  - NPDevCli/npdev_pack_site.py
+  - NPDevCli/pack-site/graph-from-url.js
+  - NPDevCli/tests/test_pack_scrub.py
+  - NPDevCli/tests/test_pack_site.py
+  - NPDevCli/npdev_model_map.py
+  - NPDevCli/tests/test_model_map.py
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/packed-loader.js
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/version-diff.js
+detail: |
+  WHAT (the requirement). NPR holds only packs/<id>/pack.json + catalog-index.json + catalog/ (15 packs). Its pages must
+  support, per pack version: the model map (model-graph.json), the evidence (verdict, probes, exposure matrix, logs), the
+  screenshots and the seeds. MEASURED: 150 versions / 140 ids staged (PackWorkshop/npr-staging/packs), 285 MB of which
+  266 MB are 5,495 PNG (median 46 KB); the baked model map page is 1.7 MB, 91% of it the vendored ELK; 0 of 150 staged packs
+  declare `seeds` (pack.schema R8.8) and none carries a demo/ folder, so a seeds section is empty today.
+  DESIGN (agreed in chat, not built): packs/ and the git+https coordinate stay as they are; per-version data in
+  evidence/<id>/<version>/ (model-graph.json, evidence.json, screens/ for the LATEST version only, verdict, seeds.json);
+  ONE shared viewer + ELK (never a 1.7 MB page per pack: raw.githubusercontent.com serves text/plain + nosniff, so HTML and
+  <script src> do not run from it -> GitHub Pages deployed by Actions, no gh-pages branch); each version opens comparing with
+  the previous one (REG-369). Standalone pages shrink with deflate-raw + base64 (measured 1,757 KB -> about 670-775 KB);
+  `--assets <dir|url>` for thin pages.
+  STEPS: (1) pack model graphs for the staged packs -- DONE; (2) viewer loader for a graph from a URL -- DONE; (3) site
+  generator -- DONE; (4) Pages: DECIDED by the owner 2026-12-02 -- a deploy WORKFLOW (Actions), not main + /docs, no branch;
+  the workflow file and enabling Pages in the repo settings are NOT DONE (the settings change is the owner's act);
+  (5) pre-publish scan -- DONE; (6) publish into the NPR clone + README and catalog-card links (always asks the owner) -- NOT
+  DONE; owner 2026-12-02: do NOT prepare the NPR clone yet, and the FIRST publish is 5 COMPLETE packs (screenshots included),
+  the rest evaluated afterwards -- `npdev pack workshop site` cannot yet build a 5-pack subset and the 5 are not chosen;
+  (7) compressed standalone page -- DONE 2026-12-02 (below).
+  STEP 7 DONE 2026-12-02 (owner: go-ahead). `npdev model-map bake` (npdev_model_map.py inline_scripts/pack_payload) and the
+  page's own Share as page (model-map.js standaloneHtml/packScripts) now keep every script but npdev-i18n.js and strings.js
+  (the loader needs the text lookup for its message) as ONE `<script type="text/plain" id="mmPacked" data-format=
+  "deflate-raw+base64">` payload -- JSON [{name, text}] -> UTF-8 -> deflate-raw -> base64 -- at the place of the first of them,
+  followed by the new emitted static/npdev-model-map/packed-loader.js, which unpacks it with DecompressionStream and appends each
+  script in order marked data-mm-transient (+ data-mm-script=<name>); the markers (EMBEDDED_GRAPH ...) stay readable lines, so
+  a packed page is still a valid --compare source. Share from a packed page keeps the payload and adds nothing (its appended
+  scripts are transient). Without DecompressionStream the page says so in #fatal (catalogue ids modelmap.packed.noDecompression
+  and .failed, en + pt); a browser without CompressionStream, or an app generated before the loader existed, gets plain inline
+  scripts as before; `bake --plain` keeps the readable page. Twin-pair rule model-map-packed-payload (id, format, shape).
+  MEASURED: the lab page 1.89 MB plain -> 0.86 MB packed (Python zlib level 9); Share in the browser 0.87-0.91 MB (browser
+  deflate level). VERIFICATION: tests/test_model_map.py 18 OK (5 packed-bake tests: byte-for-byte round trip, order, markers
+  readable, --plain, no-loader fallback; 3 tests running packed-loader.js in node against Python's own zlib output: ordered
+  transient run, UTF-8 and "</script" survive, no-DecompressionStream message, corrupt payload message; mutation check with
+  the wrong deflate framing goes red); real browser (NPR_PAGES_2026-12-02/test_packed.js) ALL PASSED: baked packed page draws 81
+  concepts, scripts appended in page order all transient, views present, no network, no page errors, re-shared page packed once
+  and the same size, no-DecompressionStream message in English and Portuguese, plain page, Portuguese packed page; lab app-mode
+  test_model_map.js ALL PASSED (Share as page 0.87 MB opens with the same arrangement); check-ui-i18n and twin-pair (64 rules)
+  OK; docs/content/npdev-feature-guide.yml + BREAKING.md updated. LIMIT: a published viewer (pack site) shares packed only when
+  its assets come from an app generated by a generator that emits the loader (restage with -RuntimeRoot first); with older
+  assets Share still works, plain.
+  FOUND AND CLOSED 2026-12-02: the comparison calling accounting-br 1.0.0 -> 1.0.1 "1 breaking, suggested bump: major" is CORRECT,
+  not a defect of the comparison: 1.0.1 (the secure re-issue) narrowed JournalEntry `delete` -- ACCOUNTINGMANAGER lost the
+  unconditional delete (now only while status != POSTED) and a clerk lost deleting a row with no owner -- and it was shipped as
+  a patch.
+  STEPS 1-3 DONE 2026-12-02. (1) Workshop: `_bake_model_map` keeps the consumer's model-graph.json beside the page and the
+  evidence builder copies it to evidence/model-map/ (`modelGraph` in evidence.json); backfill for the 150 already staged
+  versions = PackWorkshop/authoring/backfill_pack_graphs.py (the workshop's own compose_scratch + assemble_consumer, generate
+  only, 25 s per pack, 17 min with 3 jobs): 135 graphs written, 0 failed, 16 versions skipped as concept-free (13 packs);
+  graph size median 19 KB, p90 44 KB, max 63 KB, 3.1 MB in all. (2) model-map.js and version-diff.js look for two optional
+  hooks, window.NPDevGraphSource and window.NPDevCompareSource; only a published viewer defines them (pack-site/
+  graph-from-url.js: ?graph=, ?compare=, same site only, no credentials, refuses an address on another origin and a page
+  opened from disk); a generated app never has them, so its page is unchanged. (3) `npdev pack workshop site --out <dir>
+  --assets-from <generated app>` builds index.html (140 rows + filter), viewer.html + assets/ (the generator's own page and
+  scripts, ONE copy), p/<pack>/<version>/ (the workshop's evidence page, rendered by npdev_pack_evidence.render with new
+  keyword parameters, plus map link, "what changed since <previous>", seeds, raw files); screenshots for the LATEST version
+  only; it REFUSES while the staged folders hold anything private and refuses assets generated before the hooks existed.
+  RESULT on the real staging: 140 packs, 150 version pages, 135 maps, 5,115 screenshots, 6,396 files, 248 MB -- the
+  screenshots are all but 8 MB of it (no Pillow here, so no WebP). VERIFICATION: tests/test_pack_site.py 17 tests (graph-from-
+  url.js run in node: same-site fetch without credentials, other origin refused before any request, file origin refused);
+  all CLI workshop tests 112 OK; REAL BROWSER (NPR_PAGES_2026-12-02/test_site.js over HTTP against the built site): 20
+  checks ALL PASSED -- index rows and filter, a pack page, every screenshot of the latest version loads (21 of 21), the viewer
+  draws the graph of that version (3 of 3 concepts), the comparison opens by itself (accounting-br 1.0.0 -> 1.0.1), an
+  address on another site is refused with no request sent, an older version keeps no screenshots, zero page errors; the
+  four lab tests of the map (app mode against the mock that serves the repo templates, standalone page baked from the new
+  assets, access matrix, events, comparison) still ALL PASSED. The runtime was restaged with -RuntimeRoot and the emitted
+  model-map.js proved to carry the hooks. NOT RUN: the 8-minute selected gate (canary build + boot, exposure matrix).
+  FOUND: the viewer's own comparison calls accounting-br 1.0.0 -> 1.0.1 "1 breaking, suggested bump: major" while the pack
+  went up by a patch -- investigated later the same day: the comparison is right (see "FOUND AND CLOSED" below).
+  STEP 5 DONE 2026-12-02. `npdev pack workshop scan [<pack>[@version]] [--latest] [--fix] [--json]` and the same scan inside
+  `promote` (npdev_pack_scrub.py, rules in pack-scrub-policy.json; secrets and personal details come from
+  redaction-rules.json, the one definition of "secret"). Finds: secret shapes, real e-mail addresses (RFC 2606 example
+  names pass), /home|/Users paths, drive-letter paths, PNG text/EXIF chunks, key/db/.env file names. ONLY drive-letter paths are
+  rewritten (--fix, and always on promote): the Build root -> <build-root>, the workshop -> <workshop-root>, anything else ->
+  <local-path>; a secret, an e-mail or a forbidden file is never edited, `promote` refuses and removes the half-staged folder.
+  A report never quotes the matched text. promote now writes the verdict into the staging first, scans, and only then writes
+  the run's verdict, so a refused promotion leaves no "reviewed" verdict behind.
+  RESULT on the real staging: 3,346 local paths in 564 files (generate/start/build logs, validate.json, handoff.json) rewritten,
+  every staged JSON still parses; ONE real finding -- pix-key 1.0.1 listed finance@company.com.br among the examples of its
+  PixKey domain type: changed in the source pack to finance@example.com, re-tested (SECURE) and re-promoted by machine; the
+  final scan of all 150 versions (and of the 140 latest) is CLEAN. No secret, no private IP, no owner name and no PNG
+  metadata was ever present. Key-value hits (`credentials`, `secret: presentation`) are pack vocabulary: a value that is only a
+  word is ignored (LIMIT: a dictionary word used as a real password is not seen).
+  VERIFICATION: tests/test_pack_scrub.py 15 tests; with the secret/e-mail rules emptied 6 of them go red (mutation check);
+  test_pack_workshop_status/test, test_cli_usability: 110 tests OK together. NOT RUN: the full gate.
+  KNOWN LIMITS: the pixels of a screenshot are not read (no OCR) -- the workshop photographs a throw-away app with synthetic
+  identities, so a clean report says "by construction", not "proven"; pix-key 1.0.0 (not staged) still holds the old e-mail.
+guard:
+  kind: test
+  ref: NPDevCli/tests/test_pack_scrub.py
+  asserts: a drive-letter path (plain, forward slash, JSON-escaped) is rewritten keeping the tail and the JSON still parses; a secret or a real e-mail is reported and never edited or quoted; promote refuses and leaves no staging and no reviewed verdict when the evidence holds a secret; pack vocabulary such as `credentials` is not a finding
+  provenRed: true

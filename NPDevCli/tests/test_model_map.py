@@ -13,11 +13,15 @@ Stdlib-only (unittest), matching this repo's convention for CLI-adjacent tests. 
 
 from __future__ import annotations
 
+import base64
 import io
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -216,6 +220,184 @@ class CompareTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(0, npdev_model_map.main(["model-map", "bake", "--app", str(self.old_app), "--out", str(self.out), "--json"]))
         self.assertIsNone(json.loads(out.getvalue())["compare"])
+
+
+PACKED_PAGE = """<!doctype html>
+<html><body>
+<script src="/npdev-model-map/npdev-i18n.js"></script>
+<script src="/npdev-model-map/strings.js"></script>
+<script src="/npdev-model-map/big.js"></script>
+<script>
+const EMBEDDED_GRAPH = null; //GRAPH_END
+const BAKED = null; //BAKED_END
+const FOCUS_PACK = null; //FOCUS_END
+const COMPARE_GRAPH = null; //COMPARE_END
+</script>
+<script src="/npdev-model-map/model-map.js"></script>
+<script src="/npdev-model-map/views.js"></script>
+</body></html>
+"""
+
+class PackedBakeTest(unittest.TestCase):
+    """The packed standalone page (REG-370; twin-pair rule model-map-packed-payload): the scripts but npdev-i18n.js and strings.js
+    travel as ONE deflate-raw + base64 payload that packed-loader.js unpacks in the browser; the markers stay readable text."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.app = self.root / "App"
+        res = self.app / "npdev-generated" / "src" / "main" / "resources"
+        self.scripts = res / "static" / "npdev-model-map"
+        self.scripts.mkdir(parents=True)
+        (res / "npdev").mkdir(parents=True)
+        (res / "static" / "model-map.html").write_text(PACKED_PAGE, encoding="utf-8")
+        self.sources = {"npdev-i18n.js": "window.NPDevI18n = {};", "strings.js": "NPDevI18n.use({});",
+                        "big.js": "/* vendored */\n" + "".join(f"function f{i}(a, b) {{ return a + b * {i}; }}\n" for i in range(2000)),
+                        "model-map.js": "var map = '</script>'; // é ü ✓", "views.js": "var views = 1;",
+                        "packed-loader.js": "/* loader */ var loader = document.getElementById('mmPacked');"}
+        for name, text in self.sources.items():
+            (self.scripts / name).write_text(text, encoding="utf-8")
+        (res / "npdev" / "model-graph.json").write_text(json.dumps(GRAPH), encoding="utf-8")
+        self.out = self.root / "page.html"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def payload(self, html: str) -> list:
+        start = html.index('id="mmPacked"')
+        body = html[html.index(">", start) + 1:html.index("</script>", start)]
+        raw = zlib.decompressobj(-15).decompress(base64.b64decode(body))
+        return json.loads(raw.decode("utf-8"))
+
+    def test_packed_page_round_trips_and_stays_in_order(self):
+        result = npdev_model_map.bake(self.app, self.out)
+        html = self.out.read_text(encoding="utf-8")
+        self.assertTrue(result["packed"])
+        self.assertEqual([("big.js", self.sources["big.js"]), ("model-map.js", self.sources["model-map.js"]),
+                          ("views.js", self.sources["views.js"])], [(s["name"], s["text"]) for s in self.payload(html)],
+                         "the packed scripts come back byte for byte (raw, not HTML-escaped), in the order the page loads them")
+        self.assertIn("window.NPDevI18n = {};", html, "the text lookup stays readable: the loader needs it for its own message")
+        self.assertIn("NPDevI18n.use({});", html)
+        self.assertNotIn("function f1(", html, "a packed script is not also inlined")
+        self.assertNotIn('src="/npdev-model-map/', html)
+        self.assertEqual(1, html.count('id="mmPacked"'))
+        self.assertIn("/* loader */", html)
+        self.assertLess(html.index('id="mmPacked"'), html.index("const EMBEDDED_GRAPH"),
+                        "the payload and its loader sit where the first packed script was, before the marker script")
+        self.assertLess(html.index("/* loader */"), html.index("const EMBEDDED_GRAPH"))
+        self.assertLess(len(html), len(self.sources["big.js"]) // 3, "packed, the page is a fraction of its scripts")
+
+    def test_markers_stay_readable_one_line_text(self):
+        npdev_model_map.bake(self.app, self.out, pack="shop")
+        html = self.out.read_text(encoding="utf-8")
+        line = next(l for l in html.splitlines() if l.startswith("const EMBEDDED_GRAPH = "))
+        self.assertEqual(GRAPH, json.loads(line[len("const EMBEDDED_GRAPH = "):-len("; //GRAPH_END")]))
+        self.assertIn('const FOCUS_PACK = "shop"; //FOCUS_END', html)
+        # a packed page is a valid --compare source: its model is read from the readable line, not from the payload
+        other = self.root / "other.html"
+        npdev_model_map.bake(self.app, other)
+        self.assertEqual(GRAPH, npdev_model_map.load_compare_graph(other))
+
+    def test_plain_keeps_every_script_readable(self):
+        result = npdev_model_map.bake(self.app, self.out, plain=True)
+        html = self.out.read_text(encoding="utf-8")
+        self.assertFalse(result["packed"])
+        self.assertNotIn("mmPacked", html)
+        self.assertIn("function f1(", html)
+        self.assertIn("var map = '<\\/script>';", html)
+
+    def test_an_app_without_the_loader_is_inlined_plain(self):
+        (self.scripts / "packed-loader.js").unlink()
+        result = npdev_model_map.bake(self.app, self.out)
+        self.assertFalse(result["packed"])
+        self.assertIn("function f1(", self.out.read_text(encoding="utf-8"))
+
+    def test_cli_plain_flag(self):
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(0, npdev_model_map.main(["model-map", "bake", "--app", str(self.app), "--out", str(self.out), "--json"]))
+        self.assertTrue(json.loads(out.getvalue())["packed"])
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(0, npdev_model_map.main(["model-map", "bake", "--app", str(self.app), "--out", str(self.out), "--json",
+                                                      "--plain"]))
+        self.assertFalse(json.loads(out.getvalue())["packed"])
+
+
+LOADER = Path(__file__).resolve().parents[2] / "NPDevGenerator" / "generator" / "src" / "main" / "resources" / "npdev-templates" / "model-map" / "packed-loader.js"
+
+# packed-loader.js run for real in node (vm context, stub document): it reads the payload `bake` wrote with Python's zlib, inflates it
+# with the platform's DecompressionStream('deflate-raw') and runs each script in order.
+HARNESS = r"""
+const fs = require('fs'), vm = require('vm');
+const [loaderFile, htmlFile, mode, expected] = process.argv.slice(1);
+const html = fs.readFileSync(htmlFile, 'utf8');
+const m = /<script type="text\/plain" id="mmPacked" data-format="deflate-raw\+base64">([^<]*)<\/script>/.exec(html);
+const holder = { textContent: '\n' + m[1] + '\n' };
+const fatal = { textContent: '', style: {} };
+const appended = [];
+const ctx = vm.createContext({ Blob, Response, Uint8Array, atob, console, ran: [],
+  NPDevI18n: { t: (id, en, vars) => id + '|' + (vars ? Object.keys(vars).join(',') : '') } });
+if (mode === 'ok') ctx.DecompressionStream = DecompressionStream;
+if (mode === 'corrupt') { ctx.DecompressionStream = DecompressionStream; holder.textContent = 'AAAA'; }
+ctx.document = { getElementById: id => (id === 'mmPacked' ? holder : id === 'fatal' ? fatal : null),
+  createElement: tag => ({ tag, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, textContent: '' }),
+  body: { appendChild(el) { appended.push({ name: el.attrs['data-mm-script'], transient: 'data-mm-transient' in el.attrs });
+                            vm.runInContext(el.textContent, ctx); } } };
+vm.runInContext(fs.readFileSync(loaderFile, 'utf8'), ctx);
+const started = Date.now();
+(function wait() {
+  if (appended.length >= Number(expected) || fatal.textContent || Date.now() - started > 5000)
+    console.log(JSON.stringify({ appended, ran: ctx.ran, fatal: fatal.textContent, display: fatal.style.display }));
+  else setTimeout(wait, 10);
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class PackedLoaderTest(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.app = self.root / "App"
+        res = self.app / "npdev-generated" / "src" / "main" / "resources"
+        scripts = res / "static" / "npdev-model-map"
+        scripts.mkdir(parents=True)
+        (res / "npdev").mkdir(parents=True)
+        (res / "static" / "model-map.html").write_text(PACKED_PAGE, encoding="utf-8")
+        for name, text in {"npdev-i18n.js": "", "strings.js": "", "big.js": "ran.push('big');",
+                           "model-map.js": "ran.push('map </script> é ü ✓');", "views.js": "ran.push('views');"}.items():
+            (scripts / name).write_text(text, encoding="utf-8")
+        shutil.copy2(LOADER, scripts / "packed-loader.js")
+        (res / "npdev" / "model-graph.json").write_text(json.dumps(GRAPH), encoding="utf-8")
+        self.out = self.root / "page.html"
+        npdev_model_map.bake(self.app, self.out)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_loader(self, mode):
+        done = subprocess.run(["node", "-e", HARNESS, str(LOADER), str(self.out), mode, "3"], capture_output=True, text=True,
+                              timeout=60, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def test_the_loader_runs_what_bake_packed_in_page_order_as_transient_scripts(self):
+        got = self.run_loader("ok")
+        self.assertEqual(["big.js", "model-map.js", "views.js"], [a["name"] for a in got["appended"]])
+        self.assertTrue(all(a["transient"] for a in got["appended"]), "Share as page strips what the loader appended")
+        self.assertEqual(["big", "map </script> é ü ✓", "views"], got["ran"], "UTF-8 and a closing script tag survive the round trip")
+        self.assertEqual("", got["fatal"])
+
+    def test_a_browser_without_decompression_says_so_and_runs_nothing(self):
+        got = self.run_loader("none")
+        self.assertEqual([], got["appended"])
+        self.assertEqual("modelmap.packed.noDecompression|", got["fatal"])
+        self.assertEqual("flex", got["display"])
+
+    def test_a_payload_that_cannot_be_inflated_is_reported_with_its_reason(self):
+        got = self.run_loader("corrupt")
+        self.assertEqual([], got["appended"])
+        self.assertEqual("modelmap.packed.failed|reason", got["fatal"])
 
 
 if __name__ == "__main__":

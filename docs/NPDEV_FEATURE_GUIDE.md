@@ -162,13 +162,17 @@ grouped by pack, references with their cardinality, each lifecycle and each proc
 who may read or write each concept, read from the access rules. Filter it (`pack:payments`,
 `role:CLINICMANAGER`, `near:Order`, `has:lifecycle`), hide elements or whole packs, drag them,
 and save the arrangement in the app or as a file to keep or send. **Share as page** writes one
-HTML file that opens in any browser with no app running. An administrator finds it in the app's
+HTML file that opens in any browser with no app running; it keeps its scripts compressed
+(about 0.7 MB instead of 1.7 MB), so the browser must be a current one (Chrome or Edge 103,
+Firefox 113, Safari 16.4), and a browser that is not says so on the page. An administrator finds it in the app's
 menu under **NPDev > Model map**, and in the NPDev Manager **Open the model map** on Start and
 stop opens it already signed in. The same page for a pack, or for an app you are not running:
 
 ```sh
-./npdev model-map bake --app <generated app> --out map.html [--pack <pack id>]
+./npdev model-map bake --app <generated app> --out map.html [--pack <pack id>] [--plain]
 ```
+
+`--plain` keeps every script readable in the page (1.7 MB) for a browser that cannot unpack the compressed one.
 
 Views shipped with the app go in `definition/model-map/<id>.view.json` (save one from the page
 with **Save view file**); the page opens one named `default` automatically.

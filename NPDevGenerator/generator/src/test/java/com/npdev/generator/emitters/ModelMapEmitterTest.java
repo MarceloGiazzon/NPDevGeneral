@@ -95,6 +95,9 @@ class ModelMapEmitterTest {
             assertTrue(page.contains("<script src=\"/npdev-model-map/" + script + "\"></script>"), "the page loads " + script);
         }
         assertTrue(Files.readString(out.resolve(RES + "static/npdev-model-map/npdev-i18n.js")).contains("window.NPDevI18n"));
+        assertArrayEquals(classpath("npdev-templates/model-map/" + ModelMapEmitter.PACKED_LOADER),
+                Files.readAllBytes(out.resolve(RES + "static/npdev-model-map/" + ModelMapEmitter.PACKED_LOADER)), "the packed-page loader is shipped");
+        assertFalse(page.contains(ModelMapEmitter.PACKED_LOADER), "the app's own page never loads the packed-page loader");
 
         byte[] elk = Files.readAllBytes(out.resolve(RES + "static/npdev-model-map/elk.bundled.js"));
         String pinned = MAPPER.readTree(classpath("npdev-vendor/elkjs/VERSION.json")).get("fileSha256").asText();
@@ -161,7 +164,8 @@ class ModelMapEmitterTest {
         Path a = emit(model, "gen-a");
         Path b = emit(model, "gen-b");
         List<String> files = new java.util.ArrayList<>(List.of("static/model-map.html", "static/npdev-model-map/elk.bundled.js",
-                "static/npdev-model-map/npdev-i18n.js", "static/npdev-model-map/strings.js", "npdev/model-graph.json"));
+                "static/npdev-model-map/npdev-i18n.js", "static/npdev-model-map/strings.js", "static/npdev-model-map/packed-loader.js",
+                "npdev/model-graph.json"));
         ModelMapEmitter.PAGE_SCRIPTS.forEach(script -> files.add("static/npdev-model-map/" + script));
         for (String rel : files) {
             assertArrayEquals(Files.readAllBytes(a.resolve(RES + rel)), Files.readAllBytes(b.resolve(RES + rel)), rel);

@@ -651,7 +651,17 @@
     open: () => input.click(),
   });
   MM.versionDiff = { diffGraphs, describe, get state() { return state; } };
-  MM.onReady(() => {
+  // Hook (REG-370), the twin of window.NPDevGraphSource in model-map.js: a published viewer may define
+  // window.NPDevCompareSource, an async function returning {graph, name, otherIsNewer} (or null for "nothing to compare"),
+  // and the page opens straight into the comparison -- the public pack pages compare each version with the previous one.
+  MM.onReady(async () => {
+    if (typeof window.NPDevCompareSource === 'function') {
+      try {
+        const other = await window.NPDevCompareSource();
+        if (other) startCompare(checkGraph(other.graph), other.name || '', other.otherIsNewer === true);
+      } catch (err) { MM.toast(NPDevI18n.t('modelmap.diff.badFile', 'That file cannot be compared: {reason}', { reason: err.message })); }
+      return;
+    }
     if (typeof COMPARE_GRAPH === 'undefined' || !COMPARE_GRAPH) return; // eslint-disable-line no-undef
     try { // eslint-disable-next-line no-undef
       const wrapped = COMPARE_GRAPH.schema === COMPARE_SCHEMA; // eslint-disable-line no-undef

@@ -776,6 +776,10 @@ def _bake_model_map(run: Path, consumer: dict, pack_id: str, steps: list) -> Non
     try:
         import npdev_model_map
         result = npdev_model_map.bake(app, run / "model-map" / "model-map.html", pack=pack_id)
+        # the graph itself (tens of KB) travels with the evidence: the public pack pages draw it with ONE shared viewer
+        # instead of carrying a 1.7 MB page per pack (REG-370)
+        import npdev_pack_evidence
+        shutil.copy2(graph, run / "model-map" / npdev_pack_evidence.GRAPH_FILE)
         _step(steps, "model-map", started, "pass", f"{result['concepts']} concept(s) drawn", "model-map/model-map.html")
     except Exception as exc:  # noqa: BLE001 -- evidence must never break a test run
         _step(steps, "model-map", started, "skipped", f"the model map could not be baked: {exc}")
@@ -1445,9 +1449,12 @@ def declares_no_concepts(folder: Path) -> bool:
     return isinstance(pack, dict) and not pack.get("concepts")
 
 
-def promote_pack(root: Path, pack_id: str, version: str, confirm: bool, reviewer: str = "owner") -> dict:
+def promote_pack(root: Path, pack_id: str, version: str, confirm: bool, reviewer: str = "owner",
+                 build_root: Path | None = None) -> dict:
     """Confirmed promotion: stage the pack in the NPR layout under <root>/npr-staging/ and record WHO reviewed it
     (`reviewer`: the owner, or the machine when the owner delegated the review, 2026-11-29).
+    The staged folder is scanned for anything private (npdev_pack_scrub): this machine's paths are rewritten, a secret or a
+    real e-mail address refuses the promotion. `build_root` only names the Build root in those rewritten paths.
     NEVER publishes: pushing to the public NPR is a separate act that always asks the owner."""
     if reviewer not in REVIEWERS:
         raise WorkshopError(f"the reviewer is one of {', '.join(REVIEWERS)}, not '{reviewer}'")
@@ -1484,8 +1491,6 @@ def promote_pack(root: Path, pack_id: str, version: str, confirm: bool, reviewer
             shutil.copytree(folder / name, stage / name)
     shutil.copytree(evidence["folder"], stage / npdev_pack_evidence.EVIDENCE_DIR)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    run = root / "runs" / f"{pack_id}@{version}" / stamp
-    run.mkdir(parents=True, exist_ok=True)
     steps = [s for s in verdict["steps"] if s["step"] not in ("owner-review", "publish")]
     who = ("promoted by machine: the owner delegated the review, and the machine read the verdict, the exposure matrix and the rules"
            if reviewer == "machine" else "owner confirmed with --confirm")
@@ -1494,10 +1499,23 @@ def promote_pack(root: Path, pack_id: str, version: str, confirm: bool, reviewer
     steps.append({"step": "publish", "result": "skipped", "detail": "staged only; publishing to the public NPR is a separate owner act"})
     reviewed = {"schemaVersion": "npdev-pack-verdict.v1", "pack": pack_id, "version": version, "status": "reviewed", "steps": steps}
     _validate("verdict", reviewed, "the promoted verdict")
-    (run / "verdict.json").write_text(json.dumps(reviewed, indent=2) + "\n", encoding="utf-8")
-    shutil.copy2(run / "verdict.json", stage / "verdict.json")
+    verdict_text = json.dumps(reviewed, indent=2) + "\n"
+    (stage / "verdict.json").write_text(verdict_text, encoding="utf-8")
+    # what is staged is what the public repo will show: rewrite this machine's paths, refuse on anything else private
+    import npdev_pack_scrub
+    scrub = npdev_pack_scrub.scan_folder(stage, {"workshop-root": root, "build-root": build_root}, fix=True,
+                                         label=f"{pack_id}/{version}")
+    if scrub["findings"]:
+        shutil.rmtree(stage)
+        raise WorkshopError(f"{pack_id}@{version} was NOT staged: its folder holds something private.\n"
+                            f"{npdev_pack_scrub.format_report(scrub, limit=10)}\n"
+                            f"fix the source (a secret or an e-mail is never edited by the tool) and promote again")
+    run = root / "runs" / f"{pack_id}@{version}" / stamp
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "verdict.json").write_text(verdict_text, encoding="utf-8")
     return {"pack": pack_id, "version": version, "status": "reviewed", "staging": str(stage), "run": str(run),
-            "evidence": str(stage / npdev_pack_evidence.EVIDENCE_DIR / "evidence.html"), "summary": evidence["summary"]["line"]}
+            "evidence": str(stage / npdev_pack_evidence.EVIDENCE_DIR / "evidence.html"), "summary": evidence["summary"]["line"],
+            "scrub": {"files": scrub["files"], "localPathsRewritten": scrub["fixedPaths"], "filesRewritten": scrub["fixedFiles"]}}
 
 def downloads_dir(override: str | None) -> Path:
     return Path(override).expanduser() if override else Path.home() / "Downloads"
@@ -1539,6 +1557,22 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                          help="who reviewed: the owner (default) or the machine, when the owner delegated the review (recorded in the verdict)")
     promote.add_argument("--root", default=None, help="workshop root")
     promote.add_argument("--json", action="store_true")
+    scan = sub.add_parser("scan", help="Scan the staged packs for anything private before they are pushed to the public NPR "
+                                       "(secrets, real e-mails, this machine's paths, screenshot metadata); --fix rewrites the paths.")
+    scan.add_argument("pack", nargs="?", default=None, help="<packId> or <packId>@<version> (default: every staged pack)")
+    scan.add_argument("--latest", action="store_true", help="only the highest staged version of each pack (what the public pages show)")
+    scan.add_argument("--fix", action="store_true",
+                      help="rewrite this machine's paths in the staged copies (build output -> <build-root>, workshop -> <workshop-root>, "
+                           "anything else -> <local-path>); secrets, e-mails and forbidden files are never edited")
+    scan.add_argument("--root", default=None, help="workshop root")
+    scan.add_argument("--json", action="store_true")
+    site = sub.add_parser("site", help="Build the public pack pages (catalogue, one page per pack version with its model map, evidence, "
+                                       "seeds and screenshots, one shared viewer) from the staged packs. Refuses while anything private is staged; never publishes.")
+    site.add_argument("--out", required=True, help="folder to build (new or empty, or one this command made before)")
+    site.add_argument("--assets-from", required=True, dest="assets_from",
+                      help="a GENERATED app (or its resources folder) made by a current NPDev: its /model-map page and scripts become the shared viewer")
+    site.add_argument("--root", default=None, help="workshop root")
+    site.add_argument("--json", action="store_true")
     import npdev_pack_slice
     npdev_pack_slice.add_arguments(sub)
 
@@ -1554,11 +1588,15 @@ def main(cli, args: argparse.Namespace) -> int:
         return _main_test(cli, args)
     if command in ("status", "feedback", "promote"):
         return _main_t5(cli, args, command)
+    if command == "scan":
+        return _main_scan(cli, args)
+    if command == "site":
+        return _main_site(cli, args)
     if command in ("slice", "take", "trials"):
         import npdev_pack_slice
         return npdev_pack_slice.main(cli, args, command)
     if command != "ingest":
-        print("usage: npdev pack workshop ingest [<zip> ...] [--downloads] | test <packId>[@version] | status [--batch id] | feedback <batch> | promote <pack>@<version> --confirm | slice <packId> | take <answer> | trials", file=sys.stderr)
+        print("usage: npdev pack workshop ingest [<zip> ...] [--downloads] | test <packId>[@version] | status [--batch id] | feedback <batch> | promote <pack>@<version> --confirm | scan [<pack>[@version]] [--latest] [--fix] | site --out <dir> --assets-from <app> | slice <packId> | take <answer> | trials", file=sys.stderr)
         return 2
     root = workshop_root(cli, args.root)
     zips = [Path(z) for z in args.zips]
@@ -1615,6 +1653,38 @@ def _main_test(cli, args: argparse.Namespace) -> int:
     return 1 if verdict["status"] == "rejected" else 0
 
 
+def _main_site(cli, args: argparse.Namespace) -> int:
+    """`npdev pack workshop site`: exit 0 built, 2 refused (nothing staged, something private staged, stale viewer assets)."""
+    import npdev_pack_site
+    root = workshop_root(cli, args.root)
+    try:
+        result = npdev_pack_site.build(root / "npr-staging" / "packs", Path(args.out).expanduser(), Path(args.assets_from).expanduser())
+    except npdev_pack_site.SiteError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2) if args.json else
+          f"site built at {result['out']}: {result['packs']} pack(s), {result['versions']} version page(s), {result['graphs']} model map(s), "
+          f"{result['screens']} screenshot(s), {result['files']} file(s), {result['bytes'] / 1048576:.1f} MB\n"
+          f"(open it through a web server, not file://: the viewer reads its graphs from the same site; nothing was published)")
+    return 0
+
+
+def _main_scan(cli, args: argparse.Namespace) -> int:
+    """`npdev pack workshop scan`: exit 0 clean, 1 something private is left, 2 refused (nothing staged to scan)."""
+    import npdev_pack_scrub
+    root = workshop_root(cli, args.root)
+    pack_id, _, version = (args.pack or "").partition("@")
+    packs_dir = root / "npr-staging" / "packs"
+    if not npdev_pack_scrub.staged_versions(packs_dir, pack_id or None, version or None, args.latest):
+        print(f"refused: nothing staged to scan in {packs_dir}"
+              f"{f' for {args.pack}' if args.pack else ''}; `npdev pack workshop promote` stages a pack", file=sys.stderr)
+        return 2
+    result = npdev_pack_scrub.scan_staging(packs_dir, pack_id or None, version or None, args.latest, fix=args.fix,
+                                           known={"workshop-root": root, "build-root": _build_root(cli)})
+    print(json.dumps(result, indent=2) if args.json else npdev_pack_scrub.format_report(result))
+    return 1 if result["findings"] else 0
+
+
 def _main_t5(cli, args: argparse.Namespace, command: str) -> int:
     root = workshop_root(cli, args.root)
     try:
@@ -1629,11 +1699,14 @@ def _main_t5(cli, args: argparse.Namespace, command: str) -> int:
             pack_id, _, version = args.pack.partition("@")
             if not version:
                 raise WorkshopError("promote needs <packId>@<version> (a promotion is for one exact version)")
-            result = promote_pack(root, pack_id, version, args.confirm, args.by)
+            result = promote_pack(root, pack_id, version, args.confirm, args.by, build_root=_build_root(cli))
+            rewritten = result["scrub"]["localPathsRewritten"]
             print(json.dumps(result, indent=2) if args.json else
                   f"{pack_id}@{version}: REVIEWED ({'promoted by machine' if args.by == 'machine' else 'by the owner'}), staged at {result['staging']}\n"
                   f"  evidence: {result['summary']}\n  page:     {result['evidence']}\n"
-                  f"(nothing was published; pushing to the public NPR is a separate owner act)")
+                  + (f"  scrub:    {rewritten} local path(s) rewritten in {result['scrub']['filesRewritten']} file(s); nothing else private found\n"
+                     if rewritten else "  scrub:    nothing private found\n")
+                  + "(nothing was published; pushing to the public NPR is a separate owner act)")
     except WorkshopError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2

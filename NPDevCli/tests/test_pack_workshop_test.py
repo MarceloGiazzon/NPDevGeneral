@@ -352,7 +352,9 @@ class LadderTest(unittest.TestCase):
         verdict, record = self._model_map_run(bake)
         step = [s for s in verdict["steps"] if s["step"] == "model-map"][0]
         self.assertEqual((step["result"], step["evidence"], step["detail"]), ("pass", "model-map/model-map.html", "3 concept(s) drawn"))
-        self.assertTrue((self.root / "runs" / "leads@1.0.0" / "20261114-100000" / "model-map" / "model-map.html").is_file())
+        map_dir = self.root / "runs" / "leads@1.0.0" / "20261114-100000" / "model-map"
+        self.assertTrue((map_dir / "model-map.html").is_file())
+        self.assertEqual((map_dir / "model-graph.json").read_text(encoding="utf-8"), "{}")   # the consumer's graph, byte for byte
         self.assertEqual(verdict["status"], "probed")
         self.assertTrue(record["stopped"])
 

@@ -235,6 +235,8 @@
   "modelmap.overlay.lifecycleTitle": "Ciclo de vida de {name}",
   "modelmap.pack.app": "Este app",
   "modelmap.pack.dependency": "dependência",
+  "modelmap.packed.failed": "Esta página não conseguiu descompactar os seus scripts: {reason}",
+  "modelmap.packed.noDecompression": "Esta página guarda os scripts compactados e este navegador não consegue descompactá-los. Abra-a numa versão atual do Chrome, Edge, Firefox ou Safari.",
   "modelmap.page.title": "Mapa do modelo",
   "modelmap.page.titleApp": "Mapa do modelo — {app}",
   "modelmap.page.titlePack": "Mapa do modelo — pack {pack}",

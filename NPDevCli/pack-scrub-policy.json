@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "npdev-pack-scrub-policy.v1",
+  "purpose": "What may NOT be in a pack's staged folder (pack.json, probes, verdict, evidence) when it is pushed to the public pack repo. Read by npdev_pack_scrub.py; the secret and personal-detail patterns themselves are NOT repeated here, they come from redaction-rules.json (one definition of 'secret').",
+  "textExtensions": [".json", ".txt", ".log", ".html", ".htm", ".csv", ".yaml", ".yml", ".js", ".css", ".svg", ".xml", ".properties"],
+  "pngTextChunks": ["tEXt", "iTXt", "zTXt", "eXIf"],
+  "forbiddenFileNames": [".env", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "*.db", "*.mv.db", "*.sqlite", "*.sqlite3", "id_rsa", "id_ed25519"],
+  "redaction": {
+    "classes": ["secret", "privacy"],
+    "skipRules": ["windows-user-home"],
+    "skipRulesReason": "a drive-letter path of any kind is already the 'local-path' finding below; counting it twice would only confuse the report"
+  },
+  "keyValue": {
+    "rule": "key-value",
+    "ignoreValuePattern": "^[\\\"']?(?:[{\\[]|[A-Za-z_][A-Za-z_ -]*)[\\\"']?$",
+    "ignoreReason": "a pack talks about credentials all the time: a field called `credentials`, an exposure-matrix class `secret: presentation`. A value that is only a word, or the start of an object or array, is vocabulary, not a credential; a real one almost always carries a digit or a symbol. Limit, on purpose: a bare dictionary word used as a real password is not seen."
+  },
+  "emails": {
+    "rule": "email",
+    "allowedDomainPattern": "(?i)(?:^|\\.)(?:example\\.(?:com|org|net)|[a-z0-9-]+\\.(?:test|invalid|example|localhost)|localhost)$",
+    "allowedReason": "RFC 2606 reserved names: the probe identities and the demo data use them, nobody owns them"
+  },
+  "localPath": {
+    "rule": "local-path",
+    "pattern": "(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\\\\\|\\\\|/)[^\\s\\\"'<>]*",
+    "trimTrailing": ".,;:)]}",
+    "knownRoots": [
+      {"id": "build-root", "mask": "<build-root>"},
+      {"id": "workshop-root", "mask": "<workshop-root>"}
+    ],
+    "otherMask": "<local-path>",
+    "fixable": true
+  }
+}

@@ -29,6 +29,8 @@ import java.util.stream.Stream;
  * <ul>
  *   <li>{@code static/model-map.html} and {@link #PAGE_SCRIPTS} under {@code static/npdev-model-map/} (the map itself
  *       and its extra views): copied as bytes from {@code npdev-templates/model-map/} (static, no Mustache tags);</li>
+ *   <li>{@code static/npdev-model-map/packed-loader.js}: the loader of a packed standalone page (only {@code npdev model-map
+ *       bake} and "Share as page" use it; see the file's own header);</li>
  *   <li>{@code static/npdev-model-map/elk.bundled.js}: the vendored ELK build, copied as bytes from
  *       {@code npdev-vendor/elkjs/} (pinned by {@code VERSION.json}; never re-encoded);</li>
  *   <li>{@code static/npdev-model-map/npdev-i18n.js}: the platform text lookup (same template as the business UI's
@@ -54,6 +56,8 @@ public final class ModelMapEmitter extends AbstractEmitter {
     static final Pattern VIEW_ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,63}");
     /** The page's own scripts, in the order model-map.html loads them: the map, then each extra view. */
     static final List<String> PAGE_SCRIPTS = List.of("model-map.js", "access-matrix.js", "event-map.js", "version-diff.js");
+    /** The loader of a packed standalone page (bake / Share as page inline it); the app's own page never loads it. */
+    static final String PACKED_LOADER = "packed-loader.js";
     private static final String ID_PREFIX = "modelmap.";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -67,6 +71,7 @@ public final class ModelMapEmitter extends AbstractEmitter {
         for (String script : PAGE_SCRIPTS) {
             writer.writeRelativeBytes(SCRIPTS + script, classpath("npdev-templates/model-map/" + script));
         }
+        writer.writeRelativeBytes(SCRIPTS + PACKED_LOADER, classpath("npdev-templates/model-map/" + PACKED_LOADER));
         writer.writeRelativeBytes(SCRIPTS + "elk.bundled.js", classpath("npdev-vendor/elkjs/elk.bundled.js"));
         writer.writeRelative(SCRIPTS + "npdev-i18n.js", templates.render("npdev-i18n.js.mustache", Map.of()));
         writer.writeRelative(SCRIPTS + "strings.js", stringsJs(model));

@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-02 — standalone model-map pages keep their scripts compressed (REG-370)
+
+`npdev model-map bake` and the page's own **Share as page** now write one deflate-raw + base64 payload for every script but `npdev-i18n.js` and `strings.js` (about 0.7 MB instead of 1.7 MB), unpacked in the browser by the new `static/npdev-model-map/packed-loader.js` with `DecompressionStream` (Chrome and Edge 103, Firefox 113, Safari 16.4); an older browser shows a message instead of the map. `npdev model-map bake --plain` keeps the readable page. An app generated before the loader existed is baked plain. No model change.
+
 ## 2026-12-01 — restoring a soft-deleted row is now judged by the delete rule, and the grid hides a Delete the server would refuse (REG-365, REG-366, security tightening)
 
 `POST /api/<concept>/{id}/restore` of a kernel-controlled soft-delete concept now goes through the concept gateway: the `concept.delete` permission, then `access.delete` (else `access.write`) on the STORED, deleted row; a caller the rule refuses gets `403 ROW_SCOPE_DENIED` where the coarse permission alone used to bring the row back (a live or missing row still answers 404). New ports: `ConceptStore.findDeletedById` (default empty, forwarded by every decorator), `ConceptGateway.restore` (fail-closed default) and `ConceptGateway.canDelete` (a hint, default true); new route `GET /api/concepts/_can?concept=<Concept>&ids=...`; the generated UI manifest gains `deleteRuled: true` on a concept that declares `access.delete` (absent otherwise, so other manifests are unchanged) and the grid does not render Delete on a row the route answers false. No model change and no codemod.

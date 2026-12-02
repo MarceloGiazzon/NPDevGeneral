@@ -1076,6 +1076,19 @@
         "NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js",
         "NPDevCli/npdev_model_map.py"
       ]
+    },
+    {
+      "id": "model-map-packed-payload",
+      "citedBy": "REG-370 (compressed standalone model-map page)",
+      "description": "A packed standalone model-map page keeps its scripts (all but npdev-i18n.js and strings.js) as ONE `<script type=\"text/plain\" id=\"mmPacked\" data-format=\"deflate-raw+base64\">` payload (JSON [{name, text}] -> UTF-8 -> deflate-raw -> base64), followed by the loader packed-loader.js that unpacks it with DecompressionStream and appends each script marked data-mm-transient. The page's own 'Share as page' (model-map.js packScripts/standaloneHtml) and `npdev model-map bake` (npdev_model_map.py pack_payload/inline_scripts) WRITE the payload; the loader READS it. Changing the element id, the format name or the payload shape in one place makes a page that opens blank (the loader finds no payload and returns silently) or fails to inflate.",
+      "kind": "field-in-all-files",
+      "trackedFields": ["mmPacked", "deflate-raw"],
+      "caseSensitive": true,
+      "files": [
+        "NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js",
+        "NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/packed-loader.js",
+        "NPDevCli/npdev_model_map.py"
+      ]
     }
   ]
 }

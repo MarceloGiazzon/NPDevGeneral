@@ -235,6 +235,8 @@
   "modelmap.overlay.lifecycleTitle": "Lifecycle of {name}",
   "modelmap.pack.app": "This app",
   "modelmap.pack.dependency": "dependency",
+  "modelmap.packed.failed": "This page could not unpack its scripts: {reason}",
+  "modelmap.packed.noDecompression": "This page keeps its scripts compressed and this browser cannot unpack them. Open it in a current Chrome, Edge, Firefox or Safari.",
   "modelmap.page.title": "Model map",
   "modelmap.page.titleApp": "Model map — {app}",
   "modelmap.page.titlePack": "Model map — pack {pack}",

@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 EVIDENCE_DIR = "evidence"
+GRAPH_FILE = "model-graph.json"   # <run>/model-map/ and <evidence>/model-map/: the pack's npdev-model-graph.v1 document
 SCHEMA_VERSION = "npdev-pack-evidence.v1"
 LOG_TAIL_BYTES = 200_000
 TEXT_SUFFIXES = {".json", ".txt", ".log", ".html"}
@@ -162,6 +163,10 @@ def build(root: Path, pack_id: str, version: str, pack_dir: Path | None) -> dict
     if has_model_map:   # the pack's model map, baked by the test run (npdev model-map bake); copied as bytes
         (out / "model-map").mkdir(parents=True, exist_ok=True)
         shutil.copy2(run / "model-map" / "model-map.html", out / "model-map" / "model-map.html")
+    has_model_graph = (run / "model-map" / GRAPH_FILE).is_file()
+    if has_model_graph:   # the graph alone: what the public pack pages draw (one shared viewer, no page per pack)
+        (out / "model-map").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(run / "model-map" / GRAPH_FILE, out / "model-map" / GRAPH_FILE)
     demo = None
     if (run / "populate" / "summary.json").is_file():   # rung 'populated': what Mockuper created and what was read back
         import npdev_pack_populate
@@ -176,7 +181,7 @@ def build(root: Path, pack_id: str, version: str, pack_dir: Path | None) -> dict
     summary = summarize(verdict, plan, exposure, shots, demo)
     doc = {"schemaVersion": SCHEMA_VERSION, "pack": pack_id, "version": version, "run": run.name,
            "builtAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "summary": summary, "logs": log_names,
-           "modelMap": has_model_map}
+           "modelMap": has_model_map, "modelGraph": has_model_graph}
     (out / "evidence.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     page = out / "evidence.html"
     page.write_text(_scrub(render(pack_id, version, run.name, pack.get("description", ""), verdict, plan, exposure, shots,
@@ -212,12 +217,19 @@ def _status_text(expected) -> str:
 
 def render(pack_id: str, version: str, stamp: str, description: str, verdict: dict, plan: list[dict], exposure: dict | None,
            shots: list[dict], log_names: list[str], summary: dict, demo: dict | None = None,
-           has_model_map: bool = False) -> str:
+           has_model_map: bool = False, *, map_html: str | None = None, screens_note: str | None = None,
+           header_html: str = "", extra_html: str = "", raw_html: str | None = None) -> str:
+    """The evidence page. The keyword-only parameters are for the PUBLIC pack pages (npdev_pack_site, REG-370), which show
+    the same page inside a site: `map_html` replaces the Model map paragraph (a link to the shared viewer), `screens_note`
+    replaces "this run took no screenshots", `header_html` goes under the title, `extra_html` before the end, `raw_html`
+    replaces the Logs and raw files list (logs are not published). Defaults: the page the workshop writes itself."""
     title = f"{pack_id}@{version} — promotion evidence"
     out = [f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>",
            f"<title>{_e(title)}</title><style>{_CSS}</style><main>",
            f"<h1>{_e(pack_id)}@{_e(version)}</h1>",
            f"<div class=muted>rung <b>{_e(summary['rung'])}</b> · test run {_e(stamp)}</div>"]
+    if header_html:
+        out.append(header_html)
     if description:
         out.append(f"<p>{_e(description)}</p>")
     out.append(f"<div class=lead>{_e(summary['line'])}</div>")
@@ -284,7 +296,9 @@ def render(pack_id: str, version: str, stamp: str, description: str, verdict: di
             out.append(f"<p class=bad>violation: {_e(line)}</p>")
 
     out.append("<h2>Model map</h2>")
-    if has_model_map:
+    if map_html is not None:
+        out.append(map_html)
+    elif has_model_map:
         out.append("<p><a href='model-map/model-map.html'>Open the model map</a>: this pack's concepts, references, "
                    "lifecycles and processes, drawn from its own definition (the pack under test is in focus, its "
                    "dependencies are grey). It opens in any browser, with no server.</p>")
@@ -293,7 +307,9 @@ def render(pack_id: str, version: str, stamp: str, description: str, verdict: di
                    "the model map, or not generated at all).</p>")
 
     out.append("<h2>Screens per identity</h2>")
-    if not shots:
+    if not shots and screens_note is not None:
+        out.append(f"<p class=muted>{screens_note}</p>")
+    elif not shots:
         out.append(f"<p class=muted>This run took no screenshots. Run <code>npdev pack workshop test {_e(pack_id)}@{_e(version)} --screens</code> "
                    "and promote again to see every role's screens here.</p>")
     else:
@@ -309,10 +325,16 @@ def render(pack_id: str, version: str, stamp: str, description: str, verdict: di
                            f"<figcaption>{_e(shot.get('screen'))}{_e(extra)}</figcaption></figure>")
             out.append("</div>")
 
-    out.append("<h2>Logs and raw files</h2><ul>")
-    for name in log_names:
-        out.append(f"<li><a href='logs/{_e(name)}'>logs/{_e(name)}</a></li>")
-    for name in ("probe-plan.json", "probes.json", "exposure-matrix.json", "test-verdict.json", "evidence.json"):
-        out.append(f"<li><a href='{name}'>{name}</a></li>")
-    out.append("</ul></main></html>\n")
+    if raw_html is not None:
+        out.append(raw_html)
+    else:
+        out.append("<h2>Logs and raw files</h2><ul>")
+        for name in log_names:
+            out.append(f"<li><a href='logs/{_e(name)}'>logs/{_e(name)}</a></li>")
+        for name in ("probe-plan.json", "probes.json", "exposure-matrix.json", "test-verdict.json", "evidence.json"):
+            out.append(f"<li><a href='{name}'>{name}</a></li>")
+        out.append("</ul>")
+    if extra_html:
+        out.append(extra_html)
+    out.append("</main></html>\n")
     return "\n".join(out)

@@ -28,7 +28,12 @@
   const $ = id => document.getElementById(id);
   const svg = $('svg'), vp = $('vp'), stage = $('stage');
   const elk = new ELK();
-  const standalone = EMBEDDED_GRAPH !== null; // eslint-disable-line no-undef
+  // Hook (REG-370): a published viewer (the public pack pages) defines window.NPDevGraphSource, an async function that
+  // returns the npdev-model-graph.v1 document to draw -- from a URL of its own site, never from an app's API. A script that
+  // defines it is loaded BEFORE this one and exists only in such a page; a generated app never has it, so an app's page is
+  // exactly what it was. The page then behaves like a baked one: no app API, no views box.
+  const graphSource = typeof window.NPDevGraphSource === 'function' ? window.NPDevGraphSource : null;
+  const standalone = EMBEDDED_GRAPH !== null || graphSource !== null; // eslint-disable-line no-undef
 
   // ------------------------------------------------------------------ state
   let G = null;               // the npdev-model-graph.v1 document
@@ -824,6 +829,15 @@
     }
     return out;
   }
+  const PACKED_LOADER = 'packed-loader.js', PACKED_ID = 'mmPacked', PACKED_FORMAT = 'deflate-raw+base64';
+  const UNPACKED_SCRIPTS = ['npdev-i18n.js', 'strings.js']; // the loader needs the text lookup for its own message
+  async function packScripts(scripts) { // JSON [{name, text}] -> UTF-8 -> deflate-raw -> base64, what packed-loader.js reads
+    const stream = new Blob([JSON.stringify(scripts)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(binary);
+  }
   async function standaloneHtml() {
     const clone = document.documentElement.cloneNode(true);
     clone.querySelector('#vp').innerHTML = '';
@@ -834,16 +848,34 @@
     clone.querySelectorAll('[data-mm-transient]').forEach(n => n.remove());
     clone.querySelector('#overlay').classList.remove('open');
     clone.querySelector('#viewsBox').hidden = true;
-    // every script the page loads from its own site: /npdev-model-map/ in an app, a relative folder on a published copy
+    // every script the page loads from its own site: /npdev-model-map/ in an app, a relative folder on a published copy.
+    // Packed (twin-pair rule model-map-packed-payload, the twin of npdev_model_map.py inline_scripts): all but UNPACKED go into
+    // ONE deflate-raw + base64 payload at the place of the first of them, followed by packed-loader.js; a browser without
+    // CompressionStream, or a copy of the page without the loader, gets plain inline scripts as before. A page that is already
+    // packed has no script[src] left (the loader's scripts are data-mm-transient and were stripped), so its payload stays as it is.
+    const found = [];
     for (const tag of [...clone.querySelectorAll('script[src]')]) {
       const src = new URL(tag.getAttribute('src'), location.href);
       if (location.origin === 'null' || src.origin !== location.origin) continue;
       const res = await fetch(src.href, { credentials: 'same-origin' });
       if (!res.ok) throw new Error(src.pathname + ' ' + res.status);
-      const inline = document.createElement('script');
-      inline.textContent = (await res.text()).replace(/<\/script/gi, '<\\/script');
-      tag.replaceWith(inline);
+      found.push({ tag, src, name: src.pathname.split('/').pop(), text: await res.text() });
     }
+    const mapScript = found.find(f => f.name === 'model-map.js');
+    let loader = null;
+    if (mapScript && typeof CompressionStream === 'function') {
+      const lres = await fetch(new URL(PACKED_LOADER, mapScript.src).href, { credentials: 'same-origin' }).catch(() => null);
+      if (lres && lres.ok) loader = await lres.text();
+    }
+    const inlineScript = text => { const s = document.createElement('script'); s.textContent = text.replace(/<\/script/gi, '<\\/script'); return s; };
+    const packable = loader === null ? [] : found.filter(f => !UNPACKED_SCRIPTS.includes(f.name));
+    if (packable.length) {
+      const holder = document.createElement('script');
+      holder.type = 'text/plain'; holder.id = PACKED_ID; holder.setAttribute('data-format', PACKED_FORMAT);
+      holder.textContent = await packScripts(packable.map(f => ({ name: f.name, text: f.text })));
+      packable[0].tag.before(holder, inlineScript(loader));
+    }
+    for (const f of found) f.tag.replaceWith(...(packable.includes(f) ? [] : [inlineScript(f.text)]));
     return fillMarkers('<!doctype html>\n' + clone.outerHTML, { EMBEDDED_GRAPH: G, BAKED: viewFile(), FOCUS_PACK: focusOn ? focus : null,
       COMPARE_GRAPH: window.NPDevModelMap.compareGraph || null });
   }
@@ -929,7 +961,12 @@
   async function start() {
     NPDevI18n.apply(document);
     let graph = EMBEDDED_GRAPH; // eslint-disable-line no-undef
-    if (!graph) {
+    if (!graph && graphSource) {
+      try { graph = await graphSource(); } catch (e) {
+        fatal(NPDevI18n.t('modelmap.fatal.other', 'The model map could not be loaded: {reason}', { reason: e && e.message ? e.message : String(e) }));
+        return;
+      }
+    } else if (!graph) {
       try { graph = await api('GET', API + '/graph'); } catch (e) {
         if (e.status === 401) fatal(NPDevI18n.t('modelmap.fatal.signIn', 'Sign in as an administrator, then open this page again.'));
         else if (e.status === 403) fatal(NPDevI18n.t('modelmap.fatal.forbidden', 'Only an administrator can see the model map.'));

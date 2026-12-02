@@ -238,6 +238,23 @@ class StatusTest(unittest.TestCase):
         review = {s["step"]: s for s in json.loads((Path(result["staging"]) / "verdict.json").read_text(encoding="utf-8"))["steps"]}
         self.assertEqual(review["owner-review"]["evidence"], "evidence/evidence.html")
 
+    def test_the_pack_model_graph_travels_with_the_evidence_and_is_flagged_in_evidence_json(self):
+        self.pack("alpha")
+        run = self.run_with_results(screens=False)
+        plain = ws.promote_pack(self.root, "alpha", "1.0.0", True)
+        staged = Path(plain["staging"]) / "evidence"
+        self.assertFalse((staged / "model-map").exists())
+        self.assertFalse(json.loads((staged / "evidence.json").read_text(encoding="utf-8"))["modelGraph"])
+        (run / "model-map").mkdir()
+        (run / "model-map" / "model-graph.json").write_text('{"schema": "npdev-model-graph.v1", "concepts": []}', encoding="utf-8")
+        again = ws.promote_pack(self.root, "alpha", "1.0.0", True)
+        staged = Path(again["staging"]) / "evidence"
+        self.assertEqual((staged / "model-map" / "model-graph.json").read_text(encoding="utf-8"),
+                         '{"schema": "npdev-model-graph.v1", "concepts": []}')
+        self.assertFalse((staged / "model-map" / "model-map.html").exists())   # the graph alone: no page was baked here
+        doc = json.loads((staged / "evidence.json").read_text(encoding="utf-8"))
+        self.assertEqual((doc["modelMap"], doc["modelGraph"]), (False, True))
+
     def test_a_populated_run_puts_the_demo_load_in_the_evidence_and_the_demo_folder_in_the_staging(self):
         folder = self.pack("alpha")
         (folder / "demo" / "cache").mkdir(parents=True)
