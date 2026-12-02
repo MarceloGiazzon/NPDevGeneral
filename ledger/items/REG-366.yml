@@ -3,18 +3,37 @@ title: >-
   The generated screens still offer a Delete button on a row that access.delete refuses: the grid cannot evaluate the rule per row, so a person clicks, waits and gets a 403
 type: GAP
 severity: LOW
-status: OPEN
+status: DONE
 opened: 2026-12-01
+closed: 2026-12-01
+verification: VERIFIED_LIVE
 source: >-
   REG-364 (optional access.delete), open follow-up D4 recorded in its detail: the server enforces the rule (a refused delete answers 403, probed), but no per-row "can delete" hint reaches the generated UI.
 surface: generator/ui, runtimehost
 files:
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/ConceptGateway.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/DefaultConceptGateway.java
+  - NPDevRuntimeHost/src/main/java/com/finalexec/api/ConceptQueryController.java
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/BusinessUiEmitter.java
   - NPDevGenerator/generator/src/main/resources/npdev-templates/business-ui-app.mustache
 detail: |
-  WHAT: the generated grid and form show Delete wherever the coarse permission allows it. With access.delete the answer depends on the stored row (status, owner, parent), which the browser does not know, so the
-  button is shown for a posted or paid row and the server answers 403 after the click. The 403 reaches the person as the usual refusal message; nothing is lost or leaked.
-  WHY IT MATTERS: usability only (a button that cannot work, and a wasted round trip). Security is not affected: the rule is enforced server-side on every delete path.
-  OPTIONS: (a) leave it and keep the plain refusal text; (b) the list/get response carries a per-row hint such as `_can` {delete: bool} computed by the same gateway call that judges the rule (one extra rule
-  evaluation per row, needs a size/cost check on large grids); (c) hide the button only for rows whose status is a lifecycle terminal state (cheap, covers the common case, not exact).
-  DECISION NEEDED (owner): which option. Default recommendation: (a) now; revisit (b) when a screen shows many rows with a delete rule. Any text added to the generated UI needs an English and a Portuguese catalogue id.
-  NOT DONE: nothing is changed here.
+  WHAT: the generated grid showed Delete wherever the coarse permission allowed it. With access.delete the answer depends on the stored row (status, owner, parent), which the browser does not know, so the
+  button was shown for a posted or paid row and the server answered 403 after the click. Usability only: the rule is enforced server-side on every delete path.
+  DECISION (owner, 2026-12-01: "solve it"): option (b) of the item, in the form that does not touch any record shape: the screen asks one extra route for the rows it shows (a response carrying a per-row key would
+  have rippled into the OpenAPI document, CSV export, forms that post a row back and every existing probe).
+  DONE: ConceptGateway.canDelete, a HINT with default true ("unknown, let the person try"): the dry run of the delete's two gates (concept.delete, then access.delete else access.write on the stored row), no write, no
+  audit, no trace, and a row the caller cannot read answers false exactly like a missing id. DefaultConceptGateway implements it. GET /api/concepts/_can?concept=<Concept>&ids=a,b,... (at most 100 ids; 401 / 403 without
+  READ / 404 unknown concept / 400 bad ids) answers {concept, delete: {id: bool}}; an id the gateway cannot judge is left out. The manifest carries deleteRuled: true only for a concept that declares access.delete (every
+  other manifest is byte-identical), and the generated grid asks for the rows it shows after loading and does not render Delete for a row answered false; no answer, an error or a missing id keeps the button.
+  No new text, so no catalogue ids. Pre-existing limits kept: the bulk bar (batch route reports each refused row), the Edit button (access.write has the same per-row blind spot) and a concept whose delete is governed only
+  by access.write (no key declared) still offer the button; extending the hint to those is a separate, wider change (one extra request per page for every concept with a write rule).
+  VERIFICATION 2026-12-01: kernel DefaultConceptGatewayCanDeleteTest 7/7 (the hint agrees with the real delete for every caller x row combination, writes and traces nothing, unreadable row = missing id);
+  RuntimeHost ConceptDeleteHintTest 7/7 (run in a generated app: the root tests only run inside an assembled app) and ConceptLabelLookupTest 19/19 + ConceptQueryControllerTest 5/5 unchanged; generator
+  BusinessUiEmitter* tests 148/148 (new BusinessUiEmitterDeleteHintTest); live probe cf-delete-hint-matches-the-delete-rule-per-row; REAL BROWSER on the conformance app: signed in as alice her POSTED rows offer
+  View and Edit with no Delete, her DRAFT rows offer Delete, ADMIN sees Delete on every row, one _can request per page (screenshots and result.json in NPDev_General__OutsideRepo/reg366-ui);
+  run_selected --level low green. NOT RUN: whole runtimehost suite and the aiKnowledge gate (daily gate).
+guard:
+  kind: test
+  ref: NPDevKernel/kernel/src/test/java/com/npdev/kernel/concepts/DefaultConceptGatewayCanDeleteTest.java
+  asserts: the hint agrees with the real delete for every caller and row, a refused POSTED row is no and a DRAFT row yes, asking writes and traces nothing, a missing, deleted, other-tenant or unreadable row answers no, seeding is yes, the port default is yes
+  provenRed: true

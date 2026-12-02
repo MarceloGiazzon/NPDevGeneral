@@ -188,6 +188,56 @@ public class ConceptQueryController {
         return response;
     }
 
+    // --- Per-row action hints --------------------------------------------------------------------
+
+    /** At most this many ids per {@code /_can} call (a screen sends the rows it is showing). */
+    static final int MAX_CAN_IDS = 100;
+
+    /**
+     * REG-366: which of these rows the caller could delete RIGHT NOW -- a HINT so a screen can hide a Delete button the
+     * server would refuse (a concept whose {@code access.delete} depends on the stored row: its status, owner, parent).
+     * {@code GET /api/concepts/_can?concept=<Concept>&ids=a,b,...} (ids also repeatable, at most {@value #MAX_CAN_IDS})
+     * answers {@code {concept, delete: {<id>: true|false}}}.
+     *
+     * <p>Nothing here decides anything: the delete itself still enforces every gate, and a row the caller cannot read
+     * answers {@code false} exactly like a missing id, so the route reveals nothing a read would not. The caller must be
+     * authenticated and hold READ on the concept (else 401 / 403); an unknown concept is 404. An id the gateway cannot
+     * judge is simply absent from {@code delete}: the screen keeps its button and the delete decides.
+     */
+    @GetMapping("/_can")
+    public Map<String, Object> can(HttpServletRequest request,
+                                   @RequestParam(name = "concept", required = false) String concept) {
+        if (conceptGateway == null || modelHolder == null || crudSupport == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "action hints not configured");
+        }
+        ExecutionContext context = runtimeContextService.currentContext(request);
+        if (context == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "unauthorized");
+        }
+        List<String> ids = parseIds(request.getParameterValues("ids"), MAX_CAN_IDS);
+        CompiledConcept target = concept == null || concept.isBlank()
+                ? null
+                : ReferenceLabelSpec.persistedConceptsByName(modelHolder.get()).get(concept.trim());
+        if (target == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown concept");
+        }
+        if (!crudSupport.isCrudPermitted(target.getName(), "READ", context)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "forbidden: " + target.getName() + ".READ");
+        }
+        Map<String, Boolean> deletable = new LinkedHashMap<>();
+        for (String id : ids) {
+            try {
+                deletable.put(id, conceptGateway.canDelete(new ConceptReadRequest(target.getName(), id, context.tenantId()), context));
+            } catch (RuntimeException unknown) {
+                // no answer for this id: the screen keeps the button and the delete decides
+            }
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("concept", target.getName());
+        response.put("delete", deletable);
+        return response;
+    }
+
     /** The batch route's row id as the UUID the CRUD payload builder takes; null for a non-UUID id. */
     private static java.util.UUID uuidOrNull(String id) {
         try {
@@ -200,6 +250,11 @@ public class ConceptQueryController {
     /** {@code ids} from one comma-separated and/or repeated parameter: trimmed, blanks dropped, deduplicated, order
      *  kept; none or more than {@value #MAX_LABEL_IDS} is a 400. */
     static List<String> parseLabelIds(String[] raw) {
+        return parseIds(raw, MAX_LABEL_IDS);
+    }
+
+    /** The same parsing for any route that takes an id list: at most {@code max} ids, none or more is a 400. */
+    static List<String> parseIds(String[] raw, int max) {
         java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
         if (raw != null) {
             for (String chunk : raw) {
@@ -217,8 +272,8 @@ public class ConceptQueryController {
         if (ids.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ids must not be empty");
         }
-        if (ids.size() > MAX_LABEL_IDS) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "at most " + MAX_LABEL_IDS + " ids per call");
+        if (ids.size() > max) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "at most " + max + " ids per call");
         }
         return List.copyOf(ids);
     }

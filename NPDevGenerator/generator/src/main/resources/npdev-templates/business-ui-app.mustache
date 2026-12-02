@@ -1010,6 +1010,7 @@
       announceLoaded(concept);
       renderAfterLoad(concept);
       await hydrateReferenceLabels(concept, panel.records);
+      await loadDeleteHints(concept, panel);
     } catch (error) {
       panel.loading = false;
       if (error.status === undefined) {
@@ -1038,6 +1039,37 @@
         setStatus(error.message, true);
       }
     }
+    renderAfterLoad(concept);
+  }
+
+  // REG-366: a concept whose access.delete rule depends on the stored row (its status, owner or parent) cannot be judged by
+  // the browser, so a Delete was offered on rows the server then refused with a 403. For such a concept (manifest key
+  // deleteRuled) the rows on screen are asked about in one request (at most 100 ids each) and a row answered false is not
+  // offered a Delete. Only a hint: the delete itself still enforces the rule, and any failure here, or an id the server
+  // leaves out, keeps the button. The bulk bar uses the batch route, which reports each refused row itself.
+  const DELETE_HINT_MAX_IDS = 100;
+
+  async function loadDeleteHints(concept, panel) {
+    if (!concept.deleteRuled || !Array.isArray(panel.records) || panel.records.length === 0) {
+      return;
+    }
+    const ids = panel.records.map(function (record) { return String(record[concept.idField]); });
+    const refused = {};
+    try {
+      for (let start = 0; start < ids.length; start += DELETE_HINT_MAX_IDS) {
+        const params = new URLSearchParams({ concept: concept.conceptName, ids: ids.slice(start, start + DELETE_HINT_MAX_IDS).join(",") });
+        const payload = await fetchJson("/api/concepts/_can?" + params.toString(), { method: "GET", headers: headers() });
+        const answers = payload && payload.delete && typeof payload.delete === "object" ? payload.delete : {};
+        Object.keys(answers).forEach(function (id) {
+          if (answers[id] === false) {
+            refused[id] = false;
+          }
+        });
+      }
+    } catch (error) {
+      return; // no hint: every Delete stays and the server decides on the click
+    }
+    panel.deleteHints = refused;
     renderAfterLoad(concept);
   }
 
@@ -2114,7 +2146,10 @@
         td.className = "row-actions";
         td.appendChild(button(platformString("app.row.view", "View"), "", function () { openDetails(concept, record); }));
         td.appendChild(button(platformString("app.row.edit", "Edit"), "", function () { openForm(concept, "edit", record); }));
-        td.appendChild(button(platformString("app.row.delete", "Delete"), "danger", function () { deleteRecord(concept, record); }));
+        // REG-366: not offered where the server's access.delete rule already refused this row (see loadDeleteHints).
+        if (!(panel.deleteHints && panel.deleteHints[recordId] === false)) {
+          td.appendChild(button(platformString("app.row.delete", "Delete"), "danger", function () { deleteRecord(concept, record); }));
+        }
         tr.appendChild(td);
         // Whole-row click opens the same details as the View button. Clicks on a control inside the
         // row (buttons, links, checkboxes, inputs) and the end of a text selection are not "open".

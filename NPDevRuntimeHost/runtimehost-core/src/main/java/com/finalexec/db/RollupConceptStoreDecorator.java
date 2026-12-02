@@ -127,6 +127,12 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
         return restored;
     }
 
+    /** REG-365 (npdev-store-finddeleted): forwards the read of a soft-deleted row (the one {@link #restore} brings back); the default is empty. */
+    @Override
+    public Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) {
+        return delegate.findDeletedById(tenantId, conceptName, id);
+    }
+
     @Override
     public Optional<ConceptRecord> findById(String tenantId, String conceptName, String id) {
         return delegate.findById(tenantId, conceptName, id);

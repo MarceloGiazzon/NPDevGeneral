@@ -178,6 +178,337 @@
           }
         }
       ]
+    },
+    {
+      "id": "cf-delete-rule-gates-the-restore-of-a-soft-deleted-row",
+      "keywords": [
+        "conceptAccess.delete",
+        "concept.softDelete"
+      ],
+      "description": "REG-365: WidgetPostingSlot is soft-delete and its access.delete admits ADMIN, or the owner of a slot that is not POSTED. Restoring a soft-deleted slot is judged by that same rule on the stored, deleted row: alice (owner) may not restore a POSTED slot ADMIN deleted, bob (not the owner) may not restore anything of alice's, and the refused slot stays deleted. Positive controls on the same endpoint so a refusal cannot be a restore that never works: ADMIN restores the POSTED slot, and alice deletes and restores her own DRAFT slot.",
+      "steps": [
+        {
+          "name": "alice creates a DRAFT slot",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_posting_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "DRAFT"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "slot": "$.id"
+          }
+        },
+        {
+          "name": "control: alice moves her slot into POSTED (a write, still admitted)",
+          "apiKey": "${key_alice}",
+          "method": "PUT",
+          "path": "/api/widget_posting_slots/${slot}",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "POSTED"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "name": "ADMIN deletes the POSTED slot (the delete rule admits ADMIN) -- it is soft-deleted",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${slot}",
+          "expect": {
+            "status": [
+              200,
+              204
+            ]
+          }
+        },
+        {
+          "name": "the deleted slot is hidden from every read",
+          "method": "GET",
+          "path": "/api/widget_posting_slots/${slot}",
+          "expect": {
+            "status": 404
+          }
+        },
+        {
+          "name": "alice may not restore the POSTED slot (access.delete refuses her), although access.write admits her",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/widget_posting_slots/${slot}/restore",
+          "expect": {
+            "status": 403
+          }
+        },
+        {
+          "name": "the refused restore left the slot deleted",
+          "method": "GET",
+          "path": "/api/widget_posting_slots/${slot}",
+          "expect": {
+            "status": 404
+          }
+        },
+        {
+          "name": "bob (not the owner) restoring alice's slot is refused 403/404, never a 409/422/500",
+          "apiKey": "${key_bob}",
+          "method": "POST",
+          "path": "/api/widget_posting_slots/${slot}/restore",
+          "expect": {
+            "status": [
+              403,
+              404
+            ]
+          }
+        },
+        {
+          "name": "control: ADMIN restores the POSTED slot (the delete rule admits ADMIN)",
+          "method": "POST",
+          "path": "/api/widget_posting_slots/${slot}/restore",
+          "expect": {
+            "status": 204
+          }
+        },
+        {
+          "name": "control: the restored slot is live again",
+          "method": "GET",
+          "path": "/api/widget_posting_slots/${slot}",
+          "expect": {
+            "status": 200,
+            "text": "POSTED"
+          }
+        },
+        {
+          "name": "control: alice creates another DRAFT slot",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_posting_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "DRAFT"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "draft": "$.id"
+          }
+        },
+        {
+          "name": "control: alice deletes her DRAFT slot (the delete rule admits her)",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${draft}",
+          "expect": {
+            "status": [
+              200,
+              204
+            ]
+          }
+        },
+        {
+          "name": "control: alice restores her own DRAFT slot (the same rule admits it)",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/widget_posting_slots/${draft}/restore",
+          "expect": {
+            "status": 204
+          }
+        },
+        {
+          "name": "control: the restored DRAFT slot is live again for alice",
+          "apiKey": "${key_alice}",
+          "method": "GET",
+          "path": "/api/widget_posting_slots/${draft}",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "name": "cleanup: ADMIN deletes the POSTED slot",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${slot}",
+          "always": true,
+          "expect": {
+            "status": [
+              200,
+              204
+            ]
+          }
+        },
+        {
+          "name": "cleanup: ADMIN deletes the DRAFT slot",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${draft}",
+          "always": true,
+          "expect": {
+            "status": [
+              200,
+              204
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cf-delete-hint-matches-the-delete-rule-per-row",
+      "keywords": [
+        "conceptAccess.delete"
+      ],
+      "description": "REG-366: GET /api/concepts/_can tells a screen which rows the caller could delete right now, so it can hide a Delete the server would refuse. It must agree with the delete rule on the stored row: alice (owner) is told no for her POSTED slot and yes for her DRAFT slot, ADMIN yes for the POSTED one, bob (who cannot read alice's rows) no for both, and a missing id no. Every 'no' is paired with a 'yes' for the same caller, and the real delete confirms the hint is not just agreeing with itself. The route is a hint only: asking deletes nothing.",
+      "steps": [
+        {
+          "name": "alice creates a DRAFT slot",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_posting_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "DRAFT"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "draft": "$.id"
+          }
+        },
+        {
+          "name": "alice creates a second slot",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_posting_slots",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "DRAFT"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "posted": "$.id"
+          }
+        },
+        {
+          "name": "alice moves it into POSTED (a write, admitted)",
+          "apiKey": "${key_alice}",
+          "method": "PUT",
+          "path": "/api/widget_posting_slots/${posted}",
+          "body": {
+            "ownerEmail": "rep1probe-alice",
+            "status": "POSTED"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "name": "hint for alice, her DRAFT slot: yes",
+          "apiKey": "${key_alice}",
+          "method": "GET",
+          "path": "/api/concepts/_can?concept=WidgetPostingSlot&ids=${draft}",
+          "expect": {
+            "status": 200,
+            "text": ":true"
+          }
+        },
+        {
+          "name": "hint for alice, her POSTED slot: no",
+          "apiKey": "${key_alice}",
+          "method": "GET",
+          "path": "/api/concepts/_can?concept=WidgetPostingSlot&ids=${posted}",
+          "expect": {
+            "status": 200,
+            "text": ":false"
+          }
+        },
+        {
+          "name": "hint for ADMIN, the POSTED slot: yes (the delete rule admits ADMIN)",
+          "method": "GET",
+          "path": "/api/concepts/_can?concept=WidgetPostingSlot&ids=${posted}",
+          "expect": {
+            "status": 200,
+            "text": ":true"
+          }
+        },
+        {
+          "name": "hint for bob, alice's DRAFT slot: no (he cannot read it)",
+          "apiKey": "${key_bob}",
+          "method": "GET",
+          "path": "/api/concepts/_can?concept=WidgetPostingSlot&ids=${draft}",
+          "expect": {
+            "status": 200,
+            "text": ":false"
+          }
+        },
+        {
+          "name": "hint for alice, an id that does not exist: no",
+          "apiKey": "${key_alice}",
+          "method": "GET",
+          "path": "/api/concepts/_can?concept=WidgetPostingSlot&ids=00000000-0000-0000-0000-000000000000",
+          "expect": {
+            "status": 200,
+            "text": ":false"
+          }
+        },
+        {
+          "name": "an unknown concept is a 404, never a guess",
+          "apiKey": "${key_alice}",
+          "method": "GET",
+          "path": "/api/concepts/_can?concept=NoSuchConcept&ids=${draft}",
+          "expect": {
+            "status": 404
+          }
+        },
+        {
+          "name": "the hint agrees with the real delete: alice's POSTED slot is refused",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${posted}",
+          "expect": {
+            "status": 403
+          }
+        },
+        {
+          "name": "the hint agrees with the real delete: alice's DRAFT slot is deleted",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${draft}",
+          "expect": {
+            "status": [
+              200,
+              204
+            ]
+          }
+        },
+        {
+          "name": "cleanup: ADMIN deletes the POSTED slot",
+          "method": "DELETE",
+          "path": "/api/widget_posting_slots/${posted}",
+          "always": true,
+          "expect": {
+            "status": [
+              200,
+              204
+            ]
+          }
+        }
+      ]
     }
   ]
 }

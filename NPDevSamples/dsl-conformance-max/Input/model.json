@@ -879,6 +879,7 @@
     {
       "name": "WidgetPostingSlot",
       "truthLevel": "T2",
+      "softDelete": true,
       "ui": {
         "label": "Widget posting slot"
       },

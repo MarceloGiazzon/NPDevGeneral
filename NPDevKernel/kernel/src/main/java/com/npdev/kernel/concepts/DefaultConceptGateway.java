@@ -617,6 +617,80 @@ public final class DefaultConceptGateway implements ConceptGateway {
         trace(requestContext, "SUCCESS", "allowed", decision);
     }
 
+    /**
+     * REG-365: restore is judged like the delete it undoes. {@code concept.delete} first (before the deleted row is read, so
+     * a caller without it learns nothing about deleted rows), then the delete rule -- {@code access.delete}, else
+     * {@code access.write} -- on the STORED, deleted row, then the store clears the deletion. {@code false} when there is
+     * nothing to restore (live, missing, other tenant, not a soft-delete concept): the same quiet answer the store gave
+     * before this gate existed. Seeding bypasses the row rule, as it does for a delete.
+     */
+    @Override
+    public boolean restore(ConceptReadRequest request, ExecutionContext context) {
+        ExecutionContext effectiveContext = normalizeContext(context);
+        String tenantId = enforceTenant(request.tenantId(), effectiveContext, "CONCEPT_RESTORE", request.conceptName(), request.id());
+        return transactionRunner.runInTransaction(() -> restoreWithinTransaction(request, effectiveContext, tenantId));
+    }
+
+    private boolean restoreWithinTransaction(ConceptReadRequest request, ExecutionContext effectiveContext, String tenantId) {
+        enforcePermission(effectiveContext, "concept.delete", request.conceptName(), "CONCEPT_RESTORE", request.id());
+        Optional<ConceptRecord> deleted = store.findDeletedById(tenantId, request.conceptName(), request.id());
+        if (deleted.isEmpty()) {
+            return false;
+        }
+        ConceptGatewayRequestContext requestContext = requestContext(
+                ConceptGatewayOperation.DELETE,
+                request.conceptName(),
+                request.id(),
+                tenantId,
+                deleted.get().data(),
+                effectiveContext,
+                deleted
+        );
+        enforceRowDeletable(requestContext, "CONCEPT_RESTORE");
+        boolean restored = store.restore(tenantId, request.conceptName(), request.id());
+        audit(effectiveContext, "CONCEPT_RESTORE", request.conceptName(), request.id(),
+                restored ? "SUCCESS" : "NOOP", restored ? "allowed" : "nothing_to_restore", tenantId);
+        trace(requestContext, "SUCCESS", "allowed", ConceptSemanticDecision.allow(deleted.get().data()));
+        return restored;
+    }
+
+    /**
+     * REG-366: the dry run of {@link #delete}'s two gates, for a screen that wants to hide a button the server would refuse.
+     * Same decision as the real delete -- {@code concept.delete}, then the row rule ({@code access.delete}, else
+     * {@code access.write}) on the stored row -- but nothing is written, audited or traced, and a row the caller cannot read
+     * (missing, other tenant, outside {@code access.read}) answers {@code false} like any missing id, so this reveals nothing a
+     * read would not. Invariants and rule profiles are NOT evaluated: this is a hint, the delete still decides.
+     */
+    @Override
+    public boolean canDelete(ConceptReadRequest request, ExecutionContext context) {
+        ExecutionContext effectiveContext = normalizeContext(context);
+        String tenantId = normalizeTenant(request.tenantId(), effectiveContext.tenantId());
+        if (!tenantIsolationPolicy.sameTenant(effectiveContext.tenantId(), tenantId)
+                || !isPermitted(effectiveContext, "concept.read", request.conceptName())
+                || !isPermitted(effectiveContext, "concept.delete", request.conceptName())) {
+            return false;
+        }
+        Optional<ConceptRecord> stored = store.findById(tenantId, request.conceptName(), request.id());
+        if (stored.isEmpty()) {
+            return false;
+        }
+        ConceptGatewayRequestContext readContext = requestContext(
+                ConceptGatewayOperation.READ, request.conceptName(), request.id(), tenantId,
+                Map.of(), effectiveContext, Optional.empty());
+        if (!semanticPolicy.isRowReadable(stored.get(), readContext)) {
+            return false;
+        }
+        ConceptGatewayRequestContext deleteContext = requestContext(
+                ConceptGatewayOperation.DELETE, request.conceptName(), request.id(), tenantId,
+                stored.get().data(), effectiveContext, stored);
+        return semanticPolicy.isRowDeletable(deleteContext, store::findById);
+    }
+
+    private boolean isPermitted(ExecutionContext context, String permission, String conceptName) {
+        return permissionEvaluator.evaluate(
+                subject(context), new PermissionRequirement(permission, "concept", conceptName)).allowed();
+    }
+
     @Override
     public List<ConceptGatewayTraceRecord> explain() {
         return traceSink.records();
@@ -1029,7 +1103,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         return switch (action) {
             case "CONCEPT_READ" -> ConceptGatewayOperation.READ;
             case "CONCEPT_LIST" -> ConceptGatewayOperation.LIST;
-            case "CONCEPT_DELETE" -> ConceptGatewayOperation.DELETE;
+            case "CONCEPT_DELETE", "CONCEPT_RESTORE" -> ConceptGatewayOperation.DELETE;
             default -> ConceptGatewayOperation.SAVE;
         };
     }

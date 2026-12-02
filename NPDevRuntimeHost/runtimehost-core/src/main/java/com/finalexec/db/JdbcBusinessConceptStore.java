@@ -1356,6 +1356,39 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         }
     }
 
+    /**
+     * REG-365 (npdev-store-finddeleted): the row {@link #restore} would bring back, read so the gateway can judge it before it does. The twin of
+     * {@link #findById} with the opposite deletion filter ({@code deleted_at IS NOT NULL}); same tenant scoping. Empty for
+     * a live row, a missing row, another tenant's row and a concept that is not soft-delete.
+     */
+    @Override
+    public Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) {
+        ConceptShape shape = shape(conceptName);
+        Object boundId = coerceId(id);
+        if (!shape.softDelete() || cannotMatchIdColumn(shape, boundId)) {
+            return Optional.empty();
+        }
+        Connection connection = openConnection();
+        try {
+            String sql = "SELECT " + selectListSql(connection, shape) + " FROM " + sqlId(shape.tableName())
+                    + " WHERE " + sqlId(shape.idColumn()) + " = ? AND tenant_id = ? AND deleted_at IS NOT NULL";
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                bindObject(statement, 1, boundId);
+                bindObject(statement, 2, tenantId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        return Optional.empty();
+                    }
+                    return Optional.of(toRecord(shape, tenantId, resultSet));
+                }
+            }
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Failed reading deleted concept " + conceptName + " from JDBC store", exception);
+        } finally {
+            releaseConnection(connection);
+        }
+    }
+
     /** R5.4: "" for a non-soft-delete concept (identical SQL to before this feature existed) --
      *  appended, unparameterized, to every read method's {@code WHERE} clause. No bind parameter
      *  needed (a literal predicate, not a value), so string concatenation here carries no injection

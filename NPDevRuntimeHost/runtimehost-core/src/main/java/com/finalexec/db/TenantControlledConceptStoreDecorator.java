@@ -89,6 +89,12 @@ public final class TenantControlledConceptStoreDecorator implements ConceptStore
         return effectiveStore(tenantId).restore(tenantId, conceptName, id);
     }
 
+    /** REG-365 (npdev-store-finddeleted): forwards the read of a soft-deleted row to the resolved delegate (the default is empty). */
+    @Override
+    public Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) {
+        return effectiveStore(tenantId).findDeletedById(tenantId, conceptName, id);
+    }
+
     /** LNCH-5: forwards to the resolved delegate's own SQL push-down (see AuditingConceptStoreDecorator's twin). */
     @Override
     public ConceptPage query(String tenantId, String conceptName, ConceptQuery query) {

@@ -92,6 +92,18 @@ public interface ConceptStore {
     }
 
     /**
+     * REG-365: reads the SOFT-DELETED row {@link #restore} would bring back -- the one row every other read method
+     * excludes -- so a gateway can judge it ({@code access.delete}, else {@code access.write}) before restoring it.
+     * Empty when the row is live, missing, in another tenant, or the concept is not soft-delete. The default is empty,
+     * honest for a store with no schema knowledge of {@code softDelete}, and fail-closed for the gateway that asks
+     * (a restore it cannot judge is a restore it does not perform). A schema-aware store overrides it; the decorators
+     * forward it, exactly as they forward {@link #restore}.
+     */
+    default Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) {
+        return Optional.empty();
+    }
+
+    /**
      * REG-267: runs {@code work} as one all-or-nothing unit against THIS store. A runtime exception
      * escaping {@code work} undoes every write this store accepted from the calling thread inside
      * it, then propagates. The default is a bare passthrough: a database-backed store is made

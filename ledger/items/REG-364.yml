@@ -32,9 +32,10 @@ detail: |
   (AccessCascadeValidation; the pack workshop lint and NPDevMcp/pack_lint.py mirror it). AuthoringDiffGate treats an access.delete change as a reviewed security change like write; the authoring-submission
   schema kind enum and the relay preview texts (en, pt) gained access.delete. Keyword budget 713 -> 714 with an admission record.
   ORACLE MEASUREMENT (probe cf-delete-rule-answer-for-a-caller-who-cannot-read-the-row): a caller who cannot read a row gets 404 on delete, and 404 for a missing id too: no existence oracle on delete.
-  LIMITS / FOLLOW-UPS: restore of a soft-deleted row is a direct store call gated only by the coarse DELETE permission and is NOT gated by access.delete (decision D3, later). The generated grid cannot evaluate
-  the rule per row, so the delete button is still shown; the server refusal (403) reaches the user (decision D4, later). A database cascade bypasses the child's rule (warned, not blocked). The relay's
-  human-readable PACK_ACCESS preview line did not say who may delete: fixed afterwards (PACK_ACCESS_DELETE, en and pt, only when a pack declares access.delete; REG-365 = restore, REG-366 = the UI button).
+  LIMITS / FOLLOW-UPS: restore of a soft-deleted row was a direct store call gated only by the coarse DELETE permission (decision D3): closed afterwards by REG-365 (restore is judged by the same rule on the stored, deleted row).
+  The generated grid could not evaluate the rule per row, so the delete button was still shown and the server refusal (403) reached the user (decision D4): closed afterwards by REG-366 (the screen asks GET /api/concepts/_can
+  for the rows it shows and does not offer a refused Delete). A database cascade bypasses the child's rule (warned, not blocked). The relay's human-readable PACK_ACCESS preview line did not say who may delete: fixed
+  afterwards (PACK_ACCESS_DELETE, en and pt, only when a pack declares access.delete).
   VERIFICATION 2026-12-01: dsl, kernel and targeted generator/Python tests green (RED first, see the guard); canonical JSON of dsl-conformance-max byte-identical before/after; run_selected (11 commands incl. the
   full behaviour-probe set, canary, ride-hailing exposure matrix) green. scripts/quality/run-shell-scenarios.ps1 failed twice during implementation on net::ERR_NETWORK_CHANGED browser errors (a different set of
   routines each run, no baseline) and was re-run by the Opus reviewer on a quiet network: all five golden scenarios passed against dsl-conformance-max with the new WidgetPostingSlot concept, accessibility baseline kept

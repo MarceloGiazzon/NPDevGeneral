@@ -171,6 +171,37 @@ public interface ConceptGateway {
 
     void delete(ConceptReadRequest request, ExecutionContext context);
 
+    /**
+     * REG-365: the restore half of a soft delete, judged like the delete it undoes -- the {@code concept.delete}
+     * permission, then the row rule ({@code access.delete} when declared, else {@code access.write}) on the STORED,
+     * deleted row -- before the store clears the deletion. Refused with {@link ConceptGatewayAccessDeniedException}
+     * ({@code ROW_SCOPE_DENIED}) exactly as the delete is; {@code false} when there is nothing to restore (the row is
+     * live, missing, in another tenant, or its concept is not soft-delete); {@code true} when the row is live again.
+     *
+     * <p>Fail-closed by default, matching {@link #authorizeWrite}: a gateway that cannot judge a restore denies it
+     * rather than letting the coarse permission alone bring a row back.
+     */
+    default boolean restore(ConceptReadRequest request, ExecutionContext context) {
+        throw new ConceptGatewayAccessDeniedException(
+                "AUTHORIZATION_UNAVAILABLE",
+                "This ConceptGateway cannot authorize a restore; denying "
+                        + request.conceptName() + " rather than proceeding unchecked.");
+    }
+
+    /**
+     * REG-366: a HINT for a screen, never a decision -- would {@link #delete} of this row, by this caller, be admitted
+     * right now? Runs no write, raises nothing and audits nothing: the caller learns only "yes" or "no". A row the caller
+     * cannot READ (missing, other tenant, outside {@code access.read}) answers {@code false} exactly like a missing id, so
+     * the answer discloses nothing a read would not. The real delete still enforces everything; a screen that gets this
+     * wrong only shows or hides a button.
+     *
+     * <p>The default is {@code true} ("unknown -- let the person try; the delete decides"): the opposite polarity to the
+     * fail-closed {@link #authorizeWrite}, because nothing here authorizes anything.
+     */
+    default boolean canDelete(ConceptReadRequest request, ExecutionContext context) {
+        return true;
+    }
+
     default List<ConceptGatewayTraceRecord> explain() {
         return List.of();
     }

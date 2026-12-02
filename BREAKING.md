@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-01 — restoring a soft-deleted row is now judged by the delete rule, and the grid hides a Delete the server would refuse (REG-365, REG-366, security tightening)
+
+`POST /api/<concept>/{id}/restore` of a kernel-controlled soft-delete concept now goes through the concept gateway: the `concept.delete` permission, then `access.delete` (else `access.write`) on the STORED, deleted row; a caller the rule refuses gets `403 ROW_SCOPE_DENIED` where the coarse permission alone used to bring the row back (a live or missing row still answers 404). New ports: `ConceptStore.findDeletedById` (default empty, forwarded by every decorator), `ConceptGateway.restore` (fail-closed default) and `ConceptGateway.canDelete` (a hint, default true); new route `GET /api/concepts/_can?concept=<Concept>&ids=...`; the generated UI manifest gains `deleteRuled: true` on a concept that declares `access.delete` (absent otherwise, so other manifests are unchanged) and the grid does not render Delete on a row the route answers false. No model change and no codemod.
+
 ## 2026-12-01 — new optional `access.delete` on a concept (REG-364, additive)
 
 A concept may now declare `access.delete`, a row rule judged on the STORED row when a delete (hard or soft) is attempted, so the role that may move a row into a final state no longer has to be able to delete it. Absent, `access.write` governs deletes exactly as before, and the canonical JSON of a model without it is byte-identical. The validator warns when a child that guards itself with `access.delete` (or a `parentField` write rule) sits under `onDelete: cascade`/`nullify`, because the database bypasses the child's rules. No codemod (pre-users).

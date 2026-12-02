@@ -494,11 +494,11 @@ public class {{entityName}}ServiceBase {
     /**
      * R5.4: clears the {@code deletedAt} timestamp {@link #delete} set, making the row visible to
      * every read again (list/page/aggregate/existsUnique/reference finders) and freeing any unique
-     * value it held for reuse. Delegates directly to {@link ConceptStore#restore} -- unlike delete
-     * (which also runs through {@code conceptGateway} for row-level access.write + semantic-rule
-     * enforcement before the store ever sees it), restore is deliberately a narrower, direct
-     * capability-store call: no declared {@code access.write}/invariant rule profile applies to it in
-     * this round, gated only by the same coarse-grained DELETE CRUD permission the delete path checks.
+     * value it held for reuse. REG-365: a kernel-controlled concept restores through {@code conceptGateway}
+     * -- the same {@code concept.delete} permission and the same row rule as the delete it undoes
+     * ({@code access.delete} when declared, else {@code access.write}), judged on the stored, deleted row --
+     * so "who may remove a row" and "who may bring it back" cannot differ silently. A concept the kernel
+     * does not control keeps the direct capability-store call.
      */
     @Transactional
     public boolean restore(UUID id) {
@@ -506,7 +506,12 @@ public class {{entityName}}ServiceBase {
 {{#kernelControlled}}
         runtimeSupport.checkCrudPermission("{{conceptName}}", "DELETE", crudCtx);
 {{/kernelControlled}}
+{{#kernelControlled}}
+        boolean restored = restoreWithConceptGateway("{{conceptName}}", id);
+{{/kernelControlled}}
+{{^kernelControlled}}
         boolean restored = conceptStore.restore(currentTenantId(), CONCEPT_NAME, String.valueOf(id));
+{{/kernelControlled}}
 {{#kernelControlled}}
         if (restored) {
             // R5.1: "before" is deliberately omitted (null) -- the row was excluded from every read
@@ -935,6 +940,26 @@ public class {{entityName}}ServiceBase {
         }
     }
 
+{{#softDelete}}
+{{#kernelControlled}}
+    /** REG-365: the restore twin of {@link #enforceDeleteWithConceptGateway}: the gateway judges the stored, deleted row. */
+    private boolean restoreWithConceptGateway(String conceptName, UUID id) {
+        if (conceptGateway == null) {
+            throw new IllegalStateException("ConceptGateway is required for generated CRUD mutations.");
+        }
+        try {
+            return conceptGateway.restore(
+                    new ConceptReadRequest(conceptName, String.valueOf(id), null),
+                    generatedCrudExecutionContext()
+            );
+        } catch (RuntimeException exception) {
+            throw GeneratedCrudRuntimeSupport.mapDataIntegrityViolation(conceptName, null, exception)
+                    .orElseThrow(() -> exception);
+        }
+    }
+
+{{/kernelControlled}}
+{{/softDelete}}
     private ExecutionContext generatedCrudExecutionContext() {
         return runtimeSupport.resolveCurrentCrudContext();
     }

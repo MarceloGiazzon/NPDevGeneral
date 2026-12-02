@@ -620,6 +620,12 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                 // An access.read rule shows each caller only their own rows; the UI uses this to explain an empty list.
                 node.put("rowScoped", true);
             }
+            if (concept.getAccess() != null && concept.getAccess().getDelete() != null
+                    && !concept.getAccess().getDelete().isBlank()) {
+                // REG-366: an access.delete rule is judged on the stored row, which the browser does not know; the UI asks
+                // GET /api/concepts/_can for the rows it shows and does not offer a Delete the server would refuse.
+                node.put("deleteRuled", true);
+            }
             node.put("admin", isAdminConcept(concept));
             // PK-2: route stays LOGICAL (alias-preserving), deliberately decoupled from the physical
             // SQL table name below -- a pack version bump must never silently rename a client's

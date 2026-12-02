@@ -3,20 +3,36 @@ title: >-
   A soft-deleted row can be restored by anyone who holds the coarse DELETE permission, whatever the concept's access.delete rule says: restore is a direct store call and the delete rule is never asked
 type: GAP
 severity: MEDIUM
-status: OPEN
+status: DONE
 opened: 2026-12-01
+closed: 2026-12-01
+verification: VERIFIED_LIVE
 source: >-
   REG-364 (optional access.delete), open follow-up D3 recorded in its detail: the implementation gates the delete path (gateway.delete, hard and soft) but not the restore of a soft-deleted row.
 surface: kernel/concepts
 files:
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/ConceptGateway.java
   - NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/DefaultConceptGateway.java
   - NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports/ConceptStore.java
-  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/ConceptGatewaySemanticPolicy.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/inproc/InMemoryConceptStore.java
+  - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/JdbcBusinessConceptStore.java
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/service-base.mustache
 detail: |
-  WHAT: a concept with softDelete and an access.delete rule refuses the delete of a row the rule does not admit, but a row that WAS deleted (while its status allowed it) can be brought back by a caller whose
-  only credential is the coarse concept.delete permission, because restore goes straight to the store and never consults ConceptGatewaySemanticPolicy.isRowDeletable (or any rule).
-  WHY IT MATTERS: low today. Of the workshop packs only 2 declare softDelete at all (counted 2026-12-01; none of the five packs re-issued with access.delete does), and no generated screen calls restore for a role that could not delete the row. It becomes a real hole the day a pack combines
-  softDelete with access.delete to keep history: a manager who may delete a DRAFT row could also revive a row an admin deleted.
-  DECISION NEEDED (owner): gate restore by the SAME access.delete rule (judged on the stored, deleted row), or by access.write, or leave it to the coarse permission and say so in the guide. Default
-  recommendation: the same access.delete rule, because "who may remove a row" and "who may bring it back" should not differ silently.
-  NOT DONE: nothing is changed here. The workshop guide says restore is not gated yet (guide bullet "Who may DELETE a row").
+  WHAT: a concept with softDelete and an access.delete rule refused the delete of a row the rule did not admit, but a row that WAS deleted (while its status allowed it) could be brought back by a caller whose
+  only credential was the coarse concept.delete permission, because restore went straight to the store and never consulted ConceptGatewaySemanticPolicy.isRowDeletable (or any rule).
+  WHY IT MATTERED: low while no pack combined softDelete with access.delete; a real hole the day one did: a manager who may delete a DRAFT row could also revive a row an admin deleted.
+  DECISION (owner, 2026-12-01: "solve it"): the item's own default -- restore is judged by the SAME rule as the delete it undoes, on the stored, deleted row ("who may remove a row" and "who may bring it back" must not differ silently).
+  DONE: ConceptStore.findDeletedById (the one row every other read hides; default empty = nothing to restore, fail-closed for the gateway; implemented by the in-memory and JDBC stores, forwarded by the four decorators and
+  pinned by twin-pair rule concept-store-finddeleted-forwarding, because a forgotten forward would silently turn every restore into a 404). ConceptGateway.restore (fail-closed default like authorizeWrite): concept.delete
+  permission first, then isRowDeletable (access.delete, else access.write) on the deleted row, then the store clears the deletion; 403 ROW_SCOPE_DENIED, audit action CONCEPT_RESTORE; a live or missing row answers false (404) as
+  before; seeding bypasses the row rule. The generated service of a kernel-controlled soft-delete concept restores through the gateway (restoreWithConceptGateway); a concept the kernel does not control keeps the direct
+  call, as it has no authorization calls at all. Corpus: WidgetPostingSlot (dsl-conformance-max) is now softDelete.
+  VERIFICATION 2026-12-01: kernel DefaultConceptGatewayRestoreRuleTest 9/9 (every refusal paired with an admitted restore); generator ServiceBaseRestoreGateTest 3/3; runtimehost-core JdbcBusinessConceptStoreFindDeletedTest 3/3;
+  live probe cf-delete-rule-gates-the-restore-of-a-soft-deleted-row in a real generated app (alice may not restore a POSTED slot ADMIN deleted, bob may not restore alice's, ADMIN may, alice restores her own DRAFT one);
+  run_selected --level low green (169/169 behaviour probes, canary boot, exposure matrix, twin-pair, DSL coverage). The pack workshop guide (outside the repo) and docs/reference/ROW_LEVEL_AUTHORIZATION.md now say restore is gated.
+  NOT RUN: whole kernel/runtimehost suites and the aiKnowledge gate (daily gate).
+guard:
+  kind: test
+  ref: NPDevKernel/kernel/src/test/java/com/npdev/kernel/concepts/DefaultConceptGatewayRestoreRuleTest.java
+  asserts: a declared access.delete refuses the restore of a row the caller may not delete, the owner restores a row the rule admits, a non-owner is refused, an absent delete rule leaves the write rule governing the restore, seeding bypasses it, a live or missing id answers false, the port default denies
+  provenRed: true

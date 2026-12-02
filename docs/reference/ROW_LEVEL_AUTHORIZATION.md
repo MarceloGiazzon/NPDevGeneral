@@ -258,7 +258,10 @@ row afterwards. `access.delete` closes that gap. It is optional:
   delete, the same as for a missing id (measured by probe `cf-delete-rule-answer-for-a-caller-who-cannot-read-the-row`).
 - **Soft delete, flows, batch, aggregates, panels:** all reach the same `gateway.delete`, so they obey the rule
   with no extra code. A flow marked `runAs: "system"` must be admitted through `$user.isSystem`.
-  `restore` of a soft-deleted row is not gated by it (follow-up).
+  `restore` of a soft-deleted row is judged by the same rule (`access.delete`, else `access.write`) on the stored,
+  deleted row (REG-365): refused with `403 ROW_SCOPE_DENIED` (audit action `CONCEPT_RESTORE`), while a row that is
+  live or missing still answers `404`. "Who may remove a row" and "who may bring it back" cannot differ silently
+  (probe `cf-delete-rule-gates-the-restore-of-a-soft-deleted-row`).
 - **A database cascade bypasses it.** With `onDelete: cascade` a parent's delete removes its children without
   consulting *their* `access.delete` or `parentField` write rule (`nullify` rewrites them the same way). The
   validator and the pack workshop lint WARN about this; guard the parent with `access.delete` or keep `onDelete: restrict`.

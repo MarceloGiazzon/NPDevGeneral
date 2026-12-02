@@ -1043,6 +1043,24 @@
         "NPDevContract/dsl/src/main/resources/schema/model.schema.json",
         "NPDevContract/dsl/resources/Schemas/model.schema.json"
       ]
+    },
+    {
+      "id": "concept-store-finddeleted-forwarding",
+      "citedBy": "REG-365",
+      "description": "The gateway judges a restore on the soft-deleted row (access.delete, else access.write), so every ConceptStore that stores or wraps a store must expose that row: ConceptStore.findDeletedById. Its default is EMPTY (honest for a store with no schema knowledge), which the gateway reads as 'nothing to restore' -- so a decorator that forwards restore() and forgets findDeletedById() does not fail loudly: restore silently answers 404 for every row of every concept behind it. The JDBC store and the in-memory store implement it; the four decorators (auditing, rollup, tenant-controlled, live-change) must forward it exactly as they forward restore(). Each carries the marker token in the comment of its override.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "npdev-store-finddeleted"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevKernel/kernel/src/main/java/com/npdev/kernel/inproc/InMemoryConceptStore.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/JdbcBusinessConceptStore.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/AuditingConceptStoreDecorator.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/RollupConceptStoreDecorator.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/TenantControlledConceptStoreDecorator.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/live/LiveChangeStoreDecorator.java"
+      ]
     }
   ]
 }

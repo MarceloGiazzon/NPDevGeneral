@@ -383,6 +383,12 @@ public final class InMemoryConceptStore implements ConceptStore {
     }
 
     @Override
+    public synchronized Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) { // REG-365 (npdev-store-finddeleted): the twin of restore()
+        String key = key(tenantId, conceptName, id);
+        return softDeletedKeys.contains(key) ? Optional.ofNullable(records.get(key)) : Optional.empty();
+    }
+
+    @Override
     public synchronized boolean restore(String tenantId, String conceptName, String id) {
         String key = key(tenantId, conceptName, id);
         if (!softDeletedKeys.contains(key) || !records.containsKey(key)) {

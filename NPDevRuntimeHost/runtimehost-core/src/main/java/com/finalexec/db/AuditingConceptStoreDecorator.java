@@ -92,6 +92,12 @@ public final class AuditingConceptStoreDecorator implements ConceptStore {
         return delegate.restore(tenantId, conceptName, id);
     }
 
+    /** REG-365 (npdev-store-finddeleted): forwards the read of a soft-deleted row (the one {@link #restore} brings back); the default is empty. */
+    @Override
+    public Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) {
+        return delegate.findDeletedById(tenantId, conceptName, id);
+    }
+
     /**
      * LNCH-5: forwards to the delegate's own {@code query} override (the JDBC adapter's SQL
      * push-down) rather than falling through to {@link ConceptStore}'s default (fetch-all + in-memory
