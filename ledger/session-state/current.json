@@ -1,17 +1,18 @@
 {
-  "closedAt": "2026-12-02T19:12:50.7207353Z",
+  "closedAt": "2026-12-02T21:08:12.2115207Z",
   "branch": "main",
-  "head": "099e206c6",
-  "headSubject": "docs(ledger): session handoff -- REG-368 follow-ups landed (Manager button, app menu link, team page maps), two model-map.js fixes",
-  "summary": "Fixed the NPDev CI Validation red (661002f40: the delete-hint test read PNG icons as UTF-8 in Linux walk order) and landed all owner-approved REG-368 follow-ups: grid/row Auto-layout for loose concepts (3ca25bf9a), Manager 0.13.48 Open the model map button, NPDev > Model map in the app menu for ADMIN/SUPERUSER, guide fix, model maps for every sample app run plus one map per app on the republished team page (67bbd2e4f; artifact C1DCG1YwkitCSj93BXv1sJ v6). Also fixed two model-map.js defects found on the way (same-namespace baked pages restored each other's arrangement; Share as page skipped scripts outside /npdev-model-map/).",
-  "nextStep": "Owner review, no code waiting: open the team page claude.ai/artifact/C1DCG1YwkitCSj93BXv1sJ and click a Model map link; start an app from D:\\WorkSpace\\NPDev\\Build\\manager-target\\release\\npdev-manager.exe (0.13.48) and press Open the model map. If he wants more of the model map, the only plan items left are section 7's extra views (role x concept access matrix, event choreography, pack version diff) in D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\MODEL_MAP_PLAN_2026-12-02\\PLAN.md -- ask which one before starting.",
-  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\MODEL_MAP_PLAN_2026-12-02\\PLAN.md",
+  "head": "d85a73a8b",
+  "headSubject": "feat(generator,cli,docs): model map gets three more views -- access matrix, event choreography, version comparison (REG-369)",
+  "summary": "Model map section-7 views landed (d85a73a8b, REG-369): access matrix (access-matrix.js), event choreography (event-map.js; graph gains flows[].trigger R9 + inbound[] R10, orchestrationRules not projected - removed in DSL 3.0), version comparison (version-diff.js + optional COMPARE_GRAPH marker + npdev model-map bake --compare). Built by 3 Sonnet agents on a shared seam (window.NPDevModelMap, ModelMapEmitter.PAGE_SCRIPTS). Lab + tests: D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\MODEL_MAP_VIEWS_2026-12-02.",
+  "nextStep": "Check GitHub CI on d85a73a8b. Owner review: open /model-map.html in an app (Access matrix / Events / Compare buttons). Offer: re-bake the 22 sample-app maps (backfill_model_maps.py --force, ~6 min) and republish the team page artifact C1DCG1YwkitCSj93BXv1sJ so it shows the new views -- ask before running.",
+  "plan": "",
   "blocked": "",
-  "verified": "GitHub: all 6 workflows SUCCESS on 67bbd2e4f (incl. NPDev CI Validation, red since 73953c213, and AI Knowledge Gate) and on 3ca25bf9a. Local: BusinessUiEmitterDeleteHintTest 2/2; ModelMapEmitterTest 5/5; OpsExecutionsPageTest 3/3; real regenerated dsl-conformance-max app: ADMIN sees and opens NPDev > Model map, USER alice does not, model-map.html#npdev-key= signs in; kit standalone + app-mode acceptance ALL PASSED (+ key hand-over with negative control on HEAD JS); same-namespace pages test (HEAD fails, new passes); team page over HTTP all checks PASS; layout measurements (conformance 29%->67% zoom, 0 overlaps); cargo test open_app_signed_in_tests 3/3; Manager render checker 411/411; release exe 0.13.48; check-ui-i18n, manager-i18n, version-bump, twin-pair 63/63, doc-inventory, no-markdown-reads, panel-provenance OK; staged generator jar == repo. NOT RUN: canary, exposure-matrix (no API change).",
+  "verified": "none",
   "dirtyCount": 0,
   "dirtyFiles": [],
   "unpushed": 0,
   "landedCommits": [
-    "099e206c6 docs(ledger): session handoff -- REG-368 follow-ups landed (Manager button, app menu link, team page maps), two model-map.js fixes"
+    "d85a73a8b feat(generator,cli,docs): model map gets three more views -- access matrix, event choreography, version comparison (REG-369)",
+    "5d35b44b0 docs(ledger): session close -- CI green on 67bbd2e4f, REG-368 follow-ups done"
   ]
 }
