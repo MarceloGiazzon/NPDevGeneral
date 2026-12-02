@@ -1,20 +1,21 @@
 {
-  "closedAt": "2026-12-02T07:34:32.2992985Z",
+  "closedAt": "2026-12-02T16:36:20.3529891Z",
   "branch": "main",
-  "head": "c0da9b83d",
-  "headSubject": "feat(generator,runtimehost,cli): model map -- /model-map draws every app's model, views in the app or as files, standalone pages for packs (REG-368)",
-  "summary": "Implemented the model map (REG-368) from the plan kit and pushed c0da9b83d: every generated app has /model-map (ADMIN-only API, ELK layout in the browser, views saved in the app or as files, shared page), npdev model-map bake, and the pack workshop bakes each test run's pack map into the evidence. Found and fixed two defects the plan missed: ModelMapController had no @Autowired on its public constructor so no app booted, and the workshop verdict schema refused the new model-map step (3 tests added). Also added the two reserved web names to relay-ingest-policy.json.",
-  "nextStep": "The owner opens /model-map in one of his apps (screenshots in D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\MODEL_MAP_PLAN_2026-12-02\\tests\\out-live\\ and the baked pack page D:\\WorkSpace\\NPDev\\PackWorkshop\\runs\\rentals@1.2.0\\20261202-070537\\model-map\\model-map.html). Then optional follow-ups from the plan section 7, asking first: a link from the Manager run screen, baking the map into each sample-app run, a grid layout for packs with many unconnected concepts, and run-boundary-lock-check.ps1 which fails on 25+ unclassified runtimehost-core controllers (not ours).",
-  "plan": "",
+  "head": "3ca25bf9a",
+  "headSubject": "feat(generator,manager): model map packs loose concepts in rows; the Manager opens it signed in (REG-368 follow-ups)",
+  "summary": "Fixed the NPDev CI Validation red (661002f40): BusinessUiEmitterDeleteHintTest read every generated file as UTF-8 and hit the PWA PNG icons first in Linux walk order; it now reads only sorted .js/.html. Then the two owner-approved REG-368 follow-ups (3ca25bf9a): model-map.js Auto-layout packs loose concepts and unlinked packs in rows (pieces laid out alone, islands of linked packs through ELK, rows sized to fit the stage) instead of one tall column; and Manager 0.13.47 has a Model map link on Start and stop (under Advanced, next to Widgets) that opens model-map.html signed in (open_app_signed_in takes an optional plain page name; the map takes #npdev-key= like the business screen). Restaged AppGen generator-runtime with the new model-map.js; kit copies (page + repo-overlay + manifest) synced.",
+  "nextStep": "Owner looks at the new map: build or rebuild any app (the staged runtime already carries the new model-map.js), start it from the Manager (Build\\manager-target\\release\\npdev-manager.exe, 0.13.47), Start and stop > Advanced > Model map, press Auto-layout. Optional follow-ups, ask first: move the Model map link next to Open in the browser (it sits under Advanced); fix docs/content/npdev-feature-guide.yml, which says /model-map while the page is only served at /model-map.html (regenerate the feature guide md/json after); the plan section 7 items left (back-office menu link, baking the map into sample-app runs, more views).",
+  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\MODEL_MAP_PLAN_2026-12-02\\PLAN.md",
   "blocked": "",
-  "verified": "Generator tests 4+4+7+16, ModelMapControllerTest 4/4 in an assembled app, CLI 20 + workshop 122(+3), live dsl-conformance-max parity OK and browser test ALL PASSED 33 checks with ADMIN and USER key, pack rentals@1.2.0 PROBED with model-map PASS and baked page ALL PASSED 7 checks, run_selected low green (169/169 probes, ride-hailing 142/142). NOT RUN: full gate, run-shell-scenarios.",
-  "dirtyCount": 0,
-  "dirtyFiles": [],
+  "verified": "GitHub on 3ca25bf9a: all 6 workflows SUCCESS incl. NPDev CI Validation (run 46919467874, red since 73953c213) and AI Knowledge Gate. Local: BusinessUiEmitterDeleteHintTest 2/2; baked-page layout measurements (conformance 29%->67% zoom, synthetic 36%->70%, ride-hailing 106%->107%, 0 box/frame overlaps, 0 page errors); kit standalone test ALL PASSED x3 (+focus labeling/shipping; focus approvals fails identically on HEAD JS - no dependencies to mark); kit app-mode acceptance ALL PASSED against a mock serving the repo JS + 5 key hand-over checks (negative control: HEAD JS fails them); cargo test open_app_signed_in_tests 3/3; check-manager-ui-render 411/411; check-manager-i18n, check-ui-i18n, check-twin-pair-consistency 63/63, check-manager-version-bump OK; release exe rebuilt 0.13.47; staged generator jar model-map.js md5 == repo. NOT RUN: canary/exposure-matrix/dsl-conformance-max-generate (no generated Java/model change).",
+  "dirtyCount": 2,
+  "dirtyFiles": [
+    " M ledger/session-state/current.json",
+    " M ledger/session-state/history.jsonl"
+  ],
   "unpushed": 0,
   "landedCommits": [
-    "c0da9b83d feat(generator,runtimehost,cli): model map -- /model-map draws every app's model, views in the app or as files, standalone pages for packs (REG-368)",
-    "2e2dba4b4 fix(dsl): read a pack-qualified name as one name in semantic diagnostics (REG-367 follow-up)",
-    "4b2e2120d feat(dsl): report the default-deny error in the same validator round as the schema errors (REG-367); close REG-361",
-    "16ce1cb3b docs(ledger): session handoff -- REG-365/366 closed, ROUND2 sample apps built, daily full gate green; coverage floors ratcheted up"
+    "3ca25bf9a feat(generator,manager): model map packs loose concepts in rows; the Manager opens it signed in (REG-368 follow-ups)",
+    "661002f40 fix(generator): read only the generated text files in BusinessUiEmitterDeleteHintTest"
   ]
 }
