@@ -56,6 +56,9 @@ class ModelValidatorMainSchemaRefusalTest {
                 .findFirst().orElse(null);
         assertNotNull(defaultDeny, "the default-deny error must arrive with the schema error: " + diagnostics);
         assertEquals(ValidationLayer.SEMANTIC, defaultDeny.getLayer());
+        assertEquals("Ride", defaultDeny.getConcept());
+        assertEquals("concepts[Ride]", defaultDeny.getPath());
+        assertEquals("missing_access_rule", defaultDeny.getCode());
         assertTrue(defaultDeny.getSuggestedFix() != null && defaultDeny.getSuggestedFix().contains("Ride"), defaultDeny.toString());
     }
 

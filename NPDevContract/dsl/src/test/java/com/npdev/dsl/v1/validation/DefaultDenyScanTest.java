@@ -110,6 +110,8 @@ class DefaultDenyScanTest {
                 Map.of("identity::Credential", "identity", "payments::Charge", "payments"));
         assertEquals(1, scanned.size(), scanned.toString());
         assertTrue(scanned.get(0).getMessage().startsWith("Concept payments::Charge has no read/write rule"), scanned.toString());
+        assertEquals("payments::Charge", scanned.get(0).getConcept(), "the whole qualified name, not the pack id");
+        assertEquals("concepts[payments::Charge]", scanned.get(0).getPath());
     }
 
     @Test

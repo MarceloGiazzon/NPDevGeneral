@@ -16,18 +16,29 @@ final class ValidationDiagnosticNormalizer {
     /** B13 conversions: {@code conversions[i].claims[j] conversion_unknown_field: detail} (ConversionValidation). */
     private static final Pattern CONVERSION_PATTERN =
             Pattern.compile("^(conversions\\[\\d+\\][^\\s:]*)\\s+(conversion_[a-z_]+)\\s*:\\s*(.+)$", Pattern.DOTALL);
+    /**
+     * One declared name as it appears in a message: a plain name, or a pack-qualified one ({@code payments::Charge}).
+     * The qualifier is part of the name -- a name group that stopped at the first colon read {@code payments::Charge}
+     * as the concept {@code payments} with the detail {@code :Charge ...}, so every semantic error on a concept (or
+     * flow, capability, event) that a pack contributed carried the pack id as its {@code concept}, a {@code path} to
+     * something that does not exist and the generic {@code concept_error} code (REG-367 follow-up).
+     */
+    private static final String QUALIFIED_NAME = "[^\\s:]+(?:::[^\\s:]+)*";
     private static final Pattern CONCEPT_FIELD_PATTERN =
-            Pattern.compile("^Concept\\s+([^\\s:]+)\\s+field\\s+([^\\s:]+)\\s*:\\s*(.+)$");
+            Pattern.compile("^Concept\\s+(" + QUALIFIED_NAME + ")\\s+field\\s+([^\\s:]+)\\s*:\\s*(.+)$");
     private static final Pattern CONCEPT_INVARIANT_PATTERN =
-            Pattern.compile("^Concept\\s+([^\\s:]+)\\s+invariant\\s+([^:]+)\\s*:\\s*(.+)$");
+            Pattern.compile("^Concept\\s+(" + QUALIFIED_NAME + ")\\s+invariant\\s+([^:]+)\\s*:\\s*(.+)$");
+    /** Default deny (RoleValidation.reportDefaultDeny): the name is followed by a sentence, not by a colon, so no other concept pattern can see it. */
+    private static final Pattern CONCEPT_NO_ACCESS_RULE_PATTERN =
+            Pattern.compile("^Concept\\s+(" + QUALIFIED_NAME + ")\\s+has no read/write rule and roles exist\\b.*$", Pattern.DOTALL);
     private static final Pattern CONCEPT_PATTERN =
-            Pattern.compile("^Concept\\s+([^\\s:]+)\\s*:\\s*(.+)$");
+            Pattern.compile("^Concept\\s+(" + QUALIFIED_NAME + ")\\s*:\\s*(.+)$");
     private static final Pattern FLOW_PATTERN =
-            Pattern.compile("^Flow\\s+([^\\s:]+)\\s*:\\s*(.+)$");
+            Pattern.compile("^Flow\\s+(" + QUALIFIED_NAME + ")\\s*:\\s*(.+)$");
     private static final Pattern CAPABILITY_PATTERN =
-            Pattern.compile("^Capability\\s+([^\\s:]+)(?:\\s+operation\\s+([^\\s:]+))?\\s*:\\s*(.+)$");
+            Pattern.compile("^Capability\\s+(" + QUALIFIED_NAME + ")(?:\\s+operation\\s+([^\\s:]+))?\\s*:\\s*(.+)$");
     private static final Pattern EVENT_PATTERN =
-            Pattern.compile("^Event\\s+([^\\s:]+)\\s*:\\s*(.+)$");
+            Pattern.compile("^Event\\s+(" + QUALIFIED_NAME + ")\\s*:\\s*(.+)$");
     private static final Pattern DUPLICATE_CONCEPT_PATTERN =
             Pattern.compile("^Duplicate concept name:\\s*(.+)$");
     private static final Pattern DUPLICATE_CAPABILITY_PATTERN =
@@ -180,6 +191,27 @@ final class ValidationDiagnosticNormalizer {
                     "concepts",
                     ruleName,
                     suggestedFixFor(safeMessage, code, concept, null, ruleName),
+                    helpKeyFor(safeMessage, "validation.semantic." + code),
+                    boundaryId
+            );
+        }
+
+        Matcher noAccessRuleMatcher = CONCEPT_NO_ACCESS_RULE_PATTERN.matcher(safeMessage);
+        if (noAccessRuleMatcher.matches()) {
+            String concept = noAccessRuleMatcher.group(1);
+            String code = "missing_access_rule";
+            return new ValidationDiagnostic(
+                    ValidationLayer.SEMANTIC,
+                    severity,
+                    code,
+                    safeMessage,
+                    SEMANTIC_SOURCE_MODULE,
+                    "concepts[" + concept + "]",
+                    concept,
+                    null,
+                    "concepts",
+                    null,
+                    suggestedFixFor(safeMessage, code, concept, null, null),
                     helpKeyFor(safeMessage, "validation.semantic." + code),
                     boundaryId
             );

@@ -46,9 +46,17 @@ detail: |
   dsl module suite passes (257 classes, 1,604 tests, 0 failures) and the twin-pair check passes (62 rules).
   NOT MEASURED, STATED PLAINLY: the saving in tokens with a real model (no bench run was made; the clinic bench's earlier first answers were rejected by default deny ALONE, which this does not change -- the round is saved only
   when the first answer ALSO carries a schema error, as in the 2026-11-28 runs where two of three first answers failed on a schema error of their own inline flow first). The scan covers default deny only: every other
-  semantic error (reference integrity, flows, panels) still waits for the schema errors to be fixed, because it needs the AST. NOTICED, NOT CHANGED: the `concept` field of a default-deny diagnostic is "notification" for
-  `notification::OutgoingMessage` and null for an unqualified name such as `Ride` (ValidationDiagnosticNormalizer's concept patterns stop at the first colon and this message shape matches none); the AST reader has the same
-  behaviour, so the two readers agree, but a consumer that filters on `concept` will not find these.
+  semantic error (reference integrity, flows, panels) still waits for the schema errors to be fixed, because it needs the AST.
+  FOLLOW-UP FIXED 2026-12-02 (the owner asked whether the `concept` field of a default-deny diagnostic was a bug: it was, and wider than that message). ValidationDiagnosticNormalizer's name groups stopped at the first
+  colon, so for EVERY semantic error about a concept, flow, capability or event that a pack contributed (a name with `::`) the pack id became the `concept`, the `path` pointed at `concepts[notification]` (nothing is
+  called that) and the code fell to the generic one; a default-deny error on an unqualified name such as `Ride` matched no pattern at all (no concept, no path, generic semantic_validation_error). MEASURED on the clinic
+  model before the fix: code concept_error, concept `notification`, path `concepts[notification]`. FIXED in one place: a QUALIFIED_NAME fragment shared by the six name patterns (concept, concept field, concept
+  invariant, flow, capability, event) plus a pattern and the new code `missing_access_rule` for the default-deny message. AFTER, same model: concept `notification::OutgoingMessage`, path
+  `concepts[notification::OutgoingMessage]`, code `missing_access_rule`; the unqualified `Ride` now carries concept `Ride` and path `concepts[Ride]`; the message text, the error and warning counts and the scan's equality
+  with the semantic phase are unchanged. ValidationDiagnosticNormalizerQualifiedNameTest (11 tests): with the old name group 5 go RED and the unqualified shapes stay green; the whole dsl suite passes (258 classes, 1,615
+  tests, 0 failures). CONSUMERS OF THE CODE VALUES, searched across the repo: schemas/ai/model-validation-report.schema.json types `code` as a free string (unknown_reference_target is only its example);
+  RuntimeMetadataValidationControllerStandaloneTest asserts unknown_reference_target for an UNQUALIFIED concept, whose reading is unchanged (not run here: it needs an assembled app, and the fix does not touch that shape);
+  nothing else reads them. scripts/ai/failure_signatures.py groups failures by code, so the signature of an error on a pack concept changes once, from `code:concept_error` to its specific code.
 guard:
   kind: test
   ref: NPDevContract/dsl/src/test/java/com/npdev/dsl/v1/cli/ModelValidatorMainSchemaRefusalTest.java#aSchemaErrorAndAMissingAccessRuleComeBackInTheSameRound
