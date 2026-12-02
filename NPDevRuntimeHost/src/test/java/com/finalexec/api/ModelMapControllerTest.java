@@ -129,6 +129,12 @@ class ModelMapControllerTest {
         byte[] huge = new byte[ModelMapController.MAX_VIEW_BYTES + 1];
         java.util.Arrays.fill(huge, (byte) ' ');
         mvc.perform(put("/api/admin/model-map/views/saved/ok").content(huge)).andExpect(status().isPayloadTooLarge());
-        assertTrue(!Files.exists(saved) || Files.list(saved).findAny().isEmpty(), "nothing was written by a refused request");
+        boolean nothingWritten = true;
+        if (Files.exists(saved)) {
+            try (var paths = Files.list(saved)) { // closed: an open directory stream leaves the folder locked on Windows
+                nothingWritten = paths.findAny().isEmpty();
+            }
+        }
+        assertTrue(nothingWritten, "nothing was written by a refused request");
     }
 }
