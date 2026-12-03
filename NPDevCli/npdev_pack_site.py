@@ -14,7 +14,9 @@ site, a sub-folder or a local web server alike):
 No page per pack carries the 1.7 MB map: the map is data (model-graph.json, tens of KB) drawn by the one viewer; with the
 viewer opened as `viewer.html?graph=<path>&compare=<path>` (npdev-model-graph.v1 documents of THIS site only).
 
-The build REFUSES while the staged folders hold anything private (npdev_pack_scrub: secrets, real e-mails, local paths,
+`--only <pack> ...` builds just those packs (every staged version of each), for a first publish of a few; the folder is meant to
+live at site/ of the public repo and be deployed by the Pages workflow template pack-site/pages-workflow.yml (GitHub Actions, no
+branch). The build REFUSES while the staged folders hold anything private (npdev_pack_scrub: secrets, real e-mails, local paths,
 screenshot metadata) -- nothing reaches the site that `npdev pack workshop scan` would flag. It never publishes: the folder is
 the thing the owner pushes. The viewer comes from a GENERATED app (the generator is the only producer of that page and of its
 strings), so `--assets-from` names one; an app generated before the viewer hooks existed is refused.
@@ -273,13 +275,21 @@ def _index_html(rows: list[dict]) -> str:
             "<th>proved</th></tr></thead><tbody>" + "".join(body) + f"</tbody></table></main><script src='assets/filter.js'></script></html>\n")
 
 
-def build(packs_dir: Path, out: Path, assets_from: Path) -> dict:
-    """Build the site folder from <workshop>/npr-staging/packs. Raises SiteError for anything that must stop the build."""
+def build(packs_dir: Path, out: Path, assets_from: Path, only: list[str] | None = None) -> dict:
+    """Build the site folder from <workshop>/npr-staging/packs. Raises SiteError for anything that must stop the build.
+    `only`: build just these pack ids (every staged version of each, so the comparison with the previous version stays); the
+    privacy scan then covers exactly those packs. An id that is not staged is a refusal, never a silently smaller site."""
     packs_dir = Path(packs_dir)
-    staged = npdev_pack_scrub.staged_versions(packs_dir)
+    only = list(dict.fromkeys(only)) if only else None
+    if only is not None:
+        known = {pack_id for pack_id, _, _ in npdev_pack_scrub.staged_versions(packs_dir)}
+        unknown = [pack_id for pack_id in only if pack_id not in known]
+        if unknown:
+            raise SiteError(f"not staged: {', '.join(unknown)} (staged: {len(known)} pack(s); `npdev pack workshop status` lists them)")
+    staged = npdev_pack_scrub.staged_versions(packs_dir, only=only)
     if not staged:
         raise SiteError(f"nothing staged in {packs_dir}; `npdev pack workshop promote` stages a pack")
-    scan = npdev_pack_scrub.scan_staging(packs_dir)
+    scan = npdev_pack_scrub.scan_staging(packs_dir, only=only)
     if scan["findings"]:
         raise SiteError("the staged packs hold something private, so no site was built:\n"
                         + npdev_pack_scrub.format_report(scan, limit=10) + "\nfix it (`npdev pack workshop scan --fix` rewrites paths)")
@@ -311,6 +321,7 @@ def build(packs_dir: Path, out: Path, assets_from: Path) -> dict:
 
     files = [p for p in out.rglob("*") if p.is_file()]
     return {"out": str(out), "packs": len(rows), "versions": len(staged),
+            "sharesPacked": (scripts / npdev_model_map.PACKED_LOADER).is_file(),   # False: the viewer's Share as page writes the plain 1.9 MB page
             "graphs": sum(1 for r in rows for v in r["versions"] if v["graph"]),
             "screens": sum(v["screens"] for r in rows for v in r["versions"]),
             "files": len(files), "bytes": sum(p.stat().st_size for p in files)}

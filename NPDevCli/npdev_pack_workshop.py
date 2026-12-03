@@ -1571,6 +1571,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     site.add_argument("--out", required=True, help="folder to build (new or empty, or one this command made before)")
     site.add_argument("--assets-from", required=True, dest="assets_from",
                       help="a GENERATED app (or its resources folder) made by a current NPDev: its /model-map page and scripts become the shared viewer")
+    site.add_argument("--only", nargs="+", default=None, metavar="PACK",
+                      help="build just these pack ids (every staged version of each; the privacy scan covers exactly them): a first "
+                           "publish of a few packs. An id that is not staged is refused")
     site.add_argument("--root", default=None, help="workshop root")
     site.add_argument("--json", action="store_true")
     import npdev_pack_slice
@@ -1596,7 +1599,7 @@ def main(cli, args: argparse.Namespace) -> int:
         import npdev_pack_slice
         return npdev_pack_slice.main(cli, args, command)
     if command != "ingest":
-        print("usage: npdev pack workshop ingest [<zip> ...] [--downloads] | test <packId>[@version] | status [--batch id] | feedback <batch> | promote <pack>@<version> --confirm | scan [<pack>[@version]] [--latest] [--fix] | site --out <dir> --assets-from <app> | slice <packId> | take <answer> | trials", file=sys.stderr)
+        print("usage: npdev pack workshop ingest [<zip> ...] [--downloads] | test <packId>[@version] | status [--batch id] | feedback <batch> | promote <pack>@<version> --confirm | scan [<pack>[@version]] [--latest] [--fix] | site --out <dir> --assets-from <app> [--only <pack> ...] | slice <packId> | take <answer> | trials", file=sys.stderr)
         return 2
     root = workshop_root(cli, args.root)
     zips = [Path(z) for z in args.zips]
@@ -1658,14 +1661,20 @@ def _main_site(cli, args: argparse.Namespace) -> int:
     import npdev_pack_site
     root = workshop_root(cli, args.root)
     try:
-        result = npdev_pack_site.build(root / "npr-staging" / "packs", Path(args.out).expanduser(), Path(args.assets_from).expanduser())
+        result = npdev_pack_site.build(root / "npr-staging" / "packs", Path(args.out).expanduser(), Path(args.assets_from).expanduser(),
+                                       only=args.only)
     except npdev_pack_site.SiteError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2) if args.json else
           f"site built at {result['out']}: {result['packs']} pack(s), {result['versions']} version page(s), {result['graphs']} model map(s), "
           f"{result['screens']} screenshot(s), {result['files']} file(s), {result['bytes'] / 1048576:.1f} MB\n"
-          f"(open it through a web server, not file://: the viewer reads its graphs from the same site; nothing was published)")
+          f"(open it through a web server, not file://: the viewer reads its graphs from the same site; nothing was published)\n"
+          f"to publish: put this folder at site/ of the public pack repo and add the Pages workflow "
+          f"{Path(npdev_pack_site.ASSET_SOURCE / 'pages-workflow.yml')} as .github/workflows/pages.yml (the push is yours)"
+          + ("" if result["sharesPacked"] else
+             "\nnote: the viewer's assets come from an app generated before packed-loader.js existed, so its Share as page writes the "
+             "plain 1.9 MB page; generate an app again with a current NPDev for the packed one"))
     return 0
 
 

@@ -175,6 +175,46 @@ class SiteTest(unittest.TestCase):
         self.build()
         self.assertEqual(first, digest())
 
+    def test_only_builds_just_the_named_packs_with_every_version_of_each(self):
+        result = site.build(self.packs, self.out, self.res, only=["alpha"])
+        self.assertEqual((result["packs"], result["versions"]), (1, 2))
+        self.assertTrue((self.out / "p/alpha/1.0.0/index.html").is_file())
+        self.assertTrue((self.out / "p/alpha/1.0.1/index.html").is_file())
+        self.assertFalse((self.out / "p/beta").exists())
+        self.assertNotIn("beta", self.read("index.html"))
+        self.assertIn("what changed since 1.0.0", self.read("p/alpha/1.0.1/index.html"))   # the comparison survives the subset
+
+    def test_only_an_unstaged_pack_is_a_refusal_not_a_smaller_site(self):
+        with self.assertRaises(site.SiteError) as ctx:
+            site.build(self.packs, self.out, self.res, only=["alpha", "nope"])
+        self.assertIn("nope", str(ctx.exception))
+        self.assertFalse(self.out.exists())
+
+    def test_only_scans_exactly_the_packs_it_publishes(self):
+        write(self.packs / "beta" / "1.0.0" / "evidence" / "logs" / "start.log", f"Authorization: Bearer {JWT}\n")
+        site.build(self.packs, self.out, self.res, only=["alpha"])           # beta is not published: its finding does not block
+        self.assertTrue((self.out / "p/alpha/1.0.1/index.html").is_file())
+        with self.assertRaises(site.SiteError):
+            site.build(self.packs, self.out, self.res, only=["beta"])
+        with self.assertRaises(site.SiteError):
+            self.build()                                                       # all of them: still blocked
+
+    def test_the_result_says_whether_the_viewer_shares_packed_pages(self):
+        self.assertFalse(self.build()["sharesPacked"])
+        write(self.res / "static" / "npdev-model-map" / "packed-loader.js", "// loader\n")
+        self.assertTrue(self.build()["sharesPacked"])
+
+    def test_the_pages_workflow_template_deploys_the_built_folder_with_no_branch(self):
+        text = (site.ASSET_SOURCE / "pages-workflow.yml").read_text(encoding="utf-8")
+        body = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+        self.assertIn("uses: actions/deploy-pages@v4", body)
+        self.assertIn("uses: actions/upload-pages-artifact@v3", body)
+        self.assertIn("path: site", body)                       # the folder `site --out` builds, published as it is
+        self.assertIn("pages: write", body)
+        self.assertIn("branches: [main]", body)                 # the only branch there is
+        self.assertNotIn("gh-pages", body)
+        self.assertNotIn("secrets.", body)                      # nothing in it reads a secret
+
     def test_nothing_staged_is_a_refusal(self):
         shutil.rmtree(self.packs)
         with self.assertRaises(site.SiteError):

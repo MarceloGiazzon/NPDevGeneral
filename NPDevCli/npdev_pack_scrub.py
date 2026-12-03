@@ -230,14 +230,18 @@ def _version_key(version: str) -> tuple:
     return tuple(int(part) for part in version.split("."))
 
 
-def staged_versions(packs_dir: Path, pack: str | None = None, version: str | None = None, latest_only: bool = False):
-    """[(pack id, version, folder)] under <workshop>/npr-staging/packs, oldest version first within a pack."""
+def staged_versions(packs_dir: Path, pack: str | None = None, version: str | None = None, latest_only: bool = False,
+                    only: "list[str] | tuple[str, ...] | None" = None):
+    """[(pack id, version, folder)] under <workshop>/npr-staging/packs, oldest version first within a pack.
+    `only`: keep just these pack ids (all their versions); the public site uses it for a first publish of a few packs."""
     out = []
     packs_dir = Path(packs_dir)
     if not packs_dir.is_dir():
         return out
     for pack_dir in sorted(p for p in packs_dir.iterdir() if p.is_dir()):
         if pack and pack_dir.name != pack:
+            continue
+        if only is not None and pack_dir.name not in only:
             continue
         versions = sorted((v.name for v in pack_dir.iterdir() if v.is_dir() and VERSION_DIR.match(v.name)), key=_version_key)
         if version:
@@ -249,9 +253,9 @@ def staged_versions(packs_dir: Path, pack: str | None = None, version: str | Non
 
 
 def scan_staging(packs_dir: Path, pack: str | None = None, version: str | None = None, latest_only: bool = False,
-                 fix: bool = False, known: dict | None = None) -> dict:
+                 fix: bool = False, known: dict | None = None, only: "list[str] | tuple[str, ...] | None" = None) -> dict:
     """Scan every staged pack version selected. -> {"versions": n, "files": n, "findings": [...], "byRule": {...}, ...}."""
-    selected = staged_versions(packs_dir, pack, version, latest_only)
+    selected = staged_versions(packs_dir, pack, version, latest_only, only)
     findings: list[dict] = []
     files = fixed_files = fixed_paths = 0
     unscanned: dict[str, int] = {}

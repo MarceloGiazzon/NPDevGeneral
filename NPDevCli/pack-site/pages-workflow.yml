@@ -1,0 +1,40 @@
+# Template (REG-370): the GitHub Pages deploy workflow of the public pack repo (NPR).
+#
+# Copy it to <NPR>/.github/workflows/pages.yml and put the folder `npdev pack workshop site` builds at <NPR>/site/ on main.
+# It publishes that folder as it is (the site is already built: static files with relative links, nothing to compile), through
+# GitHub Actions: NO gh-pages branch, no /docs folder, no other branch. In the NPR repo settings, Pages > Source must be set to
+# "GitHub Actions" once (a repository setting: only the owner can change it). Nothing here runs the NPDev tools or reads secrets.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# one deploy at a time; a newer push waits for the running one instead of cancelling it half way
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
