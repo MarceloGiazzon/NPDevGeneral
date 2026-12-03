@@ -1,10 +1,10 @@
 {
-  "closedAt": "2026-12-03T17:56:41.6185324Z",
+  "closedAt": "2026-12-03T18:37:50.4747058Z",
   "branch": "main",
-  "head": "b2f01c77e",
-  "headSubject": "feat(packs): the dental-clinic solution brings identity itself; refresh the pack-catalog snapshot (it was stale for the 11 wave-10 packs)",
-  "summary": "identity moved INTO the dental-clinic solution (roadmap includes/requires, pack regenerated 1.0.0 with 8 packs, ladder SECURE, re-promoted by machine, preview site rebuilt) and an app of dental-clinic ALONE rebuilt for real: 24 packs, up 48 s, seed 134/134, walkthrough 12/12, 52 screenshots, 0 console errors, 136 s. Repo snapshot pack-catalog.json/pack-tree.html refreshed (was stale for the 11 wave-10 packs). 25 of 31 solutions still lack identity in their closure (owner not yet asked to change them). realty app unchanged (already green). NOT run: full gate, Java tests, boot of the other 29 bundles. Nothing sent to the NPR.",
-  "nextStep": "Owner decides whether identity goes into the other 25 solutions (list in memory solutions-31-built-2026-12-03); then REG-370 steps 1-5 for the first public release; NPR publish PAUSED; a solution goes public only after every member pack does",
+  "head": "dd67a8bbf",
+  "headSubject": "feat(packs): every solution now brings identity (25 more), so an app made of one solution alone can sign people in",
+  "summary": "identity added to the other 25 solutions: all 31 closures now contain identity. Done via PackWorkshop/wave11/src/add_identity.py (roadmap includes/requires/summary, round-trip-safe), catalog snapshot refreshed with build-pack-catalog-view.py --out, build_solutions.py regenerated, 25 re-laddered SECURE, 25 re-promoted by machine (none refused), preview site rebuilt (31 pages scanned, 0 problems). Booted for real after the change: only dental-clinic (earlier). The 25 changed bundles were validated, NOT booted; the other solutions were never booted. NOT run: full gate, Java tests. Nothing sent to the NPR.",
+  "nextStep": "Owner acts for the first public release (REG-370 steps 1-5 in D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml); NPR publish PAUSED; a solution goes public only after every member pack does; optional: boot a few more bundles (inn, retail-sol) with build_solution_app.py",
   "plan": "",
   "blocked": "",
   "verified": "none",
@@ -12,7 +12,7 @@
   "dirtyFiles": [],
   "unpushed": 1,
   "landedCommits": [
-    "b2f01c77e feat(packs): the dental-clinic solution brings identity itself; refresh the pack-catalog snapshot (it was stale for the 11 wave-10 packs)",
-    "7d5516871 docs(ledger): session handoff -- dental-clinic and realty solutions built and booted for real"
+    "dd67a8bbf feat(packs): every solution now brings identity (25 more), so an app made of one solution alone can sign people in",
+    "b2d046b28 docs(ledger): session handoff -- identity inside the dental-clinic solution, app rebuilt for real"
   ]
 }
