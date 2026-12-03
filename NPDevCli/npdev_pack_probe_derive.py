@@ -104,7 +104,12 @@ def build_body(concept: dict, ref_vars: dict | None = None) -> tuple[dict | None
             values = field.get("enumValues") or []
             if not values:
                 return None, f"enum field {name} lists no values"
-            body[name] = values[0]
+            first = values[0]
+            if isinstance(first, dict):   # an option may be {value, label}: the body carries the value, not the object
+                first = first.get("value")
+                if not isinstance(first, str) or not first:
+                    return None, f"enum field {name} has an option with no value"
+            body[name] = first
         elif kind == "boolean":
             body[name] = True
         elif kind in ("integer", "int", "long"):

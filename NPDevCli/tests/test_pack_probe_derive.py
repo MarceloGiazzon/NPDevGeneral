@@ -49,6 +49,20 @@ class BuildBody(unittest.TestCase):
         self.assertEqual(why, "")
         self.assertEqual(body, {"name": "p${rand}", "kind": "A", "qty": 3, "price": 1.0, "on": "2026-01-15"})
 
+    def test_an_enum_option_with_a_label_sends_its_value_not_the_object(self):
+        # notification@2.0.0 declares enumValues as {value, label} objects; the first probe sent the whole object
+        # and the app answered 400 "Invalid enum value" (found on the public built-ins, 2026-12-03)
+        body, why = derive.build_body(concept(fields=[
+            {"name": "status", "type": "enum", "required": True, "enumValues": [
+                {"value": "pending", "label": {"default": "Pending", "en": "Pending"}},
+                {"value": "sent", "label": {"default": "Sent"}}]}]))
+        self.assertEqual(why, "")
+        self.assertEqual(body, {"status": "pending"})
+        body, why = derive.build_body(concept(fields=[
+            {"name": "status", "type": "enum", "required": True, "enumValues": [{"label": {"default": "x"}}]}]))
+        self.assertIsNone(body)
+        self.assertIn("status", why)
+
     def test_refuses_what_it_cannot_fill(self):
         body, why = derive.build_body(concept(fields=[{"name": "boss", "type": "reference", "required": True}]))
         self.assertIsNone(body)
