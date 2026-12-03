@@ -506,11 +506,19 @@ def compose_scratch(pack_id: str, scratch: Path, find) -> tuple[Path, list[str],
     (scratch / "packs").mkdir(parents=True)
     roles: set[str] = set()
     caps: set[str] = set()
+    named_scopes: list[str] = []      # property scopes a composed pack's properties are settable at
+    declared_scopes: set[str] = set()   # ... and the ones a composed pack declares itself
     for pid in order:
         text = find(pid).read_text(encoding="utf-8")
         (scratch / "packs" / pid).mkdir()
         (scratch / "packs" / pid / "pack.json").write_text(text, encoding="utf-8")
         roles |= set(re.findall(r"role\('([A-Za-z0-9_-]+)'\)", text))
+        doc_for_scopes = json.loads(text)
+        for prop in doc_for_scopes.get("properties") or []:
+            for scope in (prop.get("settableAt") or []) if isinstance(prop, dict) else []:
+                if isinstance(scope, str) and scope not in named_scopes:
+                    named_scopes.append(scope)
+        declared_scopes |= {s.get("name") for s in doc_for_scopes.get("propertyScopes") or [] if isinstance(s, dict)}
         requires = json.loads(text).get("requires") or {}
         # an AI-written pack is hostile input: a wrong shape is a sentence for the author, never a crash of the ladder
         # (2026-11-26 bench: a model wrote `requires` as a list and test_pack died with AttributeError)
@@ -538,6 +546,12 @@ def compose_scratch(pack_id: str, scratch: Path, find) -> tuple[Path, list[str],
         model["roles"] = [{"name": r.upper(), "concepts": dict(grants)} for r in sorted(roles)]
     if caps:
         model.setdefault("provides", {})["capabilities"] = sorted(caps)
+    # A scope a pack's property is settable at but no composed pack declares is the APPLICATION's to declare (a pack that declared it
+    # would add a second, pack-qualified root scope to every app that has its own): the consumer declares it, as the push gate's probe
+    # (npdev_relay_pack.probe_model) already does -- tracing@2.0.0 was refused here for `tenant` and passed there (REG-370, 2026-12-03).
+    host_scopes = [s for s in named_scopes if s not in declared_scopes and "::" not in s]
+    if host_scopes:
+        model["propertyScopes"] = [{"name": s} for s in host_scopes]
     if not target.get("concepts"):
         # a data-type / capability-only pack cannot validate alone: one probe concept, one field per domainType
         # (open on purpose: once a dependency brings roles, default-deny asks every concept for a rule, and this one belongs to the harness,

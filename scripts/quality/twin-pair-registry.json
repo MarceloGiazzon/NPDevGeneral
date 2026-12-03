@@ -1089,6 +1089,18 @@
         "NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/packed-loader.js",
         "NPDevCli/npdev_model_map.py"
       ]
+    },
+    {
+      "id": "pack-property-scopes-in-the-test-consumers",
+      "citedBy": "REG-370 (public pack pages: the built-ins run)",
+      "description": "A pack whose properties are settableAt a scope it does not declare (tracing@2.0.0: `tenant`) relies on the HOST application to declare the scope. The two consumers that import a pack alone must therefore declare it: the workshop's compose_scratch (npdev_pack_workshop.py, the composes rung) and the push gate's probe (npdev_relay_pack.py probe_model/stage_probe, `npdev pack push`). The push probe did and the workshop did not, so tracing was refused at the composes rung although it passes the push; a pack scope is NOT the fix (pack-qualified, it would become a second root scope in every app that declares its own).",
+      "kind": "field-in-all-files",
+      "trackedFields": ["settableAt", "propertyScopes"],
+      "caseSensitive": true,
+      "files": [
+        "NPDevCli/npdev_relay_pack.py",
+        "NPDevCli/npdev_pack_workshop.py"
+      ]
     }
   ]
 }

@@ -170,6 +170,21 @@ class LadderTest(unittest.TestCase):
         model = json.loads((Path(verdict["_run"]) / "compose" / "model.json").read_text(encoding="utf-8"))
         self.assertEqual(sorted(model["roles"][0]["concepts"]), ["base-thing::Address", "leads::Lead"])
 
+    def test_a_scope_the_properties_name_but_no_pack_declares_is_declared_by_the_consumer(self):
+        # tracing@2.0.0 sets its properties at `tenant` and declares no propertyScopes: the host application declares the scope, so
+        # the scratch consumer does (the push gate's probe already did); a scope the pack declares itself is not declared twice
+        props = [{"name": "t.on", "type": "boolean", "default": True, "settableAt": ["tenant", "desk"]}]
+        _put(self.root, _pack("tracer", properties=props, propertyScopes=[{"name": "desk", "from": "$user.desk"}]))
+        verdict = self.run_ladder("tracer")
+        model = json.loads((Path(verdict["_run"]) / "compose" / "model.json").read_text(encoding="utf-8"))
+        self.assertEqual(model["propertyScopes"], [{"name": "tenant"}])
+
+    def test_no_scope_is_added_when_no_property_names_one(self):
+        _put(self.root, _pack("plain-thing"))
+        verdict = self.run_ladder("plain-thing")
+        model = json.loads((Path(verdict["_run"]) / "compose" / "model.json").read_text(encoding="utf-8"))
+        self.assertNotIn("propertyScopes", model)
+
     def test_unresolvable_composition_is_rejected(self):
         _put(self.root, _pack("base-thing"))
         _put(self.root, _pack("leads", packs=[{"pack": "base-thing", "version": "1.0.0"}]))
