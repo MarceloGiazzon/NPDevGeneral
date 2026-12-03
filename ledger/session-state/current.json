@@ -1,18 +1,17 @@
 {
-  "closedAt": "2026-12-03T18:37:50.4747058Z",
+  "closedAt": "2026-12-03T18:38:50.3790706Z",
   "branch": "main",
-  "head": "dd67a8bbf",
-  "headSubject": "feat(packs): every solution now brings identity (25 more), so an app made of one solution alone can sign people in",
-  "summary": "identity added to the other 25 solutions: all 31 closures now contain identity. Done via PackWorkshop/wave11/src/add_identity.py (roadmap includes/requires/summary, round-trip-safe), catalog snapshot refreshed with build-pack-catalog-view.py --out, build_solutions.py regenerated, 25 re-laddered SECURE, 25 re-promoted by machine (none refused), preview site rebuilt (31 pages scanned, 0 problems). Booted for real after the change: only dental-clinic (earlier). The 25 changed bundles were validated, NOT booted; the other solutions were never booted. NOT run: full gate, Java tests. Nothing sent to the NPR.",
-  "nextStep": "Owner acts for the first public release (REG-370 steps 1-5 in D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml); NPR publish PAUSED; a solution goes public only after every member pack does; optional: boot a few more bundles (inn, retail-sol) with build_solution_app.py",
-  "plan": "",
-  "blocked": "",
-  "verified": "none",
+  "head": "d48c6d56f",
+  "headSubject": "docs(ledger): session handoff -- identity inside all 31 solutions",
+  "summary": "Closed wave 10 on main (521b702dd), then built the 31 roadmap solutions as concept-free packs (packs[] only; all 31 SECURE, staged by machine, preview site D:\\WorkSpace\\NPDev\\Build\\npr-site-solutions31), booted dental-clinic and realty as real apps, and put identity into every solution closure (dental-clinic fixed first, then the other 25); catalog snapshot refreshed.",
+  "nextStep": "Owner does the first public release himself: REG-370 steps 1-5 in D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml (NPR Pages source = GitHub Actions, clone the NPR, pack push per pack without then with --confirm-public from D:\\WorkSpace\\NPDev\\Build\\npr-publish-5\\publish-plan.json, build-ai-catalog, copy a site). I must not clone or push the NPR unless he asks. A solution goes public only after every member pack does. Optional proof first: boot inn and retail-sol, but D:\\WorkSpace\\NPDev\\PackWorkshop\\wave11\\src\\build_solution_app.py only knows solution-dental-clinic and solution-realty, so add APPS and SCRIPTS entries there before running it through scripts/ai/run_digest.py in the background.",
+  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml",
+  "blocked": "First public release needs the owner: the NPR Pages setting, the clone and every pack push --confirm-public are his acts (one confirmation per pack); NPR publish is paused by his decision.",
+  "verified": "Ran: CLI unit tests test_relay_pack_ingest 25 OK and test_pack_workshop_ingest 13 OK; check-twin-pair-consistency 65 rules OK; build-pack-catalog-view --check OK (195 packs); workshop ladder SECURE for all 31 solutions (compose ran the real model validator over 3-25 pack closures); machine review OK; real boots: dental-clinic after identity (24 packs, seed 134/134, walkthrough 12/12, 52 screenshots, 0 console errors) and realty (25 packs, seed 170/170, 11/11, 48 screenshots, 0 console errors); site page scan of 31 pages 0 problems. NOT run: full gate, T1 fast gate, any Java/Gradle test, a boot of the other 29 bundles (25 only validated after identity was added), test_site.js (it assumes mapped packs and aborts on this site)",
   "dirtyCount": 0,
   "dirtyFiles": [],
-  "unpushed": 1,
+  "unpushed": 0,
   "landedCommits": [
-    "dd67a8bbf feat(packs): every solution now brings identity (25 more), so an app made of one solution alone can sign people in",
-    "b2d046b28 docs(ledger): session handoff -- identity inside the dental-clinic solution, app rebuilt for real"
+    "d48c6d56f docs(ledger): session handoff -- identity inside all 31 solutions"
   ]
 }
