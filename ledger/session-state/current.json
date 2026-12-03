@@ -1,17 +1,18 @@
 {
-  "closedAt": "2026-12-03T02:18:02.8616607Z",
+  "closedAt": "2026-12-03T17:23:21.4886333Z",
   "branch": "main",
-  "head": "8b69fb237",
-  "headSubject": "docs(ledger): session handoff -- all 15 public packs have a page, helpdesk 4.0.0 withdrawn, user retired by a tombstone (REG-370)",
-  "summary": "REG-370, owner away: all 15 packs already public now have a page (14 climb the whole ladder and are staged with promote --by machine; user is retired by a new tombstone user@2.0.0 with a deprecated block pointing to identity ^1.5). Fixed three workshop/CLI defects (enum option {value,label} in derived probes; composes rung now declares the property scopes a pack leaves to its host + twin-pair rule; access-lint no longer flags an owner field that defaults to $user.id). CORRECTION recorded: I first called helpdesk 3.0.0 defective from the lint alone and built a 4.0.0; a real-runtime experiment showed 3.0.0 is fine, so 4.0.0 was withdrawn and nothing was mirrored into NPDevContract/packs or NPDevSamples (both stay at 3.0.0).",
-  "nextStep": "Owner acts for the first public release (REG-370), nothing else is pending: (1) NPR settings: Pages source = GitHub Actions; (2) clone the NPR; (3) for each of the 22 packs in D:\\WorkSpace\\NPDev\\Build\\npr-publish-5\\publish-plan.json (ownerCommands, dependencies first; the LAST is user@2.0.0, the retirement tombstone) run npdev pack push WITHOUT --confirm-public then WITH it, one confirmation per pack; (4) python scripts/pack-repo/build-ai-catalog.py --out <NPR clone>/catalog and refresh the NPR README pack list; (5) copy D:\\WorkSpace\\NPDev\\Build\\npr-site-20 (NOT npr-site-5, -17 or -19) to <NPR>/site/ and D:\\WorkSpace\\NPDev\\NPDev_General\\NPDevCli\\pack-site\\pages-workflow.yml to <NPR>/.github/workflows/pages.yml, then push. I must not clone or push the NPR unless he asks. First run gh run list for CI on the head (the Engine support failure on b9a64509d was Maven Central HTTP 429, infrastructure; the runs on 8b69fb237 were still in progress and unchecked).",
-  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml (section BUILT-INS RUN 2026-12-03); memory lint-verdict-is-not-runtime-evidence",
-  "blocked": "The first public release needs the owner: Pages source is an NPR repository setting, and cloning the NPR and every pack push --confirm-public are his acts (one confirmation per pack, no batch form).",
-  "verified": "Python unit tests for derive, probe and workshop (ingest, status, test) 122 OK, 6 new tests; twin-pair check 65 rules consistent; doc-inventory 0 blocking; ledger YAML parses; per-pack workshop ladders (static, compose, access-lint, model-map, behavior-probes, exposure-matrix, screens) run for the 14 climbed packs; publish plan push checks 22 of 22 OK, user tombstone and (earlier) helpdesk bump checked against a scratch NPR; real-browser test_site.js and test_site_share.js ALL PASSED on npr-site-20. NOT run: full gate, T1 fast gate, any Java/Gradle test (no Java touched; select_checks selected 0 checks at level low). CI: a3c7ec120 all green; b9a64509d Engine support failed on Maven 429, other workflows green or pending; 8b69fb237 not yet seen finished.",
+  "head": "521b702dd",
+  "headSubject": "feat(packs): wave 10 -- tiss-billing and channel-manager land; the plain preview counts value types and names a retired pack",
+  "summary": "Wave 10 closed on main (521b702dd): 11 of 12 health/hospitality module packs built and staged outside the repo (tiss-billing 77 steps, channel-manager 79, all browsed first call; inpatient dropped by design); repo side = pack-roadmap.json 11 entries, plain preview counts domainTypes and names a retired pack (EN+PT, test). 25 + 13 unit tests OK, twin-pair 65 rules OK, pushed. NOT run: full gate, Java tests. Nothing sent to the NPR; the NPR clone is untouched.",
+  "nextStep": "Owner acts for the first public release (REG-370 steps 1-5 in D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml); optional later: the 31 solutions (combos of existing packs, set aside by the owner) and publishing the 11 wave-10 packs from D:\\WorkSpace\\NPDev\\Build\\npr-site-health11 (NPR publish PAUSED)",
+  "plan": "",
+  "blocked": "",
+  "verified": "none",
   "dirtyCount": 0,
   "dirtyFiles": [],
   "unpushed": 0,
   "landedCommits": [
-    "8b69fb237 docs(ledger): session handoff -- all 15 public packs have a page, helpdesk 4.0.0 withdrawn, user retired by a tombstone (REG-370)"
+    "521b702dd feat(packs): wave 10 -- tiss-billing and channel-manager land; the plain preview counts value types and names a retired pack",
+    "ec3c1262f docs(ledger): final session handoff -- REG-370 first release is the owner's steps 1-5, nothing else pending"
   ]
 }
