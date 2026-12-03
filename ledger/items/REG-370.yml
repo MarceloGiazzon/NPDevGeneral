@@ -68,6 +68,26 @@ detail: |
   access-matrix.js code, `pass = 0`, not data). All six consecutive pairs of the five packs show a suggested bump larger than
   the published one (five are the 1.0.1 secure re-issues that narrowed access rules, rentals 1.0.0 -> 1.1.0 removed a field and
   1.1.0 -> 1.2.0 narrowed three rules): the comparison is right, the version numbers were generous.
+  FOUND 2026-12-03 (read-only look at the public repo; two gaps the owner must weigh, nothing was changed there):
+  (a) the NPR holds 15 packs today (approvals, contacts, helpdesk, identity, inventory, leave, notification, products,
+  project-tracker-demo, purchasing, ratings, sales, tracing, user, workspace; no Pages site yet) and NONE of the five chosen is
+  among them -- nor are 16 more packs their dependency closure needs: rentals (properties, receivables, e-signature, documents,
+  cpf-cnpj, cep, payments, pix-key, pix-charge), mrp (production, bom), payroll-br (staff, person, phone-br and cpf-cnpj, shared
+  with rentals), marketplace (ecommerce, shipping and payments, pix-key, pix-charge, shared with rentals), accounting-br
+  (none). Closure = 27 packs, 21 of them staged but not public (the other 6 are in the NPR: contacts 2.0.0,
+  purchasing 3.0.0, products 2.0.0, identity, sales, inventory). The pages stand alone (every page carries its own pack.json and
+  the evidence, no link to the NPR), but `npdev pack add` of any of the five from the NPR cannot resolve until its closure is
+  pushed; the staged folders are the NPR layout for exactly that push (an owner act). Each page now has a "Depends on" line
+  (link when the dependency is on the site, "(not on this site)" when not).
+  (b) the 15 packs ALREADY in the NPR (built-ins in NPDevContract/packs) have no workshop run, so they have no graph, evidence
+  or screenshots and no page: "for every pack" is not met for the packs that are public today. The workshop ingests batch zips
+  (batch.json + handoff.json, or --legacy); running the built-ins through it is a separate piece of work (about 5 minutes per
+  pack for test --screens).
+  ALTERNATIVE for the first publish, if self-contained matters more than the comparison: of the 124 fully green packs 29 need
+  only themselves pushed (closure 1): accounting-br (2 versions) is the only one of the five chosen; next by proof volume
+  public-forms, price-lists, storage-units, lots-serials, discount-cap, requisitions, but they have ONE version (no comparison).
+  OWNER DECISION PENDING: keep the five most complete (pages first, push the 21-pack closure when ready), or switch to a
+  dependency-closed set, or put the 15 public built-ins first.
   PAGES WORKFLOW (step 4, drafted 2026-12-03): NPDevCli/pack-site/pages-workflow.yml, a template for <NPR>/.github/workflows/
   pages.yml: on push to main touching site/**, upload-pages-artifact path `site` + deploy-pages, no gh-pages branch, no secrets;
   the built folder lives at <NPR>/site/. Owner acts left: set Pages > Source = "GitHub Actions" in the NPR settings, put the

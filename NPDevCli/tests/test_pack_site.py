@@ -42,9 +42,11 @@ class SiteTest(unittest.TestCase):
         self.stage("alpha", "1.0.1", concepts=True, seeds=True)
         self.stage("beta", "1.0.0", concepts=False)
 
-    def stage(self, pack, version, concepts, seeds=False, evidence=True, graph=True):
+    def stage(self, pack, version, concepts, seeds=False, evidence=True, graph=True, deps=None):
         folder = self.packs / pack / version
         doc = {"pack": pack, "version": version, "description": f"The {pack} pack <b>&</b> more", "category": "crm"}
+        if deps:
+            doc["packs"] = deps
         if concepts:
             doc["concepts"] = [{"name": "Thing"}]
         if seeds:
@@ -203,6 +205,18 @@ class SiteTest(unittest.TestCase):
         self.assertFalse(self.build()["sharesPacked"])
         write(self.res / "static" / "npdev-model-map" / "packed-loader.js", "// loader\n")
         self.assertTrue(self.build()["sharesPacked"])
+
+    def test_a_page_lists_what_the_pack_depends_on_and_links_only_what_is_on_the_site(self):
+        self.stage("alpha", "1.0.2", concepts=True, deps=[{"pack": "beta", "version": "^1.0"}, {"pack": "ghost", "version": "^2.0"},
+                                                          {"pack": "x<y", "version": ""}])
+        self.build()
+        page = self.read("p/alpha/1.0.2/index.html")
+        self.assertIn("Depends on:", page)
+        self.assertIn("<a href='../../beta/1.0.0/index.html'>beta <span class=muted>^1.0</span></a>", page)
+        self.assertIn("ghost <span class=muted>^2.0</span> <span class=muted>(not on this site)</span>", page)
+        self.assertIn("x&lt;y", page)                                   # a pack name is escaped
+        self.assertNotIn("Depends on:", self.read("p/alpha/1.0.1/index.html"))   # a pack with no dependencies adds no line
+        self.assertTrue((self.out / "p/beta/1.0.0/index.html").is_file())        # the link target exists
 
     def test_the_pages_workflow_template_deploys_the_built_folder_with_no_branch(self):
         text = (site.ASSET_SOURCE / "pages-workflow.yml").read_text(encoding="utf-8")

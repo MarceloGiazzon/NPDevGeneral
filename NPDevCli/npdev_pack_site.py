@@ -162,6 +162,22 @@ def _seeds_section(rows: list[dict], demo_files: list[str], demo_extra: int, see
     return "\n".join(out)
 
 
+def _depends_html(pack: dict, available: dict[str, list[str]]) -> str:
+    """'Depends on: ...' for the packs this version composes with: a link to the newest version of each one that is on THIS site,
+    the plain name (and 'not on this site') for one that is not. The range is the pack's own text (`^1.0`)."""
+    items = []
+    for dep in pack.get("packs") or []:
+        if not isinstance(dep, dict) or not dep.get("pack"):
+            continue
+        name, rng = str(dep["pack"]), str(dep.get("version") or "")
+        label = f"{_e(name)} <span class=muted>{_e(rng)}</span>".rstrip()
+        if available.get(name):
+            items.append(f"<a href='../../{quote(name)}/{quote(available[name][-1])}/index.html'>{label}</a>")
+        else:
+            items.append(f"{label} <span class=muted>(not on this site)</span>")
+    return ("<p>Depends on: " + ", ".join(items) + ".</p>") if items else ""
+
+
 def _version_dir_files(folder: Path, dest: Path, latest: bool) -> dict:
     """Copy what the page links to. Returns the facts the page and the index need."""
     evidence = folder / "evidence"
@@ -188,7 +204,8 @@ def _version_dir_files(folder: Path, dest: Path, latest: bool) -> dict:
     return facts
 
 
-def _write_version(pack_id: str, version: str, versions: list[str], index: int, folder: Path, site: Path) -> dict:
+def _write_version(pack_id: str, version: str, versions: list[str], index: int, folder: Path, site: Path,
+                   available: dict[str, list[str]] | None = None) -> dict:
     latest = index == len(versions) - 1
     dest = site / "p" / pack_id / version
     facts = _version_dir_files(folder, dest, latest)
@@ -214,6 +231,7 @@ def _write_version(pack_id: str, version: str, versions: list[str], index: int, 
     nav = ["<p class=muted><a href='../../../index.html'>All packs</a> · versions: "]
     nav.append(" · ".join(f"<b>{_e(v)}</b>" if v == version else f"<a href='../{quote(v)}/index.html'>{_e(v)}</a>" for v in versions))
     nav.append("</p>")
+    nav.append(_depends_html(pack, available or {}))
     if facts["graph"]:
         map_links = [f"<a href=\"{_e(_viewer_href('../../../', pack_id, version, None))}\">Open the model map</a>"]
         if previous:
@@ -312,10 +330,11 @@ def build(packs_dir: Path, out: Path, assets_from: Path, only: list[str] | None 
     by_pack: dict[str, list] = {}
     for pack_id, version, folder in staged:
         by_pack.setdefault(pack_id, []).append((version, folder))
+    available = {pack_id: [v for v, _ in items] for pack_id, items in by_pack.items()}
     rows = []
     for pack_id in sorted(by_pack):
         versions = [v for v, _ in by_pack[pack_id]]
-        infos = [_write_version(pack_id, version, versions, i, folder, out) for i, (version, folder) in enumerate(by_pack[pack_id])]
+        infos = [_write_version(pack_id, version, versions, i, folder, out, available) for i, (version, folder) in enumerate(by_pack[pack_id])]
         rows.append({"id": pack_id, "versions": infos})
     (out / "index.html").write_text(_index_html(rows), encoding="utf-8", newline="\n")
 
