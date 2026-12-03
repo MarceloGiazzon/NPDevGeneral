@@ -1,10 +1,10 @@
 {
-  "closedAt": "2026-12-03T01:02:57.6553090Z",
+  "closedAt": "2026-12-03T01:10:20.3427264Z",
   "branch": "main",
-  "head": "eb4fe5d58",
-  "headSubject": "feat(cli): public pack pages list what each pack depends on (REG-370)",
-  "summary": "Owner could not act and said advance. Read the public NPR (read-only): it has 15 packs (built-ins, no workshop run, no pages) and NONE of the 5 chosen; their dependency closure is 27 packs, 21 staged but unpublished; 29 complete packs need only themselves pushed. Added a Depends on line to every site page (link or not-on-this-site), rebuilt D:\\WorkSpace\\NPDev\\Build\\npr-site-5, test_site.js + test_site_share.js ALL PASSED, CLI tests 136 OK. Recorded the findings and the pending owner decision in REG-370. Nothing was published, no NPR clone prepared.",
-  "nextStep": "Owner decision pending (REG-370 FOUND 2026-12-03): keep the 5 most complete (rentals, mrp, payroll-br, marketplace, accounting-br; push their 21-pack closure later), or a dependency-closed first set (29 complete packs need only themselves; accounting-br is the only one of the 5), or the 15 public built-ins first (they need workshop runs, ~5 min each, via ingest --legacy). Then the owner acts: Pages source = GitHub Actions in the NPR, clone NPR, put the built site at site/ and NPDevCli/pack-site/pages-workflow.yml as .github/workflows/pages.yml, push. Do not prepare the clone or push to the NPR until he asks.",
+  "head": "82901e01a",
+  "headSubject": "fix(cli): the publish gate's probe imports a pack under its own id and supplies its dependencies' capabilities (REG-370)",
+  "summary": "Owner: keep the 5, advance. Built the publish plan for them OUTSIDE the repo and NPR (no clone, no push): Build/npr-publish-5/publish-plan.json, 21 packs dependencies-first with the exact pack push commands, via NPR_PAGES_2026-12-02/publish_check.py; all dependency ranges satisfied; AI catalog (L0/cards) covers all 21 within budget. Running push's own checks on them REFUSED 13 of 21 -- found and fixed two defects in the publish gate (probe imported packs as alias probe; dependencies' capabilities/scopes not supplied) in npdev_relay_pack.py; now all 21 pass and the real CLI pack push --dry-run passes for rentals, marketplace, mrp against a scratch repo. Tests: test_pack_push 17, relay 135, 153 in the touched set, all OK. Committed on main; REG-370 PARTIAL, owner acts only.",
+  "nextStep": "Owner acts for the first public release (REG-370): (1) NPR settings: Pages source = GitHub Actions; (2) clone the NPR; (3) for each of the 21 packs in D:\\WorkSpace\\NPDev\\Build\\npr-publish-5\\publish-plan.json (ownerCommands, dependencies first) run pack push WITHOUT --confirm-public then WITH it -- one confirmation per pack, his rule; (4) python scripts/pack-repo/build-ai-catalog.py --out <NPR clone>/catalog and refresh the README list; (5) put D:\\WorkSpace\\NPDev\\Build\\npr-site-5 at site/ and NPDevCli/pack-site/pages-workflow.yml as .github/workflows/pages.yml; push. I must not clone or push the NPR unless he asks. Optional meanwhile: run the 15 public built-ins through the workshop so they get pages (ingest --legacy, about 5 min each).",
   "plan": "",
   "blocked": "",
   "verified": "none",
@@ -12,7 +12,7 @@
   "dirtyFiles": [],
   "unpushed": 1,
   "landedCommits": [
-    "eb4fe5d58 feat(cli): public pack pages list what each pack depends on (REG-370)",
-    "16adcd561 docs(ledger): session handoff -- first 5 packs chosen and built, Pages workflow template drafted (REG-370)"
+    "82901e01a fix(cli): the publish gate's probe imports a pack under its own id and supplies its dependencies' capabilities (REG-370)",
+    "44f5ea923 docs(ledger): session handoff -- NPR gaps found (chosen packs and their closure not public), Depends on line added (REG-370)"
   ]
 }
