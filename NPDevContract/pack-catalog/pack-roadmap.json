@@ -3851,7 +3851,7 @@
       "name": "Dental clinic",
       "kind": "solution",
       "need": "A ready-made system for a dental clinic",
-      "summary": "Combines: dental, online-booking, receivables, messaging, fiscal-br, no-show-policy, clinic.",
+      "summary": "Combines: dental, online-booking, receivables, messaging, fiscal-br, no-show-policy, clinic, identity.",
       "area": null,
       "sectors": [
         "health"
@@ -3865,7 +3865,8 @@
         "messaging",
         "fiscal-br",
         "no-show-policy",
-        "clinic"
+        "clinic",
+        "identity"
       ],
       "requires": [
         "dental",
@@ -3874,7 +3875,8 @@
         "messaging",
         "fiscal-br",
         "no-show-policy",
-        "clinic"
+        "clinic",
+        "identity"
       ]
     },
     {
