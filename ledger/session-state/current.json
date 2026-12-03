@@ -1,17 +1,18 @@
 {
-  "closedAt": "2026-12-03T17:46:34.8586577Z",
+  "closedAt": "2026-12-03T17:56:41.6185324Z",
   "branch": "main",
-  "head": "2be5f0471",
-  "headSubject": "docs(ledger): session handoff -- the 31 solutions are built as concept-free packs, SECURE and staged",
-  "summary": "dental-clinic and realty solutions BUILT AND BOOTED FOR REAL via PackWorkshop/wave11/src/build_solution_app.py (reuses build_sample_app, output D:\\WorkSpace\\NPDev\\SolutionApps, sample apps untouched): dental-clinic app=[dental-clinic,identity] 24 packs 161 s seed 134/134 walkthrough 12/12 52 screenshots x4 real logins 0 console errors; realty 25 packs 139 s seed 170/170 walkthrough 11/11 48 screenshots 0 console errors. FINDINGS: dental-clinic closure lacks identity (app must add it for password logins); dentist Dental-visit screen empty by design (own-row access, admin-seeded rows) so a non-admin seeing data was not proven there. The other 29 solutions only validate (SECURE). Repo unchanged by this work; nothing sent to the NPR. NOT run: full gate, Java tests.",
-  "nextStep": "Owner acts for the first public release (REG-370 steps 1-5 in D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml); decide whether identity belongs inside the dental-clinic solution; solutions go public only after every member pack does (NPR publish PAUSED); optional: boot more of the 29 bundles",
+  "head": "b2f01c77e",
+  "headSubject": "feat(packs): the dental-clinic solution brings identity itself; refresh the pack-catalog snapshot (it was stale for the 11 wave-10 packs)",
+  "summary": "identity moved INTO the dental-clinic solution (roadmap includes/requires, pack regenerated 1.0.0 with 8 packs, ladder SECURE, re-promoted by machine, preview site rebuilt) and an app of dental-clinic ALONE rebuilt for real: 24 packs, up 48 s, seed 134/134, walkthrough 12/12, 52 screenshots, 0 console errors, 136 s. Repo snapshot pack-catalog.json/pack-tree.html refreshed (was stale for the 11 wave-10 packs). 25 of 31 solutions still lack identity in their closure (owner not yet asked to change them). realty app unchanged (already green). NOT run: full gate, Java tests, boot of the other 29 bundles. Nothing sent to the NPR.",
+  "nextStep": "Owner decides whether identity goes into the other 25 solutions (list in memory solutions-31-built-2026-12-03); then REG-370 steps 1-5 for the first public release; NPR publish PAUSED; a solution goes public only after every member pack does",
   "plan": "",
   "blocked": "",
   "verified": "none",
   "dirtyCount": 0,
   "dirtyFiles": [],
-  "unpushed": 0,
+  "unpushed": 1,
   "landedCommits": [
-    "2be5f0471 docs(ledger): session handoff -- the 31 solutions are built as concept-free packs, SECURE and staged"
+    "b2f01c77e feat(packs): the dental-clinic solution brings identity itself; refresh the pack-catalog snapshot (it was stale for the 11 wave-10 packs)",
+    "7d5516871 docs(ledger): session handoff -- dental-clinic and realty solutions built and booted for real"
   ]
 }
