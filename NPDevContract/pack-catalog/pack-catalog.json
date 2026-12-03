@@ -3773,7 +3773,7 @@
       "name": "Back office",
       "kind": "solution",
       "need": "The administrative side of any company",
-      "summary": "Combines: cash-flow, bank-reconciliation, cost-centers, expenses, time-clock, tasks, approval-tiers.",
+      "summary": "Combines: cash-flow, bank-reconciliation, cost-centers, expenses, time-clock, tasks, approval-tiers, identity.",
       "area": null,
       "sectors": [],
       "status": "proposed",
@@ -3785,7 +3785,8 @@
         "expenses",
         "time-clock",
         "tasks",
-        "approval-tiers"
+        "approval-tiers",
+        "identity"
       ],
       "requires": [
         "cash-flow",
@@ -3794,7 +3795,8 @@
         "expenses",
         "time-clock",
         "tasks",
-        "approval-tiers"
+        "approval-tiers",
+        "identity"
       ]
     },
     {
@@ -3802,7 +3804,7 @@
       "name": "Barbershop",
       "kind": "solution",
       "need": "A ready-made system for a barbershop",
-      "summary": "Combines: barbershop, online-booking, commissions, messaging.",
+      "summary": "Combines: barbershop, online-booking, commissions, messaging, identity.",
       "area": null,
       "sectors": [
         "beauty"
@@ -3813,13 +3815,15 @@
         "barbershop",
         "online-booking",
         "commissions",
-        "messaging"
+        "messaging",
+        "identity"
       ],
       "requires": [
         "barbershop",
         "online-booking",
         "commissions",
-        "messaging"
+        "messaging",
+        "identity"
       ]
     },
     {
@@ -3827,7 +3831,7 @@
       "name": "Beauty salon",
       "kind": "solution",
       "need": "A ready-made system for a beauty salon",
-      "summary": "Combines: beauty-salon, online-booking, commissions, messaging, loyalty, no-show-policy.",
+      "summary": "Combines: beauty-salon, online-booking, commissions, messaging, loyalty, no-show-policy, identity.",
       "area": null,
       "sectors": [
         "beauty"
@@ -3840,7 +3844,8 @@
         "commissions",
         "messaging",
         "loyalty",
-        "no-show-policy"
+        "no-show-policy",
+        "identity"
       ],
       "requires": [
         "beauty-salon",
@@ -3848,7 +3853,8 @@
         "commissions",
         "messaging",
         "loyalty",
-        "no-show-policy"
+        "no-show-policy",
+        "identity"
       ]
     },
     {
@@ -3856,7 +3862,7 @@
       "name": "Construction company",
       "kind": "solution",
       "need": "A ready-made system for a construction company",
-      "summary": "Combines: construction-works, measurements, purchasing, payables.",
+      "summary": "Combines: construction-works, measurements, purchasing, payables, identity.",
       "area": null,
       "sectors": [
         "industry"
@@ -3867,13 +3873,15 @@
         "construction-works",
         "measurements",
         "purchasing",
-        "payables"
+        "payables",
+        "identity"
       ],
       "requires": [
         "construction-works",
         "measurements",
         "purchasing",
-        "payables"
+        "payables",
+        "identity"
       ]
     },
     {
@@ -3881,7 +3889,7 @@
       "name": "Freight carrier",
       "kind": "solution",
       "need": "A ready-made system for a freight carrier",
-      "summary": "Combines: shipping, route-planning, live-tracking, fiscal-br.",
+      "summary": "Combines: shipping, route-planning, live-tracking, fiscal-br, identity.",
       "area": null,
       "sectors": [
         "transport"
@@ -3892,13 +3900,15 @@
         "shipping",
         "route-planning",
         "live-tracking",
-        "fiscal-br"
+        "fiscal-br",
+        "identity"
       ],
       "requires": [
         "shipping",
         "route-planning",
         "live-tracking",
-        "fiscal-br"
+        "fiscal-br",
+        "identity"
       ]
     },
     {
@@ -3906,7 +3916,7 @@
       "name": "Church",
       "kind": "solution",
       "need": "A ready-made system for a church",
-      "summary": "Combines: church, donations, volunteers.",
+      "summary": "Combines: church, donations, volunteers, identity.",
       "area": null,
       "sectors": [
         "nonprofit"
@@ -3916,12 +3926,14 @@
       "includes": [
         "church",
         "donations",
-        "volunteers"
+        "volunteers",
+        "identity"
       ],
       "requires": [
         "church",
         "donations",
-        "volunteers"
+        "volunteers",
+        "identity"
       ]
     },
     {
@@ -3929,7 +3941,7 @@
       "name": "Clinical laboratory",
       "kind": "solution",
       "need": "A ready-made system for a laboratory",
-      "summary": "Combines: lab, tiss-billing, lots-serials, customer-portal.",
+      "summary": "Combines: lab, tiss-billing, lots-serials, customer-portal, identity.",
       "area": null,
       "sectors": [
         "health"
@@ -3940,13 +3952,15 @@
         "lab",
         "tiss-billing",
         "lots-serials",
-        "customer-portal"
+        "customer-portal",
+        "identity"
       ],
       "requires": [
         "lab",
         "tiss-billing",
         "lots-serials",
-        "customer-portal"
+        "customer-portal",
+        "identity"
       ]
     },
     {
@@ -4014,7 +4028,7 @@
       "name": "Distributor",
       "kind": "solution",
       "need": "A ready-made system for a distributor",
-      "summary": "Combines: quotes, credit-limit, purchasing, lots-serials, shipping, fiscal-br, receivables, payables, min-stock.",
+      "summary": "Combines: quotes, credit-limit, purchasing, lots-serials, shipping, fiscal-br, receivables, payables, min-stock, identity.",
       "area": null,
       "sectors": [
         "retail"
@@ -4030,7 +4044,8 @@
         "fiscal-br",
         "receivables",
         "payables",
-        "min-stock"
+        "min-stock",
+        "identity"
       ],
       "requires": [
         "quotes",
@@ -4041,7 +4056,8 @@
         "fiscal-br",
         "receivables",
         "payables",
-        "min-stock"
+        "min-stock",
+        "identity"
       ]
     },
     {
@@ -4049,7 +4065,7 @@
       "name": "Driving school",
       "kind": "solution",
       "need": "A ready-made system for a driving school",
-      "summary": "Combines: driving-school, tuition.",
+      "summary": "Combines: driving-school, tuition, identity.",
       "area": null,
       "sectors": [
         "education"
@@ -4058,11 +4074,13 @@
       "concepts": [],
       "includes": [
         "driving-school",
-        "tuition"
+        "tuition",
+        "identity"
       ],
       "requires": [
         "driving-school",
-        "tuition"
+        "tuition",
+        "identity"
       ]
     },
     {
@@ -4070,7 +4088,7 @@
       "name": "Event organizer",
       "kind": "solution",
       "need": "A ready-made system for organizing events",
-      "summary": "Combines: events, event-checkin, catering, campaigns.",
+      "summary": "Combines: events, event-checkin, catering, campaigns, identity.",
       "area": null,
       "sectors": [
         "hospitality"
@@ -4081,13 +4099,15 @@
         "events",
         "event-checkin",
         "catering",
-        "campaigns"
+        "campaigns",
+        "identity"
       ],
       "requires": [
         "events",
         "event-checkin",
         "catering",
-        "campaigns"
+        "campaigns",
+        "identity"
       ]
     },
     {
@@ -4095,7 +4115,7 @@
       "name": "Farm",
       "kind": "solution",
       "need": "A ready-made system for a farm",
-      "summary": "Combines: crops, livestock, cost-centers, payables.",
+      "summary": "Combines: crops, livestock, cost-centers, payables, identity.",
       "area": null,
       "sectors": [
         "agribusiness"
@@ -4106,13 +4126,15 @@
         "crops",
         "livestock",
         "cost-centers",
-        "payables"
+        "payables",
+        "identity"
       ],
       "requires": [
         "crops",
         "livestock",
         "cost-centers",
-        "payables"
+        "payables",
+        "identity"
       ]
     },
     {
@@ -4120,7 +4142,7 @@
       "name": "Field services",
       "kind": "solution",
       "need": "A ready-made system for a field services company",
-      "summary": "Combines: field-service, service-contracts, fleet, receivables.",
+      "summary": "Combines: field-service, service-contracts, fleet, receivables, identity.",
       "area": null,
       "sectors": [
         "field-services"
@@ -4131,13 +4153,15 @@
         "field-service",
         "service-contracts",
         "fleet",
-        "receivables"
+        "receivables",
+        "identity"
       ],
       "requires": [
         "field-service",
         "service-contracts",
         "fleet",
-        "receivables"
+        "receivables",
+        "identity"
       ]
     },
     {
@@ -4145,7 +4169,7 @@
       "name": "Gym",
       "kind": "solution",
       "need": "A ready-made system for a gym",
-      "summary": "Combines: gym, studio-classes, receivables, messaging.",
+      "summary": "Combines: gym, studio-classes, receivables, messaging, identity.",
       "area": null,
       "sectors": [
         "beauty"
@@ -4156,13 +4180,15 @@
         "gym",
         "studio-classes",
         "receivables",
-        "messaging"
+        "messaging",
+        "identity"
       ],
       "requires": [
         "gym",
         "studio-classes",
         "receivables",
-        "messaging"
+        "messaging",
+        "identity"
       ]
     },
     {
@@ -4170,7 +4196,7 @@
       "name": "Inn",
       "kind": "solution",
       "need": "A ready-made system for an inn",
-      "summary": "Combines: hotel, channel-manager, messaging.",
+      "summary": "Combines: hotel, channel-manager, messaging, identity.",
       "area": null,
       "sectors": [
         "hospitality"
@@ -4180,12 +4206,14 @@
       "includes": [
         "hotel",
         "channel-manager",
-        "messaging"
+        "messaging",
+        "identity"
       ],
       "requires": [
         "hotel",
         "channel-manager",
-        "messaging"
+        "messaging",
+        "identity"
       ]
     },
     {
@@ -4216,7 +4244,7 @@
       "name": "Multidisciplinary clinic",
       "kind": "solution",
       "need": "A ready-made system for a clinic with several specialties",
-      "summary": "Combines: psychology, physiotherapy, nutrition, telemedicine, online-booking, receivables, tiss-billing.",
+      "summary": "Combines: psychology, physiotherapy, nutrition, telemedicine, online-booking, receivables, tiss-billing, identity.",
       "area": null,
       "sectors": [
         "health"
@@ -4230,7 +4258,8 @@
         "telemedicine",
         "online-booking",
         "receivables",
-        "tiss-billing"
+        "tiss-billing",
+        "identity"
       ],
       "requires": [
         "psychology",
@@ -4239,7 +4268,8 @@
         "telemedicine",
         "online-booking",
         "receivables",
-        "tiss-billing"
+        "tiss-billing",
+        "identity"
       ]
     },
     {
@@ -4247,7 +4277,7 @@
       "name": "NGO",
       "kind": "solution",
       "need": "A ready-made system for an NGO",
-      "summary": "Combines: donations, volunteers, campaigns.",
+      "summary": "Combines: donations, volunteers, campaigns, identity.",
       "area": null,
       "sectors": [
         "nonprofit"
@@ -4257,12 +4287,14 @@
       "includes": [
         "donations",
         "volunteers",
-        "campaigns"
+        "campaigns",
+        "identity"
       ],
       "requires": [
         "donations",
         "volunteers",
-        "campaigns"
+        "campaigns",
+        "identity"
       ]
     },
     {
@@ -4270,7 +4302,7 @@
       "name": "Online school",
       "kind": "solution",
       "need": "A ready-made system for selling online courses",
-      "summary": "Combines: online-courses, coupons, campaigns.",
+      "summary": "Combines: online-courses, coupons, campaigns, identity.",
       "area": null,
       "sectors": [
         "education"
@@ -4280,12 +4312,14 @@
       "includes": [
         "online-courses",
         "coupons",
-        "campaigns"
+        "campaigns",
+        "identity"
       ],
       "requires": [
         "online-courses",
         "coupons",
-        "campaigns"
+        "campaigns",
+        "identity"
       ]
     },
     {
@@ -4293,7 +4327,7 @@
       "name": "Pet shop and vet",
       "kind": "solution",
       "need": "A ready-made system for a pet shop with a vet clinic",
-      "summary": "Combines: vet, grooming, retail-store, online-booking.",
+      "summary": "Combines: vet, grooming, retail-store, online-booking, identity.",
       "area": null,
       "sectors": [
         "pets"
@@ -4304,13 +4338,15 @@
         "vet",
         "grooming",
         "retail-store",
-        "online-booking"
+        "online-booking",
+        "identity"
       ],
       "requires": [
         "vet",
         "grooming",
         "retail-store",
-        "online-booking"
+        "online-booking",
+        "identity"
       ]
     },
     {
@@ -4318,7 +4354,7 @@
       "name": "Psychology practice",
       "kind": "solution",
       "need": "A ready-made system for a psychology practice",
-      "summary": "Combines: psychology, online-booking, telemedicine, receivables.",
+      "summary": "Combines: psychology, online-booking, telemedicine, receivables, identity.",
       "area": null,
       "sectors": [
         "health"
@@ -4329,13 +4365,15 @@
         "psychology",
         "online-booking",
         "telemedicine",
-        "receivables"
+        "receivables",
+        "identity"
       ],
       "requires": [
         "psychology",
         "online-booking",
         "telemedicine",
-        "receivables"
+        "receivables",
+        "identity"
       ]
     },
     {
@@ -4368,7 +4406,7 @@
       "name": "Repair shop",
       "kind": "solution",
       "need": "A ready-made system for a repair shop",
-      "summary": "Combines: repair-shop, quotes, receivables, messaging.",
+      "summary": "Combines: repair-shop, quotes, receivables, messaging, identity.",
       "area": null,
       "sectors": [
         "field-services"
@@ -4379,13 +4417,15 @@
         "repair-shop",
         "quotes",
         "receivables",
-        "messaging"
+        "messaging",
+        "identity"
       ],
       "requires": [
         "repair-shop",
         "quotes",
         "receivables",
-        "messaging"
+        "messaging",
+        "identity"
       ]
     },
     {
@@ -4393,7 +4433,7 @@
       "name": "Restaurant with delivery",
       "kind": "solution",
       "need": "A ready-made system for a restaurant with delivery",
-      "summary": "Combines: restaurant, food-delivery, recipe-costing, fiscal-br, coupons.",
+      "summary": "Combines: restaurant, food-delivery, recipe-costing, fiscal-br, coupons, identity.",
       "area": null,
       "sectors": [
         "food"
@@ -4405,14 +4445,16 @@
         "food-delivery",
         "recipe-costing",
         "fiscal-br",
-        "coupons"
+        "coupons",
+        "identity"
       ],
       "requires": [
         "restaurant",
         "food-delivery",
         "recipe-costing",
         "fiscal-br",
-        "coupons"
+        "coupons",
+        "identity"
       ]
     },
     {
@@ -4420,7 +4462,7 @@
       "name": "Physical and online store",
       "kind": "solution",
       "need": "A ready-made system for a store that sells over the counter and online",
-      "summary": "Combines: retail-store, ecommerce, fiscal-br, loyalty, returns, coupons.",
+      "summary": "Combines: retail-store, ecommerce, fiscal-br, loyalty, returns, coupons, identity.",
       "area": null,
       "sectors": [
         "retail"
@@ -4433,7 +4475,8 @@
         "fiscal-br",
         "loyalty",
         "returns",
-        "coupons"
+        "coupons",
+        "identity"
       ],
       "requires": [
         "retail-store",
@@ -4441,7 +4484,8 @@
         "fiscal-br",
         "loyalty",
         "returns",
-        "coupons"
+        "coupons",
+        "identity"
       ]
     },
     {
@@ -4449,7 +4493,7 @@
       "name": "Ride-hailing app",
       "kind": "solution",
       "need": "A ready-made system for a ride-hailing app",
-      "summary": "Combines: ride-hailing, live-tracking, card-charge.",
+      "summary": "Combines: ride-hailing, live-tracking, card-charge, identity.",
       "area": null,
       "sectors": [
         "transport"
@@ -4459,12 +4503,14 @@
       "includes": [
         "ride-hailing",
         "live-tracking",
-        "card-charge"
+        "card-charge",
+        "identity"
       ],
       "requires": [
         "ride-hailing",
         "live-tracking",
-        "card-charge"
+        "card-charge",
+        "identity"
       ]
     },
     {
@@ -4472,7 +4518,7 @@
       "name": "School",
       "kind": "solution",
       "need": "A ready-made system for a school",
-      "summary": "Combines: school, grades, tuition, messaging, customer-portal, late-fees.",
+      "summary": "Combines: school, grades, tuition, messaging, customer-portal, late-fees, identity.",
       "area": null,
       "sectors": [
         "education"
@@ -4485,7 +4531,8 @@
         "tuition",
         "messaging",
         "customer-portal",
-        "late-fees"
+        "late-fees",
+        "identity"
       ],
       "requires": [
         "school",
@@ -4493,7 +4540,8 @@
         "tuition",
         "messaging",
         "customer-portal",
-        "late-fees"
+        "late-fees",
+        "identity"
       ]
     },
     {
@@ -4501,7 +4549,7 @@
       "name": "Small factory",
       "kind": "solution",
       "need": "A ready-made system for a small factory",
-      "summary": "Combines: production, mrp, sales, fiscal-br, lots-serials, quality.",
+      "summary": "Combines: production, mrp, sales, fiscal-br, lots-serials, quality, identity.",
       "area": null,
       "sectors": [
         "industry"
@@ -4514,7 +4562,8 @@
         "sales",
         "fiscal-br",
         "lots-serials",
-        "quality"
+        "quality",
+        "identity"
       ],
       "requires": [
         "production",
@@ -4522,7 +4571,8 @@
         "sales",
         "fiscal-br",
         "lots-serials",
-        "quality"
+        "quality",
+        "identity"
       ]
     }
   ]
