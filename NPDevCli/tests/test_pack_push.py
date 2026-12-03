@@ -204,6 +204,35 @@ class ProbeStagingTests(unittest.TestCase):
         probe = next(c for c in relay_pack.probe_model("solo")["concepts"] if c["name"] == "Probe")
         self.assertEqual(probe["access"], {"read": "true", "write": "true"})
 
+    def test_the_probe_imports_the_pack_under_its_own_id_so_qualified_references_resolve(self):
+        # REG-370: 13 of the first 21 public packs were refused ("reference target not found: properties::Property") because the
+        # probe imported them as "probe"; the workshop's consumer and `npdev pack add` use the pack id as the alias.
+        import npdev_relay_pack as relay_pack
+
+        self.assertEqual(relay_pack.probe_model("rentals")["packs"], [{"$ref": "packs/rentals/pack.json", "as": "rentals"}])
+
+    def test_what_a_dependency_requires_of_the_application_is_supplied_too(self):
+        # REG-370: marketplace -> ecommerce -> payments -> pix-charge requires a capability only the DEPENDENCY names; the probe
+        # supplied just the pack's own, so the application was refused for something every real consumer provides.
+        import npdev_relay_pack as relay_pack
+
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "mine"
+            bodies = {"pay": {"pack": "pay", "version": "1.0.0", "requires": {"capabilities": ["pixProvider"]},
+                              "properties": [{"key": "pay.on", "settableAt": ["tenant", "user"]}]},
+                      "shop": {"pack": "shop", "version": "1.0.0", "packs": [{"pack": "pay", "version": "^1.0"}],
+                               "requires": {"capabilities": ["sendMail"]}, "properties": [{"key": "shop.on", "settableAt": ["tenant"]}]},
+                      "top": {"pack": "top", "version": "1.0.0", "packs": [{"pack": "shop", "version": "^1.0"}]}}
+            for pid, body in bodies.items():
+                (parent / pid).mkdir(parents=True)
+                (parent / pid / "pack.json").write_text(json.dumps(body), encoding="utf-8")
+            folder = Path(tmp) / "probe"
+            top = bodies["top"]
+            model = json.loads(relay_pack.stage_probe(folder, "top", json.dumps(top), relay_pack.probe_model("top", top), siblings=parent)
+                               .read_text(encoding="utf-8"))
+            self.assertEqual(sorted(model["provides"]["capabilities"]), ["pixProvider", "sendMail"])
+            self.assertEqual(sorted(s["name"] for s in model["propertyScopes"]), ["tenant", "user"])
+
     def test_a_pack_with_no_dependencies_gets_the_plain_probe_and_no_lock(self):
         import npdev_relay_pack as relay_pack
 

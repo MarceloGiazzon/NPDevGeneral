@@ -31,7 +31,6 @@ SCHEMA_PATH = Path(__file__).resolve().parent.parent / "NPDevContract" / "schema
 # NPDev fills these when a pack is published; an AI that writes them is guessing at a trust or history it cannot know.
 NPDEV_OWNED = ("signature", "migrations", "firstPublishedVersion", "forkedFrom")
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-PROBE_ALIAS = "probe"
 
 
 def _semver(text) -> tuple | None:
@@ -161,7 +160,10 @@ def probe_model(pack_id: str, pack: dict | None = None) -> dict:
     names) and declares the property scopes its properties are settable at, so the probe never fails for a thing every
     real consumer supplies."""
     model = {"namespace": "relay.probe", "dslVersion": "3.0.0", "version": "1.0",
-             "packs": [{"$ref": f"packs/{pack_id}/pack.json", "as": PROBE_ALIAS}],
+             # `as` is the pack's own id, the same alias the workshop's consumer and `npdev pack add` give it: a pack names its own and
+             # its dependencies' concepts as `<pack id>::Name`, which only resolves when the alias is the id (REG-370: 13 of the first
+             # 21 public packs were refused by this probe, at alias "probe", for references the workshop had accepted)
+             "packs": [{"$ref": f"packs/{pack_id}/pack.json", "as": pack_id}],
              # The probe's own concept is opened on purpose: a pack that declares roles makes every concept without an access
              # rule a validation problem, and `Probe` is the relay's, not the author's -- no chat AI can fix it.
              "concepts": [{"name": "Probe", "ui": {"label": "Probe"}, "access": {"read": "true", "write": "true"},
@@ -212,6 +214,26 @@ def stage_probe(folder: Path, pack_id: str, pack_text: str, model: dict, *, sibl
             bindings.setdefault(name, "PROBE_" + re.sub(r"[^A-Za-z0-9]+", "_", name).upper())
         if bindings:
             model.setdefault("provides", {})["roleBindings"] = bindings
+        # What a DEPENDENCY requires of an application is the application's to supply too (capabilities it names, the scopes its
+        # properties are settable at), exactly as for roles: probe_model only saw the pack's own.
+        capabilities = list((model.get("provides") or {}).get("capabilities") or [])
+        scopes = [s.get("name") for s in model.get("propertyScopes") or [] if isinstance(s, dict)]
+        for pack_file in staged:
+            try:
+                dep = json.loads(pack_file.read_text(encoding="utf-8-sig"))
+            except ValueError:
+                continue
+            for capability in ((dep.get("requires") or {}).get("capabilities") or []):
+                if capability not in capabilities:
+                    capabilities.append(capability)
+            for prop in dep.get("properties") or []:
+                for scope in (prop.get("settableAt") or []) if isinstance(prop, dict) else []:
+                    if scope not in scopes:
+                        scopes.append(scope)
+        if capabilities:
+            model.setdefault("provides", {})["capabilities"] = capabilities
+        if scopes:
+            model["propertyScopes"] = [{"name": scope} for scope in scopes]
     path = folder / "model.json"
     path.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if len(staged) > 1:

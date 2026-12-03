@@ -22,6 +22,8 @@ files:
   - NPDevCli/pack-site/graph-from-url.js
   - NPDevCli/tests/test_pack_scrub.py
   - NPDevCli/tests/test_pack_site.py
+  - NPDevCli/npdev_relay_pack.py
+  - NPDevCli/tests/test_pack_push.py
   - NPDevCli/pack-site/pages-workflow.yml
   - NPDevCli/npdev_model_map.py
   - NPDevCli/tests/test_model_map.py
@@ -88,6 +90,29 @@ detail: |
   public-forms, price-lists, storage-units, lots-serials, discount-cap, requisitions, but they have ONE version (no comparison).
   OWNER DECISION PENDING: keep the five most complete (pages first, push the 21-pack closure when ready), or switch to a
   dependency-closed set, or put the 15 public built-ins first.
+  OWNER DECIDED 2026-12-03: "keep the five". PUBLISH PLAN for them (data, not a document): D:\WorkSpace\NPDev\Build\npr-publish-5\
+  publish-plan.json, made by NPDev_General__OutsideRepo\NPR_PAGES_2026-12-02\publish_check.py -- 21 packs to push (dependencies
+  first: cep, properties, pix-key, pix-charge, payments, receivables, documents, e-signature, cpf-cnpj, rentals, bom,
+  production, mrp, phone-br, person, staff, payroll-br, shipping, ecommerce, marketplace, accounting-br), 6 already public, every
+  dependency range satisfied by the version that would be public, every pack has an L0 line and an L1 card in the AI catalog
+  (build-ai-catalog.py: 150 packs, L0 3845 of 8000 tokens, largest card 350 of 350; ecommerce is AT the budget), trust certified
+  except rentals (verified). The owner's `npdev pack push` rule stays: one explicit `--confirm-public <id>@<version>` per pack,
+  no batch form -- the plan lists the 21 exact commands (`ownerCommands`, `--pack-dir` under `_closure`, whose neighbours hold
+  the whole closure) and the tags (`<id>-<version>`). After the pushes the catalog needs `build-ai-catalog.py --out <NPR>/catalog`
+  and the README list refreshed (the owner's act, with the site).
+  DEFECT FOUND AND FIXED 2026-12-03 in the publish gate itself: running push's own checks (check_pack) on the 21 REFUSED 13 of them
+  (properties, payments, receivables, e-signature, rentals, bom, production, mrp, staff, payroll-br, ecommerce, marketplace,
+  accounting-br), so the owner's real push would have failed. Two causes in NPDevCli/npdev_relay_pack.py: (1) probe_model imported
+  the pack with `as: "probe"`, so a pack naming its own concepts `<pack id>::Name` ("reference target not found:
+  properties::Property") could not resolve, although the workshop's consumer (`as` = pack id) and `npdev pack add` (no `as`, so
+  the qualifier is the pack's own id, ModelSourceResolver.resolvePackQualifier) accept it; now `as` = the pack id; (2) the probe
+  supplied the capabilities and property scopes only of the pack under test, not of its DEPENDENCIES (marketplace -> ecommerce ->
+  payments -> pix-charge requires a capability only pix-charge names); stage_probe now takes the union over every staged pack,
+  as it already did for roles. After the fix all 21 pass, and the real CLI `pack push --dry-run` passes for rentals, marketplace and
+  mrp against a scratch git repo. Tests: test_pack_push 17 (2 new: alias is the pack id, transitive capabilities and scopes), 135
+  relay tests OK. LIMIT (pre-existing, now written down): a pack that names its own concepts with its own id only works imported
+  WITHOUT an alias (what `pack add` does); a side-by-side import of it under another `as` is not supported for those packs, and
+  the authoring guide's "imports it with as: x" sentence is stricter than what they meet.
   PAGES WORKFLOW (step 4, drafted 2026-12-03): NPDevCli/pack-site/pages-workflow.yml, a template for <NPR>/.github/workflows/
   pages.yml: on push to main touching site/**, upload-pages-artifact path `site` + deploy-pages, no gh-pages branch, no secrets;
   the built folder lives at <NPR>/site/. Owner acts left: set Pages > Source = "GitHub Actions" in the NPR settings, put the
