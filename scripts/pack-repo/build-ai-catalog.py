@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 r"""FORM P7-T1: build the AI catalog -- L0 index lines and L1 cards -- from packs, handoffs and verdicts.
 
-    python scripts/pack-repo/build-ai-catalog.py [--workshop <root>] [--out <dir>] [--no-builtin]
+    python scripts/pack-repo/build-ai-catalog.py [--workshop <root>] [--out <dir>] [--no-builtin] [--only <ids> | --only-file <json>]
+
+Without --only every pack the sources know is catalogued (the workshop alone holds ~190); for the public NPR pass the ids that
+are PUBLIC there, or its cards would point at packs that cannot be fetched.
 
 Sources (JSON only, never markdown):
   * the built-in packs `NPDevContract/packs/<id>/pack.json` (trust `verified`: each was accepted by a booted probe);
@@ -298,8 +301,10 @@ def load_workshop(root: Path, roadmap: dict[str, dict], skipped: list[dict]) -> 
     return entries
 
 
-def build(workshop: Path | None, include_builtin: bool) -> tuple[list[dict], list[dict], list[str]]:
-    """(entries, skipped, problems). Entries are sorted by area then id; problems are budget/schema failures."""
+def build(workshop: Path | None, include_builtin: bool, only: set[str] | None = None) -> tuple[list[dict], list[dict], list[str]]:
+    """(entries, skipped, problems). Entries are sorted by area then id; problems are budget/schema failures.
+    `only` keeps just those pack ids (a catalog for the packs that are PUBLIC: a card's `use` line points at the NPR, so a
+    card for a pack that is not there yet is a dead link); an id with no entry is reported in `skipped`, never silently."""
     road_path = REPO / "NPDevContract" / "pack-catalog" / "pack-roadmap.json"
     roadmap = {p["id"]: p for p in read_json(road_path).get("packs", []) if isinstance(p, dict) and "id" in p} if road_path.is_file() else {}
     skipped: list[dict] = []
@@ -311,6 +316,10 @@ def build(workshop: Path | None, include_builtin: bool) -> tuple[list[dict], lis
             known = chosen.get(entry["id"])
             if known is None or semver(entry["version"]) > semver(known["version"]):
                 chosen[entry["id"]] = entry
+    if only is not None:
+        for missing in sorted(only - set(chosen)):
+            skipped.append({"id": missing, "version": "-", "why": "named by --only but has no catalog entry"})
+        chosen = {pack_id: entry for pack_id, entry in chosen.items() if pack_id in only}
     import npdev_jsonschema
     schema = read_json(REPO / "NPDevContract" / "schemas" / "ai-catalog" / "card.schema.json")
     problems: list[str] = []
@@ -380,7 +389,19 @@ def main(argv=None) -> int:
     ap.add_argument("--no-workshop", action="store_true", help="built-in packs only")
     ap.add_argument("--no-builtin", action="store_true", help="workshop packs only")
     ap.add_argument("--out", default=None, help="output folder (default: <Build root>/npr-catalog)")
+    ap.add_argument("--only", action="append", default=None, metavar="IDS",
+                    help="keep only these pack ids (comma separated, repeatable): the packs that are public in the NPR")
+    ap.add_argument("--only-file", default=None, metavar="JSON", help="like --only, ids read from a JSON array of strings")
     args = ap.parse_args(argv)
+    only = None
+    if args.only is not None or args.only_file:
+        only = {i.strip() for chunk in (args.only or []) for i in chunk.split(",") if i.strip()}
+        if args.only_file:
+            listed = read_json(Path(args.only_file))
+            if not isinstance(listed, list) or not all(isinstance(i, str) for i in listed):
+                print(f"--only-file {args.only_file}: expected a JSON array of pack ids", file=sys.stderr)
+                return 2
+            only |= set(listed)
     from npdev_ai_common import build_root
     out = Path(args.out) if args.out else build_root() / "npr-catalog"
     workshop = None
@@ -388,7 +409,7 @@ def main(argv=None) -> int:
         import os
         env = os.environ.get("NPDEV_PACK_WORKSHOP")
         workshop = Path(args.workshop) if args.workshop else (Path(env) if env else build_root().parent / "PackWorkshop")
-    entries, skipped, problems = build(workshop, not args.no_builtin)
+    entries, skipped, problems = build(workshop, not args.no_builtin, only)
     report = write_output(out, entries, skipped, problems)
     print(f"catalog: {len(entries)} pack(s), L0 {sum(tokens(e['l0']) for e in entries)} tokens -> {out / 'catalog'}")
     for s in skipped:

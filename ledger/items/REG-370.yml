@@ -98,8 +98,12 @@ detail: |
   (build-ai-catalog.py: 150 packs, L0 3845 of 8000 tokens, largest card 350 of 350; ecommerce is AT the budget), trust certified
   except rentals (verified). The owner's `npdev pack push` rule stays: one explicit `--confirm-public <id>@<version>` per pack,
   no batch form -- the plan lists the 21 exact commands (`ownerCommands`, `--pack-dir` under `_closure`, whose neighbours hold
-  the whole closure) and the tags (`<id>-<version>`). After the pushes the catalog needs `build-ai-catalog.py --out <NPR>/catalog`
-  and the README list refreshed (the owner's act, with the site).
+  the whole closure) and the tags (`<id>-<version>`). After the pushes the catalog needs
+  `build-ai-catalog.py --out <NPR>/catalog --only-file D:\WorkSpace\NPDev\Build\npr-publish-5\catalog-ids.json` (the 36 ids that are
+  public once the 22 are pushed: the 15 already there + the 22, user in both) and the README list refreshed (the owner's act, with
+  the site). FOUND 2026-12-03 (read-only readiness check): WITHOUT `--only-file` the script catalogues everything it knows (195 packs,
+  159 of them not in the NPR even after the pushes: dead `use` links); `--only`/`--only-file` was added the same day (test_ai_catalog_build
+  15 OK, 2 new) and gives 36 cards, L0 914 tokens.
   DEFECT FOUND AND FIXED 2026-12-03 in the publish gate itself: running push's own checks (check_pack) on the 21 REFUSED 13 of them
   (properties, payments, receivables, e-signature, rentals, bom, production, mrp, staff, payroll-br, ecommerce, marketplace,
   accounting-br), so the owner's real push would have failed. Two causes in NPDevCli/npdev_relay_pack.py: (1) probe_model imported

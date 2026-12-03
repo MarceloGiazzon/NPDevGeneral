@@ -178,6 +178,25 @@ class Workshop(unittest.TestCase):
         entries, _, _ = cat.build(self.root, include_builtin=True)
         self.assertEqual({e["id"]: e for e in entries}["products"]["version"], "99.0.0")
 
+    def test_only_keeps_the_named_packs_and_reports_a_name_with_no_entry(self):
+        self.put(_doc("leads"), "probed")
+        self.put(_doc("quotes"), "probed")
+        entries, skipped, problems = cat.build(self.root, include_builtin=False, only={"leads", "ghost"})
+        self.assertEqual(problems, [])
+        self.assertEqual([e["id"] for e in entries], ["leads"])
+        self.assertEqual([(s["id"], s["why"]) for s in skipped], [("ghost", "named by --only but has no catalog entry")])
+        everything, _, _ = cat.build(self.root, include_builtin=False)
+        self.assertEqual({e["id"] for e in everything}, {"leads", "quotes"})   # no --only: nothing is filtered
+
+    def test_only_file_must_be_an_array_of_ids(self):
+        bad = self.root / "ids.json"
+        bad.write_text(json.dumps({"ids": ["leads"]}), encoding="utf-8")
+        self.assertEqual(cat.main(["--no-workshop", "--no-builtin", "--out", str(self.root / "o"), "--only-file", str(bad)]), 2)
+        good = self.root / "ids2.json"
+        good.write_text(json.dumps(["products"]), encoding="utf-8")
+        self.assertEqual(cat.main(["--no-workshop", "--out", str(self.root / "o2"), "--only-file", str(good)]), 0)
+        self.assertEqual((self.root / "o2" / "catalog" / "l0.txt").read_text(encoding="utf-8").count("\n"), 1)
+
     def test_output_layout_and_report(self):
         self.put(_doc("leads"), "probed")
         entries, skipped, problems = cat.build(self.root, include_builtin=False)

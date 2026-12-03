@@ -1,17 +1,21 @@
 {
-  "closedAt": "2026-12-03T18:38:50.3790706Z",
+  "closedAt": "2026-12-03T20:32:05.5866115Z",
   "branch": "main",
-  "head": "d48c6d56f",
-  "headSubject": "docs(ledger): session handoff -- identity inside all 31 solutions",
-  "summary": "Closed wave 10 on main (521b702dd), then built the 31 roadmap solutions as concept-free packs (packs[] only; all 31 SECURE, staged by machine, preview site D:\\WorkSpace\\NPDev\\Build\\npr-site-solutions31), booted dental-clinic and realty as real apps, and put identity into every solution closure (dental-clinic fixed first, then the other 25); catalog snapshot refreshed.",
-  "nextStep": "Owner does the first public release himself: REG-370 steps 1-5 in D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml (NPR Pages source = GitHub Actions, clone the NPR, pack push per pack without then with --confirm-public from D:\\WorkSpace\\NPDev\\Build\\npr-publish-5\\publish-plan.json, build-ai-catalog, copy a site). I must not clone or push the NPR unless he asks. A solution goes public only after every member pack does. Optional proof first: boot inn and retail-sol, but D:\\WorkSpace\\NPDev\\PackWorkshop\\wave11\\src\\build_solution_app.py only knows solution-dental-clinic and solution-realty, so add APPS and SCRIPTS entries there before running it through scripts/ai/run_digest.py in the background.",
-  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml",
-  "blocked": "First public release needs the owner: the NPR Pages setting, the clone and every pack push --confirm-public are his acts (one confirmation per pack); NPR publish is paused by his decision.",
-  "verified": "Ran: CLI unit tests test_relay_pack_ingest 25 OK and test_pack_workshop_ingest 13 OK; check-twin-pair-consistency 65 rules OK; build-pack-catalog-view --check OK (195 packs); workshop ladder SECURE for all 31 solutions (compose ran the real model validator over 3-25 pack closures); machine review OK; real boots: dental-clinic after identity (24 packs, seed 134/134, walkthrough 12/12, 52 screenshots, 0 console errors) and realty (25 packs, seed 170/170, 11/11, 48 screenshots, 0 console errors); site page scan of 31 pages 0 problems. NOT run: full gate, T1 fast gate, any Java/Gradle test, a boot of the other 29 bundles (25 only validated after identity was added), test_site.js (it assumes mapped packs and aborts on this site)",
-  "dirtyCount": 0,
-  "dirtyFiles": [],
+  "head": "18f91b4e7",
+  "headSubject": "docs(ledger): final session handoff -- 31 solutions built with identity, first public release stays the owner's steps",
+  "summary": "Used 4 Sonnet agents. Three wrote the walkthrough entries for the other 27 solutions (D:\\WorkSpace\\NPDev\\PackWorkshop\\wave11\\src\\solutions_part_a.py, solutions_part_b.py, solutions_part_c.py, imported by build_solution_app.py, APP_NAMES now all 31) and I booted all 27 for real through run_digest in tracked background jobs: 31 of 31 built and photographed, seed 100%, 0 console errors, 40-56 shots each; only builder is 11/12 (purchasing::SupplierBill route 200 but no rows, purchasing ships no probes; left as is). The fourth agent did a read-only readiness check of the first public release: publish-plan 22/22 intact, NPR still holds the 15, site npr-site-20 clean, evidence in D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\NPR_PAGES_2026-12-02\\release-readiness-2026-12-03.json. It found build-ai-catalog.py had no public-only filter (195 packs, 159 not public): I added --only/--only-file to D:\\WorkSpace\\NPDev\\NPDev_General\\scripts\\pack-repo\\build-ai-catalog.py with 2 tests (test_ai_catalog_build 15 OK, portable-tooling check passed), wrote D:\\WorkSpace\\NPDev\\Build\\npr-publish-5\\catalog-ids.json (36 public ids, gives 36 cards, L0 914 tokens) and updated REG-370 step 4. Nothing was cloned or pushed to the NPR. Uncommitted in the repo: build-ai-catalog.py, test_ai_catalog_build.py, REG-370.yml and the session-state files.",
+  "nextStep": "Owner does the first public release himself: REG-370 steps 1-5 in D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml (Pages source = GitHub Actions, clone the NPR, pack push per pack without then with --confirm-public from D:\\WorkSpace\\NPDev\\Build\\npr-publish-5\\publish-plan.json, then build-ai-catalog.py --out <NPR>/catalog --only-file D:\\WorkSpace\\NPDev\\Build\\npr-publish-5\\catalog-ids.json, copy D:\\WorkSpace\\NPDev\\Build\\npr-site-20 to <NPR>/site). I must not clone or push the NPR unless he asks. First commit the 3 repo files above (clean-workspace-state.ps1 first). A solution goes public only after every member pack does: cheapest are accounting-firm (needs accounting-office), inn and law-office (4 packs each). The 31-solution boot proof is DONE, do not redo it.",
+  "plan": "",
+  "blocked": "",
+  "verified": "Ran: all 31 solution boots (31 built and photographed), python -m unittest tests.test_ai_catalog_build (15 OK), run-portable-tooling-check.ps1 (passed), check-doc-inventory, check-no-markdown-reads, check-ledger-status-reverse-freshness, build-ai-catalog --only-file into a scratch folder (36 cards). NOT run: full gate, T1 fast gate, Java/Gradle tests, test_site.js, any browser check of the new solution screenshots.",
+  "dirtyCount": 5,
+  "dirtyFiles": [
+    " M NPDevCli/tests/test_ai_catalog_build.py",
+    " M ledger/items/REG-370.yml",
+    " M ledger/session-state/current.json",
+    " M ledger/session-state/history.jsonl",
+    " M scripts/pack-repo/build-ai-catalog.py"
+  ],
   "unpushed": 0,
-  "landedCommits": [
-    "d48c6d56f docs(ledger): session handoff -- identity inside all 31 solutions"
-  ]
+  "landedCommits": []
 }
