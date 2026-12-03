@@ -250,6 +250,25 @@ class LadderTest(unittest.TestCase):
         self.assertEqual(verdict["status"], "rejected")
         self.assertIn("owner == null", verdict["feedbackForAi"][0])
 
+    def test_an_owner_field_that_defaults_to_the_caller_needs_no_null_alternative(self):
+        # helpdesk Ticket.requesterId (defaultExpression $user.id): the real runtime fills the default before the row check, so a
+        # requester who leaves it blank is accepted (201, their own id) -- measured 2026-12-03; it was reported as a lint ERROR
+        doc = _pack()
+        doc["concepts"][0]["fields"].append({"name": "owner", "type": "string", "defaultExpression": "$user.id"})
+        doc["concepts"][0]["access"] = {"read": "true", "write": "role('rep') && owner == $user.id"}
+        _put(self.root, doc)
+        verdict = self.run_ladder()
+        self.assertEqual(self.steps(verdict)["access-lint"], "pass", verdict.get("feedbackForAi"))
+
+    def test_an_owner_field_with_any_other_default_still_needs_the_null_alternative(self):
+        doc = _pack()
+        doc["concepts"][0]["fields"].append({"name": "owner", "type": "string", "default": "nobody"})
+        doc["concepts"][0]["access"] = {"read": "true", "write": "role('rep') && owner == $user.id"}
+        _put(self.root, doc)
+        verdict = self.run_ladder()
+        self.assertEqual(self.steps(verdict)["access-lint"], "fail")
+        self.assertIn("owner == null", verdict["feedbackForAi"][0])
+
     def test_delete_rule_is_not_held_to_the_own_record_null_rule(self):
         """REG-364: a delete never sees a null owner, so access.delete needs no '== null' alternative."""
         doc = _pack()

@@ -369,6 +369,12 @@ def lint_pack(path: Path) -> tuple[list[str], list[str]]:
                                     f"(onDelete {on_delete}: the database {'deletes' if on_delete == 'cascade' else 'rewrites'} the "
                                     f"{c['name']} rows) - guard {ref.get('target')} with access.delete, or use onDelete restrict")
         for fld in sorted(set(re.findall(r"&&\s*(\w+)\s*==\s*\$user\.id", write))):
+            # a field whose own default IS the caller (`defaultExpression: $user.id`) is filled before the row check: a blank create
+            # is accepted. Measured on the real runtime 2026-12-03 (helpdesk Ticket.requesterId: a requester who leaves it blank gets
+            # 201 and their own id), so this is not an error; a field with no such default stays one.
+            declared = next((f for f in c.get("fields", []) if isinstance(f, dict) and f.get("name") == fld), None)
+            if declared and str(declared.get("defaultExpression") or "").strip() == "$user.id":
+                continue
             if not re.search(rf"\b{fld}\s*==\s*null", write):
                 errors.append(f"{c['name']}.access.write - it requires '{fld} == $user.id' but has no '{fld} == null' alternative: "
                               f"the row check runs BEFORE defaults, so a create that leaves {fld} blank is refused - add "
