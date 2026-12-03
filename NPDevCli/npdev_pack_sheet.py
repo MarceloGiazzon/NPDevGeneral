@@ -204,13 +204,13 @@ def render(pack: dict) -> str:
 
 # --------------------------------------------------------------------------- the plain-words preview (P4.4)
 
-COUNTED = ("concepts", "fields", "queries", "flows", "procedures", "roles", "capabilities")
+COUNTED = ("concepts", "fields", "queries", "flows", "procedures", "roles", "capabilities", "domainTypes")
 SHOWN_FIELDS = 6
 SHOWN_CONCEPTS = 8
 SHOWN_CHANGES = 8
 ITEM_EN = {"concepts": ("kind of record", "kinds of record"), "fields": ("field", "fields"), "queries": ("search", "searches"),
            "flows": ("process", "processes"), "procedures": ("action", "actions"), "roles": ("role", "roles"),
-           "capabilities": ("service it needs", "services it needs")}
+           "capabilities": ("service it needs", "services it needs"), "domainTypes": ("value type of its own", "value types of their own")}
 CHANGE_EN = {"ADDITIVE": "something added", "BREAKING": "something removed or changed that apps may rely on", "PATCH": "a small fix"}
 
 
@@ -288,6 +288,13 @@ def plain_preview(pack: dict, base: dict | None = None, gate: dict | None = None
         lines.append(_line("PACK_NEW_VERSION", f"Version {base_version} becomes {version}"
                            + (f" ({CHANGE_EN.get(change, 'changed')})." if change else "."),
                            old=base_version, new=version, change=change))
+    retired = pack.get("deprecated")
+    if isinstance(retired, dict):   # a tombstone (e.g. user@2.0.0): say it is retired and what replaces it, not "nothing in it yet"
+        heir = (retired.get("supersededBy") or {}) if isinstance(retired.get("supersededBy"), dict) else {}
+        since = str(retired.get("since") or version)
+        use = " ".join(str(heir[k]) for k in ("pack", "version") if heir.get(k))
+        lines.append(_line("PACK_DEPRECATED", f"This part is retired since version {since}" + (f"; use {use} instead." if use else "."),
+                           since=since, use=use))
     for concept in concepts[:SHOWN_CONCEPTS]:
         name = concept.get("name") if isinstance(concept.get("name"), str) else "?"
         label = label_of(concept, name)

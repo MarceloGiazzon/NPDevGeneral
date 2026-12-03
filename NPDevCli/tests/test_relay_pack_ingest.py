@@ -227,6 +227,26 @@ class IngestPackTests(EngineCase):
         self.assertNotIn("removed by", portuguese)
 
 
+    def test_the_plain_preview_counts_value_types_and_names_a_retired_part_in_both_languages(self):
+        """A part made only of value types (cep, pix-key) is not "nothing"; a tombstone (user@2.0.0) says it is retired."""
+        import npdev_pack_sheet as sheet
+        import npdev_relay_preview_pt as pt
+
+        typed = {"pack": "cep", "version": "1.0.1", "domainTypes": [{"name": "Cep"}]}
+        preview = sheet.plain_preview(typed)
+        self.assertIn("1 value type of its own", preview["sentences"][0])
+        self.assertNotIn("nothing in it yet", preview["sentences"][0])
+        self.assertIn("1 tipo de dado próprio", pt.localize_preview(preview, "Portuguese (Brazil)")["sentences"][0])
+
+        tombstone = {"pack": "user", "version": "2.0.0", "deprecated": {"since": "2.0.0", "supersededBy": {"pack": "identity", "version": "^1.5"}}}
+        preview = sheet.plain_preview(tombstone)
+        self.assertIn("This part is retired since version 2.0.0; use identity ^1.5 instead.", preview["sentences"])
+        portuguese = pt.localize_preview(preview, "Portuguese (Brazil)")["sentences"]
+        self.assertIn("Este pacote está aposentado desde a versão 2.0.0; use identity ^1.5 no lugar.", portuguese)
+        bare = sheet.plain_preview({"pack": "old", "version": "2.0.0", "deprecated": {"since": "2.0.0"}})
+        self.assertIn("This part is retired since version 2.0.0.", bare["sentences"])
+
+
 class RealValidatorTests(EngineCase):
     def setUp(self):
         super().setUp()  # EngineCase stubs the validator; put the real one back for this class

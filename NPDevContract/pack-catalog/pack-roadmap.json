@@ -164,9 +164,9 @@
     {
       "id": "channel-manager",
       "name": "Booking channels",
-      "kind": "capability",
-      "need": "Sync prices and availability with booking sites",
-      "summary": "Keeps price and availability in sync with booking sites.",
+      "kind": "module",
+      "need": "Keep track of how rooms are listed on booking sites, what was pushed and what came in",
+      "summary": "Records a hotel's booking-site listings, the rate and availability pushes made and the reservations received; it does not call the sites.",
       "area": "communication",
       "sectors": [
         "hospitality"
@@ -175,13 +175,11 @@
       "wave": 3,
       "concepts": [
         "ChannelListing",
-        "RateSync"
+        "RateSync",
+        "ChannelReservation"
       ],
       "requires": [
         "hotel"
-      ],
-      "capabilities": [
-        "otaChannel"
       ]
     },
     {
@@ -697,7 +695,7 @@
     {
       "id": "cardiology",
       "name": "Cardiology",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Run cardiology consultations with ECG and risk score",
       "summary": "Cardiology consultation, ECG and risk score.",
       "area": "scheduling",
@@ -707,15 +705,8 @@
       "status": "proposed",
       "wave": 2,
       "concepts": [
-        "CardioAttendance",
-        "EcgExam",
-        "RiskScore"
-      ],
-      "specializations": [
-        [
-          "CardioAttendance",
-          "Attendance"
-        ]
+        "CardioConsult",
+        "EcgExam"
       ],
       "requires": [
         "clinic"
@@ -759,7 +750,7 @@
     {
       "id": "dental",
       "name": "Dental",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Treat patients with a dental chart and treatment plan",
       "summary": "Dental chart, treatment plan and procedure per tooth.",
       "area": "scheduling",
@@ -769,15 +760,10 @@
       "status": "proposed",
       "wave": 1,
       "concepts": [
-        "DentalAttendance",
-        "ToothChart",
-        "TreatmentPlan"
-      ],
-      "specializations": [
-        [
-          "DentalAttendance",
-          "Attendance"
-        ]
+        "DentalVisit",
+        "ToothRecord",
+        "DentalTreatmentPlan",
+        "PlannedProcedure"
       ],
       "requires": [
         "clinic"
@@ -1051,7 +1037,7 @@
     {
       "id": "nutrition",
       "name": "Nutrition",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Run consultations with a meal plan and body measurements",
       "summary": "Consultation, meal plan and measurements.",
       "area": "scheduling",
@@ -1062,14 +1048,9 @@
       "wave": 3,
       "concepts": [
         "NutritionConsult",
+        "BodyMeasure",
         "MealPlan",
-        "BodyMeasure"
-      ],
-      "specializations": [
-        [
-          "NutritionConsult",
-          "Attendance"
-        ]
+        "MealPlanItem"
       ],
       "requires": [
         "clinic"
@@ -1097,7 +1078,7 @@
     {
       "id": "ophthalmology",
       "name": "Ophthalmology",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Run eye exams and prescribe lenses",
       "summary": "Eye exam and lens prescription.",
       "area": "scheduling",
@@ -1110,12 +1091,6 @@
         "EyeExam",
         "LensPrescription"
       ],
-      "specializations": [
-        [
-          "EyeExam",
-          "Attendance"
-        ]
-      ],
       "requires": [
         "clinic"
       ]
@@ -1123,7 +1098,7 @@
     {
       "id": "pediatrics",
       "name": "Pediatrics",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Track children's growth and vaccines",
       "summary": "Pediatric consultation, growth chart and vaccines.",
       "area": "scheduling",
@@ -1133,19 +1108,12 @@
       "status": "proposed",
       "wave": 3,
       "concepts": [
-        "PediatricAttendance",
-        "GrowthChart",
+        "PediatricVisit",
+        "GrowthMeasure",
         "VaccineRecord"
       ],
-      "specializations": [
-        [
-          "PediatricAttendance",
-          "Attendance"
-        ]
-      ],
       "requires": [
-        "clinic",
-        "households"
+        "clinic"
       ]
     },
     {
@@ -1197,7 +1165,7 @@
     {
       "id": "physiotherapy",
       "name": "Physiotherapy",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Run sessions with an exercise plan",
       "summary": "Sessions and exercise plan.",
       "area": "scheduling",
@@ -1207,14 +1175,9 @@
       "status": "proposed",
       "wave": 2,
       "concepts": [
-        "PhysioSession",
-        "ExercisePlan"
-      ],
-      "specializations": [
-        [
-          "PhysioSession",
-          "Attendance"
-        ]
+        "ExercisePlan",
+        "PlanExercise",
+        "PhysioSession"
       ],
       "requires": [
         "clinic"
@@ -1244,7 +1207,7 @@
     {
       "id": "psychology",
       "name": "Psychology",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Run therapy sessions with confidentiality",
       "summary": "Therapy sessions and confidential notes.",
       "area": "scheduling",
@@ -1257,12 +1220,6 @@
         "TherapySession",
         "SessionNote"
       ],
-      "specializations": [
-        [
-          "TherapySession",
-          "Attendance"
-        ]
-      ],
       "requires": [
         "clinic"
       ]
@@ -1270,7 +1227,7 @@
     {
       "id": "radiology",
       "name": "Radiology",
-      "kind": "specialization",
+      "kind": "module",
       "need": "Order, perform and report imaging exams",
       "summary": "Imaging exam order, execution and report.",
       "area": "scheduling",
@@ -1283,12 +1240,6 @@
         "ImagingOrder",
         "ImagingExam",
         "RadiologyReport"
-      ],
-      "specializations": [
-        [
-          "ImagingExam",
-          "Attendance"
-        ]
       ],
       "requires": [
         "clinic"
@@ -1393,7 +1344,7 @@
     {
       "id": "telemedicine",
       "name": "Telemedicine",
-      "kind": "specialization",
+      "kind": "module",
       "need": "See patients by video",
       "summary": "Video consultation.",
       "area": "scheduling",
@@ -1403,14 +1354,7 @@
       "status": "proposed",
       "wave": 2,
       "concepts": [
-        "TeleSession",
-        "VideoRoom"
-      ],
-      "specializations": [
-        [
-          "TeleSession",
-          "Attendance"
-        ]
+        "TeleSession"
       ],
       "requires": [
         "clinic",
@@ -2350,7 +2294,7 @@
       "name": "TISS billing",
       "kind": "module",
       "need": "Bill health insurers in the TISS standard",
-      "summary": "Claim forms and batches in the TISS standard (Brazil's health insurance billing format).",
+      "summary": "Records insurer billing guides with priced items, groups them into batches and tracks what was sent, paid or denied; it does not build or send the TISS XML.",
       "area": "finance",
       "sectors": [
         "health"
@@ -2358,13 +2302,11 @@
       "status": "proposed",
       "wave": 3,
       "concepts": [
+        "TissBatch",
         "TissGuide",
-        "TissBatch"
+        "TissGuideItem"
       ],
-      "requires": [
-        "clinic",
-        "fiscal-br"
-      ]
+      "requires": []
     },
     {
       "id": "tuition",

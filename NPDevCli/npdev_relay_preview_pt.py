@@ -99,6 +99,7 @@ TEMPLATES_PT = {
     "PACK_LIFECYCLE": "{label} passa por: {states_text}.",
     "PACK_QUERY": "Busca {name}: lê registros de {concept}.",
     "PACK_NEEDS": "Pede ao app que o usar: {names_text}.",
+    "PACK_DEPRECATED": "Este pacote está aposentado desde a versão {since}{use_text}.",
     "PACK_CHANGE": "{kind_text}: {message}",
     "PACK_MORE": "...e mais {count} {what}.",
     "PACK_TEXTS_REWORDED": "{texts_text} (só rótulos ou textos de ajuda).",
@@ -199,6 +200,8 @@ def _line_text(code: str, p: dict):
         return template.format(label=p["label"], states_text=_join(p["states"]))
     if code == "PACK_NEEDS":
         return template.format(names_text=_join(p["names"]))
+    if code == "PACK_DEPRECATED":
+        return template.format(since=p["since"], use_text=f"; use {p['use']} no lugar" if p.get("use") else "")
     if code == "PACK_CHANGE":
         return template.format(kind_text=PACK_KIND_PT.get(p.get("classification"), "Mudança"), message=p["message"])
     if code == "PACK_TEXTS_REWORDED":
