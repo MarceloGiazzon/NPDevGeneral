@@ -1,10 +1,10 @@
 {
-  "closedAt": "2026-12-03T17:34:58.2069380Z",
+  "closedAt": "2026-12-03T17:46:34.8586577Z",
   "branch": "main",
-  "head": "6cd1bb12b",
-  "headSubject": "docs(ledger): session handoff -- wave 10 closed on main, the first public release stays the owner's steps",
-  "summary": "The 31 roadmap solutions built as concept-free packs (packs[] = roadmap includes, ^MAJOR.MINOR) by PackWorkshop/wave11/src/build_solutions.py: all 31 reached SECURE (static, compose over the whole 3-25 pack closure with the real validator, access-lint; probes skipped by design) and were promoted by machine to npr-staging (197 ids now); preview site D:\\WorkSpace\\NPDev\\Build\\npr-site-solutions31 (31 pages, scanned, 0 problems). Owner reversed the wave 9 lean: a solution is a pack. NOT run: a generated app per bundle (validates, not booted), test_site.js (assumes mapped packs, FATAL on this site), full gate, Java tests. Repo unchanged by this work, nothing sent to the NPR.",
-  "nextStep": "Owner acts for the first public release (REG-370 steps 1-5 in D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml); a solution can only go public after every member pack is public; optional: build+boot one or two solution bundles for real, publish the 11 wave-10 packs and 31 solutions (NPR publish PAUSED)",
+  "head": "2be5f0471",
+  "headSubject": "docs(ledger): session handoff -- the 31 solutions are built as concept-free packs, SECURE and staged",
+  "summary": "dental-clinic and realty solutions BUILT AND BOOTED FOR REAL via PackWorkshop/wave11/src/build_solution_app.py (reuses build_sample_app, output D:\\WorkSpace\\NPDev\\SolutionApps, sample apps untouched): dental-clinic app=[dental-clinic,identity] 24 packs 161 s seed 134/134 walkthrough 12/12 52 screenshots x4 real logins 0 console errors; realty 25 packs 139 s seed 170/170 walkthrough 11/11 48 screenshots 0 console errors. FINDINGS: dental-clinic closure lacks identity (app must add it for password logins); dentist Dental-visit screen empty by design (own-row access, admin-seeded rows) so a non-admin seeing data was not proven there. The other 29 solutions only validate (SECURE). Repo unchanged by this work; nothing sent to the NPR. NOT run: full gate, Java tests.",
+  "nextStep": "Owner acts for the first public release (REG-370 steps 1-5 in D:\\WorkSpace\\NPDev\\NPDev_General\\ledger\\items\\REG-370.yml); decide whether identity belongs inside the dental-clinic solution; solutions go public only after every member pack does (NPR publish PAUSED); optional: boot more of the 29 bundles",
   "plan": "",
   "blocked": "",
   "verified": "none",
@@ -12,6 +12,6 @@
   "dirtyFiles": [],
   "unpushed": 0,
   "landedCommits": [
-    "6cd1bb12b docs(ledger): session handoff -- wave 10 closed on main, the first public release stays the owner's steps"
+    "2be5f0471 docs(ledger): session handoff -- the 31 solutions are built as concept-free packs, SECURE and staged"
   ]
 }
