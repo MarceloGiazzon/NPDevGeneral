@@ -49,9 +49,17 @@ def _api() -> dict:
                       "/api/concepts/shop_br_orders": create("shop-br__Order"),
                       "/api/concepts/shop_br_order_lines": create("shop-br__OrderLine"),
                       "/api/concepts/shipping_carriers": create("shipping__Carrier"),
+                      "/api/concepts/promo_coupons": create("promo__Coupon"),
                       "/api/concepts/shop_br_orders/batch": {"post": {"operationId": "batchshop-br__Order"}}},
-            "components": {"schemas": {"shop-br__Order": {"x-npdev-lifecycle": {
-                "field": "status", "initial": "NEW", "transitions": [{"from": "NEW", "to": "SHIPPED", "roles": ["ADMIN", "BOSS"]}]}}}}}
+            "components": {"schemas": {
+                "shop-br__Order": {
+                    "required": ["customer", "carrier"],
+                    "properties": {"customer": {"type": "string", "x-npdev-ref": "shop-br__Customer"},
+                                   "carrier": {"type": "string", "x-npdev-ref": "shipping__Carrier"},
+                                   "coupon": {"type": "string", "x-npdev-ref": "promo__Coupon"}},
+                    "x-npdev-lifecycle": {"field": "status", "initial": "NEW",
+                                          "transitions": [{"from": "NEW", "to": "SHIPPED", "roles": ["ADMIN", "BOSS"]}]}},
+                "shipping__Carrier": {"properties": {}}, "promo__Coupon": {"properties": {}}}}}
 
 
 class DemoDraftTest(unittest.TestCase):
@@ -80,6 +88,67 @@ class DemoDraftTest(unittest.TestCase):
     def test_the_other_packs_concept_a_required_reference_points_at_is_loaded_too(self):
         self.assertIn("  shipping__Carrier:", self.text)
         self.assertIn("shipping__Carrier: {path: /api/concepts/shipping_carriers, as: {admin: 5}}", self.text)
+
+    def test_an_optionally_referenced_table_is_loaded_with_one_row_and_an_unreferenced_one_is_excluded(self):
+        # promo__Coupon: only an OPTIONAL reference points at it -> Mockuper still wants rows in it (even with null_rate: 1), so ONE row.
+        # promo__Banner: nothing included links to it -> excluded from the run (Mockuper refuses to exclude a linked table).
+        api = _api()
+        api["paths"]["/api/concepts/promo_banners"] = {"post": {"operationId": "createpromo__Banner"}}
+        api["components"]["schemas"]["promo__Banner"] = {"properties": {}}
+        text = draft.draft(PACK, [PROBE], api)["yaml"]
+        self.assertIn('exclude_paths: ["/api/concepts/promo_banners"]', text)
+        self.assertIn("  promo__Coupon:" + chr(10) + "    rows: 1", text)
+        self.assertIn("promo__Coupon: {path: /api/concepts/promo_coupons, as: {admin: 1}}", text)
+        self.assertIn("  shipping__Carrier:" + chr(10) + "    rows: 5", text, "a REQUIRED reference's target gets the usual 5")
+
+    def test_an_optional_reference_to_another_packs_table_is_left_empty_but_its_target_keeps_its_row(self):
+        order_columns = self.text.split("  shop-br__Order:")[1].split("  shop-br__OrderLine:")[0]
+        self.assertIn("coupon: {null_rate: 1}", order_columns)
+        self.assertNotIn("customer: {null_rate", order_columns, "a reference to the pack's OWN table stays linked")
+        self.assertNotIn("carrier: {null_rate", order_columns, "a REQUIRED reference is never left empty")
+
+    def test_a_row_that_points_at_another_packs_row_is_made_by_the_role_whose_probe_sent_that_reference(self):
+        # staff 1.0.0: the HR manager cannot read a Person, so the probe makes the Employee that references one as ADMIN
+        probe = json.loads(json.dumps(PROBE))
+        probe["steps"] = [
+            {"name": "boss without carrier", "as": "boss", "method": "POST", "path": "/api/shop_br_orders",
+             "body": {"customer": "x"}, "expect": {"status": 201}},
+            {"name": "admin with carrier", "as": "admin", "method": "POST", "path": "/api/shop_br_orders",
+             "body": {"customer": "x", "carrier": "y"}, "expect": {"status": 201}},
+            {"name": "clerk makes a customer", "as": "c1", "method": "POST", "path": "/api/shop_br_customers", "expect": {"status": 201}},
+            {"name": "boss makes a carrier", "as": "boss", "method": "POST", "path": "/api/shipping_carriers", "expect": {"status": 201}}]
+        text = draft.draft(PACK, [probe], _api())["yaml"]
+        order = text.split("shop-br__Order:" + chr(10) + "        path:")[1].split("shop-br__OrderLine")[0]
+        self.assertIn("as: {admin: ", order, "carrier is required and only the admin step sent it")
+        self.assertNotIn("boss", order.split("body:")[0])
+
+    def test_uniqueness_of_another_packs_table_comes_from_the_api_docs_marker(self):
+        # e-signature 1.1.0: documents::Document.documentNumber is unique in the documents pack, which this pack.json cannot say
+        api = _api()
+        api["components"]["schemas"]["shipping__Carrier"] = {"properties": {
+            "documentNumber": {"type": "string", "maxLength": 30, "x-npdev-unique": True}, "label": {"type": "string"}}}
+        text = draft.draft(PACK, [PROBE], api)["yaml"]
+        carrier = text.split("  shipping__Carrier:")[1].split("  shop-br__")[0]
+        self.assertIn('unique: ["documentNumber"]', carrier)
+        self.assertIn("documentNumber: {strategy: local, faker: ean8}", carrier)
+        self.assertNotIn("label: {strategy", carrier)
+        self.assertIn("unique_extensions: [x-npdev-unique]", text)
+
+    def test_a_date_order_invariant_of_the_pack_becomes_an_after_rule(self):
+        # bom 1.0.0: Mockuper drew validTo before validFrom for half the rows and the pack answered 422 BomValidToNotBeforeFrom
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["invariants"] = [
+            {"name": "ToNotBeforeFrom", "expr": "validTo == null || validFrom == null || validTo >= validFrom"},
+            {"name": "ExpiresAfterMade", "expr": "expiresOn == null || madeOn == null || expiresOn > madeOn"},
+            {"name": "Other", "expr": "qty > 0"}]
+        text = draft.draft(pack, [PROBE], _api())["yaml"]
+        self.assertIn("validTo: {after: validFrom, gap_days: {min: 0, max: 30}}", text)
+        self.assertIn("expiresOn: {after: madeOn, gap_days: {min: 1, max: 30}}", text, "a strict > needs at least one day")
+        self.assertNotIn("qty: {after", text)
+
+    def test_the_demo_is_always_pt_br_because_mockuper_brazilian_providers_exist_only_there(self):
+        self.assertIn("locale: pt_BR", self.text)
+        self.assertIn("texts in Brazilian Portuguese", self.text)
 
     def test_unique_rollup_and_stamp_columns(self):
         self.assertIn('unique: ["taxId"]', self.text)
@@ -162,6 +231,32 @@ class DemoDraftTest(unittest.TestCase):
         self.assertNotIn("name: {strategy: llm_rows", text, "the examples replace the size hint")
         self.assertNotIn("taxId: {values", text, "a unique column cannot be filled from a short list without repeats")
         self.assertIn("taxId: {strategy: local, faker: ean8}", text)
+
+    def test_a_unique_reference_is_one_to_one_so_never_faker_and_never_more_rows_than_its_target(self):
+        # shipping 1.0.1: Carrier.organizationId is UNIQUE and points at contacts::Organization (5 rows): 8 carriers could not be made
+        pack = {"pack": "ship", "version": "1.0.0", "concepts": [
+            {"name": "Carrier", "fields": [{"name": "organizationId", "type": "reference", "required": True, "unique": True,
+                                            "reference": {"target": "contacts::Organization"}}]}]}
+        api = {"paths": {"/api/concepts/ship_carriers": {"post": {"operationId": "createship__Carrier"}},
+                         "/api/concepts/contacts_organizations": {"post": {"operationId": "createcontacts__Organization"}}},
+               "components": {"schemas": {"ship__Carrier": {"required": ["organizationId"], "properties": {
+                   "organizationId": {"type": "string", "x-npdev-ref": "contacts__Organization"}}},
+                   "contacts__Organization": {"properties": {}}}}}
+        text = draft.draft(pack, [{"users": [], "steps": []}], api)["yaml"]
+        self.assertIn("  ship__Carrier:\n    rows: 5\n", text, "one carrier per organization: no more rows than the 5 organizations")
+        self.assertNotIn("organizationId: {strategy: local", text)
+
+    def test_a_hash_column_is_a_local_sha256_and_a_unique_name_is_a_word_not_a_number(self):
+        api = _api()
+        api["components"]["schemas"]["shop-br__Customer"] = {"properties": {
+            "checksumSha256": {"type": "string", "maxLength": 64}, "name": {"type": "string", "maxLength": 80},
+            "taxId": {"type": "string", "maxLength": 20}}}
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"][1]["unique"] = True   # Customer.name unique too
+        text = draft.draft(pack, [PROBE], api)["yaml"]
+        self.assertIn("checksumSha256: {strategy: local, faker: sha256}", text)
+        self.assertIn("name: {strategy: local, faker: word}", text)
+        self.assertIn("taxId: {strategy: local, faker: ean8}", text, "a code-like unique column stays a number")
 
     def test_a_column_of_512_or_more_characters_is_a_local_sentence_not_an_ai_answer(self):
         api = _api()

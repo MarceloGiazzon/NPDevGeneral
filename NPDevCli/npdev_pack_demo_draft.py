@@ -29,7 +29,6 @@ FOREIGN_ROWS = 5        # rows of another pack's concept the pack points at (it 
 CHILD_PER_PARENT = (1, 3)
 MAX_PER_ROLE = 2        # identities per role (two clerks show that each sees only their own rows)
 ADMIN = "ADMIN"
-BRAZIL_MARKERS = ("-br", "cep", "cpf", "cnpj", "pix", "boleto", "nfe", "lgpd", "tiss", "condo")
 
 
 def _slug(text: str) -> str:
@@ -60,6 +59,24 @@ def concept_table_names(pack_doc: dict) -> list[str]:
 def table_key(pack_id: str, concept: str) -> str:
     """The name Mockuper gives a table read from the OpenAPI: the schema component, `<pack>__<Concept>`."""
     return f"{pack_id}__{concept}"
+
+
+def creator_steps(probe_docs: list[dict]) -> dict[str, list[tuple[str, frozenset]]]:
+    """{route last segment: [(role, the body fields sent)]} of every POST that got a 201. The body matters: a row that points at another
+    pack's row can only be made by a role that may READ that row (staff: the HR manager cannot read a Person, so the probe makes the
+    Employee that references one as ADMIN)."""
+    found: dict[str, list[tuple[str, frozenset]]] = {}
+    for doc in probe_docs:
+        roles = {u["name"]: str(u.get("role") or "").upper() for u in doc.get("users", []) if isinstance(u, dict) and u.get("name")}
+        for step in doc.get("steps", []):
+            if str(step.get("method", "")).upper() != "POST" or (step.get("expect") or {}).get("status") != 201:
+                continue
+            role = roles.get(step.get("as") or "", "")
+            path = str(step.get("path") or "")
+            if role and path and not path.rstrip("/").endswith("/batch"):
+                body = step.get("body")
+                found.setdefault(_last_segment(path), []).append((role, frozenset(body) if isinstance(body, dict) else frozenset()))
+    return found
 
 
 def creators_from_probes(probe_docs: list[dict]) -> dict[str, set[str]]:
@@ -111,6 +128,27 @@ def _lifecycle(api_docs: dict, table: str) -> dict | None:
     return life if isinstance(life, dict) and life.get("transitions") else None
 
 
+# "validTo == null || validFrom == null || validTo >= validFrom": the shape of 14 invariants in the catalogue (bom, e-signature, lots-serials...).
+# Mockuper draws dates independently, so half the rows break it (bom 1.0.0: 422 BomValidToNotBeforeFrom); `after:` keeps the order.
+DATE_ORDER = re.compile(r"\s*(\w+) == null \|\| (\w+) == null \|\| \1 (>=|>) \2\s*")
+
+
+def _api_unique(api_docs: dict, table: str) -> list[str]:
+    """The columns the server holds UNIQUE (`x-npdev-unique` in the api-docs): known for another pack's table too, which pack.json of THIS
+    pack cannot say (e-signature 1.1.0: Mockuper repeated a documents::Document.documentNumber, 409)."""
+    props = ((((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}).get("properties")) or {}
+    return [col for col, prop in props.items() if isinstance(prop, dict) and prop.get("x-npdev-unique") is True]
+
+
+def _api_refs(api_docs: dict, table: str) -> list[tuple[str, str, bool]]:
+    """[(column, target table, required)] of the references a table has, read from the api-docs (`x-npdev-ref`), so the other packs'
+    tables are covered too."""
+    schema = ((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}
+    required = set(schema.get("required") or [])
+    return [(col, prop["x-npdev-ref"], col in required) for col, prop in (schema.get("properties") or {}).items()
+            if isinstance(prop, dict) and isinstance(prop.get("x-npdev-ref"), str)]
+
+
 def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
     fields = concept.get("fields", [])
     rollups = [r["field"] for r in concept.get("rollups", []) if isinstance(r, dict) and r.get("field")]
@@ -124,8 +162,13 @@ def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
                          "pack": target.split("::")[0] if "::" in target else pack_id,
                          "concept": target.split("::")[-1]})
     domain = {f["name"]: f["domainType"] for f in fields if f.get("domainType")}
+    orders = []
+    for inv in concept.get("invariants") or []:
+        m = DATE_ORDER.fullmatch(str(inv.get("expr") or ""))
+        if m:
+            orders.append({"later": m.group(1), "earlier": m.group(2), "strict": m.group(3) == ">"})
     return {"name": concept["name"], "fields": [f["name"] for f in fields], "rollups": rollups, "stamped": stamped,
-            "unique": unique, "refs": refs, "domain": domain}
+            "unique": unique, "refs": refs, "domain": domain, "orders": orders}
 
 
 def _example_values(api_docs: dict, table: str, unique: list[str]) -> dict[str, list]:
@@ -157,11 +200,25 @@ def _unique_local(api_docs: dict, table: str, unique: list[str], hinted: set[str
     out: dict[str, str] = {}
     for col in unique:
         prop = props.get(col) or {}
-        if prop.get("type") != "string" or prop.get("format") or prop.get("enum") or prop.get("readOnly") or col in hinted:
-            continue
+        if (prop.get("type") != "string" or prop.get("format") or prop.get("enum") or prop.get("readOnly") or col in hinted
+                or "x-npdev-ref" in prop):
+            continue   # a UNIQUE reference is one-to-one with its target: Mockuper picks the target's ids, never Faker
         high = prop.get("maxLength")
-        out[col] = "ean8" if not high or high >= 8 else "word"
+        out[col] = "word" if NAME_LIKE.search(col) or (high and high < 8) else "ean8"
     return out
+
+
+NAME_LIKE = re.compile(r"(name|title|label|nome|titulo)", re.IGNORECASE)
+HASH_LIKE = re.compile(r"(checksum|sha\d*|hash|digest)", re.IGNORECASE)
+
+
+def _hash_local(api_docs: dict, table: str, taken: set[str]) -> dict[str, str]:
+    """{column: `sha256`} for checksum/hash/digest text columns: the AI cannot write 64 hex characters (documents DocumentVersion.checksumSha256:
+    "invalid response after retry" from both models)."""
+    props = ((((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}).get("properties")) or {}
+    return {col: "sha256" for col, prop in props.items()
+            if col not in taken and prop.get("type") == "string" and not (prop.get("format") or prop.get("enum") or prop.get("readOnly"))
+            and HASH_LIKE.search(col)}
 
 
 def _length_hints(api_docs: dict, table: str, domain: dict[str, str]) -> dict[str, str]:
@@ -182,7 +239,8 @@ def _length_hints(api_docs: dict, table: str, domain: dict[str, str]) -> dict[st
 def _distribute(total: int, identities: list[str]) -> dict[str, int]:
     """Split `total` rows over the identities, the first ones taking the remainder (so the sum is exact)."""
     base, extra = divmod(total, len(identities))
-    return {name: base + (1 if i < extra else 0) for i, name in enumerate(identities)}
+    split = {name: base + (1 if i < extra else 0) for i, name in enumerate(identities)}
+    return {name: n for name, n in split.items() if n} or {identities[0]: total}
 
 
 def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
@@ -195,23 +253,56 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
     routes = _post_routes(api_docs)
     creators = creators_from_probes(probe_docs)
 
-    # which concepts are loaded: the pack's own with a route, plus the other packs' concepts they must point at
-    foreign: dict[str, str] = {}   # table key -> concept name (another pack's), referenced by a required reference of an own concept
-    for f in facts.values():
-        for ref in f["refs"]:
-            if ref["pack"] != pack_id and ref["required"]:
-                foreign[table_key(ref["pack"], ref["concept"])] = ref["concept"]
+    # Mockuper makes rows for EVERY table of the document (the other packs' too: identity__User, person__Person...). Loaded here: the
+    # pack's own tables, plus the tables a REQUIRED reference reaches (a row cannot exist without its target).
     tables = [table_key(pack_id, name) for name in facts if table_key(pack_id, name) in routes]
+    own_tables = set(tables)
     missing = [name for name in facts if table_key(pack_id, name) not in routes]
     if missing:
         notes.append(f"no create route in the app's api-docs for: {', '.join(missing)} (read-only or not exposed): left out")
-    foreign_tables = sorted(t for t in foreign if t in routes)
-    for t in sorted(set(foreign) - set(foreign_tables)):
-        notes.append(f"{t} is referenced but has no create route: its rows cannot be made, so references to it stay empty")
+    foreign_tables: list[str] = []
+    reached = set(tables)
+    queue = list(tables)
+    while queue:
+        for _col, target, required in _api_refs(api_docs, queue.pop(0)):
+            if required and target not in reached:
+                reached.add(target)
+                if target in routes:
+                    foreign_tables.append(target)
+                    queue.append(target)
+                else:
+                    notes.append(f"{target} is referenced but has no create route: its rows cannot be made")
+    # Mockuper refuses an excluded table that an included one still links to (even by an optional reference), and refuses a link to a
+    # table with no rows (even with null_rate: 1). So a table only an OPTIONAL reference reaches is loaded too, with ONE row (`light`:
+    # the cheapest that satisfies the link); a table nothing included links to is excluded from the run altogether.
+    light: set[str] = set()
+    linked = set(tables) | set(foreign_tables)
+    queue = list(linked)
+    while queue:
+        for _col, target, _required in _api_refs(api_docs, queue.pop(0)):
+            if target not in linked and target in routes:
+                linked.add(target)
+                light.add(target)
+                foreign_tables.append(target)
+                queue.append(target)
+    skipped = sorted(set(routes) - linked)   # no included table links to these: no entity, no rows
+    # An OPTIONAL reference to another pack's table is left empty: the target must still have rows (Mockuper insists), but nothing here
+    # depends on a role that can read it. (A link would need a creator that may read the target: staff's HR manager cannot read a Person.)
+    nulled: dict[str, list[str]] = {}
+    for table in tables + foreign_tables:
+        cols = [col for col, target, required in _api_refs(api_docs, table) if not required and target not in own_tables]
+        if cols:
+            nulled[table] = cols
+
+    steps_by_route = creator_steps(probe_docs)
 
     def roles_for(table: str) -> list[str]:
-        roles = creators.get(_last_segment(routes[table]), set())
-        non_admin = sorted(r for r in roles if r != ADMIN)
+        """Who creates this table's rows: the roles of the probe POSTs that sent every REQUIRED reference to another pack's table (those
+        roles can read the target); with none such, every role that created one. A non-admin role wins over ADMIN."""
+        steps = steps_by_route.get(_last_segment(routes[table]), [])
+        need = {col for col, target, required in _api_refs(api_docs, table) if required and target not in own_tables}
+        pool = [role for role, keys in steps if need <= keys] or [role for role, _keys in steps]
+        non_admin = sorted({r for r in pool if r != ADMIN})
         return non_admin or [ADMIN]
 
     wanted: set[str] = set()
@@ -240,12 +331,12 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
                 parent_of[key] = table_key(pack_id, ref["concept"])
                 break
 
-    locale = "pt_BR" if any(m in pack_id for m in BRAZIL_MARKERS) else "en_US"
+    locale = "pt_BR"   # the catalogue is Brazil-first (cpf, cnpj, cep, pix) and Mockuper's Brazilian providers exist only for pt_BR
     description = re.sub(r"\s+", " ", str(pack_doc.get("description") or pack_id)).strip()
     summary = re.sub(r"\s+", " ", str((pack_doc.get("metadata") or {}).get("summary") or description)).strip().rstrip(".")
     demand = (f"Demo data for the {pack_id} pack: {summary[0].lower() + summary[1:] if summary else pack_id}. "
               f"A small, believable set of records that shows each concept in use, some records at each stage of their life"
-              f"{', texts in Brazilian Portuguese' if locale == 'pt_BR' else ''}.")
+              f", texts in Brazilian Portuguese.")
 
     lines: list[str] = [
         f"# Demo data for {pack_id} {version}: DRAFT made by npdev_pack_demo_draft from the pack, its probes and the app's api-docs.",
@@ -263,34 +354,60 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
         "  ref_extensions: [x-npdev-ref]",
         "  lifecycle_extensions: [x-npdev-lifecycle]",
         "  ref_description_patterns: ['^id of (\\S+)$']",
-        "",
-        "tables:",
+        "  unique_extensions: [x-npdev-unique]",
     ]
+    if skipped:
+        # `rows: 0` is not enough: Mockuper still insists that the PARENT of an empty child has rows. An excluded route is no entity at all.
+        lines.append("  # the other packs' tables nothing here must point at: no entity, no rows")
+        lines.append("  exclude_paths: " + _flow([routes[t] for t in skipped]))
+    lines += ["", "tables:"]
+
+    def uniq_of(table: str) -> list[str]:
+        facts_unique = facts[table.split("__", 1)[1]]["unique"] if table in own_tables else []
+        return list(dict.fromkeys(facts_unique + _api_unique(api_docs, table)))
+
+    def rows_of(table: str) -> int | None:
+        """Rows to make (None: a child, its count comes from per_parent). A UNIQUE reference is one-to-one: never more rows than its target."""
+        if table in parent_of:
+            return None
+        rows = 1 if table in light else FOREIGN_ROWS if table in foreign_tables else (PARENT_ROWS if table in pointed_at else ROOT_ROWS)
+        for col, target, _required in _api_refs(api_docs, table):
+            if col in uniq_of(table) and target in linked:
+                rows = min(rows, 1 if target in light else FOREIGN_ROWS if target in foreign_tables else PARENT_ROWS)
+        return rows
+
     output_tables: list[str] = []
     for table in foreign_tables + tables:
         is_foreign = table in foreign_tables
-        concept = foreign[table] if is_foreign else table.split("__", 1)[1]
-        f = facts.get(concept) if not is_foreign else None
+        f = None if is_foreign else facts.get(table.split("__", 1)[1])
         life = None if is_foreign else _lifecycle(api_docs, table)
         child_of = parent_of.get(table)
         lines.append(f"  {table}:")
         if child_of:
             lines.append(f"    per_parent: {{{child_of}: {{min: {CHILD_PER_PARENT[0]}, max: {CHILD_PER_PARENT[1]}}}}}")
         else:
-            rows = FOREIGN_ROWS if is_foreign else (PARENT_ROWS if table in pointed_at else ROOT_ROWS)
-            lines.append(f"    rows: {rows}")
-        if f and f["unique"]:
-            lines.append("    unique: " + _flow(f["unique"]))
+            lines.append(f"    rows: {rows_of(table)}")
+        if uniq_of(table):
+            lines.append("    unique: " + _flow(uniq_of(table)))
         server_owned = (f["rollups"] + f["stamped"]) if f else []
-        examples = _example_values(api_docs, table, f["unique"] if f else [])
+        uniq = uniq_of(table)
+        examples = _example_values(api_docs, table, uniq)
         hints = {c: h for c, h in _length_hints(api_docs, table, f["domain"] if f else {}).items() if c not in examples}
-        local_unique = _unique_local(api_docs, table, f["unique"] if f else [], set(hints))
+        local_unique = _unique_local(api_docs, table, uniq, set(hints))
+        local_unique.update(_hash_local(api_docs, table, set(examples) | set(hints) | set(local_unique)))
         local_unique.update(_long_text_local(api_docs, table, set(examples) | set(hints) | set(local_unique)))
-        for col in (f["unique"] if f else []):
+        for col in uniq:
             if col in hints:
                 notes.append(f"{table}.{col} is unique AND has an exact size: the AI writes it, and may repeat a value (Mockuper then stops)")
-        if server_owned or hints or local_unique or examples:
+        ordered = {o["later"]: o for o in (f["orders"] if f else [])
+                   if o["later"] not in set(examples) | set(hints) | set(local_unique) | set(server_owned)}
+        if server_owned or hints or local_unique or examples or nulled.get(table) or ordered:
             lines.append("    columns:")
+            for col, o in ordered.items():
+                gap = 1 if o["strict"] else 0
+                lines.append(f"      {col}: {{after: {o['earlier']}, gap_days: {{min: {gap}, max: 30}}}}   # the pack's invariant: {col} is not before {o['earlier']}")
+            for col in nulled.get(table, []):
+                lines.append(f"      {col}: {{null_rate: 1}}   # optional reference to another pack's table: left empty (see notes)")
             for col in server_owned:
                 why = "a rollup: the server computes it" if col in f["rollups"] else "stamped by the server with the caller"
                 lines.append(f"      {col}: {{strategy: local, null_rate: 1}}   # {why} (never sent)")
@@ -311,8 +428,7 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
         route = routes[table]
         roles = roles_for(table)
         names = [n for r in roles for n in by_role.get(r, [])] or [identities[0]["name"]]
-        concept = foreign[table] if is_foreign else table.split("__", 1)[1]
-        f = facts.get(concept) if not is_foreign else None
+        f = None if is_foreign else facts.get(table.split("__", 1)[1])
         life = None if is_foreign else _lifecycle(api_docs, table)
         child_of = parent_of.get(table)
         server_owned = (f["rollups"] + f["stamped"]) if f else []
@@ -320,7 +436,7 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
         if child_of and f and f["stamped"] and child_of in routes and set(roles_for(child_of)) <= set(roles):
             parts.append(f"as_parent: {child_of}")   # an owner-scoped child is added by whoever made its parent (who may create it too)
         else:
-            rows = FOREIGN_ROWS if is_foreign else (None if child_of else (PARENT_ROWS if table in pointed_at else ROOT_ROWS))
+            rows = rows_of(table)
             if rows is None:
                 rows = ROOT_ROWS
             parts.append("as: {" + ", ".join(f"{k}: {v}" for k, v in _distribute(rows, names).items()) + "}")

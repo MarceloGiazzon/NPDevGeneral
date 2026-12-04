@@ -443,6 +443,39 @@ class OpenApiDocumentBuilderTest {
                 "a field with no domain type publishes neither");
     }
 
+    /**
+     * Seed batch (e-signature 1.1.0 / documents): Mockuper repeated a documentNumber the server holds unique (409), and the pilot's
+     * lineCount rollup was sent back stale (REG-371). The document now says which fields are unique and which are maintained by the platform.
+     */
+    @Test
+    void uniqueFieldsAreMarkedAndRollupFieldsAreReadOnly() throws Exception {
+        String json = """
+                {
+                  "dslVersion": "3.0.0", "namespace": "shop", "version": "1.0",
+                  "concepts": [
+                    { "name": "Order", "fields": [
+                        { "name": "id", "type": "uuid", "id": true, "required": true },
+                        { "name": "number", "type": "string", "unique": true },
+                        { "name": "note", "type": "string" },
+                        { "name": "lineCount", "type": "integer", "default": 0 } ],
+                      "rollups": [ { "field": "lineCount", "from": "Line", "via": "order", "fn": "count" } ] },
+                    { "name": "Line", "fields": [
+                        { "name": "id", "type": "uuid", "id": true, "required": true },
+                        { "name": "order", "type": "reference", "required": true, "reference": { "target": "Order" } } ] }
+                  ]
+                }
+                """;
+        CompiledModel compiled = new ModelCompiler().compile(new JsonModelParser().parse(MAPPER.readTree(json)));
+        JsonNode props = MAPPER.valueToTree(OpenApiDocumentBuilder.build(compiled, "Shop"))
+                .get("components").get("schemas").get("Order").get("properties");
+        assertTrue(props.get("number").get(OpenApiDocumentBuilder.UNIQUE_EXTENSION).asBoolean());
+        assertEquals("x-npdev-unique", OpenApiDocumentBuilder.UNIQUE_EXTENSION);
+        assertFalse(props.get("note").has(OpenApiDocumentBuilder.UNIQUE_EXTENSION), "a field that is not unique carries no marker");
+        assertFalse(props.get("id").has(OpenApiDocumentBuilder.UNIQUE_EXTENSION), "the id is generated: readOnly already says so");
+        assertTrue(props.get("lineCount").get("readOnly").asBoolean(), "the platform keeps a rollup; a client's value is not the value");
+        assertFalse(props.get("note").has("readOnly"));
+    }
+
     @Test
     void aLifecycleWithoutDeclaredStatesPublishesNothingRatherThanAGuessedInitialState() throws Exception {
         JsonNode schemas = lifecycleDoc();

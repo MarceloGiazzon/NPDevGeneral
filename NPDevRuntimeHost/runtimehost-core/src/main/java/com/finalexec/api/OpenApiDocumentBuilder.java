@@ -12,6 +12,7 @@ import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledQueryParameter;
 import com.npdev.dsl.v1.compiled.CompiledPublicRead;
 import com.npdev.dsl.v1.compiled.CompiledQuery;
+import com.npdev.dsl.v1.compiled.CompiledRollup;
 import com.npdev.dsl.v1.compiled.CompiledSchema;
 import com.npdev.dsl.v1.compiled.CompiledStateMachineState;
 import com.npdev.dsl.v1.compiled.CompiledStateTransition;
@@ -77,6 +78,9 @@ public final class OpenApiDocumentBuilder {
 
     /** The example values of a field's domain type, which the server accepts (a client that creates records picks from them). */
     static final String EXAMPLES_EXTENSION = "x-npdev-examples";
+
+    /** {@code true} on a field the server holds UNIQUE: a client that invents records must not repeat a value (Mockuper's {@code openapi.unique_extensions}). */
+    static final String UNIQUE_EXTENSION = "x-npdev-unique";
     private static final String ROLE_TEST = "\\$user\\.roles\\.contains\\(\\s*(?:'[^']+'|\"[^\"]+\")\\s*\\)";
     private static final Pattern ROLE_ONLY_GUARD =
             Pattern.compile("^\\s*" + ROLE_TEST + "(?:\\s*\\|\\|\\s*" + ROLE_TEST + ")*\\s*$");
@@ -298,12 +302,20 @@ public final class OpenApiDocumentBuilder {
                                                      Set<String> documented) {
         Map<String, Object> properties = new LinkedHashMap<>();
         List<String> required = new ArrayList<>();
+        Set<String> rollupFields = new HashSet<>();
+        for (CompiledRollup rollup : concept.getRollups()) {
+            rollupFields.add(rollup.field());
+        }
         for (CompiledField field : concept.getFieldsInDeclaredOrder()) {
             if (allowedFields != null && !field.isId()
                     && allowedFields.stream().noneMatch(f -> f.equalsIgnoreCase(field.getName()))) {
                 continue;
             }
-            properties.put(field.getName(), fieldSchema(field, documented));
+            Map<String, Object> fieldSchema = fieldSchema(field, documented);
+            if (rollupFields.contains(field.getName())) {
+                fieldSchema.put("readOnly", true);   // the platform maintains a rollup (count/sum over the children); whatever a client sends is not the value
+            }
+            properties.put(field.getName(), fieldSchema);
             if (allowedFields == null && field.isRequired() && !field.isId()) {
                 required.add(field.getName());
             }
@@ -407,6 +419,9 @@ public final class OpenApiDocumentBuilder {
             default -> out.put("type", "string");
         }
         addScalarLimits(field, type, out);
+        if (field.isUnique() && !field.isId()) {
+            out.put(UNIQUE_EXTENSION, true);
+        }
         markServerFilled(field, out);
         return out;
     }
