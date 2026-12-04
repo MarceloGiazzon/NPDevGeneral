@@ -134,17 +134,178 @@ class DemoDraftTest(unittest.TestCase):
         self.assertNotIn("label: {strategy", carrier)
         self.assertIn("unique_extensions: [x-npdev-unique]", text)
 
+    ORDER_FIELDS = [{"name": n, "type": "date"} for n in ("validTo", "validFrom", "expiresOn", "madeOn", "startsOn", "dueOn", "horizonTo", "horizonFrom")]
+
     def test_a_date_order_invariant_of_the_pack_becomes_an_after_rule(self):
         # bom 1.0.0: Mockuper drew validTo before validFrom for half the rows and the pack answered 422 BomValidToNotBeforeFrom
         pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += self.ORDER_FIELDS + [{"name": "qty", "type": "integer"}]
         pack["concepts"][0]["invariants"] = [
             {"name": "ToNotBeforeFrom", "expr": "validTo == null || validFrom == null || validTo >= validFrom"},
             {"name": "ExpiresAfterMade", "expr": "expiresOn == null || madeOn == null || expiresOn > madeOn"},
+            {"name": "OneGuard", "expr": "startsOn == null || dueOn >= startsOn"},   # production 1.0.0
+            {"name": "NoGuard", "expr": "horizonTo >= horizonFrom"},   # mrp 1.0.1
             {"name": "Other", "expr": "qty > 0"}]
         text = draft.draft(pack, [PROBE], _api())["yaml"]
         self.assertIn("validTo: {after: validFrom, gap_days: {min: 0, max: 30}}", text)
         self.assertIn("expiresOn: {after: madeOn, gap_days: {min: 1, max: 30}}", text, "a strict > needs at least one day")
+        self.assertIn("dueOn: {after: startsOn, gap_days: {min: 0, max: 30}}", text, "one null guard is enough")
+        self.assertIn("horizonTo: {after: horizonFrom, gap_days: {min: 0, max: 30}}", text, "no guard at all is still an order")
         self.assertNotIn("qty: {after", text)
+
+    def test_order_rule_reads_only_comparisons_between_two_fields_of_one_kind(self):
+        types = {"a": "date", "b": "date", "n": "decimal", "m": "decimal", "s": "string"}
+        rule = draft._order_rule("a == null || b >= a", types, set())
+        self.assertEqual((rule["kind"], rule["later"], rule["earlier"], rule["guarded"]), ("date", "b", "a", ["a"]))
+        rule = draft._order_rule("n == null || n <= m", types, set())
+        self.assertEqual((rule["kind"], rule["later"], rule["earlier"], rule["guarded"]), ("number", "m", "n", ["n"]))
+        self.assertEqual(draft._order_rule("n == null || n <= m", types, {"n"})["guarded"], [], "a REQUIRED field cannot be left empty")
+        self.assertIsNone(draft._order_rule("a == null || b >= a || c", types, set()), "a trailing term that is not a comparison")
+        self.assertIsNone(draft._order_rule("x == null || b >= a", types, set()), "a guard on a field outside the comparison")
+        self.assertIsNone(draft._order_rule("a >= s", types, set()), "a date against a string is not an order")
+        self.assertIsNone(draft._order_rule("a > 0", types, set()), "a literal is not a field")
+
+    def test_a_number_ordering_leaves_the_optional_smaller_field_empty(self):
+        # ecommerce 1.0.0: salePrice == null || salePrice <= price, and Mockuper drew a sale price above the price
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": "salePrice", "type": "decimal"}, {"name": "price", "type": "decimal", "required": True}]
+        pack["concepts"][0]["invariants"] = [{"name": "SaleNotAbovePrice", "expr": "salePrice == null || salePrice <= price"}]
+        text = draft.draft(pack, [PROBE], _api())["yaml"]
+        self.assertIn("salePrice: {null_rate: 1}", text)
+        self.assertNotIn("price: {null_rate", text)
+
+    def test_two_required_numbers_ordered_by_an_invariant_get_disjoint_value_lists(self):
+        # ecommerce 1.0.0 / marketplace 1.0.1: orderTotal >= itemsTotal, both required: nothing can be left empty
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": "itemsTotal", "type": "decimal", "required": True},
+                                          {"name": "orderTotal", "type": "decimal", "required": True}]
+        pack["concepts"][0]["invariants"] = [{"name": "OrderTotalCoversItems", "expr": "orderTotal >= itemsTotal"}]
+        text = draft.draft(pack, [PROBE], _api())["yaml"]
+        self.assertIn("itemsTotal: {values: [5, 10, 15, 20]}", text)
+        self.assertIn("orderTotal: {values: [25, 50, 75, 100]}", text)
+        low, high = draft.LOWER_VALUES, draft.UPPER_VALUES
+        self.assertLessEqual(max(low), min(high), "every value of the lower list is below every value of the upper one")
+
+    def test_a_unique_invariant_over_several_fields_becomes_a_unique_group(self):
+        # payroll-br 1.0.1: OnePayslipPerEmployeePerRun is {"type": "unique", "fields": ["run", "employeeUserId"]}, not a field flag
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": "run", "type": "string"}, {"name": "employeeUserId", "type": "string"}]
+        pack["concepts"][0]["invariants"] = [{"name": "OnePerRun", "type": "unique", "fields": ["run", "employeeUserId"]},
+                                             {"name": "OneCode", "type": "unique", "fields": ["name"]}]
+        pack["concepts"][0]["indexes"] = [{"name": "ix", "fields": ["name", "taxId"], "unique": True}, {"name": "iy", "fields": ["name"]}]
+        text = draft.draft(pack, [PROBE], _api())["yaml"]
+        self.assertIn('["run", "employeeUserId"]', text)
+        self.assertIn('["name", "taxId"]', text, "a unique index is a unique group too")
+        facts = draft._concept_facts("shop-br", pack["concepts"][0], set())
+        self.assertIn("name", facts["unique"], "a one-field unique invariant is a plain unique column")
+
+    def test_the_text_columns_of_a_unique_group_are_made_locally_but_a_reference_is_not(self):
+        # payroll-br: "UNIQUE composto ['run', 'employeeUserId'] inclui coluna(s) de IA ['employeeUserId']"
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": "run", "type": "reference", "reference": {"target": "shop-br::Order"}},
+                                          {"name": "employeeUserId", "type": "string"}]
+        pack["concepts"][0]["invariants"] = [{"name": "OnePerRun", "type": "unique", "fields": ["run", "employeeUserId"]}]
+        api = _api()
+        api["components"]["schemas"]["shop-br__Customer"] = {"properties": {
+            "run": {"type": "string", "x-npdev-ref": "shop-br__Order"}, "employeeUserId": {"type": "string", "maxLength": 40}}}
+        text = draft.draft(pack, [PROBE], api)["yaml"]
+        self.assertIn("employeeUserId: {strategy: local, faker: ean8}", text)
+        self.assertNotIn("run: {strategy: local", text, "a reference takes the target's ids")
+
+    def test_an_optional_reference_that_an_invariant_of_the_table_mentions_stays_linked(self):
+        # shipping 1.0.1 inside ecommerce: CarrierRequiredOnceDispatched needs carrierId, so it cannot be left empty
+        dep = {"pack": "promo", "version": "1.0.0", "concepts": [{
+            "name": "Coupon", "fields": [{"name": "label", "type": "string"}], "invariants": []}]}
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][1]["invariants"] = [{"name": "CouponWhenShipped", "expr": "status != 'SHIPPED' || coupon != null"}]
+        text = draft.draft(pack, [PROBE], _api(), [dep])["yaml"]
+        self.assertNotIn("coupon: {null_rate: 1}", text)
+        plain = draft.draft(PACK, [PROBE], _api(), [dep])["yaml"]
+        self.assertIn("coupon: {null_rate: 1}", plain, "without the invariant the optional reference is still left empty")
+
+    def test_states_that_need_an_optional_field_mockuper_cannot_fill_are_left_out_of_the_final_states(self):
+        # shipping 1.0.1: status == 'DRAFT' || status == 'READY' || status == 'CANCELLED' || carrierId != null; Mockuper found no carrier
+        # of the shipment's organization, wrote carrierId NULL (null_rate: 0 does not change that) and the DISPATCHED transition failed
+        self.assertEqual(draft._state_limit("status == 'DRAFT' || status == 'READY' || carrierId != null"),
+                         {"field": "status", "values": ["DRAFT", "READY"], "needs": "carrierId"})
+        self.assertIsNone(draft._state_limit("a == 'X' || b == 'Y' || c != null"), "two different fields are not a state test")
+        self.assertIsNone(draft._state_limit("status == 'DRAFT'"), "no field that is needed")
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][1]["invariants"] = [{"name": "CouponOnceShipped", "expr": "status == 'NEW' || coupon != null"}]
+        api = _api()
+        api["components"]["schemas"]["shop-br__Order"]["properties"]["status"] = {"type": "string", "enum": ["NEW", "SHIPPED"]}
+        text = draft.draft(pack, [PROBE], api)["yaml"]
+        self.assertIn("status: {weights: {NEW: 1}}", text)
+
+    def test_an_either_or_zero_invariant_keeps_the_second_amount_at_zero(self):
+        # payroll-br 1.0.1: PayItem OneSideOnly = earningAmount == 0 || deductionAmount == 0
+        self.assertEqual(draft._zero_sides("earningAmount == 0 || deductionAmount == 0"), ["earningAmount", "deductionAmount"])
+        self.assertIsNone(draft._zero_sides("a == 0 || b > 0"))
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": "earningAmount", "type": "decimal"}, {"name": "deductionAmount", "type": "decimal"}]
+        pack["concepts"][0]["invariants"] = [{"name": "OneSideOnly", "expr": "earningAmount == 0 || deductionAmount == 0"}]
+        self.assertIn("deductionAmount: {values: [0]}", draft.draft(pack, [PROBE], _api())["yaml"])
+
+    def test_an_optional_reference_some_role_may_not_write_is_left_out_of_what_is_sent(self):
+        # mrp 1.0.1: PlannedOrder.purchaseOrder is the buyer's field; the planner's rows were FIELD_SCOPE_DENIED
+        def order_body(writer_role: str) -> str:
+            pack = json.loads(json.dumps(PACK))
+            pack["concepts"][1]["fields"] += [{"name": "approver", "type": "reference", "reference": {"target": "shop-br::Customer"},
+                                               "access": {"write": "$user.roles.contains(role('" + writer_role + "'))"}}]
+            text = draft.draft(pack, [PROBE], _api())["yaml"]
+            return text.split("shop-br__Order:" + chr(10) + "        path:")[1].split("shop-br__OrderLine")[0]
+        self.assertNotIn("approver", order_body("admin2"), "the boss may not write it: it is not in the body")
+        self.assertIn('approver: "{approver}"', order_body("boss"), "control: when the boss may write it, it is sent")
+
+    def test_a_child_that_can_be_written_only_while_its_parent_is_in_a_state_pins_the_parent_there(self):
+        # mrp 1.0.1: PlannedOrder's write rule needs parentField('run', 'status') == 'OPEN'; Mockuper moves every run on before the children
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][2]["access"] = {"write": "$user.roles.contains(role('boss')) && parentField('order', 'status') == 'NEW'"}
+        api = _api()
+        api["components"]["schemas"]["shop-br__OrderLine"] = {"required": ["order"], "properties": {
+            "order": {"type": "string", "x-npdev-ref": "shop-br__Order"}}}
+        api["components"]["schemas"]["shop-br__Order"]["properties"]["status"] = {"type": "string", "enum": ["NEW", "SHIPPED"]}
+        text = draft.draft(pack, [PROBE], api)["yaml"]
+        order = text.split("  shop-br__Order:")[1].split("  shop-br__OrderLine:")[0]
+        self.assertIn("status: {weights: {NEW: 1}}", order)
+
+    def test_a_role_the_field_rules_hold_out_of_a_field_does_not_send_it(self):
+        # payroll-br 1.0.1: esocialStatus is writable by the payroll manager only; the clerk's rows were FIELD_SCOPE_DENIED
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [
+            {"name": "approvedNote", "type": "string", "access": {"write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('boss'))"}},
+            {"name": "name2", "type": "string", "required": True, "access": {"write": "$user.roles.contains(role('clerk')) || $user.roles.contains(role('boss'))"}}]
+        text = draft.draft(pack, [PROBE], _api())["yaml"]
+        customer = [line for line in text.split("output:")[1].splitlines() if line.strip().startswith("shop-br__Customer:")][0]
+        self.assertIn("omit: [", customer)
+        self.assertIn('"approvedNote"', customer, "the clerk may not write it, so it is never sent")
+        self.assertNotIn("name2", customer, "a field both roles may write is sent")
+
+    def test_the_other_packs_invariants_and_unique_fields_reach_the_draft_through_dependency_docs(self):
+        # rentals 1.2.0 contains e-signature, whose CompletedNotBeforeSent is invisible in rentals' own pack.json
+        dep = {"pack": "shipping", "version": "1.0.0", "concepts": [{
+            "name": "Carrier", "fields": [{"name": "sentAt", "type": "datetime"}, {"name": "completedAt", "type": "datetime"},
+                                          {"name": "code", "type": "string", "unique": True}],
+            "invariants": [{"name": "CompletedNotBeforeSent", "expr": "completedAt == null || sentAt == null || completedAt >= sentAt"}]}]}
+        api = _api()
+        api["components"]["schemas"]["shipping__Carrier"] = {"properties": {"code": {"type": "string", "maxLength": 20}}}
+        text = draft.draft(PACK, [PROBE], api, [dep])["yaml"]
+        carrier = text.split("  shipping__Carrier:")[1].split("  shop-br__")[0].split("  promo__")[0]
+        self.assertIn("completedAt: {after: sentAt", carrier)
+        self.assertIn('unique: ["code"]', carrier)
+        self.assertEqual(draft.draft(PACK, [PROBE], api)["yaml"].count("completedAt"), 0, "without the dependency docs nothing is known")
+
+    def test_load_dependency_docs_reads_the_composed_packs_except_the_one_under_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            for pid in ("mine", "dep-a", "dep-b"):
+                folder = run / "compose" / "packs" / pid
+                folder.mkdir(parents=True)
+                (folder / "pack.json").write_text(json.dumps({"pack": pid, "concepts": []}), encoding="utf-8")
+            (run / "compose" / "packs" / "broken").mkdir()
+            (run / "compose" / "packs" / "broken" / "pack.json").write_text("{not json", encoding="utf-8")
+            self.assertEqual([d["pack"] for d in draft.load_dependency_docs(run, "mine")], ["dep-a", "dep-b"])
+            self.assertEqual(draft.load_dependency_docs(run / "nowhere", "mine"), [])
 
     def test_the_demo_is_always_pt_br_because_mockuper_brazilian_providers_exist_only_there(self):
         self.assertIn("locale: pt_BR", self.text)
@@ -154,6 +315,14 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn('unique: ["taxId"]', self.text)
         self.assertIn("lineCount: {strategy: local, null_rate: 1}", self.text)
         self.assertEqual(self.text.count("ownerId: {strategy: local, null_rate: 1}"), 2)
+
+    def test_a_rollup_the_api_docs_marks_readonly_gets_no_null_rule_because_mockuper_refuses_one_on_a_server_column(self):
+        # marketplace/mrp/payroll-br: "Payout.orderCount nao aceita regra de nulos (estrategia server)" once the platform marked rollups readOnly
+        api = _api()
+        api["components"]["schemas"]["shop-br__Order"]["properties"]["lineCount"] = {"type": "integer", "readOnly": True}
+        text = draft.draft(PACK, [PROBE], api)["yaml"]
+        self.assertNotIn("lineCount: {strategy: local", text)
+        self.assertIn("ownerId: {strategy: local, null_rate: 1}", text, "a stamped column is not readOnly: it keeps its null rule")
 
     def test_a_child_has_per_parent_and_an_owner_scoped_child_follows_its_parents_creator(self):
         self.assertIn("per_parent: {shop-br__Order: {min: 1, max: 3}}", self.text)

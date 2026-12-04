@@ -1014,7 +1014,8 @@ def _run_draft(run: Path, pack: dict, probe_docs: list[dict], base_url: str, rea
         out = run / "populate"
         out.mkdir(parents=True, exist_ok=True)
         (out / "api-docs.json").write_bytes(raw)
-        result = npdev_pack_demo_draft.write(out / "demo-draft", pack, probe_docs, json.loads(raw))
+        result = npdev_pack_demo_draft.write(out / "demo-draft", pack, probe_docs, json.loads(raw),
+                                             npdev_pack_demo_draft.load_dependency_docs(run, pack.get("pack", "")))
         return (f"a draft demo/ for the author is in populate/demo-draft/: {len(result['identities']['identities'])} identities, "
                 f"{result['yaml'].count('path: ')} table(s)")
     except Exception as exc:   # a draft is a courtesy: whatever breaks here must not touch the verdict

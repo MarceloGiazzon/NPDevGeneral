@@ -128,9 +128,77 @@ def _lifecycle(api_docs: dict, table: str) -> dict | None:
     return life if isinstance(life, dict) and life.get("transitions") else None
 
 
-# "validTo == null || validFrom == null || validTo >= validFrom": the shape of 14 invariants in the catalogue (bom, e-signature, lots-serials...).
-# Mockuper draws dates independently, so half the rows break it (bom 1.0.0: 422 BomValidToNotBeforeFrom); `after:` keeps the order.
-DATE_ORDER = re.compile(r"\s*(\w+) == null \|\| (\w+) == null \|\| \1 (>=|>) \2\s*")
+# An ordering invariant between two fields: "validTo == null || validFrom == null || validTo >= validFrom", "startsOn == null || dueOn >=
+# startsOn", "horizonTo >= horizonFrom" (dates: ~25 in the catalogue: bom, production, mrp, e-signature, lots-serials...) or
+# "salePrice == null || salePrice <= price" (numbers: ecommerce). Mockuper draws each column on its own, so half the rows break it
+# (bom 1.0.0: 422 BomValidToNotBeforeFrom). Dates get `after:`; for numbers the optional field that must stay below is left empty.
+ORDER_TAIL = re.compile(r"(\w+) (>=|>|<=|<) (\w+)")
+NULL_GUARD = re.compile(r"(\w+) == null")
+DATE_TYPES = {"date", "datetime"}
+NUMBER_TYPES = {"integer", "int", "long", "decimal", "number", "money", "double", "float"}
+
+
+# "parentField('run', 'status') == 'OPEN'": a child row can be written only while its parent is in that state (mrp PlannedOrder: the planner
+# firms an order only while the run is OPEN). Mockuper makes every transition AFTER every creation, so a parent that moved on locks its children.
+PARENT_STATE = re.compile(r"parentField\('(\w+)',\s*'(\w+)'\)\s*==\s*'(\w+)'")
+LOWER_VALUES = [5, 10, 15, 20]    # two REQUIRED numbers with `later >= earlier` (ecommerce OrderTotalCoversItems): disjoint ranges keep it true
+UPPER_VALUES = [25, 50, 75, 100]
+
+
+STATE_TEST = re.compile(r"(\w+) == '(\w+)'")
+EMPTY_TEST = re.compile(r"(\w+) != null")
+ZERO_TEST = re.compile(r"(\w+) == 0")
+
+
+def _state_limit(expr: str) -> dict | None:
+    """{field, values, needs} for `F == 'A' || F == 'B' || ... || X != null`: only A, B... are valid while X is empty. Mockuper cannot always
+    fill X (shipping: the carrier must belong to the shipment's organization, and there may be none), so the rows are kept in A, B..."""
+    parts = [p.strip() for p in str(expr or "").split("||")]
+    if len(parts) < 2:
+        return None
+    last = EMPTY_TEST.fullmatch(parts[-1])
+    states = [STATE_TEST.fullmatch(p) for p in parts[:-1]]
+    if not last or any(s is None for s in states) or len({s.group(1) for s in states}) != 1:
+        return None
+    return {"field": states[0].group(1), "values": [s.group(2) for s in states], "needs": last.group(1)}
+
+
+def _zero_sides(expr: str) -> list[str] | None:
+    """The two fields of `A == 0 || B == 0` (payroll-br PayItem OneSideOnly: an item is an earning OR a deduction), else None."""
+    parts = [p.strip() for p in str(expr or "").split("||")]
+    found = [ZERO_TEST.fullmatch(p) for p in parts]
+    return [m.group(1) for m in found] if len(parts) == 2 and all(found) else None
+
+
+def _order_rule(expr: str, types: dict[str, str], required: set[str]) -> dict | None:
+    """{kind: date|number, later, earlier, strict, guarded} when `expr` is `<`X == null` guards> || a >= b` (or > <= <) over two FIELDS of the
+    same kind; None otherwise. `guarded` lists the compared fields the invariant tolerates being empty AND the pack lets be empty."""
+    parts = [p.strip() for p in str(expr or "").split("||")]
+    tail = ORDER_TAIL.fullmatch(parts[-1])
+    if not tail:
+        return None
+    left, op, right = tail.groups()
+    later, earlier = (left, right) if op in (">=", ">") else (right, left)
+    if later not in types or earlier not in types:
+        return None
+    guards = [NULL_GUARD.fullmatch(p) for p in parts[:-1]]
+    if any(g is None or g.group(1) not in (later, earlier) for g in guards):
+        return None
+    kinds = {"date" if types[c] in DATE_TYPES else "number" if types[c] in NUMBER_TYPES else "" for c in (later, earlier)}
+    if len(kinds) != 1 or "" in kinds:
+        return None
+    guarded = [g.group(1) for g in guards if g.group(1) not in required]
+    return {"kind": kinds.pop(), "later": later, "earlier": earlier, "strict": op in (">", "<"), "guarded": guarded}
+
+
+def _api_props(api_docs: dict, table: str) -> dict:
+    return ((((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}).get("properties")) or {}
+
+
+def _api_readonly(api_docs: dict, table: str) -> set[str]:
+    """The columns the api-docs marks `readOnly` (the id, a derived field, a rollup): the server owns them."""
+    props = ((((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}).get("properties")) or {}
+    return {col for col, prop in props.items() if isinstance(prop, dict) and prop.get("readOnly") is True}
 
 
 def _api_unique(api_docs: dict, table: str) -> list[str]:
@@ -162,13 +230,35 @@ def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
                          "pack": target.split("::")[0] if "::" in target else pack_id,
                          "concept": target.split("::")[-1]})
     domain = {f["name"]: f["domainType"] for f in fields if f.get("domainType")}
-    orders = []
-    for inv in concept.get("invariants") or []:
-        m = DATE_ORDER.fullmatch(str(inv.get("expr") or ""))
-        if m:
-            orders.append({"later": m.group(1), "earlier": m.group(2), "strict": m.group(3) == ">"})
+    types = {f["name"]: str(f.get("type") or "") for f in fields}
+    required = {f["name"] for f in fields if f.get("required")}
+    rules = [r for r in (_order_rule(inv.get("expr"), types, required) for inv in concept.get("invariants") or []) if r]
+    writers = {}
+    for f in fields:
+        rule = str(((f.get("access") or {}).get("write")) or "")
+        named = {m.upper() for m in re.findall(r"role\('([^']+)'\)", rule)} | ({ADMIN} if "'ADMIN'" in rule else set())
+        if named:
+            writers[f["name"]] = named   # the roles the rule names; no named role (an owner rule) = nobody is held out
+    composite: list[list[str]] = []
+    for item in [*(concept.get("invariants") or []), *(concept.get("indexes") or [])]:
+        names = item.get("fields") if isinstance(item, dict) else None
+        if isinstance(names, list) and names and (item.get("type") == "unique" or item.get("unique") is True):
+            if len(names) == 1:
+                if names[0] not in unique:
+                    unique.append(names[0])
+            elif names not in composite:
+                composite.append(list(names))
+    invariant_fields = {name for inv in concept.get("invariants") or [] for name in re.findall(r"[A-Za-z_]\w*", str(inv.get("expr") or ""))}
+    access_text = " ".join([str((concept.get("access") or {}).get("write") or "")] + [str(((f.get("access") or {}).get("write")) or "") for f in fields])
+    pins = [{"ref": m[0], "field": m[1], "value": m[2]} for m in dict.fromkeys(PARENT_STATE.findall(access_text))]
     return {"name": concept["name"], "fields": [f["name"] for f in fields], "rollups": rollups, "stamped": stamped,
-            "unique": unique, "refs": refs, "domain": domain, "orders": orders}
+            "unique": unique, "composite": composite, "invariant_fields": invariant_fields, "refs": refs, "domain": domain, "required": sorted(required), "writers": writers,
+            "orders": [r for r in rules if r["kind"] == "date"], "pins": pins,
+            "numeric_nulls": sorted({c for r in rules if r["kind"] == "number" for c in r["guarded"]}),
+            "numeric_pairs": [(r["earlier"], r["later"]) for r in rules if r["kind"] == "number" and not r["guarded"]],
+            "state_limits": [s for s in (_state_limit(inv.get("expr")) for inv in concept.get("invariants") or [])
+                             if s and s["needs"] not in required],
+            "zero_sides": [z for z in (_zero_sides(inv.get("expr")) for inv in concept.get("invariants") or []) if z]}
 
 
 def _example_values(api_docs: dict, table: str, unique: list[str]) -> dict[str, list]:
@@ -243,13 +333,31 @@ def _distribute(total: int, identities: list[str]) -> dict[str, int]:
     return {name: n for name, n in split.items() if n} or {identities[0]: total}
 
 
-def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
+def load_dependency_docs(run_dir: Path, own_pack: str) -> list[dict]:
+    """The pack.json of every OTHER pack the workshop composed for a run (`<run>/compose/packs/<id>/pack.json`): their invariants, unique
+    fields and field-write rules reach the draft, which the api-docs cannot carry (e-signature 1.1.0 inside rentals: CompletedNotBeforeSent)."""
+    docs: list[dict] = []
+    for path in sorted((Path(run_dir) / "compose" / "packs").glob("*/pack.json")):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and doc.get("pack") and doc["pack"] != own_pack:
+            docs.append(doc)
+    return docs
+
+
+def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list[dict] | None = None) -> dict:
     """{"identities": <identities.json doc>, "yaml": <mockuper.yaml text>, "notes": [what the author must still decide]}."""
     pack_id = pack_doc["pack"]
     version = pack_doc.get("version", "")
     notes: list[str] = []
     own = {c["name"] for c in pack_doc.get("concepts", [])}
     facts = {c["name"]: _concept_facts(pack_id, c, own) for c in pack_doc.get("concepts", [])}
+    all_facts = {table_key(pack_id, name): f for name, f in facts.items()}
+    for doc in dep_docs or []:
+        for concept in doc.get("concepts", []):
+            all_facts[table_key(doc["pack"], concept["name"])] = _concept_facts(doc["pack"], concept, set())
     routes = _post_routes(api_docs)
     creators = creators_from_probes(probe_docs)
 
@@ -290,7 +398,9 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
     # depends on a role that can read it. (A link would need a creator that may read the target: staff's HR manager cannot read a Person.)
     nulled: dict[str, list[str]] = {}
     for table in tables + foreign_tables:
-        cols = [col for col, target, required in _api_refs(api_docs, table) if not required and target not in own_tables]
+        needed = all_facts[table]["invariant_fields"] if table in all_facts else set()   # an invariant may require the reference later
+        cols = [col for col, target, required in _api_refs(api_docs, table)
+                if not required and target not in own_tables and col not in needed]
         if cols:
             nulled[table] = cols
 
@@ -303,7 +413,21 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
         need = {col for col, target, required in _api_refs(api_docs, table) if required and target not in own_tables}
         pool = [role for role, keys in steps if need <= keys] or [role for role, _keys in steps]
         non_admin = sorted({r for r in pool if r != ADMIN})
+        f = all_facts.get(table)
+        if f:   # a role the field rules hold out of a REQUIRED field cannot make the row at all
+            can = [r for r in non_admin if all(r in f["writers"][c] for c in f["required"] if c in f["writers"])]
+            non_admin = can or non_admin
         return non_admin or [ADMIN]
+
+    def blocked_fields(table: str) -> list[str]:
+        """Optional fields some creator of this table may not write (payroll-br PayrollRun: esocialStatus is for the payroll manager only):
+        sending one, even empty, is FIELD_SCOPE_DENIED, so they are left out of what is sent."""
+        f = all_facts.get(table)
+        roles = [r for r in roles_for(table) if r != ADMIN]
+        if not f or not roles:
+            return []
+        skip = set(f["required"]) | set(f["rollups"]) | set(f["stamped"])
+        return [c for c, writers in f["writers"].items() if c not in skip and any(r not in writers for r in roles)]
 
     wanted: set[str] = set()
     for t in tables + foreign_tables:
@@ -323,6 +447,12 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
         by_role.setdefault(ident["role"], []).append(ident["name"])
 
     pointed_at = {table_key(ref["pack"], ref["concept"]) for f in facts.values() for ref in f["refs"]}
+    pinned: dict[str, dict[str, str]] = {}   # parent table -> {state field: the state its children need}
+    for table in tables:
+        for pin in all_facts[table]["pins"]:
+            target = next((tg for col, tg, _req in _api_refs(api_docs, table) if col == pin["ref"]), None)
+            if target in own_tables:
+                pinned.setdefault(target, {}).setdefault(pin["field"], pin["value"])
     parent_of: dict[str, str] = {}
     for name, f in facts.items():
         key = table_key(pack_id, name)
@@ -363,7 +493,7 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
     lines += ["", "tables:"]
 
     def uniq_of(table: str) -> list[str]:
-        facts_unique = facts[table.split("__", 1)[1]]["unique"] if table in own_tables else []
+        facts_unique = all_facts[table]["unique"] if table in all_facts else []
         return list(dict.fromkeys(facts_unique + _api_unique(api_docs, table)))
 
     def rows_of(table: str) -> int | None:
@@ -379,7 +509,7 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
     output_tables: list[str] = []
     for table in foreign_tables + tables:
         is_foreign = table in foreign_tables
-        f = None if is_foreign else facts.get(table.split("__", 1)[1])
+        f = all_facts.get(table)
         life = None if is_foreign else _lifecycle(api_docs, table)
         child_of = parent_of.get(table)
         lines.append(f"  {table}:")
@@ -387,13 +517,16 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
             lines.append(f"    per_parent: {{{child_of}: {{min: {CHILD_PER_PARENT[0]}, max: {CHILD_PER_PARENT[1]}}}}}")
         else:
             lines.append(f"    rows: {rows_of(table)}")
-        if uniq_of(table):
-            lines.append("    unique: " + _flow(uniq_of(table)))
-        server_owned = (f["rollups"] + f["stamped"]) if f else []
+        composites = all_facts[table]["composite"] if table in all_facts else []
+        if uniq_of(table) or composites:
+            lines.append("    unique: " + _flow(uniq_of(table) + composites))
+        # a column the api-docs marks readOnly (a rollup) is already Mockuper's `server` strategy: it refuses a null rule on it
+        server_owned = [c for c in ((f["rollups"] + f["stamped"]) if f else []) if c not in _api_readonly(api_docs, table)]
         uniq = uniq_of(table)
         examples = _example_values(api_docs, table, uniq)
         hints = {c: h for c, h in _length_hints(api_docs, table, f["domain"] if f else {}).items() if c not in examples}
-        local_unique = _unique_local(api_docs, table, uniq, set(hints))
+        group_cols = [c for group in (all_facts[table]["composite"] if table in all_facts else []) for c in group]
+        local_unique = _unique_local(api_docs, table, list(dict.fromkeys(uniq + group_cols)), set(hints))
         local_unique.update(_hash_local(api_docs, table, set(examples) | set(hints) | set(local_unique)))
         local_unique.update(_long_text_local(api_docs, table, set(examples) | set(hints) | set(local_unique)))
         for col in uniq:
@@ -401,8 +534,33 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
                 notes.append(f"{table}.{col} is unique AND has an exact size: the AI writes it, and may repeat a value (Mockuper then stops)")
         ordered = {o["later"]: o for o in (f["orders"] if f else [])
                    if o["later"] not in set(examples) | set(hints) | set(local_unique) | set(server_owned)}
-        if server_owned or hints or local_unique or examples or nulled.get(table) or ordered:
+        taken = set(examples) | set(hints) | set(local_unique) | set(server_owned) | set(ordered) | set(nulled.get(table, []))
+        needed_refs: list[str] = []
+        state_cols = {s["field"]: s["values"] for s in (f["state_limits"] if f else [])
+                      if s["field"] not in taken and s["field"] in _api_props(api_docs, table)}
+        zero_cols = [z[1] for z in (f["zero_sides"] if f else []) if z[1] not in taken and z[1] not in blocked_fields(table)]
+        taken |= set(state_cols) | set(zero_cols)
+        pins_here = {c: v for c, v in pinned.get(table, {}).items() if c not in taken and c in _api_props(api_docs, table)}
+        pairs = [(lo, up) for lo, up in (f["numeric_pairs"] if f else []) if lo not in taken and up not in taken
+                 and lo not in blocked_fields(table) and up not in blocked_fields(table)]
+        taken |= set(pins_here) | {c for pair in pairs for c in pair}
+        numeric_nulls = [c for c in (f["numeric_nulls"] if f else []) if c not in taken and c not in blocked_fields(table)]
+        state_cols = {c: v for c, v in state_cols.items() if c not in pins_here}
+        if (server_owned or hints or local_unique or examples or nulled.get(table) or ordered or numeric_nulls or pins_here or pairs
+                or state_cols or zero_cols):
             lines.append("    columns:")
+            for col, values in state_cols.items():
+                weights = ", ".join(f"{v}: 1" for v in values)
+                lines.append(f"      {col}: {{weights: {{{weights}}}}}   # the pack's invariant needs a field Mockuper cannot always fill in the other states")
+            for col in zero_cols:
+                lines.append(f"      {col}: {{values: [0]}}   # the pack's invariant: one of two amounts is always zero")
+            for col, value in pins_here.items():
+                lines.append(f"      {col}: {{weights: {{{value}: 1}}}}   # the children's write rule needs this state: the rows stay in it")
+            for lo, up in pairs:
+                lines.append(f"      {lo}: {{values: {_flow(LOWER_VALUES)}}}   # the pack's invariant keeps {up} >= {lo}")
+                lines.append(f"      {up}: {{values: {_flow(UPPER_VALUES)}}}")
+            for col in numeric_nulls:
+                lines.append(f"      {col}: {{null_rate: 1}}   # the pack's invariant keeps it below another number: left empty")
             for col, o in ordered.items():
                 gap = 1 if o["strict"] else 0
                 lines.append(f"      {col}: {{after: {o['earlier']}, gap_days: {{min: {gap}, max: 30}}}}   # the pack's invariant: {col} is not before {o['earlier']}")
@@ -428,10 +586,10 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
         route = routes[table]
         roles = roles_for(table)
         names = [n for r in roles for n in by_role.get(r, [])] or [identities[0]["name"]]
-        f = None if is_foreign else facts.get(table.split("__", 1)[1])
+        f = all_facts.get(table)
         life = None if is_foreign else _lifecycle(api_docs, table)
         child_of = parent_of.get(table)
-        server_owned = (f["rollups"] + f["stamped"]) if f else []
+        server_owned = [c for c in ((f["rollups"] + f["stamped"]) if f else []) if c not in _api_readonly(api_docs, table)]
         parts = [f"path: {route}"]
         if child_of and f and f["stamped"] and child_of in routes and set(roles_for(child_of)) <= set(roles):
             parts.append(f"as_parent: {child_of}")   # an owner-scoped child is added by whoever made its parent (who may create it too)
@@ -440,8 +598,10 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
             if rows is None:
                 rows = ROOT_ROWS
             parts.append("as: {" + ", ".join(f"{k}: {v}" for k, v in _distribute(rows, names).items()) + "}")
-        if f and server_owned and not life:
-            parts.append("omit: " + _flow(server_owned))
+        blocked = blocked_fields(table)
+        omitted = list(dict.fromkeys(server_owned + blocked))
+        if f and omitted and not life:
+            parts.append("omit: " + _flow(omitted))
         if life and f:
             lines.append(f"      {table}:")
             for p in parts:
@@ -449,7 +609,7 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
             lines.append("        # `body` sends only the business fields, on the create AND on the lifecycle update: `omit` would re-send the")
             lines.append("        # server-owned values as the create answered them (stale rollups), which the app's invariants may refuse (REG-371).")
             lines.append("        body:")
-            skip = set(f["rollups"]) | set(f["stamped"])
+            skip = set(f["rollups"]) | set(f["stamped"]) | set(blocked)
             life_field = life.get("field")
             for col in f["fields"]:
                 if col in skip:
@@ -473,9 +633,9 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
             "yaml": "\n".join(lines) + "\n", "notes": notes}
 
 
-def write(out_dir: Path, pack_doc: dict, probe_docs: list[dict], api_docs: dict) -> dict:
+def write(out_dir: Path, pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list[dict] | None = None) -> dict:
     """Write the draft into `out_dir` (identities.json, mockuper.yaml, notes.txt) and return `draft()`'s result."""
-    result = draft(pack_doc, probe_docs, api_docs)
+    result = draft(pack_doc, probe_docs, api_docs, dep_docs)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "identities.json").write_text(json.dumps(result["identities"], indent=2) + "\n", encoding="utf-8")
     (out_dir / "mockuper.yaml").write_text(result["yaml"], encoding="utf-8")

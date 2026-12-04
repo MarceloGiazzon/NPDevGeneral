@@ -34,3 +34,8 @@ detail: |
   a stale and a forged rollup), a restage of the runtime jars (scripts/appgen/Rebuild-And-Restage.ps1) and a live check.
   WORKAROUND used by the pilot demo (not a fix): its mockuper.yaml gives the JournalEntry a `body:` template without lineCount,
   totalAmount and ownerId.
+  PARTIAL 2026-12-04 (the "clients can know" half): OpenApiDocumentBuilder now marks every rollups[] target readOnly in /v3/api-docs
+  (unit test theUniqueFieldsAreMarkedAndRollupFieldsAreReadOnly), so Mockuper treats them as server columns and the demo generator
+  (NPDevCli/npdev_pack_demo_draft.py) takes no null rule on them. Mockuper still re-sends a stale server answer on a lifecycle PUT
+  (its M5b), so the draft keeps the `body:` template for tables with a lifecycle. The KERNEL half above (ignore a client's value for a
+  rollup target in the invariant payload) is NOT done: this item stays OPEN.

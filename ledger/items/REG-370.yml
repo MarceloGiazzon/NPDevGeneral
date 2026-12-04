@@ -210,6 +210,31 @@ detail: |
   accounting demo data needs hand-written pairs or a values_by hint. NOT DONE: the other 197 packs have no demo/ (seeds 1 of 198);
   scaling needs a generator of demo/ from a pack (identities from the probe users, tables from the concepts, lifecycle from
   x-npdev-lifecycle) and about 4k AI tokens per pack on the free tiers (Groq 200k tokens a day).
+  SEEDS AT SCALE 2026-12-04 (owner: "Continuar" after the pilot report; scope = the 22 first-release packs). NPDevCli/npdev_pack_demo_draft.py
+  (new, 40 unit tests) drafts demo/ from pack.json + probes + the app's saved /v3/api-docs + the other packs of the composition
+  (run/compose/packs); the workshop writes the draft beside a run (populate/demo-draft) when --populate meets a pack with no demo/; the
+  authoring scripts live OUTSIDE the repo in PackWorkshop\authoring (author_demo.py, demo_pack.py, demo_batch.py, scrub_emails.py,
+  overrides\<pack>.json, providers.template.yaml). RESULT: 16 of the 16 first-release packs that have concepts now ship a demo/ and reach
+  `browsed` with it loaded (accounting-br, properties, payments, person, documents, staff, receivables, bom, shipping, e-signature,
+  production, rentals, ecommerce, mrp, marketplace, payroll-br; 27-89 rows in 2-17 tables by 1-4 identities, 0 refusals) and are promoted
+  by machine; the 6 concept-free packs (cep, pix-key, pix-charge, cpf-cnpj, phone-br, user) have nothing to seed. Seeds overall: 16 of
+  198. The pack.json of none of them changed. COST (measured from the authoring caches): 577 recorded AI answers, about 390k tokens in
+  all, 2.5k to 53k per pack (mean 24k), spread over Groq and Gemini by the router -- NOT the 4k per pack estimated before; `mockuper
+  plan` (a 20 s pre-flight, estimates 1.4k-13k per pack) is the cheap way to learn the cost and catches structural errors first.
+  PLATFORM CHANGES THE SEEDS NEEDED (OpenApiDocumentBuilder, tested): /v3/api-docs now publishes minLength/maxLength/pattern/minimum/
+  maximum of scalar fields, x-npdev-examples (the examples of a field's domain type), x-npdev-unique and readOnly on rollup fields;
+  runtime jars restaged. A side effect to know: the cache key of a demo depends on the api-docs text, so ANY later change to
+  /v3/api-docs makes every installed demo's cache stale (the rung then reports skipped, never fail): refresh with
+  PackWorkshop\authoring\demo_pack.py --refresh <pack>@<version> (it reuses the answers whose key still matches). FOUND: Mockuper makes
+  rows for EVERY table of the document (the other packs' too), refuses an excluded table that another still links to, refuses a link to a
+  table with no rows even with null_rate: 1, reads maxLength but not minLength or pattern, stops the run when the AI repeats a value of
+  a unique column, and passes cached answers through its rate limiter (M8: 243 s for 48 cached answers; worked around with huge limits in
+  the demo's own providers.yaml: 3 s) -- written as a request to the Mockuper project in NPDev_General__OutsideRepo\mockuper-i0\
+  PEDIDO_M8_cache_passa_pelo_limitador_de_taxa.md. HAND OVERRIDES (overrides\<pack>.json) were needed for exactly two packs: mrp (the
+  planned orders stop before RELEASED: BuyReleasedHasPurchaseOrder needs another pack's purchase order) and payroll-br (payslips and items
+  non-confidential: a clerk's row rule). The privacy scan refused e-signature and marketplace once (an AI-invented e-mail domain): the
+  cached answers are now rewritten to example.com by author_demo.py. NOT DONE: seeds for the other 182 packs (a batch of the same tool,
+  by the owner's scope decision), and the first public release itself (the owner's 5 steps).
   STEP 7 DONE 2026-12-02 (owner: go-ahead). `npdev model-map bake` (npdev_model_map.py inline_scripts/pack_payload) and the
   page's own Share as page (model-map.js standaloneHtml/packScripts) now keep every script but npdev-i18n.js and strings.js
   (the loader needs the text lookup for its message) as ONE `<script type="text/plain" id="mmPacked" data-format=
