@@ -370,6 +370,79 @@ class OpenApiDocumentBuilderTest {
         assertEquals("x-npdev-stamp", OpenApiDocumentBuilder.STAMP_EXTENSION);
     }
 
+    /**
+     * Seed pilot (properties 1.0.0): the document said {@code country} was a plain string, the server refused "Brazil" with
+     * 422 {@code exceeds maxLength 2}. The limits the server enforces are published so a record-creating client respects them.
+     */
+    @Test
+    void theLimitsTheServerEnforcesOnScalarFieldsArePublished() throws Exception {
+        String json = """
+                {
+                  "dslVersion": "3.0.0", "namespace": "geo", "version": "1.0",
+                  "concepts": [
+                    { "name": "Place", "fields": [
+                        { "name": "id", "type": "uuid", "id": true, "required": true },
+                        { "name": "country", "type": "string", "maxLength": 2, "minLength": 2 },
+                        { "name": "rating", "type": "integer", "min": 1, "max": 5 },
+                        { "name": "kind", "type": "enum", "enumValues": ["A", "B"], "maxLength": 1 },
+                        { "name": "openedOn", "type": "date" },
+                        { "name": "note", "type": "string" } ] }
+                  ]
+                }
+                """;
+        CompiledModel compiled = new ModelCompiler().compile(new JsonModelParser().parse(MAPPER.readTree(json)));
+        JsonNode props = MAPPER.valueToTree(OpenApiDocumentBuilder.build(compiled, "Geo"))
+                .get("components").get("schemas").get("Place").get("properties");
+        JsonNode country = props.get("country");
+        assertEquals(2, country.get("maxLength").asInt());
+        assertEquals(2, country.get("minLength").asInt());
+        assertEquals(1.0, props.get("rating").get("minimum").asDouble());
+        assertEquals(5.0, props.get("rating").get("maximum").asDouble());
+        assertFalse(props.get("rating").has("maxLength"), "a number has bounds, not a length");
+        assertFalse(props.get("kind").has("maxLength"), "an enum is not free text: the server does not apply a length to it");
+        assertFalse(props.get("openedOn").has("maxLength"));
+        for (String limit : List.of("minLength", "maxLength", "minimum", "maximum")) {
+            assertFalse(props.get("note").has(limit), "a field with no declared limit publishes none: " + limit);
+        }
+    }
+
+    /**
+     * Seed batch (payments 1.0.0): a field of a domain type ({@code pix-key::PixKey}) is refused with 422 unless it matches the
+     * type's pattern, and nothing in the document said so. The pattern the type brings and the examples it ships are published
+     * (as {@code pattern} and {@code x-npdev-examples}) so a client that invents records can pick a value the server accepts.
+     */
+    @Test
+    void aDomainTypedFieldPublishesItsPatternAndTheExamplesOfItsType() throws Exception {
+        String json = """
+                {
+                  "dslVersion": "3.0.0", "namespace": "geo", "version": "1.0",
+                  "domainTypes": [
+                    { "name": "Zip", "baseType": "string",
+                      "validation": { "type": "string", "minLength": 8, "maxLength": 8, "regex": "^[0-9]{8}$" },
+                      "examples": ["01001000", "20040020"] }
+                  ],
+                  "concepts": [
+                    { "name": "Place", "fields": [
+                        { "name": "id", "type": "uuid", "id": true, "required": true },
+                        { "name": "zip", "type": "string", "domainType": "Zip", "required": true },
+                        { "name": "note", "type": "string" } ] }
+                  ]
+                }
+                """;
+        CompiledModel compiled = new ModelCompiler().compile(new JsonModelParser().parse(MAPPER.readTree(json)));
+        JsonNode props = MAPPER.valueToTree(OpenApiDocumentBuilder.build(compiled, "Geo"))
+                .get("components").get("schemas").get("Place").get("properties");
+        JsonNode zip = props.get("zip");
+        assertEquals("^[0-9]{8}$", zip.get("pattern").asText());
+        assertEquals(8, zip.get("minLength").asInt());
+        assertEquals(List.of("01001000", "20040020"),
+                List.of(zip.get(OpenApiDocumentBuilder.EXAMPLES_EXTENSION).get(0).asText(),
+                        zip.get(OpenApiDocumentBuilder.EXAMPLES_EXTENSION).get(1).asText()));
+        assertEquals("x-npdev-examples", OpenApiDocumentBuilder.EXAMPLES_EXTENSION);
+        assertFalse(props.get("note").has("pattern") || props.get("note").has(OpenApiDocumentBuilder.EXAMPLES_EXTENSION),
+                "a field with no domain type publishes neither");
+    }
+
     @Test
     void aLifecycleWithoutDeclaredStatesPublishesNothingRatherThanAGuessedInitialState() throws Exception {
         JsonNode schemas = lifecycleDoc();

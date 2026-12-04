@@ -783,6 +783,30 @@ class LadderTest(unittest.TestCase):
         self.assertIn("no demo/", step["detail"])
         self.assertEqual(called, [])
 
+    def test_a_pack_with_no_demo_gets_a_draft_written_beside_the_run_and_the_reader_exists_to_fetch_the_api_docs(self):
+        drafted = []
+        real = ws._run_draft
+
+        def spy(run, pack, probe_docs, base_url, reader_key, fetch=None):
+            drafted.append((run.name, pack["pack"], len(probe_docs), reader_key))
+            return real(run, pack, probe_docs, base_url, reader_key,
+                        fetch=lambda url, key: json.dumps({"paths": {}, "components": {"schemas": {}}}).encode())
+        ws._run_draft = spy
+        try:
+            verdict, record = self._populated_ladder(lambda *a: self.fail("no demo: nothing may be loaded"), demo=False)
+        finally:
+            ws._run_draft = real
+        self.assertEqual(verdict["status"], "probed")
+        self.assertEqual(len(drafted), 1)
+        self.assertEqual(drafted[0][1:3], ("leads", 1))
+        self.assertIn("workshop-reader", record["env"]["NPDEV_AUTH_API_KEYS"], "no demo/ yet: the reader still exists, it fetches /v3/api-docs")
+        step = [s for s in verdict["steps"] if s["step"] == "populate"][0]
+        self.assertEqual(step["result"], "skipped")
+        self.assertIn("a draft demo/ for the author is in populate/demo-draft/", step["detail"])
+        run = self.root / "runs" / "leads@1.0.0" / "20261114-100000"
+        for name in ("api-docs.json", "demo-draft/identities.json", "demo-draft/mockuper.yaml"):
+            self.assertTrue((run / "populate" / name).is_file(), name)
+
     def test_without_the_flag_the_demo_is_never_loaded_and_adds_no_identity(self):
         called, record = [], {}
         verdict, record = self._populated_ladder(lambda *a: called.append(a), populate=False)

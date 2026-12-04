@@ -4,6 +4,7 @@ import com.npdev.dsl.v1.compiled.CompiledAggregate;
 import com.npdev.dsl.v1.compiled.CompiledAggregateCollection;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledContext;
+import com.npdev.dsl.v1.compiled.CompiledDomainType;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledFlow;
 import com.npdev.dsl.v1.compiled.CompiledLifecycle;
@@ -19,6 +20,7 @@ import com.npdev.kernel.concepts.UserScopedExpressions;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,6 +74,9 @@ public final class OpenApiDocumentBuilder {
     static final String LIFECYCLE_EXTENSION = "x-npdev-lifecycle";
     /** Vendor extension on a field the server fills with the calling user when it is left blank; see {@link #markServerFilled}. */
     static final String STAMP_EXTENSION = "x-npdev-stamp";
+
+    /** The example values of a field's domain type, which the server accepts (a client that creates records picks from them). */
+    static final String EXAMPLES_EXTENSION = "x-npdev-examples";
     private static final String ROLE_TEST = "\\$user\\.roles\\.contains\\(\\s*(?:'[^']+'|\"[^\"]+\")\\s*\\)";
     private static final Pattern ROLE_ONLY_GUARD =
             Pattern.compile("^\\s*" + ROLE_TEST + "(?:\\s*\\|\\|\\s*" + ROLE_TEST + ")*\\s*$");
@@ -111,6 +116,7 @@ public final class OpenApiDocumentBuilder {
         for (CompiledConcept concept : concepts) {
             addConcept(concept, model.getContexts(), documented, schemas, paths);
         }
+        addDomainTypeExamples(model, concepts, schemas);
         for (CompiledQuery query : sorted(model.getQueries(), Comparator.comparing(CompiledQuery::name))) {
             addQuery(query, model, schemas, paths);
         }
@@ -311,6 +317,39 @@ public final class OpenApiDocumentBuilder {
         return schema;
     }
 
+    /**
+     * A field of a domain type ({@code cep::Cep}, {@code pix-key::PixKey}) is valid only in the shapes its type allows, and the type
+     * ships real examples of them. They are published on the field as {@link #EXAMPLES_EXTENSION}, so a client that must invent
+     * records picks from values the server will accept instead of guessing a format it can only learn from a 422.
+     */
+    private static void addDomainTypeExamples(CompiledModel model, List<CompiledConcept> concepts, Map<String, Object> schemas) {
+        Map<String, List<String>> examples = new HashMap<>();
+        for (CompiledDomainType type : model.getDomainTypes()) {
+            if (type.getName() != null && type.getExamples() != null && !type.getExamples().isEmpty()) {
+                examples.put(type.getName().toLowerCase(Locale.ROOT), List.copyOf(type.getExamples()));
+            }
+        }
+        if (examples.isEmpty()) {
+            return;
+        }
+        for (CompiledConcept concept : concepts) {
+            Object schema = schemas.get(componentName(concept.getName()));
+            Object properties = schema instanceof Map<?, ?> s ? s.get("properties") : null;
+            if (!(properties instanceof Map<?, ?> props)) {
+                continue;
+            }
+            for (CompiledField field : concept.getFieldsInDeclaredOrder()) {
+                String domain = field.getDomainType();
+                List<String> found = domain == null ? null : examples.get(domain.toLowerCase(Locale.ROOT));
+                if (found != null && props.get(field.getName()) instanceof Map<?, ?> prop) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> editable = (Map<String, Object>) prop;
+                    editable.put(EXAMPLES_EXTENSION, found);
+                }
+            }
+        }
+    }
+
     static Map<String, Object> fieldSchema(CompiledField field, Set<String> documented) {
         String type = field.getDslType() == null ? "string" : field.getDslType().toLowerCase(Locale.ROOT);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -367,8 +406,45 @@ public final class OpenApiDocumentBuilder {
             }
             default -> out.put("type", "string");
         }
+        addScalarLimits(field, type, out);
         markServerFilled(field, out);
         return out;
+    }
+
+    /**
+     * The limits the server ENFORCES on a scalar field ({@code FieldValueConstraints}: {@code maxLength}, {@code minLength},
+     * {@code regex}, {@code min}, {@code max}), so a client that creates records (Mockuper) can respect them instead of
+     * learning them from a 422 (a two-letter {@code country} sent as {@code "Brazil"}; a {@code PixKey} that matches no
+     * pattern). Free text only for the length limits and the pattern, numbers only for the bounds, exactly where the server
+     * applies them. The {@code regex} is searched, not anchored, in the server ({@code Matcher.find}) and in JSON Schema alike;
+     * a scalar field gets one from its domain type.
+     */
+    private static void addScalarLimits(CompiledField field, String dslType, Map<String, Object> out) {
+        CompiledSchema limits = field.getSchema();
+        if (limits == null) {
+            return;
+        }
+        Object jsonType = out.get("type");
+        boolean freeText = "string".equals(jsonType) && !out.containsKey("format") && !out.containsKey("enum")
+                && !"reference".equals(dslType);
+        if (freeText) {
+            if (limits.getMinLength() != null) {
+                out.put("minLength", limits.getMinLength());
+            }
+            if (limits.getMaxLength() != null) {
+                out.put("maxLength", limits.getMaxLength());
+            }
+            if (limits.getRegex() != null && !limits.getRegex().isBlank()) {
+                out.put("pattern", limits.getRegex());
+            }
+        } else if ("integer".equals(jsonType) || "number".equals(jsonType)) {
+            if (limits.getMin() != null) {
+                out.put("minimum", limits.getMin());
+            }
+            if (limits.getMax() != null) {
+                out.put("maximum", limits.getMax());
+            }
+        }
     }
 
     /**

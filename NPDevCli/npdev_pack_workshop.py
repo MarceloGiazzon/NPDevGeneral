@@ -1005,6 +1005,22 @@ def _run_populate(populator, demo: dict, run: Path, base_url: str, keys: dict[st
         return {"result": "skipped", "detail": f"the demo could not be loaded: {type(exc).__name__}: {exc}", "feedback": [], "evidence": None}
 
 
+def _run_draft(run: Path, pack: dict, probe_docs: list[dict], base_url: str, reader_key: str, fetch=None) -> str:
+    """No demo/ yet: save the booted app's /v3/api-docs and write a DRAFT demo/ next to it (run/populate/). Never raises, never touches the pack."""
+    try:
+        import npdev_pack_demo_draft
+        import npdev_pack_populate
+        raw = (fetch or npdev_pack_populate.default_fetch)(base_url, reader_key)
+        out = run / "populate"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "api-docs.json").write_bytes(raw)
+        result = npdev_pack_demo_draft.write(out / "demo-draft", pack, probe_docs, json.loads(raw))
+        return (f"a draft demo/ for the author is in populate/demo-draft/: {len(result['identities']['identities'])} identities, "
+                f"{result['yaml'].count('path: ')} table(s)")
+    except Exception as exc:   # a draft is a courtesy: whatever breaks here must not touch the verdict
+        return f"no draft demo/ could be written ({type(exc).__name__}: {exc})"
+
+
 def _run_exposure(matrix, base_url: str, app_dir: Path, users: list[dict], keys: dict[str, str]) -> dict:
     try:
         return matrix(base_url, app_dir, users, keys)
@@ -1194,6 +1210,8 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
             feedback.append(f"demo/{npdev_pack_populate.IDENTITIES_FILE} - {clash} - rename the demo identity or give it the same role")
             return finish("rejected")
         reader = dict(npdev_pack_populate.READER)   # reads counts and /v3/api-docs; it is in the app's keys, not in the identities photographed
+    elif populate and docs:
+        reader = dict(npdev_pack_populate.READER)   # no demo/ yet: the same reader fetches /v3/api-docs so a draft demo/ can be written
     app_users = users + [reader] if reader else users
     example_path = folder / "example-model.json"
     try:
@@ -1227,6 +1245,7 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
     screens_note = ""
     screens_started = time.monotonic()
     populated: dict | None = None
+    drafted: str | None = None
     populate_started = time.monotonic()
     inconclusive: list[str] = []
     try:
@@ -1258,6 +1277,8 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
         if demo is not None and docs and probes_ok:   # before the matrix, so the matrix and the screens read an app WITH data
             populate_started = time.monotonic()
             populated = _run_populate(populator or npdev_pack_populate.populate, demo, run, base_url, keys)
+        elif populate and demo is None and docs and probes_ok:
+            drafted = _run_draft(run, pack, list(docs.values()), base_url, keys[npdev_pack_populate.READER["name"]])
         exposure_started = time.monotonic()
         if docs and probes_ok and (populated or {}).get("result") != "fail":   # while the app is still up, and after the probes left rows behind for the matrix to count
             exposed = _run_exposure(exposure or _default_exposure, base_url, Path(consumer["outputRoot"]) / "App", users, keys)
@@ -1290,7 +1311,8 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
         status = "probed"
         if populate:
             if populated is None:
-                _step(steps, "populate", populate_started, "skipped", "the pack has no demo/ folder, so there is no demo data to load")
+                _step(steps, "populate", populate_started, "skipped",
+                      "the pack has no demo/ folder, so there is no demo data to load" + (f" ({drafted})" if drafted else ""))
             else:
                 feedback.extend(populated["feedback"])
                 _step(steps, "populate", populate_started, populated["result"], populated["detail"], populated.get("evidence"))
