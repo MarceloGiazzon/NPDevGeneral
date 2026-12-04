@@ -1,21 +1,17 @@
 {
-  "closedAt": "2026-12-04T04:02:47.8273468Z",
+  "closedAt": "2026-12-04T05:10:22.8106301Z",
   "branch": "main",
-  "head": "64ce078b0",
-  "headSubject": "feat(packs): demo/ draft reads the whole composition -- all 16 first-release packs with concepts are seeded",
-  "summary": "Seeds at scale: wrote NPDevCli/npdev_pack_demo_draft.py (draft of demo/ from pack.json + probes + api-docs + the composition's pack.json) and the PackWorkshop/authoring scripts (author_demo, demo_pack, demo_batch, overrides); OpenApiDocumentBuilder now publishes field limits, x-npdev-examples, x-npdev-unique and readOnly rollups. All 16 first-release packs with concepts ship a demo/, reach browsed with it loaded and are promoted by machine (seeds 16 of 198); 4 local commits (129217b03, d3d9ff2c1, a701a31ea, 64ce078b0), nothing pushed. Cost about 390k AI tokens (24k/pack, not 4k). NOT run: full gate, behavior-probes/canary/ride-hailing selected checks (the 16 booted apps passed probes+exposure instead), the Mockuper M8 request is only written.",
-  "nextStep": "Owner decides: (1) push main; (2) the first public release steps in REG-370 (the 22 packs now carry demo/ evidence: rebuild the site build, then clone the NPR); (3) scope for the other 182 packs (batch of demo_pack.py, ~24k tokens each, mostly small) or stop at the first release; (4) send PEDIDO_M8 to the Mockuper project. Any change to /v3/api-docs needs demo_pack.py --refresh for every seeded pack.",
+  "head": "135674bf6",
+  "headSubject": "docs(ledger): session handoff -- 16 first-release packs seeded, nothing pushed",
+  "summary": "Seeds at scale: built NPDevCli/npdev_pack_demo_draft.py plus the PackWorkshop/authoring scripts and made /v3/api-docs publish field limits, x-npdev-examples, x-npdev-unique and readOnly rollups; all 16 first-release packs with concepts now ship a demo/, reach browsed with it loaded and are promoted by machine (seeds 16 of 198, about 390k AI tokens, 24k per pack).",
+  "nextStep": "Owner decisions, in order: (1) git push origin main (5 local commits ahead: 129217b03, d3d9ff2c1, a701a31ea, 64ce078b0, 135674bf6 plus the handoff commit); (2) rebuild the public site build D:\\WorkSpace\\NPDev\\Build\\npr-site-20 so the 16 pages show the Seeds section (python NPDevCli npdev_pack_site build, then REG-370 steps 1-5 in ledger/items/REG-370.yml); (3) choose the scope for the other 182 packs: run python scripts/ai/run_digest.py --tail 20 -- python D:/WorkSpace/NPDev/PackWorkshop/authoring/demo_batch.py a@1 b@2 ... as a tracked background job (about 24k AI tokens per pack, never edit NPDevCli draft or workshop code while a batch runs); (4) send D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\mockuper-i0\\PEDIDO_M8_cache_passa_pelo_limitador_de_taxa.md to the Mockuper project. Any later change to /v3/api-docs makes every installed demo cache stale: run demo_batch.py --refresh <pack>@<version> for each seeded pack first.",
   "plan": "",
   "blocked": "",
-  "verified": "none",
+  "verified": "Ran: 189 unit tests (test_pack_demo_draft, test_pack_workshop_test, test_pack_populate, test_pack_scrub, test_pack_site) OK; OpenApiDocumentBuilderTest in runtimehost-core OK; check-twin-pair-consistency, check-doc-inventory, check-no-markdown-reads, check-ledger-status-reverse-freshness, run-portable-tooling-check all passed; each of the 16 packs booted as a real app in the workshop and passed behavior probes, exposure matrix, populate (0 refusals) and screens. NOT run: the full gate, and the selected heavy checks run-behavior-probes, run-fast-gate canary and run-ride-hailing; the Mockuper M8 request is written but not sent.",
   "dirtyCount": 0,
   "dirtyFiles": [],
-  "unpushed": 5,
+  "unpushed": 6,
   "landedCommits": [
-    "64ce078b0 feat(packs): demo/ draft reads the whole composition -- all 16 first-release packs with concepts are seeded",
-    "a701a31ea feat(packs): demo/ draft learns from 8 packs -- table selection, creators by probe body, date order, uniqueness",
-    "d3d9ff2c1 feat(packs): demo/ draft generator + the limits the server enforces in /v3/api-docs",
-    "129217b03 feat(packs): seed pilot -- accounting-br 1.0.1 ships demo/ and climbs 'populated'",
-    "46653fe51 feat(pack-repo): build-ai-catalog gets --only/--only-file so the public release builds cards for the 36 public ids only"
+    "135674bf6 docs(ledger): session handoff -- 16 first-release packs seeded, nothing pushed"
   ]
 }
