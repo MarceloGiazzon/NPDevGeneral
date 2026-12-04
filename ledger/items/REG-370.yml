@@ -170,6 +170,46 @@ detail: |
   test_site.js ALL PASSED (20 rows) and test_site_share.js ALL PASSED. It REPLACES npr-site-5 as the folder to copy to
   <NPR>/site/ (owner step 5); the packs that are already public need no pack push for their pages, which stand alone.
   Every one of the 15 public packs has a page now.
+  PACK COMPLETENESS CLOSE-OUT 2026-12-03 (owner: "seed belongs to the Mockuper project, concept-free packs later, finish the rest").
+  Audit over the staging (198 ids): the roadmap's 195 packs are ALL staged now; 3 staged ids are not in the roadmap (ratings,
+  project-tracker-demo, user: public built-ins). Done: (1) boleto 1.1.0, clinic 1.1.0, e-signature 1.1.0 had never been photographed
+  (their ladder stopped at probed): `test --screens` -> BROWSED, 49 / 53 / 42 screenshots, promoted by machine. (2) the 31 solutions
+  (concept-free packs of packs, so the ladder cannot boot them) now carry what booting them as real apps proved: the sample-app
+  builder's screens/ + model-graph.json are copied into the solution's newest test run by PackWorkshop\wave11\src\attach_solution_proof.py,
+  plus app-run.json (counts only: seed ok/steps, walkthrough, console errors; no paths, no ports); npdev_pack_evidence.build reads
+  it (APP_RUN_FILE), the summary line says "booted as an app of N packs: seed a/b steps, walkthrough c/d screens with rows, 0 console
+  error(s)" instead of "0/0 probe steps passed", npdev_pack_site copies it as a raw file; tests/test_pack_site.py 27 OK (4 new, mutation
+  check red). 31 of 31 staged with 40-56 screenshots and a graph (1,612 PNG in all). (3) inpatient 1.0.0 (the last planned pack; the
+  earlier "drop, clinic is outpatient" note was a design lean, not an owner decision) written by hand (PackWorkshop\wave10\src\inpatient.py),
+  BROWSED on the second ladder run (103/103 steps, 48/48 refusals, 53 screenshots, 0 console errors; one-active-admission-per-bed is a
+  conflicts(bed, admittedAt, plannedStayMinutes) invariant because the platform has no filtered unique rule), roadmap entry and
+  pack-catalog snapshot refreshed. (4) contacts, notification, products and project-tracker-demo were photographed ONLY as the role-less
+  decoy (2-4 pictures); a workshop-only probes/basic.json with an admin identity (5-9 steps, pack.json untouched) makes the galleries show admin
+  with rows. Verification: privacy scan of all 198 latest staged versions CLEAN (11,464 files); site Build/npr-site-closeout (12 packs, 360
+  screenshots) real browser: test_site.js ALL PASSED and the new OutsideRepo test_site_solution.js ALL PASSED on solution inn (lead line,
+  40 of 40 screenshots, viewer draws 29 of 29 concepts, no app API, no page error). FINAL COUNT: 153 packs with concepts, all 153 with evidence +
+  graph + screenshots (5 platform built-ins -- approvals, inventory, leave, purchasing, sales -- have derived probes only, no hand probe file);
+  31 solutions with graph + screenshots + boot facts. STILL OPEN BY DECISION: seeds are 0 of 198 (the Mockuper integration owns them) and the
+  14 concept-free non-solution packs (data types and capabilities such as cep, pix-key, webhooks) have no screen or graph at pack level.
+  SEEDS PILOT 2026-12-03 (owner granted D2 -- Mockuper --apply against 127.0.0.1 of the workshop's throwaway app, only via
+  `--populate` -- and chose accounting-br 1.0.1 as the pilot). Seeds for the pages are the pack's demo/ (identities.json +
+  mockuper.yaml + cache/ of AI answers), not pack.seeds[]. accounting-br 1.0.1 now ships one (PackWorkshop\packs\finance\accounting-br\
+  1.0.1\demo, pack.json byte-identical, no version bump): rung `populated` PASS twice, the second time offline with --cache-only
+  (61 rows in 3 tables by 3 identities, 0 refusals, 8 DRAFT->POSTED transitions by the manager; the app's counts grew by exactly
+  what was created), BROWSED with 37 screenshots for 10 identities, promoted, privacy scan CLEAN, preview page shows the Seeds
+  section and the load evidence. AI spent: 7 real calls, 12,120 tokens, most of them re-runs while tuning (a clean run is about
+  3.3k); the author authored it with a Sonnet agent in about 22 minutes. FOUND: (1) REG-371 (platform: a client-sent rollup value
+  overrides the stored one in the update invariant payload; the demo works around it with a `body:` template); (2) pack-scrub did not
+  scan .jsonl although requests.jsonl/created.jsonl are copied into the public site: `.jsonl` added to pack-scrub-policy.json
+  textExtensions, test_pack_scrub 16 OK (1 new, mutation check red); (3) `mockuper cache export` copies the author's whole
+  providers.yaml (Portuguese comments, a local file reference) into demo/cache: the pilot's copy was rewritten by hand to the same
+  structure, ASCII, no comments, and still runs offline; (4) Mockuper defects M1-M7 (seed is part of the cache key, no debit != credit
+  rule, same-folder cache export, null_rate:1 still calls the AI, _step_body re-adds omit columns, no per-parent sequence, providers.yaml
+  copy) written as a request to the Mockuper project: NPDev_General__OutsideRepo\mockuper-i0\PEDIDO_M6_achados_do_piloto_accounting-br.md;
+  (5) quality limit: Mockuper cannot pick an account pair by meaning (debit "Despesa de Aluguel", credit "Despesa de Salarios"), so
+  accounting demo data needs hand-written pairs or a values_by hint. NOT DONE: the other 197 packs have no demo/ (seeds 1 of 198);
+  scaling needs a generator of demo/ from a pack (identities from the probe users, tables from the concepts, lifecycle from
+  x-npdev-lifecycle) and about 4k AI tokens per pack on the free tiers (Groq 200k tokens a day).
   STEP 7 DONE 2026-12-02 (owner: go-ahead). `npdev model-map bake` (npdev_model_map.py inline_scripts/pack_payload) and the
   page's own Share as page (model-map.js standaloneHtml/packScripts) now keep every script but npdev-i18n.js and strings.js
   (the loader needs the text lookup for its message) as ONE `<script type="text/plain" id="mmPacked" data-format=

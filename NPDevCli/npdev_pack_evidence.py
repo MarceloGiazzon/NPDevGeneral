@@ -105,7 +105,19 @@ def _expects_refusal(expected) -> bool:
     return bool(wanted) and all(isinstance(s, int) and s >= 400 for s in wanted)
 
 
-def summarize(verdict: dict, plan: list[dict], exposure: dict | None, shots: list[dict], demo: dict | None = None) -> dict:
+APP_RUN_FILE = "app-run.json"   # <run>/ and <evidence>/: what booting a SOLUTION (a pack of packs) as a real app proved
+
+
+def app_run_line(app_run: dict) -> str:
+    """One sentence for what the boot of a solution as an app proved: it has no probes of its own, so this is its evidence."""
+    seed, walk, screens = (app_run.get(k) or {} for k in ("seed", "walkthrough", "screens"))
+    return (f"booted as an app of {app_run.get('packsInModel', '?')} packs: seed {seed.get('ok', 0)}/{seed.get('steps', 0)} steps, "
+            f"walkthrough {walk.get('withRows', 0)}/{walk.get('steps', 0)} screens with rows, "
+            f"{screens.get('consoleErrors', 0)} console error(s)")
+
+
+def summarize(verdict: dict, plan: list[dict], exposure: dict | None, shots: list[dict], demo: dict | None = None,
+              app_run: dict | None = None) -> dict:
     matrix = (exposure or {}).get("matrix") or {}
     identities = sorted({who for cells in matrix.values() for who in cells})
     passed = sum(1 for p in plan if p["ok"])
@@ -121,6 +133,11 @@ def summarize(verdict: dict, plan: list[dict], exposure: dict | None, shots: lis
     }
     parts = [f"{passed}/{len(plan)} probe steps passed",
              f"{summary['refusalsHeld']}/{len(refusals)} expected refusals held" if refusals else "no step expects a refusal"]
+    if app_run:
+        if not plan:   # nothing to probe in a solution: do not open with "0/0 probe steps passed"
+            parts = []
+        parts.append(app_run_line(app_run))
+        summary["appRun"] = {k: app_run.get(k) for k in ("packsInModel", "seed", "walkthrough", "screens")}
     if demo:
         parts.append(f"demo data: {demo.get('line', '')}")
     if matrix:
@@ -178,7 +195,11 @@ def build(root: Path, pack_id: str, version: str, pack_dir: Path | None) -> dict
     (out / "probe-plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     exposure = _load(run / "exposure-matrix.json")
     pack = (_load(pack_dir / "pack.json") if pack_dir else None) or {}
-    summary = summarize(verdict, plan, exposure, shots, demo)
+    app_run = _load(run / APP_RUN_FILE)
+    app_run = app_run if isinstance(app_run, dict) else None
+    if app_run:   # a solution booted as a real app: the walkthrough and screenshots were made by the sample-app builder
+        (out / APP_RUN_FILE).write_text(json.dumps(app_run, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    summary = summarize(verdict, plan, exposure, shots, demo, app_run)
     doc = {"schemaVersion": SCHEMA_VERSION, "pack": pack_id, "version": version, "run": run.name,
            "builtAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "summary": summary, "logs": log_names,
            "modelMap": has_model_map, "modelGraph": has_model_graph}

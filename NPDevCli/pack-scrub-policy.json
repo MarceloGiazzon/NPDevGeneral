@@ -1,7 +1,7 @@
 {
   "schemaVersion": "npdev-pack-scrub-policy.v1",
   "purpose": "What may NOT be in a pack's staged folder (pack.json, probes, verdict, evidence) when it is pushed to the public pack repo. Read by npdev_pack_scrub.py; the secret and personal-detail patterns themselves are NOT repeated here, they come from redaction-rules.json (one definition of 'secret').",
-  "textExtensions": [".json", ".txt", ".log", ".html", ".htm", ".csv", ".yaml", ".yml", ".js", ".css", ".svg", ".xml", ".properties"],
+  "textExtensions": [".json", ".txt", ".log", ".html", ".htm", ".csv", ".yaml", ".yml", ".js", ".css", ".svg", ".xml", ".properties", ".jsonl"],
   "pngTextChunks": ["tEXt", "iTXt", "zTXt", "eXIf"],
   "forbiddenFileNames": [".env", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "*.db", "*.mv.db", "*.sqlite", "*.sqlite3", "id_rsa", "id_ed25519"],
   "redaction": {

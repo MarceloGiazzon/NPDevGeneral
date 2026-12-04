@@ -13,6 +13,7 @@ from pathlib import Path
 
 CLI_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CLI_DIR))
+import npdev_pack_evidence as evidence  # noqa: E402
 import npdev_pack_site as site  # noqa: E402
 
 SCRIPTS = ("strings.js", "npdev-i18n.js", "elk.bundled.js", "model-map.js", "access-matrix.js")
@@ -229,6 +230,13 @@ class SiteTest(unittest.TestCase):
         self.assertNotIn("gh-pages", body)
         self.assertNotIn("secrets.", body)                      # nothing in it reads a secret
 
+    def test_a_solutions_boot_summary_travels_as_a_raw_file_beside_its_evidence(self):
+        folder = self.stage("gamma", "1.0.0", concepts=False)
+        write(folder / "evidence" / "app-run.json", {"packsInModel": 3})
+        self.build()
+        self.assertTrue((self.out / "p" / "gamma" / "1.0.0" / "app-run.json").is_file())
+        self.assertIn("app-run.json", self.read("p/gamma/1.0.0/index.html"))
+
     def test_nothing_staged_is_a_refusal(self):
         shutil.rmtree(self.packs)
         with self.assertRaises(site.SiteError):
@@ -236,6 +244,30 @@ class SiteTest(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
+class AppRunEvidenceTest(unittest.TestCase):
+    """A solution is a pack of packs with nothing of its own to probe: what booting it as a real app proved is its evidence."""
+    APP_RUN = {"packsInModel": 13, "seed": {"steps": 81, "ok": 81}, "walkthrough": {"steps": 9, "withRows": 9},
+               "screens": {"shots": 40, "consoleErrors": 0}}
+
+    def test_a_solution_with_no_probes_says_what_its_boot_proved_not_zero_of_zero(self):
+        summary = evidence.summarize({"status": "secure"}, [], None, [], None, self.APP_RUN)
+        self.assertEqual(summary["line"].split(" · ")[0],
+                         "booted as an app of 13 packs: seed 81/81 steps, walkthrough 9/9 screens with rows, 0 console error(s)")
+        self.assertNotIn("0/0", summary["line"])
+        self.assertEqual(summary["appRun"]["seed"]["ok"], 81)
+
+    def test_without_an_app_run_the_line_is_what_it_always_was(self):
+        summary = evidence.summarize({"status": "probed"}, [], None, [], None, None)
+        self.assertTrue(summary["line"].startswith("0/0 probe steps passed"))
+        self.assertNotIn("appRun", summary)
+
+    def test_a_pack_with_probes_keeps_them_in_front_of_the_boot(self):
+        plan = [{"ok": True, "expected": 200}]
+        summary = evidence.summarize({"status": "probed"}, plan, None, [], None, self.APP_RUN)
+        self.assertTrue(summary["line"].startswith("1/1 probe steps passed"))
+        self.assertIn("booted as an app of 13 packs", summary["line"])
+
+
 class GraphFromUrlTest(unittest.TestCase):
     """graph-from-url.js run for real in node, with a stub location and fetch."""
 

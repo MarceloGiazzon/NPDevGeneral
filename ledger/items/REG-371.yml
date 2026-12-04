@@ -1,0 +1,36 @@
+id: REG-371
+title: >-
+  A client-sent value for a rollup target overrides the stored one in the update invariant payload: a PUT that carries a stale
+  lineCount is refused 422 on a legitimate post, and the mirror case lets a client satisfy an invariant that reads the rollup
+type: BUG
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-03
+verification: LOCAL_PROOF_DONE
+source: >-
+  First real Mockuper --apply through the workshop (pilot demo for accounting-br 1.0.1, 2026-12-03): after 61 creates, the first
+  DRAFT -> POSTED PUT got HTTP 422 invariant_failed PostedHasLines because the PUT body carried lineCount 0 (the value the server
+  had answered when the entry had no lines yet). The same PUT without lineCount is 200 (probe step 49). Evidence:
+  PackWorkshop\runs\accounting-br@1.0.1\20261203-233240\populate\mockuper.log. Code reading confirmed the cause.
+surface: kernel/runtime-support, runtimehost/crud
+files:
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/service-base.mustache
+  - NPDevRuntimeHost/src/main/java/com/finalexec/api/ConceptQueryController.java
+detail: |
+  MEASURED (live, by the pilot): POST entry, POST one line, then PUT {status: POSTED, ..., lineCount: 0} -> 422 PostedHasLines; PUT
+  without lineCount -> 200. /v3/api-docs does not mark lineCount/totalAmount readOnly (the X2 item of the Mockuper integration), so
+  a generic client cannot know to leave them out.
+  CAUSE (read, not yet run live in the other direction): GeneratedCrudRuntimeSupport.buildUpdateInvariantPayload (line ~464) calls
+  materializeEntityValues(entity, dto, existing, patchMode=true, ...) (line ~2238): it copies the STORED value of every declared
+  field, then overwrites it with the client's explicit value for every declared field -- nothing excludes a concept's rollups[]
+  targets (or a derivedExpression field). The invariant therefore runs on the client's number. REG-360 (f) already made the BROWSER
+  forms treat rollup targets as system-kept; the API write path does not.
+  CONSEQUENCE: besides the false refusal above, a client that sends lineCount: 5 with status POSTED on an entry with no lines would
+  present 5 to an invariant such as PostedHasLines (status != POSTED || lineCount > 0). Not run live yet: needs a booted app.
+  FIX SHAPE: in the create and update invariant payloads (and the persisted write) drop, or ignore, the client's value for a field
+  that is a rollups[] target or a derivedExpression field, so the stored/recomputed value is what rules and invariants see; add the
+  field to the OpenAPI as readOnly (X2) so clients can know. Needs a unit test on runtime-support, a probe in a sample (a PUT carrying
+  a stale and a forged rollup), a restage of the runtime jars (scripts/appgen/Rebuild-And-Restage.ps1) and a live check.
+  WORKAROUND used by the pilot demo (not a fix): its mockuper.yaml gives the JournalEntry a `body:` template without lineCount,
+  totalAmount and ownerId.

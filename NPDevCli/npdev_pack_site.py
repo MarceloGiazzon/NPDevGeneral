@@ -187,7 +187,7 @@ def _version_dir_files(folder: Path, dest: Path, latest: bool) -> dict:
         if (folder / name).is_file():
             shutil.copy2(folder / name, dest / name)
             facts["raw"].append(name)
-    for name in ("evidence.json", "probe-plan.json", "exposure-matrix.json", "test-verdict.json"):
+    for name in ("evidence.json", "probe-plan.json", "exposure-matrix.json", "test-verdict.json", npdev_pack_evidence.APP_RUN_FILE):
         if (evidence / name).is_file():
             shutil.copy2(evidence / name, dest / name)
             facts["raw"].append(name)

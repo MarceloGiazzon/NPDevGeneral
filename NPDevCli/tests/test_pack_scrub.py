@@ -115,6 +115,16 @@ class ScanTest(unittest.TestCase):
         self.assertEqual([(f["rule"], f["file"], f["chunk"]) for f in result["findings"]],
                          [("png-metadata", "evidence/screens/tagged.png", "tEXt")])
 
+    def test_the_demo_load_records_are_scanned_and_a_local_path_in_them_is_rewritten(self):
+        # evidence/populate/requests.jsonl and created.jsonl are copied into the public site: they must be read like any other text
+        self.put("evidence/populate/requests.jsonl", f'{{"as": "demo-manager", "header": "Authorization: Bearer {JWT}"}}\n')
+        self.put("evidence/populate/created.jsonl", '{"table": "t", "note": "' + DRIVE + '/some/where/else/file.txt"}\n')
+        result = scrub.scan_folder(self.folder, fix=True)
+        self.assertEqual(result["unscanned"], {})
+        self.assertTrue(set(self.rules(result)) <= {"auth-header", "bearer-or-basic", "jwt"} and result["findings"])
+        self.assertTrue(all(f["file"] == "evidence/populate/requests.jsonl" for f in result["findings"]))
+        self.assertIn("<local-path>", (self.folder / "evidence/populate/created.jsonl").read_text(encoding="utf-8"))
+
     def test_forbidden_file_names_and_unscanned_extensions(self):
         self.put(".env", "A=1")
         self.put("keys/server.PEM", "x")

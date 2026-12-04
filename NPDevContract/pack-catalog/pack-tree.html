@@ -1279,8 +1279,8 @@ details summary { cursor: pointer; }
       "id": "inpatient",
       "name": "Inpatient care",
       "kind": "module",
-      "need": "Manage beds and hospital admissions",
-      "summary": "Beds, admissions and nursing progress notes.",
+      "need": "Manage beds and hospital admissions for a clinic's patients",
+      "summary": "Records wards and beds, each admission of a clinic patient to a bed (a bed held for a planned stay cannot be double booked) and private nursing notes, locked once the patient is discharged.",
       "area": "scheduling",
       "sectors": [
         "health"
@@ -1288,9 +1288,9 @@ details summary { cursor: pointer; }
       "status": "proposed",
       "wave": 3,
       "concepts": [
-        "Admission",
-        "Bed",
         "Ward",
+        "Bed",
+        "Admission",
         "NursingNote"
       ],
       "requires": [
