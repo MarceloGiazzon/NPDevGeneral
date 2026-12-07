@@ -65,7 +65,12 @@ a nested object, carries neither and keeps the quiet fallback below).
   person could read (tenant, the target's `access.read`, field visibility); otherwise the write is refused with the same
   `422 bond_target_not_found` a nonexistent id gets, so "forbidden" and "does not exist" look alike. An update that re-sends the
   value already stored is not re-checked (editing a Lot's quantity still works for a person who cannot read its Warehouse); a
-  target with no `access.read`, a built-in target, and model seeding keep the plain tenant + existence check. A reference matched
+  target with no `access.read`, a built-in target, and model seeding keep the plain tenant + existence check. **The one
+  opt-in exception is `reference.linkWithoutRead: true` on a single reference field:** its writer may then point it at any
+  row of the tenant that exists, without being able to read it (a device naming its vehicle), and sees only the label. That
+  reopens the write-then-label oracle for that one field, so it is the source pack author's explicit choice, never a default
+  (REG-372; the workshop's access lint lists each use and warns when the label field is `sensitive`). It cannot be combined with
+  `via`: validation rejects the pair, because a business-key anchor is enumerable and returns no label. A reference matched
   on a business-key anchor (`via`, enumerable) is checked on the same anchor, and still gets no label from this route at all (it
   keeps the quiet `<missing>` / raw-id fallback). On the target, tenant isolation and field rules still apply (a `sensitive` or access-ruled label field gives
   no label), but the target concept's own `access.read` is deliberately not evaluated: in the packs that rule is where a role is

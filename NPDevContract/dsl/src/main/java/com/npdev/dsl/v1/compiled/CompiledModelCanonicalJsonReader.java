@@ -1109,7 +1109,8 @@ public final class CompiledModelCanonicalJsonReader {
                 optionalText(node, "previewCardTemplate"),
                 firstNonBlank(optionalText(node, "defaultFilter"), optionalText(node, "defaultFilterBehavior")),
                 optionalText(node, "via"),
-                optionalText(node, "onDelete")
+                optionalText(node, "onDelete"),
+                booleanValue(node, "linkWithoutRead")
         );
     }
 

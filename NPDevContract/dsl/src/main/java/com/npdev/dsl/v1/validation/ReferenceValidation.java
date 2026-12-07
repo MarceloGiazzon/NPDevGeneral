@@ -206,6 +206,23 @@ final class ReferenceValidation {
             }
         }
 
+        // REG-372: linkWithoutRead relaxes the scalar bond's strict-read check; a many-to-many membership never had
+        // one, so on a multiple reference the flag would do nothing and only mislead the next reader.
+        if (referenceSemantics.isLinkWithoutRead() && referenceSemantics.isMultiple()) {
+            errors.add("Entity " + entityName + " field " + field.getName()
+                    + ": reference linkWithoutRead applies to a single reference, not a multiple (N:M) bond"
+                    + " -- suggestedFix: remove linkWithoutRead from this field, or make the reference single (drop multiple)");
+        }
+        // REG-372 (2026-12-05): a via anchor is a business key, so without the read check a writer could probe for keys
+        // (201 when the key exists, 422 bond_target_not_found when not), and via returns no label so the flag buys
+        // nothing; the in-memory engine also reads a via anchor strictly while JDBC does not. Rejected, not reconciled.
+        if (referenceSemantics.isLinkWithoutRead() && !normalize(referenceSemantics.getVia()).isBlank()) {
+            errors.add("Entity " + entityName + " field " + field.getName()
+                    + ": reference linkWithoutRead cannot be combined with via, because a business-key anchor is enumerable"
+                    + " and returns no label, so the flag would only let a writer who cannot read the target probe which keys exist"
+                    + " -- suggestedFix: remove linkWithoutRead from this field, or reference the target by id (drop via)");
+        }
+
         String via = normalize(referenceSemantics.getVia());
         if (!via.isBlank()) {
             FieldAst anchor = targetEntity.fields().stream()

@@ -4,7 +4,7 @@ current model list (`npdev ai models refresh`). Stdlib only.
 Both only ever WRITE to the user's overlay, and only what was asked:
   * detect probes the known local servers on loopback (1-second timeout), plus any --host given
     explicitly -- never a scan of the network. --add records each server as a keyless `kind: local`
-    provider, its models, and points the `offline` profile at the first one found.
+    provider, its models, and points the `offline` preset at the first one found.
   * refresh merges the server's list with the facts NPDev knows: a model the server lists and the
     catalogue does not is recorded as `enabled: false` (you enable the ones you want); a known model the
     server no longer lists becomes `status: retired`, so a dead model never sits in a binding unnoticed.
@@ -98,17 +98,17 @@ def add_detected(document: dict, config, found: list[dict], picks: set[str] | No
                                                        "price": {"in": 0, "out": 0}, "enabled": True,
                                                        "status": "available", "discovered": today})
             added.append(f"{pid}/{model}")
-    if added and config.profile_problem("offline") is None and _offline_reachable(config, found):
+    if added and config.preset_problem("offline") is None and _offline_reachable(config, found):
         return added
     if added:
         pid, model = added[0].split("/", 1)
-        aicfg.upsert_mine(document, "profiles", {"name": "offline", "provider": pid, "model": model})
+        aicfg.upsert_mine(document, "presets", {"name": "offline", "provider": pid, "model": model})
     return added
 
 
 def _offline_reachable(config, found: list[dict]) -> bool:
-    """Does the current `offline` profile point at a model one of the detected servers actually serves?"""
-    offline = config.profile("offline")
+    """Does the current `offline` preset point at a model one of the detected servers actually serves?"""
+    offline = config.preset("offline")
     return any(server["provider"] == offline["provider"] and offline["model"] in server["models"] for server in found)
 
 

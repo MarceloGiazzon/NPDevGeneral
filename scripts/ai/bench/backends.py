@@ -300,21 +300,21 @@ class ClientBackend:
         return _completion(result, messages)
 
 
-class ProfileBackend:
-    """--profile NAME, or the `bench` feature binding by default: the client walks the profile's fallback
+class PresetBackend:
+    """--preset NAME, or the `bench` feature binding by default: the client walks the preset's fallback
     chain itself. Once a fallback answers, the run sticks to it (a provider whose quota is gone stays
     gone), so one run is one model unless that model becomes unreachable."""
 
-    def __init__(self, config, profile: str | None, allow_paid: bool, timeout: float, key_resolver=None, opener=None,
+    def __init__(self, config, preset: str | None, allow_paid: bool, timeout: float, key_resolver=None, opener=None,
                  max_tokens: int | None = None, backoff: tuple | None = None):
         _, client = _ai_modules()
         try:
-            targets, _ = client.targets_for(config, profile=profile, feature=None if profile else "bench")
+            targets, _ = client.targets_for(config, preset=preset, feature=None if preset else "bench")
         except client.AiCallError as exc:
             raise BackendRefused(str(exc)) from None
         first = targets[0]
         self.info = _info(config, first.provider_id, first.model_id, allow_paid)
-        self._config, self._profile, self._allow_paid, self._timeout = config, profile, allow_paid, timeout
+        self._config, self._preset, self._allow_paid, self._timeout = config, preset, allow_paid, timeout
         self._key_resolver, self._opener = key_resolver, opener
         self._max_tokens = max_tokens
         self._backoff = backoff   # None = the client's own default (~15 min on 429/503 for the last target)
@@ -325,13 +325,13 @@ class ProfileBackend:
         extra = {"opener": self._opener} if self._opener else {}
         if self._backoff is not None:
             extra["backoff"] = self._backoff
-        result = client.complete(self._config, "", messages=messages, profile=self._profile, feature="bench",
+        result = client.complete(self._config, "", messages=messages, preset=self._preset, feature="bench",
                                  allow_paid=self._allow_paid, timeout=self._timeout, max_tokens=self._max_tokens,
                                  key_resolver=self._key_resolver, **extra)
         completion = _completion(result, messages)
-        if result.get("attempts") and result.get("profile"):
-            self.retired += [a["profile"] or a["provider"] for a in result["attempts"]]
-            self._profile = result["profile"]
+        if result.get("attempts") and result.get("preset"):
+            self.retired += [a["preset"] or a["provider"] for a in result["attempts"]]
+            self._preset = result["preset"]
         self.info = _info(self._config, result["provider"], result["model"], self._allow_paid)
         return completion
 

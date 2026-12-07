@@ -26,12 +26,44 @@
 }
 .providers-store.bad { border-left-color: var(--err); }
 
+.providers-whose { margin-bottom: 12px; padding: 6px 10px; border-left: 2px solid var(--t-border); background: var(--bg2); }
+.providers-whose-title { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.providers-people { display: flex; flex-wrap: wrap; gap: 8px; }
+.providers-person {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 150px; text-align: left;
+  background: var(--bg2); color: var(--text); border: 1px solid var(--t-border); border-radius: 6px;
+  padding: 7px 12px; cursor: pointer; font: inherit;
+}
+.providers-person:hover { border-color: var(--t-positive-edge); }
+.providers-person[aria-pressed="true"] { border-color: var(--t-positive-edge); box-shadow: inset 0 0 0 1px var(--t-positive-edge); }
+.providers-person[aria-pressed="true"] .providers-person-name::before { content: "\2713  "; color: var(--ok); }
+.providers-person-name { font-size: 13px; font-weight: 600; }
+.providers-person-sub, .providers-person-count { font-size: 11px; color: var(--muted); }
+.providers-whose .secrets-note { margin: 8px 0 0; }
+.providers-person-profile { font-size: 11px; color: var(--ok); font-family: var(--font-mono); }
+
+/* USERS tab (users.js): the person buttons, the actions under them, and the profile form's role boxes */
+.users-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.users-roles { margin: 10px 0; padding: 6px 10px; border: 1px solid var(--t-border); border-radius: 6px; }
+.users-roles legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.users-role { display: block; font-size: 12.5px; color: var(--text); margin: 4px 0; }
+.users-chip {
+  display: inline-block; font-family: var(--font-mono); font-size: 10.5px; padding: 1px 7px; border-radius: 10px;
+  border: 1px solid var(--t-positive-edge); color: var(--ok); margin: 1px 2px 1px 0;
+}
+
 .providers-kind {
   font-family: var(--font-mono); font-size: 10.5px; padding: 2px 7px; border-radius: 10px;
   border: 1px solid var(--t-border); color: var(--muted);
 }
 .providers-kind.free { color: var(--ok); border-color: var(--t-positive-edge); }
 .providers-kind.paid { color: var(--err); }
+.providers-train {
+  font-size: 10.5px; padding: 2px 7px; border-radius: 10px; border: 1px solid var(--t-border); color: var(--muted);
+}
+.providers-train.yes { color: var(--warn); border-color: var(--warn); }
+.providers-train.no { color: var(--ok); border-color: var(--t-positive-edge); }
+div.providers-train { display: inline-block; margin-top: 4px; }
 
 .providers-gap { margin-top: 18px !important; }
 .providers-check { display: block; font-size: 12px; color: var(--text); margin: 4px 0; }
@@ -53,3 +85,32 @@ table.secrets-list tr.ai-off td { opacity: .5; }
 .ai-h3 { margin: 14px 0 8px; font-size: 13px; color: var(--text); font-family: var(--font-mono); letter-spacing: 1px; }
 .ai-spend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 .ai-detect { font-size: 12px; color: var(--text); margin: 8px 0; display: grid; gap: 6px; }
+
+/* The AI screen, kept light: long text and rare tools sit in folds, one sentence says what the tab in front is for. */
+.ai-help, .ai-more { margin: 0 0 12px; }
+.ai-help > summary, .ai-more > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.ai-help[open] > summary, .ai-more[open] > summary { margin-bottom: 8px; }
+.ai-tab-sep { align-self: center; margin: 0 2px 0 14px; font-size: 10px; letter-spacing: 1px; color: var(--muted); }
+.ai-tab-hint { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; }
+.ai-pane { display: flex; flex-direction: column; gap: 12px; }
+.ai-pane > .providers-whose, .ai-pane > .ai-more { margin-bottom: 0; }
+
+/* USERS: one card for the picked user */
+.users-detail { padding: 12px 14px; border: 1px solid var(--t-border); border-radius: 6px; background: var(--bg2); }
+.users-detail h3 { margin: 0 0 6px; font-size: 15px; color: var(--text); }
+.users-facts p { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+.users-facts dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 6px 0 12px; font-size: 12.5px; }
+.users-facts dt { color: var(--muted); }
+.users-facts dd { margin: 0; color: var(--text); }
+
+/* KEYS: one main button per row, the rest behind "More" */
+.providers-actions .btn { margin: 0 4px 4px 0; }
+.ai-row-more { display: inline-block; vertical-align: top; }
+.ai-row-more > summary {
+  display: inline-block; cursor: pointer; list-style: none; color: var(--muted); font-size: 11.5px;
+  padding: 4px 10px; border: 1px solid var(--t-border); border-radius: 6px;
+}
+.ai-row-more > summary::-webkit-details-marker { display: none; }
+.ai-row-more[open] > summary { color: var(--text); }
+.ai-row-more-body { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.providers-paid { border-left-color: var(--warn); color: var(--text); }

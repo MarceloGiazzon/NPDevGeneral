@@ -29,6 +29,11 @@ class RollupValidationTest {
                 .filter(e -> e.contains("rollups[")).toList();
     }
 
+    private static List<String> rollupErrors(String rollups, String likeCountField) throws Exception {
+        String json = model(rollups).replace("{ \"name\": \"likeCount\", \"type\": \"integer\" }", likeCountField);
+        return new SemanticValidator().validate(parse(json)).stream().filter(e -> e.contains("rollups[")).toList();
+    }
+
     private static String model(String rollups) {
         return """
             {
@@ -78,6 +83,20 @@ class RollupValidationTest {
                 .stream().anyMatch(e -> e.contains(".field: unknown field 'nope'")));
         assertTrue(rollupErrors("[ { \"field\": \"title\", \"from\": \"Like\", \"via\": \"mosaicId\" } ]")
                 .stream().anyMatch(e -> e.contains("must be a non-id int/integer/long/decimal field")));
+    }
+
+    /** The platform keeps a rollup target, so a `required` one with no default has no value on a create: every create would answer 422 required(...). */
+    @Test
+    void refusesARequiredTargetWithoutADefaultButAcceptsOneWithIt() throws Exception {
+        String rollups = "[ { \"field\": \"likeCount\", \"from\": \"Like\", \"via\": \"mosaicId\" } ]";
+        String plain = "{ \"name\": \"likeCount\", \"type\": \"integer\" }";
+        String bare = "{ \"name\": \"likeCount\", \"type\": \"integer\", \"required\": true }";
+        String withDefault = "{ \"name\": \"likeCount\", \"type\": \"integer\", \"required\": true, \"default\": 0 }";
+        assertTrue(rollupErrors(rollups, plain).isEmpty(), "positive control: an optional target is fine");
+        assertTrue(rollupErrors(rollups, withDefault).isEmpty(), "positive control: required + default is what the shipped packs use");
+        List<String> errors = rollupErrors(rollups, bare);
+        assertEquals(1, errors.size(), errors.toString());
+        assertTrue(errors.get(0).contains("'likeCount' is required but has no default") && errors.get(0).contains("suggestedFix"), errors.get(0));
     }
 
     @Test

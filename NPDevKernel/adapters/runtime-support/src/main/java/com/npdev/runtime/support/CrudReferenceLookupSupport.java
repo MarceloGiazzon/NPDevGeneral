@@ -72,11 +72,25 @@ final class CrudReferenceLookupSupport {
      * payload). A row that is genuinely absent is still false.
      */
     boolean existsByAnchor(CompiledConcept entity, CompiledField anchor, Object value) {
+        return existsByAnchor(entity, anchor, value, false);
+    }
+
+    /**
+     * {@code existenceOnly} is what the field-level schema validation always passes (and, in {@code
+     * enforceBondTargetTenant}, what every reference that is not strictly read passes): in the in-memory engine the id
+     * anchor is then read with {@code readForLabel} (tenant + soft delete + field visibility, the target's own
+     * {@code access.read} NOT evaluated), which is what the JDBC engine's tenant + existence SELECT below already does
+     * for every reference. A {@code via} anchor keeps the strict list in the in-memory engine -- a known remaining
+     * difference from JDBC for a role that cannot read the target (no label-only list exists on the gateway).
+     */
+    boolean existsByAnchor(CompiledConcept entity, CompiledField anchor, Object value, boolean existenceOnly) {
         if (entity == null || anchor == null || value == null) {
             return false;
         }
         if (entityManager == null) {
-            return existsByAnchorViaConceptGateway(entity, anchor, value);
+            return existenceOnly
+                    ? existsByAnchorViaConceptGateway(entity, anchor, value, null, true)
+                    : existsByAnchorViaConceptGateway(entity, anchor, value);
         }
         String table = tableName(entity);
         String column = columnName(anchor);

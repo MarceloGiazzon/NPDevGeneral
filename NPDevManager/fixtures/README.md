@@ -110,21 +110,22 @@ capture above is what surfaced it live.
 Every `ai-*.json` is verbatim `python NPDevCli/npdev_cli.py ai <command> --json` run with
 `NPDEV_AI_CONFIG` and `NPDEV_AI_USAGE_LOG` pointing at a scratch overlay, never the real one. The overlay
 was built with real `npdev ai` writes: an `lmstudio` provider (local, keyless) with two models, one
-disabled; a `local-coder` profile falling back to `fast`; `bind prompter local-coder,deep`;
+disabled; a `local-coder` preset falling back to `fast`; `bind prompter local-coder,deep`;
 `spend allow-paid review`; `spend cap 20`. Only the scratch paths were replaced with `/home/user/...`.
 
 | File | Captured from | Covers |
 |---|---|---|
-| `ai-providers.json` | `ai providers --json` | shipped + yours, kind, protocol, key source (never a key) |
+| `ai-providers.json` | `ai providers --json` | shipped + yours, kind, protocol, key source (never a key), `trainsOnPrompts` (true / false / "unknown") |
 | `ai-models.json` | `ai models --all --json` | prices, effort levels, an enabled and a disabled model of yours |
-| `ai-profiles.json`, `ai-bindings.json` | `ai profiles --json`, `ai bindings --json` | fallback chains; a binding you changed (`overridden`) |
+| `ai-presets.json`, `ai-bindings.json` | `ai presets --json`, `ai bindings --json` | fallback chains; a binding you changed (`overridden`) |
+| `ai-users-report.json` | `ai users report --json`, in an isolated APPDATA | the USERS tab and the key selector: profiles (types of user: `pack`, `app`, `check` with a mode of its own, `seed` with no users), users (three on a profile, `guest` generic), who has which key (made-up keys in a throw-away store, never the owner's); recapture it by running those `ai profiles add/assign`, `ai users add` and `providers add --account <user> --key-stdin` calls under a scratch `APPDATA` (and no `NPDEV_*` variable), then `ai users report --json` |
 | `ai-spend.json` | `ai spend --json` | one paid opt-in, a monthly cap |
 | `ai-usage.json` | `ai usage --json` | **over a seeded usage log**: no key or local LLM was available to make real calls, so the 13 log records were written with `npdev_ai_client.UsageLog.append`; the summary itself is the real CLI's |
 | `ai-detect.json` | `ai detect --json` | nothing answering -- the honest empty state |
 | `ai-test.json` | `ai test local-coder --json` | a real failure: nothing on :1234 and no keys for the fallbacks |
 | `ai-app.json` | `ai app --app-dir <scratch App> --model NPDevSamples/dsl-conformance-max/Input/model.json --json` | a model opting into gemini (key set in the app's `agent-proxy.env`) and groq (no key anywhere): one ready, one not |
 | `ai-write-ok.json` | `ai providers set lmstudio --default-model ... --json` | the answer every change gets |
-| `ai-write-refused.json` | `ai profiles add bad --provider nope --json` | a refused change (not wired into fake mode; kept as the error shape) |
+| `ai-write-refused.json` | `ai presets add bad --provider nope --json` | a refused change (not wired into fake mode; kept as the error shape) |
 
 Not covered: a successful `ai test` and a `detect` that finds a server (neither could be produced here).
 

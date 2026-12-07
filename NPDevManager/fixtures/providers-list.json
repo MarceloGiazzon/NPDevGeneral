@@ -37,8 +37,8 @@
     },
     {
       "id": "cerebras",
-      "name": "Cerebras Inference (free tier)",
-      "kind": "free",
+      "name": "Cerebras Inference (paid)",
+      "kind": "paid",
       "keyEnvVar": "NPDEV_EXTERNALAI_CEREBRAS_API_KEY",
       "keySource": "missing",
       "addedAt": null,

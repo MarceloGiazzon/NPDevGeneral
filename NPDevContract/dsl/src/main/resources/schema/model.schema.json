@@ -1285,7 +1285,7 @@
             "name": { "type": "string", "minLength": 1, "description": "Shown in greetings, e.g. 'Pizza Bot'." },
             "instructions": { "type": "string", "minLength": 1, "description": "Plain-language guidance added to the system prompt, e.g. 'Answer in Portuguese. Staff manage stock; customers order pizzas.'" },
             "language": { "type": "string", "minLength": 2, "description": "Default reply language tag, e.g. 'pt-BR'. Optional." },
-            "profile": { "type": "string", "minLength": 1, "description": "AIP-3 (3.4a): the NPDev AI catalogue profile the assistant chats with (e.g. 'fast', 'claude'; `npdev ai profiles`): its provider, model and effort. NPDEV_AGENT_VENDOR / NPDEV_AGENT_MODEL still override it on a running app. Absent: the first externalAi.vendors entry and its default model." },
+            "profile": { "type": "string", "minLength": 1, "description": "AIP-3 (3.4a): the NPDev AI catalogue preset the assistant chats with (e.g. 'fast', 'claude'; `npdev ai presets`): its provider, model and effort. NPDEV_AGENT_VENDOR / NPDEV_AGENT_MODEL still override it on a running app. Absent: the first externalAi.vendors entry and its default model." },
             "effort": { "type": "string", "enum": ["low", "medium", "high"], "description": "AIP-3 (3.4a): how hard the assistant's model should think; overrides the profile's. Sent only to a vendor with such a setting (Anthropic)." }
           },
           "additionalProperties": false
@@ -1443,7 +1443,7 @@
               "profile": {
                 "type": "string",
                 "minLength": 1,
-                "description": "AIP-3 (3.4a): a profile of the NPDev AI catalogue (e.g. 'fast', 'claude'; `npdev ai profiles`) instead of vendor + model. The generator resolves it to the profile's provider, model and effort; that provider must be in externalAi.vendors."
+                "description": "AIP-3 (3.4a): a preset of the NPDev AI catalogue (e.g. 'fast', 'claude'; `npdev ai presets`) instead of vendor + model. The generator resolves it to the preset's provider, model and effort; that provider must be in externalAi.vendors."
               },
               "effort": {
                 "type": "string",
@@ -2915,6 +2915,9 @@
             "cascade",
             "nullify"
           ]
+        },
+        "linkWithoutRead": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

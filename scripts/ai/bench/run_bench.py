@@ -15,7 +15,7 @@ text is fed back to the model). Stdlib only.
 NO PAID API SPEND (owner decision 2026-10-19). Calls go through `npdev ai`'s one client (NPDevCli/
 npdev_ai_client.py): every catalogue protocol, retry, spend guard, and the usage log (`npdev ai usage`).
 Default: the `bench` binding (`npdev ai bindings`); or name it --
-  python scripts/ai/bench/run_bench.py run --profile deep                # a profile and its fallbacks
+  python scripts/ai/bench/run_bench.py run --preset deep                # a preset and its fallbacks
   python scripts/ai/bench/run_bench.py run --provider nvidia,gemini     # failover in that order
   python scripts/ai/bench/run_bench.py run --provider groq=openai/gpt-oss-120b
 (keys: `npdev providers add <id>`; catalogue: `npdev ai providers`). Or, env only (legacy, any
@@ -829,13 +829,13 @@ def build_backend(args):
         return backends.ClaudeCliBackend(args.claude_cli, timeout=args.model_timeout)
     if args.provider:
         return backends.build_provider_backends(args.provider, args.allow_paid, args.model_timeout, effort=args.effort)
-    if args.profile or not os.environ.get("NPDEV_BENCH_BASE_URL", "").strip():
+    if args.preset or not os.environ.get("NPDEV_BENCH_BASE_URL", "").strip():
         aicfg, _ = backends._ai_modules()
         try:
             config = aicfg.load()
         except aicfg.AiConfigError as exc:
             raise backends.BackendRefused(str(exc)) from None
-        return backends.ProfileBackend(config, args.profile, args.allow_paid, args.model_timeout)
+        return backends.PresetBackend(config, args.preset, args.allow_paid, args.model_timeout)
     info = backends.resolve_backend(os.environ.get("NPDEV_BENCH_BASE_URL", "").strip(),
                                     os.environ.get("NPDEV_BENCH_MODEL", "").strip(), args.allow_paid)
     return backends.OpenAICompatBackend(info, timeout=args.model_timeout)
@@ -976,7 +976,7 @@ def make_parser() -> argparse.ArgumentParser:
                    help="use providers from the NPDev catalogue with keys from the NPDev vault "
                         "(`npdev providers`); several = failover in order when one runs out of quota. "
                         "Replaces the NPDEV_BENCH_* environment variables.")
-    r.add_argument("--profile", help="an `npdev ai` profile (its fallbacks fail over in order). With no --profile, "
+    r.add_argument("--preset", help="an `npdev ai` preset (its fallbacks fail over in order). With no --preset, "
                                      "--provider or NPDEV_BENCH_BASE_URL, the `bench` binding decides "
                                      "(`npdev ai bindings`).")
     r.add_argument("--claude-cli", metavar="MODEL",

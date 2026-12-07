@@ -511,6 +511,11 @@ public final class GeneratedCrudRuntimeSupport {
      * with no {@code access.read}, a built-in pack target (identity/workspace/tracing: never labelled), a platform
      * principal (seeding, the scheduler) and a non-request caller with no actor keep today's behaviour too, as does a
      * support bean without a ConceptGateway.
+     * <p>
+     * REG-372: a field whose {@code referenceSemantics.linkWithoutRead} is true is exempt from the strict read too --
+     * the pack author declared that its writers may point at a row they cannot read (tenant and existence still hold),
+     * which reopens the label oracle for exactly that field and nothing else. That is why it is opt-in per field and
+     * the workshop's access lint reports every use.
      */
     public void enforceBondTargetTenant(String entityName, Map<String, Object> payload, ExecutionContext context,
                                         Object existing) {
@@ -544,7 +549,11 @@ public final class GeneratedCrudRuntimeSupport {
             if (anchor == null) {
                 continue;
             }
-            boolean strict = requiresStrictTargetRead(targetEntity, context)
+            // REG-372: the source field's author may declare linkWithoutRead -- its writer points at a row it cannot
+            // read (a device at its vehicle, a data subject at a person). Tenant + existence are still checked below.
+            boolean linkWithoutRead = semantics != null && semantics.isLinkWithoutRead();
+            boolean strict = !linkWithoutRead
+                    && requiresStrictTargetRead(targetEntity, context)
                     && !referenceUnchanged(entity, field, rawValue, existing);
             boolean exists;
             if (strict) {
@@ -2257,8 +2266,22 @@ public final class GeneratedCrudRuntimeSupport {
             }
         }
 
+        // REG-371: a rollups[] target is kept by the platform (RollupConceptStoreDecorator rewrites it on every save of the
+        // parent), so a client's value for it is not the value: the stored one (update) is what the rules and invariants
+        // see, and a create supplies nothing -- exactly what a client that omits the field already gets. Without this a
+        // PUT re-sending the stale lineCount the server once answered was refused by an invariant that reads it, and a
+        // forged one satisfied it.
+        Set<String> platformKept = new HashSet<>();
+        for (com.npdev.dsl.v1.compiled.CompiledRollup rollup : entity.getRollups()) {
+            if (rollup != null && rollup.field() != null) {
+                platformKept.add(rollup.field());
+            }
+        }
         for (CompiledField field : entity.getFields()) {
             if (field == null || field.getName() == null || field.getName().isBlank()) {
+                continue;
+            }
+            if (platformKept.contains(field.getName())) {
                 continue;
             }
             Object explicitValue = readObjectValue(explicitSource, field.getName());
@@ -2584,6 +2607,10 @@ public final class GeneratedCrudRuntimeSupport {
 
     boolean existsByAnchor(CompiledConcept entity, CompiledField anchor, Object value) {
         return referenceLookupSupport.existsByAnchor(entity, anchor, value);
+    }
+
+    boolean existsByAnchor(CompiledConcept entity, CompiledField anchor, Object value, boolean existenceOnly) {
+        return referenceLookupSupport.existsByAnchor(entity, anchor, value, existenceOnly);
     }
 
     public static String normalize(String value) {

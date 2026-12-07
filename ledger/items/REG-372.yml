@@ -1,0 +1,122 @@
+id: REG-372
+title: >-
+  Six workshop packs that were reviewed and staged for the NPR (consent-lgpd 1.0.0, lgpd-retention 1.0.0, fleet 1.0.1, live-tracking 1.0.1,
+  delivery 1.0.2, aesthetics 1.0.0) are REJECTED by the ladder on today's platform: their probes were written before the strict-read bond
+  rule (REG-336) and the write-before-answer rule (REG-363), and the verdicts that staged them are stale
+type: GAP
+severity: HIGH
+status: DONE
+opened: 2026-12-04
+closed: 2026-12-04
+verification: LOCAL_PROOF_DONE
+source: >-
+  The P0 plan-only sweep of REG-370 (2026-12-04) ran a fresh ladder on every workshop pack to save its /v3/api-docs. Seven packs came back
+  rejected; six of them had been `reviewed` (and staged in npr-staging) on 2026-11-30 or 2026-12-01 with the SAME pack.json. Evidence, per pack,
+  PackWorkshop\runs\<pack>@<version>\20261204-*\verdict.json + probes.json (the newest run folder of each).
+surface: pack-workshop, packs, kernel/runtime-support
+files:
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/CrudSchemaValidationSupport.java
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/CrudReferenceLookupSupport.java
+  - NPDevContract/schemas/model.schema.json
+  - NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/ReferenceValidation.java
+  - NPDevContract/dsl/src/test/java/com/npdev/dsl/v1/ReferenceSemanticsSupportTest.java
+  - NPDevSamples/dsl-conformance-max/behavior-probes/105-link-without-read.json
+detail: |
+  MEASURED, five packs, one cause. consent-lgpd (18 of 23 probe steps fail), lgpd-retention (21 of 41), fleet (4 of 13), live-tracking (3 of 9),
+  delivery (8 of 15): the FIRST failing step is a create that points at a row another identity made, answered 422 bond_target_not_found
+  (invariant BondTenantScope), "Referenced person::Person was not found" (live-tracking: fleet::Vehicle). Every later failure is a cascade
+  ("variable ... is used before any step saved it"). The referenced row exists; the writing identity cannot READ it.
+  CAUSE (read in code, not guessed): GeneratedCrudRuntimeSupport.enforceBondTargetTenant (line ~499-560), REG-336, closed 2026-11-30 22:32
+  (commit 090ffb440): for a reference whose TARGET concept declares a concept-level access.read, the target must be one the caller could
+  STRICTLY read, else the same bond_target_not_found a missing row gets (closes the write-then-label oracle). consent-lgpd, fleet, live-tracking
+  and delivery were `reviewed` on 2026-11-30 00:21-00:22 and lgpd-retention at 05:37, all BEFORE that commit, on an older staged runtime; the sweep
+  was the first ladder run on the restaged runtime (sync-runtimehost-libs -BuildLocalJars, 2026-12-04).
+  aesthetics 1.0.0 (1 of 93 steps): "a procedure consent that breaks the rule SignedConsentHasSignatureData is refused" wants 400 or 422 and gets
+  403 ROW_SCOPE_DENIED: REG-363 (2026-12-01 06:37) refuses a caller who may not write with 403 BEFORE any unique, invariant or bond answer, and the
+  step's identity may not write that concept. aesthetics was reviewed 2026-12-01 06:55, in the same hour as that commit, on the older runtime.
+  NOT a platform regression: both are deliberate hardening. The packs, not the platform, must change: either the writing role gets access.read on
+  the target (the person, the vehicle) or the probe makes the target as that role; for aesthetics the step must use an identity that may write,
+  or expect 403. The probes' own comments (fleet "manager creates driver specializing PersonProfile") show the author assumed a manager can read
+  a person; the person pack's access.read does not say so.
+  NOT affected publicly: none of the six is in the built 36-pack site (Build\npr-site-36\p has 36 ids, none of these); they are only staged.
+  CHECKED the site against the same staleness: the generator runtime that carries REG-336/REG-363 was staged 2026-12-02 21:46; 33 of the 36 site
+  packs have a ladder run after it (12 of them after today's restage, all `probed`). The other three (cpf-cnpj 1.0.1, phone-br 1.0.1, pix-charge
+  1.0.1) were last run 2026-11-30 00:21, before REG-336; they are concept-free type packs with no probes and re-laddered SECURE on 2026-12-04
+  (static, compose, access-lint pass), so nothing public is stale.
+  Also found by the same sweep, NOT a regression: comments 1.0.1 and 1.0.2 are rejected at the static rung ("handoff checklist - promises-enforced
+  answered no") since 2026-11-29; service-queues 1.0.2 has been rejected since 2026-11-29 too (a probe step wants 400 for a create missing the
+  required ticketNumber and the app answers 422 invariant_failed): its one `secure` run on 2026-12-04 was a consumer that did not finish `start`
+  inside 300 s, and a retry the same day booted and was rejected the same way. Only 1.0.0 of service-queues is staged.
+  OUTCOME 2026-12-04 (owner chose option (a) in the question below, one pack at a time; kit and zips in OutsideRepo\reg372-reissue\, each
+  tested first in a scratch copy of the workshop, then ingested, laddered with --screens and staged by machine; the old versions are untouched):
+    fleet 1.0.2        BROWSED, 13/13 probe steps, 36 screenshots, staged. The Driver step is made as ADMIN (it points at a person the manager cannot read).
+    delivery 1.0.3     BROWSED, 15/15 probe steps, 79 screenshots, staged. Same fix for the Courier step.
+    aesthetics 1.0.1   BROWSED, 93/93 probe steps, 40/40 refusals, 53 screenshots, staged. NOT a bond problem: the stylist's write rule already forbids a
+                       SIGNED consent, and REG-363 answers 403 before the invariant, so the step that proves the signature invariant runs as the manager.
+  Each carries one review note and one limit that say who can link what. Their concepts and access rules are unchanged.
+  STILL OPEN, and option (a) is NOT faithful for them (tried on consent-lgpd in the scratch workshop: REJECTED, 14 of 23 steps): the failing actor
+  is the pack's own day-to-day user, so making the step ADMIN's would erase what the probe proves.
+    live-tracking 1.0.1  the telemetryAgent posts pings that point at a fleet::Vehicle it cannot read (vehicle read: ADMIN, fleetManager, driver,
+                         mechanic); the ping read rule needs reporterUserId == $user.id, so an ADMIN-made ping is invisible to the agent.
+    consent-lgpd 1.0.0   an ADMIN-made grant is owned by the admin, so the manager's accept/withdraw is 403 ROW_SCOPE_DENIED, and the DATASUBJECT
+                         files requests that point at a person they cannot read (ds1 is not selfPerson).
+    lgpd-retention 1.0.0 person is a REQUIRED reference of RetentionRun and the retentionAnalyst creates it; ADMIN-made runs lose the "owner stamped
+                         with the creator" proof and the analyst's own-run steps.
+  A probe user holds ONE role token (probe.schema.json), so "the agent who also holds a fleet role" cannot be written in a probe. These three need
+  option (b) below (a platform answer for a bond whose writer may read the target's label but not the row), or a role design change across packs.
+  OWNER DECISION NEEDED (answered for the three above; still open for these three), and why this was not fixed unattended: a pack cannot widen ANOTHER pack's access.read (fleet's Driver specializes
+  person::PersonProfile and its manager role is not in the person pack's read rule), so there are two honest fixes. (a) The staff 1.0.0 precedent
+  (also the drafter's comment): the probe makes the row that references the other pack's row as ADMIN, which keeps the pack but weakens what the
+  probe proves ("a manager may create a driver" becomes "an admin may"). (b) A platform answer for a bond whose writer may read the target's LABEL
+  but not the row (the _labels route of REG-336 already has that notion), which would let these packs keep their roles; that is a security design
+  change, not a pack edit. Pick (a) per pack or (b) once.
+  NEXT: re-issue the six packs (one pack per chat message, owner rule of 2026-11-26) or fix them by hand, then rerun the ladder and promote by
+  machine again; do not publish any of them from the current staging. The verdict that staged a pack should be re-run after any security change
+  to the runtime: a `reviewed` verdict is only as current as the runtime it ran on.
+  OUTCOME 2026-12-04 (second half, owner chose option (b) with the mechanism 'a flag on the reference field'):
+    NEW `reference.linkWithoutRead: true` (budget 714 -> 715, admission record scripts/policy/dsl-keyword-admissions/reference-link-without-read.json,
+    BREAKING.md entry). The source pack author opts in per single reference field; its writer may then point at a target row it cannot read
+    (tenant + existence still checked; the writer sees only the label via /_labels). It reopens the write-then-label oracle for THAT field only.
+    Runtime: GeneratedCrudRuntimeSupport.enforceBondTargetTenant skips the strict read for the flagged field, AND (found only by the real-app probe,
+    the unit test passed first) CrudSchemaValidationSupport's per-field 'points to non-existent' check, which in the in-memory engine read the target
+    with the caller's own access.read, now asks tenant + existence only for a flagged field. A flagged `via` anchor still reads strictly in the in-memory
+    engine (no label-list read on ConceptGateway); the JDBC engine is already existence-only. Validation rejects the flag on a `multiple` reference.
+    Proof: unit tests (DSL parse/compile/round trip, runtime-support bond tests 12, workshop lint 9), real-app probe 105-link-without-read.json (1/1:
+    strict sibling refused, flagged field accepted, label shown, dangling id and other tenant refused), then the packs below.
+    live-tracking 1.0.2   REVIEWED, 9/9 probe steps, staged. PositionPing.vehicleId is linkWithoutRead.
+    lgpd-retention 1.0.1  REVIEWED, 41/41 probe steps, 21/21 refusals, 37 screenshots, staged. RetentionRun.person, RetentionRun.consentGrant and
+                          RetentionHold.person are linkWithoutRead.
+    consent-lgpd 1.0.1    REVIEWED, 23/23 probe steps, staged. ConsentGrant.person AND DataSubjectRequest.person are linkWithoutRead. The second one
+                          is WIDER than a real data subject needs (a data subject who also holds selfPerson already reads their own person): a probe
+                          holds ONE role, so the dataSubject-only identity cannot prove the request flow otherwise. Without it the ladder rejects the
+                          pack at 'ds1 files a data-subject request' (bond_target_not_found). The review note and the limit say so; before this pack
+                          reaches the public NPR the owner may prefer to drop that flag and give data subjects the selfPerson role.
+    All six packs of this item are now re-issued (fleet 1.0.2, delivery 1.0.3, aesthetics 1.0.1, live-tracking 1.0.2, consent-lgpd 1.0.1,
+    lgpd-retention 1.0.1). The old staged versions (consent-lgpd 1.0.0, lgpd-retention 1.0.0, live-tracking 1.0.1, fleet 1.0.1, delivery 1.0.2,
+    aesthetics 1.0.0) are still in npr-staging and are REJECTED by today's ladder: do not publish them.
+    FOLLOW-UP 2026-12-05 (the suspicion above, PROVED then FIXED): GeneratedCrudRuntimeSupportUnchangedPointerSchemaValidationTest (5 tests, both engines
+    through CrudSchemaValidationSupport.validateFieldTypesAndReferences, caller = a role the target's access.read keeps out) failed on exactly one:
+    the in-memory engine refused a re-sent UNCHANGED pointer as 'points to non-existent' where JDBC accepted it (4 controls green: JDBC accepts, missing
+    id refused in both, other tenant's id refused in both, admin accepted). Fix: validateReferenceField now asks tenant + existence ONLY for every
+    reference (existenceOnly=true), not just a flagged one. No oracle is reopened: the service runs enforceBondTargetTenant BEFORE enforceWithKernel
+    (service-base.mustache create 245 / update 365 / validate 751), so a CHANGED pointer to an unreadable row is already refused there with the same
+    bond_target_not_found a missing row gets. Whole runtime-support module afterwards: 180 tests, 0 failures. NOT run: a real booted app (the staged
+    runtime is unchanged until restaged). WAS STILL OPEN, smaller (RESOLVED 2026-12-05, next paragraph): a `via` anchor keeps the strict list in the
+    in-memory engine (no label-only list on ConceptGateway), so an UNCHANGED via-anchored pointer edited by a role that cannot read the target is
+    probably refused in-memory and accepted in JDBC -- read from CrudReferenceLookupSupport.existsByAnchorViaConceptGateway, not measured.
+    RESOLVED 2026-12-05 by VALIDATION REJECTION (owner chose not to build a label-only list for now; no runtime change): ReferenceValidation
+    .validateReferenceSemantics now rejects reference.linkWithoutRead together with reference.via, with the same mechanism and message style as the
+    `multiple` rejection (error text: 'reference linkWithoutRead cannot be combined with via ... suggestedFix: remove linkWithoutRead from this field,
+    or reference the target by id (drop via)'). Why: a business-key anchor is enumerable (a writer who cannot read Vehicle POSTs plate 'AAA-0001':
+    201 if it exists, 422 bond_target_not_found if not) and returns no label, so the flag bought nothing and only opened a key-existence oracle, and
+    the engines disagreed (JDBC existence-only, in-memory strict). Tests: ReferenceSemanticsSupportTest.linkWithoutReadTogetherWithViaIsRejected and
+    ReferenceSemanticsSupportTest.linkWithoutReadAloneAndViaAloneAreStillAccepted (positive controls: via alone, linkWithoutRead alone, and
+    linkWithoutRead:false with via stay valid). Corpus checked 2026-12-05, none combines the two: NPDevSamples (1 flagged field, dsl-conformance-max
+    WidgetVaultBox, no via), NPDevContract, PackWorkshop\packs (6 flagged fields: consent-lgpd 1.0.1 x2, lgpd-retention 1.0.1 x3, live-tracking 1.0.2 x1,
+    none with via), AppGen\apps (none flagged). NOT run: a real booted app (validation-only change). Nothing else in this item is open.
+guard:
+  kind: test
+  ref: NPDevSamples/dsl-conformance-max/behavior-probes/105-link-without-read.json
+  asserts: on a real booted app a role that may write the source but not read the target is refused 422 bond_target_not_found on an ordinary reference, accepted on a linkWithoutRead one (and sees only the label), and still refused for an id that names no row and for another tenant's row; the runtime-support unit test GeneratedCrudRuntimeSupportBondTargetReadScopeTest covers the same field-level exemption
+  provenRed: true

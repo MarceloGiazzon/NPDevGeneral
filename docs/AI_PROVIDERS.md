@@ -11,16 +11,16 @@ Every NPDev feature that calls an AI model uses one configuration, one key store
 No feature ships a key, and nothing sends a prompt until you configure a provider that has a key, or a
 local LLM that needs none.
 
-## The configuration: providers, models, profiles, bindings
+## The configuration: providers, models, presets, bindings
 
 Two files, one schema (`schemas/ai/ai-config.schema.json`, `npdev-ai-config.v1`):
 
 - **Shipped catalogue:** `NPDevCli/ai-providers.json`, which lists what NPDev knows. It holds providers
   (endpoint, protocol, auth style, key variable), curated models with prices in USD per million tokens,
-  the default profiles and which feature uses which profile.
+  the default presets and which feature uses which preset.
 - **Your overlay:** `~/.config/NPDev/ai.json`. On Linux this honours `$XDG_CONFIG_HOME/NPDev/`; on
   Windows it is `%APPDATA%\NPDev\ai.json`. `NPDEV_AI_CONFIG` overrides the path. It holds your own
-  providers, models and profiles, plus field-by-field changes to shipped entries. Your entry always
+  providers, models and presets, plus field-by-field changes to shipped entries. Your entry always
   wins, and `disabled: true` hides an entry without deleting it. The overlay lives on your machine and
   never goes in a repository.
 
@@ -30,10 +30,10 @@ Neither file ever holds a key.
 |---|---|
 | provider | an endpoint plus one of three protocols: `openai-chat`, `anthropic-messages`, `gemini-native` |
 | model | a provider's model, with its price, context size and effort levels |
-| profile | a provider, a model, an effort and a token limit, optionally followed by fallback profiles tried in order |
-| binding | the profiles a feature uses (`prompter`, `scrap-assistant`, `bench`, `review`, `tester`, `app:<name>`) |
+| preset | a provider, a model, an effort and a token limit, optionally followed by fallback presets tried in order |
+| binding | the presets a feature uses (`prompter`, `scrap-assistant`, `bench`, `review`, `tester`, `app:<name>`) |
 
-Edit it with `npdev ai` (`providers`, `models`, `profiles`, `bind`, `reset`, `validate`), or in the
+Edit it with `npdev ai` (`providers`, `models`, `presets`, `bind`, `reset`, `validate`), or in the
 Manager's **AI Providers** tab, which runs the same commands. `npdev ai detect` finds local LLM servers
 (Ollama, LM Studio, llama.cpp, vLLM, Jan), and `npdev ai detect --add` records them as keyless local
 providers. `npdev ai models refresh <provider>` reads a provider's own model list.
@@ -42,6 +42,56 @@ Adding an OpenAI-compatible provider, such as a self-hosted server, needs no cod
 overlay. A provider speaking a fourth protocol needs a client in `npdev_ai_client.py` **and** in
 `ExternalAiCatalogue.PROTOCOLS`. Twin-pair rule `ai-protocols-three-place` fails the gate when one of
 those three places lacks a protocol id that another one has.
+
+## Providers NPDev ships
+
+Checked against each provider's own pages, and by calling its public endpoints, on 2026-12-06. Limits and free
+model lists change without notice: `npdev ai models refresh <provider>` is the truth for model ids, and a figure
+older than a month deserves a second look.
+
+| Provider | Kind | Key | What is free | Generated apps |
+|---|---|---|---|---|
+| `gemini` | free | yes | Google's free-tier models (`gemini-4-hydrogen`, the `3.8`/`3.6` flash and the flash-lite models). Google publishes no per-model limits, and the free tier may train on your prompts | yes |
+| `groq` | free | yes | `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`, with per-minute and per-day token limits | yes |
+| `nvidia` | free | yes | the developer tier; a model that `/models` lists can still answer 404 for your account. A key needs a verified phone number, and the forum shows verification failing for several countries (help@build.nvidia.com does it by hand) | yes |
+| `openrouter` | free | yes | only model ids ending `:free` | yes |
+| `mistral` | free | yes | the Experiment plan, while no billing is attached. One verified phone number per plan, and Mistral says the requests may be used to train its models | yes |
+| `zai` | free | yes | GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash; an id not ending `-flash` is billed | yes |
+| `cohere` | free | yes | a trial key: 1,000 calls a month, and Cohere forbids production use of it | no |
+| `kilo` | free | no | one model, the alias `kilo-auto/free`, which Kilo itself rotates over its current free models (200 requests an hour per IP). Every free Kilo model may train on prompts, so it takes synthetic data only | no |
+| `ollama` | local | no | your own machine | yes |
+| `anthropic`, `openai`, `cerebras` | paid | yes | nothing: a paid opt-in is needed. Cerebras ended its free tier in July 2026 (a one-time $5 credit, with a card, valid 30 days) | yes |
+| `deepseek` | paid | yes | nothing | no |
+
+A provider that needs no key (`kilo`) is never in a shipped binding or fallback chain: a prompt leaves your machine
+only for a provider you keyed. It is marked `"dataUse": "synthetic-only"`, and that is enforced, not advice: only the
+`bench` feature, or a call that passes `--synthetic-data` (or `synthetic=True` in code), may reach it, and a binding of
+any other feature to it (directly or through a fallback) is a catalogue error. The same rule applies to a keyless hosted
+provider you add yourself. NPDev calls only the alias `kilo-auto/free`, never a concrete `:free` id, because Kilo's
+free ids vanish without notice (one added on 2026-12-06 was gone a day later); the model that actually answered is
+logged as `resolvedModel` in the usage record. Give the alias at least 1024 output tokens: it may route to a reasoning
+model that spends a small limit before writing anything. Do not make it the last target of a chain: a 429 without
+rate-limit headers would be waited out for about 15 minutes.
+
+### Does the provider train on your prompts?
+
+Every provider in the catalogue carries `trainsOnPrompts`: `true` when its own terms say it uses prompts (Google's free
+tier, Mistral's Experiment plan and Kilo's free models: Kilo's own model list marks every free model
+`mayTrainOnYourPrompts`), `false` when they say it does not (the paid Anthropic and OpenAI APIs, and anything
+on your own machine), and `"unknown"` when NPDev has not read a clear answer. **Treat `"unknown"` as `true`.** A
+provider you add yourself and leave without the field is `"unknown"`, except a local one, which is `false`. The Manager
+shows it as a small chip on each KEYS row and lists, under each feature in USES, the providers its fallback chain
+reaches that are known to train. The catalogue records what a provider's terms say, not what it does: re-read the terms
+before you send anything personal, and send nothing private to a provider marked `true` or `"unknown"`.
+
+### Free tiers NPDev does not ship
+
+| Service | Why it is not in the catalogue |
+|---|---|
+| Cloudflare Workers AI (10,000 Neurons a day) | The URL carries your account id, `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1` with a bearer token, so no shipped entry can be complete. Add it to your `ai.json` as an `openai-chat` provider, then `npdev ai models refresh cloudflare` |
+| OVHcloud AI Endpoints | Documents 2 anonymous requests a minute per IP and model, but on 2026-12-06 its answers carried `x-ratelimit-limit-year: 1` and refused every model after its first answer, until the end of the year |
+| SambaNova | A one-time credit, not a recurring free tier |
+| Hugging Face, GitHub Models, Ollama Cloud | The free plans ended in 2026 |
 
 ## Keys
 
@@ -55,6 +105,77 @@ those three places lacks a protocol id that another one has.
 A second account of the same provider uses `<VAR>_<ACCOUNT>` and the store entry `<id>:<account>`. No
 command prints a key back. Listings say only where a key would come from: `env`, `vault`, `missing` or
 `none-needed`.
+
+## Users and profiles: one set of keys per user
+
+A **profile** is a TYPE of user, defined by what that kind of user is for: `pack`, `app`, `check`, `seed`, `tester`, and
+whatever else you need. It holds the AI **roles** (a feature name: `bench`, `prompter`, `scrap-assistant`, `review`,
+`tester`) whose work that kind of user pays for, and may carry a default working mode.
+
+A **user** is one person or account: a display name, an e-mail, its own provider keys and, optionally, a working mode.
+A user belongs to ONE profile, or to none -- a **generic** user holds no role and is used only when you choose it. Keys
+belong to users, never to profiles, and every user has its own usage record, so two kinds of work never draw on the same
+free quota by accident. A machine that builds packs and apps works well with four profiles and one user each:
+
+| Profile | For | Roles | Its user's keys live in |
+|---|---|---|---|
+| `pack` | authoring packs; the bench | `bench` | the OS store |
+| `app` | building apps; the prompter and the scrap assistant | `prompter`, `scrap-assistant` | the OS store |
+| `check` | review and test calls | `review`, `tester` | the OS store |
+| `seed` | Mockuper, which writes the demo data | none (Mockuper is another program) | Mockuper's `.env` |
+
+```
+npdev ai profiles add <profile> [--name N] [--purpose "..."] [--mode M]   # a type of user
+npdev ai profiles set <profile> [--name N] [--purpose "..."] [--mode M | --clear-mode]
+npdev ai profiles remove <profile> [--detach]    # refused while it has users; --detach makes them generic
+npdev ai profiles assign <profile> <role>        # the keys of that profile's users pay for the role
+npdev ai profiles unassign <role>                # hands the role back to the main key
+npdev ai users add <user> [--profile <p>] [--email <e>] [--key <provider>]...   # hidden prompt for each key
+npdev ai users set <user> [--name N] [--email <e> | --clear-email] [--profile <p> | --generic] [--mode M | --clear-mode]
+npdev ai users key <user> <provider>             # stores or replaces one key of an existing user
+npdev ai users remove <user>                     # its stored keys stay in the OS store
+npdev ai users use <user>                        # every call on this machine uses it (NPDEV_AI_USER overrides, per shell)
+npdev ai users report [--key-hint]               # every user and profile: services, where each key comes from, models
+npdev ai usage --by user                         # per user: calls, success rate, seconds, retries, time spent waiting
+```
+
+A call picks its key in this order: the account named on the call, the active user, the users of the profile that holds
+the call's role, the account of the AI preset, and last the provider's main key. When a profile has several users, every
+preset is tried with each of them in turn: a user without a key for the provider is skipped, and one past its quota
+hands the call to the next. An active user that does not exist is an error and never falls back to the main key, which
+would spend somebody else's quota; the same holds for a role whose profile has no user yet. **A role held by a profile
+whose users have no key for any provider in the chain fails** (a target without a key is skipped, and when every target
+is skipped the call stops with a message naming the provider and the account, and the command to store the key);
+`npdev ai profiles unassign <role>` hands the role back to the main key.
+
+**In the Manager**, the AI screen (**AI SETUP**) is kept light: the long explanation is folded under *How this works*, and
+there are two main tabs, **USERS** and **KEYS**, that share one user selector (MODELS, PRESETS and USES sit under
+*ADVANCED*). USERS shows a button for the main key and one for each user (with its profile and how many keys it has
+saved), then ONE card for the picked user: profile, e-mail, the providers it has a key for and what it is used for, with
+the next step as the main button (**Add a key…**, or **Manage keys…** once it has one). **Edit** and **New user** open a
+form that closes on Save or Cancel; a new user needs only a name (its id is made from it; the id and the working mode
+are under *More options*). The profiles (types of user) are folded under *Profiles*. The Manager may do everything
+`npdev ai users` and `npdev ai profiles` do, except show a key back. KEYS lists the providers for the picked user with
+one main button per row (**Add key…** / **Replace key…**, **Get a key**, **Test**) and **Remove key** under *More*; they
+act on that user's own key only, and a paid provider says so in plain words. Providers the picked user already has a key for
+come first; paid providers with no key are hidden until **Show paid providers** is pressed. The Manager reads `npdev ai users report` and
+writes keys through `npdev providers add|remove|test --account <user>`, the same vault entry `npdev ai users key` writes.
+Finding local AIs, adding your own provider and **Use in a generated app** (offered only for the main key) are folded
+under *More* in the KEYS form.
+
+`npdev ai users report` never prints a key. With `--key-hint` it adds the first four and the last four characters of
+each stored key (`AIza ..... x9Qz`), only for a key of 24 or more characters, so that two keys of one provider can be
+told apart. The hint is off by default, and the Manager never asks for it. Mockuper has the same listing for the
+`seed` user: `mockuper providers profiles [--mostrar-chave]`.
+
+The log (`ai-usage.jsonl`) records, per call, the account that paid, the seconds it took, how many times it was
+retried and how long it waited for a limit to lift, never a prompt. `npdev ai usage --by user` summarises it.
+
+A free tier is limited per account (or project), not per key: a second key of the same account shares the same
+quota. So each user is one person with its own accounts: its **e-mail** is a label (never a password) naming
+the account it signs up with at every provider, `users report` shows it beside the user, and NPDev refuses the
+same e-mail on two users. A key stored for a user must come from that user's own account; read each
+provider's terms before opening several accounts at one provider.
 
 ## Spending
 
@@ -76,11 +197,13 @@ command prints a key back. Listings say only where a key would come from: `env`,
   local LLM server (`ollama`) validates with a warning, because a deployed app reaches it only if the
   server runs on the app's own host.
 - A prompt (`externalAi.prompts[]`) names either a `vendor` (optionally with a `model`) or a catalogue
-  `profile` such as `fast` or `claude`. The generator resolves a profile to its provider, model and
-  effort, and that provider must still be listed in `vendors`. A profile's fallback list is not used:
-  an app calls one vendor per prompt. `effort` (`low` / `medium` / `high`) overrides the profile's. It
+  preset such as `fast` or `claude` (the model field is still spelled `profile`, here and in `agentAccess`, and
+  `npdev.externalai.prompt.<prompt>.profile` below: in a model it always names a preset, never a user profile).
+  The generator resolves a preset to its provider, model and
+  effort, and that provider must still be listed in `vendors`. A preset's fallback list is not used:
+  an app calls one vendor per prompt. `effort` (`low` / `medium` / `high`) overrides the preset's. It
   is sent only to a vendor that has such a setting (Anthropic) and dropped for the others. The audit
-  row of each call records the profile and the effort.
+  row of each call records the preset and the effort.
 - The `external-ai-http` jar bundles the shipped catalogue as `npdev/ai-providers.json`. The app builds
   one vendor profile per app vendor from it and calls the catalogue's default model unless a prompt
   names one. Your overlay is **not** bundled: a generated app sees only shipped providers, plus the
@@ -122,20 +245,20 @@ command prints a key back. Listings say only where a key would come from: `env`,
   - `npdev.externalai.price.<id>.inputUsdPerMTok` and `.outputUsdPerMTok` override the catalogue
     price. Each call is otherwise priced for the model it used. The price feeds
     `externalAi.limits.monthlyCostCapUsd`.
-  - `npdev.externalai.prompt.<prompt>.profile`, `.model` and `.effort` change one prompt per call,
+  - `npdev.externalai.prompt.<prompt>.profile` (a preset), `.model` and `.effort` change one prompt per call,
     without regenerating. They apply only when the model declares them in `properties[]` (type
     `string`, with the `settableAt` scopes an operator may use). Set them through `/api/properties`,
-    for example per tenant. A profile replaces the vendor, the model and the effort, and an `effort`
+    for example per tenant. A preset replaces the vendor, the model and the effort, and an `effort`
     override still wins over it. A `model` override keeps the vendor. An unset, null or blank value
     leaves the compiled prompt alone. The vendor must still be in `externalAi.vendors`. An unknown
-    profile, a profile set together with a model, or an effort other than `low` / `medium` / `high`
+    preset, a preset set together with a model, or an effort other than `low` / `medium` / `high`
     denies the call (`EXTERNAL_AI_OVERRIDE_INVALID`) rather than falling back. The audit row records
     the vendor, model and effort actually used, and an `overridden` list.
-- **The chat assistant** uses `NPDEV_AGENT_VENDOR` if set. Otherwise it uses the catalogue profile
+- **The chat assistant** uses `NPDEV_AGENT_VENDOR` if set. Otherwise it uses the catalogue preset
   named in `agentAccess.assistant.profile`. Failing both, it uses the model's first `externalAi.vendors`
-  entry (`gemini` when the model lists none). Its model is `NPDEV_AGENT_MODEL`, else the profile's model
-  (only when the profile's vendor is the one in use), else the vendor's catalogue default model.
-  `agentAccess.assistant.effort`, or the profile's effort, is sent where the vendor supports it.
+  entry (`gemini` when the model lists none). Its model is `NPDEV_AGENT_MODEL`, else the preset's model
+  (only when the preset's vendor is the one in use), else the vendor's catalogue default model.
+  `agentAccess.assistant.effort`, or the preset's effort, is sent where the vendor supports it.
 
 An app's own budget (`externalAi.limits`) is enforced inside the app and is separate from the developer
 spend guard above.

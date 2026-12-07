@@ -2,7 +2,7 @@
 
 It speaks the closed list of protocols the catalogue declares (openai-chat, anthropic-messages,
 gemini-native), resolves keys through npdev_providers (environment first, then the OS store), and owns
-what every caller used to re-implement: failover across a profile's fallback chain, 429/5xx retry with
+what every caller used to re-implement: failover across a preset's fallback chain, 429/5xx retry with
 backoff, the spend guard, and the usage log.
 
 Rules it keeps:
@@ -42,12 +42,17 @@ class AiCallError(Exception):
     """A failed call. Never carries a key."""
 
 
+class AiNoKeyError(AiCallError):
+    """The target's provider needs a key and none is stored for it (or for the account). Nothing was sent, so it is
+    a skip -- the usage log does not count it as a failed call."""
+
+
 @dataclass
 class Target:
     provider: dict
     model_id: str
     model: dict | None
-    profile: str | None = None
+    preset: str | None = None
     effort: str | None = None
     max_tokens: int | None = None
     temperature: float | None = None
@@ -60,42 +65,43 @@ class Target:
 
 # --------------------------------------------------------------------------- targets
 
-def _user_profile_account(feature: str | None) -> str | None:
-    """The user profile whose keys pay for a call labelled `feature`: the active profile, else the role's owner,
-    else None (the AI profile's own account, then the provider's main key). Never silent about a broken file."""
-    import npdev_user_profiles as users
+def _user_accounts(feature: str | None) -> list[str]:
+    """The users whose keys pay for a call labelled `feature`, in the order to try them: the active user alone, else
+    every user of the profile that owns the feature's role; [] when nobody applies (the preset's own account, then the
+    provider's main key). Never silent about a broken file."""
+    import npdev_users as users
 
     try:
-        return users.resolve_account(feature)[0]
-    except users.UserProfileError as exc:
+        return users.resolve_accounts(feature)[0]
+    except users.UserError as exc:
         raise AiCallError(str(exc)) from None
 
 
-def targets_for(config, *, profile: str | None = None, feature: str | None = None, provider: str | None = None,
+def targets_for(config, *, preset: str | None = None, feature: str | None = None, provider: str | None = None,
                 model: str | None = None, effort: str | None = None, max_tokens: int | None = None,
                 account: str | None = None, temperature: float | None = None) -> tuple[list[Target], list[str]]:
-    """The ordered list of targets to try, and warnings for the profiles skipped on the way. A profile or a
+    """The ordered list of targets to try, and warnings for the presets skipped on the way. A preset or a
     provider names what to call; without either, the feature's binding does (with one, `feature` only
     labels the call for the spend guard and the usage log). effort, max_tokens and temperature override
-    every target."""
-    if profile and provider:
-        raise AiCallError("name either --profile or --provider, not both")
-    if not (profile or provider or feature):
-        raise AiCallError("name what to call: --profile, --feature or --provider")
+    every target. When several users pay for the call (a profile with more than one user), every preset is
+    tried with each of them in turn: a user without a key is skipped, one past its quota hands over to the next."""
+    if preset and provider:
+        raise AiCallError("name either --preset or --provider, not both")
+    if not (preset or provider or feature):
+        raise AiCallError("name what to call: --preset, --feature or --provider")
     warnings: list[str] = []
-    profile_account = _user_profile_account(feature)   # whose keys pay for this call (see npdev_user_profiles)
-    account = account or profile_account
+    accounts: list[str | None] = [account] if account else list(_user_accounts(feature))   # whose keys pay (npdev_users)
     if provider:
         entry = config.provider(provider)
         model_id = model or entry.get("defaultModel")
         if not model_id:
             raise AiCallError(f"{provider} has no default model; pass --model "
                               f"(or run `npdev ai models refresh {provider}`)")
-        return [Target(entry, model_id, config.model(provider, model_id), None, effort, max_tokens, temperature,
-                       account)], warnings
-    names = [profile] if profile else config.binding(feature)
+        return [Target(entry, model_id, config.model(provider, model_id), None, effort, max_tokens, temperature, who)
+                for who in accounts or [None]], warnings
+    names = [preset] if preset else config.binding(feature)
     if feature and not names:
-        raise AiCallError(f"feature {feature!r} has no binding; run `npdev ai bind {feature} <profile>`")
+        raise AiCallError(f"feature {feature!r} has no binding; run `npdev ai bind {feature} <preset>`")
     order: list[str] = []
     stack = list(reversed(names))
     while stack:
@@ -103,21 +109,21 @@ def targets_for(config, *, profile: str | None = None, feature: str | None = Non
         if name in order:
             continue
         order.append(name)
-        stack.extend(reversed(config.profile(name).get("fallback") or []))
+        stack.extend(reversed(config.preset(name).get("fallback") or []))
     targets = []
     for name in order:
-        problem = config.profile_problem(name)
+        problem = config.preset_problem(name)
         if problem:
             warnings.append(f"skipped: {problem}")
             continue
-        entry = config.profile(name)
-        targets.append(Target(config.provider(entry["provider"]), entry["model"],
-                              config.model(entry["provider"], entry["model"]), name,
-                              effort or entry.get("effort"), max_tokens or entry.get("maxTokens"),
-                              temperature if temperature is not None else entry.get("temperature"),
-                              account or entry.get("account")))
+        entry = config.preset(name)
+        for who in accounts or [entry.get("account")]:
+            targets.append(Target(config.provider(entry["provider"]), entry["model"],
+                                  config.model(entry["provider"], entry["model"]), name,
+                                  effort or entry.get("effort"), max_tokens or entry.get("maxTokens"),
+                                  temperature if temperature is not None else entry.get("temperature"), who))
     if not targets:
-        raise AiCallError("no usable profile: " + "; ".join(warnings))
+        raise AiCallError("no usable preset: " + "; ".join(warnings))
     return targets, warnings
 
 
@@ -246,6 +252,12 @@ def parse_reply(protocol: str, payload: dict) -> tuple[str, int | None, int | No
     raise AiCallError(f"protocol {protocol!r} is not implemented by this client")
 
 
+def answered_model(protocol: str, payload: dict) -> str | None:
+    """The model that actually answered, when the reply says (an openai-chat gateway that routes an alias returns it in `model`)."""
+    value = payload.get("model") if protocol == "openai-chat" and isinstance(payload, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
 def _send(url: str, headers: dict, body: dict | None, timeout: float, opener: Callable) -> dict:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT, **headers},
@@ -277,11 +289,11 @@ def call(target: Target, key: str | None, prompt: str, system: str | None = None
         env_var = target.provider["keyEnvVar"]
         if target.account:
             env_var = npdev_providers.account_env_var(env_var, target.account)
-        raise AiCallError(f"no key for {target.provider_id}"
-                          + (f" (account {target.account})" if target.account else "")
-                          + f": run `npdev providers add {target.provider_id}"
-                          + (f" --account {target.account}" if target.account else "")
-                          + f"` (or set {env_var})")
+        raise AiNoKeyError(f"no key for {target.provider_id}"
+                           + (f" (account {target.account})" if target.account else "")
+                           + f": run `npdev providers add {target.provider_id}"
+                           + (f" --account {target.account}" if target.account else "")
+                           + f"` (or set {env_var})")
     url, body, warnings = build_request(target, prompt, system, json_schema, messages)
     headers = auth_headers(target.provider, key)
     for attempt in range(len(backoff) + 1):
@@ -296,7 +308,8 @@ def call(target: Target, key: str | None, prompt: str, system: str | None = None
         except (urllib.error.URLError, OSError, ValueError) as exc:
             raise AiCallError(_describe(exc, url)) from None
     text, input_tokens, output_tokens = parse_reply(target.provider["protocol"], payload)
-    return {"text": text, "inputTokens": input_tokens, "outputTokens": output_tokens, "warnings": warnings}
+    return {"text": text, "inputTokens": input_tokens, "outputTokens": output_tokens, "warnings": warnings,
+            "answeredModel": answered_model(target.provider["protocol"], payload)}
 
 
 def list_models(provider: dict, key: str | None, timeout: float = 30.0,
@@ -371,6 +384,54 @@ def summarize(records: list[dict]) -> dict:
     return {"estUsd": round(total, 6), "paidCallsWithoutPrice": unknown, "rows": list(rows.values())}
 
 
+NO_USER = "(main key)"   # a call made without a user: the provider's main key
+
+
+def _percentile(values: list[float], fraction: float) -> float:
+    """Nearest-rank percentile of a non-empty list."""
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, max(0, int(round(fraction * len(ordered) + 0.5)) - 1))]
+
+
+def summarize_by_user(records: list[dict]) -> dict:
+    """Performance per user (the `account` of each call), then per provider/model inside it: calls, how
+    many answered, seconds (average and 95th percentile), retries and the time spent waiting on limits, tokens
+    and estimated USD. Never a prompt or a key. Records from before the users carry no account: NO_USER."""
+    users: dict[str, dict] = {}
+    for record in records:
+        name = record.get("account") or NO_USER
+        user = users.setdefault(name, {"user": name, "calls": 0, "ok": 0, "inTok": 0, "outTok": 0, "retries": 0,
+                                       "waited": 0.0, "estUsd": 0.0, "_seconds": [], "_rows": {}})
+        row = user["_rows"].setdefault((record.get("provider"), record.get("model")), {
+            "provider": record.get("provider"), "model": record.get("model"), "calls": 0, "ok": 0, "inTok": 0,
+            "outTok": 0, "retries": 0, "waited": 0.0, "_seconds": []})
+        for target in (user, row):
+            target["calls"] += 1
+            target["ok"] += 1 if record.get("ok") else 0
+            target["inTok"] += record.get("inTok") or 0
+            target["outTok"] += record.get("outTok") or 0
+            target["retries"] += record.get("retries") or 0
+            target["waited"] += record.get("waited") or 0.0
+            target["_seconds"].append(record.get("seconds") or 0.0)
+        user["estUsd"] += record.get("estUsd") or 0.0
+
+    def finish(entry: dict) -> dict:
+        seconds = entry.pop("_seconds")
+        entry["okPercent"] = round(100.0 * entry["ok"] / entry["calls"], 1)
+        entry["avgSeconds"] = round(sum(seconds) / len(seconds), 2)
+        entry["p95Seconds"] = round(_percentile(seconds, 0.95), 2)
+        entry["waited"] = round(entry["waited"], 2)
+        return entry
+
+    out = []
+    for name in sorted(users):
+        user = users[name]
+        rows = [finish(r) for _, r in sorted(user.pop("_rows").items(), key=lambda kv: tuple(map(str, kv[0])))]
+        user["estUsd"] = round(user["estUsd"], 6)
+        out.append({**finish(user), "rows": rows})
+    return {"users": out}
+
+
 def estimate_usd(config, target: Target, input_tokens: int | None, output_tokens: int | None) -> float | None:
     price_in, price_out = config.price(target.provider_id, target.model_id)
     if not config.is_paid(target.provider_id, target.model_id):
@@ -404,14 +465,26 @@ def spend_problem(config, target: Target, feature: str | None, allow_paid: bool,
     return None
 
 
+def data_problem(config, target: Target, feature: str | None, synthetic: bool) -> str | None:
+    """Why the data guard refuses this target, or None. A provider marked `dataUse: synthetic-only` (a keyless hosted
+    gateway whose terms let it train on prompts) answers only a synthetic-data feature (bench) or a caller that
+    passes `synthetic=True` to say its prompt carries no real data. Nothing is sent when this refuses."""
+    if not config.synthetic_only(target.provider_id):
+        return None
+    if synthetic or feature in aicfg.SYNTHETIC_FEATURES:
+        return None
+    return (f"{target.provider_id} takes synthetic data only (it may train on prompts): use it from "
+            f"{', '.join(aicfg.SYNTHETIC_FEATURES)}, or pass --synthetic-data when the prompt carries nothing real")
+
+
 # --------------------------------------------------------------------------- complete
 
 def complete(config, prompt: str, *, system: str | None = None, json_schema: dict | None = None,
              messages: list[dict] | None = None,
-             profile: str | None = None, feature: str | None = None, provider: str | None = None,
+             preset: str | None = None, feature: str | None = None, provider: str | None = None,
              model: str | None = None, effort: str | None = None, max_tokens: int | None = None,
              temperature: float | None = None, account: str | None = None, allow_paid: bool = False,
-             key_resolver: Callable | None = None,
+             synthetic: bool = False, key_resolver: Callable | None = None,
              usage: UsageLog | None = None, timeout: float = 120.0, opener: Callable = urllib.request.urlopen,
              sleep: Callable = time.sleep, backoff: tuple | None = None, clock: Callable = time.monotonic) -> dict:
     """Try each target in order until one answers. The result names what actually answered and every
@@ -422,42 +495,58 @@ def complete(config, prompt: str, *, system: str | None = None, json_schema: dic
         def key_resolver(provider_id, account=None):
             return npdev_providers.resolve_key(provider_id, account=account)
     usage = usage or UsageLog()
-    targets, warnings = targets_for(config, profile=profile, feature=feature, provider=provider, model=model,
+    targets, warnings = targets_for(config, preset=preset, feature=feature, provider=provider, model=model,
                                     effort=effort, max_tokens=max_tokens, account=account, temperature=temperature)
     attempts = []
     for index, target in enumerate(targets):
-        label = {"profile": target.profile, "provider": target.provider_id, "model": target.model_id,
+        label = {"preset": target.preset, "provider": target.provider_id, "model": target.model_id,
                  **({"account": target.account} if target.account else {})}   # the account only when one is named
-        refusal = spend_problem(config, target, feature, allow_paid, usage)
+        refusal = data_problem(config, target, feature, synthetic) or spend_problem(config, target, feature, allow_paid, usage)
         if refusal:
             attempts.append({**label, "error": refusal, "refused": True})
             continue
         last = index == len(targets) - 1
         started = clock()
+        waits = {"retries": 0, "waited": 0.0}
+
+        def counting_sleep(seconds, waits=waits):
+            waits["retries"] += 1
+            waits["waited"] += seconds
+            sleep(seconds)
+
         try:
             key = key_resolver(target.provider_id, target.account)
             answer = call(target, key, prompt, system, json_schema, timeout,
                           backoff if backoff is not None else (DEFAULT_BACKOFF if last else FAILOVER_BACKOFF),
-                          opener, sleep, messages)
+                          opener, sleep=counting_sleep, messages=messages)
         except AiCallError as exc:
-            attempts.append({**label, "error": str(exc)})
-            usage.append(_usage_record(config, target, feature, None, None, False, clock() - started))
+            attempts.append({**label, "error": str(exc), **({"skipped": True} if isinstance(exc, AiNoKeyError) else {})})
+            if not isinstance(exc, AiNoKeyError):   # a skipped target made no call: nothing to count
+                usage.append(_usage_record(config, target, feature, None, None, False, clock() - started, **waits))
             continue
         est = estimate_usd(config, target, answer["inputTokens"], answer["outputTokens"])
+        resolved = answer.get("answeredModel")
+        resolved = resolved if resolved and resolved != target.model_id else None   # only when an alias was routed
         usage.append(_usage_record(config, target, feature, answer["inputTokens"], answer["outputTokens"], True,
-                                   clock() - started, est))
-        return {"ok": True, "text": answer["text"], **label, "feature": feature,
+                                   clock() - started, est, resolved=resolved, **waits))
+        return {"ok": True, "text": answer["text"], **label, **({"resolvedModel": resolved} if resolved else {}), "feature": feature,
                 "inputTokens": answer["inputTokens"], "outputTokens": answer["outputTokens"], "estUsd": est,
                 "seconds": round(clock() - started, 2), "attempts": attempts,
                 "warnings": warnings + answer["warnings"]}
     return {"ok": False, "error": "every target failed: " + " | ".join(
-        f"{a['profile'] or a['provider']}: {a['error']}" for a in attempts), "feature": feature,
+        f"{a['preset'] or a['provider']}: {a['error']}" for a in attempts), "feature": feature,
         "attempts": attempts, "warnings": warnings}
 
 
 def _usage_record(config, target: Target, feature, input_tokens, output_tokens, ok: bool, seconds: float,
-                  est: float | None = None) -> dict:
-    return {"when": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "feature": feature,
-            "profile": target.profile, "provider": target.provider_id, "model": target.model_id,
-            "account": target.account, "inTok": input_tokens, "outTok": output_tokens, "estUsd": est,
-            "paid": config.is_paid(target.provider_id, target.model_id), "ok": ok, "seconds": round(seconds, 2)}
+                  est: float | None = None, retries: int = 0, waited: float = 0.0, resolved: str | None = None) -> dict:
+    """`retries` = how many times the call slept on a 429/5xx and tried again; `waited` = the seconds slept (a
+    part of `seconds`: what a free tier's limits cost this person)."""
+    record = {"when": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "feature": feature,
+              "preset": target.preset, "provider": target.provider_id, "model": target.model_id,
+              "account": target.account, "inTok": input_tokens, "outTok": output_tokens, "estUsd": est,
+              "paid": config.is_paid(target.provider_id, target.model_id), "ok": ok, "seconds": round(seconds, 2),
+              "retries": retries, "waited": round(waited, 2)}
+    if resolved:   # an alias (Kilo's kilo-auto/free) was routed to this concrete model: audit data, never configuration
+        record["resolvedModel"] = resolved
+    return record

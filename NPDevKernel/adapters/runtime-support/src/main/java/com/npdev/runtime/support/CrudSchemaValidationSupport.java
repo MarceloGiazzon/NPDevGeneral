@@ -53,8 +53,8 @@ final class CrudSchemaValidationSupport {
         return owner.resolveReferenceAnchor(referenceField, targetEntity);
     }
 
-    private boolean existsByAnchor(CompiledConcept entity, CompiledField anchor, Object value) {
-        return owner.existsByAnchor(entity, anchor, value);
+    private boolean existsByAnchor(CompiledConcept entity, CompiledField anchor, Object value, boolean existenceOnly) {
+        return owner.existsByAnchor(entity, anchor, value, existenceOnly);
     }
 
     List<String> validateFieldTypesAndReferences(CompiledConcept entity, Map<String, Object> payload) {
@@ -200,7 +200,14 @@ final class CrudSchemaValidationSupport {
             return;
         }
 
-        if (!existsByAnchor(targetEntity, anchor, anchorValue)) {
+        // The question here is tenant + existence ONLY, in both engines (the JDBC SELECT always was). Who may POINT at a
+        // target the writer cannot read is enforceBondTargetTenant's separate check (REG-336 strict read of a CHANGED
+        // pointer, REG-372 linkWithoutRead), and the service runs it BEFORE this validation -- so a changed pointer to an
+        // unreadable row is already refused there, with the same bond_target_not_found a missing row gets. An update
+        // re-sends the whole merged record, so an UNCHANGED pointer reaches this point for a role that cannot read its
+        // target; asking the in-memory engine for the writer's strict read here refused it as "points to non-existent"
+        // while JDBC accepted it (proved by GeneratedCrudRuntimeSupportUnchangedPointerSchemaValidationTest).
+        if (!existsByAnchor(targetEntity, anchor, anchorValue, true)) {
             violations.add("Entity " + entityName + ": reference '" + field.getName()
                     + "' points to non-existent " + targetEntityName + "." + anchor.getName()
                     + " " + anchorValue);

@@ -6,6 +6,34 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-07 — AI catalogue: providers say whether they train on prompts, `kilo` is called only as the alias `kilo-auto/free` and only with synthetic data, and a generated app's `/v3/api-docs` needs ADMIN
+
+Every catalogue provider has `trainsOnPrompts` (`true` | `false` | `"unknown"`, unknown counts as true; `ai providers` and the Manager KEYS tab show it, and a chain that reaches a provider that may train warns). `kilo` lists ONE model, the alias `kilo-auto/free` (its concrete `:free` ids rotate without notice), declared in `freeModels` so it is not billed as paid, with `dataUse: "synthetic-only"`: only the `bench` feature, or a direct call that passes `--synthetic-data`, may reach it, and `ai complete` records the model that answered as `resolvedModel`. A keyless hosted provider MUST say `dataUse: "synthetic-only"` and no other feature may be bound to it (`semantic_errors`). The generated `OpenApiController` answers `/v3/api-docs` 401 without a credential and 403 to a non-ADMIN role unless `npdev.api.docs.public=true` (env `NPDEV_API_DOCS_PUBLIC`); `npdev.api.docs.enabled` still switches it off. No codemod: pre-users.
+
+## 2026-12-07 — "profile" now means a TYPE of user: the old profile (provider + model + effort) is a **preset**; users belong to a profile or to none
+
+`npdev ai profiles` (provider + model + effort) is now `npdev ai presets`, and `--profile` of `ai complete|test|generate-routine` is `--preset`; the catalogue/overlay section `profiles` is `presets` (`ai-providers.json`, `ai.json`, `schemas/ai/ai-config.schema.json`), `AiConfig.profile()` is `preset()`, the usage log and call results say `preset`. `npdev ai profiles` now lists the TYPES of user (pack, app, check, seed, ...: purpose + AI roles) and `npdev ai users` the users attached to one (a generic user has none): `users assign|unassign|email|mode` became `profiles assign|unassign` and `users set --email|--profile|--generic|--mode`; the file is `users.json` (`npdev-users.v2`, env `NPDEV_USERS_FILE`; was `user-profiles.json`, `NPDEV_USER_PROFILES`) and the module `npdev_users`. A role belongs to a profile and every user of that profile pays for it in turn. The model fields named `profile` (`externalAi.prompts[]`, `agentAccess.assistant`) still name a preset: renaming a DSL keyword is a separate change. No codemod: pre-users.
+
+## 2026-12-06 — user profiles hold roles: `prompter`, `scrap-assistant`, `review`, `tester`, `bench` now use per-profile keys
+
+Four profiles (`pack-builder`, `app-builder`, `checker`, `seeder`) exist, and each of the first three holds roles (`npdev ai users report`). A call for a role runs with that profile's keys; until a key is stored for it (`npdev ai users key <profile> <provider>`) the call stops, so run `npdev ai users unassign <role>` to go back to the main key. `npdev ai usage --by user`, `npdev ai users report [--key-hint]` and `npdev ai users email` (a per-profile e-mail label, refused when two profiles share one) are new; the fallback chains of the `fast` and `deep` profiles now continue to Z.ai, Mistral and OpenRouter, and a chain target the user has no key for is skipped.
+
+## 2026-12-06 — AI catalogue: `cerebras` is now `kind: paid` (its free tier ended), and `zai`, `cohere`, `kilo` are new
+
+`npdev ai` refuses a Cerebras call without a paid opt-in, and its default model is `gpt-oss-120b` (`llama-3.3-70b` is no longer in its model list); a generated app that names `cerebras` still validates and is billed. New shipped providers: `zai` (free Flash models, key needed, app vendor), `cohere` (trial key, developer tools only), `kilo` (no key, `:free` models, developer tools only), plus the profiles `fast-zai` and `keyless`, which no binding uses.
+
+## 2026-12-06 — a `rollups[]` target field that is `required` without a `default` is now a validation error
+
+Such a model was valid before and every create of the concept answered 422 `required(<field>)` (the platform keeps a rollup target, so the client's value never reaches the rules). Add `"default": 0` to the field or drop `required`; the shipped packs and samples already carry the default (0 models in the corpus were affected).
+
+## 2026-12-05 — `reference.linkWithoutRead` together with `reference.via` is now a validation error (REG-372)
+
+A model that declared both on one reference field was valid before and is rejected now (a business-key anchor is enumerable and returns no label, so the flag only turned the field into a key-existence oracle, and the in-memory and JDBC engines disagreed on it); remove the flag or reference the target by id; this repo's corpus, the packs of the workshop and the apps of AppGen have none.
+
+## 2026-12-04 — new optional `reference.linkWithoutRead` (REG-372, additive, reopens the label oracle on opt-in fields)
+
+A single reference field may declare `"linkWithoutRead": true`: its writer may then point it at a row of the target that the writer cannot read, which the strict-read rule of 2026-11-30 (REG-336) otherwise refuses with `422 bond_target_not_found`. Tenant and existence are still checked and the writer still sees only the target's label through `/_labels`. Off by default; the schema rejects nothing already valid, and a `multiple` reference carrying it fails validation. Each use reopens the write-then-label oracle for that one field, so the author opts in per field. Needed by the live-tracking, consent-lgpd and lgpd-retention workshop packs.
+
 ## 2026-12-02 — standalone model-map pages keep their scripts compressed (REG-370)
 
 `npdev model-map bake` and the page's own **Share as page** now write one deflate-raw + base64 payload for every script but `npdev-i18n.js` and `strings.js` (about 0.7 MB instead of 1.7 MB), unpacked in the browser by the new `static/npdev-model-map/packed-loader.js` with `DecompressionStream` (Chrome and Edge 103, Firefox 113, Safari 16.4); an older browser shows a message instead of the map. `npdev model-map bake --plain` keeps the readable page. An app generated before the loader existed is baked plain. No model change.

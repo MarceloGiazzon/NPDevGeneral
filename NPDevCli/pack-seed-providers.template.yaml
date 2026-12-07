@@ -1,0 +1,65 @@
+# providers.yaml (schema_version 2), exported with the cached AI answers. It holds only provider and model names and the NAMES of
+# environment variables, never a key. The workshop runs the demo with --cache-only, so no provider is called and no key is read.
+# The rate limits below are deliberately huge: Mockuper still passes a CACHED answer through its rate limiter, so the real limits
+# (8000 tokens a minute on the free tier) would make an offline load of a few dozen cached answers wait for minutes.
+
+schema_version: 2
+
+providers:
+  - name: groq
+    base_url: "https://api.groq.com/openai/v1"
+    api_key_env: GROQ_API_KEY
+    models:
+      - id: openai/gpt-oss-120b
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        capabilities: [json_schema]
+        reasoning_effort: low
+        roles: [classifier, simples, medio, complexo]
+        priority: {classifier: 20, simples: 10, medio: 10, complexo: 10}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-11-18"
+
+  - name: gemini
+    base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+    api_key_env: GEMINI_API_KEY
+    models:
+      - id: gemini-3.5-flash-lite
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        capabilities: [json_schema]
+        roles: [classifier, simples, medio, complexo]
+        priority: {classifier: 10, simples: 20, medio: 20, complexo: 20}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-11-17"
+
+  - name: kilo
+    base_url: "https://ai-gateway.kilo.ai/api/v1"
+    keyless: true
+    models:
+      - id: kilo-auto/free
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        min_max_tokens: 1024
+        roles: [simples, medio]
+        priority: {simples: 95, medio: 95}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-12-07"
+
+routing:
+  strategy: failover
+  escalate_up: true
+  allow_downgrade: false
+
+defaults:
+  temperature: 0.8
+  request_timeout_s: 60

@@ -407,6 +407,25 @@ def lint_pack(path: Path) -> tuple[list[str], list[str]]:
 _ROLE_TOKEN = re.compile(r"role\('([A-Za-z0-9_-]+)'\)")
 _BUILTIN_PACKS = ("identity", "workspace", "tracing")   # administrator-only concepts; the label lookup never serves them
 _INFERRED_LABEL_FIELDS = ("displayName", "fullName", "name", "title", "label", "description", "email", "code")
+_TEMPLATE_PLACEHOLDER = re.compile(r"\{\{?\s*([A-Za-z0-9_]+)\s*\}\}?")   # ReferenceLabelSpec.TEMPLATE_PLACEHOLDER
+
+
+def _template_fields(ref: dict, target_fields: dict[str, dict]) -> list[str]:
+    """The placeholders of the reference's `displayTemplate` that the target declares, in order, once each (ReferenceLabelSpec.templateFields)."""
+    template = ref.get("displayTemplate")
+    if not isinstance(template, str):
+        return []
+    return list(dict.fromkeys(n for n in _TEMPLATE_PLACEHOLDER.findall(template) if n in target_fields))
+
+
+def _restricted_label_fields(names: list[str], target_fields: dict[str, dict]) -> list[str]:
+    """Of the label fields, those a label-only reader does not get: `sensitive`, or with a read rule of their own."""
+    out = []
+    for name in names:
+        shown = target_fields.get(name, {})
+        if shown.get("sensitive") is True or (isinstance(shown.get("access"), dict) and shown["access"].get("read")):
+            out.append(name)
+    return out
 
 
 def _read_roles(concept: dict) -> set[str] | None:
@@ -467,23 +486,35 @@ def lint_references(packs_dir: Path, pack_id: str) -> tuple[list[str], list[str]
                 errors.append(f"{where}.reference.displayField - '{declared}' is not a field of {target_name} (it has "
                               f"{', '.join(sorted(target_fields)[:8])}): the label would fall back to the raw id - name a real field")
                 continue
+            display_field = declared or next((n for n in _INFERRED_LABEL_FIELDS if n in target_fields), None)
+            template_fields = _template_fields(ref, target_fields)
+            # what forms the label (ReferenceLabelSpec.labelFields): the template's placeholders, else the one display field
+            label_fields = template_fields or ([display_field] if display_field else [])
+            shown_text = ", ".join(f"'{n}'" for n in label_fields) or "'the id'"
+            if ref.get("linkWithoutRead") is True:   # REG-372: this one field reopens the write-then-label oracle on purpose
+                link_restricted = _restricted_label_fields(label_fields, target_fields)
+                if link_restricted:
+                    warnings.append(f"{where}.reference.linkWithoutRead - its writers may point at ANY {target_name} of the tenant they cannot "
+                                    f"read and then see {shown_text}, of which {', '.join(f'{n!r}' for n in link_restricted)} is sensitive or has its "
+                                    f"own read rule: choose plain name fields as displayField / displayTemplate")
+                else:
+                    notes.append(f"{where} -> {target_pack}::{target_name}: linkWithoutRead - its writers may link a {target_name} they "
+                                 f"cannot read and see only {shown_text}")
             target_roles = _read_roles(target)
             missing = (source_roles if source_roles is not None else {"every signed-in user"}) - target_roles if target_roles else set()
             if not missing:
                 continue
-            label_field = declared or next((n for n in _INFERRED_LABEL_FIELDS if n in target_fields), None)
             who = ", ".join(sorted(missing))
-            if not declared:
+            if not declared and not template_fields:
                 warnings.append(f"{where}.reference - roles that read {concept['name']} but not {target_name} ({who}) see only a label, "
                                 f"and no displayField is declared: add \"displayField\" so the name they see is the one you chose")
                 continue
-            shown = target_fields[label_field]
-            restricted = shown.get("sensitive") is True or (isinstance(shown.get("access"), dict) and shown["access"].get("read"))
+            restricted = _restricted_label_fields(label_fields, target_fields)
             if restricted:
                 warnings.append(f"{where}.reference - roles that read {concept['name']} but not {target_name} ({who}) get no label: "
-                                f"'{label_field}' is sensitive or has its own read rule - choose a plain name field, or accept the raw id")
+                                f"{', '.join(f'{n!r}' for n in restricted)} is sensitive or has its own read rule - choose plain name fields, or accept the raw id")
             else:
-                notes.append(f"{where} -> {target_pack}::{target_name}: {who} see only '{label_field}' (label-only lookup)")
+                notes.append(f"{where} -> {target_pack}::{target_name}: {who} see only {shown_text} (label-only lookup)")
     return errors, warnings, notes
 
 
@@ -1157,6 +1188,15 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
     started = time.monotonic()
     import npdev_pack_probe
     probe_files = sorted((folder / "probes").glob("*.json"))
+    # A SOLUTION (a meta-pack of packs, no concept of its own) has no probes and no demo/: its members carry both. With --populate its
+    # members' demos are replayed against the app that holds them all (npdev_pack_solution_demo); the rung needs no probe to climb.
+    solution_demo, solution_note = None, ""
+    if populate:
+        import npdev_pack_solution_demo
+        try:
+            solution_demo = npdev_pack_solution_demo.load_solution_demo(folder, make_pack_finder(root, {pack_id: version}))
+        except npdev_pack_solution_demo.SolutionDemoUnavailable as exc:
+            solution_note = f"the solution's members cannot be replayed: {exc}"
     # A pack that delivered no probes gets the ones its own declarations imply (npdev_pack_probe_derive), so 'probed'
     # no longer depends on the authoring AI writing them. They are never mixed with AI-written probes.
     derived_docs: dict[str, dict] = {}
@@ -1166,12 +1206,13 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
         finder = make_pack_finder(root, {pack_id: version})
         composed = {pid: json.loads(finder(pid).read_text(encoding="utf-8")) for pid in order}
         derived_docs, derived_skipped = npdev_pack_probe_derive.derive(pack_id, composed[pack_id], composed)
-    if not probe_files and not derived_docs and not screens:
+    if not probe_files and not derived_docs and not screens and solution_demo is None:
         _step(steps, "behavior-probes", started, "skipped",
               "the pack delivered no probes/*.json and none could be derived from its declarations"
               + (f" ({'; '.join(derived_skipped[:3])})" if derived_skipped else ""))
         if populate:
-            _step(steps, "populate", started, "skipped", "the pack did not reach 'probed', and the demo is only loaded into a probed pack")
+            _step(steps, "populate", started, "skipped",
+                  solution_note or "the pack did not reach 'probed', and the demo is only loaded into a probed pack")
         return finish(status)
     docs: dict[str, dict] = {}
     shape: list[str] = []
@@ -1199,10 +1240,10 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
         _step(steps, "behavior-probes", started, "fail", conflict)
         feedback.append(f"probes - {conflict} - give each identity one role across all probe files")
         return finish("rejected")
-    if not docs:   # screens were asked for a pack that sent no probes: identities come from the roles the pack names
+    if not docs and screens:   # screens were asked for a pack that sent no probes: identities come from the roles the pack names
         import npdev_pack_screens
         users = npdev_pack_screens.default_users(roles)
-    demo = npdev_pack_populate.load_demo(folder) if populate else None
+    demo = (solution_demo or npdev_pack_populate.load_demo(folder)) if populate else None
     reader = None
     if demo is not None:
         users, clash = npdev_pack_populate.merge_users(users, demo)
@@ -1275,7 +1316,7 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
                 docs.pop(name)
         probes_ok = all(r["ok"] for rows in results.values() for r in rows)
         exposed = None
-        if demo is not None and docs and probes_ok:   # before the matrix, so the matrix and the screens read an app WITH data
+        if demo is not None and (docs or solution_demo is not None) and probes_ok:   # before the matrix, so the matrix and the screens read an app WITH data
             populate_started = time.monotonic()
             populated = _run_populate(populator or npdev_pack_populate.populate, demo, run, base_url, keys)
         elif populate and demo is None and docs and probes_ok:
@@ -1340,8 +1381,16 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
         _step(steps, "behavior-probes", started, "skipped",
               ("the probes derived from the pack's declarations were all inconclusive (" + "; ".join(inconclusive[:2]) + ")") if inconclusive
               else "the pack delivered no probes/*.json, so it cannot reach 'probed'")
-        if populate:
-            _step(steps, "populate", populate_started, "skipped", "the pack did not reach 'probed', and the demo is only loaded into a probed pack")
+        if populate and populated is not None:   # a solution: its members carry the probes, the solution carries the replay of their demos
+            feedback.extend(populated["feedback"])
+            _step(steps, "populate", populate_started, populated["result"], populated["detail"], populated.get("evidence"))
+            if populated["result"] == "fail":
+                return finish("rejected")
+            if populated["result"] == "pass":
+                status = "populated"
+        elif populate:
+            _step(steps, "populate", populate_started, "skipped",
+                  solution_note or "the pack did not reach 'probed', and the demo is only loaded into a probed pack")
     if screens:
         if shots is None:
             _step(steps, "screens", screens_started, "skipped", f"no screenshots were taken: {screens_note}")
@@ -1621,6 +1670,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     site.add_argument("--json", action="store_true")
     import npdev_pack_slice
     npdev_pack_slice.add_arguments(sub)
+    import npdev_pack_seed
+    npdev_pack_seed.add_arguments(sub)
 
 
 def main(cli, args: argparse.Namespace) -> int:
@@ -1641,8 +1692,11 @@ def main(cli, args: argparse.Namespace) -> int:
     if command in ("slice", "take", "trials"):
         import npdev_pack_slice
         return npdev_pack_slice.main(cli, args, command)
+    if command == "seed":
+        import npdev_pack_seed
+        return npdev_pack_seed.main(cli, args, command)
     if command != "ingest":
-        print("usage: npdev pack workshop ingest [<zip> ...] [--downloads] | test <packId>[@version] | status [--batch id] | feedback <batch> | promote <pack>@<version> --confirm | scan [<pack>[@version]] [--latest] [--fix] | site --out <dir> --assets-from <app> [--only <pack> ...] | slice <packId> | take <answer> | trials", file=sys.stderr)
+        print("usage: npdev pack workshop ingest [<zip> ...] [--downloads] | test <packId>[@version] | status [--batch id] | feedback <batch> | promote <pack>@<version> --confirm | scan [<pack>[@version]] [--latest] [--fix] | site --out <dir> --assets-from <app> [--only <pack> ...] | slice <packId> | take <answer> | trials | seed <pack>@<version> [--plan-only] | seed --unseeded | seed --summary", file=sys.stderr)
         return 2
     root = workshop_root(cli, args.root)
     zips = [Path(z) for z in args.zips]

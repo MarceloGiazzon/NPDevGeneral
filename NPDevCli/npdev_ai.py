@@ -1,7 +1,7 @@
-"""`npdev ai providers|models|profiles|bind|bindings|reset|validate` -- read and edit the AI configuration.
+"""`npdev ai providers|models|presets|bind|bindings|reset|validate` -- read and edit the AI configuration.
 
 Every edit goes to the user's overlay (npdev_ai_config.mine_path()), never to the shipped catalogue, and is
-validated against the merged view before the file is replaced: a change that would leave a profile
+validated against the merged view before the file is replaced: a change that would leave a preset
 pointing at nothing is refused. The Manager's AI Providers tab drives these same commands with --json.
 Keys are not handled here -- `npdev providers add|remove` owns them.
 """
@@ -48,7 +48,7 @@ def provider_rows(config, key_sources: dict | None = None) -> list[dict]:
     rows = []
     for pid, entry in sorted(config.providers.items()):
         row = {**entry, **_origin(config, "providers", pid), "disabled": bool(entry.get("disabled")),
-               "models": len(config.models_of(pid))}
+               "models": len(config.models_of(pid)), "trainsOnPrompts": config.trains_on_prompts(pid)}
         if key_sources is not None:
             row["keySource"] = key_sources.get(pid, "missing" if entry.get("needsKey") else "none-needed")
         rows.append(row)
@@ -68,13 +68,13 @@ def model_rows(config, provider_id: str | None = None, include_inactive: bool = 
     return rows
 
 
-def profile_rows(config) -> list[dict]:
-    return [{**entry, **_origin(config, "profiles", name), "problem": config.profile_problem(name)}
-            for name, entry in sorted(config.profiles.items())]
+def preset_rows(config) -> list[dict]:
+    return [{**entry, **_origin(config, "presets", name), "problem": config.preset_problem(name)}
+            for name, entry in sorted(config.presets.items())]
 
 
 def binding_rows(config) -> list[dict]:
-    return [{"feature": feature, "profiles": names, **_origin(config, "bindings", feature)}
+    return [{"feature": feature, "presets": names, **_origin(config, "bindings", feature)}
             for feature, names in sorted(config.bindings.items())]
 
 
@@ -131,7 +131,7 @@ def edit_model(document: dict, args) -> dict:
     return aicfg.upsert_mine(document, "models", entry)
 
 
-def edit_profile(document: dict, args) -> dict:
+def edit_preset(document: dict, args) -> dict:
     entry = {"name": args.name}
     for flag, name in (("description", "description"), ("provider", "provider"), ("model", "model"),
                        ("account", "account"), ("effort", "effort"), ("max_tokens", "maxTokens"),
@@ -142,7 +142,7 @@ def edit_profile(document: dict, args) -> dict:
     fallback = _csv(getattr(args, "fallback", None))
     if fallback is not None:
         entry["fallback"] = fallback
-    return aicfg.upsert_mine(document, "profiles", entry)
+    return aicfg.upsert_mine(document, "presets", entry)
 
 
 def _require_provider(config, provider_id: str) -> None:
@@ -160,28 +160,28 @@ def set_disabled(document: dict, config, section: str, key, disabled: bool) -> d
             raise AiConfigError(f"unknown model {key[0]}/{key[1]}")
         return aicfg.upsert_mine(document, section, {"provider": key[0], "id": key[1], "enabled": not disabled})
     else:
-        config.profile(key)
+        config.preset(key)
         entry = {"name": key}
     entry["disabled"] = disabled
     return aicfg.upsert_mine(document, section, entry)
 
 
-def remove_profile(document: dict, config, name: str) -> dict:
-    """A profile of your own is deleted; a shipped one can only be disabled (it comes back with every release)."""
-    config.profile(name)
-    if config.origin.get(("profiles", name), {}).get("source") in ("shipped", "overridden"):
-        raise AiConfigError(f"{name!r} is a shipped profile: use `npdev ai profiles disable {name}` instead")
-    aicfg.reset_mine(document, "profiles", name)
+def remove_preset(document: dict, config, name: str) -> dict:
+    """A preset of your own is deleted; a shipped one can only be disabled (it comes back with every release)."""
+    config.preset(name)
+    if config.origin.get(("presets", name), {}).get("source") in ("shipped", "overridden"):
+        raise AiConfigError(f"{name!r} is a shipped preset: use `npdev ai presets disable {name}` instead")
+    aicfg.reset_mine(document, "presets", name)
     return document
 
 
-def bind(document: dict, config, feature: str, profiles: list[str]) -> dict:
+def bind(document: dict, config, feature: str, presets: list[str]) -> dict:
     aicfg.check_feature(feature)
-    if not profiles:
-        raise AiConfigError("bind needs at least one profile")
-    for name in profiles:
-        config.profile(name)
-    document.setdefault("bindings", {})[feature] = profiles
+    if not presets:
+        raise AiConfigError("bind needs at least one preset")
+    for name in presets:
+        config.preset(name)
+    document.setdefault("bindings", {})[feature] = presets
     return document
 
 
@@ -245,11 +245,11 @@ def add_arguments(ai_sub) -> None:
         p.add_argument("model")
         json_flag(p)
 
-    profiles = ai_sub.add_parser("profiles", help="List or change profiles (provider + model + effort).")
-    json_flag(profiles)
-    prsub = profiles.add_subparsers(dest="ai_action")
+    presets = ai_sub.add_parser("presets", help="List or change presets (provider + model + effort).")
+    json_flag(presets)
+    prsub = presets.add_subparsers(dest="ai_action")
     for verb in ("add", "set"):
-        p = prsub.add_parser(verb, help="Add a profile, or change one (a shipped one is overridden).")
+        p = prsub.add_parser(verb, help="Add a preset, or change one (a shipped one is overridden).")
         p.add_argument("name")
         p.add_argument("--description")
         p.add_argument("--provider")
@@ -258,10 +258,10 @@ def add_arguments(ai_sub) -> None:
         p.add_argument("--effort", choices=list(aicfg.EFFORT_LEVELS))
         p.add_argument("--max-tokens", type=int)
         p.add_argument("--temperature", type=float)
-        p.add_argument("--fallback", help="Comma-separated profile names, tried in order.")
+        p.add_argument("--fallback", help="Comma-separated preset names, tried in order.")
         json_flag(p)
     for verb in ("disable", "enable", "remove"):
-        p = prsub.add_parser(verb, help=f"{verb.capitalize()} a profile.")
+        p = prsub.add_parser(verb, help=f"{verb.capitalize()} a preset.")
         p.add_argument("name")
         json_flag(p)
 
@@ -269,7 +269,7 @@ def add_arguments(ai_sub) -> None:
                                               "on this machine, or on --host, and list their models.")
     detect.add_argument("--host", action="append", help="Also probe this host (repeatable). Default: loopback only.")
     detect.add_argument("--add", action="store_true", help="Record what was found as keyless local providers, "
-                                                           "and point the offline profile at it.")
+                                                           "and point the offline preset at it.")
     detect.add_argument("--pick", action="append", metavar="PROVIDER/MODEL", help="With --add: only these models.")
     detect.add_argument("--timeout", type=float, default=1.0)
     json_flag(detect)
@@ -280,16 +280,16 @@ def add_arguments(ai_sub) -> None:
     app.add_argument("--model", required=True, help="The app's model.json.")
     json_flag(app)
 
-    bindings = ai_sub.add_parser("bindings", help="Which profiles each feature uses.")
+    bindings = ai_sub.add_parser("bindings", help="Which presets each feature uses.")
     json_flag(bindings)
-    bind_p = ai_sub.add_parser("bind", help="Set the profiles a feature uses, in failover order.")
+    bind_p = ai_sub.add_parser("bind", help="Set the presets a feature uses, in failover order.")
     bind_p.add_argument("feature", help=f"{', '.join(aicfg.FEATURES)}, or app:<name>")
-    bind_p.add_argument("profiles", help="Comma-separated profile names.")
+    bind_p.add_argument("presets", help="Comma-separated preset names.")
     json_flag(bind_p)
 
     reset = ai_sub.add_parser("reset", help="Return an entry (or some fields) to the shipped value.")
-    reset.add_argument("section", choices=["provider", "model", "profile", "binding"])
-    reset.add_argument("key", help="provider id, <provider>/<model>, profile name, or feature")
+    reset.add_argument("section", choices=["provider", "model", "preset", "binding"])
+    reset.add_argument("key", help="provider id, <provider>/<model>, preset name, or feature")
     reset.add_argument("--field", action="append", help="Only this field (repeatable).")
     json_flag(reset)
 
@@ -312,14 +312,16 @@ def add_arguments(ai_sub) -> None:
     json_flag(context)
 
     def target_flags(p):
-        p.add_argument("--profile")
+        p.add_argument("--preset")
         p.add_argument("--feature", help=f"Resolve through the feature's binding ({', '.join(aicfg.FEATURES)}, app:<name>).")
         p.add_argument("--provider")
         p.add_argument("--model", help="With --provider (default: the provider's defaultModel).")
-        p.add_argument("--effort", choices=list(aicfg.EFFORT_LEVELS), help="Override the profile's effort for this run.")
+        p.add_argument("--effort", choices=list(aicfg.EFFORT_LEVELS), help="Override the preset's effort for this run.")
         p.add_argument("--max-tokens", type=int)
         p.add_argument("--account", help="Use this stored key of the provider (<provider>:<account>).")
         p.add_argument("--allow-paid", action="store_true", help="Permit a paid call for this direct run.")
+        p.add_argument("--synthetic-data", action="store_true",
+                       help="Say the prompt carries no real data: lets a synthetic-only provider (keyless Kilo) answer it.")
         p.add_argument("--timeout", type=float, default=120.0)
         json_flag(p)
 
@@ -331,14 +333,17 @@ def add_arguments(ai_sub) -> None:
     complete.add_argument("--system-file")
     complete.add_argument("--json-schema", metavar="FILE", help="Ask for one JSON value valid against this schema.")
 
-    test = ai_sub.add_parser("test", help="Send a one-word prompt through a profile (and its fallbacks).")
-    test.add_argument("profile")
+    test = ai_sub.add_parser("test", help="Send a one-word prompt through a preset (and its fallbacks).")
+    test.add_argument("preset")
     test.add_argument("--allow-paid", action="store_true")
     test.add_argument("--timeout", type=float, default=60.0)
     json_flag(test)
 
     usage = ai_sub.add_parser("usage", help="What the AI calls cost: calls, tokens and estimated USD, never prompts.")
     usage.add_argument("--since", help="ISO date (default: the start of this month, UTC).")
+    usage.add_argument("--by", choices=("feature", "user"), default="feature",
+                       help="feature (default): calls and USD per feature; user: each user's performance "
+                            "(calls, success rate, seconds, retries, time spent waiting on limits).")
     json_flag(usage)
 
     spend = ai_sub.add_parser("spend", help="The spend guard: which features may make paid calls, monthly cap.")
@@ -355,42 +360,81 @@ def add_arguments(ai_sub) -> None:
     import npdev_relay  # `npdev ai relay ...`: the browser-chat engine (prompt, ingest)
     npdev_relay.add_arguments(ai_sub)
 
-    users = ai_sub.add_parser("users", help="User profiles: whose keys pay for which AI work. Without a subcommand: "
-                                            "list them and say which key each role uses.")
+    users = ai_sub.add_parser("users", help="Users: who uses NPDev and whose keys pay for which AI work. Without a "
+                                            "subcommand: list them with the profile each one belongs to.")
     json_flag(users)
     usub = users.add_subparsers(dest="ai_action")
-    p = usub.add_parser("add", help="Create a user profile and, right away, store its provider keys (hidden prompt). "
+    p = usub.add_parser("add", help="Create a user and, right away, store its provider keys (hidden prompt). "
                                     "Without --key, a terminal asks which providers to store a key for.")
     p.add_argument("id", help="Letters, digits, '-' or '_' (also the key account name).")
     p.add_argument("--name", help="Display name.")
+    p.add_argument("--email", help="The e-mail this user signs up with at every provider (a label, never a "
+                                   "password; no two users may share one).")
+    p.add_argument("--profile", help="The profile (type of user) this user belongs to. Without it the user is generic.")
+    p.add_argument("--mode", help="How this user works now (business, commercial, qa or technical).")
     p.add_argument("--key", action="append", metavar="PROVIDER",
-                   help="Store this profile's key for PROVIDER (repeatable), e.g. --key gemini --key groq.")
+                   help="Store this user's key for PROVIDER (repeatable), e.g. --key gemini --key groq.")
     json_flag(p)
-    p = usub.add_parser("key", help="Store or replace one provider key of an existing profile (hidden prompt).")
+    p = usub.add_parser("set", help="Change a user: name, e-mail, profile, working mode. Only what you give changes.")
+    p.add_argument("id")
+    p.add_argument("--name", help="Display name.")
+    p.add_argument("--email", help="name@domain (a label; no two users may share one).")
+    p.add_argument("--clear-email", action="store_true", help="Remove the stored e-mail.")
+    p.add_argument("--profile", help="Attach the user to this profile.")
+    p.add_argument("--generic", action="store_true", help="Detach the user from its profile (no profile: no roles).")
+    p.add_argument("--mode", help="How this user works now: business (default), commercial, qa or technical. Emphasis "
+                                  "only: it changes what an AI review checks, never what is allowed. (NPDEV_MODE "
+                                  "overrides it for one shell.)")
+    p.add_argument("--clear-mode", action="store_true", help="Back to the profile's mode, then the default.")
+    json_flag(p)
+    p = usub.add_parser("key", help="Store or replace one provider key of an existing user (hidden prompt).")
     p.add_argument("id")
     p.add_argument("provider")
     json_flag(p)
-    p = usub.add_parser("remove", help="Delete a user profile (its stored keys stay in the vault).")
-    p.add_argument("id")
+    p = usub.add_parser("report", help="Every user with its profile and the services (providers) it has a key for, "
+                                       "where each key comes from, and the models behind them.")
+    p.add_argument("--key-hint", action="store_true",
+                   help="Also show the first and last four characters of each stored key (off unless asked; never for "
+                        "a key shorter than 24 characters).")
     json_flag(p)
-    p = usub.add_parser("use", help="Make a profile the active one: every AI call on this machine uses its keys. "
+    p = usub.add_parser("remove", help="Delete a user and the provider keys stored for it (a later user with the "
+                                       "same id must not inherit another account's keys).")
+    p.add_argument("id")
+    p.add_argument("--keep-keys", action="store_true", help="Leave the user's stored keys in the key store.")
+    json_flag(p)
+    p = usub.add_parser("use", help="Make a user the active one: every AI call on this machine uses its keys. "
                                     f"({'NPDEV_AI_USER'} overrides it for one shell.)")
     p.add_argument("id")
     json_flag(p)
-    p = usub.add_parser("anonymous", help="No active profile: the roles decide, otherwise the main key.")
+    p = usub.add_parser("anonymous", help="No active user: the roles decide, otherwise the main key.")
     json_flag(p)
-    p = usub.add_parser("mode", help="Set how a person works now: business (default), commercial, qa or technical. "
-                                     "Emphasis only: it changes what an AI review checks, never what is allowed. "
-                                     "(NPDEV_MODE overrides it for one shell; `--clear` goes back to the default.)")
+
+    profiles = ai_sub.add_parser("profiles", help="Profiles: the TYPES of user (pack, app, check, seed, tester, ...) "
+                                                  "and the AI work each one pays for. Without a subcommand: list them.")
+    json_flag(profiles)
+    pfsub = profiles.add_subparsers(dest="ai_action")
+    p = pfsub.add_parser("add", help="Create a profile, defined by its purpose.")
+    p.add_argument("id", help="Letters, digits, '-' or '_'.")
+    p.add_argument("--name", help="Display name.")
+    p.add_argument("--purpose", help="What this kind of user is for, in one sentence.")
+    p.add_argument("--mode", help="The working mode its users start from (business, commercial, qa or technical).")
+    json_flag(p)
+    p = pfsub.add_parser("set", help="Change a profile. Only what you give changes.")
     p.add_argument("id")
-    p.add_argument("mode", nargs="?", help="business, commercial, qa or technical.")
-    p.add_argument("--clear", action="store_true", help="Remove the stored mode.")
+    p.add_argument("--name", help="Display name.")
+    p.add_argument("--purpose", help="What this kind of user is for ('' removes it).")
+    p.add_argument("--mode", help="The working mode its users start from.")
+    p.add_argument("--clear-mode", action="store_true", help="Remove the profile's mode.")
     json_flag(p)
-    p = usub.add_parser("assign", help="Give a role (a feature: bench, review, ...) to a profile: its keys pay for that work.")
+    p = pfsub.add_parser("remove", help="Delete a profile. Its users must be moved first, or --detach makes them generic.")
+    p.add_argument("id")
+    p.add_argument("--detach", action="store_true", help="Make the profile's users generic instead of refusing.")
+    json_flag(p)
+    p = pfsub.add_parser("assign", help="Give a role (a feature: bench, review, ...) to a profile: the keys of its users pay for that work.")
     p.add_argument("id")
     p.add_argument("role")
     json_flag(p)
-    p = usub.add_parser("unassign", help="Take a role away from whoever holds it.")
+    p = pfsub.add_parser("unassign", help="Take a role away from whichever profile holds it.")
     p.add_argument("role")
     json_flag(p)
 
@@ -401,8 +445,8 @@ def argparse_bool():
     return argparse.BooleanOptionalAction
 
 
-COMMANDS = ("providers", "models", "profiles", "bindings", "bind", "reset", "validate", "complete", "test",
-            "usage", "spend", "detect", "app", "context", "relay", "users")
+COMMANDS = ("providers", "models", "presets", "bindings", "bind", "reset", "validate", "complete", "test",
+            "usage", "spend", "detect", "app", "context", "relay", "users", "profiles")
 
 
 def run(args) -> int:
@@ -416,24 +460,26 @@ def run(args) -> int:
             return _run_context(args)
         if command == "users":
             return _run_users(args, action)
+        if command == "profiles":
+            return _run_profiles(args, action)
         config = aicfg.load()
         if command == "validate":
             return _answer(args, {"ok": True, "mine": str(aicfg.mine_path()), "providers": len(config.providers),
-                                  "models": len(config.models), "profiles": len(config.profiles)},
+                                  "models": len(config.models), "presets": len(config.presets)},
                            f"ok: {len(config.providers)} providers, {len(config.models)} models, "
-                           f"{len(config.profiles)} profiles (overlay: {aicfg.mine_path()})")
+                           f"{len(config.presets)} presets (overlay: {aicfg.mine_path()})")
         if command == "providers" and action is None:
             rows = provider_rows(config, _key_sources())
             return _answer(args, {"ok": True, "providers": rows}, _table(rows, ("id", "kind", "protocol", "source", "keySource", "baseUrl")))
         if command == "models" and action is None:
             rows = model_rows(config, args.provider_filter, args.all)
             return _answer(args, {"ok": True, "models": rows}, _table(rows, ("provider", "id", "source", "active", "paid", "effortLevels", "price")))
-        if command == "profiles" and action is None:
-            rows = profile_rows(config)
-            return _answer(args, {"ok": True, "profiles": rows}, _table(rows, ("name", "provider", "model", "effort", "fallback", "source", "problem")))
+        if command == "presets" and action is None:
+            rows = preset_rows(config)
+            return _answer(args, {"ok": True, "presets": rows}, _table(rows, ("name", "provider", "model", "effort", "fallback", "source", "problem")))
         if command == "bindings":
             rows = binding_rows(config)
-            return _answer(args, {"ok": True, "bindings": rows}, _table(rows, ("feature", "profiles", "source")))
+            return _answer(args, {"ok": True, "bindings": rows}, _table(rows, ("feature", "presets", "source")))
 
         if command in ("complete", "test"):
             return _run_call(args, config)
@@ -442,6 +488,12 @@ def run(args) -> int:
 
             since = args.since or npdev_ai_client.month_start()
             log = npdev_ai_client.UsageLog()
+            if args.by == "user":
+                import npdev_ai_report
+
+                data = {"ok": True, "since": since, "log": str(log.path),
+                        **npdev_ai_client.summarize_by_user(log.records(since))}
+                return _answer(args, data, npdev_ai_report.format_usage_by_user(data, since))
             summary = {"ok": True, "since": since, "log": str(log.path), **npdev_ai_client.summarize(log.records(since))}
             text = _table(summary["rows"], ("feature", "provider", "model", "calls", "failed", "inTok", "outTok", "estUsd"))
             text += f"\nestimated total since {since}: ${summary['estUsd']:.4f}"
@@ -476,7 +528,7 @@ def run(args) -> int:
                 added = npdev_ai_discovery.add_detected(document, config, found, set(args.pick or []) or None)
                 if added:
                     payload.update(added=added, file=str(aicfg.write_mine(document)))
-                    text += f"\nadded {len(added)} model(s); offline profile -> {aicfg.load().profile('offline')['model']}"
+                    text += f"\nadded {len(added)} model(s); offline preset -> {aicfg.load().preset('offline')['model']}"
             return _answer(args, payload, text)
         if command == "models" and action == "refresh":
             import npdev_ai_client
@@ -542,21 +594,21 @@ def run(args) -> int:
             else:
                 set_disabled(document, config, "models", key, action == "disable")
             subject = f"model {args.provider}/{args.model}"
-        elif command == "profiles":
+        elif command == "presets":
             if action in ("add", "set"):
-                if action == "add" and args.name in config.profiles:
-                    raise AiConfigError(f"profile {args.name!r} exists: use `npdev ai profiles set {args.name}`")
-                edit_profile(document, args)
+                if action == "add" and args.name in config.presets:
+                    raise AiConfigError(f"preset {args.name!r} exists: use `npdev ai presets set {args.name}`")
+                edit_preset(document, args)
             elif action == "remove":
-                remove_profile(document, config, args.name)
+                remove_preset(document, config, args.name)
             else:
-                set_disabled(document, config, "profiles", args.name, action == "disable")
-            subject = f"profile {args.name}"
+                set_disabled(document, config, "presets", args.name, action == "disable")
+            subject = f"preset {args.name}"
         elif command == "bind":
-            bind(document, config, args.feature, _csv(args.profiles) or [])
+            bind(document, config, args.feature, _csv(args.presets) or [])
             subject = f"binding {args.feature}"
         elif command == "reset":
-            section = {"provider": "providers", "model": "models", "profile": "profiles", "binding": "bindings"}[args.section]
+            section = {"provider": "providers", "model": "models", "preset": "presets", "binding": "bindings"}[args.section]
             key = _model_key(args.key) if section == "models" else args.key
             changed = aicfg.reset_mine(document, section, key, args.field)
             if not changed:
@@ -663,9 +715,9 @@ def _run_context(args) -> int:
     mode, _why = _context_mode()
     if mode != _default_mode():
         # Only a non-default mode adds text (the default costs nothing): what a review of this app should check first.
-        import npdev_user_profiles as _profiles
+        import npdev_users as _users
 
-        bundle += f"\n\n## Working mode: {mode}\n{_profiles.mode_focus(mode)}\n"
+        bundle += f"\n\n## Working mode: {mode}\n{_users.mode_focus(mode)}\n"
         payload["bytes"] = len(bundle.encode("utf-8"))
         payload["mode"] = mode
     if args.output:
@@ -706,9 +758,9 @@ def _run_call(args, config) -> int:
 
     try:
         if args.ai_command == "test":
-            result = npdev_ai_client.complete(config, "Reply with the single word OK", profile=args.profile,
+            result = npdev_ai_client.complete(config, "Reply with the single word OK", preset=args.preset,
                                               max_tokens=npdev_ai_client.TEST_MAX_TOKENS, allow_paid=args.allow_paid, timeout=args.timeout,
-                                              backoff=())
+                                              backoff=(), synthetic=True)   # the ping prompt is fixed: nothing real in it
         else:
             schema_text = _read_text(args.json_schema)
             try:
@@ -717,9 +769,9 @@ def _run_call(args, config) -> int:
                 raise AiConfigError(f"--json-schema is not valid JSON: {exc}") from None
             result = npdev_ai_client.complete(
                 config, _read_text(args.prompt_file) or "", system=_read_text(args.system_file), json_schema=schema,
-                profile=args.profile, feature=args.feature, provider=args.provider, model=args.model,
+                preset=args.preset, feature=args.feature, provider=args.provider, model=args.model,
                 effort=args.effort, max_tokens=args.max_tokens, account=args.account, allow_paid=args.allow_paid,
-                timeout=args.timeout)
+                synthetic=args.synthetic_data, timeout=args.timeout)
     except npdev_ai_client.AiCallError as exc:
         result = {"ok": False, "error": str(exc)}
     if getattr(args, "json", False):
@@ -728,18 +780,28 @@ def _run_call(args, config) -> int:
         for warning in result.get("warnings") or []:
             print(f"warning: {warning}", file=sys.stderr)
         print(result["text"] if args.ai_command == "complete" else
-              f"ok: {result['profile'] or result['provider']} -> {result['provider']}/{result['model']} "
+              f"ok: {result['preset'] or result['provider']} -> {result['provider']}/{result['model']} "
               f"answered in {result['seconds']}s")
     else:
         print(f"error: {result['error']}", file=sys.stderr)
     return 0 if result["ok"] else 1
 
 
-def _run_users(args, action) -> int:
-    """`npdev ai users ...` -- user profiles (npdev_user_profiles). Keys are never read, written or shown here."""
-    import npdev_providers
-    import npdev_user_profiles as users
+def _users_failure(args, exc) -> int:
+    if getattr(args, "json", False):
+        print(json.dumps({"ok": False, "error": str(exc)}))
+    else:
+        print(f"error: {exc}", file=sys.stderr)
+    return 2
 
+
+def _run_users(args, action) -> int:
+    """`npdev ai users ...` -- users (npdev_users). A key is shown nowhere here, except the masked first-and-last-four
+    hint of `report --key-hint`, which is off unless asked."""
+    import npdev_providers
+    import npdev_users as users
+
+    extra: dict = {}
     try:
         document = users.read()
         if action == "add":
@@ -748,72 +810,119 @@ def _run_users(args, action) -> int:
                 wanted = _ask_providers()
             for provider_id in wanted:   # check every provider before anything is created or stored
                 _key_provider(provider_id)
-            users.add(document, args.id, args.name)
+            mode = users.check_mode(args.mode) if args.mode else None
+            users.add_user(document, args.id, args.name, args.email, args.profile)
+            if mode:
+                users.set_user(document, args.id, mode=mode)
             stored = _store_user_keys(args.id, wanted)
-            subject = (f"added user profile {args.id}; keys stored: {', '.join(stored) or 'none'}"
+            subject = (f"added user {args.id} ({'profile ' + args.profile if args.profile else 'generic'}); "
+                       f"keys stored: {', '.join(stored) or 'none'}"
                        + ("" if stored else f" (add one: npdev ai users key {args.id} <provider>)"))
+        elif action == "set":
+            if args.email and args.clear_email:
+                raise users.UserError("give --email or --clear-email, not both")
+            if args.mode and args.clear_mode:
+                raise users.UserError("give --mode or --clear-mode, not both")
+            if not any((args.name, args.email, args.clear_email, args.profile, args.generic, args.mode, args.clear_mode)):
+                raise users.UserError("give something to change: --name, --email or --clear-email, --profile or "
+                                      "--generic, --mode or --clear-mode")
+            users.set_user(document, args.id, display_name=args.name, email=args.email, clear_email=args.clear_email,
+                           profile=args.profile, generic=args.generic, mode=args.mode, clear_mode=args.clear_mode)
+            subject = f"updated user {args.id}"
         elif action == "key":
             _key_provider(args.provider)
-            users.require_profile(document, args.id)
+            users.require_user(document, args.id)
             _store_user_keys(args.id, [args.provider])
             subject = f"stored the {args.provider} key of {args.id}"
             return _answer(args, {"ok": True, "changed": True}, subject)
+        elif action == "report":
+            import npdev_ai_report
+
+            data = npdev_ai_report.report(aicfg.load(), document, show_hint=args.key_hint)
+            return _answer(args, data, npdev_ai_report.format_report(data))
         elif action == "remove":
-            users.remove(document, args.id)
-            subject = f"removed user profile {args.id}"
+            users.require_user(document, args.id)
+            dropped = [] if args.keep_keys else _remove_user_keys(args.id)
+            extra["removedKeys"] = dropped
+            users.remove_user(document, args.id)
+            subject = f"removed user {args.id}" + (f" and its stored keys: {', '.join(dropped)}" if dropped else "")
         elif action == "use":
             users.use(document, args.id)
-            subject = f"{args.id} is now the active profile: every AI call on this machine uses its keys"
+            subject = f"{args.id} is now the active user: every AI call on this machine uses its keys"
         elif action == "anonymous":
             users.use(document, None)
-            subject = "no active profile: roles decide, otherwise the main key"
-        elif action == "mode":
-            if not args.clear and not args.mode:
-                raise users.UserProfileError("give a mode (" + ", ".join(users.modes()["modes"]) + ") or --clear")
-            users.set_mode(document, args.id, None if args.clear else args.mode)
-            subject = (f"{args.id} is back to the default mode" if args.clear
-                       else f"{args.id} now works in {args.mode.strip().lower()} mode")
-        elif action == "assign":
-            users.assign_role(document, args.id, args.role)
-            subject = f"role {args.role} now uses the keys of {args.id}"
-        elif action == "unassign":
-            holder = users.unassign_role(document, args.role)
-            subject = f"role {args.role} " + (f"taken from {holder}" if holder else "had no holder")
+            subject = "no active user: roles decide, otherwise the main key"
         else:
             active = users.active_name(document)
-            rows = [{"id": name, "displayName": entry.get("displayName"), "active": name == active,
-                     "mode": entry.get("mode") or users.modes()["default"],
-                     "aiRoles": entry.get("aiRoles") or []} for name, entry in sorted(document["profiles"].items())]
+            rows = [{"id": name, "displayName": entry.get("displayName"), "email": entry.get("email"),
+                     "profile": entry.get("profile"), "active": name == active,
+                     "mode": users.effective_mode(document, name)[0],
+                     "aiRoles": (document["profiles"].get(entry.get("profile")) or {}).get("aiRoles") or []}
+                    for name, entry in sorted(document["users"].items())]
             mode, mode_why = users.active_mode(document)
-            payload = {"ok": True, "file": str(users.path()), "active": active, "profiles": rows,
+            payload = {"ok": True, "file": str(users.path()), "active": active, "users": rows,
                        "activeMode": mode, "activeModeWhy": mode_why}
-            text = _table(rows, ("id", "displayName", "active", "mode", "aiRoles")) + \
+            text = _table(rows, ("id", "displayName", "email", "profile", "active", "mode", "aiRoles")) + \
                 f"\nactive: {active or 'none (anonymous: roles decide, otherwise the main key)'}" + \
                 f"\nmode: {mode} ({mode_why})"
             return _answer(args, payload, text)
         file = users.write(document)
-        return _answer(args, {"ok": True, "changed": True, "file": str(file)}, f"{subject} ({file})")
-    except (users.UserProfileError, npdev_providers.ProviderError) as exc:
-        if getattr(args, "json", False):
-            print(json.dumps({"ok": False, "error": str(exc)}))
+        return _answer(args, {"ok": True, "changed": True, "file": str(file), **extra}, f"{subject} ({file})")
+    except (users.UserError, npdev_providers.ProviderError) as exc:
+        return _users_failure(args, exc)
+
+
+def _run_profiles(args, action) -> int:
+    """`npdev ai profiles ...` -- the types of user (npdev_users)."""
+    import npdev_users as users
+
+    try:
+        document = users.read()
+        if action == "add":
+            users.add_profile(document, args.id, args.name, args.purpose, args.mode)
+            subject = f"added profile {args.id}"
+        elif action == "set":
+            if args.mode and args.clear_mode:
+                raise users.UserError("give --mode or --clear-mode, not both")
+            if not any((args.name, args.purpose is not None, args.mode, args.clear_mode)):
+                raise users.UserError("give something to change: --name, --purpose, --mode or --clear-mode")
+            users.set_profile(document, args.id, display_name=args.name, purpose=args.purpose, mode=args.mode,
+                              clear_mode=args.clear_mode)
+            subject = f"updated profile {args.id}"
+        elif action == "remove":
+            detached = users.remove_profile(document, args.id, args.detach)
+            subject = f"removed profile {args.id}" + (f"; now generic: {', '.join(detached)}" if detached else "")
+        elif action == "assign":
+            users.assign_role(document, args.id, args.role)
+            subject = f"role {args.role} now uses the keys of the users of profile {args.id}"
+        elif action == "unassign":
+            holder = users.unassign_role(document, args.role)
+            subject = f"role {args.role} " + (f"taken from profile {holder}" if holder else "had no holder")
         else:
-            print(f"error: {exc}", file=sys.stderr)
-        return 2
+            rows = [{"id": name, "displayName": entry.get("displayName"), "purpose": entry.get("purpose"),
+                     "mode": entry.get("mode"), "aiRoles": entry.get("aiRoles") or [],
+                     "users": users.users_of(document, name)} for name, entry in sorted(document["profiles"].items())]
+            return _answer(args, {"ok": True, "file": str(users.path()), "profiles": rows},
+                           _table(rows, ("id", "displayName", "purpose", "mode", "aiRoles", "users")))
+        file = users.write(document)
+        return _answer(args, {"ok": True, "changed": True, "file": str(file)}, f"{subject} ({file})")
+    except users.UserError as exc:
+        return _users_failure(args, exc)
 
 
 def _default_mode() -> str:
-    import npdev_user_profiles as users
+    import npdev_users as users
 
     return users.modes()["default"]
 
 
 def _context_mode() -> tuple[str, str]:
-    """The working mode for `ai context`; a broken profiles file never blocks building the context."""
-    import npdev_user_profiles as users
+    """The working mode for `ai context`; a broken users file never blocks building the context."""
+    import npdev_users as users
 
     try:
         return users.active_mode()
-    except users.UserProfileError as exc:
+    except users.UserError as exc:
         if (os.environ.get(users.MODE_ENV) or "").strip():
             raise AiConfigError(str(exc)) from None   # a typo in NPDEV_MODE must be seen
         return _default_mode(), "default"
@@ -840,8 +949,24 @@ def _ask_providers() -> list[str]:
             chosen.append(answer)
 
 
-def _store_user_keys(profile_id: str, providers: list[str]) -> list[str]:
-    """Hidden prompt per provider, then the vault under `<provider>:<profile_id>`. The key is never printed."""
+def _remove_user_keys(user_id: str) -> list[str]:
+    """Delete every key stored for this user (`<provider>:<user_id>`); the providers whose key went. A machine with no
+    key store has nothing to delete."""
+    import npdev_providers as prov
+
+    vault = prov.Vault()
+    if not vault.path.exists():
+        return []
+    dropped = []
+    for key_id in sorted(vault.ids()):
+        provider_id, _, account = key_id.partition(":")
+        if account == user_id and vault.remove(key_id):
+            dropped.append(provider_id)
+    return dropped
+
+
+def _store_user_keys(user_id: str, providers: list[str]) -> list[str]:
+    """Hidden prompt per provider, then the vault under `<provider>:<user_id>`. The key is never printed."""
     import getpass
 
     import npdev_providers as prov
@@ -852,8 +977,8 @@ def _store_user_keys(profile_id: str, providers: list[str]) -> list[str]:
     stored = []
     for provider_id in providers:
         entry = _key_provider(provider_id)
-        key = getpass.getpass(f"{entry['name']} API key for {profile_id} (input hidden; get one at {entry['signupUrl']}): ").strip()
-        vault.set(prov.account_key_id(provider_id, profile_id), key)
+        key = getpass.getpass(f"{entry['name']} API key for {user_id} (input hidden; get one at {entry['signupUrl']}): ").strip()
+        vault.set(prov.account_key_id(provider_id, user_id), key)
         stored.append(provider_id)
     return stored
 

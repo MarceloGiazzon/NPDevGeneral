@@ -3516,6 +3516,15 @@
               }
             }
           }
+        },
+        {
+          "name": "GET /v3/api-docs without a key is refused: the spec names every concept, field and write role, so it asks for an ADMIN credential (the step above is the positive control)",
+          "method": "GET",
+          "path": "/v3/api-docs",
+          "auth": "none",
+          "expect": {
+            "status": 401
+          }
         }
       ]
     },

@@ -317,10 +317,23 @@ def populate(demo: dict, run: Path, base_url: str, keys: dict[str, str], *, fetc
     routes = {_norm(p): p for p in creatable_paths(api_docs)}   # normalised path -> the route as the api-docs spells it
     before = {key: n for key, route in routes.items() if (n := timed_count(route)) is not None}
 
+    if demo.get("solution"):
+        # A solution has no demo/ of its own: its members' demos are replayed with several `-c` (npdev_pack_solution_demo). What each
+        # replay needs depends on THIS app's document, so it is written now, under the evidence folder of the rung.
+        import npdev_pack_solution_demo as solution
+        try:
+            demo = solution.prepare(demo, api_docs, out / "solution")
+        except solution.SolutionDemoUnavailable as exc:
+            return _result("skipped", str(exc))
     env = child_env(demo, base_url, keys, environ)
     folder = demo["folder"]
-    args = [*command, "run", "-c", str(folder / CONFIG_FILE), "--openapi", str(docs_file), "--cache-only",
-            "--cache-dir", str(folder / CACHE_DIR), "--target", "api", "--apply"]
+    configs = demo.get("configs") or [folder / CONFIG_FILE]
+    args = [*command, "run"]
+    for config in configs:
+        args += ["-c", str(config)]
+    args += ["--openapi", str(docs_file), "--cache-only", "--cache-dir", str(demo.get("cacheDir") or folder / CACHE_DIR), "--target", "api", "--apply"]
+    if demo.get("providers"):
+        args += ["--providers", str(demo["providers"])]
     started = time.monotonic()
     try:
         code, stdout, stderr = runner(args, env, out, BUDGET_SECONDS)
@@ -333,8 +346,9 @@ def populate(demo: dict, run: Path, base_url: str, keys: dict[str, str], *, fetc
     # dying app says nothing about the pack, so only an answered 4xx is the app REFUSING the demo's row
     refused = code == 5 or (code == 6 and APP_REFUSAL.search(problem.split(" | ")[0]) is not None)
     if refused:
+        where = f"demo/{CONFIG_FILE}" if len(configs) == 1 else f"the members' demo/{CONFIG_FILE} (the replay order is in populate/solution/solution.json)"
         return _result("fail", f"Mockuper stopped with exit code {code}: {problem}",
-                       [f"demo/{CONFIG_FILE} - while loading the demo into the pack's own app: {problem} - fix the demo "
+                       [f"{where} - while loading the demo into the pack's own app: {problem} - fix the demo "
                         f"(overrides in demo/{CONFIG_FILE}, or the cached answers) or the pack's rule that refuses it, then send the "
                         f"pack again with a higher version"], "populate/mockuper.log")
     if code != 0:

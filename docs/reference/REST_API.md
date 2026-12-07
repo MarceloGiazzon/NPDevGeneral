@@ -8,9 +8,12 @@ built from the live model (so it is always current and follows a `/model-reload`
 | `/v3/api-docs` | OpenAPI 3.0.3 JSON: every concept, query, flow and aggregate, with JSON schemas. Import it into Postman, Insomnia or a client generator. |
 | `/swagger-ui/index.html` | Interactive page over the same document. Paste an API key in the box at the top; "Try it out" sends it as `X-Api-Key`. The key stays in your browser only. |
 
-Both URLs are served without authentication and describe the schema only (no data). To switch them
-off in production, start the app with `NPDEV_API_DOCS_ENABLED=false` (property
-`npdev.api.docs.enabled`): both then answer 404.
+`/v3/api-docs` names every concept, field and write role, so it answers only an **ADMIN** credential: send
+`X-Api-Key: <an ADMIN key>` (the Swagger page's key box does this); without a key it answers `401`, with another
+role `403`. An app started with authentication switched off is the developer context, which is ADMIN. To serve it
+to anyone, start the app with `NPDEV_API_DOCS_PUBLIC=true` (property `npdev.api.docs.public`). The Swagger page is a
+static shell with no model data and stays open. To switch both off in production, start the app with
+`NPDEV_API_DOCS_ENABLED=false` (property `npdev.api.docs.enabled`): both then answer 404.
 
 ## Authenticating
 

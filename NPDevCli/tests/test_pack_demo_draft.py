@@ -89,6 +89,22 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn("  shipping__Carrier:", self.text)
         self.assertIn("shipping__Carrier: {path: /api/concepts/shipping_carriers, as: {admin: 5}}", self.text)
 
+    def test_a_parent_of_few_rows_keeps_its_active_flag_true(self):
+        # returns 1.0.0: the AI plan pointed children only at "sales__Customer.active = true", and the ONE Customer row drew active=false
+        api = _api()
+        flag = {"type": "boolean"}
+        api["components"]["schemas"]["promo__Coupon"]["properties"]["active"] = flag      # one row (light): pinned
+        api["components"]["schemas"]["shipping__Carrier"]["properties"]["active"] = flag  # five rows: left to Mockuper
+        api["components"]["schemas"]["shop-br__Order"]["properties"]["active"] = flag     # nothing points at it: left alone
+        text = draft.draft(PACK, [PROBE], api)["yaml"]
+        coupon = []
+        for line in text.split("  promo__Coupon:" + chr(10), 1)[1].splitlines():
+            if not line.startswith("    "):   # the next table (two spaces) or a section ends this one
+                break
+            coupon.append(line)
+        self.assertTrue(any("active: {values: [true]}" in line for line in coupon), coupon)
+        self.assertEqual(text.count("active: {values: [true]}"), 1, "only the table of few rows is pinned")
+
     def test_an_optionally_referenced_table_is_loaded_with_one_row_and_an_unreferenced_one_is_excluded(self):
         # promo__Coupon: only an OPTIONAL reference points at it -> Mockuper still wants rows in it (even with null_rate: 1), so ONE row.
         # promo__Banner: nothing included links to it -> excluded from the run (Mockuper refuses to exclude a linked table).
@@ -96,7 +112,7 @@ class DemoDraftTest(unittest.TestCase):
         api["paths"]["/api/concepts/promo_banners"] = {"post": {"operationId": "createpromo__Banner"}}
         api["components"]["schemas"]["promo__Banner"] = {"properties": {}}
         text = draft.draft(PACK, [PROBE], api)["yaml"]
-        self.assertIn('exclude_paths: ["/api/concepts/promo_banners"]', text)
+        self.assertIn('exclude_paths: ["/api/v1/flows/*", "/api/concepts/promo_banners"]', text)
         self.assertIn("  promo__Coupon:" + chr(10) + "    rows: 1", text)
         self.assertIn("promo__Coupon: {path: /api/concepts/promo_coupons, as: {admin: 1}}", text)
         self.assertIn("  shipping__Carrier:" + chr(10) + "    rows: 5", text, "a REQUIRED reference's target gets the usual 5")
@@ -134,6 +150,13 @@ class DemoDraftTest(unittest.TestCase):
         self.assertNotIn("label: {strategy", carrier)
         self.assertIn("unique_extensions: [x-npdev-unique]", text)
 
+    def test_a_flows_execute_route_is_never_a_table_to_seed(self):
+        # leave 3.0.0 / approval-tiers 1.0.0: Mockuper POSTed /api/v1/flows/<flow>/execute with an empty body and the flow's invariants
+        # answered 422 INVARIANT_FAILED. A flow is an action: the draft always excludes the whole flows route, with or without other packs' tables.
+        text = draft.draft(PACK, [PROBE], _api())["yaml"]
+        self.assertIn('exclude_paths: ["/api/v1/flows/*"]', text)
+        self.assertEqual(1, text.count("exclude_paths:"))
+
     ORDER_FIELDS = [{"name": n, "type": "date"} for n in ("validTo", "validFrom", "expiresOn", "madeOn", "startsOn", "dueOn", "horizonTo", "horizonFrom")]
 
     def test_a_date_order_invariant_of_the_pack_becomes_an_after_rule(self):
@@ -152,6 +175,66 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn("dueOn: {after: startsOn, gap_days: {min: 0, max: 30}}", text, "one null guard is enough")
         self.assertIn("horizonTo: {after: horizonFrom, gap_days: {min: 0, max: 30}}", text, "no guard at all is still an order")
         self.assertNotIn("qty: {after", text)
+
+    def test_an_order_whose_earlier_date_is_a_birth_date_gets_no_after_rule(self):
+        # livestock 1.0.0 (exitDate / birthDate) and tours 1.0.0 (departureOn / birthDate): Mockuper generates a column named *birth* as a
+        # birth date BEFORE the period and refuses `after` on it ("duas colunas de data locais diferentes"), so the order holds without one
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": "birthDate", "type": "date"}, {"name": "exitDate", "type": "date"},
+                                          {"name": "madeOn", "type": "date"}, {"name": "expiresOn", "type": "date"}]
+        pack["concepts"][0]["invariants"] = [
+            {"name": "ExitNotBeforeBirth", "expr": "birthDate == null || exitDate >= birthDate"},
+            {"name": "ExpiresAfterMade", "expr": "madeOn == null || expiresOn > madeOn"}]
+        result = draft.draft(pack, [PROBE], _api())
+        self.assertNotIn("exitDate: {after", result["yaml"])
+        self.assertIn("expiresOn: {after: madeOn", result["yaml"], "an order between two ordinary dates keeps its rule")
+        self.assertTrue(any("exitDate" in n and "birthDate" in n and "no `after` rule" in n for n in result["notes"]))
+
+    def test_an_optional_unique_reference_to_another_packs_table_is_linked_and_made_by_admin(self):
+        # church 1.0.0 (ChurchMember.person), barbershop, studio-classes, property-sales: Mockuper reads the uniqueness from the api-docs and
+        # refuses a null rule on a unique column ("PK/UNIQUE: nao pode ter NULL por regra"), so the column is a real link; the rows are made
+        # by ADMIN, a role that can read the target (a bond to a row the writer cannot read is refused, REG-336)
+        pack = json.loads(json.dumps(PACK))
+        order = next(c for c in pack["concepts"] if c["name"] == "Order")
+        order["fields"].append({"name": "coupon", "type": "reference", "unique": True, "reference": {"target": "promo::Coupon"}})
+        result = draft.draft(pack, [PROBE], _api())
+        order_block = result["yaml"].split("  shop-br__Order:")[1].split("  shop-br__OrderLine:")[0]
+        self.assertNotIn("coupon: {null_rate", order_block)
+        self.assertIn('unique: ["coupon"]', order_block)
+        sent = result["yaml"].split("shop-br__Order:" + chr(10) + "        path:")[1].split("shop-br__OrderLine")[0]
+        self.assertIn("as: {admin: ", sent, "the boss made orders in the probe, but this table needs a role that reads promo::Coupon")
+        self.assertNotIn("boss", sent.split("body:")[0])
+        self.assertTrue(any("shop-br__Order.coupon" in n and "cannot be left empty" in n for n in result["notes"]))
+        # the same column that is NOT unique stays empty, as before
+        pack2 = json.loads(json.dumps(PACK))
+        next(c for c in pack2["concepts"] if c["name"] == "Order")["fields"].append(
+            {"name": "coupon", "type": "reference", "reference": {"target": "promo::Coupon"}})
+        order_block2 = draft.draft(pack2, [PROBE], _api())["yaml"].split("  shop-br__Order:")[1].split("  shop-br__OrderLine:")[0]
+        self.assertIn("coupon: {null_rate: 1}", order_block2)
+
+    def test_a_child_with_a_unique_reference_gets_one_row_per_parent_and_its_target_as_many_rows_as_parents(self):
+        # property-sales 1.0.0: 1-3 showings per listing, each with a UNIQUE link to ONE appointment row; Mockuper refused the plan
+        # ("UNIQUE declarado, mas so ha 1 valor possivel para 8 linha(s)")
+        api = _api()
+        api["components"]["schemas"]["shop-br__OrderLine"] = {"required": ["order"], "properties": {
+            "order": {"type": "string", "x-npdev-ref": "shop-br__Order"},
+            "coupon": {"type": "string", "x-npdev-ref": "promo__Coupon", "x-npdev-unique": True}}}
+        text = draft.draft(PACK, [PROBE], api)["yaml"]
+        line_block = text.split("  shop-br__OrderLine:" + chr(10))[1].split(chr(10) + "  ")[0]
+        self.assertIn("per_parent: {shop-br__Order: {min: 1, max: 1}}", line_block)
+        # Order is itself a child (1-3 per customer, 8 customers): up to 24 orders, one line each, so 24 coupons
+        self.assertIn("  promo__Coupon:" + chr(10) + "    rows: 24", text, "as many coupons as there are lines (one per order)")
+        plain = draft.draft(PACK, [PROBE], _api())["yaml"]
+        self.assertIn("per_parent: {shop-br__Order: {min: 1, max: 3}}", plain, "a child with no unique link keeps 1-3 per parent")
+        self.assertIn("  promo__Coupon:" + chr(10) + "    rows: 1", plain)
+        # a unique link to a table that already has its usual rows (marketplace SellerListing.listing) is left exactly as it was
+        api2 = _api()
+        api2["components"]["schemas"]["shop-br__OrderLine"] = {"required": ["order"], "properties": {
+            "order": {"type": "string", "x-npdev-ref": "shop-br__Order"},
+            "carrier": {"type": "string", "x-npdev-ref": "shipping__Carrier", "x-npdev-unique": True}}}
+        kept = draft.draft(PACK, [PROBE], api2)["yaml"]
+        self.assertIn("per_parent: {shop-br__Order: {min: 1, max: 3}}", kept)
+        self.assertIn("  shipping__Carrier:" + chr(10) + "    rows: 5", kept)
 
     def test_order_rule_reads_only_comparisons_between_two_fields_of_one_kind(self):
         types = {"a": "date", "b": "date", "n": "decimal", "m": "decimal", "s": "string"}
@@ -185,6 +268,53 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn("orderTotal: {values: [25, 50, 75, 100]}", text)
         low, high = draft.LOWER_VALUES, draft.UPPER_VALUES
         self.assertLessEqual(max(low), min(high), "every value of the lower list is below every value of the upper one")
+
+    def test_a_conjunction_with_a_literal_bound_still_orders_the_two_fields(self):
+        # grades 1.0.0 GradeWithinMaximum: score >= 0 && score <= maxScore, and Mockuper drew a score above the maximum (422)
+        types = {"score": "decimal", "maxScore": "decimal"}
+        rules = draft._order_rules("score >= 0 && score <= maxScore", types, {"score", "maxScore"})
+        self.assertEqual([(r["kind"], r["later"], r["earlier"], r["guarded"]) for r in rules], [("number", "maxScore", "score", [])])
+        self.assertEqual(draft._order_rules("score >= 0", types, set()), [], "a literal bound is no order")
+        self.assertEqual(draft._order_rules("score == null || score <= maxScore", types, set())[0]["guarded"], ["score"], "no `&&`: as before")
+        self.assertEqual(draft._order_rules("score >= 0 && (score <= maxScore || maxScore == null)", types, set()), [],
+                         "a mix of `&&` and `||` is left alone")
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": "score", "type": "decimal", "required": True},
+                                          {"name": "maxScore", "type": "decimal", "required": True}]
+        pack["concepts"][0]["invariants"] = [{"name": "GradeWithinMaximum", "expr": "score >= 0 && score <= maxScore"}]
+        text = draft.draft(pack, [PROBE], _api())["yaml"]
+        self.assertIn("score: {values: [5, 10, 15, 20]}", text)
+        self.assertIn("maxScore: {values: [25, 50, 75, 100]}", text)
+
+    def test_a_total_that_must_cover_two_charges_gets_values_that_always_cover_them(self):
+        # ride-hailing 1.0.0 FareTotalCoversCharges: totalAmount >= baseFare + distanceCharge, and Mockuper drew a total below the sum (422)
+        types = {"totalAmount": "decimal", "baseFare": "decimal", "distanceCharge": "decimal", "name": "string"}
+        self.assertEqual(draft._sum_rule("totalAmount >= baseFare + distanceCharge", types), {"total": "totalAmount", "parts": ["baseFare", "distanceCharge"]})
+        self.assertEqual(draft._sum_rule("baseFare + distanceCharge <= totalAmount", types)["total"], "totalAmount")
+        self.assertIsNone(draft._sum_rule("totalAmount >= baseFare + name", types), "a text is no charge")
+        self.assertIsNone(draft._sum_rule("totalAmount >= baseFare + baseFare", types), "three different fields")
+        self.assertIsNone(draft._sum_rule("totalAmount >= baseFare", types), "not a sum")
+        self.assertLess(2 * max(draft.LOWER_VALUES), min(draft.SUM_UPPER_VALUES), "any two charges stay below any total")
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": n, "type": "decimal", "required": True} for n in ("baseFare", "distanceCharge", "totalAmount")]
+        pack["concepts"][0]["invariants"] = [{"name": "FareTotalCoversCharges", "expr": "totalAmount >= baseFare + distanceCharge"}]
+        text = draft.draft(pack, [PROBE], _api())["yaml"]
+        self.assertIn("baseFare: {values: [5, 10, 15, 20]}", text)
+        self.assertIn("distanceCharge: {values: [5, 10, 15, 20]}", text)
+        self.assertIn("totalAmount: {values: [50, 75, 100, 150]}", text)
+
+    def test_the_body_of_a_lifecycle_table_also_sends_the_required_fields_it_inherits(self):
+        # food-delivery 1.0.2 FoodOrder specializes a delivery: dropoffAddress is required, the pack.json does not list it (400 on the create)
+        api = _api()
+        order = api["components"]["schemas"]["shop-br__Order"]
+        order["properties"].update({"dropoffAddress": {"type": "string"}, "courierNote": {"type": "string"},
+                                    "orderNumber": {"type": "string", "readOnly": True}})
+        order["required"] = [*order["required"], "dropoffAddress", "orderNumber"]
+        text = draft.draft(PACK, [PROBE], api)["yaml"]
+        body = text.split("shop-br__Order:" + chr(10) + "        path:")[1].split("shop-br__OrderLine")[0]
+        self.assertIn('dropoffAddress: "{dropoffAddress}"', body)
+        self.assertNotIn("courierNote", body, "an optional inherited field stays out: the server may fill it in")
+        self.assertNotIn("orderNumber", body, "a readOnly field is the server's")
 
     def test_a_unique_invariant_over_several_fields_becomes_a_unique_group(self):
         # payroll-br 1.0.1: OnePayslipPerEmployeePerRun is {"type": "unique", "fields": ["run", "employeeUserId"]}, not a field flag
@@ -236,6 +366,75 @@ class DemoDraftTest(unittest.TestCase):
         api["components"]["schemas"]["shop-br__Order"]["properties"]["status"] = {"type": "string", "enum": ["NEW", "SHIPPED"]}
         text = draft.draft(pack, [PROBE], api)["yaml"]
         self.assertIn("status: {weights: {NEW: 1}}", text)
+
+    def test_a_field_named_exactly_when_a_state_is_reached_keeps_the_rows_out_of_it_and_the_field_empty(self):
+        # radiology 1.0.0 RadiologyReport (and lab LabResult): ReportFinalNamesClinician `status != 'FINAL' || releasedToUserId != null` AND
+        # ReportDraftNamesNobody `status == 'FINAL' || releasedToUserId == null`; Mockuper drew both columns alone and the server said 422
+        needs = {"name": "FinalNames", "expr": "status != 'FINAL' || releasedTo != null"}
+        only = {"name": "DraftNamesNobody", "expr": "status == 'FINAL' || releasedTo == null"}
+        self.assertEqual(draft._presence_pairs([needs, only]), [{"field": "status", "value": "FINAL", "target": "releasedTo"}])
+        self.assertEqual(draft._presence_pairs([needs]), [], "one direction alone is not the pair")
+        self.assertEqual(draft._presence_pairs([only]), [])
+        self.assertEqual(draft._presence_pairs([needs, {"name": "O", "expr": "status == 'DRAFT' || releasedTo == null"}]), [],
+                         "the two rules must name the same state")
+
+        def order_text(invariants):
+            pack = json.loads(json.dumps(PACK))
+            pack["concepts"][1]["fields"] += [{"name": "releasedTo", "type": "string"}]
+            pack["concepts"][1]["invariants"] = invariants
+            api = _api()
+            props = api["components"]["schemas"]["shop-br__Order"]["properties"]
+            props["status"] = {"type": "string", "enum": ["DRAFT", "FINAL"]}
+            props["releasedTo"] = {"type": "string"}
+            return draft.draft(pack, [PROBE], api)
+        result = order_text([needs, only])
+        self.assertIn("status: {weights: {DRAFT: 1}}", result["yaml"])
+        self.assertIn("releasedTo: {null_rate: 1}", result["yaml"])
+        self.assertTrue(any("no FINAL rows" in n for n in result["notes"]), "the demo says why it has no FINAL rows")
+        control = order_text([needs])
+        self.assertNotIn("releasedTo: {null_rate: 1}", control["yaml"], "control: one direction alone leaves the column to Mockuper")
+
+    def test_an_optional_reference_to_this_packs_table_that_the_creator_cannot_read_is_left_empty(self):
+        # delivery 1.0.3: DeliveryOrder.courierId points at a Courier that only ADMIN and the manager read; the customers who make the
+        # orders got 422 bond_target_not_found (Mockuper picks the target at random)
+        def order_yaml(tag_read: str) -> str:
+            pack = json.loads(json.dumps(PACK))
+            pack["concepts"].append({"name": "Tag", "access": {"read": tag_read}, "fields": [{"name": "label", "type": "string"}]})
+            pack["concepts"][1]["fields"] += [{"name": "referrer", "type": "reference", "reference": {"target": "shop-br::Tag"}}]
+            probe = json.loads(json.dumps(PROBE))
+            probe["steps"].append({"name": "clerk makes a tag", "as": "c1", "method": "POST", "path": "/api/shop_br_tags", "expect": {"status": 201}})
+            api = _api()
+            api["paths"]["/api/concepts/shop_br_tags"] = {"post": {"operationId": "createshop-br__Tag"}, "get": {}}
+            api["components"]["schemas"]["shop-br__Tag"] = {"properties": {"label": {"type": "string"}}}
+            api["components"]["schemas"]["shop-br__Order"]["properties"]["referrer"] = {"type": "string", "x-npdev-ref": "shop-br__Tag"}
+            return draft.draft(pack, [probe], api)["yaml"]
+        self.assertIn("referrer: {null_rate: 1}", order_yaml("$user.roles.contains('ADMIN') || $user.roles.contains(role('clerk'))"),
+                      "the boss makes the orders and can read no tag (the clerk makes them)")
+        self.assertNotIn("referrer: {null_rate: 1}",
+                         order_yaml("$user.roles.contains('ADMIN') || $user.roles.contains(role('clerk')) || $user.roles.contains(role('boss'))"),
+                         "control: when the boss reads every tag the link stays")
+
+    def test_a_table_whose_creators_read_no_row_of_a_required_parent_in_this_pack_is_made_by_admin(self):
+        # delivery 1.0.3: ProofOfDelivery is made by the courier, who reads only the orders assigned to them; the customers made the orders
+        # (422 bond_target_not_found on deliveryOrderId). The probe user makes it as a CLERK; the orders are read by ADMIN and the boss only.
+        def note_text(order_read: str) -> tuple[str, list[str]]:
+            pack = json.loads(json.dumps(PACK))
+            pack["concepts"][1]["access"] = {"read": order_read}
+            pack["concepts"].append({"name": "Note", "fields": [{"name": "order", "type": "reference", "required": True,
+                                                                  "reference": {"target": "shop-br::Order"}}, {"name": "text", "type": "string"}]})
+            probe = json.loads(json.dumps(PROBE))
+            probe["steps"].append({"name": "clerk makes a note", "as": "c1", "method": "POST", "path": "/api/shop_br_notes", "expect": {"status": 201}})
+            api = _api()
+            api["paths"]["/api/concepts/shop_br_notes"] = {"post": {"operationId": "createshop-br__Note"}, "get": {}}
+            api["components"]["schemas"]["shop-br__Note"] = {"required": ["order"], "properties": {
+                "order": {"type": "string", "x-npdev-ref": "shop-br__Order"}, "text": {"type": "string"}}}
+            result = draft.draft(pack, [probe], api)
+            return result["yaml"], result["notes"]
+        text, notes = note_text("$user.roles.contains('ADMIN') || $user.roles.contains(role('boss'))")
+        self.assertRegex(text, r"shop-br__Note: \{path: /api/concepts/shop_br_notes, as: \{admin: ")
+        self.assertTrue(any("shop-br__Note: made by ADMIN, not by CLERK" in n for n in notes), "the draft says why the clerk is held out")
+        text, _notes = note_text("$user.roles.contains('ADMIN') || $user.roles.contains(role('boss')) || $user.roles.contains(role('clerk'))")
+        self.assertRegex(text, r"shop-br__Note: \{path: /api/concepts/shop_br_notes, as: \{clerk", "control: a clerk who reads the orders keeps making notes")
 
     def test_an_either_or_zero_invariant_keeps_the_second_amount_at_zero(self):
         # payroll-br 1.0.1: PayItem OneSideOnly = earningAmount == 0 || deductionAmount == 0
@@ -358,6 +557,91 @@ class DemoDraftTest(unittest.TestCase):
         self.assertNotIn("as_parent", order_block, "customers are made by CLERK, orders by BOSS: the clerk could not add the order")
         self.assertIn("as: {boss: ", order_block)
 
+    def test_an_owner_scoped_child_follows_a_parent_that_only_admin_makes(self):
+        # physiotherapy 1.0.0: ExercisePlan is made by ADMIN alone, and a clinician writing a PlanExercise was refused (403 ROW_SCOPE_DENIED,
+        # parentField('plan', 'ownerId') == $user.id): ADMIN, who owns the plans and may write any row, makes the exercises too
+        probe = json.loads(json.dumps(PROBE))
+        probe["steps"] = [s for s in probe["steps"] if "shop_br_orders" not in s["path"]]
+        line = "shop-br__OrderLine: {path: /api/concepts/shop_br_order_lines, as_parent: shop-br__Order, omit: [\"ownerId\"]}"
+        plain = draft.draft(PACK, [probe], _api())["yaml"]
+        self.assertNotIn(line, plain, "no rule ties the line to the owner of its order: the boss who made the line keeps making it")
+        pack = json.loads(json.dumps(PACK))
+        next(c for c in pack["concepts"] if c["name"] == "OrderLine")["access"] = {
+            "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('BOSS')) && parentField('order', 'ownerId') == $user.id"}
+        text = draft.draft(pack, [probe], _api())["yaml"]
+        self.assertIn(line, text)
+        self.assertIn("as: {admin: ", text.split("shop-br__Order:" + chr(10) + "        path:")[1].split("shop-br__OrderLine")[0])
+
+    def test_an_owner_scoped_child_follows_its_parents_creator_only_when_that_role_may_write_any_row(self):
+        # ride-hailing TripRating (a rider is refused the trip a dispatcher made: 422 bond_target_not_found) and fleet FuelLog: the role the
+        # probe used reads only its own rows; the parent's creator is a role the child's write rule lets write ANY row
+        probe = json.loads(json.dumps(PROBE))
+        for step in probe["steps"]:
+            if "shop_br_order_lines" in step["path"]:
+                step["as"] = "c1"   # a clerk makes the lines, a boss makes the orders
+        line = "shop-br__OrderLine: {path: /api/concepts/shop_br_order_lines, as_parent: shop-br__Order, omit: [\"ownerId\"]}"
+        self.assertNotIn(line, draft.draft(PACK, [probe], _api())["yaml"], "no write rule: nothing says the boss may write a line")
+
+        def with_write(rule: str) -> str:
+            pack = json.loads(json.dumps(PACK))
+            next(c for c in pack["concepts"] if c["name"] == "OrderLine")["access"] = {"write": rule}
+            return draft.draft(pack, [probe], _api())["yaml"]
+
+        self.assertIn(line, with_write("$user.roles.contains('ADMIN') || $user.roles.contains(role('boss')) || "
+                                       "$user.roles.contains(role('clerk')) && ownerId == $user.id"))
+        self.assertNotIn(line, with_write("$user.roles.contains('ADMIN') || $user.roles.contains(role('clerk')) && ownerId == $user.id"),
+                         "the boss is not allowed to write a line: the clerk keeps making them")
+
+    def test_a_number_bounded_by_two_literals_gets_values_spread_over_the_range(self):
+        # condo 1.0.0 CondoDueDayInMonth: defaultDueDay >= 1 && defaultDueDay <= 28, and Mockuper drew a day above 28 (422)
+        types = {"day": "integer", "price": "decimal", "name": "string"}
+        self.assertEqual(draft._literal_ranges("day >= 1 && day <= 28", types), [{"field": "day", "values": [1, 10, 19, 28]}])
+        self.assertEqual(draft._literal_ranges("day > 0 && day < 5", types), [{"field": "day", "values": [1, 2, 3, 4]}], "strict bounds move in")
+        self.assertEqual(draft._literal_ranges("day >= 3 && day <= 3", types), [{"field": "day", "values": [3]}])
+        self.assertEqual(draft._literal_ranges("day >= 1", types), [], "a lower bound alone is left to Mockuper (not measured to fail)")
+        self.assertEqual(draft._literal_ranges("day <= 100", types), [{"field": "day", "values": [25, 50, 75, 100]}], "an upper bound alone")
+        self.assertEqual(draft._literal_ranges("day == null || day <= 100", types), [{"field": "day", "values": [25, 50, 75, 100]}],
+                         "condo Assembly.quorumPercent: the null guard of the field itself")
+        self.assertEqual(draft._literal_ranges("price == null || day <= 100", types), [], "a guard on ANOTHER field is another rule")
+        self.assertEqual(draft._literal_ranges("day <= 3", types), [], "a tiny upper bound would round to zero")
+        # dental 1.0.0 ToothNumberIsFdi: a UNION of ranges over one field, the lowest value of each
+        fdi = " || ".join(f"day >= {q}1 && day <= {q}8" for q in range(1, 5))
+        self.assertEqual(draft._literal_ranges(fdi, types), [{"field": "day", "values": [11, 21, 31, 41]}])
+        many = " || ".join(f"day >= {10 * n} && day <= {10 * n + 5}" for n in range(1, 12))
+        self.assertEqual(draft._literal_ranges(many, types)[0]["values"], [10, 20, 30, 40, 50, 60, 70, 80], "at most eight")
+        self.assertEqual(draft._literal_ranges("day >= 1 && day <= 5 || price >= 1 && price <= 5", types), [], "two fields")
+        self.assertEqual(draft._literal_ranges("day >= 1 && day <= 5 || day >= 9", types), [], "a disjunct with one bound")
+        self.assertEqual(draft._literal_ranges("day >= 1 && day <= 5 || name == 'x'", types), [], "a disjunct that is no bound")
+        self.assertEqual(draft._literal_ranges("(day >= 1 && day <= 5) || (day >= 9 && day <= 12)", types), [], "parentheses are left alone")
+        self.assertEqual(draft._literal_ranges("day >= 1 || day <= 28", types), [], "a disjunction is no range")
+        self.assertEqual(draft._literal_ranges("name >= 1 && name <= 28", types), [], "a text is no number")
+        self.assertEqual(draft._literal_ranges("day > 5 && day < 5", types), [], "an empty range")
+        self.assertEqual(draft._literal_ranges("day >= 1 && day <= price", types), [], "a bound that is a field is another rule")
+        pack = json.loads(json.dumps(PACK))
+        order = next(c for c in pack["concepts"] if c["name"] == "Order")
+        order["fields"].append({"name": "dueDay", "type": "integer", "required": True})
+        order["invariants"] = [{"name": "DueDayInMonth", "expr": "dueDay >= 1 && dueDay <= 28"}]
+        api = _api()
+        self.assertNotIn("dueDay: {values", draft.draft(pack, [PROBE], api)["yaml"], "not an api-docs column: no rule")
+        api["components"]["schemas"]["shop-br__Order"]["properties"]["dueDay"] = {"type": "integer"}
+        self.assertIn("dueDay: {values: [1, 10, 19, 28]}", draft.draft(pack, [PROBE], api)["yaml"])
+
+    def test_the_invariants_of_a_specialized_concept_reach_the_draft(self):
+        # food-delivery 1.0.2: CourierRequiredOnceAssigned lives on delivery::DeliveryOrder, which FoodOrder specializes (422 moving to ASSIGNED)
+        pack = json.loads(json.dumps(PACK))
+        next(c for c in pack["concepts"] if c["name"] == "Order")["specializes"] = "base::BaseOrder"
+        base = {"pack": "base", "concepts": [
+            {"name": "Grand", "fields": [], "invariants": [{"name": "NeedsCourier", "expr": "status == 'NEW' || courierId != null"}]},
+            {"name": "BaseOrder", "specializes": "base::Grand", "fields": [], "invariants": []}]}
+        api = _api()
+        api["components"]["schemas"]["shop-br__Order"]["properties"].update(
+            {"courierId": {"type": "string"}, "status": {"type": "string", "enum": ["NEW", "SHIPPED"]}})
+        self.assertNotIn("status: {weights: {NEW: 1}}", draft.draft(pack, [PROBE], api)["yaml"], "no base doc: nothing to inherit")
+        self.assertIn("status: {weights: {NEW: 1}}", draft.draft(pack, [PROBE], api, [base])["yaml"], "two levels up")
+        self.assertEqual(draft._with_inherited_invariants({"name": "X"}, [base]), {"name": "X"}, "nothing specialized: the same concept")
+        loop = {"pack": "base", "concepts": [{"name": "A", "specializes": "base::A", "invariants": []}]}
+        self.assertEqual(draft._with_inherited_invariants({"specializes": "base::A"}, [loop]), {"specializes": "base::A"}, "a cycle ends")
+
     def test_a_text_column_with_a_minimum_length_gets_an_exact_size_hint_because_mockuper_only_knows_maxlength(self):
         api = _api()
         api["components"]["schemas"]["shop-br__Customer"] = {"properties": {
@@ -440,6 +724,110 @@ class DemoDraftTest(unittest.TestCase):
         result = draft.draft(PACK, [{"users": [], "steps": []}], _api())
         self.assertEqual([i["name"] for i in result["identities"]["identities"]], ["admin"])
         self.assertTrue(any("creates it as ADMIN" in n for n in result["notes"]))
+
+    def test_open_readers_are_the_roles_named_without_an_owner_condition(self):
+        rule = "$user.roles.contains('ADMIN') || $user.roles.contains(role('boss')) || $user.roles.contains(role('driver')) && ownerId == $user.id"
+        self.assertEqual(draft._open_readers(rule), {"ADMIN", "BOSS"}, "an owner-scoped role reads only its own rows")
+        self.assertEqual(draft._open_readers("ownerId == $user.id"), set(), "an owner rule alone names no role that reads everything")
+        self.assertIsNone(draft._open_readers(""), "no read rule: nobody is held out")
+        self.assertIsNone(draft._open_readers("true"))
+
+    def test_open_readers_follow_the_parentheses_like_the_java_twin(self):
+        # OpenApiSeedHints.collectRoles: `&&` binds tighter than `||`, parentheses group
+        self.assertEqual(draft._open_readers("(role('A') || role('B')) && ownerId == $user.id"), set(),
+                         "both roles of the group read only under the condition: nobody reads every row")
+        self.assertEqual(draft._open_readers("(role('A') || role('B'))"), {"A", "B"}, "the same group with no condition is open for both")
+        self.assertEqual(draft._open_readers("((role('A') || role('B'))) || role('C') && ownerId == $user.id"), {"A", "B"},
+                         "nested parentheses are stripped; the owner-scoped C stays out")
+        rule = ("$user.roles.contains('ADMIN') || ($user.roles.contains(role('boss')) || $user.roles.contains(role('clerk'))) "
+                "&& ownerId == $user.id")
+        self.assertEqual(draft._open_readers(rule), {"ADMIN"}, "ADMIN named outside the conditional group still reads everything")
+        self.assertEqual(draft._open_readers("role('A') || role('B') && ownerId == $user.id"), {"A"}, "no parentheses: unchanged")
+        self.assertEqual(draft._open_readers("role('A') && status == 'x||y' || role('B')"), {"B"}, "an operator inside quotes splits nothing")
+
+    def _two_clerk_roles_make_orders_with_a_carrier(self):
+        probe = json.loads(json.dumps(PROBE))
+        probe["steps"] = [
+            {"name": "boss order", "as": "boss", "method": "POST", "path": "/api/shop_br_orders",
+             "body": {"customer": "x", "carrier": "y"}, "expect": {"status": 201}},
+            {"name": "clerk order", "as": "c1", "method": "POST", "path": "/api/shop_br_orders",
+             "body": {"customer": "x", "carrier": "y"}, "expect": {"status": 201}},
+            {"name": "admin carrier", "as": "admin", "method": "POST", "path": "/api/shipping_carriers", "expect": {"status": 201}}]
+        return probe
+
+    def _order_head(self, text: str) -> str:
+        return text.split("shop-br__Order:" + chr(10) + "        path:")[1].split("body:")[0]
+
+    def test_a_required_reference_to_an_owner_scoped_table_of_another_pack_is_made_by_a_role_that_reads_every_row(self):
+        # home-cleaning/barbershop: the technician reads only his own work orders, so a job he links to another's was refused (422
+        # bond_target_not_found) because Mockuper picks the target at random. The role that reads them all makes the rows.
+        dep = {"pack": "shipping", "version": "1.0.0", "concepts": [{
+            "name": "Carrier", "fields": [{"name": "ownerId", "type": "string", "defaultExpression": "$user.id"}],
+            "access": {"read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('boss')) || "
+                               "$user.roles.contains(role('clerk')) && ownerId == $user.id"}}]}
+        probe = self._two_clerk_roles_make_orders_with_a_carrier()
+        with_dep = draft.draft(PACK, [probe], _api(), [dep])
+        head = self._order_head(with_dep["yaml"])
+        self.assertIn("as: {boss: ", head)
+        self.assertNotIn("clerk", head, "the clerk reads only its own carriers")
+        self.assertTrue(any("shop-br__Order: made by BOSS only" in n for n in with_dep["notes"]))
+        without = self._order_head(draft.draft(PACK, [probe], _api())["yaml"])
+        self.assertIn("clerk", without, "without the dependency docs nothing is known: both roles stay")
+
+    def test_when_no_probe_role_reads_every_row_of_the_target_admin_makes_them_if_it_does(self):
+        dep = {"pack": "shipping", "version": "1.0.0", "concepts": [{
+            "name": "Carrier", "fields": [], "access": {"read": "$user.roles.contains('ADMIN') || "
+                                                                "$user.roles.contains(role('clerk')) && ownerId == $user.id"}}]}
+        head = self._order_head(draft.draft(PACK, [self._two_clerk_roles_make_orders_with_a_carrier()], _api(), [dep])["yaml"])
+        # the Customer has no probe creator, so ADMIN makes it and the Order simply follows its parent: ADMIN either way
+        self.assertTrue("as: {admin: " in head or "as_parent: shop-br__Customer" in head, head)
+        self.assertNotIn("boss", head)
+        self.assertNotIn("clerk", head)
+
+    def test_a_group_of_roles_under_an_owner_condition_is_not_open_so_the_filter_drops_them(self):
+        # (boss || clerk) && ownerId == $user.id: before, boss counted as an open reader (the rule was cut at `||` ignoring the parentheses)
+        dep = {"pack": "shipping", "version": "1.0.0", "concepts": [{
+            "name": "Carrier", "fields": [{"name": "ownerId", "type": "string", "defaultExpression": "$user.id"}],
+            "access": {"read": "$user.roles.contains('ADMIN') || ($user.roles.contains(role('boss')) || "
+                               "$user.roles.contains(role('clerk'))) && ownerId == $user.id"}}]}
+        result = draft.draft(PACK, [self._two_clerk_roles_make_orders_with_a_carrier()], _api(), [dep])
+        self.assertTrue(any("shop-br__Order: made by ADMIN only" in n for n in result["notes"]), result["notes"])
+        head = self._order_head(result["yaml"])
+        self.assertNotIn("boss", head)
+        self.assertNotIn("clerk", head)
+        # positive control: the same group with no owner condition is open for both roles, so they keep the order
+        dep["concepts"][0]["access"]["read"] = "$user.roles.contains('ADMIN') || ($user.roles.contains(role('boss')) || $user.roles.contains(role('clerk')))"
+        kept = draft.draft(PACK, [self._two_clerk_roles_make_orders_with_a_carrier()], _api(), [dep])
+        self.assertFalse(any("shop-br__Order: made by" in n for n in kept["notes"]), kept["notes"])
+        self.assertIn("boss", self._order_head(kept["yaml"]))
+
+    def _pack_with_the_carrier_reference(self, link_without_read: bool) -> dict:
+        pack = json.loads(json.dumps(PACK))
+        order = next(c for c in pack["concepts"] if c["name"] == "Order")
+        reference = next(f for f in order["fields"] if f["name"] == "carrier")["reference"]
+        if link_without_read:
+            reference["linkWithoutRead"] = True
+        return pack
+
+    def test_a_link_without_read_reference_does_not_push_the_real_creators_out_for_admin(self):
+        # live-tracking PositionPing.vehicleId (also consent-lgpd, lgpd-retention): required, linkWithoutRead, and the telemetry agent that
+        # makes the rows does not read the target. The filter used to discard it and fall back to ADMIN: rows owned by ADMIN, invisible to the role.
+        dep = {"pack": "shipping", "version": "1.0.0", "concepts": [{
+            "name": "Carrier", "fields": [], "access": {"read": "$user.roles.contains('ADMIN')"}}]}
+        probe = self._two_clerk_roles_make_orders_with_a_carrier()
+        flagged = draft.draft(self._pack_with_the_carrier_reference(True), [probe], _api(), [dep])
+        head = self._order_head(flagged["yaml"])
+        self.assertIn("boss", head)
+        self.assertIn("clerk", head)
+        self.assertFalse(any("shop-br__Order: made by" in n for n in flagged["notes"]), flagged["notes"])
+        # negative control: the very same models without the flag keep the old behaviour (the roles that cannot read the target are dropped)
+        plain = draft.draft(self._pack_with_the_carrier_reference(False), [probe], _api(), [dep])
+        self.assertTrue(any("shop-br__Order: made by ADMIN only" in n for n in plain["notes"]), plain["notes"])
+        self.assertNotIn("boss", self._order_head(plain["yaml"]))
+
+    def test_the_link_without_read_flag_is_carried_in_the_facts_of_a_reference(self):
+        facts = draft._concept_facts("shop-br", self._pack_with_the_carrier_reference(True)["concepts"][1], {"Customer", "Order"})
+        self.assertEqual({r["field"]: r["link_without_read"] for r in facts["refs"]}, {"customer": False, "carrier": True})
 
 
 class WorkshopDraftTest(unittest.TestCase):

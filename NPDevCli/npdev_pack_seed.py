@@ -1,0 +1,863 @@
+#!/usr/bin/env python3
+"""`npdev pack workshop seed` -- a pack's demo/ made by Mockuper, one pack or a whole batch (P2 of the Mockuper seeds plan, REG-370).
+
+    npdev pack workshop seed <pack>@<version> [--plan-only | --author-only | --climb-only] [--refresh] [--fresh] [--keep-draft] [--seed N]
+    npdev pack workshop seed --unseeded [--only a,b] [--limit N] [--plan-only]     every pack with concepts and no demo/
+    npdev pack workshop seed --ids-file batch.json                                 a JSON list of "<pack>@<version>"
+    npdev pack workshop seed --summary                                             the cost table of the ledger
+
+It replaces the four scripts that lived outside the repo (author_demo, demo_pack, demo_batch, plan_sweep). Per pack:
+
+  1. ladder   `workshop test <spec> --populate` under the ONE machine-wide workshop lock: boots the app and saves its /v3/api-docs
+              (skipped when the api-docs are already saved; --fresh and --refresh retake them, and stop if the ladder makes no new ones)
+  2. draft    mockuper.yaml + identities.json from pack.json, the probes and the api-docs (npdev_pack_demo_draft), made again every time
+              from the current drafter (--keep-draft keeps the work folder's); a hand-made <root>/seed-overrides/<pack>.json is applied
+              on top. A --refresh starts from the demo's own yaml, identities and answers instead
+  3. plan     `mockuper plan`: structural errors and the token estimate (it may call the AI classifier once: ~1500 tokens at most, counted).
+              THE COST GATE: an estimate over --budget-tokens, or one that would pass --day-budget-tokens with what the ledger already
+              spent today, stops the pack here, before the AI run
+  4. author   `mockuper run` (a dry run: nothing is sent to any app) with the AI, then `cache export`, the e-mail scrub and the ASCII
+              providers template. A timeout resumes from the cache (up to 3 attempts)
+  5. install  <pack>/demo/ (refused when it exists) or, with --refresh, only a new demo/cache/
+  6. climb    the ladder again with --populate and --screens: the pack must reach `populated` (`browsed` with screens); --climb-only
+              does just this for a pack that already has a demo/
+
+Everything lands in <root>/seed-ledger.jsonl, one JSON line per attempt (tokens estimated and spent, rows, status, seconds), so a batch
+is resumable and the cost table is read from data. `tokens_spent` is measured from the answers that are new in the pack's cache, so a
+run that timed out or failed still counts against the day. A batch never dies on one pack: a crash is a ledgered verdict (exit 8).
+Work folders: <root>/seed-work/<pack>/.
+
+Mockuper is a separate project and only ever started as a process: its command is $NPDEV_MOCKUPER_CMD (else `mockuper` on PATH); its
+project folder (providers.yaml, .env, the quota ledger in .mockuper/) is $NPDEV_MOCKUPER_HOME, else the folder above the command's
+`.venv`. This module never passes --apply and never rolls back: the only place rows are sent to an app is the workshop's own throwaway
+app inside the `populate` rung. Stdlib only; English/ASCII only; no drive letter anywhere.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import contextlib
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+import npdev_pack_populate as pop
+import npdev_pack_workshop as ws
+
+LEDGER_FILE = "seed-ledger.jsonl"
+WORK_DIR = "seed-work"
+OVERRIDES_DIR = "seed-overrides"
+LOCK_FILE = ".workshop.lock"
+LEGACY_LOCK = Path("authoring") / LOCK_FILE          # the outside-the-repo scripts' lock: held too while they still exist
+TEMPLATE = Path(__file__).resolve().parent / "pack-seed-providers.template.yaml"
+ENV_HOME = "NPDEV_MOCKUPER_HOME"
+BUDGET_TOKENS = 12000          # one pack (owner decision D4, 2026-12-04, suggestion)
+DAY_BUDGET_TOKENS = 150000     # one UTC day, under the 200k of the free Groq tier
+LADDER_LIMIT, PLAN_LIMIT, AUTHOR_LIMIT, CLIMB_LIMIT, EXPORT_LIMIT = 700, 240, 280, 600, 60
+AUTHOR_ATTEMPTS = 3
+MAX_SCRUB_ROUNDS = 3   # extra runs after an e-mail scrub changed answers that later prompts quote (their cache keys moved)
+LOCK_WAIT = 540
+# exit codes of one pack (the ledger's `exit`): 0 ok, 2 refused (no pack / no api-docs), 3 plan refused, 4 authoring failed,
+# 5 the climb failed, 6 over the cost gate, 7 timed out for good, 8 crashed, 75 the workshop lock stayed busy
+ESTIMATE = re.compile(r"Estimativa:\s*(\d+)\s*chamada\(s\)\s*LLM,\s*~(\d+)\s*tokens(?:,\s*([\d.,]+)\s*min)?")   # "tempo desconhecido" when the provider has no tpm
+TABLE = re.compile(r"^(\S+): ~(\d+) linha\(s\)(?: \([^)]*\))?; (\d+) chamada\(s\)")   # a child table says "(1-3 por <parent>)" before the `;`
+COLUMN = re.compile(r"^\s+(\S+)\s+(llm_pool|llm_rows)\s+\[(\w+)\]\s*(.*)$")
+AI_LINE = re.compile(r"IA:\s*(\d+)\s*chamada\(s\),\s*(\d+)\s*tokens,\s*(\d+)\s*do cache")
+ROWS_LINE = re.compile(r"^linhas:\s*(.*)$", re.M)
+RUN_LINE = re.compile(r"(\.mockuper[\\/]runs[\\/][^\\/\s\"']+)")   # the run FOLDER, not the file inside it
+STATUS = re.compile(r"^\S+@\S+: (\w+)", re.M)
+STEP = re.compile(r"^\s+(PASS|FAIL|SKIPPED)\s+(\S+)\s+([\d.]+)s\s+(.*)$", re.M)
+CLIMBED = ("POPULATED", "BROWSED")
+
+
+class SeedRefused(Exception):
+    """A refusal with a sentence the author can act on (no such pack, no Mockuper, nothing to refresh...)."""
+
+
+# ---- pure parts (tested without Mockuper, an app or a clock) ----------------------------------------------------------
+
+def version_key(version: str) -> list:
+    return [int(x) if x.isdigit() else x for x in re.split(r"[.\-]", version)]
+
+
+def parse_plan(text: str) -> dict:
+    """The estimate and the columns the plan sends to the AI, from `mockuper plan`'s text."""
+    out = {"calls": None, "tokens": None, "minutes": None, "ai_columns": [], "tables": 0}
+    table = None
+    for line in text.splitlines():
+        m = ESTIMATE.search(line)
+        if m:
+            out.update(calls=int(m.group(1)), tokens=int(m.group(2)), minutes=float(m.group(3).replace(",", ".")) if m.group(3) else None)
+        t = TABLE.match(line)
+        if t:
+            table = t.group(1)
+            out["tables"] += 1
+            continue
+        c = COLUMN.match(line)
+        if c and table:
+            out["ai_columns"].append([table, c.group(1), c.group(2), c.group(3), c.group(4).strip()])
+    return out
+
+
+def parse_ai_line(text: str) -> tuple[int, int, int]:
+    """(AI calls, tokens, calls answered by the cache) from the `IA:` line of a Mockuper run; zeros when there is none."""
+    found = AI_LINE.findall(text)
+    return tuple(int(x) for x in found[-1]) if found else (0, 0, 0)
+
+
+def parse_rows(text: str) -> dict[str, int]:
+    """{table: rows} from the `linhas:` line of a Mockuper run."""
+    m = ROWS_LINE.search(text)
+    rows = {}
+    for part in (m.group(1).split(",") if m else []):
+        name, _, count = part.strip().partition("=")
+        if count.isdigit():
+            rows[name] = int(count)
+    return rows
+
+
+def parse_ladder(out: str) -> tuple[str, dict]:
+    """(status, {step: (result, detail)}) from `workshop test` output."""
+    return (STATUS.findall(out) or ["?"])[-1], {name: (res, detail) for res, name, _, detail in STEP.findall(out)}
+
+
+def gate(estimate: int | None, per_pack: int, spent_today: int, per_day: int) -> str | None:
+    """Why this pack may not spend tokens now, or None. An unknown estimate is not a pass: the plan always prints one."""
+    if estimate is None:
+        return "the plan gave no token estimate"
+    if estimate == 0:
+        return None   # nothing for the AI to do (every column is local): a day that is over its budget does not stop a pack that spends none
+    if estimate > per_pack:
+        return f"the estimate is {estimate} tokens, over the {per_pack} a pack may spend"
+    if spent_today + estimate > per_day:
+        return f"{spent_today} tokens were spent today and this pack needs ~{estimate}: over the {per_day} a day"
+    return None
+
+
+def day_spent(records: list[dict], day: str) -> int:
+    return sum(int(r.get("tokens_spent") or 0) for r in records if str(r.get("at", ""))[:10] == day)
+
+
+def spec_of(rec: dict) -> str:
+    return f"{rec['pack']}@{rec['version']}"
+
+
+def newest_by_spec(records: list[dict]) -> dict[str, dict]:
+    return {spec_of(r): r for r in records}   # the newest line of a pack wins
+
+
+def history_by_spec(records: list[dict]) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for r in records:
+        out.setdefault(spec_of(r), []).append(r)
+    return out
+
+
+def plan_view(records: list[dict]) -> dict[str, dict]:
+    """One line per pack for the cost table: its newest line that ran a plan, else its newest line (so a later failed attempt
+    never hides a plan that worked, and a refused re-run never makes a seeded pack look unseeded)."""
+    out: dict[str, dict] = {}
+    for r in records:
+        if spec_of(r) not in out or r.get("plan_exit") is not None or out[spec_of(r)].get("plan_exit") is None:
+            out[spec_of(r)] = r
+    return out
+
+
+# which ledger modes finish which kind of run (a kind is the mode of a run, except --author-only, which is its own kind: it installs
+# nothing, so it must never stand in for a seed)
+DONE_BY = {"author": ("author", "seed"), "seed": ("seed",), "refresh": ("refresh",), "climb": ("seed", "refresh", "climb")}
+
+
+def finished(history: list[dict], kind: str) -> bool:
+    """Is this pack done for `kind`, given ALL its ledger lines? A plan counts once any plan ran; the others once a line of a mode that
+    finishes them exited 0. Looking at every line, not just the newest, keeps a refused re-run from undoing a finished pack."""
+    if kind == "plan":
+        return any(r.get("plan_exit") is not None for r in history)
+    return any(r.get("exit") == 0 and r.get("mode") in DONE_BY.get(kind, ()) for r in history)
+
+
+OVERRIDE_KEYS = {"why", "columns", "as", "as_parent", "demand"}
+CREATOR_SPEC = re.compile(r"(?<![\w])(?:as_parent: [^,}\s]+|as: \{[^}]*\})")           # the creator spec inside a ONE-LINE entry
+CREATOR_LINE = re.compile(r"^(        )(?:as_parent: \S+|as: \{[^}]*\})(?:\s*#.*)?$")   # the creator spec as a line of a BLOCK entry
+AUTHOR_MARK = "   # author override"
+
+
+def _output_entry(lines: list[str], table: str) -> tuple[int, int]:
+    """[start, end) of `table`'s entry under output.api.tables. The drafter writes it as ONE line (`      <table>: {path: .., as: {..}}`)
+    or, for a table with a lifecycle, as a BLOCK (`      <table>:` then `        path:` / `        as:` / `        body:` ..., the block
+    runs until a line that is not indented by 8). The generation rules' own `tables:` (column 0) is never searched."""
+    out = next((i for i, l in enumerate(lines) if l == "output:"), None)
+    head = None if out is None else next((i for i in range(out + 1, len(lines)) if lines[i] == "    tables:"), None)
+    if head is None:
+        raise SeedRefused("the draft has no output.api.tables block: an `as` / `as_parent` override has nothing to change")
+    for i in range(head + 1, len(lines)):
+        line = lines[i]
+        if line.strip() and not line.startswith("      "):          # the next key of `output:` (or the end of it)
+            break
+        if line.startswith(f"      {table}: {{"):
+            return i, i + 1
+        if line.rstrip() == f"      {table}:":
+            end = next((j for j in range(i + 1, len(lines)) if lines[j].strip() and not lines[j].startswith("        ")), len(lines))
+            return i, end
+    raise SeedRefused(f"the override names {table}, which the draft has no output.api.tables entry for")
+
+
+def _set_creator(lines: list[str], table: str, spec: str) -> None:
+    """Replace the entry's creator (`as: {..}` or `as_parent: X`, whichever the draft wrote) by `spec`, in either layout."""
+    start, end = _output_entry(lines, table)
+    if end == start + 1:
+        base = re.sub(r"\s+# author override$", "", lines[start])            # applying twice must not stack the marker
+        if not CREATOR_SPEC.search(base):
+            raise SeedRefused(f"{table}: the draft wrote neither `as` nor `as_parent` for this table, so there is nothing to override")
+        lines[start] = CREATOR_SPEC.sub(lambda _m: spec, base, count=1) + AUTHOR_MARK
+        return
+    for i in range(start + 1, end):
+        m = CREATOR_LINE.match(lines[i])
+        if m:
+            lines[i] = m.group(1) + spec + AUTHOR_MARK
+            return
+    raise SeedRefused(f"{table}: the draft wrote neither `as` nor `as_parent` in this table's block, so there is nothing to override")
+
+
+def apply_overrides(yaml_text: str, overrides: dict) -> str:
+    """Put the author's hand-made rules into the drafted mockuper.yaml:
+      {"columns":   {"<table>": {"<column>": "<flow value>"}}}   a column rule (a column the draft wrote is replaced; a table with no
+                                                                  `columns:` block gets one)
+      {"as":        {"<table>": {"<identity>": <rows>}}}          WHO creates the rows (replaces the draft's `as` or `as_parent`)
+      {"as_parent": {"<table>": "<parent table>"}}                every row is created by the identity that created the parent row it
+                                                                  points to (replaces the draft's `as` or `as_parent`)
+    `as` / `as_parent` work on a one-line entry AND on a block entry (a table with a lifecycle has `body:`). Anything that cannot be placed
+    raises: an unknown key, an unknown table, both `as` and `as_parent` for one table, a parent table that is not in the draft. The line
+    ending of the input (LF or CRLF) is kept."""
+    unknown = sorted(set(overrides) - OVERRIDE_KEYS)
+    if unknown:
+        raise SeedRefused(f"unknown override key(s) {unknown}: understood are {sorted(OVERRIDE_KEYS - {'why'})} (anything else would be dropped silently)")
+    both = sorted(set(overrides.get("as") or {}) & set(overrides.get("as_parent") or {}))
+    if both:
+        raise SeedRefused(f"the override gives both `as` and `as_parent` for {both}: pick one")
+    newline = "\r\n" if "\r\n" in yaml_text else "\n"
+    lines = yaml_text.replace("\r\n", "\n").split("\n")
+    for table, cols in (overrides.get("columns") or {}).items():
+        head = next((i for i, l in enumerate(lines) if l == f"  {table}:"), None)
+        if head is None:
+            raise SeedRefused(f"the override names {table}, which the draft does not have")
+        end = next((i for i in range(head + 1, len(lines)) if lines[i] and not lines[i].startswith("    ")), len(lines))
+        block = lines[head + 1:end]
+        if "    columns:" not in block:
+            block.append("    columns:")
+        at = block.index("    columns:")
+        for col, value in cols.items():
+            new = f"      {col}: {value}   # author override"
+            hit = next((i for i in range(at + 1, len(block)) if block[i].startswith(f"      {col}:")), None)
+            if hit is None:
+                block.insert(at + 1, new)
+            else:
+                block[hit] = new
+        lines[head + 1:end] = block
+    for table, who in (overrides.get("as") or {}).items():
+        if not isinstance(who, dict) or not who:
+            raise SeedRefused(f"override 'as' for {table} must be a non-empty {{identity: rows}} object")
+        _set_creator(lines, table, "as: {" + ", ".join(f"{k}: {v}" for k, v in who.items()) + "}")
+    for table, parent in (overrides.get("as_parent") or {}).items():
+        _output_entry(lines, parent)       # the parent must be a table of this demo, or Mockuper fails at plan time
+        _set_creator(lines, table, f"as_parent: {parent}")
+    extra = str(overrides.get("demand") or "").strip()
+    if extra:
+        at = next((i for i, l in enumerate(lines) if l.startswith('demand: "') and l.rstrip().endswith('"')), None)
+        if at is None:
+            raise SeedRefused("the override has a `demand` sentence, but the draft has no one-line `demand: \"...\"` to add it to")
+        piece = json.dumps(extra, ensure_ascii=True)[1:-1]
+        if piece not in lines[at]:         # applying the same override twice adds the sentence once
+            lines[at] = lines[at].rstrip()[:-1] + " " + piece + '"'
+    return newline.join(lines)
+
+
+def scrub_emails(text: str, allowed: re.Pattern) -> tuple[str, int]:
+    """Every e-mail the AI invented gets the same local part at example.com (the public-site scrub accepts only reserved domains).
+    The cache key is the hash of the PROMPT, so editing an answer's text keeps the entry valid."""
+    count = 0
+
+    def fix(m):
+        nonlocal count
+        if allowed.search(m.group(2)):
+            return m.group(0)
+        count += 1
+        return f"{m.group(1)}@example.com"
+    return re.sub(r"([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})", fix, text), count
+
+
+def read_ledger(path: Path) -> list[dict]:
+    """Every readable line of the ledger, oldest first. A truncated line (a process killed mid-write) is skipped, never fatal: the gate,
+    the batch and --summary all read this."""
+    if not path.is_file():
+        return []
+    records = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict) and "pack" in rec and "version" in rec:
+            records.append(rec)
+    return records
+
+
+def cache_tokens(folder: Path) -> dict[str, int]:
+    """{answer file: tokens} of a Mockuper cache folder: prompt + completion of the call that made each answer. This is the measure of
+    what a run SPENT, whatever happened to it (a timeout or a failure prints no `IA:` line, but its answers are already in the cache)."""
+    out: dict[str, int] = {}
+    for path in (sorted(folder.glob("*.json")) if folder.is_dir() else []):
+        try:
+            usage = json.loads(path.read_text(encoding="utf-8")).get("usage")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(usage, dict):
+            out[path.name] = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+    return out
+
+
+def read_batch_file(path: Path) -> list[str]:
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    specs = doc.get("packs") if isinstance(doc, dict) else doc
+    if not isinstance(specs, list) or not all(isinstance(s, str) and re.fullmatch(r"[a-z][a-z0-9-]*@\d+\.\d+\.\d+", s) for s in specs):
+        raise SeedRefused(f"{path.name} must be a JSON list of \"<pack>@<version>\" (or {{\"packs\": [...]}})")
+    return specs
+
+
+def summary_lines(records: list[dict], per_pack: int = BUDGET_TOKENS) -> list[str]:
+    recs = list(plan_view(records).values())
+    planned = [r for r in recs if r.get("plan_exit") == 0 and r.get("tokens") is not None]
+    lines = [f"packs recorded {len(recs)}; planned ok {len(planned)}; plan refused "
+             f"{sum(1 for r in recs if r.get('plan_exit') not in (None, 0))}; no plan at all (no api-docs, or it crashed) "
+             f"{sum(1 for r in recs if r.get('plan_exit') is None)}"]
+    if planned:
+        tokens = sorted(r["tokens"] for r in planned)
+        lines.append(f"estimated tokens: total {sum(tokens)}, mean {sum(tokens) // len(tokens)}, median {tokens[len(tokens) // 2]}, max {tokens[-1]}")
+        over = [r for r in planned if r["tokens"] > per_pack]
+        lines.append(f"over the {per_pack} per-pack gate: {len(over)} ({', '.join(r['pack'] for r in over[:12])})")
+        by_cat: dict[str, int] = collections.defaultdict(int)
+        cols, why = collections.Counter(), collections.Counter()
+        for r in planned:
+            by_cat[r.get("category", "?")] += r["tokens"]
+            for _table, col, strategy, source, _ in r.get("ai_columns", []):
+                cols[col] += 1
+                why[(strategy, source)] += 1
+        lines.append(f"by category: {dict(sorted(by_cat.items()))}")
+        lines.append(f"AI columns, most frequent: {cols.most_common(25)}")
+        lines.append(f"strategy/source: {why.most_common(8)}")
+    seeded = [spec for spec, history in history_by_spec(records).items() if finished(history, "seed") or finished(history, "refresh")]
+    spent = sum(int(r.get("tokens_spent") or 0) for r in records)   # every attempt counts, the failed ones spent tokens too
+    if seeded or spent:
+        lines.append(f"seeded ok {len(seeded)}; tokens spent in all attempts {spent}")
+    refused = [r for r in recs if r.get("plan_exit") not in (None, 0)]
+    if refused:
+        kinds = collections.Counter(re.sub(r"[\w.-]+__\w+|\d+", "#", r.get("note", ""))[:90] for r in refused)
+        lines.append(f"refusal kinds: {kinds.most_common(10)}")
+    return lines
+
+
+# ---- the workshop's files ---------------------------------------------------------------------------------------------
+
+def find_pack(root: Path, pack: str, version: str) -> Path:
+    found = glob.glob(str(root / "packs" / "*" / pack / version))
+    if not found:
+        raise SeedRefused(f"pack {pack}@{version} is not in the workshop")
+    return Path(found[0])
+
+
+def saved_docs(root: Path, spec: str) -> list[Path]:
+    """The api-docs the workshop ladder saved for this pack, oldest first."""
+    return [Path(p) for p in sorted(glob.glob(str(root / "runs" / spec / "*" / "populate" / "api-docs.json")))]
+
+
+def unseeded_packs(root: Path, unreadable: list[str] | None = None) -> list[dict]:
+    """The newest version of every workshop pack that has concepts and no demo/, ordered by category then id. A pack.json that cannot be
+    read is left out and named in `unreadable` (one bad file must not hide the other 136)."""
+    by_id: dict[str, list] = {}
+    for pj in glob.glob(str(root / "packs" / "*" / "*" / "*" / "pack.json")):
+        folder = Path(pj).parent
+        by_id.setdefault(folder.parent.name, []).append((folder.name, folder, folder.parent.parent.name))
+    found = []
+    for pack_id, versions in by_id.items():
+        versions.sort(key=lambda v: version_key(v[0]))
+        version, folder, category = versions[-1]
+        try:
+            doc = json.loads((folder / "pack.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            if unreadable is not None:
+                unreadable.append(f"{pack_id}@{version}")
+            continue
+        if isinstance(doc, dict) and doc.get("concepts") and not (folder / "demo").is_dir():
+            found.append({"pack": pack_id, "version": version, "category": category, "concepts": len(doc["concepts"])})
+    return sorted(found, key=lambda p: (p["category"], p["pack"]))
+
+
+@contextlib.contextmanager
+def workshop_lock(root: Path, wait: int = LOCK_WAIT):
+    """The ONE machine-wide lock: every ladder boots a generated app (ports, Gradle, RAM), two at once give false failures. The OS
+    releases it when the process ends, even if killed, so there are no stale locks. Raises TimeoutError after `wait` seconds."""
+    paths = [root / LOCK_FILE] + ([root / LEGACY_LOCK] if (root / LEGACY_LOCK).is_file() else [])
+    handles = []
+    locked = []
+    try:
+        for path in paths:
+            fh = open(path, "a+b")
+            handles.append(fh)
+            deadline = time.time() + wait
+            while True:
+                try:
+                    fh.seek(0)
+                    if os.name == "nt":
+                        import msvcrt
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked.append(fh)
+                    break
+                except OSError:
+                    if time.time() > deadline:
+                        raise TimeoutError(f"the workshop lock stayed busy for {wait} s")
+                    time.sleep(5)
+        yield
+    finally:
+        for fh in locked:                  # release explicitly (an OS lock that only close() frees is easy to leak), then close
+            try:
+                fh.seek(0)
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        for fh in handles:
+            fh.close()
+
+
+# ---- the run -----------------------------------------------------------------------------------------------------------
+
+def _text(value) -> str:
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else (value or "")
+
+
+def default_runner(args: list[str], env: dict, limit: int, cwd: Path | None = None) -> tuple[int, str, str]:
+    try:
+        done = subprocess.run(args, env=env, cwd=str(cwd) if cwd else None, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=limit)
+        return done.returncode, done.stdout or "", done.stderr or ""
+    except subprocess.TimeoutExpired as exc:   # the provider's rate limits make a big pack slow: what was answered is in the cache, a rerun resumes
+        return 124, _text(exc.stdout), f"{_text(exc.stderr)}\ntimed out after {limit} s"
+    except OSError as exc:                       # a command that is missing or not executable is a verdict, not a crash
+        return 127, "", f"cannot start {args[0]}: {exc}"
+
+
+def mockuper_home(command: list[str], environ=None) -> Path:
+    environ = os.environ if environ is None else environ
+    explicit = (environ.get(ENV_HOME) or "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    parts = Path(command[0]).parts
+    if ".venv" in parts:
+        return Path(*parts[:parts.index(".venv")])
+    raise SeedRefused(f"cannot tell where the Mockuper project (providers.yaml, .env) is: set {ENV_HOME}")
+
+
+@dataclass
+class Ctx:
+    root: Path
+    command: list[str]
+    home: Path
+    env: dict
+    run: Callable = default_runner
+    lock: Callable = workshop_lock
+    cli_script: Path = Path(__file__).resolve().parent / "npdev_cli.py"
+    python: str = sys.executable
+    now: Callable = lambda: datetime.now(timezone.utc)
+    say: Callable = lambda text: print(text, flush=True)
+    allowed_email: re.Pattern | None = None
+
+    @property
+    def ledger(self) -> Path:
+        return self.root / LEDGER_FILE
+
+    def mockuper(self, args: list[str], limit: int) -> tuple[int, str, str]:
+        if "--apply" in args or "rollback" in args:
+            raise SeedRefused("refused: seeding never applies and never rolls back")
+        return self.run([*self.command, *args], self.env, limit, self.home)
+
+    def ladder(self, spec: str, flags: list[str]) -> tuple[int, str]:
+        """`workshop test` as a child process, under the lock (it boots an app)."""
+        try:
+            with self.lock(self.root):
+                code, out, err = self.run([self.python, str(self.cli_script), "pack", "workshop", "test", spec, "--root", str(self.root), *flags],
+                                          self.env, LADDER_LIMIT if "--screens" not in flags else CLIMB_LIMIT + 120)
+        except TimeoutError as exc:
+            return 75, str(exc)
+        return code, out + err
+
+
+@dataclass
+class Options:
+    mode: str = "seed"            # plan | seed | refresh | climb
+    author_only: bool = False     # author the cache and install nothing; its own ledger kind, so it never stands in for a seed
+    fresh: bool = False           # retake the api-docs with a new ladder
+    keep_draft: bool = False      # keep the work folder's draft (and its api-docs) instead of drafting again
+    seed: int | None = None
+    screens: bool = True
+    ladder: bool = True
+    budget_tokens: int = BUDGET_TOKENS
+    day_budget_tokens: int = DAY_BUDGET_TOKENS
+
+    @property
+    def kind(self) -> str:
+        return "author" if self.author_only and self.mode in ("seed", "refresh") else self.mode
+
+
+def make_draft(ctx: Ctx, pack_dir: Path, docs_run: Path, work: Path) -> None:
+    """mockuper.yaml + identities.json from the pack, its probes (own + the ones the workshop derived in that run) and the saved api-docs."""
+    import npdev_pack_demo_draft as drafter
+    pack_doc = json.loads((pack_dir / "pack.json").read_text(encoding="utf-8"))
+    probes = [json.loads(Path(f).read_text(encoding="utf-8"))
+              for f in sorted(glob.glob(str(pack_dir / "probes" / "*.json"))) + sorted(glob.glob(str(docs_run / "derived-probes" / "*.json")))]
+    api_docs = json.loads((work / "api-docs.json").read_text(encoding="utf-8"))
+    result = drafter.write(work / "_draft", pack_doc, probes, api_docs, drafter.load_dependency_docs(docs_run, pack_doc["pack"]))
+    for name in ("identities.json", "mockuper.yaml", "notes.txt"):
+        shutil.copy2(work / "_draft" / name, work / name)
+    override = ctx.root / OVERRIDES_DIR / f"{pack_doc['pack']}.json"
+    if override.is_file():   # what no rule of the draft can know: kept per pack, applied on every redraft
+        text = apply_overrides((work / "mockuper.yaml").read_text(encoding="utf-8"), json.loads(override.read_text(encoding="utf-8")))
+        (work / "mockuper.yaml").write_text(text, encoding="utf-8", newline="\n")
+        ctx.say(f"    overrides applied from {override.name}")
+    ctx.say(f"    draft: {len(result['identities']['identities'])} identities; notes: {len(result['notes'])}")
+
+
+def climb(ctx: Ctx, spec: str, opts: Options, rec: dict) -> tuple[int, str]:
+    """The ladder again with --populate (and --screens): the installed demo/ must reach `populated`. Returns (exit, note)."""
+    code, out = ctx.ladder(spec, ["--populate"] + (["--screens"] if opts.screens else []))
+    status, steps = parse_ladder(out)
+    if code in (75, 124):
+        status = "LOCK-BUSY" if code == 75 else "TIMEOUT"
+    rec.update(status=status, climb_populate=steps.get("populate"), climb_screens=steps.get("screens"))
+    ctx.say(f"[7] ladder: {status}; populate = {steps.get('populate')}; screens = {steps.get('screens')}")
+    if status in CLIMBED:
+        return 0, f"{status}; populate {steps.get('populate')}"
+    return 5, f"the climb stopped at {status}; populate {steps.get('populate')} (the demo/ is installed: --climb-only climbs again)"
+
+
+def seed_pack(ctx: Ctx, spec: str, opts: Options) -> dict:
+    """One pack, start to finish. The verdict is the returned (and ledgered) record; a crash is a verdict too (exit 8), so a batch never
+    dies on one pack. `tokens_spent` is what the run really spent: the larger of Mockuper's `IA:` line (a run that finished) and the
+    tokens of the answers that are NEW in this pack's cache (any run, including a timeout or a failure, which print no such line)."""
+    pack, version = spec.split("@")
+    started = time.time()
+    work = ctx.root / WORK_DIR / pack
+    cache_work = work / "cache-work"
+    state = {"before": set(cache_tokens(cache_work))}   # the answers that already sat in the cache were not spent by THIS attempt
+    rec: dict = {"at": ctx.now().strftime("%Y-%m-%dT%H:%M:%SZ"), "pack": pack, "version": version, "mode": opts.kind, "ladder": None,
+                 "plan_exit": None, "exit": None, "tokens_spent": 0, "note": ""}
+
+    def finish(code: int, note: str) -> dict:
+        fresh = sum(t for name, t in cache_tokens(cache_work).items() if name not in state["before"])
+        rec["tokens_spent"] = max(int(rec["tokens_spent"]), fresh)
+        rec.update(exit=code, note=note[:400], seconds=round(time.time() - started))
+        with ctx.ledger.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec) + "\n")
+        ctx.say(f"RESULT {spec}: exit {code} {note[:200]} ({rec['seconds']} s, {rec['tokens_spent']} tokens spent)")
+        return rec
+
+    try:
+        return _seed(ctx, spec, opts, rec, finish, work, cache_work, state)
+    except SeedRefused as exc:
+        return finish(2, str(exc))
+    except Exception as exc:   # noqa: BLE001 -- a malformed file, a full disk, a crashed helper: the batch goes on with the next pack
+        return finish(8, f"crashed: {type(exc).__name__}: {exc}")
+
+
+def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work: Path, cache_work: Path, state: dict) -> dict:
+    pack, version = spec.split("@")
+    pack_dir = find_pack(ctx.root, pack, version)
+    demo = pack_dir / "demo"
+    pack_doc = json.loads((pack_dir / "pack.json").read_text(encoding="utf-8"))
+    rec.update(category=pack_dir.parent.parent.name, concepts=len(pack_doc.get("concepts") or []))
+    if opts.mode in ("refresh", "climb") and not (demo / "mockuper.yaml").is_file():
+        return finish(2, f"{spec} has no demo/ to {opts.mode}")
+    if opts.mode == "seed" and demo.is_dir():
+        return finish(2, "demo/ already exists: --refresh redoes only its cache, --climb-only only climbs the ladder")
+    if opts.mode == "climb":
+        code, note = climb(ctx, spec, opts, rec)
+        return finish(code, note)
+
+    # 1. the api-docs of the app (one ladder with --populate saves them). A forced retake that made NO new docs stops here: going on
+    #    would plan, spend tokens and install from the stale ones.
+    have = saved_docs(ctx.root, spec)
+    forced = opts.fresh or opts.mode == "refresh"
+    if (not have or forced) and opts.ladder:
+        code, out = ctx.ladder(spec, ["--populate"])
+        status, steps = parse_ladder(out)
+        rec["ladder"] = "TIMEOUT" if code == 124 else ("LOCK-BUSY" if code == 75 else status)
+        rec["populate"] = steps.get("populate")
+        ctx.say(f"[1] ladder: {rec['ladder']}; populate = {steps.get('populate')}")
+        fresh_docs = saved_docs(ctx.root, spec)
+        if forced and len(fresh_docs) <= len(have):
+            return finish(75 if code == 75 else 2, f"the ladder made no new api-docs: {rec['ladder']} {rec.get('populate')}")
+        have = fresh_docs
+    else:
+        rec["ladder"] = "reused-docs" if have else "skipped"
+    if not have:
+        return finish(75 if rec["ladder"] == "LOCK-BUSY" else 2, f"no api-docs after the ladder: {rec['ladder']} {rec.get('populate')}")
+    docs_run = have[-1].parents[1]
+
+    # 2. the work folder. A new demo/ is drafted again every time from the CURRENT drafter, pack, probes, newest api-docs and overrides
+    #    (cheap and deterministic: a fix to any of them reaches the next pack; hand tuning belongs in seed-overrides, not in this folder;
+    #    --keep-draft keeps it). A refresh starts from the demo's own yaml, identities and answers instead.
+    work.mkdir(parents=True, exist_ok=True)
+    yaml_path, docs_copy = work / "mockuper.yaml", work / "api-docs.json"
+    if opts.mode == "refresh":
+        shutil.copy2(demo / "mockuper.yaml", yaml_path)
+        shutil.copy2(demo / "identities.json", work / "identities.json")
+        shutil.copy2(docs_run / "populate" / "api-docs.json", docs_copy)
+        cache_work.mkdir(exist_ok=True)   # an answer whose key still matches the new prompts is reused for free
+        for p in sorted((demo / "cache").glob("*.json")):
+            if not (cache_work / p.name).exists():
+                shutil.copy2(p, cache_work / p.name)
+        state["before"] = set(cache_tokens(cache_work))
+    elif not (opts.keep_draft and yaml_path.is_file() and docs_copy.is_file()):
+        shutil.copy2(docs_run / "populate" / "api-docs.json", docs_copy)
+        ctx.say(f"[2] api-docs taken from {docs_run.name}")
+        make_draft(ctx, pack_dir, docs_run, work)
+    if opts.seed is not None:
+        yaml_path.write_text(re.sub(r"(?m)^seed:\s*\d+", f"seed: {opts.seed}", yaml_path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+
+    # 3. the plan and the cost gate: nothing below this line spends a token without passing it. The plan itself may call the AI
+    #    classifier once (its answer lands in the cache and is counted).
+    code, out, err = ctx.mockuper(["plan", "-c", str(yaml_path), "--openapi", str(docs_copy), "--cache-dir", str(cache_work)], PLAN_LIMIT)
+    (work / "plan.log").write_text(f"exit {code}\n{out}\n--- stderr\n{err}\n", encoding="utf-8")
+    rec["plan_exit"] = code
+    rec.update(parse_plan(out))
+    for line in [l for l in out.splitlines() if l.startswith("aviso")][:3]:
+        ctx.say(f"    {line}")
+    if code != 0:
+        tail = " | ".join(l.strip() for l in (err or out).strip().splitlines()[-4:])
+        ctx.say(f"[3] PLAN REFUSED (exit {code}): {tail}")
+        return finish(3, f"plan refused (exit {code}): {tail}")
+    ctx.say(f"[3] plan ok; ~{rec['tokens']} tokens in {rec['calls']} call(s), ~{rec['minutes']} min")
+    if opts.mode == "plan":
+        return finish(0, "plan only")
+    why = gate(rec["tokens"], opts.budget_tokens, day_spent(read_ledger(ctx.ledger), rec["at"][:10]), opts.day_budget_tokens)
+    if why:
+        return finish(6, f"stopped at the cost gate: {why}")
+
+    # 4. the AI run (a dry run: nothing is sent anywhere), resumed from the cache when it times out
+    run_args = ["run", "-c", str(yaml_path), "--openapi", str(docs_copy), "--target", "api", "--cache-dir", str(cache_work)]
+    export = work / "cache-export"
+    allowed = ctx.allowed_email
+    if allowed is None:
+        import npdev_pack_scrub
+        allowed = npdev_pack_scrub.load_policy()["email_ok"]
+
+    def author_round(round_no: int):
+        """4 + 5: one AI run over cache-work, then the export of what it used with the e-mails the AI invented scrubbed.
+        -> (a verdict when the round failed, else None; the exported answers; e-mails rewritten; the exported files the scrub changed)."""
+        out = err = ""
+        for attempt in range(1, AUTHOR_ATTEMPTS + 1):
+            code, out, err = ctx.mockuper(run_args, AUTHOR_LIMIT)
+            (work / "dry-run.log").write_text(f"exit {code}\n--- stdout\n{out}\n--- stderr\n{err}\n", encoding="utf-8")
+            if round_no == 0:   # later rounds find most answers in the cache and the IA line counts those too: `finish` measures their spend from the new files
+                rec["tokens_spent"] += parse_ai_line(out)[1]
+            for line in [l for l in out.splitlines() if l.startswith("aviso")][:3]:
+                ctx.say(f"    {line}")
+            if code != 124:
+                break
+            ctx.say(f"[4] attempt {attempt} timed out; resuming from the cache")
+        if code == 124:
+            return finish(7, f"the AI run timed out {AUTHOR_ATTEMPTS} times: the answers so far are cached, run again to resume"), [], 0, []
+        if code != 0:
+            tail = " | ".join(l.strip() for l in (err or out).strip().splitlines()[-3:])
+            return finish(4, f"authoring failed (exit {code}): {tail}"), [], 0, []
+        match = RUN_LINE.search(out + err)
+        if not match:
+            return finish(4, "the dry run printed no run folder"), [], 0, []
+        run_dir = ctx.home / match.group(1).replace("\\", "/")
+        rec["rows"] = parse_rows(out)
+        ctx.say(f"[4] dry run ok: {run_dir.name}; rows {sum(rec['rows'].values())}; AI tokens spent {rec['tokens_spent']}")
+        if export.exists():
+            shutil.rmtree(export)
+        code, out, err = ctx.mockuper(["cache", "export", str(run_dir), str(export), "-c", str(yaml_path), "--cache-dir", str(cache_work)], EXPORT_LIMIT)
+        if code != 0:
+            return finish(4, f"cache export failed: {(err or out).strip()[-300:]}"), [], 0, []
+        found = sorted(export.glob("*.json"))
+        rewrote, changed = 0, []
+        for p in found:
+            text, n = scrub_emails(p.read_text(encoding="utf-8"), allowed)
+            if n:
+                json.loads(text)
+                p.write_text(text, encoding="utf-8", newline="")
+                rewrote += n
+                changed.append(p)
+        return None, found, rewrote, changed
+
+    # 5. a later prompt quotes earlier answers (a row's context carries the values already drawn), and the cache key is the hash of the
+    #    PROMPT: rewriting an invented e-mail in an answer changes the key of every prompt that quotes it, so a replay of the exported cache
+    #    misses those and the populate rung is skipped -- a false green (accounting-office, 2026-12-05). So the scrubbed answers go back into
+    #    the work cache and the run is repeated: the answers that quoted them are asked anew, with the scrubbed text in their prompts, until a
+    #    run needs no scrub. The exported cache is then exactly what a replay looks up.
+    verdict, entries, rewritten, changed = author_round(0)
+    scrubbed, rounds = rewritten, 0
+    while not verdict and rewritten and rounds < MAX_SCRUB_ROUNDS:
+        rounds += 1
+        for p in changed:
+            shutil.copy2(p, cache_work / p.name)
+        ctx.say(f"[5] scrub round {rounds}: {len(changed)} scrubbed answer(s) put back into the work cache; running again so the prompts that quote them are asked anew")
+        verdict, entries, rewritten, changed = author_round(rounds)
+        scrubbed += rewritten
+    if verdict:
+        return verdict
+    if rewritten:
+        return finish(4, f"the e-mail scrub did not settle after {MAX_SCRUB_ROUNDS} rounds: a cache exported now would not replay; "
+                         "hint the e-mail columns in the pack's override (values: example.com addresses) and run again")
+    # the ASCII providers template goes next to the answers
+    template = TEMPLATE.read_text(encoding="utf-8")
+    missing = sorted({(d.get("provider"), d.get("model")) for d in (json.loads(p.read_text(encoding="utf-8")) for p in entries)
+                      if f"name: {d.get('provider')}" not in template or f"id: {d.get('model')}" not in template}, key=str)
+    shutil.copy2(TEMPLATE, export / "providers.yaml")
+    rec["answers"] = len(entries)
+    ctx.say(f"[5] exported {len(entries)} AI answer(s); {scrubbed} invented e-mail(s) moved to example.com in {rounds + 1} run(s)")
+    if missing:
+        return finish(4, f"the providers template lacks {missing}: add them to {TEMPLATE.name}")
+    if opts.author_only:
+        return finish(0, f"authored into {work.name}/, nothing installed")
+
+    # 6. install (a new demo/) or replace the cache only (--refresh), then climb the rung again
+    if opts.mode == "refresh":
+        shutil.rmtree(demo / "cache")
+        (demo / "cache").mkdir()
+        for p in export.iterdir():
+            shutil.copy2(p, demo / "cache" / p.name)
+        ctx.say(f"[6] cache of {demo} replaced ({len(entries)} answers); its mockuper.yaml and identities.json are untouched")
+    else:
+        (demo / "cache").mkdir(parents=True)
+        shutil.copy2(work / "identities.json", demo / "identities.json")
+        shutil.copy2(yaml_path, demo / "mockuper.yaml")
+        for p in export.iterdir():
+            shutil.copy2(p, demo / "cache" / p.name)
+        ctx.say(f"[6] installed into {demo}")
+    code, note = climb(ctx, spec, opts, rec)
+    return finish(code, note)
+
+
+def make_ctx(root: Path, environ=None) -> Ctx:
+    environ = os.environ if environ is None else environ
+    try:
+        command = pop.resolve_command(environ)
+    except pop.PopulateUnavailable as exc:
+        raise SeedRefused(str(exc))
+    env = dict(environ)           # the AI step needs the provider keys: the whole environment, as the scripts this replaces did
+    env["PYTHONUTF8"] = "1"
+    return Ctx(root=root, command=command, home=mockuper_home(command, environ), env=env)
+
+
+def run_batch(ctx: Ctx, specs: list[dict], opts: Options, redo: bool, limit: int = 0) -> int:
+    history = {} if redo else history_by_spec(read_ledger(ctx.ledger))
+    todo = [s for s in specs if not finished(history.get(f"{s['pack']}@{s['version']}", []), opts.kind)]
+    skipped = len(specs) - len(todo)
+    todo.sort(key=lambda s: bool(history.get(f"{s['pack']}@{s['version']}")))   # packs never tried first; the ones that failed before go last
+    if limit:
+        todo = todo[:limit]   # AFTER the ledger filter: a chunk always takes the NEXT packs, never the ones already done
+    ctx.say(f"seed: {len(todo)} pack(s) to do ({skipped} already done for {opts.kind})")
+    spends = opts.mode in ("seed", "refresh")
+    results = []
+    for index, s in enumerate(todo, 1):
+        if spends and day_spent(read_ledger(ctx.ledger), ctx.now().strftime("%Y-%m-%d")) >= opts.day_budget_tokens:
+            ctx.say(f"STOP: the {opts.day_budget_tokens} tokens of today are spent; run again tomorrow (the batch resumes)")
+            break
+        ctx.say(f"[{index}/{len(todo)}] {s['pack']}@{s['version']}")
+        results.append(seed_pack(ctx, f"{s['pack']}@{s['version']}", opts))
+    bad = [r for r in results if r["exit"] != 0]
+    ctx.say(f"batch: {len(results) - len(bad)} ok, {len(bad)} not ok: " + ", ".join(f"{r['pack']}={r['exit']}" for r in bad[:20]))
+    return 0 if not bad else 1
+
+
+# ---- the command ------------------------------------------------------------------------------------------------------
+
+def add_arguments(sub) -> None:
+    sd = sub.add_parser("seed", help="A pack's demo/ made by Mockuper: ladder -> draft -> plan (cost gate) -> AI -> install -> climb, one pack or a "
+                                     "batch, recorded in seed-ledger.jsonl. Only ever a tracked background job.")
+    sd.add_argument("packs", nargs="*", help="<packId>@<version> (one or several)")
+    sd.add_argument("--ids-file", default=None, help="a JSON list of \"<packId>@<version>\"")
+    sd.add_argument("--unseeded", action="store_true", help="every pack with concepts and no demo/ (the newest version of each)")
+    sd.add_argument("--only", default="", help="with --unseeded: comma-separated pack ids")
+    sd.add_argument("--limit", type=int, default=0, help="at most N packs, taken from the ones the ledger does not show done yet")
+    sd.add_argument("--redo", action="store_true", help="do packs the ledger already shows done")
+    sd.add_argument("--plan-only", action="store_true", help="ladder + draft + plan, no AI run, nothing installed (the plan may call the "
+                                                             "classifier once, at most ~1500 tokens)")
+    sd.add_argument("--author-only", action="store_true", help="stop after the cache export: nothing installed (its own ledger kind)")
+    sd.add_argument("--refresh", action="store_true", help="the pack has a demo/: keep its yaml and identities, start from its own answers, "
+                                                           "redo only the cache")
+    sd.add_argument("--climb-only", action="store_true", help="the pack has a demo/: only climb the ladder again (populate, screens)")
+    sd.add_argument("--fresh", action="store_true", help="retake the api-docs with a new ladder (stops if it makes none)")
+    sd.add_argument("--keep-draft", action="store_true", help="keep the work folder's draft and api-docs; by default the draft is made again "
+                                                              "from the current drafter, pack, probes, api-docs and seed-overrides")
+    sd.add_argument("--seed", type=int, default=None, help="set the seed of mockuper.yaml")
+    sd.add_argument("--no-screens", action="store_true", help="climb to `populated` only (no photographs)")
+    sd.add_argument("--no-ladder", action="store_true", help="only packs whose api-docs are already saved")
+    sd.add_argument("--budget-tokens", type=int, default=BUDGET_TOKENS, help=f"most tokens one pack may be estimated at (default {BUDGET_TOKENS})")
+    sd.add_argument("--day-budget-tokens", type=int, default=DAY_BUDGET_TOKENS, help=f"most tokens a UTC day (default {DAY_BUDGET_TOKENS})")
+    sd.add_argument("--summary", action="store_true", help="print the cost table of the ledger and stop")
+    sd.add_argument("--root", default=None, help="workshop root")
+
+
+def dedupe(specs: list[dict]) -> list[dict]:
+    seen, out = set(), []
+    for s in specs:
+        key = (s["pack"], s["version"])
+        if key not in seen:
+            seen.add(key)
+            out.append(s)
+    return out
+
+
+def main(cli, args, command: str) -> int:
+    root = ws.workshop_root(cli, args.root)
+    try:
+        if args.summary:
+            print("\n".join(summary_lines(read_ledger(root / LEDGER_FILE), args.budget_tokens)))
+            return 0
+        if (args.plan_only and (args.refresh or args.author_only or args.climb_only)) or (args.climb_only and (args.refresh or args.author_only)):
+            raise SeedRefused("--plan-only and --climb-only stand alone; --refresh and --author-only combine only with each other")
+        specs: list[dict] = []
+        if args.unseeded:
+            unreadable: list[str] = []
+            specs = unseeded_packs(root, unreadable)
+            if unreadable:
+                print(f"note: {len(unreadable)} pack.json could not be read and are left out: {', '.join(unreadable[:10])}")
+            if args.only:
+                wanted = set(args.only.split(","))
+                specs = [s for s in specs if s["pack"] in wanted]
+        named = list(args.packs) + (read_batch_file(Path(args.ids_file)) if args.ids_file else [])
+        for spec in named:
+            if not re.fullmatch(r"[a-z][a-z0-9-]*@\d+\.\d+\.\d+", spec):
+                raise SeedRefused(f"'{spec}' is not <packId>@<version>")
+            specs.append({"pack": spec.split("@")[0], "version": spec.split("@")[1]})
+        specs = dedupe(specs)
+        if not specs:
+            raise SeedRefused("nothing to do: name a pack (<packId>@<version>), or use --ids-file, --unseeded or --summary")
+        mode = "plan" if args.plan_only else ("climb" if args.climb_only else ("refresh" if args.refresh else "seed"))
+        opts = Options(mode=mode, author_only=args.author_only, fresh=args.fresh, keep_draft=args.keep_draft, seed=args.seed,
+                       screens=not args.no_screens, ladder=not args.no_ladder, budget_tokens=args.budget_tokens,
+                       day_budget_tokens=args.day_budget_tokens)
+        return run_batch(make_ctx(root), specs, opts, args.redo, args.limit)
+    except (SeedRefused, ws.WorkshopError) as exc:
+        print(f"refused: {exc}")
+        return 2

@@ -61,7 +61,7 @@ function Assert-CleanupTarget([string]$TargetPath, [string]$Category) {
             }
         }
         "named-dir" {
-            if ($leaf -notin @(".gradle", "build", "target", "dist", "coverage", "node_modules", "RunOutput", "bin")) {
+            if ($leaf -notin @(".gradle", "build", "target", "dist", "coverage", "node_modules", "RunOutput", "bin", "__pycache__")) {
                 throw ("Refusing unexpected named cleanup path: " + $relative)
             }
         }
@@ -140,7 +140,9 @@ if (-not $OnlyIdeMetadata) {
         if ($dir.FullName -like "*\.git\*" -or $dir.FullName -like "*\.npdev-gradle\*") {
             continue
         }
-        if ($dir.Name -in @(".gradle", "build", "target", "dist", "coverage", "node_modules", "RunOutput", "bin")) {
+        # __pycache__: the checkers and unit tests write it under scripts/, where every file counts toward the 500-file slimness limit
+        # (Test-WorkspaceSlimness.ps1); 46 .pyc files once pushed scripts/ to 512 and blocked the pre-commit hook after a clean.
+        if ($dir.Name -in @(".gradle", "build", "target", "dist", "coverage", "node_modules", "RunOutput", "bin", "__pycache__")) {
             Add-CleanupTarget -Targets $targets -PathValue $dir.FullName -Category "named-dir"
         }
     }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "npdev-ai-modes.v1",
   "default": "business",
-  "note": "A mode is HOW a person works right now (owner D-5, 2026-11-21): it changes what comes first and what an AI review checks, never what is allowed. It lives on the user profile (npdev ai users mode), NPDEV_MODE overrides it for one shell, and no Manager screen changes.",
+  "note": "A mode is HOW a person works right now (owner D-5, 2026-11-21): it changes what comes first and what an AI review checks, never what is allowed. It lives on the user (npdev ai users set --mode), falling back to the user's profile, NPDEV_MODE overrides it for one shell, and no Manager screen changes.",
   "modes": {
     "business": {
       "label": "Business",

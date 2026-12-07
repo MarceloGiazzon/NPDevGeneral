@@ -2186,6 +2186,10 @@ public final class CompiledModelCanonicalJson {
         node.put("defaultFilter", safe(referenceSemantics.getDefaultFilter()));
         node.put("via", safe(referenceSemantics.getVia()));
         node.put("onDelete", safe(referenceSemantics.getOnDelete()));
+        if (referenceSemantics.isLinkWithoutRead()) {
+            // Written only when set (default false), so a model that never uses it keeps byte-identical output.
+            node.put("linkWithoutRead", true);
+        }
         return node;
     }
 

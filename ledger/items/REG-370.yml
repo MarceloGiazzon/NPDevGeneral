@@ -235,6 +235,41 @@ detail: |
   non-confidential: a clerk's row rule). The privacy scan refused e-signature and marketplace once (an AI-invented e-mail domain): the
   cached answers are now rewritten to example.com by author_demo.py. NOT DONE: seeds for the other 182 packs (a batch of the same tool,
   by the owner's scope decision), and the first public release itself (the owner's 5 steps).
+  SEEDS BY MOCKUPER 2026-12-04 (owner order: "the seeds of the next packs are made by Mockuper", then "start implementing"). Plan, measured
+  baseline and the 137 + 31 scope: OutsideRepo\mockuper-i0\PLANO_SEEDS_PELO_MOCKUPER.md; the requests to the Mockuper project (M9-M17, plus the
+  M8 already written): PEDIDO_M9_seeds_dos_packs_feitos_pelo_mockuper.md in the same folder (SEND is the owner's act). Principle: NPDev publishes
+  FACTS in /v3/api-docs, Mockuper decides, NPDev verifies. DONE here: (P1, NPDev side) X7-X10 in the new OpenApiSeedHints.java, called from
+  OpenApiDocumentBuilder: `x-npdev-pack` per concept + `x-npdev-packs` in info, `x-npdev-access` (write roles split into roles and
+  conditionalRoles), `x-npdev-invariants` (order, distinct, stateLimit, oneSideZero; never the expression text), `x-npdev-domain` per field.
+  OpenApiSeedHintsTest 8 + OpenApiDocumentBuilderTest 24 pass; restaged (sync-runtimehost-libs -BuildLocalJars), and a real app (surveys 1.0.0,
+  person dependency) publishes them. (P0) the plan-only sweep of the 137 unseeded packs: PackWorkshop\authoring\plan_sweep.py (one ladder with
+  --populate to save the api-docs, then `mockuper plan`; resumable; results in plan-sweep.jsonl, `--summary`). IT WAS NOT FREE (the plan and
+  this entry first said 0 tokens): every `mockuper plan` calls the AI classifier once, ~2.5k tokens on gemini-3.5-flash-lite (free tier), measured
+  from the cache: 227k by pack 92, ~340k for the 137; the answers stay cached and a later seed of the same pack reuses them while its yaml and
+  api-docs text are unchanged. Measured before it: of the 205.7k tokens in the 16 demo caches, classify 22%, pool 52% (about half of it columns
+  that are a format or an id), rows 25%; the plan's estimate runs ~16% under the real spend (173k est vs 206k real). X7-X10 seen in real apps
+  too: of the 40 newest saved api-docs, 40 carry x-npdev-pack, 37 x-npdev-access, 26 x-npdev-invariants, 5 x-npdev-domain.
+  P2 2026-12-04: `npdev pack workshop seed` = NPDevCli/npdev_pack_seed.py (replaces author_demo/demo_pack/demo_batch/plan_sweep outside the repo):
+  ladder -> draft -> plan + cost gate (12k a pack, 150k a day, read from <root>/seed-ledger.jsonl) -> AI dry run -> cache export + e-mail scrub ->
+  install -> climb; modes --plan-only / --author-only / --refresh / --climb-only, batches by --unseeded / --ids-file, --summary. Spend is measured
+  from the cache (a timeout or a failure prints no IA: line), a crash is a ledgered verdict (exit 8), the TABLE regex bug of the old sweep (child
+  tables skipped) is fixed. NPDevCli/tests/test_pack_seed.py: 45 tests, mutation-checked; an independent read-only review found 9 real defects,
+  all fixed. Registered as `npdev pack workshop seed` (npdev_pack_workshop.py), all pack test suites pass (2 min).
+  P0 RESULT (2026-12-04, 137 packs, ledger PackWorkshop\seed-ledger.jsonl, report OutsideRepo\mockuper-i0\RESULTADO_P0_VARREDURA.md): 129 planned,
+  8 without api-docs (7 rejected by the ladder, see REG-372, and service-queues 1.0.2). Estimate total 1.26M tokens, mean 9.8k; at the measured
+  x1.2 about 1.5M real (~11 days of the 150k day budget); 90 packs fit the 12k gate, 39 do not. The sweep itself spent 327,713 real tokens
+  (classifier), today, so the 150k day budget is already over until the next UTC day. P3 batch files by category: OutsideRepo\mockuper-i0\lotes\.
+  The sweep found six drafter defects, all fixed in npdev_pack_demo_draft.py (89 drafter+seed tests; the drafts of all 16 seeded packs are
+  byte-identical): the `after` rule on a birth-named column (livestock, tours), a null rule on a UNIQUE optional foreign reference (church,
+  barbershop, studio-classes, property-sales: now linked, rows made by ADMIN) and a child's unique link to a one-row target (property-sales:
+  one child per parent, target rows = parents). The plan's `tempo desconhecido` line (no tpm) made scheduling 1.0.1 look estimate-less: it is 0 tokens.
+  NOT DONE: parity on the 16 (needs Mockuper M9-M15), anything on the Mockuper side, P3 seeding (running since 2026-12-05 through the old path
+  demo_batch.py: 93 of 198 packs had a good demo/ that evening), P4 solutions.
+  OWNER ANSWERS D1-D4, 2026-12-05: D1 yes (Mockuper derives the plan; the NPDev draft is retired only after parity on the 16), D2 yes (the
+  requests go to the Mockuper project, M8 first; SENDING THEM IS STILL THE OWNER'S ACT -- this side never edits the Mockuper repo), D3 already
+  done on 2026-12-04 (it cost 327,713 real tokens, not 0; plan text corrected), D4 yes (12k per pack, 150k per day). CORRECTION the same day: the
+  "daily limit reached" that stopped P3 was Mockuper's LOCAL per-model counter (D:\WorkSpace\Mockuper\.mockuper\usage, resets 00:00 UTC), not the
+  providers: four models with their own quota were added to the Mockuper providers.yaml and the authoring providers.template.yaml, and P3 resumed.
   STEP 7 DONE 2026-12-02 (owner: go-ahead). `npdev model-map bake` (npdev_model_map.py inline_scripts/pack_payload) and the
   page's own Share as page (model-map.js standaloneHtml/packScripts) now keep every script but npdev-i18n.js and strings.js
   (the loader needs the text lookup for its message) as ONE `<script type="text/plain" id="mmPacked" data-format=

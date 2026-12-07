@@ -17,6 +17,7 @@ public final class CompiledReferenceSemantics {
     private final String defaultFilter;
     private final String via;
     private final String onDelete;
+    private final boolean linkWithoutRead;
 
     public CompiledReferenceSemantics(
             String target,
@@ -48,6 +49,25 @@ public final class CompiledReferenceSemantics {
             String via,
             String onDelete
     ) {
+        this(target, multiple, displayField, searchFields, previewFields, inlineCreatePolicy,
+                displayTemplate, pickerColumns, previewCardTemplate, defaultFilter, via, onDelete, false);
+    }
+
+    public CompiledReferenceSemantics(
+            String target,
+            boolean multiple,
+            String displayField,
+            List<String> searchFields,
+            List<String> previewFields,
+            String inlineCreatePolicy,
+            String displayTemplate,
+            List<String> pickerColumns,
+            String previewCardTemplate,
+            String defaultFilter,
+            String via,
+            String onDelete,
+            boolean linkWithoutRead
+    ) {
         this.target = target;
         this.multiple = multiple;
         this.displayField = displayField;
@@ -60,6 +80,7 @@ public final class CompiledReferenceSemantics {
         this.defaultFilter = defaultFilter;
         this.via = via;
         this.onDelete = onDelete;
+        this.linkWithoutRead = linkWithoutRead;
     }
 
     public String getTarget() {
@@ -110,5 +131,13 @@ public final class CompiledReferenceSemantics {
     /** Referential integrity on target delete: restrict|cascade|nullify; null/blank means restrict. */
     public String getOnDelete() {
         return onDelete;
+    }
+
+    /**
+     * REG-372: the writer of this field may point it at a row of the target it cannot READ (the target's
+     * {@code access.read} is not required for the write); tenant and existence are still checked. Default false.
+     */
+    public boolean isLinkWithoutRead() {
+        return linkWithoutRead;
     }
 }

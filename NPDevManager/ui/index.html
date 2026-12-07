@@ -1131,46 +1131,119 @@
     </section>
 
     <section id="screen-providers" class="screen" hidden>
-      <h1>&#129302; AI PROVIDERS <span class="dim">// who NPDev may ask, with which model, and what it cost</span></h1>
-      <p class="subtitle">
-        One configuration, read by the CLI, the Prompter, the Scrap assistant, the benchmark and the
-        review: the providers NPDev ships plus yours (<code>npdev ai</code>, your changes in
-        <span id="ai-mine-path">ai.json</span>). Keys are kept by <code>npdev providers</code> in your OS
-        store (Windows: DPAPI; Linux: the desktop keyring) -- this tab can store, test and remove a key,
-        never show one back.
-      </p>
-      <div id="providers-store" class="providers-store"></div>
-      <!-- "Use a browser AI": the only things NPDev ever reads off the clipboard or out of Downloads, and only while
-           that screen waits for an answer (src/relay_watch.rs). One switch covers both, so a person who turned the
-           clipboard watching off never finds a new watcher behind it. On unless the person turns it off here. -->
-      <div class="ba-setting" id="relay-watch-setting">
-        <label class="ba-field"><input type="checkbox" id="relay-watch-setting-box" checked> Watch the clipboard and the Downloads folder while waiting for an AI</label>
-        <p class="status-line" id="relay-watch-setting-hint">With "Use a browser AI", NPDev can notice the AI's answer when you copy it or save it as a file in your Downloads folder, so you do not have to paste it or pick it. It only looks while that screen is waiting, shows a notice the whole time, keeps only what is that answer, and forgets everything else you copy or save. It only reads files that appear after you start waiting, and never moves or deletes one.</p>
-      </div>
+      <h1>&#129302; AI SETUP <span class="dim">// who can ask an AI for you, and with whose key</span></h1>
+      <details class="ai-help" id="ai-help">
+        <summary>How this works</summary>
+        <p class="subtitle">
+          One configuration, read by the CLI, the Prompter, the Scrap assistant, the benchmark and the
+          review: the providers NPDev ships plus yours (<code>npdev ai</code>, your changes in
+          <span id="ai-mine-path">ai.json</span>). Keys are kept by <code>npdev providers</code> in your OS
+          store (Windows: DPAPI; Linux: the desktop keyring) -- this tab can store, test and remove a key,
+          never show one back.
+        </p>
+        <div id="providers-store" class="providers-store"></div>
+      </details>
       <div class="packs-toolbar">
         <div class="tabbar" id="ai-views">
-          <button data-ai-view="providers" class="active">PROVIDERS</button>
+          <button data-ai-view="users" class="active">USERS</button>
+          <button data-ai-view="providers">KEYS</button>
+          <span class="ai-tab-sep">ADVANCED</span>
           <button data-ai-view="models">MODELS</button>
-          <button data-ai-view="profiles">PROFILES</button>
+          <button data-ai-view="presets">PRESETS</button>
           <button data-ai-view="uses">USES</button>
         </div>
-        <button class="btn" id="providers-refresh">&#8635; REFRESH</button>
+        <button class="btn ghost" id="providers-refresh">&#8635; REFRESH</button>
         <span id="providers-status" class="status-line"></span>
       </div>
+      <p class="ai-tab-hint" id="ai-tab-hint"></p>
 
-      <div class="secrets-columns" data-ai-pane="providers">
-        <div class="secrets-table"><div id="providers-list"></div></div>
+      <div class="ai-pane" data-ai-pane="users">
+        <div class="providers-whose">
+          <div class="providers-whose-title" id="users-whose-title">Users</div>
+          <div class="providers-people" id="users-people" role="group" aria-labelledby="users-whose-title"></div>
+          <div class="users-actions">
+            <button class="btn ghost" id="users-new">+ NEW USER</button>
+          </div>
+        </div>
+
+        <div class="users-detail" id="users-detail">
+          <h3 aria-level="2" id="users-detail-name"></h3>
+          <div class="users-facts" id="users-user-info"></div>
+          <div class="users-actions">
+            <button class="btn" id="users-open-keys">ADD A KEY&#8230;</button>
+            <button class="btn ghost" id="users-edit">EDIT</button>
+            <button class="btn ghost" id="users-form-delete">DELETE USER</button>
+          </div>
+        </div>
+
+        <div class="secrets-panel users-form" id="users-form-panel" hidden>
+          <h3 aria-level="2" id="users-form-title">NEW USER</h3>
+          <p class="secrets-note" id="users-form-note"></p>
+          <label>Name <input type="text" id="users-form-name" autocomplete="off" /></label>
+          <label>E-mail <input type="text" id="users-form-email" placeholder="the account it signs up with at the providers" autocomplete="off" /></label>
+          <label>Profile <select id="users-form-profile"></select></label>
+          <details class="ai-more">
+            <summary>More options</summary>
+            <label>Id <input type="text" id="users-form-id" placeholder="made from the name if left empty" autocomplete="off" /></label>
+            <label>Working mode <select id="users-form-mode"></select></label>
+          </details>
+          <button class="btn" id="users-form-save">SAVE USER</button>
+          <button class="btn ghost" id="users-form-cancel">CANCEL</button>
+        </div>
+
+        <details class="ai-more users-profiles" id="users-profiles">
+          <summary>Profiles (types of user)</summary>
+          <p class="secrets-note">A profile is a type of user, defined by what it is for. It holds the AI work its users pay for.</p>
+          <div id="users-profiles-list"></div>
+          <div class="users-actions">
+            <button class="btn ghost" id="users-profile-new">+ NEW PROFILE</button>
+          </div>
+          <div class="secrets-panel users-form" id="users-profile-panel" hidden>
+            <h3 aria-level="2">ADD OR EDIT A PROFILE</h3>
+            <p class="secrets-note" id="users-profile-note"></p>
+            <label>Name <input type="text" id="users-profile-name" autocomplete="off" /></label>
+            <label>Purpose <input type="text" id="users-profile-purpose" placeholder="what this kind of user is for" autocomplete="off" /></label>
+            <fieldset class="users-roles">
+              <legend>AI work its users pay for</legend>
+              <div id="users-profile-roles"></div>
+            </fieldset>
+            <details class="ai-more">
+              <summary>More options</summary>
+              <label>Id <input type="text" id="users-profile-id" placeholder="made from the name if left empty" autocomplete="off" /></label>
+              <label>Working mode <select id="users-profile-mode"></select></label>
+            </details>
+            <button class="btn" id="users-profile-save">SAVE PROFILE</button>
+            <button class="btn ghost" id="users-profile-cancel">CANCEL</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="secrets-columns" data-ai-pane="providers" hidden>
+        <div class="secrets-table">
+          <div class="providers-whose">
+            <div class="providers-whose-title" id="providers-whose-title">Whose keys</div>
+            <div class="providers-people" id="providers-people" role="group" aria-labelledby="providers-whose-title"></div>
+          </div>
+          <div id="providers-list"></div>
+        </div>
         <div class="secrets-panel">
           <h3 aria-level="2">ADD OR REPLACE A KEY</h3>
+          <p class="secrets-note" id="providers-form-for"></p>
           <label>Provider
             <select id="providers-form-id"></select>
           </label>
-          <p class="secrets-note" id="providers-form-hint"></p>
+          <p class="secrets-note providers-paid" id="providers-form-paid" hidden></p>
           <label>API key
             <input type="password" id="providers-form-key" placeholder="never shown once saved" autocomplete="new-password" />
           </label>
           <button class="btn" id="providers-form-save">SAVE</button>
+          <details class="ai-more">
+            <summary>Advanced: environment variable</summary>
+            <p class="secrets-note" id="providers-form-hint"></p>
+          </details>
 
+          <details class="ai-more providers-gap">
+            <summary>More: local AIs, your own provider, use in an app</summary>
           <h3 aria-level="2" class="providers-gap">FIND LOCAL LLMS</h3>
           <p class="secrets-note">
             Looks for Ollama, LM Studio, llama.cpp, vLLM and Jan on this machine. Adding records each
@@ -1200,6 +1273,8 @@
           </label>
           <button class="btn" id="ai-prov-add">ADD PROVIDER</button>
 
+          <p class="secrets-note providers-gap" id="providers-export-user-note" hidden>Export uses the main keys: pick the main key in Whose keys first.</p>
+          <div id="providers-export-block">
           <h3 aria-level="2" class="providers-gap">USE IN A GENERATED APP</h3>
           <p class="secrets-note">
             Writes the checked providers' keys into the app's <code>secrets/agent-proxy.env</code>
@@ -1210,6 +1285,8 @@
           </label>
           <div id="providers-export-choices"></div>
           <button class="btn" id="providers-export-go">EXPORT</button>
+          </div>
+          </details>
         </div>
       </div>
 
@@ -1234,25 +1311,25 @@
         </div>
       </div>
 
-      <div class="secrets-columns" data-ai-pane="profiles" hidden>
-        <div class="secrets-table"><div id="ai-profiles-list"></div></div>
+      <div class="secrets-columns" data-ai-pane="presets" hidden>
+        <div class="secrets-table"><div id="ai-presets-list"></div></div>
         <div class="secrets-panel">
-          <h3 aria-level="2">ADD OR EDIT A PROFILE</h3>
-          <p class="secrets-note">A profile is a provider, a model and how hard it should think. Features use profiles, never a bare endpoint.</p>
-          <label>Name <input type="text" id="ai-profile-name" autocomplete="off" /></label>
-          <label>Description <input type="text" id="ai-profile-desc" autocomplete="off" /></label>
-          <label>Provider <select id="ai-profile-provider"></select></label>
-          <label>Model <select id="ai-profile-model"></select></label>
+          <h3 aria-level="2">ADD OR EDIT A PRESET</h3>
+          <p class="secrets-note">A preset is a provider, a model and how hard it should think. Features use presets, never a bare endpoint.</p>
+          <label>Name <input type="text" id="ai-preset-name" autocomplete="off" /></label>
+          <label>Description <input type="text" id="ai-preset-desc" autocomplete="off" /></label>
+          <label>Provider <select id="ai-preset-provider"></select></label>
+          <label>Model <select id="ai-preset-model"></select></label>
           <label>Effort
-            <select id="ai-profile-effort">
+            <select id="ai-preset-effort">
               <option value="">(model default)</option>
               <option>none</option><option>low</option><option>medium</option>
               <option>high</option><option>xhigh</option><option>max</option>
             </select>
           </label>
-          <label>Max tokens <input type="text" id="ai-profile-max" placeholder="16000" autocomplete="off" /></label>
-          <label>Fallbacks <input type="text" id="ai-profile-fallback" placeholder="fast,offline" autocomplete="off" /></label>
-          <button class="btn" id="ai-profile-save">SAVE PROFILE</button>
+          <label>Max tokens <input type="text" id="ai-preset-max" placeholder="16000" autocomplete="off" /></label>
+          <label>Fallbacks <input type="text" id="ai-preset-fallback" placeholder="fast,offline" autocomplete="off" /></label>
+          <button class="btn" id="ai-preset-save">SAVE PRESET</button>
         </div>
       </div>
 
@@ -1267,6 +1344,16 @@
           <span class="dim" id="ai-usage-total"></span>
         </div>
       </div>
+      <details class="ai-more ai-browser-settings">
+        <summary>Browser AI settings</summary>
+      <!-- "Use a browser AI": the only things NPDev ever reads off the clipboard or out of Downloads, and only while
+           that screen waits for an answer (src/relay_watch.rs). One switch covers both, so a person who turned the
+           clipboard watching off never finds a new watcher behind it. On unless the person turns it off here. -->
+      <div class="ba-setting" id="relay-watch-setting">
+        <label class="ba-field"><input type="checkbox" id="relay-watch-setting-box" checked> Watch the clipboard and the Downloads folder while waiting for an AI</label>
+        <p class="status-line" id="relay-watch-setting-hint">With "Use a browser AI", NPDev can notice the AI's answer when you copy it or save it as a file in your Downloads folder, so you do not have to paste it or pick it. It only looks while that screen is waiting, shows a notice the whole time, keeps only what is that answer, and forgets everything else you copy or save. It only reads files that appear after you start waiting, and never moves or deletes one.</p>
+      </div>
+      </details>
     </section>
 
     <section id="screen-secrets" class="screen" hidden>
@@ -1421,12 +1508,12 @@
           <input type="text" id="pf-label" placeholder="Anthropic (work account)" autocomplete="off" style="width:100%"></label>
         <label class="subtitle" style="display:block;margin-top:8px">Kind
           <select id="pf-kind">
-            <option value="ai">ai — an NPDev AI profile (keys live in the AI Providers tab)</option>
+            <option value="ai">ai — an NPDev AI preset (keys live in the AI Providers tab)</option>
             <option value="command">command — your own CLI</option>
-            <option value="http" hidden disabled>http — a raw endpoint (legacy; moved to an AI profile on first use)</option>
+            <option value="http" hidden disabled>http — a raw endpoint (legacy; moved to an AI preset on first use)</option>
           </select></label>
         <div id="pf-ai-fields">
-          <label class="subtitle" style="display:block;margin-top:8px">AI profile (<code>npdev ai profiles</code>; the key is never in this window)
+          <label class="subtitle" style="display:block;margin-top:8px">AI preset (<code>npdev ai presets</code>; the key is never in this window)
             <select id="pf-ai-profile"></select></label>
         </div>
         <div id="pf-http-fields" hidden>
@@ -1531,7 +1618,7 @@
         <label>What should it do?</label>
         <input type="text" id="assistant-prompt" placeholder="log in and create an order, then check it appears in the list" />
         <div id="assistant-ai-choice" style="display:flex; gap:12px; margin-top:10px" hidden>
-          <label class="subtitle" style="margin:0">Profile
+          <label class="subtitle" style="margin:0">Preset
             <select id="assistant-profile"><option value="">scrap-assistant binding</option></select>
           </label>
           <label class="subtitle" style="margin:0">Effort
@@ -1593,6 +1680,7 @@
   <script src="gpuchecks.js"></script>
   <script src="secrets.js"></script>
   <script src="providers.js"></script>
+  <script src="users.js"></script>
   <script src="studio.js"></script>
   <script src="evals.js"></script>
   <script>

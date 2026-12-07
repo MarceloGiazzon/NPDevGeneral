@@ -280,7 +280,7 @@ final class ExternalAiValidation {
             errors.add(prefix + "vendor or profile is required");
         } else if (hasProfile && AiCatalogueProfiles.find(prompt.profile()).isEmpty()) {
             errors.add(prefix + "profile '" + prompt.profile() + "' is not in the NPDev AI catalogue -- known: "
-                    + AiCatalogueProfiles.names() + " -- suggestedFix: use one of the known profiles (`npdev ai profiles`)");
+                    + AiCatalogueProfiles.names() + " -- suggestedFix: use one of the known presets (`npdev ai presets`)");
         } else if (!vendors.contains(vendor)) {
             errors.add(prefix + "vendor '" + vendor + "'" + (hasProfile ? " (from profile '" + prompt.profile() + "')" : "")
                     + " is not in externalAi.vendors " + vendors

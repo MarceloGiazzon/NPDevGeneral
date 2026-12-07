@@ -2938,6 +2938,7 @@ public final class JsonModelParser {
         String defaultFilter = readText(node, "defaultFilter");
         String via = readText(node, "via");
         String onDelete = readText(node, "onDelete");
+        boolean linkWithoutRead = node.has("linkWithoutRead") && node.get("linkWithoutRead").asBoolean(false);
         return new ReferenceSemanticsAst(
                 target,
                 multiple,
@@ -2950,7 +2951,8 @@ public final class JsonModelParser {
                 previewCardTemplate,
                 defaultFilter,
                 via,
-                onDelete
+                onDelete,
+                linkWithoutRead
         );
     }
 

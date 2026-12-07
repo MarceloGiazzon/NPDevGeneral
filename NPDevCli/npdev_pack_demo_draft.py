@@ -27,8 +27,16 @@ ROOT_ROWS = 10          # rows of a concept nobody else points at
 PARENT_ROWS = 8         # rows of a concept other concepts of the pack point at
 FOREIGN_ROWS = 5        # rows of another pack's concept the pack points at (it must exist for the reference to resolve)
 CHILD_PER_PARENT = (1, 3)
+# Mockuper's AI plan may point a child only at the ACTIVE rows of its parent (returns 1.0.0: "filtro do pai: sales__Customer.active = true",
+# and the one Customer row drew active=false: "nenhuma linha do pai disponivel"). A parent of a few rows keeps these flags true.
+ACTIVE_COLUMNS = ("active",)
+FEW_ROWS = 3
 MAX_PER_ROLE = 2        # identities per role (two clerks show that each sees only their own rows)
+FLOW_EXECUTE_GLOB = "/api/v1/flows/*"   # Mockuper `openapi.exclude_paths`: a flow's execute route is an action, never a table to seed
 ADMIN = "ADMIN"
+# Mockuper's own rule (plan.py _BIRTH_NAME): a date column with such a name is generated as a birth date, BEFORE the period, and is not
+# "temporal" for `after` (it refuses `after: <that column>` with "duas colunas de data locais diferentes"). Kept in step with it on purpose.
+BIRTH_NAME = re.compile(r"(birth|nascimento|nacimiento|^nasc|_nasc$|^dt_nasc)", re.IGNORECASE)
 
 
 def _slug(text: str) -> str:
@@ -133,6 +141,14 @@ def _lifecycle(api_docs: dict, table: str) -> dict | None:
 # "salePrice == null || salePrice <= price" (numbers: ecommerce). Mockuper draws each column on its own, so half the rows break it
 # (bom 1.0.0: 422 BomValidToNotBeforeFrom). Dates get `after:`; for numbers the optional field that must stay below is left empty.
 ORDER_TAIL = re.compile(r"(\w+) (>=|>|<=|<) (\w+)")
+# "totalAmount >= baseFare + distanceCharge" (ride-hailing Fare, FareTotalCoversCharges): a total that covers two charges. The two charges
+# draw from LOWER_VALUES (at most 20 + 20), the total from SUM_UPPER_VALUES (at least 50): every combination holds.
+SUM_GE = re.compile(r"(\w+) (>=|>) (\w+) \+ (\w+)")
+SUM_LE = re.compile(r"(\w+) \+ (\w+) (<=|<) (\w+)")
+SUM_UPPER_VALUES = [50, 75, 100, 150]
+# "defaultDueDay >= 1 && defaultDueDay <= 28" (condo 1.0.0 CondoDueDayInMonth, ride-hailing RatingStarsInRange): a number between two LITERALS.
+# Mockuper draws it on its own (the api-docs carry a `minimum` at most), so the field takes values spread over the range.
+LITERAL_BOUND = re.compile(r"(\w+) (>=|>|<=|<) (-?\d+(?:\.\d+)?)")
 NULL_GUARD = re.compile(r"(\w+) == null")
 DATE_TYPES = {"date", "datetime"}
 NUMBER_TYPES = {"integer", "int", "long", "decimal", "number", "money", "double", "float"}
@@ -170,6 +186,26 @@ def _zero_sides(expr: str) -> list[str] | None:
     return [m.group(1) for m in found] if len(parts) == 2 and all(found) else None
 
 
+NEEDS_WHEN = re.compile(r"(\w+) != '(\w+)' \|\| (\w+) != null")   # F != 'V' || X != null: V needs X
+ONLY_WHEN = re.compile(r"(\w+) == '(\w+)' \|\| (\w+) == null")     # F == 'V' || X == null: X only while F is V
+
+
+def _presence_pairs(invariants: list[dict] | None) -> list[dict]:
+    """[{field, value, target}] where the pack ties `target` to `field == value` BOTH ways: `F != 'V' || X != null` (V needs X) AND
+    `F == 'V' || X == null` (X only with V): lab LabResult and radiology RadiologyReport `releasedToUserId` (a user is named when the result
+    is released, nobody before). Mockuper draws each column on its own, so half the rows break one of the two; the demo keeps the rows out
+    of V and X empty (naming a real user is not something Mockuper can do)."""
+    needs: set[tuple] = set()
+    only: set[tuple] = set()
+    for inv in invariants or []:
+        expr = str(inv.get("expr") or "").strip()
+        if (m := NEEDS_WHEN.fullmatch(expr)):
+            needs.add(m.groups())
+        elif (m := ONLY_WHEN.fullmatch(expr)):
+            only.add(m.groups())
+    return [{"field": f, "value": v, "target": t} for f, v, t in sorted(needs & only)]
+
+
 def _order_rule(expr: str, types: dict[str, str], required: set[str]) -> dict | None:
     """{kind: date|number, later, earlier, strict, guarded} when `expr` is `<`X == null` guards> || a >= b` (or > <= <) over two FIELDS of the
     same kind; None otherwise. `guarded` lists the compared fields the invariant tolerates being empty AND the pack lets be empty."""
@@ -189,6 +225,90 @@ def _order_rule(expr: str, types: dict[str, str], required: set[str]) -> dict | 
         return None
     guarded = [g.group(1) for g in guards if g.group(1) not in required]
     return {"kind": kinds.pop(), "later": later, "earlier": earlier, "strict": op in (">", "<"), "guarded": guarded}
+
+
+def _sum_rule(expr: str, types: dict[str, str]) -> dict | None:
+    """{total, parts} when `expr` is exactly `total >= a + b` (or `>`, or `a + b <= total`) over three DIFFERENT number fields; else None."""
+    text = str(expr or "").strip()
+    found = SUM_GE.fullmatch(text)
+    if found:
+        total, parts = found.group(1), [found.group(3), found.group(4)]
+    else:
+        found = SUM_LE.fullmatch(text)
+        if not found:
+            return None
+        total, parts = found.group(4), [found.group(1), found.group(2)]
+    names = [total, *parts]
+    if len(set(names)) != 3 or any(types.get(c) not in NUMBER_TYPES for c in names):
+        return None
+    return {"total": total, "parts": parts}
+
+
+def _conjunction_bounds(text: str, types: dict[str, str]) -> dict[str, dict[str, float]]:
+    """{field: {lo, hi}} from the literal bounds of the `&&`-joined conjuncts over NUMBER fields (a strict bound moves one in); a conjunct
+    that is not such a bound is skipped."""
+    bounds: dict[str, dict[str, float]] = {}
+    for part in text.split("&&"):
+        found = LITERAL_BOUND.fullmatch(part.strip())
+        if not found or types.get(found.group(1)) not in NUMBER_TYPES:
+            continue
+        name, op, number = found.groups()
+        side = bounds.setdefault(name, {})
+        if op in (">=", ">"):
+            side["lo"] = float(number) + (1 if op == ">" else 0)
+        else:
+            side["hi"] = float(number) - (1 if op == "<" else 0)
+    return bounds
+
+
+def _literal_union(text: str, types: dict[str, str]) -> list[dict]:
+    """`a <= x <= b || c <= x <= d || ...` over ONE number field, every disjunct bounded below AND above (dental ToothRecord.toothNumber,
+    ToothNumberIsFdi: eight ranges, 11-18 ... 81-85): the lowest value of each range, up to eight. Anything else (parentheses, another
+    field, a disjunct with one bound) is left alone: []."""
+    firsts: list[int] = []
+    field = ""
+    for part in text.split("||"):
+        bounds = _conjunction_bounds(part.strip(), types)
+        if len(bounds) != 1:
+            return []
+        name, side = next(iter(bounds.items()))
+        if "lo" not in side or "hi" not in side or side["hi"] < side["lo"] or field not in ("", name):
+            return []
+        field = name
+        firsts.append(int(side["lo"]))
+    return [{"field": field, "values": sorted(set(firsts))[:8]}] if field else []
+
+
+def _literal_ranges(expr: str, types: dict[str, str]) -> list[dict]:
+    """[{field, values}] for a plain conjunction (no `||`, but for an `x == null ||` guard on the field itself) that bounds a NUMBER field by
+    literals: below AND above gives up to four whole numbers spread over the range (a strict bound moves one in); an UPPER bound alone
+    (condo Assembly.quorumPercent: `quorumPercent == null || quorumPercent <= 100`, drawn above 100) gives quarter steps up to it. A conjunct
+    that is not such a bound is left to the other rules; a LOWER bound alone is left to Mockuper (not measured to fail yet)."""
+    text = str(expr or "").strip()
+    guard = re.fullmatch(r"(\w+) == null \|\| (.+)", text)
+    if guard:
+        bound = LITERAL_BOUND.fullmatch(guard.group(2).strip())
+        if bound and bound.group(1) == guard.group(1):
+            text = guard.group(2).strip()
+    if "||" in text:
+        return _literal_union(text, types)
+    out = []
+    for name, side in _conjunction_bounds(text, types).items():
+        if "lo" in side and "hi" in side and side["hi"] >= side["lo"]:
+            lo, hi = side["lo"], side["hi"]
+            out.append({"field": name, "values": sorted({int(round(lo + (hi - lo) * k / 3)) for k in range(4)})})
+        elif "hi" in side and "lo" not in side and side["hi"] >= 4:
+            out.append({"field": name, "values": [int(round(side["hi"] * k / 4)) for k in (1, 2, 3, 4)]})
+    return out
+
+
+def _order_rules(expr: str, types: dict[str, str], required: set[str]) -> list[dict]:
+    """Every ordering `_order_rule` finds in `expr`: one, or, for a plain conjunction with no `||` (grades 1.0.0 GradeWithinMaximum:
+    `score >= 0 && score <= maxScore`, Mockuper drew a score above the maximum, 422), one per conjunct that compares two FIELDS -- a conjunct
+    against a literal (`score >= 0`) is no order and gives none."""
+    text = str(expr or "")
+    parts = [p.strip() for p in text.split("&&")] if "||" not in text and "&&" in text else [text]
+    return [rule for rule in (_order_rule(part, types, required) for part in parts) if rule]
 
 
 def _api_props(api_docs: dict, table: str) -> dict:
@@ -217,6 +337,83 @@ def _api_refs(api_docs: dict, table: str) -> list[tuple[str, str, bool]]:
             if isinstance(prop, dict) and isinstance(prop.get("x-npdev-ref"), str)]
 
 
+def _split_top_level(expression: str, operator: str) -> list[str]:
+    """Splits on `operator` at parenthesis depth 0 and outside quotes, every part trimmed (the twin of OpenApiSeedHints.splitTopLevel)."""
+    parts: list[str] = []
+    depth, quote, start, i = 0, "", 0, 0
+    while i < len(expression):
+        c = expression[i]
+        if quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        elif depth == 0 and expression.startswith(operator, i):
+            parts.append(expression[start:i].strip())
+            i += len(operator)
+            start = i
+            continue
+        i += 1
+    parts.append(expression[start:].strip())
+    return parts
+
+
+def _strip_outer_parens(text: str) -> str:
+    """`((a || b))` to `a || b`; a text whose first parenthesis closes before the end is left alone (the twin of
+    OpenApiSeedHints.stripOuterParens)."""
+    current = text.strip()
+    while len(current) >= 2 and current[0] == "(" and current[-1] == ")":
+        depth, quote, wraps = 0, "", True
+        for i, c in enumerate(current):
+            if quote:
+                if c == quote:
+                    quote = ""
+            elif c in "'\"":
+                quote = c
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth == 0 and i < len(current) - 1:
+                    wraps = False
+                    break
+        if not wraps:
+            break
+        current = current[1:-1].strip()
+    return current
+
+
+def _collect_open_roles(expression: str, open_roles: set[str]) -> None:
+    for term in _split_top_level(expression, "||"):
+        inner = _strip_outer_parens(term)
+        if len(_split_top_level(inner, "||")) > 1:   # `(A || B)`: the disjuncts of the group are read the same way
+            _collect_open_roles(inner, open_roles)
+            continue
+        if len(_split_top_level(inner, "&&")) > 1:   # a role AND a condition, `(A || B) && cond` included: conditional, never open
+            continue
+        open_roles |= {m.upper() for m in re.findall(r"role\('([^']+)'\)", inner)}
+        if "'ADMIN'" in inner:
+            open_roles.add(ADMIN)
+
+
+def _open_readers(rule: str) -> set[str] | None:
+    """The roles that read EVERY row of a concept, from its `access.read`: a disjunct that names the role and adds no condition (an
+    owner-scoped `role && ownerId == $user.id`, or anything with `&&` at its own level, parenthesised group included, is NOT open).
+    `&&` binds tighter than `||` and parentheses group, as in OpenApiSeedHints.collectRoles. ADMIN counts only when the rule names it.
+    None = no read rule at all, so nobody is held out. A REQUIRED reference a role writes must point at a row that role reads (REG-336),
+    and a technician who reads only his own work orders cannot link a cleaning job to another technician's (home-cleaning, barbershop)."""
+    text = (rule or "").strip()
+    if not text or text.lower() == "true":
+        return None
+    open_roles: set[str] = set()
+    _collect_open_roles(text, open_roles)
+    return open_roles
+
+
 def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
     fields = concept.get("fields", [])
     rollups = [r["field"] for r in concept.get("rollups", []) if isinstance(r, dict) and r.get("field")]
@@ -228,11 +425,13 @@ def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
         if target:
             refs.append({"field": f["name"], "required": bool(f.get("required")),
                          "pack": target.split("::")[0] if "::" in target else pack_id,
-                         "concept": target.split("::")[-1]})
+                         "concept": target.split("::")[-1],
+                         # reference.linkWithoutRead: its writers need NOT read the target (they link a row they cannot see)
+                         "link_without_read": (f.get("reference") or {}).get("linkWithoutRead") is True})
     domain = {f["name"]: f["domainType"] for f in fields if f.get("domainType")}
     types = {f["name"]: str(f.get("type") or "") for f in fields}
     required = {f["name"] for f in fields if f.get("required")}
-    rules = [r for r in (_order_rule(inv.get("expr"), types, required) for inv in concept.get("invariants") or []) if r]
+    rules = [r for inv in concept.get("invariants") or [] for r in _order_rules(inv.get("expr"), types, required)]
     writers = {}
     for f in fields:
         rule = str(((f.get("access") or {}).get("write")) or "")
@@ -253,12 +452,19 @@ def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
     pins = [{"ref": m[0], "field": m[1], "value": m[2]} for m in dict.fromkeys(PARENT_STATE.findall(access_text))]
     return {"name": concept["name"], "fields": [f["name"] for f in fields], "rollups": rollups, "stamped": stamped,
             "unique": unique, "composite": composite, "invariant_fields": invariant_fields, "refs": refs, "domain": domain, "required": sorted(required), "writers": writers,
+            "open_readers": _open_readers(str((concept.get("access") or {}).get("read") or "")),
             "orders": [r for r in rules if r["kind"] == "date"], "pins": pins,
+            "open_writers": _open_readers(str((concept.get("access") or {}).get("write") or "")),
+            "admin_may_write": (str((concept.get("access") or {}).get("write") or "").strip() in ("", "true")
+                                or "'ADMIN'" in str((concept.get("access") or {}).get("write") or "")),
             "numeric_nulls": sorted({c for r in rules if r["kind"] == "number" for c in r["guarded"]}),
             "numeric_pairs": [(r["earlier"], r["later"]) for r in rules if r["kind"] == "number" and not r["guarded"]],
+            "numeric_sums": [s for s in (_sum_rule(inv.get("expr"), types) for inv in concept.get("invariants") or []) if s],
+            "literal_ranges": [r for inv in concept.get("invariants") or [] for r in _literal_ranges(inv.get("expr"), types)],
             "state_limits": [s for s in (_state_limit(inv.get("expr")) for inv in concept.get("invariants") or [])
                              if s and s["needs"] not in required],
-            "zero_sides": [z for z in (_zero_sides(inv.get("expr")) for inv in concept.get("invariants") or []) if z]}
+            "zero_sides": [z for z in (_zero_sides(inv.get("expr")) for inv in concept.get("invariants") or []) if z],
+            "presence_pairs": _presence_pairs(concept.get("invariants"))}
 
 
 def _example_values(api_docs: dict, table: str, unique: list[str]) -> dict[str, list]:
@@ -347,17 +553,37 @@ def load_dependency_docs(run_dir: Path, own_pack: str) -> list[dict]:
     return docs
 
 
+def _with_inherited_invariants(concept: dict, dep_docs: list[dict]) -> dict:
+    """`concept` with the invariants of the concepts it `specializes` (`other-pack::Base`, and its bases) put first: the pack.json does not
+    repeat them, and the server enforces them (food-delivery FoodOrder specializes delivery::DeliveryOrder, whose CourierRequiredOnceAssigned
+    refused the move to ASSIGNED). Fields are NOT merged: the api-docs carry them, and the body/omit logic reads only the pack's own."""
+    inherited: list[dict] = []
+    seen: set[str] = set()
+    current = concept.get("specializes")
+    while isinstance(current, str) and "::" in current and current not in seen:
+        seen.add(current)
+        base_pack, base_name = current.split("::", 1)
+        base = next((c for doc in dep_docs if doc.get("pack") == base_pack for c in doc.get("concepts", []) if c.get("name") == base_name), None)
+        if base is None:
+            break
+        inherited = [*(base.get("invariants") or []), *inherited]
+        current = base.get("specializes")
+    if not inherited:
+        return concept
+    return {**concept, "invariants": [*inherited, *(concept.get("invariants") or [])]}
+
+
 def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list[dict] | None = None) -> dict:
     """{"identities": <identities.json doc>, "yaml": <mockuper.yaml text>, "notes": [what the author must still decide]}."""
     pack_id = pack_doc["pack"]
     version = pack_doc.get("version", "")
     notes: list[str] = []
     own = {c["name"] for c in pack_doc.get("concepts", [])}
-    facts = {c["name"]: _concept_facts(pack_id, c, own) for c in pack_doc.get("concepts", [])}
+    facts = {c["name"]: _concept_facts(pack_id, _with_inherited_invariants(c, dep_docs or []), own) for c in pack_doc.get("concepts", [])}
     all_facts = {table_key(pack_id, name): f for name, f in facts.items()}
     for doc in dep_docs or []:
         for concept in doc.get("concepts", []):
-            all_facts[table_key(doc["pack"], concept["name"])] = _concept_facts(doc["pack"], concept, set())
+            all_facts[table_key(doc["pack"], concept["name"])] = _concept_facts(doc["pack"], _with_inherited_invariants(concept, dep_docs or []), set())
     routes = _post_routes(api_docs)
     creators = creators_from_probes(probe_docs)
 
@@ -396,22 +622,56 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
     skipped = sorted(set(routes) - linked)   # no included table links to these: no entity, no rows
     # An OPTIONAL reference to another pack's table is left empty: the target must still have rows (Mockuper insists), but nothing here
     # depends on a role that can read it. (A link would need a creator that may read the target: staff's HR manager cannot read a Person.)
+    def uniq_of(table: str) -> list[str]:
+        facts_unique = all_facts[table]["unique"] if table in all_facts else []
+        return list(dict.fromkeys(facts_unique + _api_unique(api_docs, table)))
+
+    # EXCEPT a UNIQUE one (church ChurchMember.person, barbershop, studio-classes, property-sales): Mockuper reads the uniqueness from the
+    # api-docs and refuses a null rule on such a column, so it must be a real link. Its rows are then made by ADMIN, a role that can read
+    # the target (the strict-read rule of a bond, REG-336).
     nulled: dict[str, list[str]] = {}
+    linked_unique: dict[str, list[str]] = {}
     for table in tables + foreign_tables:
         needed = all_facts[table]["invariant_fields"] if table in all_facts else set()   # an invariant may require the reference later
         cols = [col for col, target, required in _api_refs(api_docs, table)
                 if not required and target not in own_tables and col not in needed]
+        keep = [c for c in cols if c in uniq_of(table)]
+        cols = [c for c in cols if c not in keep]
         if cols:
             nulled[table] = cols
+        if keep:
+            linked_unique[table] = keep
+            notes.append(f"{table}.{', '.join(keep)}: a unique optional reference to another pack's table cannot be left empty (Mockuper refuses "
+                         f"a null rule on a unique column): it is linked, and the rows are created as ADMIN, who can read the target")
 
     steps_by_route = creator_steps(probe_docs)
+    seen_notes: set[tuple[str, str]] = set()
 
     def roles_for(table: str) -> list[str]:
         """Who creates this table's rows: the roles of the probe POSTs that sent every REQUIRED reference to another pack's table (those
-        roles can read the target); with none such, every role that created one. A non-admin role wins over ADMIN."""
+        roles can read the target); with none such, every role that created one. A non-admin role wins over ADMIN. A table with a linked
+        UNIQUE reference to another pack's table is made by ADMIN alone."""
+        if table in linked_unique:
+            return [ADMIN]
         steps = steps_by_route.get(_last_segment(routes[table]), [])
         need = {col for col, target, required in _api_refs(api_docs, table) if required and target not in own_tables}
-        pool = [role for role, keys in steps if need <= keys] or [role for role, _keys in steps]
+        pool = list(dict.fromkeys([role for role, keys in steps if need <= keys] or [role for role, _keys in steps]))
+        # a reference flagged linkWithoutRead exists for writers who do NOT read the target (live-tracking PositionPing.vehicleId): it holds
+        # nobody out, so it is no reason to drop the roles that really make the row for ADMIN (the api-docs carry x-npdev-ref, not the flag)
+        free = {r["field"] for r in (all_facts.get(table) or {}).get("refs", []) if r.get("link_without_read")}
+        targets = [t for col, t, required in _api_refs(api_docs, table) if required and t not in own_tables and col not in free]
+
+        def reads_every_target(role: str) -> bool:
+            return all(((all_facts.get(t) or {}).get("open_readers") is None) or role in all_facts[t]["open_readers"] for t in targets)
+
+        if targets and not all(reads_every_target(r) for r in pool):
+            # a role that reads only ITS rows of the target (owner-scoped) cannot link a row it did not make, and Mockuper picks the target at random
+            readers = [r for r in pool if reads_every_target(r)] or ([ADMIN] if reads_every_target(ADMIN) else [])
+            if readers and ("narrow", table) not in seen_notes:
+                seen_notes.add(("narrow", table))
+                notes.append(f"{table}: made by {', '.join(readers)} only: the target of its required reference to another pack's table is "
+                             f"read in full by those roles, while the others read just their own rows (a link they did not make is refused)")
+            pool = readers or pool
         non_admin = sorted({r for r in pool if r != ADMIN})
         f = all_facts.get(table)
         if f:   # a role the field rules hold out of a REQUIRED field cannot make the row at all
@@ -461,6 +721,62 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
                 parent_of[key] = table_key(pack_id, ref["concept"])
                 break
 
+    def parent_creator(table: str) -> str | None:
+        """The parent table whose creators also make this table's rows (`as_parent`), or None. An owner-scoped child is added by whoever made its
+        parent (who may create it too), and so is a child whose write rule lets the parent's creators write ANY row (`open_writers`): the role the
+        probe used for the child (a rider, a driver, a clinician) reads and owns only its own rows, so it is refused a parent somebody else made
+        (ride-hailing TripRating and fleet FuelLog: 422 bond_target_not_found; physiotherapy PlanExercise: 403 ROW_SCOPE_DENIED)."""
+        child_of, f = parent_of.get(table), all_facts.get(table)
+        if (child_of and f and f["stamped"] and child_of in routes
+                and (set(roles_for(child_of)) <= set(roles_for(table))
+                     or (f["open_writers"] is not None and set(roles_for(child_of)) <= f["open_writers"]))):
+            return child_of
+        return None
+
+    def blind(role: str, target: str) -> bool:
+        """`role` can read NO row of `target` (a table of this pack): it neither reads every row nor makes any (an owner-scoped reader of
+        its own rows is not blind)."""
+        readers = (all_facts.get(target) or {}).get("open_readers")
+        return readers is not None and role not in readers and role not in roles_for(target)
+
+    def makers_of(table: str) -> list[str]:
+        """The roles that make this table's rows in the demo: `roles_for`, but a role that can read no row of a REQUIRED reference's target in
+        this pack is held out (delivery ProofOfDelivery: the courier reads only the orders assigned to them, and the customers made these).
+        Mockuper picks the parent at random, so the server would refuse the link (422 bond_target_not_found, REG-336). With none left, ADMIN
+        makes them when the pack lets ADMIN write the table and read the targets. A child made by its parent's creators is not held out."""
+        roles = roles_for(table)
+        targets = [t for _col, t, required in _api_refs(api_docs, table) if required and t in own_tables and t != table]
+        if not targets or parent_creator(table) or not any(blind(r, t) for r in roles for t in targets):
+            return roles
+        sighted = [r for r in roles if not any(blind(r, t) for t in targets)]
+        f = all_facts.get(table)
+        admin_writes = f is None or f["admin_may_write"]   # a conditional `ADMIN && parent is not DELIVERED` counts: the demo meets it
+        admin_reads = all((all_facts.get(t) or {}).get("open_readers") is None or ADMIN in all_facts[t]["open_readers"] for t in targets)
+        held_out = [r for r in roles if r not in sighted]
+        if sighted or (admin_writes and admin_reads):
+            if ("held", table) not in seen_notes:
+                seen_notes.add(("held", table))
+                notes.append(f"{table}: made by {', '.join(sighted or [ADMIN])}, not by {', '.join(held_out)}: they can read no row of the table it "
+                             f"points at, and the server refuses a link to a row they cannot read")
+            return sighted or [ADMIN]
+        return roles
+
+    # An OPTIONAL reference to a table of THIS pack that a creating role can read NO row of (delivery DeliveryOrder.courierId: the customer
+    # who makes the order neither reads every Courier nor makes one): the server refuses the link (422 bond_target_not_found, REG-336) and
+    # Mockuper picks the target at random, so it is left empty. A role that makes rows of the target too keeps the link, and so does a child
+    # made by its parent's creators (fleet FuelLog.driverId). An invariant that needs it later only needs it in states the demo never reaches.
+    for table in tables:
+        makers = [r for r in makers_of(parent_creator(table) or table) if r != ADMIN]
+
+        cols = [(col, [r for r in makers if blind(r, target)]) for col, target, required in _api_refs(api_docs, table)
+                if not required and target in own_tables and col not in uniq_of(table) and col not in nulled.get(table, [])]
+        cols = [(col, who) for col, who in cols if who]
+        if makers and cols:
+            nulled[table] = nulled.get(table, []) + [col for col, _who in cols]
+            for col, who in cols:
+                notes.append(f"{table}.{col}: left empty, because {', '.join(who)} (who make the rows) can read no row of the target and the server "
+                             f"refuses a link to a row they cannot read")
+
     locale = "pt_BR"   # the catalogue is Brazil-first (cpf, cnpj, cep, pix) and Mockuper's Brazilian providers exist only for pt_BR
     description = re.sub(r"\s+", " ", str(pack_doc.get("description") or pack_id)).strip()
     summary = re.sub(r"\s+", " ", str((pack_doc.get("metadata") or {}).get("summary") or description)).strip().rstrip(".")
@@ -486,15 +802,30 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         "  ref_description_patterns: ['^id of (\\S+)$']",
         "  unique_extensions: [x-npdev-unique]",
     ]
+    # A flow's execute route is an ACTION, not an entity: Mockuper otherwise treats `/api/v1/flows/<flow>/execute` as a table to seed and
+    # POSTs it an empty body, which the flow's own invariants refuse (leave::RequestLeave, approvals::RequestApproval: 422
+    # INVARIANT_FAILED). What a flow creates is seeded through the concept's own route.
+    excluded = [FLOW_EXECUTE_GLOB]
     if skipped:
         # `rows: 0` is not enough: Mockuper still insists that the PARENT of an empty child has rows. An excluded route is no entity at all.
-        lines.append("  # the other packs' tables nothing here must point at: no entity, no rows")
-        lines.append("  exclude_paths: " + _flow([routes[t] for t in skipped]))
+        lines.append("  # a flow is an action, and the other packs' tables nothing here must point at: no entity, no rows")
+        excluded += [routes[t] for t in skipped]
+    else:
+        lines.append("  # a flow is an action, not an entity: its execute route is never seeded")
+    lines.append("  exclude_paths: " + _flow(excluded))
     lines += ["", "tables:"]
 
-    def uniq_of(table: str) -> list[str]:
-        facts_unique = all_facts[table]["unique"] if table in all_facts else []
-        return list(dict.fromkeys(facts_unique + _api_unique(api_docs, table)))
+    # A CHILD with a UNIQUE reference to a `light` table (the ONE row added only to satisfy an optional link) is one-to-one with it: one
+    # child per parent, and the light table needs as many rows as there are parents (property-sales PropertyShowing.appointment: 1-3
+    # showings per listing but ONE appointment row, and Mockuper refused: "UNIQUE declarado, mas so ha 1 valor possivel para 8
+    # linha(s)"). A target that already has its usual rows is left alone: marketplace SellerListing.listing seeds fine as it is.
+    one_to_one_children: dict[str, list[str]] = {}
+    for t in tables:
+        if t in parent_of:
+            for col, target, _required in _api_refs(api_docs, t):
+                if col in uniq_of(t) and target in light and target != parent_of[t]:
+                    one_to_one_children.setdefault(target, []).append(t)
+    single_children = {c for kids in one_to_one_children.values() for c in kids}
 
     def rows_of(table: str) -> int | None:
         """Rows to make (None: a child, its count comes from per_parent). A UNIQUE reference is one-to-one: never more rows than its target."""
@@ -504,7 +835,15 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         for col, target, _required in _api_refs(api_docs, table):
             if col in uniq_of(table) and target in linked:
                 rows = min(rows, 1 if target in light else FOREIGN_ROWS if target in foreign_tables else PARENT_ROWS)
+        for child in one_to_one_children.get(table, []):
+            rows = max(rows, total_rows(child))
         return rows
+
+    def total_rows(table: str) -> int:
+        """An upper bound of the rows a table ends with: a root's own rows, a child's parents times its most per parent."""
+        if table in parent_of:
+            return total_rows(parent_of[table]) * (1 if table in single_children else CHILD_PER_PARENT[1])
+        return rows_of(table) or 1
 
     output_tables: list[str] = []
     for table in foreign_tables + tables:
@@ -514,7 +853,8 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         child_of = parent_of.get(table)
         lines.append(f"  {table}:")
         if child_of:
-            lines.append(f"    per_parent: {{{child_of}: {{min: {CHILD_PER_PARENT[0]}, max: {CHILD_PER_PARENT[1]}}}}}")
+            most = 1 if table in single_children else CHILD_PER_PARENT[1]
+            lines.append(f"    per_parent: {{{child_of}: {{min: {CHILD_PER_PARENT[0]}, max: {most}}}}}")
         else:
             lines.append(f"    rows: {rows_of(table)}")
         composites = all_facts[table]["composite"] if table in all_facts else []
@@ -533,7 +873,12 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
             if col in hints:
                 notes.append(f"{table}.{col} is unique AND has an exact size: the AI writes it, and may repeat a value (Mockuper then stops)")
         ordered = {o["later"]: o for o in (f["orders"] if f else [])
-                   if o["later"] not in set(examples) | set(hints) | set(local_unique) | set(server_owned)}
+                   if o["later"] not in set(examples) | set(hints) | set(local_unique) | set(server_owned)
+                   and not BIRTH_NAME.search(o["earlier"])}
+        for o in (f["orders"] if f else []):   # Mockuper already puts a birth date before the period, so the order holds without a rule
+            if BIRTH_NAME.search(o["earlier"]) and o["later"] not in set(examples) | set(hints) | set(local_unique) | set(server_owned):
+                notes.append(f"{table}.{o['later']} is not before {o['earlier']} (the pack's invariant): no `after` rule, because Mockuper "
+                             f"generates {o['earlier']} as a birth date, before the period")
         taken = set(examples) | set(hints) | set(local_unique) | set(server_owned) | set(ordered) | set(nulled.get(table, []))
         needed_refs: list[str] = []
         state_cols = {s["field"]: s["values"] for s in (f["state_limits"] if f else [])
@@ -541,24 +886,55 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         zero_cols = [z[1] for z in (f["zero_sides"] if f else []) if z[1] not in taken and z[1] not in blocked_fields(table)]
         taken |= set(state_cols) | set(zero_cols)
         pins_here = {c: v for c, v in pinned.get(table, {}).items() if c not in taken and c in _api_props(api_docs, table)}
+        presence = []
+        for p in (f["presence_pairs"] if f else []):
+            props_here = _api_props(api_docs, table)
+            others = [v for v in (props_here.get(p["field"]) or {}).get("enum") or [] if v != p["value"]]
+            if (others and p["target"] in props_here and not ({p["field"], p["target"]} & (taken | set(pins_here) | set(blocked_fields(table))))):
+                presence.append({**p, "others": others})
+                taken |= {p["field"], p["target"]}
+                notes.append(f"{table}: no {p['value']} rows, because the pack names {p['target']} exactly when {p['field']} is {p['value']} and "
+                             f"Mockuper cannot name a real user: the rows stay {'/'.join(others)} and {p['target']} stays empty")
+        few_rows = rows_of(table)
+        active_cols =[c for c in ACTIVE_COLUMNS if (table in light or table in pointed_at or is_foreign) and few_rows is not None
+                       and few_rows <= FEW_ROWS and c not in taken and c not in pins_here and c not in blocked_fields(table)
+                       and _api_props(api_docs, table).get(c, {}).get("type") == "boolean"]
         pairs = [(lo, up) for lo, up in (f["numeric_pairs"] if f else []) if lo not in taken and up not in taken
                  and lo not in blocked_fields(table) and up not in blocked_fields(table)]
-        taken |= set(pins_here) | {c for pair in pairs for c in pair}
+        sums = [s for s in (f["numeric_sums"] if f else [])
+                if not ({s["total"], *s["parts"]} & (taken | {c for pair in pairs for c in pair} | set(blocked_fields(table))))]
+        ranges = [r for r in (f["literal_ranges"] if f else []) if r["field"] in _api_props(api_docs, table)
+                  and r["field"] not in (taken | {c for pair in pairs for c in pair} | {c for s in sums for c in (s["total"], *s["parts"])}
+                                         | set(blocked_fields(table)))]
+        taken |= (set(pins_here) | set(active_cols) | {c for pair in pairs for c in pair} | {c for s in sums for c in (s["total"], *s["parts"])}
+                  | {r["field"] for r in ranges})
         numeric_nulls = [c for c in (f["numeric_nulls"] if f else []) if c not in taken and c not in blocked_fields(table)]
         state_cols = {c: v for c, v in state_cols.items() if c not in pins_here}
         if (server_owned or hints or local_unique or examples or nulled.get(table) or ordered or numeric_nulls or pins_here or pairs
-                or state_cols or zero_cols):
+                or state_cols or zero_cols or active_cols or sums or ranges or presence):
             lines.append("    columns:")
+            for p in presence:
+                weights = ", ".join(f"{v}: 1" for v in p["others"])
+                lines.append(f"      {p['field']}: {{weights: {{{weights}}}}}   # the pack names {p['target']} only while {p['field']} is {p['value']}: the rows stay in the other states")
+                lines.append(f"      {p['target']}: {{null_rate: 1}}   # left empty: nobody is named before {p['value']}")
             for col, values in state_cols.items():
                 weights = ", ".join(f"{v}: 1" for v in values)
                 lines.append(f"      {col}: {{weights: {{{weights}}}}}   # the pack's invariant needs a field Mockuper cannot always fill in the other states")
             for col in zero_cols:
                 lines.append(f"      {col}: {{values: [0]}}   # the pack's invariant: one of two amounts is always zero")
+            for col in active_cols:
+                lines.append(f"      {col}: {{values: [true]}}   # a parent of few rows: the AI plan may point children only at the active ones")
             for col, value in pins_here.items():
                 lines.append(f"      {col}: {{weights: {{{value}: 1}}}}   # the children's write rule needs this state: the rows stay in it")
             for lo, up in pairs:
                 lines.append(f"      {lo}: {{values: {_flow(LOWER_VALUES)}}}   # the pack's invariant keeps {up} >= {lo}")
                 lines.append(f"      {up}: {{values: {_flow(UPPER_VALUES)}}}")
+            for s in sums:
+                for part in s["parts"]:
+                    lines.append(f"      {part}: {{values: {_flow(LOWER_VALUES)}}}   # the pack's invariant keeps {s['total']} >= {' + '.join(s['parts'])}")
+                lines.append(f"      {s['total']}: {{values: {_flow(SUM_UPPER_VALUES)}}}")
+            for r in ranges:
+                lines.append(f"      {r['field']}: {{values: {_flow(r['values'])}}}   # the pack's invariant keeps it between {r['values'][0]} and {r['values'][-1]}")
             for col in numeric_nulls:
                 lines.append(f"      {col}: {{null_rate: 1}}   # the pack's invariant keeps it below another number: left empty")
             for col, o in ordered.items():
@@ -584,14 +960,14 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
     for table in output_tables:
         is_foreign = table in foreign_tables
         route = routes[table]
-        roles = roles_for(table)
+        roles = makers_of(table)
         names = [n for r in roles for n in by_role.get(r, [])] or [identities[0]["name"]]
         f = all_facts.get(table)
         life = None if is_foreign else _lifecycle(api_docs, table)
         child_of = parent_of.get(table)
         server_owned = [c for c in ((f["rollups"] + f["stamped"]) if f else []) if c not in _api_readonly(api_docs, table)]
         parts = [f"path: {route}"]
-        if child_of and f and f["stamped"] and child_of in routes and set(roles_for(child_of)) <= set(roles):
+        if parent_creator(table):
             parts.append(f"as_parent: {child_of}")   # an owner-scoped child is added by whoever made its parent (who may create it too)
         else:
             rows = rows_of(table)
@@ -611,11 +987,16 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
             lines.append("        body:")
             skip = set(f["rollups"]) | set(f["stamped"]) | set(blocked)
             life_field = life.get("field")
-            for col in f["fields"]:
+            # A concept that `specializes` another one inherits fields the pack.json does not list (food-delivery FoodOrder: dropoffAddress, fleet
+            # Driver: personId; the server answered 400 "Required field is missing"). The api-docs name them: the REQUIRED, writable ones are sent too.
+            required_api = ((((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}).get("required")) or []
+            inherited = [c for c in required_api if c in _api_props(api_docs, table) and c not in f["fields"] and c != "id"
+                         and c not in _api_readonly(api_docs, table)]
+            for col in [*f["fields"], *inherited]:
                 if col in skip:
                     continue
                 lines.append(f"          {col}: {_quote('{' + col + '}')}")
-            if life_field and life_field not in f["fields"]:
+            if life_field and life_field not in f["fields"] and life_field not in inherited:
                 notes.append(f"{table}: the lifecycle field {life_field} is not a field of the concept; check the body template")
         else:
             lines.append(f"      {table}: {{" + ", ".join(p for p in parts) + "}")

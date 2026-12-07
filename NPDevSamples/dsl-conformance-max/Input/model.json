@@ -2665,6 +2665,82 @@
           }
         }
       ]
+    },
+    {
+      "name": "WidgetVaultBox",
+      "access": {
+        "read": "$user.roles.contains('WAREHOUSEMANAGER')",
+        "write": "$user.roles.contains('WAREHOUSEMANAGER')"
+      },
+      "truthLevel": "T2",
+      "ui": {
+        "label": "Widget vault box"
+      },
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "required": true,
+          "ui": {
+            "label": "Label"
+          }
+        }
+      ]
+    },
+    {
+      "name": "WidgetVaultSlip",
+      "access": {
+        "read": "true",
+        "write": "true"
+      },
+      "truthLevel": "T2",
+      "ui": {
+        "label": "Widget vault slip"
+      },
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "ui": {
+            "label": "Note"
+          }
+        },
+        {
+          "name": "blindBoxId",
+          "type": "reference",
+          "ui": {
+            "label": "Blind box"
+          },
+          "reference": {
+            "target": "WidgetVaultBox",
+            "displayField": "label",
+            "linkWithoutRead": true
+          }
+        },
+        {
+          "name": "strictBoxId",
+          "type": "reference",
+          "ui": {
+            "label": "Strict box"
+          },
+          "reference": {
+            "target": "WidgetVaultBox",
+            "displayField": "label"
+          }
+        }
+      ]
     }
   ],
   "conversions": [

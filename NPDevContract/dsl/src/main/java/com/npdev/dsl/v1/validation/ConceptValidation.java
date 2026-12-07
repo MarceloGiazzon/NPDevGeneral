@@ -917,6 +917,12 @@ final class ConceptValidation {
      * must be count/sum/min/max/avg, and every function but count needs a numeric {@code of} on
      * {@code from} (count takes none).
      */
+    /** A field with a declared default (value or expression) is filled on a create without the client sending it. */
+    private static boolean hasCreateDefault(FieldAst field) {
+        return field.getSchema() != null && (field.getSchema().getDefaultValue() != null
+                || (field.getSchema().getDefaultExpression() != null && !field.getSchema().getDefaultExpression().isBlank()));
+    }
+
     private static void validateRollups(
             ConceptAst concept,
             List<FieldAst> fields,
@@ -945,6 +951,13 @@ final class ConceptValidation {
                 errors.add(label + ".field: unknown field '" + rollup.field() + "'");
             } else if (target.isId() || !NUMERIC_TYPES.contains(SemanticValidator.normalize(target.getType()))) {
                 errors.add(label + ".field: '" + rollup.field() + "' must be a non-id int/integer/long/decimal field");
+            } else if (target.isRequired() && !hasCreateDefault(target)) {
+                // the platform keeps a rollup target (it is never taken from the client's body), so a `required` one with no default has no
+                // value on a create and every create answers 422 required(<field>) (REG-371 follow-up, proven by
+                // GeneratedCrudRuntimeSupportRollupTargetInvariantPayloadTest)
+                errors.add(label + ".field: '" + rollup.field() + "' is required but has no default, so every create of " + concept.getName()
+                        + " would be refused as missing it -- suggestedFix: add \"default\": 0 to the field (the platform recomputes it on save),"
+                        + " or drop \"required\"");
             }
             if (!maintained.add(SemanticValidator.normalize(rollup.field()))) {
                 errors.add(label + ".field: '" + rollup.field() + "' is already maintained by another rollup"

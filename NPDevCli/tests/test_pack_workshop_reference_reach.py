@@ -71,6 +71,79 @@ class ReferenceReachTest(unittest.TestCase):
         source = {"name": "Lot", "access": {"read": "role('LOT_MANAGER')"}, "fields": [_ref("owner", "identity::User", "nope")]}
         self.assertEqual(self.reach([source]), ([], [], []))
 
+    def _link_without_read(self, target_fields: list[dict]):
+        field = _ref("warehouse", "inventory::Warehouse", "name")
+        field["reference"]["linkWithoutRead"] = True
+        source = {"name": "Lot", "access": {"read": "role('STOCK_MANAGER')"}, "fields": [field]}
+        return self.reach([source], [dict(WAREHOUSE, fields=target_fields)])
+
+    def test_link_without_read_is_reported_as_a_note_when_the_label_is_plain(self):
+        errors, warnings, notes = self._link_without_read([{"name": "name", "type": "string"}])
+        self.assertEqual((errors, warnings), ([], []))
+        self.assertTrue(any("linkWithoutRead" in n and "'name'" in n for n in notes), notes)
+
+    def test_link_without_read_with_a_sensitive_label_warns(self):
+        _, warnings, _ = self._link_without_read([{"name": "name", "type": "string", "sensitive": True}])
+        self.assertTrue(any("linkWithoutRead" in w and "sensitive" in w for w in warnings), warnings)
+
+    def _link_without_read_template(self, template: str, target_fields: list[dict], display: str | None = "name",
+                                    read: str = "role('STOCK_MANAGER')"):
+        field = _ref("warehouse", "inventory::Warehouse", display)
+        field["reference"]["linkWithoutRead"] = True
+        field["reference"]["displayTemplate"] = template
+        source = {"name": "Lot", "access": {"read": read}, "fields": [field]}
+        return self.reach([source], [dict(WAREHOUSE, fields=target_fields)])
+
+    PLAIN_NAME = {"name": "name", "type": "string"}
+
+    def test_link_without_read_names_every_field_the_display_template_shows(self):
+        # the label is built from the template's placeholders (ReferenceLabelSpec.labelFields), not from displayField alone
+        errors, warnings, notes = self._link_without_read_template("{{name}} {{cpf}}", [self.PLAIN_NAME, {"name": "cpf", "type": "string"}])
+        self.assertEqual((errors, warnings), ([], []))
+        note = next(n for n in notes if "linkWithoutRead" in n)
+        self.assertIn("'name'", note)
+        self.assertIn("'cpf'", note, "the lint used to say it sees only 'name' while the label also showed the cpf")
+
+    def test_link_without_read_warns_when_a_template_field_is_sensitive_or_has_a_read_rule(self):
+        for restricted in ({"name": "cpf", "type": "string", "sensitive": True},
+                           {"name": "cpf", "type": "string", "access": {"read": "role('HR')"}}):
+            _, warnings, _ = self._link_without_read_template("{{name}} {{cpf}}", [self.PLAIN_NAME, restricted])
+            self.assertTrue(any("linkWithoutRead" in w and "'cpf'" in w and "sensitive" in w for w in warnings), (restricted, warnings))
+
+    def test_link_without_read_warns_when_the_display_field_has_a_read_rule_of_its_own(self):
+        _, warnings, _ = self._link_without_read_template(
+            "{{name}}", [{"name": "name", "type": "string", "access": {"read": "role('HR')"}}])
+        self.assertTrue(any("linkWithoutRead" in w and "'name'" in w for w in warnings), warnings)
+
+    def test_a_template_naming_no_field_of_the_target_falls_back_to_the_display_field(self):
+        # negative control: like the platform, a template with no placeholder the target declares changes nothing
+        errors, warnings, notes = self._link_without_read_template("{{ghost}}", [self.PLAIN_NAME, {"name": "cpf", "type": "string", "sensitive": True}])
+        self.assertEqual((errors, warnings), ([], []))
+        note = next(n for n in notes if "linkWithoutRead" in n)
+        self.assertIn("'name'", note)
+        self.assertNotIn("'cpf'", note)
+
+    def test_a_template_field_that_is_sensitive_leaves_the_label_only_readers_without_a_label(self):
+        # the neighbouring branch (a role that reads Lot but not Warehouse) judges the same template fields
+        field = _ref("warehouse", "inventory::Warehouse", "name")
+        field["reference"]["displayTemplate"] = "{{name}} {{cpf}}"
+        source = {"name": "Lot", "access": {"read": "role('LOT_MANAGER')"}, "fields": [field]}
+        target = dict(WAREHOUSE, fields=[self.PLAIN_NAME, {"name": "cpf", "type": "string", "sensitive": True}])
+        _, warnings, notes = self.reach([source], [target])
+        self.assertTrue(any("get no label" in w and "'cpf'" in w for w in warnings), warnings)
+        plain = dict(WAREHOUSE, fields=[self.PLAIN_NAME, {"name": "cpf", "type": "string"}])
+        _, warnings, notes = self.reach([source], [plain])
+        self.assertEqual(warnings, [])
+        self.assertTrue(any("'name', 'cpf'" in n and "label-only lookup" in n for n in notes), notes)
+
+    def test_a_display_template_stands_in_for_a_missing_display_field(self):
+        field = _ref("warehouse", "inventory::Warehouse")
+        field["reference"]["displayTemplate"] = "{{name}}"
+        source = {"name": "Lot", "access": {"read": "role('LOT_MANAGER')"}, "fields": [field]}
+        _, warnings, notes = self.reach([source], [dict(WAREHOUSE, fields=[self.PLAIN_NAME])])
+        self.assertEqual(warnings, [], "the label comes from the template: no displayField to ask for")
+        self.assertTrue(any("'name'" in n for n in notes), notes)
+
     def test_a_specialization_inherits_the_parents_display_field(self):
         courier = {"name": "Courier", "specializes": "inventory::Warehouse", "access": {"read": "role('STOCK_MANAGER')"},
                    "fields": [{"name": "plate", "type": "string"}]}

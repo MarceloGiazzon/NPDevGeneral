@@ -12736,7 +12736,7 @@ def _tester_credentials(allow_paid: bool) -> tuple[str | None, str, str, str | N
     still wins and counts as the opt-in it always was; otherwise the Anthropic key comes from
     `npdev providers` (environment, then the OS store), and spending it needs --allow-paid or
     `npdev ai spend allow-paid tester` -- a stored key alone never starts a paid run. The model is the
-    first anthropic-messages profile bound to `tester` (`npdev ai bind tester <profile>`), else the
+    first anthropic-messages preset bound to `tester` (`npdev ai bind tester <preset>`), else the
     catalogue's Anthropic default."""
     import npdev_ai_config
     import npdev_providers
@@ -12745,10 +12745,10 @@ def _tester_credentials(allow_paid: bool) -> tuple[str | None, str, str, str | N
     try:
         config = npdev_ai_config.load()
         for name in config.bindings.get("tester") or []:
-            profile = config.profile(name)
-            if (config.profile_problem(name) is None
-                    and config.providers[profile["provider"]]["protocol"] == "anthropic-messages"):
-                model = profile["model"]
+            preset = config.preset(name)
+            if (config.preset_problem(name) is None
+                    and config.providers[preset["provider"]]["protocol"] == "anthropic-messages"):
+                model = preset["model"]
                 break
         else:
             model = (config.providers.get("anthropic") or {}).get("defaultModel") or model
@@ -16044,7 +16044,7 @@ def run_ai_generate_routine(args: argparse.Namespace) -> int:
         try:
             config = npdev_ai_config.load()
             answer = npdev_ai_client.complete(
-                config, payload.get("prompt") or json.dumps(payload), profile=getattr(args, "profile", None),
+                config, payload.get("prompt") or json.dumps(payload), preset=getattr(args, "preset", None),
                 effort=getattr(args, "effort", None), feature="scrap-assistant", timeout=args.timeout)
         except (npdev_ai_config.AiConfigError, npdev_ai_client.AiCallError) as exc:
             raise CliError(str(exc)) from None
@@ -18847,10 +18847,10 @@ def build_parser() -> argparse.ArgumentParser:
     ai_generate.add_argument("--provider", default="command", choices=["command", "http", "ai"],
                              help="command = your own CLI; ai = `npdev ai`'s one client (catalogue "
                                   "providers, keys from `npdev providers`); http = a raw endpoint (legacy).")
-    ai_generate.add_argument("--profile", default=None,
-                             help="provider=ai: the profile to use (default: the scrap-assistant binding).")
+    ai_generate.add_argument("--preset", default=None,
+                             help="provider=ai: the preset to use (default: the scrap-assistant binding).")
     ai_generate.add_argument("--effort", default=None, choices=["none", "low", "medium", "high", "xhigh", "max"],
-                             help="provider=ai: this run's effort, instead of the profile's.")
+                             help="provider=ai: this run's effort, instead of the preset's.")
     # dest is NOT "command": that is the top-level subcommand's dest, and an option sharing it
     # overwrote args.command ("ai") with [] -- every `ai generate-routine` call then fell through
     # dispatch and printed the top-level help instead of running (found from the Manager's Scrap tab).

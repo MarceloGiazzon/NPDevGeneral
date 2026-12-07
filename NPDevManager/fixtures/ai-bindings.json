@@ -3,7 +3,7 @@
   "bindings": [
     {
       "feature": "bench",
-      "profiles": [
+      "presets": [
         "deep",
         "fast"
       ],
@@ -12,13 +12,13 @@
     },
     {
       "feature": "prompter",
-      "profiles": [
+      "presets": [
         "local-coder",
         "deep"
       ],
       "source": "overridden",
       "overrides": {
-        "profiles": {
+        "presets": {
           "shipped": [
             "deep"
           ],
@@ -31,7 +31,7 @@
     },
     {
       "feature": "review",
-      "profiles": [
+      "presets": [
         "deep"
       ],
       "source": "shipped",
@@ -39,7 +39,7 @@
     },
     {
       "feature": "scrap-assistant",
-      "profiles": [
+      "presets": [
         "fast"
       ],
       "source": "shipped",

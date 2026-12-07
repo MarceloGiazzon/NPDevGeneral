@@ -91,12 +91,13 @@ const FIXTURE_PROVIDERS_OK: &str = include_str!("../fixtures/providers-ok.json")
 const FIXTURE_PROVIDERS_TEST: &str = include_str!("../fixtures/providers-test.json");
 const FIXTURE_AI_VALIDATE: &str = include_str!("../fixtures/ai-validate.json");
 /// AIP-4: `npdev ai <list> --json` captured 2026-10-22 against a scratch overlay (`NPDEV_AI_CONFIG`) that
-/// adds an LM Studio provider, two models, a `local-coder` profile bound to the Prompter and a spend
+/// adds an LM Studio provider, two models, a `local-coder` preset bound to the Prompter and a spend
 /// cap. `ai-usage.json` is the real `ai usage --json` over a seeded usage log (no key or local LLM was
 /// available to make real calls); `ai-test.json` is a real failure (nothing on :1234, no keys).
 const FIXTURE_AI_PROVIDERS: &str = include_str!("../fixtures/ai-providers.json");
 const FIXTURE_AI_MODELS: &str = include_str!("../fixtures/ai-models.json");
-const FIXTURE_AI_PROFILES: &str = include_str!("../fixtures/ai-profiles.json");
+const FIXTURE_AI_PRESETS: &str = include_str!("../fixtures/ai-presets.json");
+const FIXTURE_AI_USERS_REPORT: &str = include_str!("../fixtures/ai-users-report.json");
 const FIXTURE_AI_BINDINGS: &str = include_str!("../fixtures/ai-bindings.json");
 const FIXTURE_AI_USAGE: &str = include_str!("../fixtures/ai-usage.json");
 const FIXTURE_AI_SPEND: &str = include_str!("../fixtures/ai-spend.json");
@@ -2133,7 +2134,8 @@ fn fake_ai_fixture(args: &[String]) -> &'static str {
         (Some("complete"), _) => FIXTURE_PROMPTER_GENERATE,
         (Some("providers"), None) => FIXTURE_AI_PROVIDERS,
         (Some("models"), None) => FIXTURE_AI_MODELS,
-        (Some("profiles"), None) => FIXTURE_AI_PROFILES,
+        (Some("presets"), None) => FIXTURE_AI_PRESETS,
+        (Some("users"), _) => FIXTURE_AI_USERS_REPORT,
         (Some("bindings"), _) => FIXTURE_AI_BINDINGS,
         (Some("spend"), None) => FIXTURE_AI_SPEND,
         (Some("usage"), _) => FIXTURE_AI_USAGE,
@@ -2993,8 +2995,9 @@ mod fake_ai_tests {
     #[test]
     fn every_ai_fixture_parses_and_answers_ok_where_captured_ok() {
         for (name, text) in [("providers", FIXTURE_AI_PROVIDERS), ("models", FIXTURE_AI_MODELS),
-                             ("profiles", FIXTURE_AI_PROFILES), ("bindings", FIXTURE_AI_BINDINGS),
+                             ("presets", FIXTURE_AI_PRESETS), ("bindings", FIXTURE_AI_BINDINGS),
                              ("usage", FIXTURE_AI_USAGE), ("spend", FIXTURE_AI_SPEND), ("detect", FIXTURE_AI_DETECT),
+                             ("users report", FIXTURE_AI_USERS_REPORT),
                              ("write", FIXTURE_AI_WRITE_OK), ("validate", FIXTURE_AI_VALIDATE), ("app", FIXTURE_AI_APP)] {
             let value: Value = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(value["ok"], true, "{name}");
@@ -3007,6 +3010,7 @@ mod fake_ai_tests {
     fn a_bare_section_lists_and_an_action_saves() {
         assert_eq!(fake_ai_fixture(&args(&["models", "--provider", "lmstudio", "--json"])), FIXTURE_AI_MODELS);
         assert_eq!(fake_ai_fixture(&args(&["models", "disable", "lmstudio", "x", "--json"])), FIXTURE_AI_WRITE_OK);
+        assert_eq!(fake_ai_fixture(&args(&["users", "report", "--json"])), FIXTURE_AI_USERS_REPORT);
         assert_eq!(fake_ai_fixture(&args(&["spend", "--json"])), FIXTURE_AI_SPEND);
         assert_eq!(fake_ai_fixture(&args(&["spend", "cap", "20", "--json"])), FIXTURE_AI_WRITE_OK);
         assert_eq!(fake_ai_fixture(&args(&["bind", "prompter", "deep", "--json"])), FIXTURE_AI_WRITE_OK);

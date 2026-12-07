@@ -1,19 +1,19 @@
-"""The AI configuration every NPDev feature reads: providers, models, profiles, bindings. Stdlib only.
+"""The AI configuration every NPDev feature reads: providers, models, presets, bindings. Stdlib only.
 
 Two layers, one schema (schemas/ai/ai-config.schema.json):
 
-  * shipped : NPDevCli/ai-providers.json -- what NPDev knows (endpoints, curated models, default profiles).
+  * shipped : NPDevCli/ai-providers.json -- what NPDev knows (endpoints, curated models, default presets).
   * mine    : ~/.config/NPDev/ai.json ($XDG_CONFIG_HOME/NPDev, %APPDATA%\\NPDev on Windows; NPDEV_AI_CONFIG
-              overrides the path) -- the user's own providers, models and profiles, and field-by-field
+              overrides the path) -- the user's own providers, models and presets, and field-by-field
               overrides of shipped entries. Per machine (owner decision D6), never in a repo.
 
 Mine always wins. An overlay entry whose key matches a shipped one changes only the fields it sets, and
 `disabled: true` hides an entry without deleting it. Entry keys: providers by `id`, models by
-`provider` + `id`, profiles by `name`; an overlay binding replaces the shipped one for its feature.
+`provider` + `id`, presets by `name`; an overlay binding replaces the shipped one for its feature.
 
 Completeness and every cross-reference are checked on the MERGED view (an overlay may be partial): a
-profile naming an unknown model, a provider naming a protocol no client implements, a default model the
-provider does not list. A reference to something merely disabled is not an error -- the profile just
+preset naming an unknown model, a provider naming a protocol no client implements, a default model the
+provider does not list. A reference to something merely disabled is not an error -- the preset just
 becomes unavailable, and `resolve_feature` skips it with a warning.
 
 Neither file ever holds a key. Keys live in the OS store, owned by npdev_providers.
@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -32,7 +33,10 @@ SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "ai" / "ai-confi
 EFFORT_LEVELS = ("none", "low", "medium", "high", "xhigh", "max")
 FEATURES = ("prompter", "scrap-assistant", "bench", "review", "tester")
 APP_FEATURE_PREFIX = "app:"
-SECTIONS = ("providers", "models", "profiles")
+# Features whose prompts are synthetic by construction: the only ones a `dataUse: synthetic-only` provider (a keyless hosted gateway
+# whose terms let it train on prompts) may serve. An app:<name> feature is never in this list.
+SYNTHETIC_FEATURES = ("bench",)
+SECTIONS = ("providers", "models", "presets")
 REQUIRED_PROVIDER_FIELDS = ("name", "kind", "protocol", "baseUrl", "authStyle", "needsKey")
 
 # One NPDev effort word, mapped per protocol. A level the model does not declare is never sent.
@@ -63,7 +67,7 @@ def key_env_var(provider_id: str) -> str:
 def entry_key(section: str, entry: dict):
     if section == "models":
         return (entry.get("provider"), entry.get("id"))
-    return entry.get("name") if section == "profiles" else entry.get("id")
+    return entry.get("name") if section == "presets" else entry.get("id")
 
 
 def _read(path: Path, label: str) -> dict:
@@ -96,7 +100,7 @@ class AiConfig:
     protocols: dict
     providers: dict
     models: dict
-    profiles: dict
+    presets: dict
     bindings: dict
     origin: dict = field(default_factory=dict)      # (section, key) -> {"source", "overrides"}
     spend: dict = field(default_factory=dict)       # {"allowPaid": {feature: bool}, "monthlyCapUsd": n|None}
@@ -122,23 +126,23 @@ class AiConfig:
     def model(self, provider_id: str, model_id: str) -> dict | None:
         return self.models.get((provider_id, model_id))
 
-    def profile(self, name: str) -> dict:
-        entry = self.profiles.get(name)
+    def preset(self, name: str) -> dict:
+        entry = self.presets.get(name)
         if entry is None:
-            raise AiConfigError(f"unknown profile {name!r}; known: {', '.join(sorted(self.profiles))}")
+            raise AiConfigError(f"unknown preset {name!r}; known: {', '.join(sorted(self.presets))}")
         return entry
 
-    def profile_problem(self, name: str) -> str | None:
-        """Why this profile cannot be used right now, or None."""
-        entry = self.profile(name)
+    def preset_problem(self, name: str) -> str | None:
+        """Why this preset cannot be used right now, or None."""
+        entry = self.preset(name)
         if entry.get("disabled"):
-            return f"profile {name!r} is disabled"
+            return f"preset {name!r} is disabled"
         provider = self.providers.get(entry["provider"])
         if provider is None or provider.get("disabled"):
-            return f"profile {name!r}: provider {entry['provider']!r} is disabled"
+            return f"preset {name!r}: provider {entry['provider']!r} is disabled"
         model = self.model(entry["provider"], entry["model"])
         if model is not None and not model_active(model):
-            return f"profile {name!r}: model {entry['model']!r} is disabled or retired"
+            return f"preset {name!r}: model {entry['model']!r} is disabled or retired"
         return None
 
     def binding(self, feature: str) -> list[str]:
@@ -151,10 +155,24 @@ class AiConfig:
         price = model.get("price") or {}
         return price.get("in"), price.get("out")
 
+    def trains_on_prompts(self, provider_id: str):
+        """True, False or "unknown": does the provider train on prompts on the tier NPDev uses? A provider that does not
+        say counts as "unknown" (treat it as true), except a local one, which keeps prompts on this machine."""
+        provider = self.provider(provider_id)
+        value = provider.get("trainsOnPrompts")
+        if value is None:
+            return False if provider.get("kind") == "local" else "unknown"
+        return value
+
     def is_paid(self, provider_id: str, model_id: str) -> bool:
         provider = self.provider(provider_id)
         suffix = provider.get("freeModelSuffix")
-        return provider["kind"] == "paid" or bool(suffix and not model_id.endswith(suffix))
+        listed_free = model_id in (provider.get("freeModels") or [])   # e.g. Kilo's alias, which has no ":free" suffix
+        return provider["kind"] == "paid" or bool(suffix and not model_id.endswith(suffix) and not listed_free)
+
+    def synthetic_only(self, provider_id: str) -> bool:
+        """True when only a workload that declares synthetic data may call this provider."""
+        return (self.providers.get(provider_id) or {}).get("dataUse") == "synthetic-only"   # also true for a disabled one
 
 
 def model_active(model: dict) -> bool:
@@ -209,14 +227,14 @@ def merge(shipped: dict, mine: dict | None = None, mine_file: Path | None = None
         source = "mine" if before is None else ("overridden" if before != list(names) else "shipped")
         origin[("bindings", feature)] = {"source": source,
                                          "overrides": {} if source != "overridden" else
-                                         {"profiles": {"shipped": before, "mine": list(names)}}}
+                                         {"presets": {"shipped": before, "mine": list(names)}}}
     spend = copy.deepcopy(shipped.get("spend") or {})
     mine_spend = (mine or {}).get("spend") or {}
     spend.setdefault("allowPaid", {}).update(mine_spend.get("allowPaid") or {})
     spend.setdefault("monthlyCapUsd", DEFAULT_MONTHLY_CAP_USD)
     if "monthlyCapUsd" in mine_spend:
         spend["monthlyCapUsd"] = mine_spend["monthlyCapUsd"]
-    return AiConfig(protocols, merged["providers"], merged["models"], merged["profiles"], bindings,
+    return AiConfig(protocols, merged["providers"], merged["models"], merged["presets"], bindings,
                     origin=origin, spend=spend, mine_file=mine_file)
 
 
@@ -231,6 +249,13 @@ def semantic_errors(config: AiConfig) -> list[str]:
         if entry["protocol"] not in config.protocols:
             errors.append(f"provider {pid}: protocol {entry['protocol']!r} is not implemented "
                           f"(supported: {', '.join(supported)})")
+        if (entry["kind"] in ("free", "paid") and not entry["needsKey"] and not _is_loopback(entry["baseUrl"])
+                and entry.get("dataUse") != "synthetic-only"):
+            errors.append(f"provider {pid}: a hosted provider that needs no key answers anyone, so it must say "
+                          f"\"dataUse\": \"synthetic-only\"")
+        trains = entry.get("trainsOnPrompts")
+        if trains is not None and not (isinstance(trains, bool) or trains == "unknown"):
+            errors.append(f"provider {pid}: trainsOnPrompts must be true, false or \"unknown\", not {trains!r}")
         if entry["needsKey"] != (entry["authStyle"] != "none"):
             errors.append(f"provider {pid}: needsKey must be true exactly when authStyle is not 'none'")
         expected = key_env_var(pid) if entry["needsKey"] else None
@@ -244,24 +269,24 @@ def semantic_errors(config: AiConfig) -> list[str]:
     for (pid, mid), model in config.models.items():
         if pid not in config.providers:
             errors.append(f"model {pid}/{mid}: unknown provider {pid!r}")
-    for name, profile in config.profiles.items():
-        pid, mid = profile.get("provider"), profile.get("model")
+    for name, preset in config.presets.items():
+        pid, mid = preset.get("provider"), preset.get("model")
         if not pid or not mid:
-            errors.append(f"profile {name}: needs provider and model")
+            errors.append(f"preset {name}: needs provider and model")
             continue
         if pid not in config.providers:
-            errors.append(f"profile {name}: unknown provider {pid!r}")
+            errors.append(f"preset {name}: unknown provider {pid!r}")
         elif (pid, mid) not in config.models:
-            errors.append(f"profile {name}: unknown model {pid}/{mid} (add it under models, or run "
+            errors.append(f"preset {name}: unknown model {pid}/{mid} (add it under models, or run "
                           f"`npdev ai models refresh {pid}`)")
-        for fallback in profile.get("fallback") or []:
+        for fallback in preset.get("fallback") or []:
             if fallback == name:
-                errors.append(f"profile {name}: falls back to itself")
-            elif fallback not in config.profiles:
-                errors.append(f"profile {name}: unknown fallback profile {fallback!r}")
-    for name in config.profiles:
+                errors.append(f"preset {name}: falls back to itself")
+            elif fallback not in config.presets:
+                errors.append(f"preset {name}: unknown fallback preset {fallback!r}")
+    for name in config.presets:
         if _fallback_cycle(config, name):
-            errors.append(f"profile {name}: its fallback chain loops")
+            errors.append(f"preset {name}: its fallback chain loops")
     for feature in (config.spend.get("allowPaid") or {}):
         try:
             check_feature(feature)
@@ -272,20 +297,44 @@ def semantic_errors(config: AiConfig) -> list[str]:
             check_feature(feature)
         except AiConfigError as exc:
             errors.append(f"binding: {exc}")
-        for profile_name in names:
-            if profile_name not in config.profiles:
-                errors.append(f"binding {feature}: unknown profile {profile_name!r}")
+        for preset_name in names:
+            if preset_name not in config.presets:
+                errors.append(f"binding {feature}: unknown preset {preset_name!r}")
+        if feature not in SYNTHETIC_FEATURES:
+            for reached in _chain(config, names):
+                provider_id = config.presets[reached].get("provider")
+                if provider_id in config.providers and config.synthetic_only(provider_id):
+                    errors.append(f"binding {feature}: preset {reached!r} reaches {provider_id}, which takes synthetic data only; "
+                                  f"only {', '.join(SYNTHETIC_FEATURES)} may use it")
     return errors
+
+
+def _is_loopback(url: str) -> bool:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".localhost")
+
+
+def _chain(config: AiConfig, names) -> list[str]:
+    """Every preset a binding can reach: its own presets and their fallbacks, each once, unknown names left out."""
+    seen: list[str] = []
+    stack = list(names)
+    while stack:
+        name = stack.pop()
+        if name in seen or name not in config.presets:
+            continue
+        seen.append(name)
+        stack.extend(config.presets[name].get("fallback") or [])
+    return seen
 
 
 def _fallback_cycle(config: AiConfig, start: str) -> bool:
     stack, seen = [(start, ())], set()
     while stack:
         name, path = stack.pop()
-        for nxt in config.profiles.get(name, {}).get("fallback") or []:
+        for nxt in config.presets.get(name, {}).get("fallback") or []:
             if nxt == start and path:
                 return True
-            if nxt in config.profiles and (name, nxt) not in seen:
+            if nxt in config.presets and (name, nxt) not in seen:
                 seen.add((name, nxt))
                 stack.append((nxt, path + (name,)))
     return False
@@ -393,7 +442,7 @@ def reset_mine(document: dict, section: str, key, fields: list[str] | None = Non
         if not fields:
             del items[index]
             return True
-        identity = {"provider", "id"} if section == "models" else {"name" if section == "profiles" else "id"}
+        identity = {"provider", "id"} if section == "models" else {"name" if section == "presets" else "id"}
         removed = [f for f in fields if f in existing and f not in identity]
         for name in removed:
             del existing[name]

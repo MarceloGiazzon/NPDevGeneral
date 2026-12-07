@@ -175,7 +175,7 @@ function onProfileChanged() {
   // beats a failed send.
   const usable = profile.kind === "command" || profile.kind === "ai" || profile.hasCredential;
   sendBtn.disabled = !usable;
-  const target = profile.kind === "ai" ? `ai profile ${profile.aiProfile || "(prompter binding)"}` : profile.kind;
+  const target = profile.kind === "ai" ? `ai preset ${profile.aiProfile || "(prompter binding)"}` : profile.kind;
   note.textContent = usable
     ? `${profile.label || profile.id} — ${target}${profile.hasCredential ? ", key stored in this machine's credential store" : ""}`
     : `${profile.label || profile.id} — no key stored. Press ⚙ PROVIDERS and paste one.`;
@@ -189,7 +189,7 @@ async function refreshPrompterProfiles() {
     try {
       const report = await pInvoke("migrate_prompter_profiles");
       if ((report.migrated || []).length) {
-        pStatus(`moved ${report.migrated.length} provider(s) to NPDev AI profiles; their keys are in the AI Providers tab now`);
+        pStatus(`moved ${report.migrated.length} provider(s) to NPDev AI presets; their keys are in the AI Providers tab now`);
       }
     } catch (e) {
       // Not fatal: the profiles still work the legacy way.
@@ -243,14 +243,14 @@ function setProfileKindFields() {
   document.getElementById("pf-command-fields").hidden = kind !== "command";
 }
 
-/// The `npdev ai` profiles a Prompter profile can point at. The first choice is the prompter
+/// The `npdev ai` presets a Prompter profile can point at. The first choice is the prompter
 /// binding itself (`npdev ai bind prompter ...`), so changing that binding retargets the Prompter.
 async function refreshAiProfileChoices() {
   const picker = document.getElementById("pf-ai-profile");
   let names = [];
   try {
-    const result = await pInvoke("ai_command", { args: ["profiles"] });
-    names = (result.profiles || []).filter((p) => !p.problem).map((p) => p.name);
+    const result = await pInvoke("ai_command", { args: ["presets"] });
+    names = (result.presets || []).filter((p) => !p.problem).map((p) => p.name);
   } catch (e) {
     // No CLI yet (nothing installed): only the binding choice is offered.
   }

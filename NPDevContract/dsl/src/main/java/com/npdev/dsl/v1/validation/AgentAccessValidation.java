@@ -136,7 +136,7 @@ final class AgentAccessValidation {
         if (profile == null) {
             errors.add("agentAccess.assistant: profile '" + assistant.getProfile() + "' is not in the NPDev AI "
                     + "catalogue -- known: " + AiCatalogueProfiles.names()
-                    + " -- suggestedFix: use one of the known profiles (`npdev ai profiles`)");
+                    + " -- suggestedFix: use one of the known presets (`npdev ai presets`)");
         } else if (!ExternalAiValidation.AppVendorCatalogue.IDS.contains(profile.provider())) {
             errors.add("agentAccess.assistant: profile '" + assistant.getProfile() + "' uses provider '"
                     + profile.provider() + "', which a generated app cannot call -- known app vendors: "

@@ -46,6 +46,7 @@ class GeneratedCrudRuntimeSupportBondTargetReadScopeTest {
     private final UUID warehouseA = UUID.randomUUID();
     private final UUID warehouseB = UUID.randomUUID();
     private final UUID shelf = UUID.randomUUID();
+    private final UUID foreignWarehouse = UUID.randomUUID();
     private GeneratedCrudRuntimeSupport support;
 
     @BeforeEach
@@ -56,6 +57,8 @@ class GeneratedCrudRuntimeSupportBondTargetReadScopeTest {
         store.save(new ConceptRecord("Warehouse", warehouseB.toString(), TENANT,
                 Map.of("id", warehouseB.toString(), "code", "WH-B")));
         store.save(new ConceptRecord("Shelf", shelf.toString(), TENANT, Map.of("id", shelf.toString())));
+        store.save(new ConceptRecord("Warehouse", foreignWarehouse.toString(), "tenant-b",
+                Map.of("id", foreignWarehouse.toString(), "code", "WH-X")));
         CompiledModel model = model();
         support = new GeneratedCrudRuntimeSupport(() -> model, kernelRunner(), null, null, null, null)
                 .withConceptGateway(DefaultConceptGateway.governedBy(store, model))
@@ -194,6 +197,22 @@ class GeneratedCrudRuntimeSupportBondTargetReadScopeTest {
         assertDoesNotThrow(() -> noPolicy.enforceBondTargetTenant("Lot", Map.of("warehouse", warehouseA), admin(), null));
     }
 
+    /**
+     * REG-372: a field declared {@code linkWithoutRead} lets its writer point at a target it cannot read -- but only
+     * that field (a sibling reference to the same target stays strict), and tenant + existence still hold.
+     */
+    @Test
+    void aLinkWithoutReadFieldAcceptsATargetTheWriterCannotReadButOnlyInItsOwnTenantAndOnlyForThatField() {
+        assertDoesNotThrow(write(Map.of("blindWarehouse", warehouseA), lotManager(), null));
+        assertNotFound(write(Map.of("blindWarehouse", UUID.randomUUID()), lotManager(), null));
+        assertNotFound(write(Map.of("blindWarehouse", foreignWarehouse), lotManager(), null));
+        // the strict sibling of the same payload is still refused
+        assertNotFound(write(Map.of("blindWarehouse", warehouseA, "warehouse", warehouseA), lotManager(), null));
+        // a changed pointer on update is accepted too
+        Map<String, Object> stored = Map.of("id", UUID.randomUUID().toString(), "blindWarehouse", warehouseA.toString());
+        assertDoesNotThrow(write(Map.of("blindWarehouse", warehouseB), lotManager(), stored));
+    }
+
     private static CompiledModel model() {
         CompiledConcept warehouse = new CompiledConcept("Warehouse", "Warehouse", "warehouses",
                 List.of(new CompiledField("id", "uuid", "java.util.UUID", true, true, false),
@@ -208,6 +227,8 @@ class GeneratedCrudRuntimeSupportBondTargetReadScopeTest {
                 "Warehouse", false, null, List.of(), List.of(), null, null, List.of(), null, null, "code", "restrict");
         CompiledReferenceSemantics toShelf = new CompiledReferenceSemantics(
                 "Shelf", false, null, List.of(), List.of(), null, null, List.of(), null, null, null, "restrict");
+        CompiledReferenceSemantics toWarehouseBlind = new CompiledReferenceSemantics(
+                "Warehouse", false, null, List.of(), List.of(), null, null, List.of(), null, null, null, "restrict", true);
         CompiledConcept lot = new CompiledConcept("Lot", "Lot", "lots",
                 List.of(
                         new CompiledField("id", "uuid", "java.util.UUID", true, true, false),
@@ -217,6 +238,8 @@ class GeneratedCrudRuntimeSupportBondTargetReadScopeTest {
                                 List.of(), "Warehouse", toWarehouseByCode, null, null, List.of(), null, null),
                         new CompiledField("shelf", "reference", "java.util.UUID", false, false, false,
                                 List.of(), "Shelf", toShelf, null, null, List.of(), null, null),
+                        new CompiledField("blindWarehouse", "reference", "java.util.UUID", false, false, false,
+                                List.of(), "Warehouse", toWarehouseBlind, null, null, List.of(), null, null),
                         new CompiledField("quantity", "integer", "Integer", false, false, false)
                 ));
         Map<String, CompiledConcept> concepts = new LinkedHashMap<>();

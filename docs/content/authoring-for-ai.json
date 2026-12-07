@@ -50,7 +50,7 @@
     {
       "level": 2,
       "title": "Gotchas",
-      "body": "\n- **Invariant key:** `\"expr\"`. A multi-field unique invariant is\n  `{\"type\":\"unique\",\"fields\":[...]}`.\n- **`reference.onDelete`:** `restrict` (default), `cascade`, `nullify`; `nullify` is REJECTED on a\n  `required` field.\n- **Natural-key reference:** the target field is `unique:true` + `connectable:\"anchor\"`; the\n  pointing field sets `reference.via:\"<field>\"`.\n- **A flow needs a concept** (`flow.concept` or `flow.input.concept`); its `return` value comes\n  back under `.output`.\n"
+      "body": "\n- **Invariant key:** `\"expr\"`. A multi-field unique invariant is\n  `{\"type\":\"unique\",\"fields\":[...]}`.\n- **`reference.onDelete`:** `restrict` (default), `cascade`, `nullify`; `nullify` is REJECTED on a\n  `required` field.\n- **Natural-key reference:** the target field is `unique:true` + `connectable:\"anchor\"`; the\n  pointing field sets `reference.via:\"<field>\"`.\n- **A writer that must not read the target:** a strict-read bond refuses a reference to a row the writer cannot\n  read (422 `bond_target_not_found`). When that is wanted (a device at its vehicle),\n  `{\"name\":\"vehicleId\",\"type\":\"reference\",\"reference\":{\"target\":\"Vehicle\",\"linkWithoutRead\":true}}` opens that ONE\n  field: tenant and existence still hold, the writer sees only the target's label. Never on `multiple`, and never\n  together with `reference.via` (validation rejects it: a business-key anchor is enumerable and returns no label).\n- **A flow needs a concept** (`flow.concept` or `flow.input.concept`); its `return` value comes\n  back under `.output`.\n"
     },
     {
       "level": 2,

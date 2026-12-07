@@ -2335,7 +2335,8 @@ public final class ModelCompiler {
                 referenceSemantics.getPreviewCardTemplate(),
                 referenceSemantics.getDefaultFilter(),
                 referenceSemantics.getVia(),
-                referenceSemantics.getOnDelete()
+                referenceSemantics.getOnDelete(),
+                referenceSemantics.isLinkWithoutRead()
         );
     }
 

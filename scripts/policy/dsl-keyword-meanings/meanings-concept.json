@@ -252,6 +252,7 @@
     "referenceDefinition.inlineCreate": "`allow` lets the user create a new target row from inside the picker; `deny` hides that option.",
     "referenceDefinition.via": "Name of a field of the target to reference instead of its id. It must be the target's id or a unique field marked `connectable: anchor`.",
     "referenceDefinition.onDelete": "What happens to this field when the referenced row is deleted: `restrict` refuses the delete, `cascade` deletes the referencing rows too, `nullify` clears the reference.",
+    "referenceDefinition.linkWithoutRead": "`true` lets whoever may write this field point it at a row of the target they may not read (the target's `access.read` is not required for the write); the row must still exist in the caller's tenant. The writer then sees only the row's label, never its other fields. Single references only, and never together with `via` (validation rejects the pair: a business-key anchor is enumerable and returns no label).",
     "schemaObject.type": "The value type: a scalar field type, `object`, `array` or `reference`.",
     "schemaObject.description": "A sentence describing the value.",
     "schemaObject.minLength": "Minimum length of a string.",

@@ -1,0 +1,554 @@
+{
+  "ok": true,
+  "keyHint": false,
+  "noKeyNeeded": [
+    "kilo",
+    "ollama"
+  ],
+  "users": [
+    {
+      "user": "app-builder",
+      "displayName": "App builder",
+      "email": "app.builder@example.com",
+      "profile": "app",
+      "profileName": "App builder",
+      "mode": null,
+      "effectiveMode": "business",
+      "aiRoles": [
+        "prompter",
+        "scrap-assistant"
+      ],
+      "services": [
+        {
+          "provider": "gemini",
+          "kind": "free",
+          "keySource": "vault",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GEMINI_APP_BUILDER_API_KEY",
+          "models": [
+            "gemini-3.6-flash",
+            "gemini-4-hydrogen",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-2.5-flash-lite"
+          ]
+        },
+        {
+          "provider": "nvidia",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_NVIDIA_APP_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "groq",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GROQ_APP_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "cerebras",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_CEREBRAS_APP_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openrouter",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENROUTER_APP_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "mistral",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_APP_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "zai",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ZAI_APP_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "cohere",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_COHERE_APP_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "anthropic",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ANTHROPIC_APP_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openai",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENAI_APP_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "deepseek",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_DEEPSEEK_APP_BUILDER_API_KEY",
+          "models": []
+        }
+      ]
+    },
+    {
+      "user": "checker",
+      "displayName": "Checker",
+      "email": "checker@example.com",
+      "profile": "check",
+      "profileName": "Checker",
+      "mode": null,
+      "effectiveMode": "qa",
+      "aiRoles": [
+        "review",
+        "tester"
+      ],
+      "services": [
+        {
+          "provider": "gemini",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GEMINI_CHECKER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "nvidia",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_NVIDIA_CHECKER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "groq",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GROQ_CHECKER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "cerebras",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_CEREBRAS_CHECKER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openrouter",
+          "kind": "free",
+          "keySource": "vault",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENROUTER_CHECKER_API_KEY",
+          "models": [
+            "nvidia/nemotron-3.5-lightning:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "google/gemma-4-31b-it:free",
+            "google/gemma-4-26b-a4b-it:free",
+            "baidu/ernie-5.5-flash-preview:free"
+          ]
+        },
+        {
+          "provider": "mistral",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_CHECKER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "zai",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ZAI_CHECKER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "cohere",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_COHERE_CHECKER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "anthropic",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ANTHROPIC_CHECKER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openai",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENAI_CHECKER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "deepseek",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_DEEPSEEK_CHECKER_API_KEY",
+          "models": []
+        }
+      ]
+    },
+    {
+      "user": "guest",
+      "displayName": "Guest",
+      "email": null,
+      "profile": null,
+      "profileName": null,
+      "mode": null,
+      "effectiveMode": "business",
+      "aiRoles": [],
+      "services": [
+        {
+          "provider": "gemini",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GEMINI_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "nvidia",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_NVIDIA_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "groq",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GROQ_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "cerebras",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_CEREBRAS_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openrouter",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENROUTER_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "mistral",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "zai",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ZAI_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "cohere",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_COHERE_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "anthropic",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ANTHROPIC_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openai",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENAI_GUEST_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "deepseek",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_DEEPSEEK_GUEST_API_KEY",
+          "models": []
+        }
+      ]
+    },
+    {
+      "user": "pack-builder",
+      "displayName": "Pack builder",
+      "email": "pack.builder@example.com",
+      "profile": "pack",
+      "profileName": "Pack builder",
+      "mode": null,
+      "effectiveMode": "business",
+      "aiRoles": [
+        "bench"
+      ],
+      "services": [
+        {
+          "provider": "gemini",
+          "kind": "free",
+          "keySource": "vault",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GEMINI_PACK_BUILDER_API_KEY",
+          "models": [
+            "gemini-3.6-flash",
+            "gemini-4-hydrogen",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-2.5-flash-lite"
+          ]
+        },
+        {
+          "provider": "nvidia",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_NVIDIA_PACK_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "groq",
+          "kind": "free",
+          "keySource": "vault",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GROQ_PACK_BUILDER_API_KEY",
+          "models": [
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b"
+          ]
+        },
+        {
+          "provider": "cerebras",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_CEREBRAS_PACK_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openrouter",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENROUTER_PACK_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "mistral",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_PACK_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "zai",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ZAI_PACK_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "cohere",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_COHERE_PACK_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "anthropic",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ANTHROPIC_PACK_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openai",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENAI_PACK_BUILDER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "deepseek",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_DEEPSEEK_PACK_BUILDER_API_KEY",
+          "models": []
+        }
+      ]
+    },
+    {
+      "user": "(main key)",
+      "main": true,
+      "displayName": "used when no user applies",
+      "profile": null,
+      "aiRoles": [],
+      "services": [
+        {
+          "provider": "gemini",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GEMINI_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "nvidia",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_NVIDIA_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "groq",
+          "kind": "free",
+          "keySource": "vault",
+          "keyEnvVar": "NPDEV_EXTERNALAI_GROQ_API_KEY",
+          "models": [
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b"
+          ]
+        },
+        {
+          "provider": "cerebras",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_CEREBRAS_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openrouter",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENROUTER_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "mistral",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "zai",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ZAI_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "cohere",
+          "kind": "free",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_COHERE_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "anthropic",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_ANTHROPIC_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "openai",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_OPENAI_API_KEY",
+          "models": []
+        },
+        {
+          "provider": "deepseek",
+          "kind": "paid",
+          "keySource": "missing",
+          "keyEnvVar": "NPDEV_EXTERNALAI_DEEPSEEK_API_KEY",
+          "models": []
+        }
+      ]
+    }
+  ],
+  "profiles": [
+    {
+      "id": "app",
+      "displayName": "App builder",
+      "purpose": "Builds apps: the Prompter and the Scrap assistant",
+      "aiRoles": [
+        "prompter",
+        "scrap-assistant"
+      ],
+      "mode": null,
+      "users": [
+        "app-builder"
+      ]
+    },
+    {
+      "id": "check",
+      "displayName": "Checker",
+      "purpose": "Reviews and tests what the others build",
+      "aiRoles": [
+        "review",
+        "tester"
+      ],
+      "mode": "qa",
+      "users": [
+        "checker"
+      ]
+    },
+    {
+      "id": "pack",
+      "displayName": "Pack builder",
+      "purpose": "Authors and reviews packs; runs the bench",
+      "aiRoles": [
+        "bench"
+      ],
+      "mode": null,
+      "users": [
+        "pack-builder"
+      ]
+    },
+    {
+      "id": "seed",
+      "displayName": "Seeder",
+      "purpose": "Writes demo data (Mockuper keeps these keys in its own .env)",
+      "aiRoles": [],
+      "mode": null,
+      "users": []
+    }
+  ],
+  "roles": [
+    "prompter",
+    "scrap-assistant",
+    "bench",
+    "review",
+    "tester"
+  ],
+  "modes": {
+    "default": "business",
+    "ids": [
+      "business",
+      "commercial",
+      "qa",
+      "technical"
+    ]
+  },
+  "active": null
+}

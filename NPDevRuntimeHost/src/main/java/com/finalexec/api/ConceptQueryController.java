@@ -376,6 +376,30 @@ public class ConceptQueryController {
     }
 
     /**
+     * REG-371: a {@code rollups[]} target belongs to the platform (RollupConceptStoreDecorator rewrites it on every save of
+     * the parent), so a client's value for it must not reach the gateway's invariant and lifecycle rules: the batch merge
+     * puts the STORED value back, the same thing {@code GeneratedCrudRuntimeSupport.materializeEntityValues} does for the
+     * generated CRUD update.
+     */
+    private void restorePlatformKeptFields(String conceptName, Map<String, Object> merged, Map<String, Object> stored) {
+        CompiledConcept compiled = ReferenceLabelSpec.persistedConceptsByName(modelHolder.get()).get(conceptName);
+        if (compiled == null) {
+            return;
+        }
+        for (com.npdev.dsl.v1.compiled.CompiledRollup rollup : compiled.getRollups()) {
+            String field = rollup == null ? null : rollup.field();
+            if (field == null) {
+                continue;
+            }
+            if (stored.containsKey(field)) {
+                merged.put(field, stored.get(field));
+            } else {
+                merged.remove(field);
+            }
+        }
+    }
+
+    /**
      * The ROLE-level gate the generated CRUD routes apply ({@code <operation>:<concept>}, see
      * {@code GeneratedCrudRuntimeSupport#checkCrudPermission}). The routes below talk to the gateway directly, and the
      * gateway's own evaluator is allow-all, so without this a signed-in role the CRUD layer denies could list, export,
@@ -623,6 +647,7 @@ public class ConceptQueryController {
                     } else {
                         Map<String, Object> merged = new LinkedHashMap<>(current.data());
                         merged.putAll(fields);
+                        restorePlatformKeptFields(concept, merged, current.data());
                         merged.put("id", id);
                         // REG-336: the same reference check a generated-CRUD update runs (tenant + existence, and the
                         // target's strict read for a CHANGED reference) -- without it this route could plant a pointer

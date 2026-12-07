@@ -4,9 +4,10 @@ title: >-
   lineCount is refused 422 on a legitimate post, and the mirror case lets a client satisfy an invariant that reads the rollup
 type: BUG
 severity: MEDIUM
-status: OPEN
+status: DONE
 opened: 2026-12-03
-verification: LOCAL_PROOF_DONE
+closed: 2026-12-05
+verification: VERIFIED_LIVE
 source: >-
   First real Mockuper --apply through the workshop (pilot demo for accounting-br 1.0.1, 2026-12-03): after 61 creates, the first
   DRAFT -> POSTED PUT got HTTP 422 invariant_failed PostedHasLines because the PUT body carried lineCount 0 (the value the server
@@ -39,3 +40,37 @@ detail: |
   (NPDevCli/npdev_pack_demo_draft.py) takes no null rule on them. Mockuper still re-sends a stale server answer on a lifecycle PUT
   (its M5b), so the draft keeps the `body:` template for tables with a lifecycle. The KERNEL half above (ignore a client's value for a
   rollup target in the invariant payload) is NOT done: this item stays OPEN.
+  PARTIAL 2026-12-05 (the KERNEL half for generated CRUD, PROVED IN CODE, not on a live app): GeneratedCrudRuntimeSupport.materializeEntityValues
+  no longer lets a client's value for a rollups[] target into the payload -- on an update the STORED value is what the invariants see, on a create
+  nothing is supplied (what a client that omits the field already gets). It is the one function behind buildCreateInvariantPayload,
+  buildUpdateInvariantPayload and the persisted-write merge, so create and update of every generated CRUD route are covered. Proof:
+  GeneratedCrudRuntimeSupportRollupTargetInvariantPayloadTest (5 tests; run RED first -- stale lineCount 0 over a stored 2 came out 0, forged 5 over
+  a stored 0 came out 5, a create kept the client's 5 -- then green; two controls: an ordinary field still takes the client's value, a concept
+  without rollups is unchanged); the whole runtime-support module afterwards 185 tests, 0 failures. A derivedExpression field was never affected:
+  applySchemaValueBehaviors already recomputes it over the client's value.
+  DONE 2026-12-05, the batch route: PATCH /api/concepts/{concept}/batch in ConceptQueryController merged the raw `fields` over the stored row and
+  saved through the gateway, so a client's rollup value reached the gateway's invariant/lifecycle rule profiles on that route. It now puts the
+  stored value back for each rollups[] target after the merge (restorePlatformKeptFields). Proof: NPDevRuntimeHost/src/test/.../
+  ConceptBatchRollupTargetTest (2 tests, run inside the assembled disposable app packprobe-vet-1-0-0, restored byte-identical afterwards): RED on the
+  original controller (99 saved over a stored 2; a 5 planted where there was none), GREEN with the fix, and the neighbouring ConceptLabelLookupTest
+  19/19 green.
+  LIVE PROOF 2026-12-05 (closes the item): runtime-host libs restaged (scripts/runtimehost/sync-runtimehost-libs.ps1 -BuildLocalJars; the
+  staged runtime-support jar carries the CompiledRollup handling in materializeEntityValues, checked with javap), then the workshop ladder on
+  accounting-br 1.0.1 (the pilot's real case) with a TEMPORARY 13-step probe beside its basic.json (removed afterwards; PackWorkshop\runs\accounting-br@1.0.1\20261205-205542\probes.json, reg371-live.json). On the booted app: a post PUT carrying a STALE lineCount 0 / totalAmount 0
+  on an entry that has one line of 100 -> 200 (the pilot measured 422 PostedHasLines for the same request on 2026-12-03) and the stored rollups
+  stay lineCount 1 / totalAmount 100; a post PUT carrying a FORGED lineCount 5 on an entry with no lines -> 422 PostedHasLines and the entry is
+  still a draft with zero lines; positive controls: the same PUT without lineCount is refused the same way, and after a real line is added it
+  is accepted 200. All 13 steps green, the ladder reached `probed` (85 steps, exposure matrix green). The forged-case BEFORE was not measured
+  live (it is the unit test's RED: a forged 5 came out 5). A permanent regression probe would need an invariant that reads a rollup in
+  dsl-conformance-max (WidgetCatalogEntry has slotCount/highestSlotRow but none), so the guard below is the unit test.
+  FOLLOW-UP F6 2026-12-06: the same change leaves a rollups[] target that is `required` with NO default without a value on a create, so every
+  create answered 422 required(<field>) whether the client sent 0 or omitted it. Proved RED on the real invariant engine (two tests, with two green
+  positive controls: the same field WITH `default: 0`, and an ordinary required field omitted), then fixed at validation time: ConceptValidation.
+  validateRollups refuses the model with a suggestedFix (RollupValidationTest.refusesARequiredTargetWithoutADefaultButAcceptsOneWithIt; BREAKING.md
+  2026-12-06). The corpus was scanned first: 0 of 429 models/packs had the shape (the shipped packs all carry `default: 0`). The two RED runtime
+  tests were removed once the model became unreachable; the controls stay in the same class.
+guard:
+  kind: test
+  ref: NPDevKernel/adapters/runtime-support/src/test/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupportRollupTargetInvariantPayloadTest.java#aForgedRollupValueInAnUpdateBodyDoesNotReachTheInvariants
+  asserts: a client value for a rollups[] target never reaches the update invariant payload - the stored value is what the invariants see (a forged 5 over a stored 0 stays 0, a stale 0 over a stored 2 stays 2), proved on the function behind every generated CRUD create and update
+  provenRed: true

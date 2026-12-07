@@ -1,0 +1,709 @@
+"""`npdev pack workshop seed` (npdev_pack_seed): the plan/AI-line parsers, the cost gate, the ledger, the override and e-mail rules, and the
+whole per-pack flow driven by a fake runner (no Mockuper, no app, no AI): the gate stops a pack BEFORE the AI run, a plan refusal or a crash is
+a verdict and not a dead batch, a seed installs demo/ and a refresh replaces only the cache, spent tokens are measured from the cache (so a
+timeout or a failure still counts against the day), and nothing here ever passes --apply."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+CLI_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(CLI_DIR))
+import npdev_pack_seed as seed  # noqa: E402
+
+PLAN_TEXT = """Plano - tier medio, seed 7, locale pt_BR
+Estimativa: 5 chamada(s) LLM, ~4050 tokens, 0.5 min
+
+surveys__Survey: ~8 linha(s); 4 chamada(s)
+  id                       key       [schema]
+  title                    llm_pool  [e2] Titulo curto
+  status                   local     [schema] DRAFT 20%
+surveys__SurveyResponse: ~16 linha(s) (1-3 por surveys__Survey); 1 chamada(s)
+  comment                  llm_rows  [e2] Comentario do respondente
+  ownerId                  server    [config]
+aviso: cota diaria desconhecida em algum modelo
+"""
+RUN_TEXT = """linhas: surveys__Survey=8, surveys__SurveyResponse=16
+IA: 2 chamada(s), 3594 tokens, 0 do cache
+DRY-RUN: 24 requisicao(oes) em .mockuper\\runs\\20261204-034815-29/requests.jsonl; nada enviado (use --apply)
+"""
+ALLOWED = re.compile(r"(^|\.)(example\.(com|org|net)|test|localhost)$")
+NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+
+
+class ParserTests(unittest.TestCase):
+    def test_plan_estimate_tables_and_ai_columns(self):
+        plan = seed.parse_plan(PLAN_TEXT)
+        self.assertEqual((plan["calls"], plan["tokens"], plan["minutes"], plan["tables"]), (5, 4050, 0.5, 2))
+        self.assertEqual([c[:4] for c in plan["ai_columns"]],
+                         [["surveys__Survey", "title", "llm_pool", "e2"], ["surveys__SurveyResponse", "comment", "llm_rows", "e2"]])
+
+    def test_ai_line_and_rows(self):
+        self.assertEqual(seed.parse_ai_line(RUN_TEXT), (2, 3594, 0))
+        self.assertEqual(seed.parse_ai_line("nothing here"), (0, 0, 0))
+        self.assertEqual(seed.parse_rows(RUN_TEXT), {"surveys__Survey": 8, "surveys__SurveyResponse": 16})
+        self.assertEqual(seed.parse_rows(""), {})
+
+    def test_ladder_status_and_steps(self):
+        out = "x@1.0.0: POPULATED\n  PASS    populate   12.3s  40 row(s) in 5 table(s)\n  SKIPPED screens   0.0s  not asked\n"
+        status, steps = seed.parse_ladder(out)
+        self.assertEqual(status, "POPULATED")
+        self.assertEqual(steps["populate"], ("PASS", "40 row(s) in 5 table(s)"))
+        self.assertEqual(seed.parse_ladder("garbage")[0], "?")
+
+    def test_cache_tokens_reads_usage_and_ignores_the_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "a.json").write_text(json.dumps({"usage": {"prompt_tokens": 100, "completion_tokens": 50}}), encoding="utf-8")
+            (folder / "b.json").write_text(json.dumps({"usage": "not a dict"}), encoding="utf-8")
+            (folder / "c.json").write_text("{broken", encoding="utf-8")
+            (folder / "providers.yaml").write_text("x", encoding="utf-8")
+            self.assertEqual(seed.cache_tokens(folder), {"a.json": 150})
+            self.assertEqual(seed.cache_tokens(folder / "missing"), {})
+
+    def test_a_missing_command_is_a_verdict_not_a_crash(self):
+        code, out, err = seed.default_runner(["a-command-that-does-not-exist-xyz"], {}, 5)
+        self.assertEqual((code, out), (127, ""))
+        self.assertIn("cannot start", err)
+
+
+class GateAndLedgerTests(unittest.TestCase):
+    def test_gate(self):
+        self.assertIsNone(seed.gate(4000, 12000, 0, 150000))
+        self.assertIn("over the 12000", seed.gate(15000, 12000, 0, 150000))
+        self.assertIn("over the 150000 a day", seed.gate(9000, 12000, 145000, 150000))
+        self.assertIn("no token estimate", seed.gate(None, 12000, 0, 150000))
+        self.assertIsNone(seed.gate(12000, 12000, 138000, 150000))   # the limits themselves are allowed
+        self.assertIsNone(seed.gate(0, 12000, 999999, 150000))       # an all-local pack spends nothing, even on a day that is over budget
+
+    def test_day_spent_counts_only_that_utc_day(self):
+        recs = [{"at": "2026-12-04T01:00:00Z", "tokens_spent": 100}, {"at": "2026-12-03T23:59:59Z", "tokens_spent": 999},
+                {"at": "2026-12-04T09:00:00Z", "tokens_spent": 50}, {"pack": "x"}]
+        self.assertEqual(seed.day_spent(recs, "2026-12-04"), 150)
+
+    def test_finished_reads_every_line_of_the_pack_per_kind(self):
+        planned = {"pack": "a", "version": "1.0.0", "plan_exit": 0}
+        seeded = {"pack": "a", "version": "1.0.0", "mode": "seed", "exit": 0}
+        authored = {"pack": "a", "version": "1.0.0", "mode": "author", "exit": 0}
+        refreshed = {"pack": "a", "version": "1.0.0", "mode": "refresh", "exit": 0}
+        failed = {"pack": "a", "version": "1.0.0", "mode": "seed", "exit": 4}
+        refused = {"pack": "a", "version": "1.0.0", "mode": "seed", "exit": 2}
+        self.assertTrue(seed.finished([planned], "plan"))       # a line of the old plan sweep has no mode and still counts
+        self.assertFalse(seed.finished([planned], "seed"))
+        self.assertTrue(seed.finished([seeded], "seed"))
+        self.assertFalse(seed.finished([failed], "seed"))
+        self.assertTrue(seed.finished([seeded, refused], "seed"))       # a refused re-run does not undo a finished pack
+        self.assertFalse(seed.finished([seeded], "refresh"))            # a refresh is for packs that ARE seeded: a seed must not skip it
+        self.assertTrue(seed.finished([seeded, refreshed], "refresh"))
+        self.assertFalse(seed.finished([authored], "seed"))             # --author-only installs nothing: it is not a seed
+        self.assertTrue(seed.finished([authored], "author"))
+        self.assertTrue(seed.finished([seeded], "author"))
+        self.assertTrue(seed.finished([seeded], "climb"))
+        self.assertFalse(seed.finished([{"pack": "a", "version": "1.0.0", "plan_exit": None}], "plan"))
+        self.assertFalse(seed.finished([], "plan"))
+
+    def test_summary_lines(self):
+        recs = [{"pack": "a", "version": "1.0.0", "category": "finance", "plan_exit": 0, "tokens": 5000, "ai_columns": [["t", "name", "llm_pool", "e2", ""]]},
+                {"pack": "b", "version": "1.0.0", "category": "finance", "plan_exit": 0, "tokens": 15000, "ai_columns": []},
+                {"pack": "c", "version": "1.0.0", "plan_exit": None, "note": "no api-docs"},
+                {"pack": "a", "version": "1.0.0", "category": "finance", "plan_exit": 0, "tokens": 6000, "ai_columns": []},   # newest plan wins
+                {"pack": "b", "version": "1.0.0", "mode": "seed", "plan_exit": None, "exit": 2, "tokens_spent": 700}]         # a refused re-run hides nothing
+        text = "\n".join(seed.summary_lines(recs))
+        self.assertIn("packs recorded 3; planned ok 2", text)
+        self.assertIn("no plan at all (no api-docs, or it crashed) 1", text)
+        self.assertIn("total 21000", text)
+        self.assertIn("over the 12000 per-pack gate: 1 (b)", text)
+        self.assertIn("tokens spent in all attempts 700", text)
+
+    def test_a_corrupt_ledger_line_is_skipped_everywhere(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / seed.LEDGER_FILE
+            good = json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "a", "version": "1.0.0", "tokens_spent": 90})
+            path.write_text(good + "\n" + '{"at": "2026-12-04T09:00:00Z", "pack": "b", "ver' + "\n" + "[1, 2]\n" + "\n" + good + "\n", encoding="utf-8")
+            records = seed.read_ledger(path)
+            self.assertEqual(len(records), 2)
+            self.assertEqual(seed.day_spent(records, "2026-12-04"), 180)
+
+    def test_batch_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good, bad = Path(tmp) / "good.json", Path(tmp) / "bad.json"
+            good.write_text(json.dumps({"packs": ["a@1.0.0", "b-c@2.1.0"]}), encoding="utf-8")
+            bad.write_text(json.dumps(["a"]), encoding="utf-8")
+            self.assertEqual(seed.read_batch_file(good), ["a@1.0.0", "b-c@2.1.0"])
+            with self.assertRaises(seed.SeedRefused):
+                seed.read_batch_file(bad)
+
+    def test_dedupe_keeps_the_first_of_each_spec(self):
+        specs = [{"pack": "a", "version": "1.0.0", "category": "x"}, {"pack": "b", "version": "1.0.0"}, {"pack": "a", "version": "1.0.0"}]
+        self.assertEqual([s["pack"] for s in seed.dedupe(specs)], ["a", "b"])
+
+
+class TextRuleTests(unittest.TestCase):
+    YAML = "seed: 7\ntables:\n  a__Task:\n    rows: 3\n    columns:\n      x: {strategy: local}\n  a__User:\n    rows: 2\n"
+
+    def test_override_replaces_and_adds(self):
+        out = seed.apply_overrides(self.YAML, {"columns": {"a__Task": {"x": "{strategy: ai}", "y": "{strategy: local}"}, "a__User": {"z": "1"}}})
+        self.assertIn("      x: {strategy: ai}   # author override", out)
+        self.assertNotIn("{strategy: local}\n    columns", out)
+        self.assertIn("      y: {strategy: local}   # author override", out)
+        self.assertIn("    columns:\n      z: 1   # author override", out)   # a table with no columns block gets one
+        with self.assertRaises(seed.SeedRefused):
+            seed.apply_overrides(self.YAML, {"columns": {"a__Absent": {"x": "1"}}})
+
+    def test_override_adds_a_sentence_to_the_demand_once(self):
+        # delivery 1.0.3: the AI plan read "a proof exists only for delivered orders" while the pack's write rule refuses a proof on a delivered order
+        yaml_text = 'schema_version: 2\ndemand: "Demo data for delivery: orders and proofs."\nseed: 7\ntables:\n  a__Task:\n    rows: 3\n'
+        spec = {"demand": 'A proof is captured while the order is still "pending".'}
+        once = seed.apply_overrides(yaml_text, spec)
+        self.assertIn('demand: "Demo data for delivery: orders and proofs. A proof is captured while the order is still \\"pending\\"."\n', once)
+        self.assertEqual(seed.apply_overrides(once, spec), once, "applying the same override twice adds the sentence once")
+        self.assertEqual(seed.apply_overrides(yaml_text, {"columns": {}}), yaml_text, "control: no `demand` key, the text is untouched")
+        with self.assertRaises(seed.SeedRefused):
+            seed.apply_overrides("seed: 7\n", spec)      # a draft with no demand line
+
+    def test_email_scrub(self):
+        text, n = seed.scrub_emails('{"a": "ana@gmail.com", "b": "ok@example.com", "c": "x.y@corp.io"}', ALLOWED)
+        self.assertEqual(n, 2)
+        self.assertIn("ana@example.com", text)
+        self.assertIn("x.y@example.com", text)
+        json.loads(text)
+
+    def test_mockuper_home(self):
+        self.assertEqual(seed.mockuper_home(["x"], {"NPDEV_MOCKUPER_HOME": "."}), Path(".").resolve())
+        home = seed.mockuper_home([str(Path("proj") / ".venv" / "Scripts" / "mockuper.exe")], {})
+        self.assertEqual(home, Path("proj"))
+        with self.assertRaises(seed.SeedRefused):
+            seed.mockuper_home(["mockuper"], {})
+
+
+class CreatorOverrideTests(unittest.TestCase):
+    """`as` / `as_parent` overrides in the two layouts the drafter writes: a one-line entry and a BLOCK (a table with a lifecycle has `body:`)."""
+    OUT = (
+        "seed: 7\n"
+        "tables:\n"
+        "  a__Task:\n"
+        "    rows: 3\n"
+        "    columns:\n"
+        "      x: {strategy: local}\n"
+        "\n"
+        "output:\n"
+        "  api:\n"
+        "    base_url_env: TARGET_API_URL\n"
+        "    tables:\n"
+        "      a__Plain: {path: /api/concepts/a_plain, as: {admin: 8}, omit: [\"ownerId\"]}\n"
+        "      a__Child: {path: /api/concepts/a_child, as_parent: a__Plain, omit: [\"ownerId\"]}\n"
+        "      a__Task:\n"
+        "        path: /api/concepts/a_task\n"
+        "        as: {clerk: 5, clerk2: 5}\n"
+        "        # `body` sends only the business fields (REG-371).\n"
+        "        body:\n"
+        "          name: \"{name}\"\n"
+        "          status: \"{status}\"\n"
+        "      a__Line:\n"
+        "        path: /api/concepts/a_line\n"
+        "        as_parent: a__Task\n"
+        "        body:\n"
+        "          note: \"{note}\"\n"
+        "\n"
+        "export: {}\n"
+    )
+
+    def test_a_one_line_entry_takes_a_new_as(self):
+        out = seed.apply_overrides(self.OUT, {"as": {"a__Plain": {"manager": 4}}})
+        self.assertIn('      a__Plain: {path: /api/concepts/a_plain, as: {manager: 4}, omit: ["ownerId"]}   # author override\n', out)
+        self.assertNotIn("as: {admin: 8}", out)
+
+    def test_a_block_entry_takes_a_new_as_and_keeps_its_body(self):      # the accounting-office / clinic case: this used to need a hand edit
+        out = seed.apply_overrides(self.OUT, {"as": {"a__Task": {"manager": 5}}})
+        self.assertIn("        as: {manager: 5}   # author override\n", out)
+        self.assertNotIn("clerk2: 5", out)
+        self.assertIn('        body:\n          name: "{name}"\n          status: "{status}"\n', out)
+
+    def test_as_parent_replaces_an_as_in_both_layouts(self):
+        out = seed.apply_overrides(self.OUT, {"as_parent": {"a__Task": "a__Plain", "a__Plain": "a__Task"}})
+        self.assertIn("        as_parent: a__Plain   # author override\n", out)
+        self.assertIn('{path: /api/concepts/a_plain, as_parent: a__Task, omit: ["ownerId"]}   # author override', out)
+        self.assertNotIn("as: {clerk", out)
+        self.assertNotIn("as: {admin", out)
+
+    def test_as_replaces_an_as_parent_the_draft_wrote(self):
+        out = seed.apply_overrides(self.OUT, {"as": {"a__Line": {"admin": 6}, "a__Child": {"admin": 2}}})
+        self.assertIn("        as: {admin: 6}   # author override\n", out)
+        self.assertNotIn("        as_parent: a__Task", out)
+        self.assertIn('{path: /api/concepts/a_child, as: {admin: 2}, omit: ["ownerId"]}   # author override', out)
+
+    def test_the_generation_section_is_never_touched(self):            # a__Task is a table of BOTH sections
+        out = seed.apply_overrides(self.OUT, {"as": {"a__Task": {"manager": 5}}})
+        self.assertIn("  a__Task:\n    rows: 3\n    columns:\n      x: {strategy: local}\n", out)
+        self.assertTrue(out.endswith("\nexport: {}\n"))
+
+    def test_columns_and_creators_apply_together_and_twice_is_the_same_as_once(self):
+        spec = {"columns": {"a__Task": {"y": "{strategy: local}"}}, "as": {"a__Task": {"manager": 5}}, "as_parent": {"a__Child": "a__Task"}}
+        once = seed.apply_overrides(self.OUT, spec)
+        self.assertIn("      y: {strategy: local}   # author override", once)
+        self.assertIn("        as: {manager: 5}   # author override", once)
+        self.assertIn("as_parent: a__Task, omit", once)
+        again = seed.apply_overrides(once, {"as": {"a__Task": {"manager": 5}}, "as_parent": {"a__Child": "a__Task"}})
+        self.assertEqual(again, once)                              # the marker is not stacked on a redraft that already carries it
+
+    def test_what_cannot_be_placed_is_refused(self):
+        for bad in ({"as": {"a__Absent": {"x": 1}}},                              # no such table
+                    {"as_parent": {"a__Task": "a__Absent"}},                      # no such parent
+                    {"as": {"a__Task": {}}},                                      # nobody creates
+                    {"as": {"a__Task": {"x": 1}}, "as_parent": {"a__Task": "a__Plain"}},   # both for one table
+                    {"surprise": {}}):                                            # a key the tool does not know would be dropped silently
+            with self.subTest(bad=bad):
+                with self.assertRaises(seed.SeedRefused):
+                    seed.apply_overrides(self.OUT, bad)
+        with self.assertRaises(seed.SeedRefused):
+            seed.apply_overrides("seed: 7\n", {"as": {"a__Task": {"x": 1}}})        # a draft with no output block
+        seed.apply_overrides(self.OUT, {"why": "a comment key is allowed", "columns": {}})      # positive control: the 'why' key is not an error
+
+    def test_crlf_in_crlf_out(self):                                       # the installed demo yaml files of the workshop are CRLF
+        crlf = self.OUT.replace("\n", "\r\n")
+        out = seed.apply_overrides(crlf, {"as_parent": {"a__Task": "a__Plain"}, "columns": {"a__Task": {"y": "1"}}})
+        self.assertNotIn("\n", out.replace("\r\n", ""))                    # every line break is still CRLF
+        self.assertIn("        as_parent: a__Plain   # author override\r\n", out)
+        self.assertIn("      y: 1   # author override\r\n", out)
+
+
+class FakeWorld:
+    """A workshop folder plus a runner that plays the ladder, Mockuper's plan / run / cache export."""
+
+    def __init__(self, tmp: Path, plan: str = PLAN_TEXT, run: str = RUN_TEXT, plan_code: int = 0, run_code: int = 0, ladder_status: str = "POPULATED"):
+        self.root, self.home = tmp / "workshop", tmp / "mockuper"
+        self.home.mkdir()
+        self.plan, self.run_text, self.plan_code, self.run_code, self.ladder_status = plan, run, plan_code, run_code, ladder_status
+        self.ladder_code, self.ladder_makes_docs, self.ladders = 0, True, 0
+        self.on_run = None           # a callback(args) -> (code, out, err) that replaces the AI run
+        self.plan_cache_seen: list[str] = []
+        self.calls: list[list[str]] = []
+        self.pack_dir = self.add_pack("surveys", "ops")
+
+    def add_pack(self, name: str, area: str, version: str = "1.0.0") -> Path:
+        folder = self.root / "packs" / area / name / version
+        folder.mkdir(parents=True)
+        (folder / "pack.json").write_text(json.dumps({"pack": name, "version": version, "concepts": [{"name": "Thing"}]}), encoding="utf-8")
+        docs = self.root / "runs" / f"{name}@{version}" / "20261204-0900" / "populate"
+        docs.mkdir(parents=True)
+        (docs / "api-docs.json").write_text("{}", encoding="utf-8")
+        return folder
+
+    def runner(self, args, env, limit, cwd=None):
+        self.calls.append(list(args))
+        if "workshop" in args and "test" in args:
+            self.ladders += 1
+            spec = args[args.index("test") + 1]
+            if self.ladder_makes_docs:      # the real ladder saves a new api-docs.json in a new run folder
+                docs = self.root / "runs" / spec / f"20261205-{self.ladders:04d}" / "populate"
+                docs.mkdir(parents=True)
+                (docs / "api-docs.json").write_text("{}", encoding="utf-8")
+            return self.ladder_code, f"{spec}: {self.ladder_status}\n  PASS    populate   9.0s  16 row(s) in 2 table(s)\n", ""
+        verb = args[1]
+        if verb == "plan":
+            cache_dir = Path(args[args.index("--cache-dir") + 1])
+            self.plan_cache_seen = sorted(p.name for p in cache_dir.glob("*.json")) if cache_dir.is_dir() else []
+            return self.plan_code, self.plan, ("erro: coluna UNIQUE" if self.plan_code else "")
+        if verb == "run":
+            return self.on_run(args) if self.on_run else (self.run_code, self.run_text, "")
+        if verb == "cache":
+            # `cache export` copies what the run used out of the cache folder; the run itself puts a new answer there
+            export = Path(args[4])
+            export.mkdir(parents=True)
+            cache_dir = Path(args[args.index("--cache-dir") + 1])
+            held = cache_dir / "abc.json"
+            if not held.exists():
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                held.write_text(json.dumps({"provider": "groq", "model": "openai/gpt-oss-120b", "response": "mail ana@gmail.com"}), encoding="utf-8")
+            shutil.copy2(held, export / "abc.json")
+            return 0, "", ""
+        raise AssertionError(f"unexpected call {args}")
+
+    def ctx(self) -> seed.Ctx:
+        return seed.Ctx(root=self.root, command=["mockuper"], home=self.home, env={}, run=self.runner, lock=lambda root: contextlib.nullcontext(),
+                        now=lambda: NOW, say=lambda text: None, allowed_email=ALLOWED)
+
+    def verbs(self) -> list[str]:
+        return [c[1] for c in self.calls if c[0] == "mockuper"]
+
+    def ladder_calls(self) -> int:
+        return sum(1 for c in self.calls if "workshop" in c and "test" in c)
+
+    def ledger(self) -> list[dict]:
+        return seed.read_ledger(self.root / seed.LEDGER_FILE)
+
+
+DRAFTS: list[str] = []
+
+
+def fake_draft(ctx, pack_dir, docs_run, work):
+    DRAFTS.append(pack_dir.parent.name)
+    (work / "mockuper.yaml").write_text("seed: 7\ntables:\n  surveys__Survey:\n    rows: 8\n", encoding="utf-8")
+    (work / "identities.json").write_text('{"identities": []}', encoding="utf-8")
+
+
+def spec(name: str = "surveys") -> dict:
+    return {"pack": name, "version": "1.0.0"}
+
+
+class SeedCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.world = FakeWorld(Path(self.tmp.name))
+        DRAFTS.clear()
+        self.original = seed.make_draft
+        seed.make_draft = fake_draft
+        self.addCleanup(setattr, seed, "make_draft", self.original)
+
+
+class FlowTests(SeedCase):
+    def test_plan_only_spends_nothing_and_skips_the_ladder_when_docs_are_saved(self):
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="plan"))
+        self.assertEqual((rec["exit"], rec["plan_exit"], rec["tokens"], rec["ladder"]), (0, 0, 4050, "reused-docs"))
+        self.assertEqual(self.world.verbs(), ["plan"])                       # no `run`: the AI was not asked for anything
+        self.assertEqual(rec["tokens_spent"], 0)
+        self.assertFalse((self.world.pack_dir / "demo").exists())
+        self.assertEqual([r["pack"] for r in self.world.ledger()], ["surveys"])
+        self.assertEqual(rec["category"], "ops")
+
+    def test_over_budget_stops_at_the_gate_before_any_ai_call(self):
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(budget_tokens=3000))
+        self.assertEqual(rec["exit"], 6)
+        self.assertIn("over the 3000", rec["note"])
+        self.assertNotIn("run", self.world.verbs())
+
+    def test_day_budget_counts_what_the_ledger_already_spent(self):
+        ledger = self.world.root / seed.LEDGER_FILE
+        ledger.write_text(json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": 148000}) + "\n", encoding="utf-8")
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual(rec["exit"], 6)
+        self.assertIn("a day", rec["note"])
+
+    def test_plan_refusal_is_a_verdict(self):
+        two = Path(self.tmp.name) / "two"
+        two.mkdir()
+        world = FakeWorld(two, plan_code=3)
+        rec = seed.seed_pack(world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual((rec["exit"], rec["plan_exit"]), (3, 3))
+        self.assertIn("coluna UNIQUE", rec["note"])
+        self.assertNotIn("run", world.verbs())
+
+    def test_seed_installs_demo_scrubs_emails_and_climbs(self):
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual((rec["exit"], rec["status"], rec["tokens_spent"], rec["mode"]), (0, "POPULATED", 3594, "seed"))
+        self.assertEqual(rec["rows"], {"surveys__Survey": 8, "surveys__SurveyResponse": 16})
+        demo = self.world.pack_dir / "demo"
+        self.assertTrue((demo / "mockuper.yaml").is_file() and (demo / "identities.json").is_file())
+        self.assertEqual(sorted(p.name for p in (demo / "cache").iterdir()), ["abc.json", "providers.yaml"])
+        cached = (demo / "cache" / "abc.json").read_text(encoding="utf-8")
+        self.assertIn("ana@example.com", cached)
+        self.assertNotIn("gmail", cached)
+        # the scrub moved an e-mail that a later prompt would quote: the scrubbed answer goes back into the work cache and the run is
+        # repeated until a run needs no scrub, so the exported cache is what a replay looks up
+        self.assertEqual(self.world.verbs(), ["plan", "run", "cache", "run", "cache"])
+        self.assertEqual(rec["tokens_spent"], 3594)                # the repeat finds its answers in the cache: nothing is added
+        self.assertTrue(all("--apply" not in c for c in self.world.calls))
+
+    def test_an_email_scrub_that_never_settles_is_a_verdict_not_a_false_green(self):
+        def always_invents(args):                    # every run asks the AI anew and it invents another outside address
+            target = Path(args[args.index("--cache-dir") + 1])
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "abc.json").write_text(json.dumps({"provider": "groq", "model": "m", "response": "bo@gmail.com"}), encoding="utf-8")
+            return 0, RUN_TEXT, ""
+        self.world.on_run = always_invents
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual(rec["exit"], 4)
+        self.assertIn("did not settle", rec["note"])
+        self.assertEqual(self.world.verbs().count("run"), 1 + seed.MAX_SCRUB_ROUNDS)
+        self.assertFalse((self.world.pack_dir / "demo").exists())   # nothing is installed from a cache that would not replay
+
+    def test_a_second_seed_is_refused_and_a_refresh_replaces_only_the_cache(self):
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        demo = self.world.pack_dir / "demo"
+        (demo / "mockuper.yaml").write_text("seed: 99\n# hand tuned\n", encoding="utf-8")
+        (demo / "cache" / "stale.json").write_text("{}", encoding="utf-8")
+        refused = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual(refused["exit"], 2)
+        self.world.calls.clear()
+        DRAFTS.clear()
+        done = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="refresh"))
+        self.assertEqual(done["exit"], 0)
+        self.assertEqual(DRAFTS, [])                           # the refresh drafts nothing: it works from the demo's own yaml
+        self.assertEqual((demo / "mockuper.yaml").read_text(encoding="utf-8"), "seed: 99\n# hand tuned\n")
+        self.assertFalse((demo / "cache" / "stale.json").exists())
+        self.assertTrue((demo / "cache" / "abc.json").is_file())
+
+    def test_a_refresh_starts_from_the_demos_own_answers(self):
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="refresh"))
+        self.assertEqual(self.world.plan_cache_seen, ["abc.json"])   # seeded into the fresh work cache, so a matching key costs nothing
+
+    def test_author_only_installs_nothing_and_is_its_own_kind(self):
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(author_only=True))
+        self.assertEqual((rec["exit"], rec["mode"]), (0, "author"))
+        self.assertFalse((self.world.pack_dir / "demo").exists())
+        self.assertTrue((self.world.root / seed.WORK_DIR / "surveys" / "cache-export" / "abc.json").is_file())
+
+    def test_unknown_pack_and_missing_docs_are_verdicts(self):
+        self.assertEqual(seed.seed_pack(self.world.ctx(), "nope@1.0.0", seed.Options())["exit"], 2)
+        for p in (self.world.root / "runs").rglob("api-docs.json"):
+            p.unlink()
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(ladder=False))
+        self.assertEqual((rec["exit"], rec["ladder"]), (2, "skipped"))
+
+    def test_the_runner_never_applies(self):
+        with self.assertRaises(seed.SeedRefused):
+            self.world.ctx().mockuper(["run", "--apply"], 10)
+        with self.assertRaises(seed.SeedRefused):
+            self.world.ctx().mockuper(["rollback"], 10)
+
+    def test_the_draft_is_made_again_every_time_unless_kept(self):
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="plan"))
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="plan"))
+        self.assertEqual(len(DRAFTS), 2)
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="plan", keep_draft=True))
+        self.assertEqual(len(DRAFTS), 2)
+
+
+class SpentTokenTests(SeedCase):
+    """A run that timed out or failed prints no `IA:` line, but its answers are in the cache: they still count against the day."""
+
+    def writing_run(self, code: int, out: str = "", err: str = ""):
+        def on_run(args):
+            cache_dir = Path(args[args.index("--cache-dir") + 1])
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            for name, p, c in (("one.json", 1000, 500), ("two.json", 300, 200)):
+                (cache_dir / name).write_text(json.dumps({"usage": {"prompt_tokens": p, "completion_tokens": c}}), encoding="utf-8")
+            return code, out, err
+        return on_run
+
+    def test_a_failed_run_still_counts_what_it_spent(self):
+        self.world.on_run = self.writing_run(4, "", "erro: coluna UNIQUE: a IA gerou só 1 valores")
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual((rec["exit"], rec["tokens_spent"]), (4, 2000))
+        self.assertEqual(seed.day_spent(self.world.ledger(), "2026-12-04"), 2000)
+        self.assertFalse((self.world.pack_dir / "demo").exists())
+
+    def test_a_run_that_timed_out_for_good_still_counts_and_resumes_three_times(self):
+        self.world.on_run = self.writing_run(124, "partial output", "timed out")
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual((rec["exit"], rec["tokens_spent"]), (7, 2000))
+        self.assertEqual(self.world.verbs().count("run"), seed.AUTHOR_ATTEMPTS)
+
+    def test_the_answers_that_were_already_cached_are_not_spent_again(self):
+        cache_work = self.world.root / seed.WORK_DIR / "surveys" / "cache-work"
+        cache_work.mkdir(parents=True)
+        (cache_work / "one.json").write_text(json.dumps({"usage": {"prompt_tokens": 1000, "completion_tokens": 500}}), encoding="utf-8")
+        self.world.on_run = self.writing_run(4, "", "erro")
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual(rec["tokens_spent"], 500)       # only two.json is new
+
+
+class RobustnessTests(SeedCase):
+    def test_a_malformed_pack_is_a_ledgered_crash_and_the_batch_goes_on(self):
+        self.world.add_pack("polls", "ops")
+        (self.world.pack_dir / "pack.json").write_text("{not json", encoding="utf-8")
+        code = seed.run_batch(self.world.ctx(), [spec("surveys"), spec("polls")], seed.Options(mode="plan"), False)
+        self.assertEqual(code, 1)
+        by_pack = {r["pack"]: r for r in self.world.ledger()}
+        self.assertEqual(by_pack["surveys"]["exit"], 8)
+        self.assertIn("crashed: JSONDecodeError", by_pack["surveys"]["note"])
+        self.assertEqual(by_pack["polls"]["exit"], 0)
+
+    def test_a_refresh_whose_demo_is_incomplete_is_a_verdict(self):
+        demo = self.world.pack_dir / "demo"
+        demo.mkdir()
+        (demo / "mockuper.yaml").write_text("seed: 1\n", encoding="utf-8")     # no identities.json, no cache/
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="refresh"))
+        self.assertEqual(rec["exit"], 8)
+        self.assertEqual(self.world.ledger()[-1]["exit"], 8)
+
+    def test_a_forced_retake_that_makes_no_new_docs_stops_before_the_plan(self):
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.world.calls.clear()
+        self.world.ladder_makes_docs = False
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="refresh"))
+        self.assertEqual(rec["exit"], 2)
+        self.assertIn("no new api-docs", rec["note"])
+        self.assertEqual(self.world.verbs(), [])
+        self.world.ladder_code = 75
+        self.assertEqual(seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(fresh=True))["exit"], 2)   # a demo/ exists: refused first
+        self.assertEqual(seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="refresh"))["exit"], 75)
+
+    def test_unreadable_pack_json_does_not_hide_the_other_packs(self):
+        self.world.add_pack("polls", "ops")
+        (self.world.pack_dir / "pack.json").write_text("{not json", encoding="utf-8")
+        unreadable: list[str] = []
+        found = seed.unseeded_packs(self.world.root, unreadable)
+        self.assertEqual([p["pack"] for p in found], ["polls"])
+        self.assertEqual(unreadable, ["surveys@1.0.0"])
+
+
+class ClimbOnlyTests(SeedCase):
+    def test_climb_only_runs_just_the_ladder_on_an_installed_demo(self):
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.world.calls.clear()
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="climb"))
+        self.assertEqual((rec["exit"], rec["mode"], rec["status"]), (0, "climb", "POPULATED"))
+        self.assertEqual((self.world.verbs(), self.world.ladder_calls()), ([], 1))
+
+    def test_a_climb_that_finds_the_lock_busy_says_so(self):
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.world.ladder_code = 75
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="climb"))
+        self.assertEqual((rec["exit"], rec["status"]), (5, "LOCK-BUSY"))
+        self.assertIn("--climb-only", rec["note"])
+
+    def test_climb_only_needs_a_demo(self):
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="climb"))
+        self.assertEqual(rec["exit"], 2)
+        self.assertIn("no demo/ to climb", rec["note"])
+
+
+class BatchTests(SeedCase):
+    def test_batch_skips_what_the_ledger_shows_done_and_stops_when_the_day_is_spent(self):
+        ctx = self.world.ctx()
+        self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(mode="plan"), False), 0)
+        self.assertEqual(len(self.world.ledger()), 1)
+        self.world.calls.clear()
+        self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(mode="plan"), False), 0)   # resumable: already planned
+        self.assertEqual(self.world.calls, [])
+        (self.world.root / seed.LEDGER_FILE).write_text(
+            json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": 150000}) + "\n", encoding="utf-8")
+        self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(), False), 0)   # stops with nothing run, not a failure
+        self.assertEqual(self.world.calls, [])
+
+    def test_a_refresh_is_not_skipped_because_the_pack_was_seeded(self):
+        ctx = self.world.ctx()
+        self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(), False), 0)
+        self.world.calls.clear()
+        self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(mode="refresh"), False), 0)
+        self.assertIn("run", self.world.verbs())
+        self.world.calls.clear()
+        self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(mode="refresh"), False), 0)   # a refresh that finished is done
+        self.assertEqual(self.world.calls, [])
+
+    def test_an_author_only_run_does_not_stand_in_for_the_seed(self):
+        ctx = self.world.ctx()
+        self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(author_only=True), False), 0)
+        self.assertFalse((self.world.pack_dir / "demo").exists())
+        self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(), False), 0)               # the real seed still runs
+        self.assertTrue((self.world.pack_dir / "demo" / "mockuper.yaml").is_file())
+
+    def test_limit_takes_the_next_packs_not_the_ones_already_done(self):
+        self.world.add_pack("polls", "ops")
+        self.world.add_pack("quotes", "ops")
+        ctx = self.world.ctx()
+        specs = [spec("polls"), spec("quotes"), spec("surveys")]
+        seed.run_batch(ctx, specs, seed.Options(mode="plan"), False, limit=1)
+        seed.run_batch(ctx, specs, seed.Options(mode="plan"), False, limit=1)
+        seed.run_batch(ctx, specs, seed.Options(mode="plan"), False, limit=1)
+        self.assertEqual(sorted(r["pack"] for r in self.world.ledger()), ["polls", "quotes", "surveys"])   # three chunks, three different packs
+
+    def test_packs_that_failed_before_go_last(self):
+        self.world.add_pack("polls", "ops")
+        (self.world.root / seed.LEDGER_FILE).write_text(
+            json.dumps({"at": "2026-12-03T08:00:00Z", "pack": "surveys", "version": "1.0.0", "mode": "seed", "exit": 4, "tokens_spent": 0}) + "\n", encoding="utf-8")
+        seed.run_batch(self.world.ctx(), [spec("surveys"), spec("polls")], seed.Options(), False, limit=1)
+        self.assertEqual(self.world.ledger()[-1]["pack"], "polls")      # never tried before the one that already failed
+
+    def test_unseeded_packs_lists_the_newest_version_with_concepts_and_no_demo(self):
+        newer = self.world.add_pack("surveys", "ops", "1.2.0")
+        noconcept = self.world.root / "packs" / "ops" / "types" / "1.0.0"
+        noconcept.mkdir(parents=True)
+        (noconcept / "pack.json").write_text(json.dumps({"pack": "types", "version": "1.0.0", "concepts": []}), encoding="utf-8")
+        self.assertEqual(seed.unseeded_packs(self.world.root), [{"pack": "surveys", "version": "1.2.0", "category": "ops", "concepts": 1}])
+        (newer / "demo").mkdir()
+        self.assertEqual(seed.unseeded_packs(self.world.root), [])
+
+
+class TemplateTests(unittest.TestCase):
+    """The providers.yaml that ships next to every exported cache is read by the user's Mockuper and by this module's own check."""
+
+    def setUp(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML is not installed")
+        self.doc = yaml.safe_load(seed.TEMPLATE.read_text(encoding="utf-8"))
+
+    def test_kilo_is_listed_as_the_keyless_alias_the_catalogue_names_and_only_where_synthetic_prompts_go(self):
+        """Mockuper M20 (2026-12-07): a keyless provider, the alias never a concrete ':free' id (those rotate), a 1024-token floor because
+        the alias may route to a reasoning model, and never the classifier or the complex tier. If it answered a seed run and the template
+        did not name it, the run would stop with exit 4."""
+        catalogue = json.loads((CLI_DIR / "ai-providers.json").read_text(encoding="utf-8"))
+        alias = [m["id"] for m in catalogue["models"] if m["provider"] == "kilo"]
+        self.assertEqual(alias, ["kilo-auto/free"])
+        kilo = next(p for p in self.doc["providers"] if p["name"] == "kilo")
+        self.assertIs(kilo.get("keyless"), True)
+        self.assertNotIn("api_key_env", kilo)
+        self.assertEqual([m["id"] for m in kilo["models"]], alias)
+        model = kilo["models"][0]
+        self.assertGreaterEqual(model["min_max_tokens"], 1024)
+        self.assertEqual(sorted(model["roles"]), ["medio", "simples"])
+        self.assertIs(model["trains_on_prompts"], True)
+        others = [v for p in self.doc["providers"] if p["name"] != "kilo" for m in p["models"] for v in m["priority"].values()]
+        self.assertGreater(min(model["priority"].values()), max(others))   # last resort: a lower number is tried first
+        text = seed.TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("name: kilo", text)       # the exact strings the export check looks for
+        self.assertIn("id: kilo-auto/free", text)
+        self.assertNotIn("round_robin", text)
+
+
+class CommandTests(unittest.TestCase):
+    """The argparse surface and `main` (the registration in npdev_pack_workshop only forwards to these two)."""
+
+    @staticmethod
+    def parse(*argv):
+        import argparse
+        parser = argparse.ArgumentParser()
+        seed.add_arguments(parser.add_subparsers(dest="workshop_command"))
+        return parser.parse_args(["seed", *argv])
+
+    def test_defaults_carry_the_owner_budgets(self):
+        args = self.parse("a@1.0.0")
+        self.assertEqual((args.budget_tokens, args.day_budget_tokens, args.packs), (12000, 150000, ["a@1.0.0"]))
+        args = self.parse("--unseeded", "--plan-only", "--limit", "3", "--only", "a,b", "--budget-tokens", "9000", "--climb-only", "--keep-draft")
+        self.assertEqual((args.unseeded, args.plan_only, args.limit, args.only, args.budget_tokens), (True, True, 3, "a,b", 9000))
+        self.assertEqual((args.climb_only, args.keep_draft), (True, True))
+
+    def run_main(self, root: Path, *argv) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = seed.main(None, self.parse(*argv, "--root", str(root)), "seed")
+        return code, out.getvalue()
+
+    def test_summary_reads_the_ledger_and_needs_no_mockuper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / seed.LEDGER_FILE).write_text(json.dumps({"pack": "a", "version": "1.0.0", "category": "ops", "plan_exit": 0, "tokens": 5000,
+                                                              "ai_columns": []}) + "\n", encoding="utf-8")
+            code, text = self.run_main(root, "--summary")
+            self.assertEqual(code, 0)
+            self.assertIn("planned ok 1", text)
+
+    def test_refusals_are_exit_2_with_a_sentence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, text = self.run_main(Path(tmp))
+            self.assertEqual(code, 2)
+            self.assertIn("nothing to do", text)
+            code, text = self.run_main(Path(tmp), "Not-A-Spec")
+            self.assertEqual(code, 2)
+            self.assertIn("is not <packId>@<version>", text)
+            code, text = self.run_main(Path(tmp), "a@1.0.0", "--plan-only", "--refresh")
+            self.assertEqual(code, 2)
+            self.assertIn("stand alone", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

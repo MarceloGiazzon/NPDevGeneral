@@ -113,6 +113,10 @@ public final class OpenApiDocumentBuilder {
         List<CompiledConcept> concepts = new ArrayList<>(model.getConcepts());
         concepts.removeIf(CompiledConcept::isSystem); // FORM P0: platform-owned concepts have no public API
         concepts.sort(Comparator.comparing(CompiledConcept::getName, String.CASE_INSENSITIVE_ORDER));
+        List<Object> packs = OpenApiSeedHints.packsOf(concepts.stream().map(CompiledConcept::getOrigin).toList());
+        if (!packs.isEmpty()) {
+            info.put(OpenApiSeedHints.PACKS_EXTENSION, packs);
+        }
         Set<String> documented = new HashSet<>();
         for (CompiledConcept concept : concepts) {
             documented.add(componentName(concept.getName()));
@@ -162,6 +166,7 @@ public final class OpenApiDocumentBuilder {
         if (lifecycle != null) {
             conceptSchema.put(LIFECYCLE_EXTENSION, lifecycle);
         }
+        OpenApiSeedHints.addConceptHints(concept, conceptSchema);   // x-npdev-pack / -access / -invariants (seeds plan X7-X9)
         schemas.put(component, conceptSchema);
         schemas.put(component + "Page", pageSchema(component));
 
@@ -421,6 +426,9 @@ public final class OpenApiDocumentBuilder {
         addScalarLimits(field, type, out);
         if (field.isUnique() && !field.isId()) {
             out.put(UNIQUE_EXTENSION, true);
+        }
+        if (field.getDomainType() != null && !field.getDomainType().isBlank()) {
+            out.put(OpenApiSeedHints.DOMAIN_EXTENSION, field.getDomainType());   // seeds plan X10: valid values without asking an AI
         }
         markServerFilled(field, out);
         return out;

@@ -19,8 +19,8 @@ import npdev_ai_config as aicfg  # noqa: E402
 import npdev_providers  # noqa: E402
 
 SECRET = "test-key-0123456789abcdef"
-# No test may read the developer's real user profiles (they would change which account a call uses).
-os.environ["NPDEV_USER_PROFILES"] = str(Path(tempfile.gettempdir()) / "npdev-tests-no-user-profiles.json")
+# No test may read the developer's real users (they would change which account a call uses).
+os.environ["NPDEV_USERS_FILE"] = str(Path(tempfile.gettempdir()) / "npdev-tests-no-users.json")
 
 
 def shipped() -> dict:
@@ -114,7 +114,7 @@ class ProtocolTests(Base):
             self.assertEqual(opener.header("User-Agent", index), client.USER_AGENT)
 
     def test_anthropic_messages_request_reply_effort_and_no_temperature(self):
-        cfg = config(profiles=[{"name": "claude", "temperature": 0.3}], spend={"allowPaid": {"review": True}},
+        cfg = config(presets=[{"name": "claude", "temperature": 0.3}], spend={"allowPaid": {"review": True}},
                      bindings={"review": ["claude"]})
         opener = FakeOpener(ANTHROPIC_OK)
         result = self.run_complete(cfg, opener, feature="review")
@@ -141,9 +141,9 @@ class ProtocolTests(Base):
         cfg = config(providers=[{"id": "gemini", "protocol": "gemini-native", "authStyle": "x-goog-api-key",
                                  "baseUrl": "https://generativelanguage.googleapis.com/v1beta"}],
                      models=[{"provider": "gemini", "id": "gemini-3.6-flash", "effortLevels": ["low", "high"]}],
-                     profiles=[{"name": "fast", "effort": "low"}])
+                     presets=[{"name": "fast", "effort": "low"}])
         opener = FakeOpener(GEMINI_OK)
-        result = self.run_complete(cfg, opener, profile="fast")
+        result = self.run_complete(cfg, opener, preset="fast")
         self.assertEqual(result["text"], "OK")
         self.assertEqual(opener.requests[0].full_url,
                          "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent")
@@ -171,30 +171,30 @@ class FailoverTests(Base):
         self.assertTrue(result["ok"])
         self.assertEqual(len(opener.requests), 2)
 
-    def test_profile_falls_back_and_names_what_answered(self):
+    def test_preset_falls_back_and_names_what_answered(self):
         opener = FakeOpener(http_error(401, "bad key"), OPENAI_OK)
-        result = self.run_complete(config(), opener, profile="fast", backoff=())
+        result = self.run_complete(config(), opener, preset="fast", backoff=())
         self.assertTrue(result["ok"], result)
-        self.assertEqual((result["profile"], result["provider"]), ("fast-alt", "groq"))
+        self.assertEqual((result["preset"], result["provider"]), ("fast-alt", "groq"))
         self.assertIn("HTTP 401", result["attempts"][0]["error"])
         self.assertEqual([r["ok"] for r in self.usage.records()], [False, True])
 
     def test_missing_key_sends_nothing_and_falls_through(self):
         opener = FakeOpener(OPENAI_OK)
-        result = self.run_complete(config(), opener, keys={"groq": SECRET}, profile="fast")
+        result = self.run_complete(config(), opener, keys={"groq": SECRET}, preset="fast")
         self.assertEqual(result["provider"], "groq")
         self.assertEqual(len(opener.requests), 1)
         self.assertIn("no key for gemini", result["attempts"][0]["error"])
 
     def test_every_target_failing_reports_each_one(self):
-        result = self.run_complete(config(), FakeOpener(http_error(500), http_error(500)), profile="fast", backoff=())
+        result = self.run_complete(config(), FakeOpener(http_error(500), http_error(500)), preset="fast", backoff=())
         self.assertFalse(result["ok"])
         self.assertIn("fast:", result["error"])
         self.assertIn("fast-alt:", result["error"])
 
     def test_a_disabled_provider_is_skipped_with_a_warning(self):
         cfg = config(providers=[{"id": "gemini", "disabled": True}])
-        result = self.run_complete(cfg, FakeOpener(OPENAI_OK), profile="fast")
+        result = self.run_complete(cfg, FakeOpener(OPENAI_OK), preset="fast")
         self.assertEqual(result["provider"], "groq")
         self.assertTrue(any("disabled" in w for w in result["warnings"]))
 
@@ -203,10 +203,66 @@ class FailoverTests(Base):
         self.assert_no_secret(result, self.usage.records())
 
 
+KILO_OK = {"model": "reflection/beam-contributor", "choices": [{"message": {"content": "OK"}}],
+           "usage": {"prompt_tokens": 52, "completion_tokens": 20, "cost": 0}}
+
+
+class SyntheticDataGuardTests(Base):
+    """Kilo's keyless gateway may train on prompts (dataUse: synthetic-only): only bench, or a caller that says its prompt is
+    synthetic, may reach it -- decided before anything is sent."""
+
+    def test_a_real_data_feature_is_refused_and_nothing_is_sent(self):
+        opener = FakeOpener()
+        result = self.run_complete(config(), opener, feature="prompter", preset="keyless")
+        self.assertFalse(result["ok"])
+        self.assertIn("synthetic data only", result["error"])
+        self.assertEqual(opener.requests, [])
+        self.assertEqual(self.usage.records(), [])   # a refused call made no call: nothing to count
+
+    def test_bench_may_call_it_and_the_answering_model_is_logged(self):
+        opener = FakeOpener(KILO_OK)
+        result = self.run_complete(config(), opener, feature="bench", preset="keyless")
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(opener.requests), 1)
+        self.assertEqual(opener.body()["model"], "kilo-auto/free")          # the alias is what is asked for
+        self.assertIsNone(opener.header("authorization"))                   # keyless: no auth header at all
+        self.assertEqual(result["model"], "kilo-auto/free")
+        self.assertEqual(result["resolvedModel"], "reflection/beam-contributor")   # what actually answered
+        self.assertFalse(result["estUsd"])                                  # free: the alias is listed in freeModels
+        record = self.usage.records()[-1]
+        self.assertEqual((record["model"], record["resolvedModel"], record["paid"]), ("kilo-auto/free", "reflection/beam-contributor", False))
+
+    def test_a_direct_call_needs_the_caller_to_say_the_prompt_is_synthetic(self):
+        refused = self.run_complete(config(), FakeOpener(), provider="kilo")
+        self.assertIn("synthetic data only", refused["error"])
+        opener = FakeOpener(KILO_OK)
+        self.assertTrue(self.run_complete(config(), opener, provider="kilo", synthetic=True)["ok"])
+        self.assertEqual(len(opener.requests), 1)
+
+    def test_a_reply_that_names_the_requested_model_adds_no_resolved_model(self):
+        cfg = config()
+        same = {**OPENAI_OK, "model": cfg.preset("fast")["model"]}
+        result = self.run_complete(cfg, FakeOpener(same), preset="fast")
+        self.assertTrue(result["ok"])
+        self.assertNotIn("resolvedModel", result)
+        self.assertNotIn("resolvedModel", self.usage.records()[-1])
+
+    def test_a_model_that_vanished_falls_through_to_the_next_target_without_waiting(self):
+        gone = http_error(404, '{"error_type":"model_not_found"}')
+        cfg = config(presets=[{"name": "synth", "provider": "kilo", "model": "kilo-auto/free", "maxTokens": 2048, "fallback": ["fast"]}])
+        opener = FakeOpener(gone, OPENAI_OK)
+        slept = []
+        result = client.complete(cfg, "hello", feature="bench", preset="synth", key_resolver=lambda pid, account=None: SECRET,
+                                 usage=self.usage, opener=opener, sleep=slept.append)
+        self.assertTrue(result["ok"])
+        self.assertEqual((result["provider"], len(result["attempts"])), ("gemini", 1))
+        self.assertEqual(slept, [])   # a 404 is not a retryable status
+
+
 class SpendGuardTests(Base):
     def test_paid_is_refused_without_an_opt_in_and_nothing_is_sent(self):
         opener = FakeOpener()
-        result = self.run_complete(config(), opener, profile="claude")
+        result = self.run_complete(config(), opener, preset="claude")
         self.assertFalse(result["ok"])
         self.assertIn("PAID", result["error"])
         self.assertEqual(opener.requests, [])
@@ -224,7 +280,7 @@ class SpendGuardTests(Base):
     def test_cap_refuses_an_unknown_price_and_a_spent_month(self):
         cfg = config(spend={"allowPaid": {"prompter": True}, "monthlyCapUsd": 0.01},
                      models=[{"provider": "anthropic", "id": "claude-unpriced"}],
-                     profiles=[{"name": "u", "provider": "anthropic", "model": "claude-unpriced"}],
+                     presets=[{"name": "u", "provider": "anthropic", "model": "claude-unpriced"}],
                      bindings={"prompter": ["u"]})
         self.assertIn("no known price", self.run_complete(cfg, FakeOpener(), feature="prompter")["error"])
         cfg = config(spend={"allowPaid": {"prompter": True}, "monthlyCapUsd": 0.01}, bindings={"prompter": ["claude"]})

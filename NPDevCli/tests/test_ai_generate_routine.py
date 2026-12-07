@@ -23,7 +23,7 @@ class GenerateRoutineThroughTheClientTest(unittest.TestCase):
         self.payload.write_text(json.dumps({"prompt": "repair this routine"}), encoding="utf-8")
 
     def args(self, **extra):
-        base = dict(payload_file=str(self.payload), provider="ai", profile=None, assistant_command=[], endpoint=None,
+        base = dict(payload_file=str(self.payload), provider="ai", preset=None, assistant_command=[], endpoint=None,
                     api_key=None, model=None, timeout=30.0, json=True)
         base.update(extra)
         return Namespace(**base)
@@ -41,14 +41,14 @@ class GenerateRoutineThroughTheClientTest(unittest.TestCase):
         _, prompt = complete.call_args.args
         self.assertEqual(prompt, "repair this routine")
         self.assertEqual(complete.call_args.kwargs["feature"], "scrap-assistant")
-        self.assertIsNone(complete.call_args.kwargs["profile"])
+        self.assertIsNone(complete.call_args.kwargs["preset"])
 
-    def test_a_named_profile_is_passed_through(self):
-        _, _, complete = self.run_cli({"ok": True, "text": "{}"}, profile="fast")
-        self.assertEqual(complete.call_args.kwargs["profile"], "fast")
+    def test_a_named_preset_is_passed_through(self):
+        _, _, complete = self.run_cli({"ok": True, "text": "{}"}, preset="fast")
+        self.assertEqual(complete.call_args.kwargs["preset"], "fast")
 
-    def test_a_run_effort_is_passed_through_and_none_leaves_the_profiles(self):
-        _, _, complete = self.run_cli({"ok": True, "text": "{}"}, profile="deep", effort="low")
+    def test_a_run_effort_is_passed_through_and_none_leaves_the_presets(self):
+        _, _, complete = self.run_cli({"ok": True, "text": "{}"}, preset="deep", effort="low")
         self.assertEqual(complete.call_args.kwargs["effort"], "low")
         _, _, complete = self.run_cli({"ok": True, "text": "{}"})
         self.assertIsNone(complete.call_args.kwargs["effort"])

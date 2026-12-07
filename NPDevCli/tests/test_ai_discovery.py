@@ -84,7 +84,7 @@ class AddDetectedTests(unittest.TestCase):
         self.assertEqual([p["id"] for p in document["providers"]], ["lmstudio"])  # ollama is shipped already
         merged = aicfg.merge(shipped(), document)
         self.assertEqual(aicfg.semantic_errors(merged), [])
-        self.assertEqual((merged.profile("offline")["provider"], merged.profile("offline")["model"]), ("ollama", "qwen3:8b"))
+        self.assertEqual((merged.preset("offline")["provider"], merged.preset("offline")["model"]), ("ollama", "qwen3:8b"))
         self.assertFalse(merged.is_paid("lmstudio", "qwen3-coder-30b"))
         self.assertIsNone(merged.providers["lmstudio"]["keyEnvVar"])
 
@@ -94,7 +94,7 @@ class AddDetectedTests(unittest.TestCase):
                   "baseUrl": "http://127.0.0.1:11434/v1", "models": ["qwen2.5-coder:3b", "qwen3:8b"]}]
         document = mine()
         discovery.add_detected(document, config, found)
-        self.assertNotIn("profiles", document)
+        self.assertNotIn("presets", document)
 
     def test_pick_limits_what_is_added(self):
         config = aicfg.merge(shipped(), mine())
@@ -107,21 +107,22 @@ class RefreshTests(unittest.TestCase):
     def test_new_models_are_recorded_disabled_and_vanished_ones_retired(self):
         config = aicfg.merge(shipped(), mine())
         document = mine()
-        report = discovery.refresh(document, config, "groq", ["openai/gpt-oss-20b", "qwen3-32b"])
-        self.assertEqual(report["new"], ["openai/gpt-oss-20b", "qwen3-32b"])
+        # the other shipped groq models stay listed, so only the default one vanishes
+        report = discovery.refresh(document, config, "groq", ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "qwen3-32b"])
+        self.assertEqual(report["new"], ["qwen3-32b"])
         self.assertEqual(report["retired"], ["openai/gpt-oss-120b"])
         merged = aicfg.merge(shipped(), document)
         self.assertEqual(aicfg.semantic_errors(merged), [])
         self.assertFalse(aicfg.model_active(merged.model("groq", "qwen3-32b")))
-        # the retired default model is now visible where it matters: the profile using it
-        self.assertIn("retired", merged.profile_problem("fast-alt"))
+        # the retired default model is now visible where it matters: the preset using it
+        self.assertIn("retired", merged.preset_problem("fast-alt"))
 
     def test_a_model_that_comes_back_is_available_again(self):
         document = mine()
         discovery.refresh(document, aicfg.merge(shipped(), mine()), "groq", ["other"])
         report = discovery.refresh(document, aicfg.merge(shipped(), document), "groq", ["other", "openai/gpt-oss-120b"])
         self.assertEqual(report["back"], ["openai/gpt-oss-120b"])
-        self.assertIsNone(aicfg.merge(shipped(), document).profile_problem("fast-alt"))
+        self.assertIsNone(aicfg.merge(shipped(), document).preset_problem("fast-alt"))
 
     def test_an_empty_list_retires_nothing(self):
         report = discovery.refresh(mine(), aicfg.merge(shipped(), mine()), "groq", [])

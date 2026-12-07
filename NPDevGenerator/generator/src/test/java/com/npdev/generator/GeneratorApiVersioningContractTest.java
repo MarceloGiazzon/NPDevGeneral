@@ -60,6 +60,10 @@ class GeneratorApiVersioningContractTest {
 
         assertTrue(openApiController.contains("@GetMapping(value = \"/v3/api-docs\""));
         assertTrue(openApiController.contains("@GetMapping(value = \"/swagger-ui/index.html\""));
+        // the spec names every concept, field and write role: it asks for an ADMIN credential unless the operator opts out
+        assertTrue(openApiController.contains("${npdev.api.docs.public:false}"));
+        assertTrue(openApiController.contains("requireAdmin(request);"));
+        assertTrue(openApiController.contains("context.hasRole(\"ADMIN\")"));
 
         assertTrue(runtimeConfig.contains("@Configuration"));
         assertTrue(runtimeConfig.contains("class NPDevRuntimeConfig"));

@@ -24,7 +24,7 @@ proposal came back `applicable`. `ready` = the final outcome is READY. `extras` 
 `complete` = ready and every want met and no extras.
 
 Writes <BuildRoot>/ai-bench/relay-f4/<run id>/{summary.json, <case>-<text>/round-N-{prompt,reply,result}} -- outside the repo.
-Run:  python scripts/ai/bench/relay_f4_arm.py --profile fast [--only f4-look] [--text with,without] [--max-loops 2]
+Run:  python scripts/ai/bench/relay_f4_arm.py --preset fast [--only f4-look] [--text with,without] [--max-loops 2]
 """
 from __future__ import annotations
 
@@ -68,19 +68,19 @@ CASES = [
 ]
 
 
-class WideBackend(backends.ProfileBackend):
-    """ProfileBackend with a bigger output cap. The client's default (4096) cut a thinking model's answer mid-JSON in the first
+class WideBackend(backends.PresetBackend):
+    """PresetBackend with a bigger output cap. The client's default (4096) cut a thinking model's answer mid-JSON in the first
     run of this arm (outcome TRUNCATED on a prompt a person would never see truncated), which measures the cap, not the prompt."""
 
     def complete(self, messages):
         _, client = backends._ai_modules()
-        result = client.complete(self._config, "", messages=messages, profile=self._profile, feature="bench",
+        result = client.complete(self._config, "", messages=messages, preset=self._preset, feature="bench",
                                  allow_paid=self._allow_paid, timeout=self._timeout, max_tokens=MAX_TOKENS,
                                  key_resolver=self._key_resolver)
         completion = backends._completion(result, messages)
-        if result.get("attempts") and result.get("profile"):
-            self.retired += [a["profile"] or a["provider"] for a in result["attempts"]]
-            self._profile = result["profile"]
+        if result.get("attempts") and result.get("preset"):
+            self.retired += [a["preset"] or a["provider"] for a in result["attempts"]]
+            self._preset = result["preset"]
         self.info = backends._info(self._config, result["provider"], result["model"], self._allow_paid)
         return completion
 
@@ -242,7 +242,7 @@ def table(results: list) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--profile", default="fast", help="an `npdev ai` profile (its fallbacks fail over in order)")
+    ap.add_argument("--preset", default="fast", help="an `npdev ai` preset (its fallbacks fail over in order)")
     ap.add_argument("--allow-paid", action="store_true")
     ap.add_argument("--only", action="append", help="only this case id (repeatable)")
     ap.add_argument("--text", default="with,without", help="with, without or with,without")
@@ -258,7 +258,7 @@ def main(argv=None) -> int:
         return 2
     aicfg, _ = backends._ai_modules()
     try:
-        backend = WideBackend(aicfg.load(), args.profile, args.allow_paid, args.model_timeout)
+        backend = WideBackend(aicfg.load(), args.preset, args.allow_paid, args.model_timeout)
     except (backends.BackendRefused, aicfg.AiConfigError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
@@ -283,7 +283,7 @@ def main(argv=None) -> int:
             (run_dir / "summary.partial.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
             print(f"    ready={res['ready']} complete={res['complete']} outcomes={res['outcomes']} extras={res['extras']}", flush=True)
     summary = {"arm": ARM_ID, "runId": run_id, "backend": {"id": backend.info.id, "model": backend.info.model, "kind": backend.info.kind},
-               "profile": args.profile, "maxLoops": args.max_loops,
+               "preset": args.preset, "maxLoops": args.max_loops,
                "hashes": {"relay-prompts-f4.json": sha(REPO_ROOT / "NPDevCli" / "relay-prompts-f4.json"),
                           "relay-prompts.json": sha(REPO_ROOT / "NPDevCli" / "relay-prompts.json"),
                           "relay-ingest-policy.json": sha(REPO_ROOT / "NPDevCli" / "relay-ingest-policy.json")},

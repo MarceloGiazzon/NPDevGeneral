@@ -86,18 +86,24 @@
     },
     {
       "provider": "cerebras",
-      "id": "llama-3.3-70b",
+      "id": "gpt-oss-120b",
+      "name": "OpenAI GPT OSS 120B",
+      "contextTokens": 131072,
+      "maxOutputTokens": 40960,
+      "vision": false,
+      "tools": true,
+      "structuredOutput": true,
       "effortLevels": [],
       "price": {
-        "in": 0,
-        "out": 0
+        "in": 0.35,
+        "out": 0.75
       },
       "enabled": true,
       "status": "available",
       "source": "shipped",
       "overrides": {},
       "active": true,
-      "paid": false
+      "paid": true
     },
     {
       "provider": "gemini",

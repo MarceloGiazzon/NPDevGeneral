@@ -220,6 +220,11 @@ and `{"capability":"maps","adapter":"http-connector"}`. Secrets are environment-
   `required` field.
 - **Natural-key reference:** the target field is `unique:true` + `connectable:"anchor"`; the
   pointing field sets `reference.via:"<field>"`.
+- **A writer that must not read the target:** a strict-read bond refuses a reference to a row the writer cannot
+  read (422 `bond_target_not_found`). When that is wanted (a device at its vehicle),
+  `{"name":"vehicleId","type":"reference","reference":{"target":"Vehicle","linkWithoutRead":true}}` opens that ONE
+  field: tenant and existence still hold, the writer sees only the target's label. Never on `multiple`, and never
+  together with `reference.via` (validation rejects it: a business-key anchor is enumerable and returns no label).
 - **A flow needs a concept** (`flow.concept` or `flow.input.concept`); its `return` value comes
   back under `.output`.
 

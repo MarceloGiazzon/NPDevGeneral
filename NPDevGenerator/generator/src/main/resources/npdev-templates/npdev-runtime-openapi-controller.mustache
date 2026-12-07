@@ -2,6 +2,9 @@ package {{apiPackage}};
 
 import com.finalexec.api.OpenApiDocumentBuilder;
 import com.finalexec.config.ModelHolder;
+import {{servicePackage}}.RuntimeContextService;
+import com.npdev.kernel.ExecutionContext;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -9,13 +12,17 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * INT-7: {@code /v3/api-docs} is generated from the app's live model (every concept, query, flow and
  * aggregate, with JSON schemas), so a {@code /model-reload} shows up and a client generator always
  * sees the routes the app really serves. Both endpoints answer 404 when
- * {@code npdev.api.docs.enabled=false} (env {@code NPDEV_API_DOCS_ENABLED}): the spec names every
- * concept and field and is served without authentication.
+ * {@code npdev.api.docs.enabled=false} (env {@code NPDEV_API_DOCS_ENABLED}). The spec names every
+ * concept, field and write role, so {@code /v3/api-docs} answers only an ADMIN credential (401 without one,
+ * 403 for another role) unless {@code npdev.api.docs.public=true} (env {@code NPDEV_API_DOCS_PUBLIC}); an app
+ * with authentication switched off is the dev context, which is ADMIN. The Swagger page is a static shell
+ * (no model data) and stays open: its key box sends the caller's own X-Api-Key.
  */
 @Controller
 public class OpenApiController {
@@ -23,24 +30,40 @@ public class OpenApiController {
     private final ModelHolder modelHolder;
     private final String appTitle;
     private final boolean enabled;
+    private final boolean publicDocs;
+    private final RuntimeContextService runtimeContextService;
 
     public OpenApiController(
             ModelHolder modelHolder,
+            RuntimeContextService runtimeContextService,
             @Value("${spring.application.name:NPDev app}") String appTitle,
-            @Value("${npdev.api.docs.enabled:true}") boolean enabled
+            @Value("${npdev.api.docs.enabled:true}") boolean enabled,
+            @Value("${npdev.api.docs.public:false}") boolean publicDocs
     ) {
         this.modelHolder = modelHolder;
+        this.runtimeContextService = runtimeContextService;
         this.appTitle = appTitle;
         this.enabled = enabled;
+        this.publicDocs = publicDocs;
     }
 
     @GetMapping(value = "/v3/api-docs", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
-    public ResponseEntity<?> docs() {
+    public ResponseEntity<?> docs(HttpServletRequest request) {
         if (!enabled) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
+        if (!publicDocs) {
+            requireAdmin(request);
+        }
         return ResponseEntity.ok(OpenApiDocumentBuilder.build(modelHolder.get(), appTitle));
+    }
+
+    private void requireAdmin(HttpServletRequest request) {
+        ExecutionContext context = runtimeContextService.currentContext(request);
+        if (!context.hasRole("ADMIN")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "forbidden");
+        }
     }
 
     @GetMapping(value = "/swagger-ui/index.html", produces = MediaType.TEXT_HTML_VALUE)

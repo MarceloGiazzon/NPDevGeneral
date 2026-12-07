@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 import tempfile
@@ -735,6 +736,43 @@ class LadderTest(unittest.TestCase):
         self.assertIn("=dev:workshop-reader:ADMIN", env)
         self.assertEqual({"rep", "plain", "demo-rep1", "workshop-reader"}, set(seen["keys"]))
         self.assertEqual(seen["demo"]["targetUrlEnv"], "TARGET_API_URL")
+
+    def _solution_ladder(self, populator, member_has_demo=True):
+        member = _put(self.root, _pack())
+        if member_has_demo:
+            self._demo(member)
+        _put(self.root, {"dslVersion": "3.0.0", "pack": "leads-sol", "version": "1.0.0", "description": "leads, ready to use",
+                         "packs": [{"pack": "leads", "version": "^1.0"}]}, area="solutions")
+        record = {}
+        verdict = ws.test_pack(_FakeCli(self.root), self.root, "leads-sol", None, stamp="20261114-100000", validate=_ok_report,
+                               update=_update_ok, boot=self._boot(record), populate=True, populator=populator)
+        return verdict, record
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "PyYAML is not installed")
+    def test_a_solution_without_probes_replays_its_members_demos_and_reaches_populated(self):
+        seen = {}
+        verdict, record = self._solution_ladder(self._populator(seen))
+        self.assertEqual(verdict["status"], "populated")
+        self.assertEqual(self.steps(verdict)["behavior-probes"], "skipped")
+        self.assertEqual(self.steps(verdict)["populate"], "pass")
+        self.assertEqual([m["pack"] for m in seen["demo"]["solution"]["members"]], ["leads"])
+        self.assertIn("=dev:demo-rep1:REP", record["env"]["NPDEV_AUTH_API_KEYS"])
+        self.assertIn("=dev:workshop-reader:ADMIN", record["env"]["NPDEV_AUTH_API_KEYS"])
+        self.assertTrue(record["stopped"])
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "PyYAML is not installed")
+    def test_a_solution_whose_demo_the_app_refuses_is_rejected(self):
+        verdict, _ = self._solution_ladder(self._populator({}, result="fail", detail="Mockuper stopped with exit code 6", feedback=["x - y - z"]))
+        self.assertEqual(verdict["status"], "rejected")
+        self.assertEqual(self.steps(verdict)["populate"], "fail")
+
+    def test_a_solution_with_a_member_that_needs_a_demo_skips_populate_and_says_which(self):
+        verdict, record = self._solution_ladder(self._populator({}), member_has_demo=False)
+        self.assertEqual(verdict["status"], "secure")
+        step = [s for s in verdict["steps"] if s["step"] == "populate"][0]
+        self.assertEqual(step["result"], "skipped")
+        self.assertIn("leads@1.0.0", step["detail"])
+        self.assertNotIn("consumer", record)   # nothing was booted: there was nothing to replay
 
     def test_populate_then_screens_climbs_to_browsed_and_photographs_the_demo_identities_but_not_the_reader(self):
         shot = {}

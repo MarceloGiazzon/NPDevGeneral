@@ -205,7 +205,7 @@ class _Stub:
 
 
 class ProviderBackendTests(unittest.TestCase):
-    """--provider / --profile against the real catalogue, through npdev ai's one client (fake transport)."""
+    """--provider / --preset against the real catalogue, through npdev ai's one client (fake transport)."""
 
     KEYS = {"groq": "kg", "nvidia": "kn", "openrouter": "ko", "anthropic": "ka", "gemini": "kgm"}
 
@@ -276,7 +276,7 @@ class ProviderBackendTests(unittest.TestCase):
         self.assertEqual([m["role"] for m in sent[0]["messages"]], ["system", "user", "assistant", "user"])
         self.assertIn('"feature": "bench"', usage)
 
-    def test_profile_backend_follows_the_fallback_and_then_sticks_to_it(self):
+    def test_preset_backend_follows_the_fallback_and_then_sticks_to_it(self):
         import urllib.error
 
         calls = []
@@ -301,7 +301,7 @@ class ProviderBackendTests(unittest.TestCase):
 
         aicfg, _ = backends._ai_modules()
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"NPDEV_AI_USAGE_LOG": tmp + "/u.jsonl"}):
-            backend = backends.ProfileBackend(aicfg.load(use_mine=False), "fast", False, 5.0,
+            backend = backends.PresetBackend(aicfg.load(use_mine=False), "fast", False, 5.0,
                                               key_resolver=lambda pid, account=None: "k", opener=opener)
             self.assertEqual(backend.info.id, "gemini")
             backend.complete([{"role": "user", "content": "x"}])
@@ -309,8 +309,8 @@ class ProviderBackendTests(unittest.TestCase):
             backend.complete([{"role": "user", "content": "y"}])
         self.assertEqual(sum("generativelanguage" in url for url in calls), 1)
 
-    def test_profile_backend_hands_the_retry_patience_to_the_client(self):
-        """--patience must also bind the --profile / default path, or a busy free tier blocks the run for the client's ~15 min."""
+    def test_preset_backend_hands_the_retry_patience_to_the_client(self):
+        """--patience must also bind the --preset / default path, or a busy free tier blocks the run for the client's ~15 min."""
         aicfg, client = backends._ai_modules()
 
         class Reached(Exception):
@@ -322,7 +322,7 @@ class ProviderBackendTests(unittest.TestCase):
             raise Reached()
         with mock.patch.object(client, "complete", fake_complete):
             for patience in ((1.0, 2.0), None):
-                backend = backends.ProfileBackend(aicfg.load(use_mine=False), "fast", False, 5.0,
+                backend = backends.PresetBackend(aicfg.load(use_mine=False), "fast", False, 5.0,
                                                   key_resolver=lambda pid, account=None: "k", backoff=patience)
                 with self.assertRaises(Reached):
                     backend.complete([{"role": "user", "content": "x"}])

@@ -13,9 +13,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * AIP-3 (3.4a): the {@code profiles} of the AI catalogue bundled into this jar ({@code npdev/dsl/ai-providers.json},
- * copied from {@code NPDevCli/ai-providers.json}), so an {@code externalAi.prompts[]} entry can name a profile
- * instead of a vendor and model. {@link ModelCompiler} resolves the profile to its provider, model and effort;
+ * AIP-3 (3.4a): the {@code presets} (provider + model + effort) of the AI catalogue bundled into this jar ({@code npdev/dsl/ai-providers.json},
+ * copied from {@code NPDevCli/ai-providers.json}), so an {@code externalAi.prompts[]} entry can name a preset (the model field is
+ * still called {@code profile}) instead of a vendor and model. {@link ModelCompiler} resolves it to its provider, model and effort;
  * {@code ExternalAiValidation} reports an unknown one. Only the shipped catalogue: a developer's own ai.json
  * overlay is per machine and never shapes a generated app. A profile's {@code fallback} list is not carried
  * over -- an app calls exactly one vendor per prompt.
@@ -48,7 +48,7 @@ public final class AiCatalogueProfiles {
                         + "from NPDevCli/ai-providers.json; rebuild the dsl jar");
             }
             Map<String, Profile> profiles = new LinkedHashMap<>();
-            for (JsonNode profile : new ObjectMapper().readTree(in).path("profiles")) {
+            for (JsonNode profile : new ObjectMapper().readTree(in).path("presets")) {
                 if (profile.path("disabled").asBoolean(false)) {
                     continue;
                 }

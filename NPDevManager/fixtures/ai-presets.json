@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "profiles": [
+  "presets": [
     {
       "name": "claude",
       "description": "Anthropic, paid: needs a paid opt-in for the feature that uses it.",

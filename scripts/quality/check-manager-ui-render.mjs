@@ -87,6 +87,21 @@ window.__TAURI__ = {
         // Only the Home block turns the providers fixture on: the AI providers screen drawing it exposes provider
         // names and a key tooltip that are not in the pt catalogue yet (a known gap, not Home's).
         case "providers_list": return window.__providersBroken ? Promise.reject("python was not found") : F.providers;
+        // The AI providers tab's own block (window.__aiScreen): the captured npdev ai answers, and the key commands
+        // record WHAT they were asked (never the key itself, only its length) so a check can read whose keys changed.
+        case "ai_command": {
+          if (!window.__aiScreen) return {};
+          const section = args.args[0];
+          (window.__aiCalls = window.__aiCalls || []).push(args.args);   // what the window asked, in order
+          if (section === "users") return args.args[1] === "report" || args.args.length === 1 ? F.usersReport : { ok: true };
+          return { providers: F.aiProviders, models: F.aiModels, presets: F.aiPresets, bindings: F.aiBindings, usage: F.aiUsage, spend: F.aiSpend }[section] || { ok: true };
+        }
+        case "providers_add": case "providers_remove": case "providers_test": {
+          const seen = Object.assign({ cmd: name }, args);
+          if ("key" in args) { seen.keyLength = args.key.length; delete seen.key; }
+          (window.__providerCalls = window.__providerCalls || []).push(seen);
+          return name === "providers_test" ? { ok: true, models: 3, seconds: 0.4 } : { ok: true, store: "stub-store" };
+        }
         // The browser-AI launch (build, start, wait): every step is logged in order so a check can read the sequence.
         case "start_app": window.__started = args.appDir; (window.__launchLog = window.__launchLog || []).push("start:" + args.appDir); if (window.__startError) throw window.__startError; return null;
         case "stop_app": window.__stopped = args.appDir; (window.__launchLog = window.__launchLog || []).push("stop:" + args.appDir); return { ok: true, how: "stub" };
@@ -304,6 +319,9 @@ await page.addInitScript({
     scanEmpty: fixture("monitor-scan-empty.json"),
     jobs: fixture("jobs-list.json"),
     providers: fixture("ai-providers.json"),
+    aiProviders: fixture("ai-providers.json"), aiModels: fixture("ai-models.json"), aiPresets: fixture("ai-presets.json"),
+    aiBindings: fixture("ai-bindings.json"), aiUsage: fixture("ai-usage.json"), aiSpend: fixture("ai-spend.json"),
+    usersReport: fixture("ai-users-report.json"),
     support: fixture("support-install-failed.json"),
     relay: {
       prompt: fixture("relay-prompt.json"), parsed: fixture("relay-ingest-parsed.json"), truncated: fixture("relay-ingest-truncated.json"),
@@ -786,6 +804,380 @@ await page.click('.tabs .place[data-place="settings"]');
 await page.waitForTimeout(200);
 const settingsScreen = await page.$eval("main > section.screen:not([hidden])", (s) => s.id);
 check("opening a place shows its first screen", settingsScreen === "screen-providers", settingsScreen);
+
+// ---- AI users: the USERS tab (users and profiles = types of user, over `npdev ai users report`) --------------
+{
+  const text = (selector) => page.$eval(selector, (e) => e.textContent.trim());
+  const shown = (selector) => page.$eval(selector, (e) => !e.hidden && e.offsetParent !== null);
+  await page.evaluate(async () => { window.__aiScreen = true; window.__aiCalls = []; await providersRefresh(); });
+  const userCalls = () => page.evaluate(() => window.__aiCalls.filter((a) => a[0] === "users" || a[0] === "profiles").filter((a) => a[1] !== "report"));
+  const clearCalls = () => page.evaluate(() => { window.__aiCalls = []; });
+  const chips = () => page.$$eval("#users-people button", (b) => b.map((x) => ({ person: x.dataset.person, pressed: x.getAttribute("aria-pressed"),
+    text: x.textContent.replace(/\s+/g, " ").trim() })));
+  const pick = async (user) => { await page.click(`#users-people [data-person="${user}"]`); await page.waitForTimeout(80); };
+  const noKeyFlag = (calls) => calls.every((c) => c.every((a) => !String(a).startsWith("--k")));
+  const facts = () => page.$$eval("#users-user-info dt", (dts) => Object.fromEntries(dts.map((dt) => [dt.textContent.trim(), dt.nextElementSibling.textContent.trim()])));
+  const openFold = (selector) => page.evaluate((s) => { document.querySelector(s).open = true; }, selector);
+
+  // The screen is light: the long explanation, the browser-AI switch and the rare tools are folded, one hint says what the tab is for.
+  const tabs = await page.$$eval("#ai-views button", (b) => b.map((x) => x.textContent.trim() + (x.classList.contains("active") ? "*" : "")));
+  check("AI screen: USERS and KEYS are the main tabs, USERS shows first, and MODELS / PRESETS / USES sit under ADVANCED",
+    tabs.join(",") === "USERS*,KEYS,MODELS,PRESETS,USES" && (await text("#ai-views .ai-tab-sep")) === "ADVANCED"
+      && (await shown("#users-people")) && !(await shown("#providers-people")), tabs.join(","));
+  const folds = await page.evaluate(() => {
+    const help = document.getElementById("ai-help");
+    const state = { openWhenNoStore: help.open, storeBad: document.getElementById("providers-store").classList.contains("bad") };
+    help.open = false;                       // the fixture has no key store, which opens the fold by itself; now a store that works
+    providersRenderStore({ available: true, store: "dpapi", vault: "vault.json" });
+    state.openWhenStoreWorks = help.open;
+    state.relay = document.querySelector(".ai-browser-settings").open;
+    state.hint = document.getElementById("ai-tab-hint").textContent;
+    state.h1 = document.querySelector("#screen-providers h1").textContent.replace(/\s+/g, " ").trim();
+    return state;
+  });
+  check("AI screen: the long explanation folds away unless the key store is unusable (then it opens itself); the browser-AI switch is folded; one sentence under the tabs says what USERS is for",
+    folds.storeBad === true && folds.openWhenNoStore === true && folds.openWhenStoreWorks === false && folds.relay === false
+      && /^Each user has its own AI accounts/.test(folds.hint) && folds.h1.includes("AI SETUP"), JSON.stringify(folds));
+  const people = await chips();
+  const chipText = (user) => (people.find((c) => c.person === user) || {}).text;
+  check("AI users: one button per user with its profile and key count, no e-mail; the main key is first and says when it is used",
+    people.map((c) => c.person).join(",") === ",app-builder,checker,guest,pack-builder"
+      && /^Main key Used when no user applies/.test(people[0].text)
+      && chipText("checker") === "Checker Checker 1 key saved"
+      && chipText("pack-builder") === "Pack builder Pack builder 2 keys saved",
+    people.map((c) => c.text).join(" | "));
+  check("AI users: a user with no profile says it is generic",
+    chipText("guest") === "Guest Generic (no profile) No keys yet", chipText("guest"));
+  check("AI users: the buttons form a named group and the main key starts pressed",
+    (await page.$eval("#users-people", (g) => g.getAttribute("role") === "group" && !!document.getElementById(g.getAttribute("aria-labelledby")))) === true
+      && people.map((c) => c.pressed).join(",") === "true,false,false,false,false", people.map((c) => c.pressed).join(","));
+  check("AI users: nothing is being edited at first -- both forms are closed and the profiles are folded",
+    !(await shown("#users-form-panel")) && !(await shown("#users-profile-panel")) && (await page.$eval("#users-profiles", (d) => d.open)) === false, "");
+
+  // The card of the picked user: what it is, which keys it has, what it is for -- and the next step as the main button.
+  await pick("guest");
+  const guestButton = await page.$eval("#users-open-keys", (b) => ({ text: b.textContent.trim(), ghost: b.classList.contains("ghost") }));
+  const guestFacts = await facts();
+  check("AI users: a user with no key shows 'none yet' and ADD A KEY as the main button",
+    guestFacts.Keys === "none yet" && guestFacts.Profile === "Generic (no profile)" && guestFacts["E-mail"] === "not set"
+      && guestFacts["Used for"] === "nothing yet" && guestButton.text === "ADD A KEY…" && guestButton.ghost === false, JSON.stringify([guestFacts, guestButton]));
+  await pick("checker");
+  const checkerFacts = await facts();
+  const checkerButton = await page.$eval("#users-open-keys", (b) => ({ text: b.textContent.trim(), ghost: b.classList.contains("ghost") }));
+  check("AI users: the picked user's card names its profile, e-mail, the providers it has a key for and what it is used for",
+    (await text("#users-detail-name")) === "Checker" && checkerFacts.Profile === "Checker" && checkerFacts["E-mail"] === "checker@example.com"
+      && checkerFacts.Keys === "OpenRouter (':free' models only)" && checkerFacts["Used for"] === "AI review, AI tester"
+      && checkerButton.text === "MANAGE KEYS…" && checkerButton.ghost === true, JSON.stringify([checkerFacts, checkerButton]));
+  check("AI users: the card offers EDIT and DELETE for a user",
+    (await shown("#users-edit")) && (await shown("#users-form-delete")), "");
+  await page.screenshot({ path: path.join(OUT, "ai-users.png"), fullPage: true });
+
+  const profileRows = await page.$$eval("#users-profiles-list tbody tr", (rows) => rows.map((r) => r.textContent.replace(/\s+/g, " ").trim()));
+  check("AI users: the profiles are listed with their purpose, the work they are used for and their users",
+    profileRows.length === 4 && profileRows[0].startsWith("App builder") && profileRows[0].includes("Builds apps: the Prompter") && profileRows[0].includes("Scrap assistant")
+      && profileRows[1].includes("Reviews and tests what the others build") && profileRows[1].includes("AI review") && profileRows[1].includes("AI tester")
+      && /Seeder.*nothing yet.*no users yet/.test(profileRows[3]), profileRows.join(" | "));
+
+  // Edit: the form opens with the user's values; the id is under "More options" and cannot change.
+  await page.click("#users-edit");
+  const formState = await page.evaluate(() => ({
+    title: document.getElementById("users-form-title").textContent, note: document.getElementById("users-form-note").textContent,
+    id: document.getElementById("users-form-id").value, idLocked: document.getElementById("users-form-id").disabled,
+    name: document.getElementById("users-form-name").value, email: document.getElementById("users-form-email").value,
+    profile: document.getElementById("users-form-profile").value, mode: document.getElementById("users-form-mode").value,
+    profiles: [...document.getElementById("users-form-profile").options].map((o) => o.value).join(","),
+    profileLabels: [...document.getElementById("users-form-profile").options].map((o) => o.textContent).join("|"),
+    idFolded: !document.getElementById("users-form-id").closest("details").open,
+  }));
+  check("AI users: EDIT opens the form with the user's values; the profile menu offers generic first and names (no ids); id and mode are folded",
+    (await shown("#users-form-panel")) && formState.title === "EDIT USER" && formState.note === "Editing Checker."
+      && formState.id === "checker" && formState.idLocked && formState.name === "Checker" && formState.email === "checker@example.com"
+      && formState.profile === "check" && formState.mode === "" && formState.profiles === ",app,check,pack,seed"
+      && formState.profileLabels === "(generic: no profile)|App builder|Checker|Pack builder|Seeder" && formState.idFolded,
+    JSON.stringify(formState));
+  await page.screenshot({ path: path.join(OUT, "ai-users-edit.png"), fullPage: true });
+  await page.click("#users-form-cancel");
+  check("AI users: CANCEL closes the form and sends nothing", !(await shown("#users-form-panel")) && (await userCalls()).length === 0, "");
+
+  // Edit again and save: a changed name, a cleared e-mail, generic (no profile), a mode of its own.
+  await clearCalls();
+  await page.click("#users-edit");
+  await page.fill("#users-form-name", "Check bot");
+  await page.fill("#users-form-email", "");
+  await page.selectOption("#users-form-profile", "");
+  await openFold("#users-form-panel details");
+  await page.selectOption("#users-form-mode", "technical");
+  await page.click("#users-form-save");
+  await page.waitForTimeout(250);
+  let sent = await userCalls();
+  check("AI users: saving an edit is one `users set` with the changes as single --name= style arguments and no key flag",
+    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "set", "checker", "--name=Check bot", "--clear-email", "--generic", "--mode=technical"]) && noKeyFlag(sent),
+    JSON.stringify(sent));
+  check("AI users: the status line says what was saved and the form closes", (await text("#providers-status")) === "saved user Check bot" && !(await shown("#users-form-panel")), await text("#providers-status"));
+
+  // New: the id is made from the name; a name that starts with a dash stays one value, never a flag.
+  await clearCalls();
+  await page.click("#users-new");
+  const fresh = await page.evaluate(() => ({ title: document.getElementById("users-form-title").textContent, id: document.getElementById("users-form-id").value,
+    idLocked: document.getElementById("users-form-id").disabled, name: document.getElementById("users-form-name").value }));
+  check("AI users: NEW USER opens an empty form whose id is not locked", (await shown("#users-form-panel")) && fresh.title === "NEW USER" && fresh.id === "" && !fresh.idLocked && fresh.name === "", JSON.stringify(fresh));
+  await page.fill("#users-form-name", "Night Owl é");
+  await page.selectOption("#users-form-profile", "seed");
+  await page.click("#users-form-save");
+  await page.waitForTimeout(250);
+  sent = await userCalls();
+  check("AI users: a new user needs only a name -- its id is made from it (night-owl-e), the profile is optional",
+    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "add", "night-owl-e", "--name=Night Owl é", "--profile=seed"]) && noKeyFlag(sent), JSON.stringify(sent));
+  await clearCalls();
+  await page.click("#users-new");
+  await openFold("#users-form-panel details");
+  await page.fill("#users-form-id", "seeder");
+  await page.fill("#users-form-name", "-Seeder");
+  await page.fill("#users-form-email", "seeder@example.com");
+  await page.click("#users-form-save");
+  await page.waitForTimeout(250);
+  sent = await userCalls();
+  check("AI users: an id typed under More options wins; a name with a leading dash is one --name= value",
+    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "add", "seeder", "--name=-Seeder", "--email=seeder@example.com"]) && noKeyFlag(sent), JSON.stringify(sent));
+  await clearCalls();
+  await page.click("#users-new");
+  await page.click("#users-form-save");
+  check("AI users: a user with no name and no id is refused in plain words and nothing is sent",
+    (await text("#providers-status")) === "a user needs a name" && (await userCalls()).length === 0, await text("#providers-status"));
+  await page.click("#users-form-cancel");
+
+  // Delete: a question first, and the keys are named in it.
+  await pick("checker");
+  await page.evaluate(() => { window.__confirmAsked = []; window.__confirmAnswer = false; window.__realConfirm = window.confirm; window.confirm = (m) => { window.__confirmAsked.push(m); return window.__confirmAnswer; }; });
+  await clearCalls();
+  await page.click("#users-form-delete");
+  await page.waitForTimeout(100);
+  check("AI users: DELETE USER asks first, says the keys go too, and a No sends nothing",
+    /^Delete Checker\? The keys stored for this user are removed/.test((await page.evaluate(() => window.__confirmAsked[0])) || "") && (await userCalls()).length === 0,
+    String(await page.evaluate(() => window.__confirmAsked[0])));
+  await page.evaluate(() => { window.__confirmAnswer = true; });
+  await page.click("#users-form-delete");
+  await page.waitForTimeout(250);
+  sent = await userCalls();
+  check("AI users: a Yes is one `users remove` and the main key is picked again",
+    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "remove", "checker"])
+      && (await page.$eval('#users-people [data-person=""]', (b) => b.getAttribute("aria-pressed"))) === "true", JSON.stringify(sent));
+  check("AI users: the main key's card has neither EDIT nor DELETE and says it is not a user",
+    !(await shown("#users-edit")) && !(await shown("#users-form-delete")) && (await text("#users-user-info p")).startsWith("The main key is not a user"), "");
+
+  // Profiles: folded; unfold, edit one (take a role from another profile, give one up), then new, then delete.
+  await page.click("#users-profiles > summary");
+  check("AI users: the profiles open on request", await page.$eval("#users-profiles", (d) => d.open), "");
+  await page.click('[data-users-profile-edit="check"]');
+  const profForm = await page.evaluate(() => ({
+    shown: !document.getElementById("users-profile-panel").hidden,
+    id: document.getElementById("users-profile-id").value, idLocked: document.getElementById("users-profile-id").disabled,
+    name: document.getElementById("users-profile-name").value, purpose: document.getElementById("users-profile-purpose").value,
+    mode: document.getElementById("users-profile-mode").value,
+    roles: [...document.querySelectorAll("#users-profile-roles input")].map((i) => i.value + (i.checked ? "+" : "-")).join(","),
+    labels: [...document.querySelectorAll("#users-profile-roles label")].map((l) => l.textContent.replace(/\s+/g, " ").trim()).join("|"),
+  }));
+  check("AI users: Edit opens the profile form, ticks the AI work it is used for in plain names and says who holds the rest",
+    profForm.shown && profForm.id === "check" && profForm.idLocked && profForm.name === "Checker" && profForm.mode === "qa"
+      && profForm.purpose === "Reviews and tests what the others build"
+      && profForm.roles === "prompter-,scrap-assistant-,bench-,review+,tester+"
+      && profForm.labels === "Prompter now with App builder|Scrap assistant now with App builder|Benchmark (writing packs) now with Pack builder|AI review|AI tester",
+    JSON.stringify(profForm));
+  await clearCalls();
+  await page.check('#users-profile-roles input[value="bench"]');
+  await page.uncheck('#users-profile-roles input[value="tester"]');
+  await page.click("#users-profile-save");
+  await page.waitForTimeout(250);
+  sent = await userCalls();
+  check("AI users: saving a profile sets it, takes a role from its holder first, assigns it and releases the one given up; the form closes",
+    JSON.stringify(sent) === JSON.stringify([
+      ["profiles", "set", "check", "--name=Checker", "--purpose=Reviews and tests what the others build", "--mode=qa"],
+      ["profiles", "unassign", "bench"], ["profiles", "assign", "check", "bench"], ["profiles", "unassign", "tester"]]) && noKeyFlag(sent)
+      && !(await shown("#users-profile-panel")), JSON.stringify(sent));
+  await page.click("#users-profile-new");
+  const freshProfile = await page.evaluate(() => ({ id: document.getElementById("users-profile-id").value, idLocked: document.getElementById("users-profile-id").disabled,
+    ticked: document.querySelectorAll("#users-profile-roles input:checked").length }));
+  check("AI users: NEW PROFILE opens an empty profile form with its id unlocked",
+    (await shown("#users-profile-panel")) && freshProfile.id === "" && !freshProfile.idLocked && freshProfile.ticked === 0, JSON.stringify(freshProfile));
+  await page.fill("#users-profile-name", "Night shift");
+  await page.fill("#users-profile-purpose", "Runs the app");
+  await clearCalls();
+  await page.click("#users-profile-save");
+  await page.waitForTimeout(250);
+  sent = await userCalls();
+  check("AI users: a new profile needs only a name: one `profiles add` with the id made from it; an empty mode adds no --clear-mode",
+    JSON.stringify(sent) === JSON.stringify([["profiles", "add", "night-shift", "--name=Night shift", "--purpose=Runs the app"]]), JSON.stringify(sent));
+  await page.click("#users-profile-new");
+  await page.click("#users-profile-cancel");
+  check("AI users: CANCEL closes the profile form", !(await shown("#users-profile-panel")), "");
+  await page.evaluate(() => { window.__confirmAsked = []; window.__confirmAnswer = true; });
+  await clearCalls();
+  await page.click('[data-users-profile-delete="check"]');
+  await page.waitForTimeout(250);
+  sent = await userCalls();
+  check("AI users: deleting a profile with users warns that they become generic, then is `profiles remove --detach`",
+    /Delete profile Checker\? Its 1 user\(s\) become generic/.test(await page.evaluate(() => window.__confirmAsked[0] || ""))
+      && JSON.stringify(sent) === JSON.stringify([["profiles", "remove", "check", "--detach"]]), JSON.stringify(sent));
+  await page.evaluate(() => { window.confirm = window.__realConfirm; });
+
+  // The next step: the card's main button leads to the KEYS pane with the same user still picked.
+  await pick("pack-builder");
+  await page.click("#users-open-keys");
+  await page.waitForTimeout(100);
+  check("AI users: the card's key button opens the KEYS pane with the same user picked, and the hint changes with the tab",
+    (await shown("#providers-people")) && !(await shown("#users-people"))
+      && (await page.$eval('#providers-people [data-person="pack-builder"]', (b) => b.getAttribute("aria-pressed"))) === "true"
+      && /^The AI services, and the key the picked user has/.test(await text("#ai-tab-hint")), "");
+
+  await page.selectOption("#lang-picker", "pt");
+  await page.waitForTimeout(250);
+  await page.evaluate(() => aiShowView("users"));
+  await page.waitForTimeout(150);
+  const ptTabs = await page.$$eval("#ai-views button", (b) => b.map((x) => x.textContent.trim()).join(","));
+  const ptChips = await page.$$eval("#users-people button", (b) => b.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join(" | "));
+  const ptFacts = await facts();
+  const ptButtons = `${await text("#users-open-keys")} / ${await text("#users-edit")} / ${await text("#users-new")} / ${await text("#users-profiles > summary")}`;
+  const ptHead = `${await text("#screen-providers h1")} / ${await text("#ai-help > summary")} / ${await text("#ai-tab-hint")}`;
+  check("AI users: the tabs, the cards, the facts and the buttons read in Portuguese",
+    ptTabs === "USUÁRIOS,CHAVES,MODELOS,PREDEFINIÇÕES,USOS" && ptChips.includes("Genérico (sem perfil)")
+      && ptFacts.Perfil === "Pack builder" && ptFacts["Serve para"] === "Benchmark (escrever packs)" && ptFacts.Chaves === "Google Gemini (AI Studio free tier), Groq (free tier)"
+      && ptButtons === "GERENCIAR CHAVES… / EDITAR / + NOVO USUÁRIO / Perfis (tipos de usuário)"
+      && ptHead.includes("CONFIGURAÇÃO DA IA") && ptHead.includes("Como isto funciona") && ptHead.includes("Cada usuário tem as próprias contas"),
+    `${ptTabs} // ${ptChips} // ${JSON.stringify(ptFacts)} // ${ptButtons} // ${ptHead}`);
+  await page.selectOption("#lang-picker", "en");
+  await page.waitForTimeout(200);
+  await page.evaluate(() => { window.__aiScreen = false; providersPick(""); aiShowView("users"); });
+}
+
+// ---- AI providers: Whose keys (the selector over `npdev ai users report`) -------------------------------------
+{
+  await page.evaluate(async () => { window.__aiScreen = true; window.__providerCalls = []; await providersRefresh(); aiShowView("providers"); });
+  // One visible button per person (a closed drop-down hid the users): the main key first, then each user.
+  const chips = () => page.$$eval("#providers-people button", (b) => b.map((x) => ({ person: x.dataset.person, pressed: x.getAttribute("aria-pressed"),
+    text: x.textContent.replace(/\s+/g, " ").trim() })));
+  const pick = async (user) => { await page.click(`#providers-people [data-person="${user}"]`); await page.waitForTimeout(80); };
+  const people = await chips();
+  const chipText = (user) => (people.find((c) => c.person === user) || {}).text;
+  check("AI providers: Whose keys shows one button for the main key, then one per user with its key count",
+    people.length === 5 && people[0].person === "" && /^Main key/.test(people[0].text) && chipText("pack-builder") === "Pack builder 2 keys saved"
+      && chipText("checker") === "Checker 1 key saved" && /No keys yet$/.test(people[0].text),
+    people.map((c) => c.text).join(" | "));
+  check("AI providers: the buttons form a named group and the main key starts pressed",
+    (await page.$eval("#providers-people", (g) => g.getAttribute("role") === "group" && !!document.getElementById(g.getAttribute("aria-labelledby")))) === true
+      && people.map((c) => c.pressed).join(",") === "true,false,false,false,false", people.map((c) => c.pressed).join(","));
+  const badge = (id) => page.evaluate((provider) => {
+    const button = document.querySelector(`#providers-list [data-providers-pick="${provider}"]`);
+    return button ? button.closest("tr").querySelector(".secrets-badge").textContent.trim() : null;
+  }, id);
+  const text = (selector) => page.$eval(selector, (e) => e.textContent.trim());
+  const shown = (selector) => page.$eval(selector, (e) => !e.hidden && e.offsetParent !== null);
+
+  check("AI providers: the main key keeps the export section", (await shown("#providers-export-block")) && !(await shown("#providers-export-user-note")), "");
+  const rowIds = () => page.$$eval("#providers-list [data-providers-pick]", (b) => b.map((x) => x.dataset.providersPick));
+  const toggleText = () => page.$eval("#providers-paid-toggle", (b) => b.textContent.trim()).catch(() => null);
+  const mainRows = await rowIds();
+  check("AI providers: paid providers you have no key for are hidden by default, and one button says how many",
+    !mainRows.includes("cerebras") && !mainRows.includes("openai") && mainRows.includes("gemini") && (await toggleText()) === "Show paid providers (4)",
+    `${mainRows.join(",")} / ${await toggleText()}`);
+  await pick("pack-builder");
+  const packRows = [await badge("gemini"), await badge("groq"), await badge("nvidia")];
+  check("AI providers: a user shows ITS keys (gemini and groq stored, nvidia not), not the main key's",
+    packRows.join("|") === "STORED|STORED|NO KEY", packRows.join("|"));
+  check("AI providers: a row shows the provider, a kind chip and a key badge in THREE columns, with one main button and the rest under More",
+    await page.evaluate(() => {
+      const row = document.querySelector('#providers-list [data-providers-pick="gemini"]').closest("tr");
+      return row.children.length === 3 && !!row.querySelector(".providers-kind") && !!row.querySelector("details.ai-row-more")
+        && !row.querySelector("details.ai-row-more").open && document.querySelectorAll("#providers-list thead th").length === 3;
+    }), "");
+  const ordered = await rowIds();
+  check("AI providers: providers that already have a key come first, then the free ones, paid ones still hidden",
+    ordered.join(",") === "gemini,groq,mistral,nvidia,openrouter" && (await toggleText()) === "Show paid providers (4)", ordered.join(","));
+  const formOptions = await page.$$eval("#providers-form-id option", (o) => o.map((x) => x.value));
+  const formStart = await page.$eval("#providers-form-id", (s) => s.value);
+  check("AI providers: the key form lists providers in the same order and starts on a free one, never on a paid one",
+    formOptions.join(",").startsWith("gemini,groq,mistral,nvidia,openrouter") && formOptions.slice(-4).join(",") === "anthropic,cerebras,deepseek,openai" && formStart === "mistral",
+    `${formOptions.join(",")} / ${formStart}`);
+  await page.screenshot({ path: path.join(OUT, "ai-keys.png"), fullPage: true });
+  await page.click("#providers-paid-toggle");
+  const withPaid = await rowIds();
+  check("AI providers: Show paid providers lists them last, and the button turns into Hide",
+    withPaid.join(",") === "gemini,groq,mistral,nvidia,openrouter,anthropic,cerebras,deepseek,openai" && (await toggleText()) === "Hide paid providers", withPaid.join(","));
+  const trainChips = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#providers-list tbody tr")].map((tr) => {
+    const b = tr.querySelector("[data-providers-pick], [data-providers-test]");
+    return [b ? (b.dataset.providersPick || b.dataset.providersTest) : "", (tr.querySelector(".providers-train") || {}).textContent || ""];
+  })));
+  check("AI providers: each row says in a small chip whether the provider may train on your prompts (known yes, unknown, known no)",
+    trainChips.gemini === "may train on prompts" && trainChips.mistral === "may train on prompts" && trainChips.groq === "training unknown"
+      && trainChips.anthropic === "no training" && trainChips.ollama === "no training", JSON.stringify(trainChips));
+  await page.click("#providers-paid-toggle");
+  check("AI providers: Hide paid providers puts them away again", !(await rowIds()).includes("cerebras") && (await toggleText()) === "Show paid providers (4)", "");
+  await page.evaluate(() => { providersUsers.find((u) => u.user === "pack-builder").services.find((s) => s.provider === "cerebras").keySource = "vault"; providersRenderTable(); });
+  const paidWithKey = await rowIds();
+  check("AI providers: a paid provider you DO have a key for stays visible, among the first",
+    paidWithKey[0] === "cerebras" && (await toggleText()) === "Show paid providers (3)", `${paidWithKey.join(",")} / ${await toggleText()}`);
+  await page.evaluate(() => { providersUsers.find((u) => u.user === "pack-builder").services.find((s) => s.provider === "cerebras").keySource = "missing"; providersRenderTable(); });
+  check("AI providers: the form says whose key it will store", (await text("#providers-form-for")).includes("Pack builder only"), await text("#providers-form-for"));
+  check("AI providers: the export of the main keys is not offered for a person", !(await shown("#providers-export-block")) && (await shown("#providers-export-user-note")), "");
+
+  await pick("checker");
+  const checkerRows = [await badge("gemini"), await badge("openrouter")];
+  check("AI providers: another user has its own keys (openrouter stored, gemini not)", checkerRows.join("|") === "NO KEY|STORED", checkerRows.join("|"));
+
+  await page.selectOption("#providers-form-id", "cerebras");
+  check("AI providers: a PAID provider shows a plain warning that it bills you; a free one does not",
+    (await shown("#providers-form-paid")) && /^This provider is paid: it bills you/.test(await text("#providers-form-paid")), await text("#providers-form-paid"));
+  await page.selectOption("#providers-form-id", "gemini");
+  check("AI providers: ...and the free one shows none", !(await shown("#providers-form-paid")), "");
+  const hint = await text("#providers-form-hint");
+  check("AI providers: the environment variable named is the user's own, and it sits in a fold",
+    hint.includes("NPDEV_EXTERNALAI_GEMINI_CHECKER_API_KEY") && (await page.$eval("#providers-form-hint", (e) => !e.closest("details").open)), hint);
+  await page.fill("#providers-form-key", "FIXTURE-NOT-A-KEY-0123456789");
+  await page.click("#providers-form-save");
+  await page.waitForTimeout(300);
+  let calls = await page.evaluate(() => window.__providerCalls);
+  const added = calls.find((c) => c.cmd === "providers_add");
+  check("AI providers: saving sends the key for the picked user only, and the page keeps no copy",
+    added && added.provider === "gemini" && added.account === "checker" && added.keyLength === 28
+      && (await page.inputValue("#providers-form-key")) === "" && !(await page.content()).includes("FIXTURE-NOT-A-KEY"),
+    JSON.stringify(added));
+  check("AI providers: the status line says whose key was stored", (await text("#providers-status")).includes("Checker"), await text("#providers-status"));
+
+  await page.click('#providers-list [data-providers-test="openrouter"]');
+  await page.waitForTimeout(200);
+  await page.evaluate(() => { document.querySelector('#providers-list [data-providers-remove="openrouter"]').closest("details").open = true; });
+  await page.click('#providers-list [data-providers-remove="openrouter"]');
+  await page.waitForTimeout(300);
+  calls = await page.evaluate(() => window.__providerCalls);
+  check("AI providers: Test and Remove key act on the picked user's account",
+    calls.some((c) => c.cmd === "providers_test" && c.provider === "openrouter" && c.account === "checker")
+      && calls.some((c) => c.cmd === "providers_remove" && c.provider === "openrouter" && c.account === "checker"),
+    JSON.stringify(calls));
+
+  await pick("");
+  await page.fill("#providers-form-key", "FIXTURE-NOT-A-KEY-0123456789");
+  await page.click("#providers-form-save");
+  await page.waitForTimeout(300);
+  calls = await page.evaluate(() => window.__providerCalls);
+  const mainAdd = calls.filter((c) => c.cmd === "providers_add").pop();
+  check("AI providers: with the main key picked, saving sends no account", mainAdd && mainAdd.account === null, JSON.stringify(mainAdd));
+  check("AI providers: back on the main key the export section returns", (await shown("#providers-export-block")) && !(await shown("#providers-export-user-note")), "");
+
+  await pick("pack-builder");
+  await page.selectOption("#lang-picker", "pt");
+  await page.waitForTimeout(250);
+  const ptWhose = `${await text("#providers-whose-title")} / ${chipText ? await text('#providers-people [data-person=""]') : ""} / ${await text('#providers-people [data-person="pack-builder"]')}`;
+  check("AI providers: Whose keys and its explanation read in Portuguese",
+    ptWhose.includes("De quem são as chaves") && ptWhose.includes("Chave principal") && ptWhose.includes("2 chaves guardadas"), ptWhose);
+  check("AI providers: the paid-providers button reads in Portuguese", (await toggleText()) === "Mostrar provedores pagos (4)", await toggleText());
+  await page.selectOption("#lang-picker", "en");
+  await page.waitForTimeout(200);
+  await pick("");
+  await page.evaluate(() => aiShowView("uses"));
+  const usesNotes = await page.$$eval("#ai-uses-list tbody tr", (rows) => rows.map((r) => [r.querySelector("b").textContent, (r.querySelector(".providers-train.yes") || {}).textContent || ""]));
+  check("AI uses: a feature whose fallback chain reaches a provider that trains on prompts says which one",
+    usesNotes.length === 4 && usesNotes.every(([, note]) => note === "may train on prompts: gemini"), JSON.stringify(usesNotes));
+  await page.evaluate(() => { window.__aiScreen = false; aiShowView("users"); });
+}
 await page.selectOption("#lang-picker", "pt");
 await page.waitForTimeout(200);
 const ptLabel = await page.textContent('.tabs .place[data-place="apps"]');

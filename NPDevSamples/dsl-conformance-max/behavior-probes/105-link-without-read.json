@@ -1,0 +1,127 @@
+{
+  "probes": [
+    {
+      "id": "cf-link-without-read-lets-a-writer-point-at-a-row-it-cannot-read",
+      "keywords": [
+        "field.reference",
+        "conceptAccess.read"
+      ],
+      "description": "REG-372: WidgetVaultBox may be read only by a WAREHOUSEMANAGER. WidgetVaultSlip points at it twice: blindBoxId declares linkWithoutRead, strictBoxId does not. ${key_alice} (a plain USER) cannot read the box, so pointing strictBoxId at it is refused 422 bond_target_not_found (REG-336), while blindBoxId accepts the same id and the pointer then shows only its LABEL through the label route. The controls: a blind pointer at an id that names no row is still refused (existence is checked), and so is one at a row of another tenant (the tenant boundary holds). The flag opens ONE field, never the sibling.",
+      "steps": [
+        {
+          "name": "a warehouse manager creates the box",
+          "apiKey": "${key_warehousemanager}",
+          "method": "POST",
+          "path": "/api/concepts/widget_vault_boxes",
+          "body": {
+            "label": "vb-${rand}"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "boxId": "$.id",
+            "boxLabel": "$.label"
+          }
+        },
+        {
+          "name": "control: alice may not read the box (the strict sibling field is refused like a missing row)",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_vault_slips",
+          "body": {
+            "note": "strict-${rand}",
+            "strictBoxId": "${boxId}"
+          },
+          "expect": {
+            "status": 422,
+            "json": {
+              "$.code": "bond_target_not_found",
+              "$.path": "strictBoxId"
+            }
+          }
+        },
+        {
+          "name": "alice points the linkWithoutRead field at the same box and is accepted",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_vault_slips",
+          "body": {
+            "note": "blind-${rand}",
+            "blindBoxId": "${boxId}"
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "slipId": "$.id"
+          }
+        },
+        {
+          "name": "the pointer shows alice only the box's label",
+          "apiKey": "${key_alice}",
+          "method": "GET",
+          "path": "/api/concepts/_labels?from=WidgetVaultSlip.blindBoxId&ids=${boxId}",
+          "expect": {
+            "status": 200,
+            "text": "${boxLabel}"
+          }
+        },
+        {
+          "name": "control: a blind pointer at an id that names no row is still refused",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/concepts/widget_vault_slips",
+          "body": {
+            "note": "dangling-${rand}",
+            "blindBoxId": "${uuid}"
+          },
+          "expect": {
+            "status": 422,
+            "json": {
+              "$.code": "bond_target_not_found",
+              "$.path": "blindBoxId"
+            }
+          }
+        },
+        {
+          "name": "control: a blind pointer from another tenant cannot reach the box",
+          "apiKey": "${key_othertenant}",
+          "method": "POST",
+          "path": "/api/concepts/widget_vault_slips",
+          "body": {
+            "note": "foreign-${rand}",
+            "blindBoxId": "${boxId}"
+          },
+          "expect": {
+            "status": 422,
+            "json": {
+              "$.code": "bond_target_not_found",
+              "$.path": "blindBoxId"
+            }
+          }
+        },
+        {
+          "name": "cleanup slip",
+          "apiKey": "${key_alice}",
+          "method": "DELETE",
+          "path": "/api/widget_vault_slips/${slipId}",
+          "always": true
+        },
+        {
+          "name": "cleanup box",
+          "apiKey": "${key_warehousemanager}",
+          "method": "DELETE",
+          "path": "/api/widget_vault_boxes/${boxId}",
+          "always": true
+        }
+      ]
+    }
+  ]
+}

@@ -140,7 +140,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     who = ap.add_mutually_exclusive_group()
     who.add_argument("--provider", help="provider[=model][,provider[=model]...] (failover in that order), as run_bench.py")
-    who.add_argument("--profile", help="an `npdev ai` profile (its fallbacks fail over in order)")
+    who.add_argument("--preset", help="an `npdev ai` preset (its fallbacks fail over in order)")
     ap.add_argument("--effort", default=None, help="effort level; refused unless the model declares it")
     ap.add_argument("--allow-paid", action="store_true")
     ap.add_argument("--slice", dest="slices", action="append", help="slice id (repeatable; default: the newest slice per pack)")
@@ -174,13 +174,13 @@ def main(argv=None) -> int:
                 backend = backends.build_provider_backends(args.provider, args.allow_paid, args.model_timeout,
                                                            effort=args.effort, max_tokens=args.max_tokens, backoff=patience)
             else:
-                backend = backends.ProfileBackend(aicfg.load(), args.profile or "fast", args.allow_paid, args.model_timeout,
+                backend = backends.PresetBackend(aicfg.load(), args.preset or "fast", args.allow_paid, args.model_timeout,
                                                   max_tokens=args.max_tokens, backoff=patience)
         except (backends.BackendRefused, aicfg.AiConfigError) as exc:
             print(f"REFUSED: {exc}", file=sys.stderr)
             return 2
     bench_root = Path(args.out_root) if args.out_root else build_root / "ai-bench"
-    label = "dry" if args.dry_run else (args.provider or args.profile or "fast").split(",")[0].split("=")[0]
+    label = "dry" if args.dry_run else (args.provider or args.preset or "fast").split(",")[0].split("=")[0]
     run_id = args.run_id or f"pack-slice-api-{sl._slug(label)}-{time.strftime('%Y%m%dT%H%M%S')}"
     run_dir = bench_root / run_id
     run_dir.mkdir(parents=True, exist_ok=True)

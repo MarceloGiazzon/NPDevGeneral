@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://npdev.dev/schemas/ai/ai-config.schema.json",
-  "title": "NPDev AI configuration (providers, models, profiles, bindings)",
-  "description": "ONE schema for both layers: the catalogue NPDev ships (NPDevCli/ai-providers.json) and the user's own overlay (~/.config/NPDev/ai.json, or %APPDATA%\\NPDev\\ai.json; NPDEV_AI_CONFIG overrides the path). An overlay entry whose id matches a shipped one overrides only the fields it sets, so only ids are required here; completeness and every cross-reference (a profile naming an unknown model, a protocol no client implements) are checked on the MERGED view by NPDevCli/npdev_ai_config.py. Neither file ever holds a secret: keys live in the OS key store (`npdev providers`).",
+  "title": "NPDev AI configuration (providers, models, presets, bindings)",
+  "description": "ONE schema for both layers: the catalogue NPDev ships (NPDevCli/ai-providers.json) and the user's own overlay (~/.config/NPDev/ai.json, or %APPDATA%\\NPDev\\ai.json; NPDEV_AI_CONFIG overrides the path). An overlay entry whose id matches a shipped one overrides only the fields it sets, so only ids are required here; completeness and every cross-reference (a preset naming an unknown model, a protocol no client implements) are checked on the MERGED view by NPDevCli/npdev_ai_config.py. Neither file ever holds a secret: keys live in the OS key store (`npdev providers`).",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion"],
@@ -24,7 +24,7 @@
     },
     "providers": { "type": "array", "items": { "$ref": "#/$defs/provider" } },
     "models": { "type": "array", "items": { "$ref": "#/$defs/model" } },
-    "profiles": { "type": "array", "items": { "$ref": "#/$defs/profile" } },
+    "presets": { "type": "array", "items": { "$ref": "#/$defs/preset" } },
     "spend": {
       "description": "The spend guard. A paid call (kind paid, or a non-free model id on a freeModelSuffix provider) is refused unless its feature is opted in here, or a direct call passes --allow-paid. With a monthly cap, a model of unknown price is refused too, because the cap could not be enforced on it. Never shipped: the default is no paid spend, and a $10 monthly cap once a feature opts in (owner decision D2); monthlyCapUsd null means no cap.",
       "type": "object",
@@ -39,7 +39,7 @@
       }
     },
     "bindings": {
-      "description": "Which profiles a feature uses, in failover order. An overlay binding replaces the shipped one for that feature.",
+      "description": "Which presets a feature uses, in failover order. An overlay binding replaces the shipped one for that feature.",
       "type": "object",
       "propertyNames": { "pattern": "^(prompter|scrap-assistant|bench|review|tester|app:[a-z0-9][a-z0-9-]*)$" },
       "additionalProperties": {
@@ -89,6 +89,9 @@
         "signupUrl": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "defaultModel": { "anyOf": [{ "type": "string" }, { "type": "null" }], "description": "A models[] id of this provider, or null when the account decides (run discovery)." },
         "freeModelSuffix": { "type": "string", "description": "Only model ids ending with this are free on this endpoint; any other is billed." },
+        "freeModels": { "type": "array", "items": { "type": "string" }, "description": "Model ids that are free on a freeModelSuffix provider although they do not end with the suffix (a stable alias the provider itself rotates over free models)." },
+        "dataUse": { "enum": ["any", "synthetic-only"], "description": "synthetic-only: only a workload that declares its prompts carry no real data may call this provider (bench, or a caller that passes synthetic). A keyless hosted provider must be synthetic-only. Default: any." },
+        "trainsOnPrompts": { "enum": [true, false, "unknown"], "description": "Does the provider, on the tier NPDev uses, train its models on your prompts? true: its own terms say so (a free tier often does). false: its terms say it does not. \"unknown\": not read or not stated; counts as true. A keyless local provider is false when the field is left out; any other provider left out is \"unknown\"." },
         "appVendor": { "type": "boolean", "description": "Generated apps' external-ai-http adapter may use it." },
         "disabled": { "type": "boolean" },
         "notes": { "type": "string" }
@@ -124,8 +127,8 @@
         "notes": { "type": "string" }
       }
     },
-    "profile": {
-      "description": "A named, ready-to-use setting: provider + model + effort + limits, with optional fallback profiles.",
+    "preset": {
+      "description": "A named, ready-to-use setting: provider + model + effort + limits, with optional fallback presets.",
       "type": "object",
       "additionalProperties": false,
       "required": ["name"],

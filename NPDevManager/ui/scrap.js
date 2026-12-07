@@ -452,8 +452,8 @@ async function openAssistant(runId) {
   // `npdev ai`, with the key from the AI Providers tab. A missing key is reported by the send itself.
   document.getElementById("assistant-state").textContent = config.configured
     ? `provider: ${config.kind}${config.profile ? " · " + config.profile : ""}${config.model ? " · " + config.model : ""}`
-    : "provider: NPDev AI (the scrap-assistant binding — keys in the AI Providers tab, profiles via `npdev ai bind " +
-      "scrap-assistant <profile>`). You can also write the routine by hand in the JSON tab.";
+    : "provider: NPDev AI (the scrap-assistant binding — keys in the AI Providers tab, presets via `npdev ai bind " +
+      "scrap-assistant <preset>`). You can also write the routine by hand in the JSON tab.";
   document.getElementById("assistant-send").hidden = false;
   // AIP-4 (4.3): for the `ai` kind, this run's profile and effort -- picked, never typed.
   const aiKind = !config.configured || config.kind === "ai";
@@ -461,8 +461,8 @@ async function openAssistant(runId) {
   if (aiKind) {
     const select = document.getElementById("assistant-profile");
     const previous = select.value || config.profile || "";
-    const profiles = await sInvoke("ai_command", { args: ["profiles"] }).catch(() => ({ profiles: [] }));
-    select.innerHTML = `<option value="">scrap-assistant binding</option>` + (profiles.profiles || [])
+    const presets = await sInvoke("ai_command", { args: ["presets"] }).catch(() => ({ presets: [] }));
+    select.innerHTML = `<option value="">scrap-assistant binding</option>` + (presets.presets || [])
       .filter((p) => !p.disabled)
       .map((p) => `<option value="${sEsc(p.name)}">${sEsc(p.name)} · ${sEsc(p.provider)}/${sEsc(p.model)}</option>`)
       .join("");
