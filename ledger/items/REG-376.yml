@@ -1,0 +1,50 @@
+id: REG-376
+title: >-
+  GET /api/admin/packs/install-intents answers 500 "Failed to read pack install intents" on EVERY page load of an in-memory app: the generated
+  GeneratedPackCatalogController chose the durable npdev_pack_install_intent table by `DataSource != null`, but the step0/trial sandbox boots JPA over an
+  EMPTY H2 for an InMemory-engine model (a DataSource exists, the table never does)
+type: BUG
+severity: MEDIUM
+status: DONE
+opened: 2026-12-08
+closed: 2026-12-08
+verification: VERIFIED_LIVE
+source: >-
+  Found live 2026-12-08 on the generated sample app dsl-conformance-max (in-memory storage, profiles dev,step0,trial): the admin pack-catalog panel
+  (static-assets/business-ui/views/admin-panels.js:33) calls the endpoint on every load. Same family as REG-374 (the in-memory storage mode is decided by
+  the host flag npdev.storage.mode, never by the presence of a JPA/JDBC resource).
+surface: generator/business-ui + kernel/runtime-support
+files:
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/business-ui-pack-catalog-controller.mustache
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/PackInstallIntentStorage.java
+  - NPDevKernel/adapters/runtime-support/src/test/java/com/npdev/runtime/support/PackInstallIntentStorageTest.java
+  - NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/BusinessUiEmitterPackCatalogExportTest.java
+detail: |
+  CAUSE (read in the template, confirmed by the symptom). The controller's two routes (GET install-intents, POST {alias}/install-intent) both asked
+  `dataSourceProvider.getIfAvailable() != null` to pick the durable table; its own comment says the file fallback applies "only when this app's engine has no
+  physical database at all", but an in-memory app on the step0/trial sandbox DOES have a DataSource (autoconfigure.exclude is emptied, an empty H2 boots).
+  The table npdev_pack_install_intent is a JDBC-engine table (an InMemory-engine model gets flyway.enabled=false and ddl-auto=none, so the H2 holds NO
+  internal table), so readIntentsFromDatabase threw SQLException and the route answered 500; the POST would have failed the same way on the INSERT.
+  FIX. New kernel/runtime-support predicate PackInstallIntentStorage.usesDatabase(dataSource, storageMode): true only when the host runs a JDBC storage
+  mode (npdev.storage.mode, default in-memory, compared the way NpdevCapabilityBindingConfig compares it for REG-374) AND a DataSource exists AND the intent
+  table is really there (java.sql.DatabaseMetaData.getTables, no dialect SQL); anything else, including a JDBC app whose schema does not hold the table yet
+  and a database that cannot be probed, uses the local intents file, whose absence is an empty list. The template injects
+  @Value("${npdev.storage.mode:in-memory}") and both routes ask the predicate. "Nothing recorded yet" is therefore an empty list with durable=false,
+  never a 500.
+  PROOF. Unit (runtime-support, real H2): PackInstallIntentStorageTest. Generator: BusinessUiEmitterPackCatalogExportTest.
+  installIntentStorageIsDecidedByTheStorageModeNotByDataSourcePresence (the emitted controller).
+  PROGRESS 2026-12-08 (code + unit proof; live proof pending). RED first: the generator test failed on the unchanged template (must read the same
+  npdev.storage.mode). GREEN: BusinessUiEmitterPackCatalogExportTest 2 of 2; PackInstallIntentStorageTest 6 of 6. RED proven for the predicate: mutated to the
+  old `dataSource != null` semantics, 4 of the 6 failed (source restored byte-identical, marker grep 0). The edited controller was compile-checked inside a
+  scratch copy of an assembled app (the helper copied beside it as a stand-in for the restaged jar). The new class is in runtime-support: restage the runtime
+  jars (scripts/appgen/Rebuild-And-Restage.ps1) before regenerating an app, or the generated controller will not compile.
+  LIVE PROOF 2026-12-08 (runtime jars restaged, dsl-conformance-max regenerated and booted with Start-App.ps1, profiles dev,step0,trial, in-memory storage,
+  admin API key): GET /api/admin/packs/install-intents -> HTTP 200 {"intents":[],"durable":false} (it was 500 before); POST /api/admin/packs/approvals/install-intent
+  -> HTTP 200 recorded=true recordedDurably=false configWritten=false (the config.json include target does not exist in the Build tree, so no repo file is touched);
+  the next GET lists {"alias":"approvals",...}. Still green on the third boot of the day. Not exercised live: the durable=true branch (a JDBC app with the table) --
+  covered by PackInstallIntentStorageTest against a real H2.
+guard:
+  kind: test
+  ref: NPDevKernel/adapters/runtime-support/src/test/java/com/npdev/runtime/support/PackInstallIntentStorageTest.java
+  asserts: an in-memory app over an empty H2, a JDBC app whose schema lacks the table, a missing DataSource and an unprobeable database all use the intents file; only a JDBC mode with the table present uses the database; the host flag wins even when the table exists
+  provenRed: true

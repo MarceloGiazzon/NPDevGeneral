@@ -1,0 +1,24 @@
+id: REG-382
+title: >-
+  A concept page with gadgets fetches each gadget's query about ten times on one landing, instead of once
+type: BUG
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-09
+verification: NOT_VERIFIED
+source: >-
+  Seen in the network log of the N2 (Home view) browser matrix on the scratch app fe-n2, 2026-12-09: landing on a concept
+  page re-requested each right-rail gadget query about 10 times. Pre-existing (not caused by N2's renderGadgetsInto, which
+  only reuses the rail's renderer), out of the N2 scope.
+surface: generator/shell-gadgets
+files:
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/shell.js.mustache
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/business-ui-app.mustache
+detail: |
+  WHAT. One navigation to a concept page triggers repeated gadget renders (likely one per route/filter/manifest event that
+  calls the rail repaint), and each render issues its query again. Cost: N x the server work per page view and visible
+  flicker on slow links.
+  FIX DIRECTION. Count the repaint triggers on one landing; coalesce them (one repaint per animation frame / per route
+  change) and cache a gadget's result per (gadget, filter state) for the life of the page.
+  PROOF. A browser probe that counts requests per gadget query on one landing: exactly 1 (and 1 more after a filter
+  change); a guard that fails when the count is above 1.

@@ -141,7 +141,7 @@ processes, screens, permissions, and how it all changes over time.
 | Feature | What it does for you |
 |---|---|
 | **`$ref` entries** | split a large model across files: an entry of any array may be `{"$ref": "file.json"}` |
-| **`packs`** | reusable model modules shared across applications, resolved locally or from a git coordinate and locked in `npdev.lock`. Built in: `identity`, `workspace`, `approvals`, `contacts`, `helpdesk`, `inventory`, `leave`, `notification`, `purchasing`, `sales`, `tracing`. A pack's `requires` must be met by the app's `provides` |
+| **`packs`** | reusable model modules shared across applications, resolved locally or from a git coordinate and locked in `npdev.lock`. Built in: `identity`, `workspace`, `approvals`, `contacts`, `helpdesk`, `inventory`, `leave`, `notification`, `products`, `purchasing`, `sales`, `tracing`, and the demo `project-tracker-demo`. A pack's `requires` must be met by the app's `provides` |
 | **`modules`** (bounded contexts) | partition a big model into named contexts with **explicit `imports`** — so one team's `Order` is not another's |
 | **`physicallyIsolate`** | opt in to context-qualified table names when two contexts genuinely need separate tables |
 | **`propertyScopes` / `properties`** | configuration that **cascades** — each property has a model `default`, overridden per tenant and per user (there is no runtime "global" scope); resolution order is declared |

@@ -1,0 +1,51 @@
+id: REG-377
+title: >-
+  Every panelDataSource.onRowLoad answers 503 'onRowLoad procedure X must return a "rows" list; got: nothing' (WidgetOrderReviewPanel on dsl-conformance-max):
+  PanelRuntime.applyRowLoad reads `state.rows` from the procedure result, but since procedures became flows a ProcedureRunner result carries the flow's
+  answer only as `state.return` -- the failure is NOT specific to an empty page
+type: BUG
+severity: MEDIUM
+status: DONE
+opened: 2026-12-08
+closed: 2026-12-08
+verification: VERIFIED_LIVE
+source: >-
+  Found live 2026-12-08 on the generated sample app dsl-conformance-max: GET /api/runtime/metadata/ui/panels/WidgetOrderReviewPanel -> 503, server log
+  "Panel dataSource orders onRowLoad procedure EnrichWidgetOrderRowsProcedure must return a "rows" list; got: nothing". First read as the empty-list case
+  (WidgetOrder has no rows on a fresh app); reading the code showed the cause is wider.
+surface: runtimehost/panel-runtime
+files:
+  - NPDevRuntimeHost/src/main/java/com/finalexec/npdev/service/PanelRuntime.java
+  - NPDevRuntimeHost/src/test/java/com/finalexec/PanelRuntimeOnRowLoadTest.java
+detail: |
+  CAUSE (confirmed by code reading, and by a test that runs the REAL flow engine). ProcedureRunner.execute(String, ...) runs only flows now (procedures[]
+  became flows, FORM P3-T5c) and answers in the procedure result shape with the flow's output as `state.return` and NOTHING else in the state
+  (ProcedureRunner.toProcedureResult; docs/FLOWS.md "stage 3"). PanelRuntime.applyRowLoad still read `result.state().get("rows")` -- the key the old
+  DefaultProcedureExecutor state had because a step's `output: "rows"` landed there. For a flow that key is never present, so the answer was "got: nothing"
+  for EVERY onRowLoad, with rows or without: the empty WidgetOrder page only made it visible (the sibling reads, dataSource.procedure and the action
+  result, were already ported: PanelRuntime reads state.return at :456 and :527). The old unit test stubbed the runner with the legacy `{rows: ...}` state,
+  so it never saw it. The data source's own contract (docs/archive/programme-history/MOVE6_TYPED_SURFACE_PLAN.md section 4) is output { "rows": [...] } in
+  the same order and count; the conformance flow returns the bare list ($rows).
+  FIX (PanelRuntime.applyRowLoad). (1) The enriched rows are the flow's `return`: a list, or an object holding a "rows" list (the documented output shape);
+  anything else, including nothing, over real rows is still the same hard failure. (2) Zero rows never run the flow at all: there is nothing to enrich, so
+  the page is the empty list without a flow instance and a checkpoint per load, whatever the flow would have answered. The batch guarantee (same count,
+  same order, same id) is untouched.
+  PROOF. PanelRuntimeOnRowLoadTest (RuntimeHost root test, runs only inside an assembled app): aRealFlowOnRowLoadEnrichesRowsThroughTheFlowEngine and
+  aRealFlowOnRowLoadOverZeroRowsYieldsAnEmptyList run the real kernel flow over the sample's exact set+return steps; zeroRowsNeverRunTheOnRowLoadFlow;
+  the positive control aFlowThatAnswersNothingForRealRowsIsStillAHardFailure; the four stub tests moved to the real `return` shape.
+  PROGRESS 2026-12-08 (code + unit proof; live proof pending). RED first, on the unchanged PanelRuntime: PanelRuntimeOnRowLoadTest 7 of 10 failed, among them
+  aRealFlowOnRowLoadEnrichesRowsThroughTheFlowEngine (TWO rows, real flow engine: must return a "rows" list; got: nothing) -- which is what shows the
+  cause is the result shape and not the empty page. GREEN after the fix: 10 of 10, and every PanelRuntime*Test of the app (11 classes) green. Run in a
+  scratch copy of the assembled app packprobe-boleto-1-1-0 (OutsideRepo/agent-scratch/reg377/app, PanelRuntime.java byte-identical to the repo one before
+  the fix) with -PnpdevRuntimeHostLibsDir=Build/runtimehost-libs; nothing under Build/generated-finalapps was touched. This test class only runs inside an
+  assembled app. Residual: the schema description of dataSource.onRowLoad (NPDevContract/schemas/model.schema.json:4946) does not state the answer shape
+  (a bare rows list or {"rows": [...]}); docs untouched.
+  LIVE PROOF 2026-12-08 (dsl-conformance-max regenerated and booted, profiles dev,step0,trial, admin API key): GET /api/runtime/metadata/ui/panels/
+  WidgetOrderReviewPanel -> HTTP 200 with data.orders [] on a fresh app (it was 503 before). With two WidgetOrder rows created (POST /api/widget_orders -> 201,
+  orderNumber ORD-2026-0001 and ORD-2026-0002, which needed REG-378) the same GET -> HTTP 200 and data.orders holds both rows. The documentation residual above
+  (the schema description of dataSource.onRowLoad does not state the answer shape) is unchanged.
+guard:
+  kind: test
+  ref: NPDevRuntimeHost/src/test/java/com/finalexec/PanelRuntimeOnRowLoadTest.java#aRealFlowOnRowLoadEnrichesRowsThroughTheFlowEngine
+  asserts: an onRowLoad flow that echoes $input.rows returns its rows through the real flow engine (a non-empty page), and over zero rows the panel answers an empty list without running the flow; a flow that answers nothing for real rows still fails hard
+  provenRed: true

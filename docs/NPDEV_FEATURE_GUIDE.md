@@ -355,8 +355,9 @@ the app's `config.json`, under `defaults`:
 
 `ui.theme.name` is the app's default theme (a built-in, or your own `themes/<id>.json` beside
 `model.json`). `ui.theme.choices` lists the themes an end user may switch to (`*` = every bundled
-theme); empty means no picker. `ui.a11y.menu` adds text size, motion, focus, spacing, link and
-colour-blind-safe status options to the Display menu.
+theme); empty means no picker. `ui.a11y.menu` (on by default; `false` hides the menu) offers Appearance
+(Auto / Light / Dark), text size, motion, focus, spacing, link and colour-blind-safe status options in the
+Display menu.
 
 **What you get for free.** The business screens, the workbench and the sign-in, reset-password,
 invitation, change-password and security pages all follow the same theme, and the choice is

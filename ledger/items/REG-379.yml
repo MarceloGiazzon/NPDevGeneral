@@ -1,0 +1,83 @@
+id: REG-379
+title: >-
+  Manager Prompter: when the picked app's context comes from app-tree.json or info.json (no model.json beside the app), the ticked "Include the current model as context"
+  box changes nothing -- the composed "create" prompt holds none of the app's model (33,024 characters, same as with no key); and Generate pressed while a context load is
+  still running answers "could not find this app's model"
+type: BUG
+severity: LOW
+status: DONE
+opened: 2026-12-09
+closed: 2026-12-09
+source: >-
+  Found by Agent A while driving the real Manager prompter for the last open proof of REG-375 (2026-12-09, throw-away WebView2 profile, Playwright connectOverCDP, live
+  simple-product-h2local app); older than REG-375 (the same code path existed before the Super User key was added). Evidence: check B3 of
+  D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\frontend\reg375-live-2026-12-09\manager\result.json and the screenshots beside it.
+surface: manager/prompter
+files:
+  - NPDevManager/ui/prompter.js
+  - NPDevManager/ui/index.html
+  - NPDevManager/ui/i18n/pt.json
+  - scripts/quality/check-manager-ui-render.mjs
+  - NPDevManager/src/main.rs
+detail: |
+  SYMPTOM 1 (the dead checkbox). prompter_app_context (main.rs) answers with a context whose `source` is model.json (read from disk beside the app), app-tree.json (fetched
+  from the running app with the Super User key, REG-375) or info.json (names and routes only, no key). buildPrompterPrompt (NPDevManager/ui/prompter.js, the `changing`
+  constant) set the intent to "change" ONLY when `context.source === "model.json"` and the "Include the current model as context (concepts, fields, flows)" box was ticked;
+  relay_prompt (main.rs) reads the model text from disk ONLY for intent "change". So with source app-tree.json or info.json the box was ticked, the note said "model context
+  from app-tree.json", and the prompt that went to the chat AI was a "create" prompt carrying none of the app's model -- identical in size to the one composed with no key.
+  The context fetched with the key only fed the note, the app name and the box state.
+  WHEN IT IS REACHED. Rarely: an ordinary AppGen app directory (...\App with a sibling Input\model.json), the one the picker lists, resolves to source model.json first, so the
+  key and app-tree.json matter only for an app whose model is not on this machine. That is why the severity is LOW; it is also why nobody saw it.
+  SYMPTOM 2 (race). Clicking Generate while a context load was still running (the old source with the new app picked) answered "could not find this app's model": relay_prompt
+  looked for model.json beside an app that has none.
+  SYMPTOM 3 (non-expert wording). The note showed file names ("model.json", "app-tree.json", "info.json") and the Manager never said how to get the full model, which the
+  generated agent-prompter.html page does (its names-only notice and Check button, agentprompter.target.detectedNamesOnly).
+resolution: >-
+  FIXED 2026-12-09, UI only (the Rust command was not touched; the Manager UI is embedded, so the exe was rebuilt: version 0.13.55 already carried by the working tree).
+  CHOICE (b) for BOTH app-tree.json and info.json, not (a): a change prompt is only useful if its answer can be applied, and the Prompter applies an answer by writing over
+  the app's own saved model (apply_validated_model needs model_dir_of_app, i.e. an Input\model.json or a <name>-app sibling), which an app known only from its running copy
+  does not have; so handing the fetched app-tree text to relay_prompt would have offered a change whose answer cannot be applied. relay_prompt's own comment also insists the
+  AI is shown the real saved file and not a re-serialisation of it, and the app-tree Model section is a re-serialisation. For info.json (names only) (b) is the answer in any case.
+  WHAT CHANGED. NPDevManager/ui/prompter.js: describePrompterContext(context) is the one table from the context source to "can a change be asked for" and the person's words
+  (model.json -> "Using this app's saved model."; app-tree.json -> "The full model of this app was read from the running app." plus the reason "This computer has no saved copy of
+  this app's model to change, so the prompt will ask for a new app."; info.json -> "Only the names of this app's parts are known, not their fields." plus "Without the fields a
+  change cannot be asked for, so the prompt will ask for a new app."; no context -> the old sentence); prompterIntent(state, includeChecked) is the one function that decides
+  "change" or "create" for BOTH the box and the prompt (change only for source model.json AND a context read for the app now picked AND the box ticked), so the two cannot
+  disagree again; the box is UNticked and off whenever a change cannot be asked for. The race: every context read starts by forgetting the previous context (and the app it was
+  read for), a request counter drops the late answer to an earlier pick (name, note, box and context stay the last pick's), Generate and Copy are off while a read runs, and
+  buildPrompterPrompt (which Send and the AI loop also call) waits for a running read instead of composing from the app picked before. NPDevManager/ui/index.html: a reason line
+  under the box (#prompter-include-why, aria-describedby). NPDevManager/ui/i18n/pt.json: the five new sentences in Portuguese with accents; the stale "model context from {path}"
+  key removed. scripts/quality/check-manager-ui-render.mjs: stubs for prompter_app_context and relay_prompt (the stub refuses a change for an app with no saved model, as the real
+  command does) and ten new checks.
+  PROOF ON THE REAL WINDOW 2026-12-09 (rebuilt D:\WorkSpace\NPDev\Build\manager-target\release\npdev-manager.exe, 2026-12-09 00:03, newer than every UI file it embeds, and the window
+  itself served the new prompter.js and the new catalogue; launched directly on a throw-away WebView2 profile and its own debug port 9334, Playwright connectOverCDP, against the
+  live simple-product-h2local app on port 8096; every composing click asserted the picker was the scratch app; evidence in
+  D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\frontend\reg379-fix-2026-12-09\live-after\, 44 PASS, 0 FAIL, 1 INFO): (iii) POSITIVE CONTROL, a real app directory with Input\model.json:
+  source model.json, box ticked and on, the prompt is a CHANGE prompt carrying the model byte-for-byte as on disk, as before; (i) source app-tree.json (a junction to the app with no
+  Input beside it, Super User key present; the fetched context held priceCents, weightGrams and lotCode): box unticked and off, the reason shown, the prompt a NEW-app one with
+  none of the fields; (ii) source info.json (key file moved aside, server still 403, then restored: sha256 identical before and after): box unticked and off, "only the names"
+  note and reason, prompt a NEW-app one; (iv) the race on the real window (the context read took 6 to 13 s on the loaded machine): the moment the next app is picked Generate and
+  Copy are off and the old context is gone, nothing is composed while the read runs (no relay session created), and afterwards the prompt is the NEW-app one with no error; the other
+  direction (an app with a saved model after one without) still gets its change prompt; (v) the same texts in the English and the Portuguese window, compared letter for letter with
+  accents, no file name in any of them; (vi) the Super User key scan (DOM html and text, localStorage, sessionStorage, cookies, indexedDB names, prompterState, console, all 8 composed
+  prompts, and the webview profile files, Manager logs and relay sessions of the run) found nothing. BEFORE the fix, the same driver on a copy of the old exe (live-before\) reproduced
+  all three symptoms on the real window: box ticked and on with the app-tree.json and info.json notes, a 33,024-character create prompt with none of the fields, and "could not compose
+  the prompt: could not find this app's model" when Generate was pressed while the read ran. Cleanup: scratch app stopped, junction removed, key file identical, 8 + 7 relay sessions
+  aborted, profiles deleted, ports 8096 and 9334 free.
+  CHECKS. scripts/quality/check-manager-ui-render.mjs 479/479 on the fixed tree (an earlier run under heavy machine load showed 478/479: the unrelated 300 ms wait of "browser AI: in
+  Portuguese the app that runs is announced" had not elapsed; it passed in the next runs); check-manager-i18n.py OK (454 static strings, ratchet 0); check-manager-version-bump.py OK.
+  GUARD RED PROVEN on a scratch copy (mutation-scratch\ in the evidence folder: the whole render check with only prompter.js put back to the pre-fix HEAD version): 471/479, eight
+  of the ten new checks FAIL (box ticked for a context that cannot carry a change, file names in the note, Generate not off while reading, a change composed for the wrong app,
+  a late answer overwriting the last pick, Portuguese texts missing); the repo's prompter.js was never touched by the mutation (sha256 7ba57e23... fixed, scratch 081f9a58... = HEAD).
+  NOT RUN. No Rust test or cargo check (main.rs untouched); no Gradle; the full run-all-gates; the owner's own Manager window (it was not running; nothing was installed over it);
+  the Ask-AI (browser AI) screen has its own picker and was not changed. NOT DONE ON PURPOSE: the Manager still has no equivalent of the generated page's Check button to upgrade a
+  names-only context with a key -- owner decision if wanted.
+verification: VERIFIED_LIVE
+guard:
+  kind: test
+  ref: scripts/quality/check-manager-ui-render.mjs#settledContext
+  asserts: >-
+    the Prompter's box and prompt follow the context source: model.json gives a ticked box and a CHANGE prompt to that app; app-tree.json, info.json and no context give an unticked, disabled box
+    with the reason in words (no file name, English and Portuguese with accents) and a NEW-app prompt with no app folder sent; unticking keeps a change off; while an app's context is being read
+    Generate and Copy are off, nothing is composed, and the prompt afterwards is the one for the app now picked; a slow answer for an earlier pick never overwrites the last pick
+  provenRed: true

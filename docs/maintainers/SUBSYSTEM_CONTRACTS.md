@@ -64,6 +64,16 @@ directories. Only the marker's existence is ever tested; nothing parses its cont
 stay discoverable. For "is this a generated app?", use `npdev_monitor.discovery_rule()` rather than
 testing the marker yourself.
 
+### An app's definition files are Super-user-only and carry no machine path
+
+`app-files.json`, `app-tree.json` and `app-tree-v2.json` (static files the tree pages fetch) hold the content of every file of the
+definition, so `AppSourceGuardFilter` (`com.finalexec.config`, a filter, not a controller) serves them only on the LIVE
+`X-Super-User-Key` path -- ADMIN is no gate in an `auth.mode=none` app. The pages send the key `control-panel`/`verification` keep in
+`localStorage["npdev.controlpanel.key"]`. The three emitters (`npdev_static_pages.py`, `New-AppTreePage.ps1`, `New-AppTreePageV2.ps1`)
+also rewrite every absolute machine path to `schemas/...` or `<local-path>/<last segment>` (token `npdev-neutral-machine-path`).
+**A new emitted file that carries definition content must be added to the filter's `PROTECTED_FILE_NAMES`** and to the three scrubs;
+twin-pair rules `app-source-json-emitted-and-guarded` and `neutral-machine-path-three-emitters` pin both.
+
 ## The agent proxy
 
 Lets a generated app's `agent-prompter.html` send its composed prompt without the browser ever

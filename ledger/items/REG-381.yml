@@ -1,0 +1,26 @@
+id: REG-381
+title: >-
+  Shell right-rail gadgets fail three structural axe rules: the chart legend is not a valid list (list), a legend item
+  carries a role its element may not have (aria-allowed-role), and the donut svg has no accessible name (svg-img-alt)
+type: BUG
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-09
+verification: NOT_VERIFIED
+source: >-
+  Found by the C4 and N2 browser proofs of 2026-12-09 (axe on the scratch apps fe-c4 and fe-n2, every theme and mode): after
+  C4 removed every color-contrast violation, these three structural rules were the only ones left, all on the gadget markup
+  the shell draws (pre-existing, out of the C4/N2 scope).
+surface: generator/shell-gadgets
+files:
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/shell.js.mustache
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/shell.css.mustache
+detail: |
+  WHAT. axe serious findings on any page that shows a chart gadget (right rail, or the Home dashboard of N2):
+  (1) `list` -- the legend list holds children that are not <li> (or the <ul> carries a role that removes list semantics);
+  (2) `aria-allowed-role` -- a legend entry sets a role its element type does not allow;
+  (3) `svg-img-alt` -- the donut <svg role="img"> has no title/aria-label, so a screen reader announces an unnamed image.
+  FIX DIRECTION. Build the legend as a plain <ul><li> (no extra roles), and give the donut svg an aria-label that names the
+  gadget and its values (a translated catalogue id, REG-349), or mark it aria-hidden with the legend as the accessible text.
+  PROOF. axe-check on a page with a chart gadget: zero `list`, `aria-allowed-role`, `svg-img-alt`; then ratchet
+  scripts/policy/a11y-baseline.json down for the routines that render gadgets.

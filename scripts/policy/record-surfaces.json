@@ -4,13 +4,13 @@
   "entries": [
     {
       "path": "NPDevGenerator/.../npdev-templates/business-ui-app.mustache",
-      "approxSizeKB": 200,
-      "note": "Was 169 KB; grown to ~260 KB by R7.6/R7.8/R7.10/R8.11 (CSV import, bulk actions, responsive pass, extension-contributed field ordering) -- policy entry refreshed 2026-08-19, was never updated as those items landed. Carving moved parts out since; 157 KB was the claim until 2026-11-30, when the label-only reference lookup (loadReferenceLabel fallback) took the file from 195 KB to 200 KB and the claim was 28% stale."
+      "approxSizeKB": 255,
+      "note": "Was 169 KB; grown to ~260 KB by R7.6/R7.8/R7.10/R8.11 (CSV import, bulk actions, responsive pass, extension-contributed field ordering) -- policy entry refreshed 2026-08-19, was never updated as those items landed. Carving moved parts out since; 157 KB was the claim until 2026-11-30, when the label-only reference lookup (loadReferenceLabel fallback) took the file from 195 KB to 200 KB and the claim was 28% stale. 255 KB since 2026-12-09: T5/T6/T7/T8/N2/N5 UI-review work (natural order, admin group, form layout, account menu, Home landing, pager)."
     },
     {
       "path": "NPDevKernel/adapters/runtime-support/.../GeneratedCrudRuntimeSupport.java",
-      "approxSizeKB": 116,
-      "note": null
+      "approxSizeKB": 146,
+      "note": "Was 116 KB; grown to ~146 KB on 2026-12-08 by the in-memory many-to-many bond junction (InMemoryBondMemberships wiring, source-in-tenant check, existence-only target check)."
     },
     {
       "path": "NPDevRuntimeHost/.../db/SchemaLifecycleExecutor.java",

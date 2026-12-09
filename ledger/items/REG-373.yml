@@ -1,0 +1,84 @@
+id: REG-373
+title: >-
+  In-memory many-to-many bond membership has no ON DELETE behaviour: deleting a bond TARGET row answers 204 where the JDBC junction
+  refuses it 422 reference_integrity_failed (restrict), and deleting the bond SOURCE row leaves its membership set behind where the
+  JDBC junction cascades it away
+type: BUG
+severity: MEDIUM
+status: DONE
+opened: 2026-12-08
+closed: 2026-12-08
+verification: VERIFIED_LIVE
+source: >-
+  Finding F2 of the read-only review of the uncommitted in-memory bond work (InMemoryBondMemberships + inMemoryStorage flag), report
+  D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\agent-reports\review-junction-bonds.md, 2026-12-08. Re-verified in the working copy on
+  2026-12-08 by code reading (nothing run): F1 (source must exist) and F3 (existence-only target check) of that review are already fixed
+  in the working copy (requireBondSourceInCallerTenant, GeneratedCrudRuntimeSupport.java:921/982; listBondMembers passes existenceOnly
+  true at :880-881); F2 is not.
+surface: kernel/runtime-support, generator/service-base, kernel/inproc-store
+files:
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/crud/bonds/InMemoryBondMemberships.java
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/inproc/InMemoryConceptStore.java
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/service-base.mustache
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/SchemaRealizationEmitter.java
+  - NPDevKernel/adapters/runtime-support/src/test/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupportBondMemberTenantScopeTest.java
+detail: |
+  WHAT THE JDBC ENGINE DOES (the contract). A many-to-many bond is a junction table whose two foreign keys carry the delete rules
+  (SchemaRealizationEmitter.appendBondConstraints): source side "ON DELETE CASCADE" (SchemaRealizationEmitter.java:1400-1408, "a junction
+  row is membership owned by its source"); target side "ON DELETE <policy>" (:1409-1417) where BondModelSupport.onDeleteSql
+  (NPDevGenerator/.../bonds/BondModelSupport.java:301-308) maps cascade -> CASCADE, nullify -> SET NULL, anything else (the default) ->
+  RESTRICT. So deleting a Product that is a member of any Catalog.productSkus is refused by the database; the generated service maps the
+  foreign-key error through GeneratedCrudRuntimeSupport.mapDataIntegrityViolation (:1650-1700, isForeignKeyViolation :1804) from
+  deleteWithIntegrityMapping (service-base.mustache:809-816) to InvariantViolationException reference_integrity_failed = HTTP 422; deleting a
+  Catalog removes its junction rows.
+  WHAT THE IN-MEMORY ENGINE DOES. Membership lives in InMemoryBondMemberships (a HashMap keyed tenant+junction+sourceId; file has only
+  list/add/remove/replace, lines 34-74 -- no delete-aware method). Its ONLY callers are the four bond methods listBondMembers :871-876,
+  addBondMember :920-923, removeBondMember :948-950, replaceBondMembers :981-988 of GeneratedCrudRuntimeSupport. Nothing on any delete path
+  touches it: service-base.mustache delete() (:428-451) calls enforceDeleteWithConceptGateway (:917-941 -> conceptGateway.delete ->
+  InMemoryConceptStore.deleteById :421-436) and deleteWithIntegrityMapping, and neither knows the map. The store's own referential rule,
+  InMemoryConceptStore.enforceReferentialIntegrity (:444-479; policy via onDeletePolicy :481-486, default "restrict"), finds referencing rows
+  by findReferencingRows (:488-494) = record.data().get(fieldName); a many-to-many field has no scalar in the row (its members are in the
+  junction / the map), so the loop never matches and the delete proceeds. The kernel module cannot see runtime-support's map, so the gap
+  cannot be closed inside InMemoryConceptStore alone.
+  CONSEQUENCES (derived from the code above, not yet run): (a) DELETE target that is a member -> 204 (JDBC 422); the membership dangles,
+  hidden at list time by the existence filter (:880) but resurrected if a row with that anchor value is created again (ids can be
+  explicit). (b) hard DELETE source -> its set stays in the map for the process lifetime (growth under create/delete churn) and reappears
+  if the same id is recreated; JDBC cascades. (c) bond declared onDelete: cascade -> memberships not removed.
+  FIX SHAPE (hook in the generated service + runtime-support, not in the kernel store).
+  1. InMemoryBondMemberships: add removeSource(tenant, junction, sourceId), hasMember(tenant, junction, target) and removeMemberEverywhere(tenant,
+     junction, target) (a scan, or a second index by target).
+  2. GeneratedCrudRuntimeSupport: add beforeConceptDelete(conceptName, id, ctx) -- in-memory only (inMemoryBusinessData()); for every M2M bond whose
+     target concept is conceptName with policy restrict, if id is a member in the caller's tenant throw InvariantViolationException
+     reference_integrity_failed (the same detail the scalar in-memory path gives) -- and afterConceptDelete(conceptName, id, ctx): drop the sets
+     the concept owns as a source, and remove id from the sets of cascade (and nullify, which for a junction PK means remove) target bonds.
+  3. service-base.mustache delete(): call beforeConceptDelete BEFORE enforceDeleteWithConceptGateway (:446, which deletes the row in the in-memory
+     store) and afterConceptDelete after deleteWithIntegrityMapping (:451), for a HARD delete only -- a JDBC soft delete is an UPDATE, no foreign
+     key fires and the junction rows survive a restore (decide and write down if the scalar path's "enforce on soft delete too" should be kept).
+  4. Tests: GeneratedCrudRuntimeSupportBondMemberTenantScopeTest -- inMemoryMembershipFollowsTheJunctionOnDeleteRulesForSourceAndTarget (restrict
+     refuses, cascade removes the member, source delete drops its set, positive control: a non-member delete still 204) run RED first; plus a
+     behaviour probe against a real in-memory app and a JDBC app on the same model (DELETE target 422, DELETE source then re-create the id -> empty
+     set) and a twin-pair rule in scripts/quality/twin-pair-registry.json tying SchemaRealizationEmitter.appendBondConstraints to the in-memory
+     delete hooks (there is no bond/junction rule today).
+  Restage the runtime jars (scripts/appgen/Rebuild-And-Restage.ps1) before any live proof; no Gradle while a seed/browser proof runs.
+  PROGRESS 2026-12-08 (code + unit proof; live proof pending). InMemoryBondMemberships gained removeSource / hasMember /
+  removeMemberEverywhere; GeneratedCrudRuntimeSupport.beforeConceptDelete(concept, id, ctx) (in-memory only) refuses a restrict (default) bond
+  holding the row with 422 reference_integrity_failed BEFORE anything is deleted, and returns the after-delete action that drops the row's own
+  sets and removes it from cascade/nullify bonds. service-base.mustache delete() calls it before enforceDeleteWithConceptGateway and runs the
+  action after deleteWithIntegrityMapping, for a HARD delete only ({{^softDelete}}: a JDBC soft delete is an UPDATE, the junction survives).
+  Known residual: the restrict refusal is decided before the gateway's row-level write check, so a caller with DELETE permission but no row
+  write right gets 422 instead of 403 for a bond member (JDBC answers 403 first). Guard: GeneratedCrudRuntimeSupportBondDeleteRulesTest (5 tests,
+  green: restrict refuses + non-member positive control, default = restrict, cascade drops the member, source delete drops the set, JDBC no-op).
+  Twin-pair rule bond-junction-on-delete-in-memory-twin. RED proven 2026-12-08: beforeConceptDelete mutated to a no-op made 4 of the 5
+  GeneratedCrudRuntimeSupportBondDeleteRulesTest tests fail (source restored byte-identical). GENERATOR TEST over the template: ServiceBaseBondMembershipAuthzTest
+  6 of 6 green, including aHardDeleteChecksTheBondRulesBeforeAndCleansMembershipAfter (beforeConceptDelete is asked BEFORE deleteWithIntegrityMapping, the cleanup
+  runs AFTER it). LIVE PARITY 2026-12-08, the same script (StockLocation.relatedEntries, a many-to-many reference to WidgetCatalogEntry, default onDelete restrict) against
+  the in-memory build (profiles dev,step0,trial) and the JDBC build (the h2local variant, dev profile, jdbc:h2:file): DELETE a catalog entry that is a bond member ->
+  422 reference_integrity_failed on BOTH (in_memory_reference_constraint / database_reference_constraint; it was 204 in-memory); DELETE the source row -> 204 on both;
+  recreating a source with the SAME id -> its relatedEntries is [] on both (the membership was dropped with its source); deleting the former member afterwards -> 204 on
+  both. Same status for every step on both engines. The known residual above (422 instead of 403 for a caller who may delete but has no row-write right) is unchanged.
+guard:
+  kind: test
+  ref: NPDevKernel/adapters/runtime-support/src/test/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupportBondDeleteRulesTest.java
+  asserts: in-memory membership follows the junction ON DELETE rules -- restrict refuses a member target with 422 and changes nothing, a non-member deletes, cascade drops the member, a deleted source drops its whole set, a JDBC engine is a no-op
+  provenRed: true

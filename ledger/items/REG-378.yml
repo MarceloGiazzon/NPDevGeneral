@@ -1,0 +1,73 @@
+id: REG-378
+title: >-
+  Creating a row of any concept with a nextNumber() default answers 500 "Failed seeding sequence counter row for scope orderNumber|dev|2026" on an in-memory
+  app booted with the default step0/trial profiles (WidgetOrder on dsl-conformance-max): the sequence allocator was chosen by `dataSource == null`, but the
+  step0/trial sandbox boots JPA over an EMPTY H2 for an InMemory-engine model, so a DataSource exists while npdev_sequence_counter never does
+type: BUG
+severity: MEDIUM
+status: DONE
+opened: 2026-12-08
+closed: 2026-12-08
+verification: VERIFIED_LIVE
+source: >-
+  Found live 2026-12-08 while proving REG-377 on a rebuilt dsl-conformance-max booted with Start-App.ps1 (profiles dev,step0,trial, storage in-memory): POST
+  /api/widget_orders {"customerEmail":"developer","status":"NEW","lineCount":2} -> 500. Same family as REG-374 and REG-376 (the in-memory storage mode is decided
+  by the host flag npdev.storage.mode, never by the presence of a JPA/JDBC resource). run-shell-scenarios never saw it: it boots with no profile, so there is no
+  DataSource at all and the in-memory allocator is chosen.
+surface: runtimehost/capability-binding
+files:
+  - NPDevRuntimeHost/src/main/java/com/finalexec/config/NpdevCapabilityBindingConfig.java
+  - NPDevRuntimeHost/src/test/java/com/finalexec/config/NpdevSequenceAllocatorSelectionTest.java
+detail: |
+  CAUSE (stack trace in the app log, then read in the config). NpdevCapabilityBindingConfig.conceptGatewaySemanticPolicy built
+  `dataSource == null ? SequenceAllocator.inMemory() : new JdbcSequenceAllocator(dataSource)`. Under the step0/trial profiles an InMemory-engine model still
+  gets a DataSource (autoconfigure.exclude is emptied, an empty H2 boots) and flyway is off, so the internal table npdev_sequence_counter does not exist:
+  JdbcSequenceAllocator.ensureRowExists threw "Table npdev_sequence_counter not found" and the create answered 500. REG-374 had passed the storage mode only to
+  GeneratedCrudRuntimeSupport; this second decision site was left on the DataSource test. conceptGateway() carried a dead second copy of the same choice (a local
+  `sequenceAllocator` nothing read).
+  FIX. A package-private static NpdevCapabilityBindingConfig.sequenceAllocatorFor(DataSource, storageMode): the in-memory allocator when the mode is in-memory
+  (read the way REG-374 reads it: npdev.storage.mode, default in-memory, trimmed, case-insensitive) or there is no DataSource; the JDBC allocator only for a JDBC
+  mode WITH a DataSource. conceptGatewaySemanticPolicy takes the mode through @Value("${npdev.storage.mode:in-memory}"); the dead copy and its now-unused
+  ObjectProvider<DataSource> parameter are removed from conceptGateway().
+  PROOF. NpdevSequenceAllocatorSelectionTest (4 tests, pure JUnit, a DataSource stub that fails on any call): in-memory mode + DataSource -> in-memory allocator that
+  counts 1, 2; the mode is compared trimmed and case-insensitively; positive control: mode "jdbc" + DataSource -> JdbcSequenceAllocator; no DataSource -> in-memory
+  whatever the mode. RuntimeHost root tests run only inside an assembled app (scratch copy, see REG-377).
+  PROGRESS 2026-12-08 (live, second round). RED by mutation on the allocator test (scratch assembled app): 2 of 4 fail under the old semantics, 4 of 4 pass with the
+  real file, the sibling class passes (digest logs 20261208T224153Z-reg378-red / 20261208T224430Z-reg378-green). LIVE after the allocator fix, on the regenerated
+  dsl-conformance-max (Start-App.ps1, profiles dev,step0,trial): the two WidgetOrder rows were created with orderNumber ORD-2026-0001 and ORD-2026-0002 and the
+  REG-377 panel listed both with HTTP 200 -- but each POST still answered 500, because the create fires flow PlaceWidgetOrder and its delayed scheduleEvent step
+  failed with EVENT_PERSIST_FAILED "Scheduled event could not be persisted for later delivery" AFTER the row had been written (a partial write). Same cause, two
+  more sites: (a) GeneratedCrudRuntimeSupport chose the durable npdev_scheduled_event table by `dataSource == null` in scheduleDeferredFlowEvent,
+  listScheduledEvents, processDueScheduledEvents and selectDueScheduledEvents (the drain runner polled a missing table every few seconds: WARN "Failed to query due
+  scheduled events"); (b) NpdevCronSchedulerService built a CronFireClaimStore whenever a DataSource existed, so every scheduled fire failed with "Failed seeding cron
+  fire claim row for MinuteHeartbeat/dev" (table npdev_cron_fire_claim not found) and no cron flow ran. FIX: GeneratedCrudRuntimeSupport.usesScheduledEventTable()
+  (= dataSource != null && !inMemoryStorage, the flag REG-374 already carries) at those four sites -- without the table the schedule is the existing in-memory
+  daemon-timer one; NpdevCronSchedulerService gets the storage mode through a new @Autowired constructor (npdev.storage.mode, default in-memory) and builds no claim
+  store for the in-memory mode (the old 5-argument constructor delegates with the mode unknown, behaviour unchanged).
+  UNIT TESTS for (a) and (b): GeneratedCrudRuntimeSupportScheduledEventStorageTest (runtime-support, 3 of 3: predicate truth table; with a DataSource stub that fails on
+  any call, scheduleDeferredFlowEvent is true and idempotent, listScheduledEvents is empty, processDueScheduledEvents is scheduler_unavailable, stub call count 0;
+  positive control with the flag off) and NpdevCronSchedulerServiceStorageModeTest (runtimehost-core, 5 of 5: claimStore null for in-memory mode with a DataSource,
+  trimmed and case-insensitive; non-null for jdbc/postgres/h2 modes; null without a DataSource; the old 5-argument constructor unchanged).
+  LIVE PROOF 2026-12-08 (runtime-support and runtimehost-core restaged, dsl-conformance-max regenerated and booted, profiles dev,step0,trial, in-memory storage):
+  POST /api/widget_orders -> HTTP 201 twice, orderNumber ORD-2026-0001 and ORD-2026-0002 (it was 500 twice over); the REG-377 panel lists both rows (200); the boot log
+  holds 0 "not found; SQL", 0 EVENT_PERSIST_FAILED, 0 "Failed seeding", 0 "Failed to query due" and 0 ERROR lines; NpdevCronSchedulerService logs "No durable cron claim
+  table (in-memory storage mode)" and MinuteHeartbeat and MinuteHeartbeatOtherTenant fire at the minute with outcome success.
+  MUTATION RED of the two new classes, 2026-12-08 (production predicate mutated in place, restored byte-identical, sha256 checked): usesScheduledEventTable mutated
+  to `dataSource != null` -> GeneratedCrudRuntimeSupportScheduledEventStorageTest 2 of 3 fail with AssertionFailedError (the in-memory-mode test and the truth table;
+  the positive control passes); the cron claim store mutated to ignore the mode -> NpdevCronSchedulerServiceStorageModeTest 2 of 5 fail with AssertionFailedError
+  (in-memory mode, trim and case; the three positive controls pass). Digest logs 20261208T230640Z-reg378-red-kernel and 20261208T230632Z-reg378-red-core.
+  JDBC-SIDE POSITIVE CONTROL, live 2026-12-08 (NPDevSamples/dsl-conformance-max/variants/h2local, generated with -DbDefinitionPath, booted with the dev profile
+  only so the app opens the file database jdbc:h2:file:./data/dsl_conformance_max_live): POST /api/widget_orders -> 201 twice (ORD-2026-0001, ORD-2026-0002); log 0
+  "not found; SQL", 0 EVENT_PERSIST_FAILED, 0 "Failed seeding", 0 ERROR; MinuteHeartbeat fired. Read straight from the H2 file after stopping the app:
+  npdev_sequence_counter holds `orderNumber|dev|2026` = 2 (the JDBC allocator ran), npdev_scheduled_event holds 2 PENDING rows (the delayed reminder is durable;
+  GET /api/runtime/schedules lists it), npdev_cron_fire_claim holds 2 rows (the claim store runs in the JDBC mode). With the default dev,step0,trial profiles the same
+  variant boots jdbc:h2:mem:finalexec_step0 with Flyway-created internal tables: install-intents answers durable=true and POST records recordedDurably=true.
+  Residual sites with the same `dataSource == null` shape in
+  GeneratedCrudRuntimeSupport (claimScheduledEvent, markScheduledEventProcessed/Failed, insertScheduledEvent) are called only after the select returned rows or after
+  the guard in scheduleDeferredFlowEvent, so they are unreachable in the in-memory mode (checked by their call sites); the other internal tables (idempotency, flow
+  instances, audit) were not on the failing path of this boot.
+guard:
+  kind: test
+  ref: NPDevRuntimeHost/src/test/java/com/finalexec/config/NpdevSequenceAllocatorSelectionTest.java
+  asserts: an in-memory storage mode with a DataSource still allocates in memory (the REG-378 shape), the mode is compared trimmed and case-insensitively, a JDBC mode with a DataSource still uses the database allocator, no DataSource allocates in memory whatever the mode
+  provenRed: true

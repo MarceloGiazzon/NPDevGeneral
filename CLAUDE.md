@@ -119,7 +119,7 @@ Package roots: `com.npdev.dsl.v1` / `com.npdev.generator` / `com.npdev.kernel` /
 
 Reading any one whole burns 40–100k tokens. The authoritative list is `scripts/policy/record-surfaces.json`
 (`scripts/quality/check-record-surfaces.py` fails if a declared size drifts more than ±25%):
-`business-ui-app.mustache` (200 KB), `GeneratedCrudRuntimeSupport.java` (116 KB), `SchemaLifecycleExecutor.java`
+`business-ui-app.mustache` (255 KB), `GeneratedCrudRuntimeSupport.java` (146 KB), `SchemaLifecycleExecutor.java`
 (115 KB), `KernelRunner.java` (93 KB), and the fixtures `NPDevRuntimeHost/src/test/resources/npdev/compiled-metadata.json`
 / `metadata/fields.manifest.json`. **Faster:** `python scripts/ai/build_symbol_map.py` emits a symbol index (name →
 line) to the Build root; grep that, then `Read(offset, limit)`. `SemanticValidator.java` and

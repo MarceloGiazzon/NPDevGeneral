@@ -1,0 +1,122 @@
+id: REG-375
+title: >-
+  app-files.json, app-tree.json and app-tree-v2.json (the content of every file of an app's definition, plus `$schema`/root/outputRoot with absolute
+  machine paths) are static files served without any login, and the pages that fetch them (app-tree, app-tree-v2, agent-prompter) sent no credential
+type: BUG
+severity: MEDIUM
+status: DONE
+opened: 2026-12-08
+closed: 2026-12-09
+verification: VERIFIED_LIVE
+source: >-
+  Owner decision O7 (LOTE 3, 2026-12-08, answer "Proteger") on the security note of the peripheral-pages inventory,
+  D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\agent-reports\inventory-lote3-peripheral-pages.md (item 8 and table row 9): the three JSON files are
+  emitted into the app's static/ folder by New-AppTreePage.ps1 / New-AppTreePageV2.ps1 (Windows builds) and npdev_static_pages.py (`npdev generate app`),
+  the api-key / JWT filters guard only /api/*, and the files carry `content = Get-Content -Raw` of every text file under the app folder plus the raw
+  config.json (`$schema` and the generator `root`/`outputRoot` values are absolute paths of the building machine).
+surface: runtimehost/static-pages
+files:
+  - NPDevRuntimeHost/src/main/java/com/finalexec/config/AppSourceGuardFilter.java
+  - NPDevRuntimeHost/src/main/java/com/finalexec/config/NpdevAuthConfig.java
+  - NPDevRuntimeHost/src/test/java/com/finalexec/config/AppSourceGuardFilterTest.java
+  - NPDevCli/npdev_static_pages.py
+  - scripts/appgen/New-AppTreePage.ps1
+  - scripts/appgen/New-AppTreePageV2.ps1
+  - NPDevCli/static_page_templates/app-tree.html.tpl
+  - NPDevCli/static_page_templates/app-tree-v2.html.tpl
+  - NPDevCli/static_page_templates/agent-prompter.html.tpl
+  - NPDevCli/tests/test_static_pages.py
+  - scripts/appgen/New-VerificationPanelPage.ps1
+  - scripts/appgen/New-ControlPanelPage.ps1
+  - NPDevCli/static_page_templates/control-panel.html.tpl
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/controlpanel.en.json
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/controlpanel.pt.json
+  - scripts/quality/twin-pair-registry.json
+  - docs/maintainers/SUBSYSTEM_CONTRACTS.md
+  - BREAKING.md
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/agentprompter.en.json
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/agentprompter.pt.json
+detail: |
+  TWO INDEPENDENT HALVES, both landed 2026-12-08.
+  (a) NO MACHINE PATH IN THE FILES. npdev_static_pages.py (_scrub_machine_paths / _scrub_text) and the two PowerShell builders (ConvertTo-NeutralPath,
+  Convert-ToNeutralText, Hide-MachinePathsInPlace; token npdev-neutral-machine-path) rewrite every string before it is written: a `*.schema.json`
+  reference keeps its `schemas/...` tail, any other drive / UNC / /home/<user> / /Users/<user> / /mnt/<x> path becomes `<local-path>/<last segment>`,
+  a string that IS a path is taken whole (a space in it leaves no fragment), a path inside a quoted JSON string is taken up to the closing quote.
+  URLs, app routes and relative paths are untouched. The same scrub runs over the TEXT of every file copied into app-files.json, so the "Export all" ZIP
+  carries `<local-path>/...` where config.json had the builder's absolute roots (a deliberate cost: those values were never portable). Twin-pair rule
+  neutral-machine-path-three-emitters; test_static_pages parity test runs both PowerShell builders against the Python port.
+  (b) THE SERVER REFUSES THEM WITHOUT THE SUPER USER KEY. AppSourceGuardFilter (com.finalexec.config, registered in NpdevAuthConfig at order -105, after
+  SuperUserCredentialAuthFilter at -110) answers 403 {"error":"app_source_requires_super_user_key"} unless the request came through the LIVE
+  X-Super-User-Key path (the REG-22 marker plus a SUPERUSER role in the claims). ADMIN is deliberately not enough: in an auth.mode=none app the generated
+  RuntimeContextService grants ADMIN to every anonymous caller (SUBSYSTEM_CONTRACTS.md, "The agent proxy"). It is a filter, not a controller, so no
+  runtime-supported-controllers.json entry. Registered on /* with the last path segment compared case-insensitively after decoding and normalising
+  (`;params`, `/./`, `/../`, `//`, `%2D`, trailing dot/space), because the container's url-pattern match is case-sensitive while an app run from exploded
+  resources (bootRun) serves static files from a case-insensitive file system.
+  PAGES. app-tree.html and app-tree-v2.html read `localStorage['npdev.controlpanel.key']` (the key control-panel and verification keep) and send it as
+  X-Super-User-Key on app-tree*.json and app-files.json; on 401/403 they show a "Super user key needed" card with a password input and store the key
+  only after the server accepted it. agent-prompter.html keeps the key in memory only (unchanged): detectApp() sends the typed key with app-tree.json,
+  falls back to the open info.json (names only) when none is typed, and the Check button upgrades the context to the full model
+  (agentprompter.target.detectedNamesOnly, en + pt).
+  PROOF SO FAR. Python: 20 tests in NPDevCli/tests/test_static_pages.py green (emitter output has no machine path, `$schema` relative, relative paths/URLs
+  untouched, PowerShell == Python); the three emitter tests were run with the scrub disabled and fail. Real browser (Playwright, a stub server that
+  behaves like the guard): both tree pages show the gate without a key, refuse a wrong key without storing it, unlock and render with the right one,
+  reload straight in with the saved key, export downloads a ZIP, an export without a key reopens the gate; the Agent Prompter falls back to names only
+  and Check upgrades it to app-tree.json, key never in storage. Java: AppSourceGuardFilterTest (8 tests) green when compiled with javac + the JUnit
+  launcher (stubs only for the two attribute-name constants) and RED proven on a scratch copy with shouldNotFilter mutated to return true (5 of 8 fail);
+  RUN under Gradle 2026-12-08 ~21:38Z in the assembled await-resume-rehearsal app (filter + working-tree NpdevAuthConfig copied in, restored
+  byte-identical after): AppSourceGuardFilterTest 8/8, ActuatorAdminGuardFilterTest and NpdevAuthConfigAuthModeTest green. Manager fallback fixed the
+  same day: prompter_app_context sends X-Super-User-Key read from <app>/SUPER_USER_KEY.txt or <app>/_ops/ (cargo check green).
+  LIVE SERVER CHECK 2026-12-08 (dsl-conformance-max H2Local variant, the app-tree pages emitted with New-AppTreePage.ps1 and New-AppTreePageV2.ps1, jar rebuilt,
+  Super User key from _ops/SUPER_USER_KEY.txt): app-tree.json, app-tree-v2.json and app-files.json answer 403 with no key, 403 with the admin API key, 401 with a wrong
+  X-Super-User-Key, and 200 with the right one (app-tree.json: 257,867 bytes of JSON); /App-Tree.JSON answers 403 without a key. On the InMemory build of the same
+  sample (no physical database, so no Super User key is ever written) the paths answered 403 with no key and 403 with the admin API key; no key exists there to try.
+  STATIC-FILE AUDIT 2026-12-09 (a built simple-product-h2local app, every file under both static/ trees scanned for drive / /home / /Users paths): info.json and
+  _ops/host-plan.json are clean; verification.json (static, unauthenticated, in both emitters) carried `subject.root` = the absolute _ops folder of the builder
+  (and the Python twin also wrote it into each item's description) -- FIXED: `subject.root` is null (the schema allows null; no page reads it) and descriptions say
+  `_ops\<script>`; test_static_pages.test_verification_json_names_no_folder_of_the_build_machine (21 tests green). control-panel.html still shows the absolute path of
+  SUPER_USER_KEY.txt (the "Super User key file" row with its Copy path button) -- left as is: it is the unlock screen's own pointer to where the key lives and the
+  Copy button needs the absolute path; whether an unauthenticated page may print it is an owner decision, not part of O7.
+  LIVE PAGE PROOF 2026-12-09 (a built simple-product-h2local app on port 8096, jar with the guard, Super User key reissued with _ops/Reissue-SuperUserKey.ps1,
+  Playwright real browser, evidence in NPDev_General__OutsideRepo/frontend/reg375-live-2026-12-09/, 24 of 24 checks): server contract for app-tree.json,
+  app-tree-v2.json and app-files.json = 403 with no key / 401 with a wrong key / 200 with the right one, /App-Tree.JSON refused with no key, no builder machine path in
+  the bodies; app-tree.html (light) and app-tree-v2.html (dark): the "Super user key needed" card shows with no key and no tree, a wrong key is refused with its message and
+  NOT stored, the right key renders the tree (225 / 232 nodes) and is stored, reload goes straight in, Export all downloads a real ZIP (6 entries, none with a machine
+  path), and an export after the key is removed reopens the gate.
+  MANAGER PROMPTER PROOF 2026-12-09 (the built exe D:\WorkSpace\NPDev\Build\manager-target\release\npdev-manager.exe, 2026-12-08 19:18, newer than main.rs 18:20 and
+  holding the X-Super-User-Key and SUPER_USER_KEY.txt strings, launched directly on a throw-away WebView2 profile and its own debug port, Playwright connectOverCDP,
+  against the live simple-product-h2local app on port 8096; evidence in NPDev_General__OutsideRepo/frontend/reg375-live-2026-12-09/manager/, 22 of 23 checks pass and the
+  one FAIL is finding (c) below). (1) KEY FILE PRESENT (App\_ops\SUPER_USER_KEY.txt, no App\SUPER_USER_KEY.txt): for an app directory with no sibling Input\model.json,
+  prompter_app_context fetched app-tree.json with the key and the Prompter showed "model context from app-tree.json" (source app-tree.json; the fields priceCents,
+  weightGrams and lotCode, which info.json -- names and routes only -- does not carry; the server answers 403 to the same request without the key). (2) KEY FILE MOVED
+  ASIDE (both candidate files absent): the Prompter fell back to info.json (names only, 149 bytes of context), showed no error and still composed a prompt; with the key
+  file restored it went back to app-tree.json; the file hash is identical before and after (sha256 d093b92e...587456). (3) NO LEAK: the key value is absent from the
+  Prompter DOM (html and text), localStorage, sessionStorage, cookies, indexedDB names, the page state, the console, the composed prompts, the webview profile files, the
+  Manager logs written during the run and the relay sessions. CAVEATS. (a) An ordinary AppGen app directory (...\App with a sibling Input\model.json), the one the picker
+  lists, never reaches the app-tree.json path: prompter_app_context reads model.json from disk first (source model.json), so the key matters only for an app with no model
+  on disk; I proved the app-tree.json path by pointing the picker at a directory junction to the scratch App that has no sibling Input (the Monitor scan lists only
+  testh2s-2, so the option was added to the picker by hand and the real change handler and the real Rust command ran from there). (b) The Manager prompter has no Check
+  button and no key field and does not show agentprompter.target.detectedNamesOnly: its note is only "model context from model.json|app-tree.json|info.json". The Check
+  upgrade and the names-only notice belong to the generated agent-prompter.html page, driven live separately, 6 of 6: no key -> info.json and the names-only notice, a wrong
+  key + Check -> 401 and still names only, the right key + Check -> app-tree.json and a prompt carrying the three fields, the key in no storage and gone after a reload.
+  (c) FINDING, filed as REG-379 and FIXED there on 2026-12-09 (see REG-379), older than REG-375: with source app-tree.json (or info.json) the Manager composes a "create" prompt that holds none of the app's model (33,024
+  characters, the same as with no key), because prompter.js buildPrompterPrompt sets `changing` only when context.source === "model.json" and relay_prompt (main.rs) reads
+  the model from disk only for intent "change"; the ticked "Include the current model as context (concepts, fields, flows)" box therefore changes nothing for those two
+  sources. The context fetched with the key only feeds the note, the app name and the box state.
+  CONTROL PANEL KEY PATH, OWNER DECISION 2026-12-09 (recommendation accepted): control-panel.html is static and served without a login, and it printed the builder's absolute
+  path of SUPER_USER_KEY.txt with a "Copy path" button. It now says `_ops/SUPER_USER_KEY.txt` (the same words as the app-tree gate), the label reads "Super User key file
+  (inside this app's folder)" / pt "Arquivo da chave do Super Usuário (dentro da pasta deste app)", and the Copy path button, its handler and its catalogue id
+  (controlpanel.unlock.copyPath) are gone. ONE template feeds both emitters (control-panel.html.tpl), so npdev_static_pages.py and New-ControlPanelPage.ps1 simply stop
+  substituting __KEYFILEPATH__. PROOF: test_static_pages 22 tests green, including a new guard that the page carries no absolute/home path and no copyKeyPath, and a new
+  pwsh parity test (the PowerShell builder renders the same page as the Python port); with the old row put back in the template both new tests go red (mutation, template
+  restored byte-identical); the two inline scripts of the emitted page pass `node --check` and every `$('id')` they look up exists in the markup; check-ui-i18n OK
+  (1756 ids), check-twin-pair-consistency 70/70.
+  LIVE CHECK OF THE CONTROL PANEL 2026-12-09 (a jwt scratch app on port 8098 generated after the template change, Playwright, light/dark x 1280/390 plus the Portuguese window,
+  16 of 16 checks, evidence D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\frontend\batch3-2026-12-09\result-cp.json and control-panel-*.png): the label reads "Super User key file
+  (inside this app's folder)", the row is `_ops/SUPER_USER_KEY.txt`, and no copyKeyPath element or "Copy path" text exists.
+  CLOSED. Every half of O7 was driven live: the server contract and the two tree pages (24/24), the Manager prompter and agent-prompter.html (22/23 + 6/6, the one failure was the
+  older prompter defect now fixed as REG-379), and the control panel. NOT RUN for this item: the full gate (run-all-gates), the RuntimeHost/kernel gates.
+guard:
+  kind: test
+  ref: NPDevRuntimeHost/src/test/java/com/finalexec/config/AppSourceGuardFilterTest.java#refusesEachProtectedFileWithoutAnyCredential
+  asserts: each of app-files.json, app-tree.json, app-tree-v2.json answers 403 without the live super-key marker and the chain does not continue; the same request with the marker passes
+  provenRed: true

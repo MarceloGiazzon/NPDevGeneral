@@ -1,0 +1,85 @@
+id: REG-374
+title: >-
+  Five scalar-reference / lifecycle / conflict / scope sites in runtime-support still decide "in-memory or JDBC" with `entityManager == null`,
+  but the in-memory storage mode (npdev.storage.mode=in-memory, the default) can run with a NON-null EntityManager (profile dev,step0,trial boots JPA
+  over an empty H2): those sites then run native SQL against business tables the in-memory engine does not have
+type: BUG
+severity: MEDIUM
+status: DONE
+opened: 2026-12-08
+closed: 2026-12-08
+verification: UNIT_TESTED
+source: >-
+  Finding F4 of the read-only review of the uncommitted in-memory bond work, report
+  D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\agent-reports\review-junction-bonds.md, 2026-12-08. The code branches were re-verified in the working
+  copy on 2026-12-08 (all five sites exist at the cited lines); the RUNTIME symptom is derived from the generated config and the SQL, not run on a
+  booted app -- upgrade severity to HIGH if a live step0 run with a scalar reference 500s.
+surface: kernel/runtime-support
+files:
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/CrudReferenceLookupSupport.java
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/CrudLifecycleSupport.java
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java
+  - NPDevRuntimeHost/src/main/java/com/finalexec/config/NpdevCapabilityBindingConfig.java
+  - NPDevKernel/adapters/runtime-support/src/test/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupportBondMemberTenantScopeTest.java
+detail: |
+  HOW THE MODE IS DECIDED TODAY. The host property npdev.storage.mode (default "in-memory", matchIfMissing in NpdevRuntimeModeConfig.java:58 and
+  @Value("${npdev.storage.mode:in-memory}") at NpdevCapabilityBindingConfig.java:730) selects the in-memory ConceptStore. Because an EntityManager can
+  exist anyway (application-step0.yml sets autoconfigure.exclude: [] and a real H2 datasource; an InMemory-engine model gets flyway.enabled=false and
+  ddl-auto=none, SchemaRealizationEmitter.java:1918-1919, so that H2 holds NO business tables), the host passes the flag into the support:
+  NpdevCapabilityBindingConfig.java:745 .withInMemoryStorage(...) and GeneratedCrudRuntimeSupport.inMemoryBusinessData() (:261-263) =
+  conceptGateway != null && (inMemoryStorage || entityManager == null). That predicate is the ONLY correct "rows live in the gateway store" check, and
+  it is used at GeneratedCrudRuntimeSupport.java:546/586, :871, :920, :948, :981, :1058. The two collaborators are constructed in the constructor
+  (:392 CrudLifecycleSupport, :394 CrudReferenceLookupSupport) with only `entityManager` and never see the flag.
+  THE FIVE SITES (each verified; exactly these five `entityManager == null` tests exist in NPDevKernel/NPDevRuntimeHost/NPDevGenerator main sources):
+  1. CrudReferenceLookupSupport.java:90 existsByAnchor -- reached for EVERY scalar reference on every create/update through
+     CrudSchemaValidationSupport.java:210 (REG-288 field-level check, via GeneratedCrudRuntimeSupport.java:2696-2701). With a non-null EntityManager it
+     runs `SELECT 1 FROM <target table> ...` (:102-109); the table is missing -> IllegalStateException "Checking reference target ... failed" (:111) =
+     HTTP 500 on every write that carries a scalar reference. (If the table existed but empty it would be a false 422 "points to non-existent".)
+  2. CrudReferenceLookupSupport.java:226 resourceHasConflict (conflicts()/overlapsProvider(), invoked from GeneratedCrudRuntimeSupport.java:1327): native
+     SELECT (:243) fails -> unavailable(CONFLICT_LOOKUP) = the rule is uncheckable (refused) -- or, over empty tables, a double booking is never seen.
+  3. CrudReferenceLookupSupport.java:321 scopeExists (scope.exists(), GeneratedCrudRuntimeSupport.java:1349): same shape, unavailable(SCOPE_LOOKUP) or a
+     false "not found" that refuses a valid write.
+  4. CrudLifecycleSupport.java:179 fetchCurrentStatus (called at :77 on every update whose payload carries the status): native SELECT fails ->
+     IllegalStateException (:208) = 500 on every status-bearing update of a concept with lifecycle transitions; this is the REG-275 trap (the in-memory row is
+     only in the gateway) coming back.
+  5. CrudLifecycleSupport.java:84 (inside validateLifecycleTransitions, an undeclared edge): unreachable today because :77 throws first; once :179 is fixed
+     it would add its own CONCEPT_LIFECYCLE_TRANSITION_INVALID violation on top of the gateway's identical refusal (the comment at :85-88 states the contract:
+     in-memory storage returns and lets the gateway answer) -- a double report, not a crash, but it must use the same predicate.
+  FIX (correct mode check = the host flag, not the EntityManager). Make one predicate in GeneratedCrudRuntimeSupport, e.g. package-private
+  usesGatewayStore() = inMemoryStorage || entityManager == null (WITHOUT the conceptGateway != null clause, so a gateway-less engine keeps the exact
+  behaviour it has today: the old `entityManager == null` branch answered false/empty through a null gateway rather than dereferencing a null EntityManager),
+  define inMemoryBusinessData() = conceptGateway != null && usesGatewayStore(), and replace the five `entityManager == null` tests with
+  owner.usesGatewayStore() (the support classes already hold `owner`, and the call is lazy, so the constructor order versus withInMemoryStorage does not
+  matter). Keep `entityManager` in both classes only for the native-query path. Add a twin-pair rule (scripts/quality/twin-pair-registry.json: "storage mode
+  decided in one place") and a source check that no `entityManager == null` remains in runtime-support outside that predicate.
+  PROOF TO WRITE (RED first): GeneratedCrudRuntimeSupportInMemoryFlagTest (new; GeneratedCrudRuntimeSupportBondMemberTenantScopeTest is the only test class
+  using withInMemoryStorage today) with withInMemoryStorage(true), a gateway-backed in-memory store and an EntityManager MOCK whose createNativeQuery
+  throws -- assert, through the gateway, a valid and a dangling scalar reference, an undeclared and a declared lifecycle transition, a conflict and a
+  scope.exists lookup; positive control: withInMemoryStorage(false) with the same mock still takes the SQL path. Then one live step0 run of a model with a
+  scalar reference and a lifecycle (a behaviour probe) after restaging the runtime jars.
+  PROGRESS 2026-12-08 (code + unit proof; live proof pending). GeneratedCrudRuntimeSupport.usesGatewayStore() is the one predicate
+  (inMemoryStorage || entityManager == null); inMemoryBusinessData() = conceptGateway != null && usesGatewayStore(); the five
+  `entityManager == null` tests in CrudReferenceLookupSupport (existsByAnchor, resourceHasConflict, scopeExists) and CrudLifecycleSupport
+  (validateLifecycleTransitions, fetchCurrentStatus) now call owner.usesGatewayStore(). Guard: GeneratedCrudRuntimeSupportInMemoryFlagTest (3 tests,
+  green: flag on + throwing EntityManager -> reference and scope lookups answer through the gateway with 0 JPA calls; positive control flag off ->
+  SQL path). Twin-pair rule storage-mode-decided-in-one-place. RED proven 2026-12-08: usesGatewayStore() mutated back to `entityManager == null`
+  made GeneratedCrudRuntimeSupportInMemoryFlagTest fail (source restored byte-identical). LIVE PROBE 2026-12-08 on the regenerated dsl-conformance-max under the default dev,step0,trial profiles (in-memory
+  storage over an empty H2) and, for parity, on its h2local build (jdbc:h2:file): POST /api/widget_price_list_entries with a good scalar reference -> 201, with a dangling
+  one -> 422 bond_target_not_found (never 500), DELETE a referenced catalog entry -> 422 reference_integrity_failed (restrict); StockTransfer lifecycle: create in Draft 201,
+  Draft -> Committed (declared) 200, Committed -> Draft (undeclared) 422 CONCEPT_LIFECYCLE_TRANSITION_INVALID, Committed -> NoSuchState 422 schema_validation, boot log with 0
+  ERROR and 0 "not found; SQL". No 500 anywhere, so the severity stays MEDIUM. Observation, not a defect of this item: a row can be CREATED directly in Committed
+  (the lifecycle initial state is a create-time default, docs/FLOWS.md "lifecycle initial state", not a restriction).
+  CLOSED 2026-12-08 (direct unit level): CrudInMemoryStorageDirectTest (6 tests) drives CrudLifecycleSupport.validateLifecycleTransitions (fetchCurrentStatus is private, so it
+  is reached through its only caller) and CrudReferenceLookupSupport.resourceHasConflict with withInMemoryStorage(true) and a throwing EntityManager Proxy that counts calls:
+  flag on -> the answer comes from the gateway store with 0 JPA calls (declared edge missing a requiredPayload field -> status_transition_requires_field, undeclared edge adds no
+  duplicate violation, row absent from the store -> null fallback and no violation, overlapping slot -> conflict true, adjacent slot / other resource / excluded id -> false);
+  positive controls with the flag off reach the EntityManager (IllegalStateException 'Reading the current status of Order...', CelInvariantEngine.LookupUnavailableException).
+  RED proven by mutation (each as its own tracked run, production source restored byte-identical, cmp + sha256): `if (owner.usesGatewayStore())` -> `if (false && owner.usesGatewayStore())`
+  at fetchCurrentStatus and resourceHasConflict made 4 of 6 red; the same at validateLifecycleTransitions line 84 made the undeclared-edge test red. Green on the restored code: 6/6
+  plus GeneratedCrudRuntimeSupportInMemoryFlagTest 3/3 (2026-12-08 23:38Z). Verification stays UNIT_TESTED because the conflict site was not probed on a live app
+  (the scalar-reference and lifecycle sites were, see the live probe above).
+guard:
+  kind: test
+  ref: NPDevKernel/adapters/runtime-support/src/test/java/com/npdev/runtime/support/CrudInMemoryStorageDirectTest.java
+  asserts: with withInMemoryStorage(true) and a throwing EntityManager, lifecycle-transition validation and resourceHasConflict answer from the gateway store with 0 JPA calls (the sibling GeneratedCrudRuntimeSupportInMemoryFlagTest covers the reference and scope lookups); with the flag off the same call reaches the EntityManager
+  provenRed: true

@@ -1,0 +1,55 @@
+id: REG-380
+title: >-
+  A built-in theme's DARK variant (high-contrast dark, and every other theme's dark set) is ignored by the page content: shell.css.mustache re-declares the default dark palette
+  on `body[data-np-theme="dark"]`, so it beats the theme values the engine writes inline on <html>
+type: BUG
+severity: MEDIUM
+status: DONE
+opened: 2026-12-09
+closed: 2026-12-09
+source: >-
+  Found by the main session while checking two failed assertions of the C4 slice-0 prototype (the failing checks looked like a prototype bug and turned out to be this older one).
+  Probe D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\frontend\c4-plan-2026-12-09\probe-hc-dark.mjs, result probe-hc-dark.json, screenshot explore\hc-dark-NOPROTO-1280.png (no prototype
+  CSS injected), real browser on a freshly generated app (port 8097, jwt admin), Display theme "high-contrast" + Dark.
+surface: generator/theme
+files:
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/shell.css.mustache
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/shell.js.mustache
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/static-assets/display/npdev-display.js
+detail: |
+  SYMPTOM. With the Display menu on "high-contrast" and "Dark", the top bar is black with white borders (as the theme says) but the sidebar, panels, gadgets and table keep the DEFAULT
+  dark grey (#1b1e24 surface, grey borders, accent #6fa8ff) instead of the theme's black surface, white borders and accent #7fdbff. The theme meant for people who need strong contrast
+  does not apply to the page content in dark mode.
+  CAUSE. The theme engine writes the theme's tokens as an INLINE style on <html> (--np-surface: #000000 ...) and sets data-np-theme / data-np-theme-name / data-np-elevation there.
+  shell.css.mustache (~line 101) has `:root[data-np-theme="dark"], body[data-np-theme="dark"] { --np-bg: #14161a; --np-surface: #1b1e24; --np-accent: #6fa8ff ... }`, and both
+  shell.js.mustache (applyMode, ~2188-2189) and npdev-display.js (applyStoredMode, ~148-149) also set data-np-theme on <body>. A custom property declared on <body> itself always beats the
+  value inherited from <html>, so everything inside <body> reads the default dark palette. Probe, computed values: html --np-surface #000000 / --np-accent #7fdbff; body --np-surface
+  #1b1e24 / --np-accent #6fa8ff.
+  SAME ROOT CAUSE, SECOND EFFECT. Any token the C4 refresh re-declares in the dark block (elevation, derived head and band colours) is also re-declared on body, so `data-np-elevation="flat"` on
+  <html> cannot switch the resting shadow off in a dark theme (prototype check "flat/bevel has no resting shadow" failed only for high-contrast/dark, 93 of 95 checks passed).
+  SUGGESTED FIX (CSS only, not applied). Drop the `body[data-np-theme="dark"]` selector from the dark token blocks so the dark values apply on :root only (both known setters write the
+  attribute on <html> as well as on <body>); before that, check the other writers of data-np-theme (np-page.css, workbench-page.html.mustache, business-ui app.js) for a page that sets only
+  <body>. Prove with the probe above (body must resolve the same --np-surface/--np-accent as html) and a screenshot of every theme that has a dark set (17 colour sets, 9 themes).
+  WAS NOT FIXED when found (owner decision: land it inside C4 slice 1); see resolution.
+resolution: >-
+  FIXED 2026-12-09 inside C4 slice 1 (Agent H). NPDevGenerator/generator/src/main/resources/npdev-templates/shell.css.mustache: the dark token block is now declared on `:root[data-np-theme="dark"]` ONLY
+  (the `body[data-np-theme="dark"]` selector is gone; the `prefers-color-scheme` block was already on :root), with a comment naming this item. The two setters (shell.js applyMode, npdev-display.js
+  applyStoredMode) still write the attribute on <html> AND <body>; the body copy is now harmless, and they were not touched. BEFORE the edit every writer of data-np-theme was checked for a page that sets
+  ONLY <body> (the one case the fix could break): shell.js (html + body; the early-boot line writes html only), npdev-display.js (html + body), theme-engine.js (html), experience/app.js (html);
+  np-page.css and the five auth pages read the attribute on :root, workbench-page.html.mustache only mentions it in a comment. No page sets only <body>, so nothing relied on the body selector.
+  Because the dark values now sit on :root, the C4 derived tokens (table head, page-header band) resolve against them with one declaration in the light block; they are NOT re-declared in the dark blocks.
+  PROOF IN A REAL BROWSER on a freshly generated app (port 8097, jwt admin, Display "high-contrast" + Dark), D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\frontend\c4-impl-2026-12-09\probe-hc-dark-s1.json:
+  html and body resolve the SAME --np-surface #000000, --np-accent #7fdbff and --np-elev-sm none (before: body #1b1e24 / #6fa8ff); screenshot explore\hc-dark-s1-1280.png shows a black surface, white
+  borders and the cyan accent on the sidebar, panel, gadgets and table. assert.mjs s1 (same folder, proof-s1\result-assert.json) 83/83: "body resolves the same tokens as html" on all six default-look runs
+  and on every theme run, and "flat/bevel has no resting shadow" for high-contrast/dark -- the two failures of the slice-0 prototype are gone.
+  GUARD RED PROVEN by mutation: with a `body[data-np-theme="dark"] { --np-surface: ... }` rule added to the shell token block (and --np-radius put back to 6px), DefaultThemeRefreshTest ran 6 tests, 3 failed
+  (darkTokensAreOnRootOnlyInBothBlocks: "no token block may be declared on body[data-np-theme=...] (REG-380)"; lightTokensHoldTheRefreshedScales; npdevDefaultJsonMirrorsTheShellTokenBlock); the file was restored
+  byte-identical (sha256 3480faf0817682db...). NOT FIXED HERE: the explanatory comment at shell.js.mustache ~2165 still names `body[data-np-theme="dark"]` (stale prose, harmless; that file belongs to another agent).
+verification: VERIFIED_LIVE
+guard:
+  kind: test
+  ref: NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/DefaultThemeRefreshTest.java#darkTokensAreOnRootOnlyInBothBlocks
+  asserts: >-
+    the shell's token block declares the dark values on :root only (no body[data-np-theme=...] or body[data-np-elevation=...] selector anywhere in shell.css.mustache outside comments), both dark blocks carry
+    the dark elevation and declare none of the derived colours, and the flat/bevel overrides come after the dark blocks
+  provenRed: true
