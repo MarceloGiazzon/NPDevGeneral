@@ -24,6 +24,7 @@
     { "pattern": "^NPDevManager/fixtures/", "reason": "verbatim captures of `npdev ai` output, which lists the catalogue" },
     { "pattern": "^docs/", "reason": "prose that names a vendor is not a call" },
     { "pattern": "^ledger/", "reason": "structured records of what happened, not code" },
-    { "pattern": "\\.md$", "reason": "prose anywhere else" }
+    { "pattern": "\\.md$", "reason": "prose anywhere else" },
+    { "pattern": "^NPDevCli/[^/]+\\.(sample\\.json|template\\.yaml)$", "reason": "configuration templates the owner copies (seeder provider blocks, key-import sample): they declare a provider base_url for a config file and never call it; calls still go through the catalogue" }
   ]
 }

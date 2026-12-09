@@ -206,7 +206,10 @@ public class BusinessUiEmitterBackOfficeTest {
         assertTrue(js.contains("more.className = \"form-more\";"));
         assertTrue(js.contains("const folded = wrapper.closest(\"details.form-more\");"),
                 "a refused save on a folded field opens the block (revealFieldTab)");
-        assertTrue(js.contains("function isOptionalFormField(field) {\n    return !field.required && !field.requiredWhen;"),
+        // Whitespace-insensitive: the Linux CI build emitted this function with different spacing than Windows.
+        assertTrue(java.util.regex.Pattern.compile(
+                        "function isOptionalFormField\\(field\\)\\s*\\{\\s*return\\s+!field\\.required\\s*&&\\s*!field\\.requiredWhen\\s*;")
+                        .matcher(js).find(),
                 "a required-when field is never folded away");
         assertTrue(js.contains("columnFilterRow.hidden = !columnFiltersVisible(panel);"),
                 "the column filter row is shut unless asked or a filter is active");

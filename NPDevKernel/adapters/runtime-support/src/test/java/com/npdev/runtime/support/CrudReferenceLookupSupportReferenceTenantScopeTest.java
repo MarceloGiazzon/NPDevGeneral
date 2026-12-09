@@ -102,6 +102,9 @@ class CrudReferenceLookupSupportReferenceTenantScopeTest {
 
     @Test
     void aFailingGatewayReadIsNotAnsweredNotFoundOrEmpty() {
+        // REG-374: the storage mode is the host flag, never "entityManager == null": say in-memory explicitly,
+        // or the lookup takes the JDBC path and a null EntityManager fails for the wrong reason.
+        support.withInMemoryStorage(true);
         CrudReferenceLookupSupport inMemory = new CrudReferenceLookupSupport(support, null);
         inMemory.setConceptGateway(gateway(new IllegalStateException("store unavailable")));
         assertThrows(IllegalStateException.class, () -> inMemory.existsByAnchor(category(), field("id"), UUID.randomUUID()));
@@ -112,6 +115,9 @@ class CrudReferenceLookupSupportReferenceTenantScopeTest {
 
     @Test
     void aGatewayAccessDenialIsARefusalNotNotFoundOrEmpty() {
+        // REG-374: the storage mode is the host flag, never "entityManager == null": say in-memory explicitly,
+        // or the lookup takes the JDBC path and a null EntityManager fails for the wrong reason.
+        support.withInMemoryStorage(true);
         CrudReferenceLookupSupport inMemory = new CrudReferenceLookupSupport(support, null);
         inMemory.setConceptGateway(gateway(new ConceptGatewayAccessDeniedException("PERMISSION_DENIED", "no")));
         assertThrows(ConceptGatewayAccessDeniedException.class,

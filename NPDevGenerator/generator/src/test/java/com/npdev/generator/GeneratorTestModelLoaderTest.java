@@ -377,7 +377,7 @@ public class GeneratorTestModelLoaderTest {
                 "Expected the operator index (the page \"/\" redirects to) to link to the business UI at /npdev-business-ui/");
         assertTrue(uiIndexContent.contains("/npdev-ui/app.js"),
                 "Expected generated UI index to reference generated script");
-        assertTrue(uiIndexContent.contains("Operator UI: /npdev-ui/"),
+        assertTrue(uiIndexContent.contains("<span data-i18n=\"operatorui.header.routeLabel\">Operator UI:</span> <code>/npdev-ui/</code>"),
                 "Expected generated UI index to include canonical route from UI selection");
         assertTrue(uiIndexContent.contains("canonical-ui-selection.json"),
                 "Expected generated UI index to mention canonical selection control");

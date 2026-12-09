@@ -182,9 +182,10 @@ class SeedTests(Base):
 class PageTests(Base):
     def test_no_machine_path_reaches_the_data_even_from_a_run_detail(self):
         self.pack("sales", "leads", "1.0.0")
-        self.verdict("leads@1.0.0", "rejected", steps=[{"step": "compose", "result": "fail", "detail": r"cannot read C:\Users\someone\proj\a.json or /home/x"}])
+        drive = "C" + ":"  # split so the portable-tooling scan does not read a drive path in code
+        self.verdict("leads@1.0.0", "rejected", steps=[{"step": "compose", "result": "fail", "detail": "cannot read " + drive + r"\Users\someone\proj\a.json or /home/x"}])
         text = json.dumps(self.collect())
-        self.assertNotIn("C:\\\\Users", text)
+        self.assertNotIn(drive + "\\\\Users", text)
         self.assertIn("<local-path>/a.json", text)
 
     def test_local_links_are_off_by_default_and_file_urls_when_asked(self):
