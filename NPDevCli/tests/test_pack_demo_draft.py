@@ -176,6 +176,25 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn("horizonTo: {after: horizonFrom, gap_days: {min: 0, max: 30}}", text, "no guard at all is still an order")
         self.assertNotIn("qty: {after", text)
 
+    def test_a_start_end_pair_of_date_times_lasts_minutes_and_every_other_order_keeps_its_days(self):
+        # Opus review 2026-12-08: a booking's endsAt came 15-30 days after its startsAt in barbershop, beauty-salon and online-booking
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": n, "type": t} for n, t in (
+            ("startsAt", "datetime"), ("endsAt", "datetime"), ("openedAt", "datetime"), ("closedAt", "datetime"),
+            ("beginsOn", "date"), ("endsOn", "date"), ("startedAt", "datetime"), ("finishedAt", "date"))]
+        pack["concepts"][0]["invariants"] = [
+            {"name": "EndsAfterStarts", "expr": "endsAt > startsAt"},
+            {"name": "ClosedAfterOpened", "expr": "openedAt == null || closedAt >= openedAt"},    # date-times, but not a start/end span
+            {"name": "DatesOnly", "expr": "endsOn >= beginsOn"},                                   # dates, not date-times
+            {"name": "MixedKinds", "expr": "finishedAt >= startedAt"}]                             # one date-time, one date
+        text = draft.draft(pack, [PROBE], _api())["yaml"]
+        self.assertIn("endsAt: {after: startsAt, gap_minutes: {min: 30, max: 90}, gap_step_minutes: 15}", text)
+        self.assertNotIn("endsAt: {after: startsAt, gap_days", text)
+        self.assertIn("closedAt: {after: openedAt, gap_days: {min: 0, max: 30}}", text, "a date-time pair that is not a start/end span keeps days")
+        self.assertIn("endsOn: {after: beginsOn, gap_days: {min: 0, max: 30}}", text, "dates keep days")
+        self.assertIn("finishedAt: {after: startedAt, gap_days: {min: 0, max: 30}}", text, "one date-time and one date is not a minutes span")
+        self.assertEqual(1, text.count("gap_minutes"))
+
     def test_an_order_whose_earlier_date_is_a_birth_date_gets_no_after_rule(self):
         # livestock 1.0.0 (exitDate / birthDate) and tours 1.0.0 (departureOn / birthDate): Mockuper generates a column named *birth* as a
         # birth date BEFORE the period and refuses `after` on it ("duas colunas de data locais diferentes"), so the order holds without one
@@ -341,6 +360,28 @@ class DemoDraftTest(unittest.TestCase):
         text = draft.draft(pack, [PROBE], api)["yaml"]
         self.assertIn("employeeUserId: {strategy: local, faker: ean8}", text)
         self.assertNotIn("run: {strategy: local", text, "a reference takes the target's ids")
+
+    def test_a_unique_email_column_is_made_locally_as_an_email_not_as_an_8_digit_number(self):
+        # online-booking's PortalAccount.email came out "72641958" (Opus review 2026-12-08)
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": "email", "type": "string"}, {"name": "recoveryEmail", "type": "string"}]
+        pack["concepts"][0]["invariants"] = [{"name": "OneEmail", "type": "unique", "fields": ["email"]},
+                                             {"name": "OneRecovery", "type": "unique", "fields": ["recoveryEmail"]}]
+        api = _api()
+        api["components"]["schemas"]["shop-br__Customer"] = {"properties": {
+            "email": {"type": "string", "maxLength": 254}, "recoveryEmail": {"type": "string", "maxLength": 254}}}
+        text = draft.draft(pack, [PROBE], api)["yaml"]
+        self.assertIn("email: {strategy: local, faker: safe_email}", text)
+        self.assertIn("recoveryEmail: {strategy: local, faker: safe_email}", text)
+        self.assertNotIn("email: {strategy: local, faker: ean8}", text)
+
+    def test_long_columns_are_local_only_when_no_person_writes_them_and_a_url_is_a_url(self):
+        # messaging: body (4096) and bodyTemplate (4096) came out as the same neutral filler on every row, mediaUrl (1000) as a sentence
+        api = {"components": {"schemas": {"t": {"properties": {
+            "brCode": {"type": "string", "maxLength": 1024}, "body": {"type": "string", "maxLength": 4096},
+            "bodyTemplate": {"type": "string", "maxLength": 4096}, "description": {"type": "string", "maxLength": 2000},
+            "mediaUrl": {"type": "string", "maxLength": 1000}, "title": {"type": "string", "maxLength": 100}}}}}}
+        self.assertEqual(draft._long_text_local(api, "t", set()), {"brCode": "sentence", "mediaUrl": "uri"})
 
     def test_an_optional_reference_that_an_invariant_of_the_table_mentions_stays_linked(self):
         # shipping 1.0.1 inside ecommerce: CarrierRequiredOnceDispatched needs carrierId, so it cannot be left empty
@@ -510,6 +551,9 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn("locale: pt_BR", self.text)
         self.assertIn("texts in Brazilian Portuguese", self.text)
 
+    def test_free_text_is_written_in_portuguese_not_latin_lorem(self):
+        self.assertRegex(self.text, r"(?m)^local_text: pt$")   # Mockuper's pt_BR free text otherwise falls back to lorem ipsum
+
     def test_unique_rollup_and_stamp_columns(self):
         self.assertIn('unique: ["taxId"]', self.text)
         self.assertIn("lineCount: {strategy: local, null_rate: 1}", self.text)
@@ -661,10 +705,10 @@ class DemoDraftTest(unittest.TestCase):
         api["components"]["schemas"]["shop-br__Customer"] = {"properties": {"taxId": {"type": "string", "maxLength": 20},
                                                                              "name": {"type": "string"}}}
         text = draft.draft(PACK, [PROBE], api)["yaml"]
-        self.assertIn("taxId: {strategy: local, faker: ean8}", text)
+        self.assertIn("taxId: {strategy: local, faker: cpf}", text)   # a taxId is a CPF (valid digits), not the 8-digit ean8 other unique codes get
         self.assertNotIn("name: {strategy: local", text, "a column that is not unique stays with Mockuper's own choice")
         api["components"]["schemas"]["shop-br__Customer"]["properties"]["taxId"]["maxLength"] = 5
-        self.assertIn("taxId: {strategy: local, faker: word}", draft.draft(PACK, [PROBE], api)["yaml"], "ean8 would not fit 5 characters")
+        self.assertIn("taxId: {strategy: local, faker: word}", draft.draft(PACK, [PROBE], api)["yaml"], "a CPF (11 digits) would not fit 5 characters")
 
     def test_a_unique_column_with_an_exact_size_keeps_the_ai_hint_and_says_so(self):
         api = _api()
@@ -683,7 +727,7 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn('name: {values: ["01001000", "20040020"]}', text)
         self.assertNotIn("name: {strategy: llm_rows", text, "the examples replace the size hint")
         self.assertNotIn("taxId: {values", text, "a unique column cannot be filled from a short list without repeats")
-        self.assertIn("taxId: {strategy: local, faker: ean8}", text)
+        self.assertIn("taxId: {strategy: local, faker: cpf}", text)   # a taxId is a CPF (valid digits), not the 8-digit ean8 other unique codes get
 
     def test_a_unique_reference_is_one_to_one_so_never_faker_and_never_more_rows_than_its_target(self):
         # shipping 1.0.1: Carrier.organizationId is UNIQUE and points at contacts::Organization (5 rows): 8 carriers could not be made
@@ -699,6 +743,28 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn("  ship__Carrier:\n    rows: 5\n", text, "one carrier per organization: no more rows than the 5 organizations")
         self.assertNotIn("organizationId: {strategy: local", text)
 
+    def test_a_unique_reference_to_the_own_parent_is_one_child_and_the_state_limit_stays(self):
+        # e-signature 1.1.0: SentHasEnvelope kept every request DRAFT/CANCELLED (the AI's "evidence of COMPLETED only" then had no parent),
+        # and SignatureEvidence.signatureRequest is UNIQUE yet got 1-3 rows per request
+        pack = {"pack": "sig", "version": "1.0.0", "concepts": [
+            {"name": "Request", "fields": [{"name": "status", "type": "enum", "values": ["DRAFT", "SENT", "CANCELLED"]},
+                                           {"name": "envelopeId", "type": "string"}],
+             "invariants": [{"name": "SentHasEnvelope", "expr": "status == 'DRAFT' || status == 'CANCELLED' || envelopeId != null"}]},
+            {"name": "Evidence", "fields": [{"name": "request", "type": "reference", "required": True, "unique": True,
+                                             "reference": {"target": "Request"}}]}]}
+        api = {"paths": {"/api/concepts/sig_requests": {"post": {"operationId": "createsig__Request"}},
+                         "/api/concepts/sig_evidences": {"post": {"operationId": "createsig__Evidence"}}},
+               "components": {"schemas": {
+                   "sig__Request": {"properties": {"status": {"type": "string", "enum": ["DRAFT", "SENT", "CANCELLED"]},
+                                                   "envelopeId": {"type": "string", "maxLength": 100}}},
+                   "sig__Evidence": {"required": ["request"], "properties": {
+                       "request": {"type": "string", "x-npdev-ref": "sig__Request", "x-npdev-unique": True}}}}}}
+        text = draft.draft(pack, [{"users": [], "steps": []}], api)["yaml"]
+        # the state limit stays (filling envelopeId and opening every state broke boleto's PaidHasDate); Mockuper drops the AI's
+        # COMPLETED-only parent filter instead, because the parent's config never draws COMPLETED
+        self.assertIn("status: {weights: {DRAFT: 1, CANCELLED: 1}}", text)
+        self.assertIn("per_parent: {sig__Request: {min: 1, max: 1}}", text)
+
     def test_a_hash_column_is_a_local_sha256_and_a_unique_name_is_a_word_not_a_number(self):
         api = _api()
         api["components"]["schemas"]["shop-br__Customer"] = {"properties": {
@@ -709,7 +775,56 @@ class DemoDraftTest(unittest.TestCase):
         text = draft.draft(pack, [PROBE], api)["yaml"]
         self.assertIn("checksumSha256: {strategy: local, faker: sha256}", text)
         self.assertIn("name: {strategy: local, faker: word}", text)
-        self.assertIn("taxId: {strategy: local, faker: ean8}", text, "a code-like unique column stays a number")
+        self.assertIn("taxId: {strategy: local, faker: cpf}", text, "a taxId is a CPF with valid digits, never the 8-digit ean8 of the UNIQUE rule")
+
+    def test_a_tax_id_is_made_locally_as_a_cnpj_for_a_company_table_and_a_cpf_for_any_other(self):
+        def api_of(table, **props):
+            return {"components": {"schemas": {table: {"properties": props}}}}
+        tax = {"type": "string", "maxLength": 40}
+        self.assertEqual(draft._tax_id_local(api_of("contacts__Organization", taxId=tax), "contacts__Organization", set()), {"taxId": "cnpj"})
+        self.assertEqual(draft._tax_id_local(api_of("accounting-office__ClientCompany", taxId=tax), "accounting-office__ClientCompany", set()), {"taxId": "cnpj"})
+        self.assertEqual(draft._tax_id_local(api_of("person__Person", taxId=tax), "person__Person", set()), {"taxId": "cpf"})
+        self.assertEqual(draft._tax_id_local(api_of("sales__Customer", tax_id=tax), "sales__Customer", set()), {"tax_id": "cpf"})
+        # not a tax id: a rate, a reference, a server-owned or formatted column, or one something else already decided
+        odd = api_of("sales__Customer", taxRate={"type": "number"}, taxId={"type": "string", "readOnly": True})
+        self.assertEqual(draft._tax_id_local(odd, "sales__Customer", set()), {})
+        self.assertEqual(draft._tax_id_local(api_of("sales__Customer", taxId=tax), "sales__Customer", {"taxId"}), {})
+        self.assertEqual(draft._tax_id_local(api_of("sales__Customer", taxId={"type": "string", "x-npdev-ref": "person__Person"}), "sales__Customer", set()), {})
+
+    def test_decision_columns_of_a_lifecycle_table_are_empty_in_the_first_state(self):
+        life = {"field": "status", "initial": "PENDING", "transitions": [{"from": "PENDING", "to": "APPROVED"}, {"from": "PENDING", "to": "EXPIRED"},
+                                                                          {"from": "PENDING", "to": "REJECTED"}]}
+        text = {"type": "string"}
+        api = {"components": {"schemas": {"approvals__ApprovalRequest": {
+            "x-npdev-lifecycle": life, "required": ["title", "status", "closedBy"],
+            "properties": {"title": text, "status": {"type": "string", "enum": ["PENDING", "APPROVED", "EXPIRED", "REJECTED"]},
+                           "decidedBy": text, "decisionComment": text, "rejectedReason": text, "closedBy": text, "decidedAt": {"type": "string", "format": "date-time"},
+                           "requestedBy": text, "approvedBy": {"type": "string", "readOnly": True}, "ownerRef": {"type": "string", "x-npdev-ref": "x__Y"}}}}}}
+        got = draft._decision_columns(api, "approvals__ApprovalRequest", {"decisionComment"})
+        self.assertEqual(got, {"decidedBy": ("status", ["APPROVED", "REJECTED"]),            # a time-out (EXPIRED) is no decision
+                               "rejectedReason": ("status", ["REJECTED"]),            # named for a state: only in that one
+                               "decidedAt": ("status", ["APPROVED", "REJECTED"])})
+        # not a lifecycle table, or no state after the first: nothing to do
+        self.assertEqual(draft._decision_columns({"components": {"schemas": {"a__B": {"properties": {"decidedBy": text}}}}}, "a__B", set()), {})
+        self.assertEqual(draft._decision_columns(api, "approvals__Other", set()), {})
+
+    def test_a_drafted_column_line_takes_the_extra_clause_before_its_comment(self):
+        self.assertEqual(draft._with_clause("      c: {strategy: local, faker: sentence}   # why", "only_when: {column: s, in: [\"A\"]}"),
+                         "      c: {strategy: local, faker: sentence, only_when: {column: s, in: [\"A\"]}}   # why")
+        self.assertEqual(draft._with_clause("      c: {weights: {A: 1}}", "x: 1"), "      c: {weights: {A: 1}, x: 1}")
+
+    def test_the_draft_writes_only_when_for_the_decision_columns_of_a_lifecycle_table(self):
+        api = _api()
+        api["components"]["schemas"]["shop-br__Customer"] = {
+            "x-npdev-lifecycle": {"field": "status", "initial": "PENDING", "transitions": [{"from": "PENDING", "to": "APPROVED"}, {"from": "PENDING", "to": "REJECTED"}]},
+            "required": ["status"],
+            "properties": {"status": {"type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"]}, "name": {"type": "string"},
+                           "decidedBy": {"type": "string"}, "decisionComment": {"type": "string", "maxLength": 600}}}
+        text = draft.draft(PACK, [PROBE], api)["yaml"]
+        self.assertIn('decidedBy: {only_when: {column: status, in: ["APPROVED", "REJECTED"]}}', text)
+        # a column that already had a local rule keeps it and gains the clause (one mapping, never two keys)
+        self.assertRegex(text, r'(?m)^      decisionComment: \{only_when: \{column: status, in: \["APPROVED", "REJECTED"\]\}\}')   # a comment a person writes is the AI's, not a local sentence
+        self.assertEqual(text.count("      decisionComment:"), 1)
 
     def test_a_column_of_512_or_more_characters_is_a_local_sentence_not_an_ai_answer(self):
         api = _api()

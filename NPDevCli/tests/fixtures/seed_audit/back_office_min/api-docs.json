@@ -1,0 +1,285 @@
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "back-office (reduced fixture)"
+ },
+ "components": {
+  "schemas": {
+   "approval-tiers__ApprovalTier": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "readOnly": true
+     },
+     "code": {
+      "type": "string",
+      "maxLength": 30,
+      "x-npdev-unique": true
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "minAmount": {
+      "type": "number",
+      "minimum": 0.0
+     },
+     "maxAmount": {
+      "type": "number",
+      "minimum": 0.0
+     },
+     "approverRole": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "requiredApprovals": {
+      "type": "integer",
+      "minimum": 1.0,
+      "maximum": 5.0
+     },
+     "active": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "code",
+     "name",
+     "minAmount",
+     "approverRole",
+     "requiredApprovals"
+    ],
+    "x-npdev-pack": "approval-tiers",
+    "x-npdev-access": {
+     "write": {
+      "roles": [
+       "ADMIN",
+       "TIERMANAGER"
+      ]
+     }
+    },
+    "x-npdev-invariants": [
+     {
+      "kind": "order",
+      "later": "maxAmount",
+      "earlier": "minAmount",
+      "strict": true,
+      "nullGuards": [
+       "maxAmount"
+      ],
+      "ref": "TierMaxAboveMin"
+     }
+    ]
+   },
+   "approvals__ApprovalRequest": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "readOnly": true
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "requestedBy": {
+      "type": "string",
+      "maxLength": 254,
+      "x-npdev-stamp": "caller"
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 2000
+     },
+     "subjectConcept": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "subjectId": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "PENDING",
+       "APPROVED",
+       "REJECTED",
+       "EXPIRED"
+      ]
+     },
+     "decidedBy": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "decisionComment": {
+      "type": "string",
+      "maxLength": 1000
+     }
+    },
+    "required": [
+     "title",
+     "status"
+    ],
+    "x-npdev-lifecycle": {
+     "field": "status",
+     "initial": "PENDING",
+     "transitions": [
+      {
+       "from": "PENDING",
+       "to": "APPROVED"
+      },
+      {
+       "from": "PENDING",
+       "to": "EXPIRED"
+      },
+      {
+       "from": "PENDING",
+       "to": "REJECTED"
+      }
+     ]
+    },
+    "x-npdev-pack": "approvals",
+    "x-npdev-access": {
+     "write": {
+      "roles": [
+       "ADMIN",
+       "APPROVER",
+       "REQUESTER"
+      ]
+     }
+    }
+   },
+   "cost-centers__Allocation": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "readOnly": true
+     },
+     "costCenter": {
+      "type": "string",
+      "description": "id of cost-centers::CostCenter",
+      "x-npdev-ref": "cost-centers__CostCenter"
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "EXPENSE",
+       "REVENUE"
+      ]
+     },
+     "amount": {
+      "type": "number",
+      "minimum": 0.01
+     },
+     "allocationDate": {
+      "type": "string",
+      "format": "date"
+     },
+     "ownerId": {
+      "type": "string",
+      "maxLength": 255,
+      "x-npdev-stamp": "caller"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "DRAFT",
+       "POSTED",
+       "CANCELLED"
+      ]
+     }
+    },
+    "required": [
+     "costCenter",
+     "description",
+     "kind",
+     "amount",
+     "allocationDate",
+     "status"
+    ],
+    "x-npdev-lifecycle": {
+     "field": "status",
+     "initial": "DRAFT",
+     "transitions": [
+      {
+       "from": "DRAFT",
+       "to": "CANCELLED",
+       "roles": [
+        "ADMIN",
+        "COSTMANAGER"
+       ]
+      },
+      {
+       "from": "DRAFT",
+       "to": "POSTED",
+       "roles": [
+        "ADMIN",
+        "COSTMANAGER"
+       ]
+      }
+     ]
+    },
+    "x-npdev-pack": "cost-centers",
+    "x-npdev-access": {
+     "write": {
+      "roles": [
+       "ADMIN",
+       "COSTMANAGER"
+      ],
+      "conditionalRoles": [
+       "COSTCLERK"
+      ]
+     }
+    }
+   },
+   "cost-centers__CostCenter": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "readOnly": true
+     },
+     "code": {
+      "type": "string",
+      "maxLength": 30,
+      "x-npdev-unique": true
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "budget": {
+      "type": "number",
+      "minimum": 0.0
+     },
+     "active": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "code",
+     "name"
+    ],
+    "x-npdev-pack": "cost-centers",
+    "x-npdev-access": {
+     "write": {
+      "roles": [
+       "ADMIN",
+       "COSTMANAGER"
+      ]
+     }
+    }
+   }
+  }
+ }
+}

@@ -79,6 +79,7 @@ def report(config, document: dict, *, vault=None, environ=None, show_hint: bool 
         owners.append({"user": name, "displayName": entry.get("displayName") or name, "email": entry.get("email"),
                        "profile": profile_id, "profileName": (profile.get("displayName") or profile_id) if profile_id else None,
                        "mode": entry.get("mode"), "effectiveMode": users.effective_mode(document, name)[0],
+                       "theme": entry.get("theme"), "language": entry.get("language"),
                        "aiRoles": profile.get("aiRoles") or [],
                        "services": _owner(config, vault, environ, stored, name, show_hint)})
     owners.append({"user": MAIN_KEY, "main": True, "displayName": "used when no user applies", "profile": None,

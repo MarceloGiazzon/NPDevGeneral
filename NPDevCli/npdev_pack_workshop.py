@@ -306,12 +306,36 @@ def find_pack_dir(root: Path, pack_id: str, version: str | None = None) -> Path 
     return max(candidates, key=lambda c: c[0])[1] if candidates else None
 
 
+_EXACT_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
+
+
+def _with_meta_pins(root: Path, pinned: dict[str, str]) -> dict[str, str]:
+    """A meta-pack (no concepts of its own: a solution or a sample app) whose `packs[]` entries carry an EXACT version pins those versions.
+    The workshop otherwise resolves every pack to its newest copy, and a sample app is built against the PROMOTED versions: comments@1.0.2
+    (rejected) asks for a role the app never declared, so `app-clinic-suite` could not compose (2026-12-07). Ranges (^1.0) stay unpinned."""
+    extra: dict[str, str] = {}
+    for pack_id, version in list(pinned.items()):
+        folder = find_pack_dir(root, pack_id, version)
+        if folder is None:
+            continue
+        try:
+            doc = json.loads((folder / "pack.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict) or doc.get("concepts"):
+            continue
+        for entry in doc.get("packs") or []:
+            if isinstance(entry, dict) and isinstance(entry.get("pack"), str) and _EXACT_VERSION.match(str(entry.get("version") or "")):
+                extra.setdefault(entry["pack"], entry["version"])
+    return {**extra, **pinned}
+
+
 def make_pack_finder(root: Path, pinned: dict[str, str] | None = None):
     """pack id -> pack.json path: the workshop's newest version first, then the repo's built-in packs.
     `pinned` ({packId: version}) names the exact version of the pack UNDER TEST: testing alpha@1.0.0 while alpha@1.0.1 exists
     must compose 1.0.0, not the newest (wave 4, 2026-11-29: storage-units@1.0.0 was judged on 1.0.1's text)."""
     builtin = _repo_root() / "NPDevContract" / "packs"
-    pinned = pinned or {}
+    pinned = _with_meta_pins(root, dict(pinned or {}))
 
     def find(pack_id: str) -> Path | None:
         folder = find_pack_dir(root, pack_id, pinned.get(pack_id))
@@ -1672,6 +1696,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     npdev_pack_slice.add_arguments(sub)
     import npdev_pack_seed
     npdev_pack_seed.add_arguments(sub)
+    import npdev_seed_audit
+    npdev_seed_audit.add_arguments(sub)
+    import npdev_seed_review
+    npdev_seed_review.add_arguments(sub)
+    import npdev_seed_coverage
+    npdev_seed_coverage.add_arguments(sub)
+    import npdev_status_board
+    npdev_status_board.add_arguments(sub)
 
 
 def main(cli, args: argparse.Namespace) -> int:
@@ -1695,8 +1727,20 @@ def main(cli, args: argparse.Namespace) -> int:
     if command == "seed":
         import npdev_pack_seed
         return npdev_pack_seed.main(cli, args, command)
+    if command == "seed-audit":
+        import npdev_seed_audit
+        return npdev_seed_audit.main(cli, args, command)
+    if command == "seed-review":
+        import npdev_seed_review
+        return npdev_seed_review.main(cli, args, command)
+    if command == "seed-coverage":
+        import npdev_seed_coverage
+        return npdev_seed_coverage.main(cli, args, command)
+    if command == "status-board":
+        import npdev_status_board
+        return npdev_status_board.main(cli, args, command)
     if command != "ingest":
-        print("usage: npdev pack workshop ingest [<zip> ...] [--downloads] | test <packId>[@version] | status [--batch id] | feedback <batch> | promote <pack>@<version> --confirm | scan [<pack>[@version]] [--latest] [--fix] | site --out <dir> --assets-from <app> [--only <pack> ...] | slice <packId> | take <answer> | trials | seed <pack>@<version> [--plan-only] | seed --unseeded | seed --summary", file=sys.stderr)
+        print("usage: npdev pack workshop ingest [<zip> ...] [--downloads] | test <packId>[@version] | status [--batch id] | feedback <batch> | promote <pack>@<version> --confirm | scan [<pack>[@version]] [--latest] [--fix] | site --out <dir> --assets-from <app> [--only <pack> ...] | slice <packId> | take <answer> | trials | seed <pack>@<version> [--plan-only] | seed --unseeded | seed --summary | seed-audit <pack>@<version>|--all | seed-review select|prompt|record|accept-green | seed-coverage | status-board [--out <dir>] [--local-links]", file=sys.stderr)
         return 2
     root = workshop_root(cli, args.root)
     zips = [Path(z) for z in args.zips]

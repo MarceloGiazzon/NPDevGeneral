@@ -133,6 +133,15 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(sorted(models), ["m1", "m2"])
         self.assertEqual(models["m1"]["roles"], ["pool", "rows"])
 
+    def test_a_keyless_provider_keeps_its_flag_and_gets_no_key_variable(self):
+        kilo = {"providers": [{"name": "kilo", "base_url": "u", "keyless": True, "models": [{"id": "kilo-auto/free"}]},
+                              {"name": "p", "base_url": "u", "api_key_env": "P_KEY", "models": [{"id": "m"}]}], "defaults": {"temperature": 0}}
+        merged = sol.merge_providers([_member("a", {}, providers=kilo), _member("b", {}, providers=kilo)])
+        by = {p["name"]: p for p in merged["providers"]}
+        self.assertIs(by["kilo"]["keyless"], True)
+        self.assertNotIn("api_key_env", by["kilo"])   # Mockuper refuses `api_key_env: null` ("falta api_key_env ... ou keyless: true")
+        self.assertEqual(by["p"]["api_key_env"], "P_KEY")
+
     def test_a_model_that_disagrees_on_what_enters_a_cache_key_refuses(self):
         a = {"providers": [{"name": "p", "models": [{"id": "m", "reasoning_effort": "low"}]}]}
         b = {"providers": [{"name": "p", "models": [{"id": "m", "reasoning_effort": "high"}]}]}
@@ -189,11 +198,29 @@ class FolderTest(unittest.TestCase):
         folder = _write_pack(self.root, "plain")
         self.assertIsNone(sol.load_solution_demo(folder, _finder(self.root)))
 
-    def test_a_solution_with_a_demo_of_its_own_keeps_it(self):
+    def test_a_demo_of_its_own_is_the_first_part_whatever_the_row_counts(self):
+        _write_pack(self.root, "mrp", demo={"yaml": _yaml_text({"contacts__Organization": "rows: 50"}, {"contacts__Organization": "/api/concepts/contacts_organizations"}, [])})
+        folder = self._solution(["mrp"])
+        d = folder / "demo"
+        (d / "cache").mkdir(parents=True)
+        (d / "identities.json").write_text(json.dumps({"schemaVersion": "npdev-pack-demo.v1", "targetUrlEnv": "TARGET_API_URL", "identities": [ADMIN]}), encoding="utf-8")
+        (d / "mockuper.yaml").write_text(_yaml_text({"contacts__Organization": "rows: 2"}, {"contacts__Organization": "/api/concepts/contacts_organizations"}, []), encoding="utf-8")
+        (d / "cache" / "k-own.json").write_text("{}", encoding="utf-8")
+        demo = sol.load_solution_demo(folder, _finder(self.root))
+        self.assertEqual([m["pack"] for m in demo["solution"]["members"]], ["the-sol", "mrp"])
+        self.assertEqual(demo["solution"]["ownLayer"], "the-sol")
+
+    def test_a_demo_of_its_own_that_is_unsound_makes_the_rung_unavailable(self):
         _write_pack(self.root, "mrp", demo={"yaml": _yaml_text({}, {}, [])})
         folder = self._solution(["mrp"])
         (folder / "demo").mkdir()
-        self.assertIsNone(sol.load_solution_demo(folder, _finder(self.root)))
+        with self.assertRaises(sol.SolutionDemoUnavailable) as ctx:
+            sol.load_solution_demo(folder, _finder(self.root))
+        self.assertIn("own demo/", str(ctx.exception))
+
+    def test_a_solution_without_a_demo_of_its_own_has_no_layer(self):
+        demo = sol.load_solution_demo(self._two_members(), _finder(self.root))
+        self.assertIsNone(demo["solution"]["ownLayer"])
 
     def test_statuses_of_the_members(self):
         _write_pack(self.root, "has", demo={"yaml": _yaml_text({}, {}, [])})

@@ -2513,8 +2513,8 @@ def platform_runs_root(repo_root: Path, suite: str) -> Path:
 # them is inferable from the schema.
 DURABLE_GOTCHAS = [
     "Use 127.0.0.1, never localhost: Windows resolves localhost to ::1 first and generated apps bind IPv4.",
-    "The business UI auto-authenticates from the manifest devKeyHint, but a deterministic routine "
-    "fills #apiKey explicitly and then reloads.",
+    "A fresh browser shows the business UI's sign-in card with #apiKey; a deterministic routine "
+    "fills #apiKey and then reloads.",
     "Concept sections are addressed as #concept-<Name> (the concept name, capitalised as in the model).",
     "Inputs are debounced -- a fill immediately followed by an assert can read the pre-debounce state; "
     "waitForSelector on the resulting row instead of sleeping.",

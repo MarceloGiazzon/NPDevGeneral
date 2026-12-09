@@ -149,17 +149,87 @@ def _iter_files(root: Path, extensions: set[str] | None = None, exclude_dir_name
 
 
 # ---------------------------------------------------------------------------------------------
+# No machine path leaves this module (O7 / REG-375).  Token: npdev-neutral-machine-path
+# ---------------------------------------------------------------------------------------------
+# app-tree.json, app-tree-v2.json and app-files.json carry the app's definition verbatim, so they also
+# carried `$schema` and the generator config's root / outputRoot values -- absolute paths of the machine
+# that built the app. Everything those three files hold is rewritten to a relative or neutral form
+# before it is written: a `*.schema.json` reference keeps its `schemas/...` tail, any other absolute
+# path becomes `<local-path>/<last segment>`. The server additionally refuses these three files
+# without the Super user key (AppSourceGuardFilter); this is the second, independent half.
+# Twins that must agree: New-AppTreePage.ps1 and New-AppTreePageV2.ps1 (twin-pair rule
+# `neutral-machine-path-three-emitters`).
+
+_NEUTRAL_ROOT = "<local-path>"
+# Characters that can never be part of a path inside prose or JSON text, and the ones a path never ends on
+# (a sentence's full stop, a closing bracket, the backslash that starts a JSON escape).
+_PATH_BODY = r"""[^\s"'<>|*?`]*"""
+_PATH_LAST = r"""[^\s"'<>|*?`.,;:!)\]}\\]"""
+_EMBEDDED_MACHINE_PATH = re.compile("|".join([
+    # a drive path that opens a quoted string (a JSON / JS / Java literal), taken up to the closing quote so a
+    # space inside it ("Program Files", a user's full name) cannot leave a fragment behind
+    r"""(?<=["'])[A-Za-z]:[\\/](?:[^"'\\\r\n]|\\.)*(?=["'])""",
+    # any other drive path (a letter + colon + separator, not the tail of a URL scheme such as https://)
+    r"(?<![A-Za-z0-9])[A-Za-z]:[\\/](?:" + _PATH_BODY + _PATH_LAST + r")?",
+    # UNC share: as written in plain text, and as written inside a JSON string (every backslash doubled). The plain
+    # form is not read after a quote or a dot, where it would be the escaped relative path "..\\Output\\App".
+    r"""(?<![\\\w."'])\\\\[\w.$-]+\\""" + _PATH_BODY + _PATH_LAST,
+    r"(?<![\\\w.])\\\\\\\\[\w.$-]+\\\\" + _PATH_BODY + _PATH_LAST,
+    # a person's home directory, and a WSL drive mount
+    r"(?<![\w.:/-])/(?:home|Users)/[^/\s\"'<>|*?`]+/" + _PATH_BODY + _PATH_LAST,
+    r"(?<![\w.:/-])/mnt/[A-Za-z]/" + _PATH_BODY + _PATH_LAST,
+]))
+# A string that IS a drive or UNC path (config values: root, outputRoot, $schema) -- taken whole, so a space
+# inside it ("Program Files", a user's full name) cannot leave a fragment behind.
+_WHOLE_MACHINE_PATH = re.compile(r"^\s*(?:[A-Za-z]:[\\/]|\\\\[\w.$-]+\\)[^\r\n]{0,258}$")
+
+
+def _neutral_path(path: str) -> str:
+    parts = [segment for segment in re.split(r"[\\/]+", path) if segment]
+    if not parts:
+        return _NEUTRAL_ROOT
+    last = parts[-1]
+    lowered = [segment.lower() for segment in parts]
+    if last.lower().endswith(".schema.json") and "schemas" in lowered:
+        start = len(lowered) - 1 - lowered[::-1].index("schemas")
+        return "/".join(parts[start:])
+    if len(parts) == 1 or last.endswith(":"):
+        return _NEUTRAL_ROOT
+    return _NEUTRAL_ROOT + "/" + last
+
+
+def _scrub_text(text: str) -> str:
+    """Neutralise every machine path inside free text (a file's content, a note)."""
+    return _EMBEDDED_MACHINE_PATH.sub(lambda match: _neutral_path(match.group(0)), text)
+
+
+def _scrub_string(value: str) -> str:
+    if _WHOLE_MACHINE_PATH.match(value):
+        return _neutral_path(value.strip())
+    return _scrub_text(value)
+
+
+def _scrub_machine_paths(node):
+    """Return a copy of a JSON-like tree with no machine path left in any string value."""
+    if isinstance(node, str):
+        return _scrub_string(node)
+    if isinstance(node, dict):
+        return {key: _scrub_machine_paths(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_scrub_machine_paths(item) for item in node]
+    return node
+
+
+# ---------------------------------------------------------------------------------------------
 # control-panel.html
 # ---------------------------------------------------------------------------------------------
 
 def emit_control_panel_page(static_dir: Path, app_id: str, port: int, out_root: Path) -> Path:
     static_dir.mkdir(parents=True, exist_ok=True)
     base = f"http://localhost:{port}"
-    key_file_path = str(out_root / "_ops" / "SUPER_USER_KEY.txt")
     html = (_load_template("control-panel.html.tpl")
             .replace("__APP__", app_id)
-            .replace("__BASE__", base)
-            .replace("__KEYFILEPATH__", key_file_path))
+            .replace("__BASE__", base))
     dest = static_dir / "control-panel.html"
     dest.write_text(html, encoding="utf-8", newline="")
     (out_root / "control-panel.html").write_text(html, encoding="utf-8", newline="")
@@ -274,7 +344,7 @@ def _gather_project_files(app_folder: Path) -> list[dict]:
     files = []
     for path in _iter_files(app_folder, _TEXT_EXTENSIONS, _EXCLUDED_DIR_NAMES):
         rel = path.relative_to(app_folder).as_posix()
-        files.append({"path": rel, "content": _read_text_no_translation(path, errors="replace")})
+        files.append({"path": rel, "content": _scrub_text(_read_text_no_translation(path, errors="replace"))})
     return files
 
 
@@ -325,12 +395,12 @@ def emit_app_tree_page(app_folder: Path, static_dir: Path, app_id: str = "") -> 
     if src_groups:
         sections["SourceCode"] = src_groups
 
-    doc = {
+    doc = _scrub_machine_paths({
         "schemaVersion": "npdev-app-tree.v2",
         "appId": app_id,
         "generatedAt": _now_local_iso(),
         "sections": sections,
-    }
+    })
 
     static_dir.mkdir(parents=True, exist_ok=True)
     (static_dir / "app-tree.json").write_text(json.dumps(doc, indent=2), encoding="utf-8", newline="")
@@ -485,12 +555,12 @@ def emit_app_tree_v2_page(app_folder: Path, static_dir: Path, app_id: str = "") 
     if other_model:
         sections["Other"] = other_model
 
-    doc = {
+    doc = _scrub_machine_paths({
         "schemaVersion": "npdev-app-tree.v3",
         "appId": app_id,
         "generatedAt": _now_local_iso(),
         "sections": sections,
-    }
+    })
 
     static_dir.mkdir(parents=True, exist_ok=True)
     (static_dir / "app-tree-v2.json").write_text(json.dumps(doc, indent=2), encoding="utf-8", newline="")
@@ -553,10 +623,10 @@ def emit_verification_panel_page(static_dir: Path, ops_dir: Path, app_id: str = 
             health_id = HEALTH_RUNNABLE_SCRIPTS.get(script.name)
             runnable = health_id is not None
             description = (
-                f"Emitted app operation {ops_dir}\\{script.name}; read-only self-check, live "
+                f"Emitted app operation _ops\\{script.name}; read-only self-check, live "
                 "Run/Stop/View-log available above when signed in as Super User."
                 if runnable else
-                f"Emitted app operation {ops_dir}\\{script.name}; read-only here "
+                f"Emitted app operation _ops\\{script.name}; read-only here "
                 "(re-run via the generated Run/Start/Stop scripts, never from this page)."
             )
             items.append({
@@ -613,7 +683,7 @@ def emit_verification_panel_page(static_dir: Path, ops_dir: Path, app_id: str = 
             items.append({
                 "id": item_id,
                 "name": _human_name(routine.stem),
-                "description": (f"Browser routine {ops_dir}\\explorations\\{routine.name}; "
+                "description": (f"Browser routine _ops\\explorations\\{routine.name}; "
                                  "last-known result read from exploration-runs/runs.jsonl at emit "
                                  "time."),
                 "category": "browser-routine",
@@ -630,7 +700,8 @@ def emit_verification_panel_page(static_dir: Path, ops_dir: Path, app_id: str = 
         "subject": {
             "kind": "generated-app",
             "name": app_id,
-            "root": str(ops_dir.resolve()),
+            # REG-375: a static file anyone can fetch must not name a folder on the build machine.
+            "root": None,
             "commit": None,
         },
         "items": items,

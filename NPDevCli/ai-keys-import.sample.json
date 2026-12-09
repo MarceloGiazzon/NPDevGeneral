@@ -1,0 +1,83 @@
+{
+  "schema": "npdev-keys-import.v1",
+  "_readme": [
+    "A sample for 'npdev ai users import'. Copy it OUTSIDE the repository (npdev ai users import --template writes one for your real users next to users.json), fill in the keys, then run: npdev ai users import",
+    "One key per user and provider, from THAT user's own account at the provider: a free quota belongs to the account, so a key copied between users adds nothing (the same key for two users is refused).",
+    "Leave a value as \"\" to skip it. After every key was stored and read back, the imported keys are blanked in the file (use --no-wipe to keep them). When the catalogue gains a provider, `npdev ai users import --add-missing` adds its empty slot to your file without touching anything in it.",
+    "\"_store\": \"mockuper-env\" writes the key to Mockuper's .env (where the seeder's keys live) instead of the NPDev key store; Mockuper reads gemini, groq, nvidia, openrouter, mistral, zai, inception, requesty, gonka and sambanova only (sambanova only through this store).",
+    "cerebras and deepseek are paid (Cerebras: a one-time $5 credit after adding a card; DeepSeek: pay as you go, cheap): fill them only if you have an account. inception and gonka give a free token grant (inception: one-time, 100M tokens; gonka: monthly, needs a mobile number). GitHub Models, Hugging Face and Ollama Cloud no longer have a free tier, so they are not here."
+  ],
+  "_signup": {
+    "gemini": "https://aistudio.google.com/apikey",
+    "groq": "https://console.groq.com/keys",
+    "openrouter": "https://openrouter.ai/keys",
+    "zai": "https://z.ai/manage-apikey/apikey-list",
+    "sambanova": "https://cloud.sambanova.ai",
+    "mistral": "https://console.mistral.ai/api-keys",
+    "nvidia": "https://build.nvidia.com",
+    "cohere": "https://dashboard.cohere.com/api-keys",
+    "inception": "https://docs.inceptionlabs.ai/get-started#account-setup",
+    "requesty": "https://requesty.ai",
+    "gonka": "https://gonkabroker.com",
+    "cerebras": "https://cloud.cerebras.ai",
+    "deepseek": "https://platform.deepseek.com/api_keys"
+  },
+  "users": {
+    "pack-builder": {
+      "gemini": "",
+      "groq": "",
+      "openrouter": "",
+      "zai": "",
+      "mistral": "",
+      "nvidia": "",
+      "cohere": "",
+      "inception": "",
+      "requesty": "",
+      "gonka": "",
+      "cerebras": "",
+      "deepseek": ""
+    },
+    "app-builder": {
+      "gemini": "",
+      "groq": "",
+      "openrouter": "",
+      "zai": "",
+      "mistral": "",
+      "nvidia": "",
+      "cohere": "",
+      "inception": "",
+      "requesty": "",
+      "gonka": "",
+      "cerebras": "",
+      "deepseek": ""
+    },
+    "checker": {
+      "gemini": "",
+      "groq": "",
+      "openrouter": "",
+      "zai": "",
+      "mistral": "",
+      "nvidia": "",
+      "cohere": "",
+      "inception": "",
+      "requesty": "",
+      "gonka": "",
+      "cerebras": "",
+      "deepseek": ""
+    },
+    "seeder": {
+      "_store": "mockuper-env",
+      "_note": "The seeder's keys go to Mockuper's .env. Mockuper reads these ten providers only.",
+      "gemini": "",
+      "groq": "",
+      "openrouter": "",
+      "zai": "",
+      "mistral": "",
+      "nvidia": "",
+      "inception": "",
+      "requesty": "",
+      "gonka": "",
+      "sambanova": ""
+    }
+  }
+}

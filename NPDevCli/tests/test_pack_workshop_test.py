@@ -1041,5 +1041,48 @@ class LadderTest(unittest.TestCase):
             self.run_ladder(pack="nothing")
 
 
+class MetaPinsTest(unittest.TestCase):
+    """A meta-pack (a solution or a sample app) with EXACT versions in packs[] is composed from those versions, not from the newest copy."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        _put(self.root, _pack("comments", "1.0.0"))
+        _put(self.root, _pack("comments", "1.0.2", requires={"roles": ["commenter"]}))
+        _put(self.root, _pack("leads", "1.0.0"))
+
+    def meta(self, entries, **extra):
+        _put(self.root, {"dslVersion": "3.0.0", "pack": "app-x", "version": "1.0.0", "packs": entries, **extra}, area="apps")
+
+    def version_found(self, finder, pack_id):
+        return finder(pack_id).parent.name
+
+    def test_exact_versions_pin_the_promoted_copy(self):
+        self.meta([{"pack": "comments", "version": "1.0.0"}, {"pack": "leads", "version": "^1.0"}])
+        find = ws.make_pack_finder(self.root, {"app-x": "1.0.0"})
+        self.assertEqual(self.version_found(find, "comments"), "1.0.0")
+
+    def test_a_range_stays_on_the_newest_copy(self):
+        self.meta([{"pack": "comments", "version": "^1.0"}])
+        find = ws.make_pack_finder(self.root, {"app-x": "1.0.0"})
+        self.assertEqual(self.version_found(find, "comments"), "1.0.2")
+
+    def test_a_pack_with_concepts_never_pins_its_dependencies(self):
+        self.meta([{"pack": "comments", "version": "1.0.0"}], concepts=_pack()["concepts"])
+        find = ws.make_pack_finder(self.root, {"app-x": "1.0.0"})
+        self.assertEqual(self.version_found(find, "comments"), "1.0.2")
+
+    def test_the_pack_under_test_wins_over_a_pin_of_the_same_id(self):
+        self.meta([{"pack": "comments", "version": "1.0.0"}])
+        find = ws.make_pack_finder(self.root, {"app-x": "1.0.0", "comments": "1.0.2"})
+        self.assertEqual(self.version_found(find, "comments"), "1.0.2")
+
+    def test_a_missing_exact_version_falls_back_to_nothing_rather_than_the_newest(self):
+        self.meta([{"pack": "comments", "version": "1.0.9"}])
+        find = ws.make_pack_finder(self.root, {"app-x": "1.0.0"})
+        self.assertIsNone(find("comments"))
+
+
 if __name__ == "__main__":
     unittest.main()

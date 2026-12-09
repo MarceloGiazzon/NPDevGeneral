@@ -184,7 +184,9 @@ def merge_providers(members: list[dict]) -> dict | None:
         elif _canon((doc.get("defaults") or {}).get("temperature")) != _canon((defaults or {}).get("temperature")):
             problems.append(f"{m['pack']} caches answers with another temperature")
         for p in doc.get("providers") or []:
-            cur = providers.setdefault(p["name"], {"name": p["name"], "base_url": p.get("base_url"), "api_key_env": p.get("api_key_env"), "models": {}})
+            # every provider-level key travels (a keyless provider such as Kilo has `keyless: true` and NO api_key_env: dropping it made
+            # the merged file invalid, 2026-12-07); the older yamls carry name, base_url and api_key_env only
+            cur = providers.setdefault(p["name"], {**{k: v for k, v in p.items() if k != "models"}, "models": {}})
             for model in p.get("models") or []:
                 have = cur["models"].get(model["id"])
                 if have is None:
@@ -225,24 +227,36 @@ def check_cache(members: list[dict]) -> list[Path]:
 # ---------------------------------------------------------------------------- the two steps the workshop calls
 
 def load_solution_demo(pack_dir: Path, finder) -> dict | None:
-    """None when this pack is not a solution (or it has a demo/ of its own, which wins). Otherwise the same shape as pop.load_demo plus
-    `solution` (the members, in replay order): everything the workshop needs BEFORE the app boots. Raises SolutionDemoUnavailable."""
+    """None when this pack is not a solution. Otherwise the same shape as pop.load_demo plus `solution` (the parts, in replay order):
+    everything the workshop needs BEFORE the app boots. Raises SolutionDemoUnavailable.
+
+    A meta-pack with a demo/ of its own (seed plan 2026-12-07, layer L1: the app's own story, made by Mockuper from a brief) replays that
+    demo FIRST, then its members' demos: the tables the L1 part holds are created once, by it, and the members complete the rest. The L1
+    part is placed first by rule, not by row counts, so a member with a per-parent table can never push it back."""
     pack_doc = json.loads((Path(pack_dir) / "pack.json").read_text(encoding="utf-8"))
-    if not is_solution(pack_doc) or pop.demo_dir(Path(pack_dir)) is not None:
+    if not is_solution(pack_doc):
         return None
     entries = resolve_members(pack_doc, finder)
     lacking = [f"{e['pack']}@{e['version']}" for e in entries if e["status"] == "needs-demo"]
     if lacking:
         raise SolutionDemoUnavailable(f"{len(lacking)} member(s) have concepts and no demo/ yet: {', '.join(lacking[:6])}")
     members = [_read_member(e) for e in entries if e["status"] == "has-demo"]
-    if not members:
+    layer = None
+    if pop.demo_dir(Path(pack_dir)) is not None:
+        problems = pop.static_problems(Path(pack_dir))
+        if problems:
+            raise SolutionDemoUnavailable(f"the app's own demo/: {problems[0]}")
+        layer = _read_member({"pack": pack_doc["pack"], "version": pack_doc.get("version"), "dir": Path(pack_dir), "status": "own"})
+    if not members and layer is None:
         raise SolutionDemoUnavailable("no member has a demo/ to replay")
-    ident = merge_identities(members)
-    merge_providers(members)
-    check_cache(members)
-    ordered, cycle = owner_first_order(members)
+    parts = ([layer] if layer else []) + members
+    ident = merge_identities(parts)
+    merge_providers(parts)
+    check_cache(parts)
+    ordered, cycle = owner_first_order(members) if members else ([], False)
     return {"folder": Path(pack_dir) / pop.DEMO_DIR, "targetUrlEnv": ident["targetUrlEnv"], "identities": ident["identities"],
-            "solution": {"members": ordered, "builtin": [e["pack"] for e in entries if e["status"] == "builtin"], "ownerOrderCycle": cycle,
+            "solution": {"members": ([layer] if layer else []) + ordered, "builtin": [e["pack"] for e in entries if e["status"] == "builtin"],
+                         "ownerOrderCycle": cycle, "ownLayer": layer["pack"] if layer else None,
                          "skipped": [{"pack": e["pack"], "status": e["status"]} for e in entries if e["status"] in ("concept-free",)]}}
 
 

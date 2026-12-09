@@ -159,6 +159,52 @@ class TextRuleTests(unittest.TestCase):
         with self.assertRaises(seed.SeedRefused):
             seed.apply_overrides(self.YAML, {"columns": {"a__Absent": {"x": "1"}}})
 
+    BLOCKY = ("seed: 7\ntables:\n  a__Rule:\n    per_parent:\n      a__Org:\n        min: 1\n        max: 4\n    columns:\n"
+              "      percent:\n        values:\n        - 1\n        - 34\n        - 100\n      kind:\n      - a\n      - b\n"
+              "      code:\n        strategy: local\n        faker: ean8\n  a__Org:\n    rows: 2\n")
+
+    def test_a_column_or_per_parent_the_draft_wrote_in_block_style_is_replaced_whole(self):    # barbershop-sol: orphan lines made the yaml invalid
+        spec = {"columns": {"a__Rule": {"percent": "{values: [40, 45]}", "kind": "{values: [x]}"}},
+                "per_parent": {"a__Rule": {"a__Org": {"min": 1, "max": 1}}}}
+        out = seed.apply_overrides(self.BLOCKY, spec)
+        for orphan in ("- 34", "- 100", "- a", "- b", "min: 1\n        max: 4", "values:\n"):
+            self.assertNotIn(orphan, out)
+        self.assertIn("      percent: {values: [40, 45]}   # author override\n      kind: {values: [x]}   # author override\n      code:\n        strategy: local\n", out)
+        self.assertIn("    per_parent: {a__Org: {min: 1, max: 1}}   # author override\n    columns:\n", out)
+        self.assertIn("      code:\n        strategy: local\n        faker: ean8\n", out)       # the NEXT column keeps its own nested lines
+        self.assertEqual(seed.apply_overrides(out, spec), out)
+        try:
+            import yaml
+        except ImportError:                                                   # the shape checks above hold without a parser
+            return
+        doc = yaml.safe_load(out)["tables"]["a__Rule"]
+        self.assertEqual(doc["columns"]["percent"], {"values": [40, 45]})
+        self.assertEqual(doc["per_parent"], {"a__Org": {"min": 1, "max": 1}})
+
+    PARENTED = ("seed: 7\ntables:\n  a__Request:\n    rows: 8\n  a__Decision:\n    per_parent: {a__Request: {min: 1, max: 3}}\n"
+                "    columns:\n      x: {strategy: local}\n  a__Note:\n    rows: 5\n")
+
+    def test_override_per_parent_replaces_the_rows_or_per_parent_line(self):
+        spec = {"per_parent": {"a__Decision": {"a__Request": {"min": 1, "max": 1}}, "a__Note": {"a__Request": {"min": 0, "max": 2}}}}
+        out = seed.apply_overrides(self.PARENTED, spec)
+        self.assertIn("  a__Decision:\n    per_parent: {a__Request: {min: 1, max: 1}}   # author override\n    columns:", out)
+        self.assertNotIn("max: 3", out)
+        self.assertIn("  a__Note:\n    per_parent: {a__Request: {min: 0, max: 2}}   # author override\n", out)
+        self.assertNotIn("rows: 5", out, "a table's `rows:` is replaced: Mockuper takes rows OR per_parent")
+        self.assertIn("  a__Request:\n    rows: 8\n", out, "control: the parent keeps its rows")
+        self.assertEqual(seed.apply_overrides(out, spec), out, "applying the same override twice changes nothing")
+
+    def test_override_per_parent_refuses_what_it_cannot_place(self):
+        good = {"a__Request": {"min": 1, "max": 1}}
+        seed.apply_overrides(self.PARENTED, {"per_parent": {"a__Decision": good}})      # positive control
+        for bad in ({"a__Absent": good}, {"a__Decision": {"a__Gone": {"min": 1, "max": 1}}}, {"a__Decision": {"a__Request": {"min": 2, "max": 1}}},
+                    {"a__Decision": {"a__Request": {"min": 1}}}, {"a__Decision": {"a__Request": {"min": 1.5, "max": 2}}},
+                    {"a__Decision": {"a__Request": {"min": True, "max": 2}}}, {"a__Decision": {"a__Request": {"min": 1, "max": 1}, "a__Note": {"min": 1, "max": 1}}},
+                    {"a__Decision": "a__Request"}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(seed.SeedRefused):
+                    seed.apply_overrides(self.PARENTED, {"per_parent": bad})
+
     def test_override_adds_a_sentence_to_the_demand_once(self):
         # delivery 1.0.3: the AI plan read "a proof exists only for delivered orders" while the pack's write rule refuses a proof on a delivered order
         yaml_text = 'schema_version: 2\ndemand: "Demo data for delivery: orders and proofs."\nseed: 7\ntables:\n  a__Task:\n    rows: 3\n'
@@ -227,6 +273,42 @@ class CreatorOverrideTests(unittest.TestCase):
         self.assertIn("        as: {manager: 5}   # author override\n", out)
         self.assertNotIn("clerk2: 5", out)
         self.assertIn('        body:\n          name: "{name}"\n          status: "{status}"\n', out)
+
+    NESTED = (
+        "output:\n"
+        "  api:\n"
+        "    tables:\n"
+        "      a__Booking:\n"
+        "        path: /api/concepts/a_booking\n"
+        "        omit:\n"
+        "        - ownerId\n"
+        "        as:\n"
+        "          admin: 10\n"
+        "          clerk: 2\n"
+        "      a__Visit:\n"
+        "        path: /api/concepts/a_visit\n"
+        "        as:\n"
+        "          admin: 10\n"
+        "        omit:\n"
+        "        - ownerId\n"
+        "      a__Plain:\n"
+        "        path: /api/concepts/a_plain\n"
+        "        as: {admin: 3}\n"
+        "\n"
+        "export: {}\n"
+    )
+
+    def test_an_as_written_as_nested_lines_next_to_an_omit_list_is_replaced_whole(self):    # barbershop-sol: the draft refused with "nothing to override"
+        out = seed.apply_overrides(self.NESTED, {"as_parent": {"a__Booking": "a__Plain", "a__Visit": "a__Booking"}})
+        self.assertIn("      a__Booking:\n        path: /api/concepts/a_booking\n        omit:\n        - ownerId\n        as_parent: a__Plain   # author override\n"
+                      "      a__Visit:\n", out)
+        self.assertIn("      a__Visit:\n        path: /api/concepts/a_visit\n        as_parent: a__Booking   # author override\n        omit:\n        - ownerId\n", out)
+        self.assertNotIn("admin: 10", out)                                  # no orphan lines of the old map
+        self.assertNotIn("clerk: 2", out)
+        again = seed.apply_overrides(out, {"as_parent": {"a__Booking": "a__Plain", "a__Visit": "a__Booking"}})
+        self.assertEqual(again, out)                                        # twice is the same as once
+        out2 = seed.apply_overrides(self.NESTED, {"as": {"a__Booking": {"manager": 4}}})
+        self.assertIn("        as: {manager: 4}   # author override\n      a__Visit:", out2)
 
     def test_as_parent_replaces_an_as_in_both_layouts(self):
         out = seed.apply_overrides(self.OUT, {"as_parent": {"a__Task": "a__Plain", "a__Plain": "a__Task"}})
@@ -384,7 +466,7 @@ class FlowTests(SeedCase):
 
     def test_day_budget_counts_what_the_ledger_already_spent(self):
         ledger = self.world.root / seed.LEDGER_FILE
-        ledger.write_text(json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": 148000}) + "\n", encoding="utf-8")
+        ledger.write_text(json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": seed.DAY_BUDGET_TOKENS - 2000}) + "\n", encoding="utf-8")
         rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
         self.assertEqual(rec["exit"], 6)
         self.assertIn("a day", rec["note"])
@@ -447,6 +529,41 @@ class FlowTests(SeedCase):
         seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
         seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="refresh"))
         self.assertEqual(self.world.plan_cache_seen, ["abc.json"])   # seeded into the fresh work cache, so a matching key costs nothing
+
+    def test_a_redraft_drafts_again_starts_from_the_old_answers_and_keeps_the_old_demo_in_a_backup(self):
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        demo = self.world.pack_dir / "demo"
+        (demo / "mockuper.yaml").write_text("seed: 99\n# old draft\n", encoding="utf-8")
+        DRAFTS.clear()
+        refused = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual(refused["exit"], 2)
+        self.assertIn("--redraft", refused["note"])                         # the refusal names the way out
+        shutil.rmtree(self.world.root / seed.WORK_DIR / "surveys" / "cache-work")   # only the old demo's own cache can seed the new run now
+        done = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(redraft=True))
+        self.assertEqual(done["exit"], 0)
+        self.assertTrue(DRAFTS)                                             # a redraft drafts again: the current drafter's output
+        self.assertNotIn("old draft", (demo / "mockuper.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(self.world.plan_cache_seen, ["abc.json"])          # the old demo's answers seeded the work cache: a matching key is free
+        backup = Path(done["demo_backup"])
+        self.assertEqual(backup.parent, self.world.root / seed.WORK_DIR / "_demo-backups")
+        self.assertIn("old draft", (backup / "mockuper.yaml").read_text(encoding="utf-8"))   # nothing of the old demo is lost
+        self.assertTrue((backup / "cache" / "abc.json").is_file())
+        self.assertTrue((demo / "cache" / "abc.json").is_file())
+
+    def test_a_redraft_of_a_pack_without_demo_is_a_plain_seed_and_makes_no_backup(self):
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(redraft=True))
+        self.assertEqual(rec["exit"], 0)
+        self.assertNotIn("demo_backup", rec)
+        self.assertFalse((self.world.root / seed.WORK_DIR / "_demo-backups").exists())
+
+    def test_a_redraft_that_fails_before_the_install_leaves_the_old_demo_in_place(self):
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        demo = self.world.pack_dir / "demo"
+        (demo / "mockuper.yaml").write_text("# old draft\n", encoding="utf-8")
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(redraft=True, budget_tokens=10))   # the cost gate refuses
+        self.assertNotEqual(rec["exit"], 0)
+        self.assertEqual((demo / "mockuper.yaml").read_text(encoding="utf-8"), "# old draft\n")
+        self.assertFalse((self.world.root / seed.WORK_DIR / "_demo-backups").exists())
 
     def test_author_only_installs_nothing_and_is_its_own_kind(self):
         rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(author_only=True))
@@ -579,7 +696,7 @@ class BatchTests(SeedCase):
         self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(mode="plan"), False), 0)   # resumable: already planned
         self.assertEqual(self.world.calls, [])
         (self.world.root / seed.LEDGER_FILE).write_text(
-            json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": 150000}) + "\n", encoding="utf-8")
+            json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": seed.DAY_BUDGET_TOKENS}) + "\n", encoding="utf-8")
         self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(), False), 0)   # stops with nothing run, not a failure
         self.assertEqual(self.world.calls, [])
 
@@ -616,6 +733,86 @@ class BatchTests(SeedCase):
             json.dumps({"at": "2026-12-03T08:00:00Z", "pack": "surveys", "version": "1.0.0", "mode": "seed", "exit": 4, "tokens_spent": 0}) + "\n", encoding="utf-8")
         seed.run_batch(self.world.ctx(), [spec("surveys"), spec("polls")], seed.Options(), False, limit=1)
         self.assertEqual(self.world.ledger()[-1]["pack"], "polls")      # never tried before the one that already failed
+
+    # ---- the division of tasks over accounts: distributed beforehand, never rotated (owner rule 2026-12-08) ----
+
+    def _two_accounts(self, said: list[str]):
+        import dataclasses
+        base = dataclasses.replace(self.world.ctx(), say=said.append)
+        return base, [dataclasses.replace(base, account="ana"), dataclasses.replace(base, account="bia")]
+
+    def test_an_account_without_day_left_makes_its_task_wait_and_nobody_takes_it_over(self):
+        self.world.add_pack("polls", "ops")
+        (self.world.root / seed.LEDGER_FILE).write_text(
+            json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": seed.DAY_BUDGET_TOKENS, "account": "ana"}) + "\n",
+            encoding="utf-8")
+        said: list[str] = []
+        base, pool = self._two_accounts(said)
+        code = seed.run_batch(base, [spec("surveys"), spec("polls")], seed.Options(), False, accounts=pool)
+        self.assertEqual(code, 0)
+        done = [r for r in self.world.ledger() if r["pack"] in ("surveys", "polls")]
+        self.assertEqual([(r["pack"], r["account"], r["division"]) for r in done], [("polls", "bia", "round-robin")])   # surveys is ana's, ana is out
+        self.assertTrue(any("WAIT surveys@1.0.0" in line and "not given to another" in line for line in said))
+        self.assertFalse((self.world.pack_dir / "demo").exists())   # nothing seeded surveys behind ana's back
+
+    def test_a_task_that_failed_stays_with_its_account_on_the_rerun(self):
+        (self.world.root / seed.LEDGER_FILE).write_text(
+            json.dumps({"at": "2026-12-03T08:00:00Z", "pack": "surveys", "version": "1.0.0", "mode": "seed", "exit": 4, "account": "bia"}) + "\n",
+            encoding="utf-8")
+        said: list[str] = []
+        base, pool = self._two_accounts(said)
+        seed.run_batch(base, [spec("surveys")], seed.Options(), False, accounts=pool)   # round-robin alone would give it to ana
+        last = self.world.ledger()[-1]
+        self.assertEqual((last["pack"], last["account"], last["division"]), ("surveys", "bia", "kept"))
+
+    def test_a_task_that_failed_under_an_account_outside_the_run_is_refused_not_moved(self):
+        (self.world.root / seed.LEDGER_FILE).write_text(
+            json.dumps({"at": "2026-12-03T08:00:00Z", "pack": "surveys", "version": "1.0.0", "mode": "seed", "exit": 4, "account": "cid"}) + "\n",
+            encoding="utf-8")
+        said: list[str] = []
+        base, pool = self._two_accounts(said)
+        self.world.calls.clear()
+        code = seed.run_batch(base, [spec("surveys")], seed.Options(), False, accounts=pool)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.world.calls, [])                       # nothing ran under ana or bia
+        self.assertTrue(any("REFUSED surveys@1.0.0" in line and "not retried under another account" in line for line in said))
+
+    def test_divide_tasks_is_round_robin_by_order_whatever_the_spending(self):
+        names = ["a@1", "b@1", "c@1", "d@1", "e@1"]
+        division, refused = seed.divide_tasks(names, ["ana", "bia"], {})
+        self.assertEqual(refused, {})
+        self.assertEqual([division[n]["account"] for n in names], ["ana", "bia", "ana", "bia", "ana"])
+        self.assertEqual({d["how"] for d in division.values()}, {"round-robin"})
+
+    def test_a_kept_task_does_not_use_up_a_turn_and_a_finished_one_is_a_new_task(self):
+        history = {"a@1": [{"exit": 4, "account": "bia"}], "b@1": [{"exit": 0, "account": "bia"}]}
+        division, _ = seed.divide_tasks(["a@1", "b@1", "c@1"], ["ana", "bia"], history)
+        self.assertEqual([(division[n]["account"], division[n]["how"]) for n in ("a@1", "b@1", "c@1")],
+                         [("bia", "kept"), ("ana", "round-robin"), ("bia", "round-robin")])
+
+    def test_the_master_is_an_account_too_and_a_failure_under_it_stays_there(self):
+        division, refused = seed.divide_tasks(["a@1"], [None, "ana"], {"a@1": [{"exit": 2}]})   # a line without `account` = the master
+        self.assertEqual((refused, division["a@1"]["account"], division["a@1"]["how"]), ({}, None, "kept"))
+        _, refused = seed.divide_tasks(["a@1"], ["ana"], {"a@1": [{"exit": 2}]})
+        self.assertIn("a@1", refused)
+
+    def test_an_assignment_needs_a_reason_and_an_account_of_the_run_and_is_recorded(self):
+        _, refused = seed.divide_tasks(["a@1"], ["ana", "bia"], {}, {"a@1": "bia"}, "")
+        self.assertIn("written reason", refused["a@1"])
+        _, refused = seed.divide_tasks(["a@1"], ["ana", "bia"], {}, {"a@1": "cid"}, "because")
+        self.assertIn("not in this run", refused["a@1"])
+        division, refused = seed.divide_tasks(["a@1"], ["ana", "bia"], {"a@1": [{"exit": 4, "account": "ana"}]}, {"a@1": "bia"},
+                                              "ana's key was revoked; Marcelo ordered bia to take it")
+        self.assertEqual(refused, {})
+        self.assertEqual(division["a@1"], {"account": "bia", "how": "assigned", "why": "ana's key was revoked; Marcelo ordered bia to take it"})
+
+    def test_assign_arguments_are_parsed_and_refused_without_a_reason(self):
+        self.assertEqual(seed.parse_assignments(["a@1.0.0=bia", "b@2.0.0=seeder"], "why"), {"a@1.0.0": "bia", "b@2.0.0": None})
+        with self.assertRaises(seed.SeedRefused):
+            seed.parse_assignments(["a@1.0.0=bia"], " ")
+        with self.assertRaises(seed.SeedRefused):
+            seed.parse_assignments(["a=bia"], "why")
+        self.assertEqual(seed.parse_assignments([], ""), {})
 
     def test_unseeded_packs_lists_the_newest_version_with_concepts_and_no_demo(self):
         newer = self.world.add_pack("surveys", "ops", "1.2.0")
@@ -672,7 +869,10 @@ class CommandTests(unittest.TestCase):
 
     def test_defaults_carry_the_owner_budgets(self):
         args = self.parse("a@1.0.0")
-        self.assertEqual((args.budget_tokens, args.day_budget_tokens, args.packs), (12000, 150000, ["a@1.0.0"]))
+        self.assertEqual((seed.effective_budget(args), args.day_budget_tokens, args.packs), (12000, seed.DAY_BUDGET_TOKENS, ["a@1.0.0"]))
+        self.assertEqual(seed.effective_budget(self.parse("--app", "clinic-suite")), 30000)   # a meta-pack's L1 part: the pilot's GO/NO-GO figure
+        self.assertEqual(seed.effective_budget(self.parse("--app", "clinic-suite", "--budget-tokens", "9000")), 9000)
+        self.assertEqual(self.parse("--app", "a", "--app", "b").app, ["a", "b"])
         args = self.parse("--unseeded", "--plan-only", "--limit", "3", "--only", "a,b", "--budget-tokens", "9000", "--climb-only", "--keep-draft")
         self.assertEqual((args.unseeded, args.plan_only, args.limit, args.only, args.budget_tokens), (True, True, 3, "a,b", 9000))
         self.assertEqual((args.climb_only, args.keep_draft), (True, True))
@@ -703,6 +903,9 @@ class CommandTests(unittest.TestCase):
             code, text = self.run_main(Path(tmp), "a@1.0.0", "--plan-only", "--refresh")
             self.assertEqual(code, 2)
             self.assertIn("stand alone", text)
+            code, text = self.run_main(Path(tmp), "a@1.0.0", "--redraft", "--refresh")
+            self.assertEqual(code, 2)
+            self.assertIn("does not combine", text)
 
 
 if __name__ == "__main__":

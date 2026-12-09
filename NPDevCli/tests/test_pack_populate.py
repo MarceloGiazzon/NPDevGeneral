@@ -136,6 +136,16 @@ class CommandTest(unittest.TestCase):
         self.assertIn("NPDEV_MOCKUPER_CMD", str(caught.exception))
 
 
+class ReplayBudgetTest(unittest.TestCase):
+    def test_a_pack_keeps_the_five_minute_rule_budget(self):
+        self.assertEqual((pop.replay_budget(0), pop.replay_budget(1)), (pop.BUDGET_SECONDS, pop.BUDGET_SECONDS))
+
+    def test_each_extra_part_of_a_meta_pack_adds_a_little_and_never_past_the_cap(self):
+        self.assertEqual(pop.replay_budget(5), pop.BUDGET_SECONDS + 4 * pop.PART_SECONDS)
+        self.assertEqual(pop.replay_budget(500), pop.MAX_REPLAY_SECONDS)
+        self.assertLess(pop.MAX_REPLAY_SECONDS, 300)   # owner rule 2026-11-14: nothing runs longer than 5 minutes
+
+
 class RunnerTest(unittest.TestCase):
     """The real process runner, on a stand-in for Mockuper (a Python one-liner): exit code, output, and the time limit."""
 

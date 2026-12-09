@@ -234,6 +234,45 @@ class CliTests(Isolated):
                     ("users", "set", "ana", "--profile", "pack", "--generic")):
             self.assertEqual(self.run_cli(*bad)[0], 2, bad)
 
+    def test_a_user_may_carry_a_theme_and_a_language_for_the_window(self):
+        document = users.read()
+        users.add_user(document, "ana", "Ana", theme="Midnight-Blue", language="PT")
+        self.assertEqual(document["users"]["ana"], {"displayName": "Ana", "theme": "midnight-blue", "language": "pt"})
+        users.add_user(document, "bia")
+        self.assertEqual(document["users"]["bia"], {"displayName": "bia"})        # nothing is stored that was not given
+        for bad in ("two words", "-lead", "x" * 49, "a/b"):
+            with self.assertRaises(users.UserError):
+                users.add_user(document, "bad", theme=bad)
+        for bad in ("portuguese", "p", "1a"):
+            with self.assertRaises(users.UserError):
+                users.set_user(document, "ana", language=bad)
+        self.assertNotIn("bad", document["users"])
+        users.set_user(document, "ana", theme="dark")                              # only what is given changes
+        self.assertEqual((document["users"]["ana"]["theme"], document["users"]["ana"]["language"]), ("dark", "pt"))
+        with self.assertRaises(users.UserError):                                   # one bad value refuses the whole change
+            users.set_user(document, "ana", display_name="Changed", language="zzz")
+        self.assertEqual(document["users"]["ana"]["displayName"], "Ana")
+        users.set_user(document, "ana", clear_theme=True, clear_language=True)
+        self.assertEqual(document["users"]["ana"], {"displayName": "Ana"})
+
+    def test_theme_and_language_flow_through_the_cli_the_list_and_the_report(self):
+        self.assertEqual(self.run_cli("users", "add", "ana", "--theme", "dark", "--language", "pt")[0], 0)
+        self.assertEqual(self.run_cli("users", "add", "bia")[0], 0)
+        listed = {row["id"]: (row["theme"], row["language"]) for row in self.listed("users")["users"]}
+        self.assertEqual(listed, {"ana": ("dark", "pt"), "bia": (None, None)})
+        reported = {o["user"]: o for o in self.listed("users", "report")["users"]}
+        self.assertEqual((reported["ana"]["theme"], reported["ana"]["language"]), ("dark", "pt"))
+        self.assertEqual((reported["bia"]["theme"], reported["bia"]["language"]), (None, None))
+        self.assertEqual(self.run_cli("users", "set", "bia", "--theme", "light")[0], 0)
+        self.assertEqual(self.run_cli("users", "set", "ana", "--clear-theme", "--clear-language")[0], 0)
+        listed = {row["id"]: (row["theme"], row["language"]) for row in self.listed("users")["users"]}
+        self.assertEqual(listed, {"ana": (None, None), "bia": ("light", None)})
+        for bad in (("users", "set", "ana", "--theme", "a", "--clear-theme"),
+                    ("users", "set", "ana", "--language", "pt", "--clear-language"),
+                    ("users", "set", "ana", "--language", "portuguese"), ("users", "add", "cy", "--theme", "no way")):
+            self.assertEqual(self.run_cli(*bad)[0], 2, bad)
+        self.assertNotIn("cy", {row["id"] for row in self.listed("users")["users"]})
+
     def test_the_email_flows_through_the_cli_and_shows_in_the_list_and_the_report(self):
         self.assertEqual(self.run_cli("users", "add", "a", "--email", "a@example.com")[0], 0)
         self.assertEqual(self.run_cli("users", "add", "b")[0], 0)

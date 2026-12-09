@@ -22,6 +22,18 @@ providers:
         cost: free
         trains_on_prompts: unknown
         checked_at: "2026-11-18"
+      - id: openai/gpt-oss-20b
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        capabilities: [json_schema]
+        reasoning_effort: low
+        roles: [simples, medio]
+        priority: {simples: 20, medio: 20}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-05"
 
   - name: gemini
     base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -38,6 +50,231 @@ providers:
         cost: free
         trains_on_prompts: true
         checked_at: "2026-11-17"
+      # the other Gemini models Mockuper rotates through: an answer cached from any of them must have its model listed here
+      - id: gemini-2.5-flash-lite
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        capabilities: [json_schema]
+        roles: [classifier, simples, medio, complexo]
+        priority: {classifier: 30, simples: 30, medio: 30, complexo: 30}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-12-07"
+      - id: gemini-3.1-flash-lite
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        capabilities: [json_schema]
+        roles: [classifier, simples, medio, complexo]
+        priority: {classifier: 35, simples: 35, medio: 35, complexo: 35}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-12-07"
+      - id: gemini-3.5-flash
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        capabilities: [json_schema]
+        roles: [classifier, simples, medio, complexo]
+        priority: {classifier: 40, simples: 40, medio: 40, complexo: 40}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-12-07"
+
+  - name: zai
+    base_url: "https://api.z.ai/api/paas/v4"
+    api_key_env: ZAI_API_KEY
+    models:
+      - id: glm-4.7-flash
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [classifier, simples, medio]
+        priority: {classifier: 80, simples: 80, medio: 80}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-06"
+
+  - name: mistral
+    base_url: "https://api.mistral.ai/v1"
+    api_key_env: MISTRAL_API_KEY
+    models:
+      - id: mistral-small-latest
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [classifier, simples, medio]
+        priority: {classifier: 84, simples: 84, medio: 84}
+        cost: free
+        trains_on_prompts: true   # plano Experiment: os pedidos podem treinar os modelos (help.mistral.ai, 2026-12-06)
+        checked_at: "2026-12-06"
+
+  - name: nvidia
+    base_url: "https://integrate.api.nvidia.com/v1"
+    api_key_env: NVIDIA_API_KEY
+    models:
+      - id: nvidia/nemotron-3.5-lightning-30b-a3b
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [simples, medio]
+        priority: {simples: 82, medio: 82}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-06"
+      - id: nvidia/nemotron-3-ultra-550b-a55b
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [medio, complexo]
+        priority: {medio: 86, complexo: 86}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-06"
+
+  - name: openrouter
+    base_url: "https://openrouter.ai/api/v1"
+    api_key_env: OPENROUTER_API_KEY
+    models:
+      - id: nvidia/nemotron-3-ultra-550b-a55b:free
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [medio, complexo]
+        priority: {medio: 88, complexo: 88}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-06"
+
+  - name: sambanova
+    base_url: "https://api.sambanova.ai/v1"
+    api_key_env: SAMBANOVA_API_KEY
+    models:
+      - id: DeepSeek-V3.1
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [simples, medio, complexo]
+        priority: {simples: 90, medio: 90, complexo: 90}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-07"
+      - id: gpt-oss-120b
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        min_max_tokens: 1024
+        roles: [medio, complexo]
+        priority: {medio: 91, complexo: 91}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-07"
+      - id: Meta-Llama-3.3-70B-Instruct
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [simples, medio]
+        priority: {simples: 92, medio: 92}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-07"
+
+  - name: inception
+    base_url: "https://api.inceptionlabs.ai/v1"
+    api_key_env: INCEPTION_API_KEY
+    models:
+      - id: mercury-3
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [simples, medio]
+        priority: {simples: 93, medio: 93}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-12-07"
+      - id: mercury-2.5
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [simples, medio]
+        priority: {simples: 93, medio: 93}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-12-07"
+
+  - name: requesty
+    base_url: "https://router.requesty.ai/v1"
+    api_key_env: REQUESTY_API_KEY
+    models:
+      - id: nvidia/nemotron-3.5-lightning-30b-a3b
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [simples, medio]
+        priority: {simples: 89, medio: 89}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-12-07"
+      - id: google/gemma-4-31b-it
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [simples, medio]
+        priority: {simples: 89, medio: 89}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-12-07"
+      - id: nvidia/nemotron-3-ultra-550b-a55b
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [medio, complexo]
+        priority: {medio: 89, complexo: 89}
+        cost: free
+        trains_on_prompts: true
+        checked_at: "2026-12-07"
+
+  - name: gonka
+    base_url: "https://proxy.gonkabroker.com/v1"
+    api_key_env: GONKA_API_KEY
+    models:
+      - id: deepseek-ai/DeepSeek-V4-Flash-0731
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [simples, medio, complexo]
+        priority: {simples: 94, medio: 94, complexo: 94}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-07"
+      - id: zai-org/GLM-5.3-Flash
+        rpm: 1000000
+        tpm: 1000000000
+        rpd: 1000000000
+        tpd: 1000000000000
+        roles: [simples, medio]
+        priority: {simples: 94, medio: 94}
+        cost: free
+        trains_on_prompts: unknown
+        checked_at: "2026-12-07"
 
   - name: kilo
     base_url: "https://ai-gateway.kilo.ai/api/v1"

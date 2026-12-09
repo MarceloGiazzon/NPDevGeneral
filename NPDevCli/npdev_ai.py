@@ -372,6 +372,8 @@ def add_arguments(ai_sub) -> None:
                                    "password; no two users may share one).")
     p.add_argument("--profile", help="The profile (type of user) this user belongs to. Without it the user is generic.")
     p.add_argument("--mode", help="How this user works now (business, commercial, qa or technical).")
+    p.add_argument("--theme", help="The Manager theme this user sees (a theme id from the Manager's Appearance screen).")
+    p.add_argument("--language", help="The Manager language this user sees (two letters: en, pt).")
     p.add_argument("--key", action="append", metavar="PROVIDER",
                    help="Store this user's key for PROVIDER (repeatable), e.g. --key gemini --key groq.")
     json_flag(p)
@@ -386,11 +388,17 @@ def add_arguments(ai_sub) -> None:
                                   "only: it changes what an AI review checks, never what is allowed. (NPDEV_MODE "
                                   "overrides it for one shell.)")
     p.add_argument("--clear-mode", action="store_true", help="Back to the profile's mode, then the default.")
+    p.add_argument("--theme", help="The Manager theme this user sees (a theme id from the Manager's Appearance screen).")
+    p.add_argument("--clear-theme", action="store_true", help="Back to the theme the window already has.")
+    p.add_argument("--language", help="The Manager language this user sees (two letters: en, pt).")
+    p.add_argument("--clear-language", action="store_true", help="Back to the language the window already has.")
     json_flag(p)
     p = usub.add_parser("key", help="Store or replace one provider key of an existing user (hidden prompt).")
     p.add_argument("id")
     p.add_argument("provider")
     json_flag(p)
+    import npdev_ai_keys  # `npdev ai users import`: many keys at once from one JSON file
+    npdev_ai_keys.add_arguments(usub)
     p = usub.add_parser("report", help="Every user with its profile and the services (providers) it has a key for, "
                                        "where each key comes from, and the models behind them.")
     p.add_argument("--key-hint", action="store_true",
@@ -811,7 +819,7 @@ def _run_users(args, action) -> int:
             for provider_id in wanted:   # check every provider before anything is created or stored
                 _key_provider(provider_id)
             mode = users.check_mode(args.mode) if args.mode else None
-            users.add_user(document, args.id, args.name, args.email, args.profile)
+            users.add_user(document, args.id, args.name, args.email, args.profile, args.theme, args.language)
             if mode:
                 users.set_user(document, args.id, mode=mode)
             stored = _store_user_keys(args.id, wanted)
@@ -823,11 +831,19 @@ def _run_users(args, action) -> int:
                 raise users.UserError("give --email or --clear-email, not both")
             if args.mode and args.clear_mode:
                 raise users.UserError("give --mode or --clear-mode, not both")
-            if not any((args.name, args.email, args.clear_email, args.profile, args.generic, args.mode, args.clear_mode)):
+            if args.theme and args.clear_theme:
+                raise users.UserError("give --theme or --clear-theme, not both")
+            if args.language and args.clear_language:
+                raise users.UserError("give --language or --clear-language, not both")
+            if not any((args.name, args.email, args.clear_email, args.profile, args.generic, args.mode, args.clear_mode,
+                        args.theme, args.clear_theme, args.language, args.clear_language)):
                 raise users.UserError("give something to change: --name, --email or --clear-email, --profile or "
-                                      "--generic, --mode or --clear-mode")
+                                      "--generic, --mode or --clear-mode, --theme or --clear-theme, --language or "
+                                      "--clear-language")
             users.set_user(document, args.id, display_name=args.name, email=args.email, clear_email=args.clear_email,
-                           profile=args.profile, generic=args.generic, mode=args.mode, clear_mode=args.clear_mode)
+                           profile=args.profile, generic=args.generic, mode=args.mode, clear_mode=args.clear_mode,
+                           theme=args.theme, clear_theme=args.clear_theme, language=args.language,
+                           clear_language=args.clear_language)
             subject = f"updated user {args.id}"
         elif action == "key":
             _key_provider(args.provider)
@@ -835,6 +851,10 @@ def _run_users(args, action) -> int:
             _store_user_keys(args.id, [args.provider])
             subject = f"stored the {args.provider} key of {args.id}"
             return _answer(args, {"ok": True, "changed": True}, subject)
+        elif action == "import":
+            import npdev_ai_keys
+
+            return npdev_ai_keys.run(args)
         elif action == "report":
             import npdev_ai_report
 
@@ -856,7 +876,8 @@ def _run_users(args, action) -> int:
             active = users.active_name(document)
             rows = [{"id": name, "displayName": entry.get("displayName"), "email": entry.get("email"),
                      "profile": entry.get("profile"), "active": name == active,
-                     "mode": users.effective_mode(document, name)[0],
+                     "mode": users.effective_mode(document, name)[0], "theme": entry.get("theme"),
+                     "language": entry.get("language"),
                      "aiRoles": (document["profiles"].get(entry.get("profile")) or {}).get("aiRoles") or []}
                     for name, entry in sorted(document["users"].items())]
             mode, mode_why = users.active_mode(document)

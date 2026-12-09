@@ -85,9 +85,10 @@
     "reservedFiles": [
       "shell.js", "shell.css", "npdev-review.js", "npdev-xlsx.js", "npdev-expr.js", "info.html", "info.json",
       "model-surface.html", "model-authoring.html", "npdev-theme.js", "npdev-a11y.css", "npdev-display.js",
-      "model-map.html"
+      "model-map.html", "npdev-i18n.js", "widget-catalog.html", "widget-catalog.json", "np-page.css", "np-page.js",
+      "np-page-i18n.js"
     ],
-    "reservedDirectories": ["npdev-business-ui", "npdev-workbench", "themes", "x", "npdev-model-map"],
+    "reservedDirectories": ["npdev-business-ui", "npdev-workbench", "themes", "x", "npdev-model-map", "error"],
     "globalCssFiles": ["theme.css"],
     "externalReferencePatterns": [
       { "id": "attribute-url", "regex": "\\b(?:src|href|action|data|poster|srcset)\\s*=\\s*[\"']?\\s*(?:https?:)?//([^/\"'\\s>)]+)" },

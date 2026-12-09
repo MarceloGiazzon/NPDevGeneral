@@ -46,6 +46,8 @@ CACHE_DIR = "cache"
 USER_PREFIX = "demo-"
 READER = {"name": "workshop-reader", "role": "ADMIN"}   # reads counts and /v3/api-docs; never creates anything
 BUDGET_SECONDS = 180          # owner rule (2026-11-14): nothing runs longer than 5 minutes; over budget = skipped
+PART_SECONDS = 6              # a meta-pack replays one part per member in ONE run (npdev_pack_solution_demo): every part past the first adds this
+MAX_REPLAY_SECONDS = 290      # ... but never past the 5-minute rule: a replay that needs more is a design problem, not a longer wait
 COUNT_BUDGET_SECONDS = 45     # for ALL the count reads before the load, and again for those after it
 ENV_COMMAND = "NPDEV_MOCKUPER_CMD"
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -229,6 +231,11 @@ def error_block(stderr: str, secrets: list[str]) -> str:
 APP_REFUSAL = re.compile(r"\(HTTP 4(?!08\)|25\)|29\))\d\d\)")
 
 
+def replay_budget(parts: int) -> int:
+    """Seconds one populate run may take: BUDGET_SECONDS for a pack, a little more per extra part for a meta-pack (47 parts did not fit in 180 s)."""
+    return min(MAX_REPLAY_SECONDS, BUDGET_SECONDS + PART_SECONDS * max(0, parts - 1)) if parts > 1 else BUDGET_SECONDS
+
+
 def default_runner(args: list[str], env: dict, cwd: Path, timeout: float) -> tuple[int, str, str]:
     """Run Mockuper to the end. Returns (exit code, stdout, stderr); raises PopulateUnavailable if it cannot start or runs out of time."""
     # On POSIX the launcher (`uv run`) has a child that keeps the pipes open: own session, so the whole group can be killed.
@@ -246,7 +253,7 @@ def default_runner(args: list[str], env: dict, cwd: Path, timeout: float) -> tup
             proc.communicate(timeout=10)   # never block the workshop (and the app's stop()) on a pipe a grandchild still holds
         except subprocess.TimeoutExpired:
             pass
-        raise PopulateUnavailable(f"Mockuper did not finish inside the {BUDGET_SECONDS} s budget") from None
+        raise PopulateUnavailable(f"Mockuper did not finish inside the {int(timeout)} s budget") from None
     return proc.returncode, out, err
 
 
@@ -336,7 +343,7 @@ def populate(demo: dict, run: Path, base_url: str, keys: dict[str, str], *, fetc
         args += ["--providers", str(demo["providers"])]
     started = time.monotonic()
     try:
-        code, stdout, stderr = runner(args, env, out, BUDGET_SECONDS)
+        code, stdout, stderr = runner(args, env, out, replay_budget(len(configs)))
     except PopulateUnavailable as exc:
         return _result("skipped", str(exc))
     log = _scrub(f"exit code {code}\n--- stdout\n{stdout}\n--- stderr\n{stderr}\n", secrets)

@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "npdev-seed-rubric.v1",
+  "purpose": "Quality criteria for the seed data (demo/) of NPDev packs, solutions and sample apps. Read by npdev_seed_review.py: it builds the reviewer prompt from this file and validates the verdicts against it. Edit here, never in the prompt.",
+  "locale": "pt_BR",
+  "scale": {
+    "0": "unusable: the criterion is broken in most of the data",
+    "1": "poor: clear defects that a reader notices at once",
+    "2": "acceptable: small defects that do not change what the data shows",
+    "3": "good: nothing to fix"
+  },
+  "criteria": {
+    "C1": {"name": "domain realism", "appliesTo": ["pack", "solution", "app"],
+           "definition": "Names, prices, durations, quantities and roles fit the business the pack or app describes."},
+    "C2": {"name": "language and accents", "appliesTo": ["pack", "solution", "app"],
+           "definition": "pt_BR throughout: no stray English, no mojibake, no truncated text, accents present."},
+    "C3": {"name": "Brazilian formats", "appliesTo": ["pack", "solution", "app"],
+           "definition": "CPF/CNPJ with valid check digits, phone with a valid area code, 8-digit CEP, PIX key of the right type, plate in the old or Mercosul pattern. Score 3 when the data has none of these columns."},
+    "C4": {"name": "relational coherence", "appliesTo": ["pack", "solution", "app"],
+           "definition": "A child belongs to the same business as its parent, dates are in order, totals match their items, the state matches the dates."},
+    "C5": {"name": "variety and distribution", "appliesTo": ["pack", "solution", "app"],
+           "definition": "No constant column, no repeated row, a plausible mix of states, no 'Item 1, Item 2' lists."},
+    "C6": {"name": "privacy and safety", "appliesTo": ["pack", "solution", "app"],
+           "definition": "Nothing that looks like real personal data, e-mail only on example.*, no secret, nothing offensive."},
+    "C7": {"name": "story", "appliesTo": ["solution", "app"],
+           "definition": "At least 3 complete chains that cross at least 3 packs (for example lead -> order -> invoice -> payment). Not scored (null) for a single pack."},
+    "C8": {"name": "volume and presence", "appliesTo": ["pack", "solution", "app"],
+           "definition": "Core tables are filled, counts are near the target, no screen of the app opens empty."}
+  },
+  "hardFailures": [
+    {"id": "H1", "defect": "D08", "text": "recognizable personal data or a secret"},
+    {"id": "H2", "defect": "D03", "text": "more than 5% of CPF/CNPJ values with a wrong check digit"},
+    {"id": "H3", "defect": "D07", "text": "a core table is empty"},
+    {"id": "H4", "defect": "D01", "text": "test junk (probe, test, alice, foo...) in the seed of an app or solution"},
+    {"id": "H5", "defect": "D04", "text": "a child row that belongs to another business than its parent"}
+  ],
+  "verdictRules": {
+    "PASS": "no hard failure, mean of the scored criteria >= 2.2 and no score below 1.5",
+    "REVISE": "no hard failure and mean >= 1.5",
+    "REJECT": "a hard failure, or anything else",
+    "passMean": 2.2,
+    "passMin": 1.5,
+    "reviseMean": 1.5
+  },
+  "actions": {
+    "OVERRIDE": "a hand-made hint in seed-overrides/<pack>.json (values:, after:, gap_days:, date_order:, age_rules:, cpf, cnpj, phone_br, pix_key...)",
+    "RESEED": "author the AI answers again with a more explicit demand, same structure",
+    "DRAFTER": "change npdev_pack_demo_draft.py (table selection, creators, scrub), then author again",
+    "MOCKUPER": "a request to the Mockuper project (M21 onwards), written by an Opus agent and sent by the owner",
+    "PACK": "the pack's own rule allows what it should not: fix the pack",
+    "BRIEF": "the app brief is wrong or incomplete: fix the brief (chains, core packs, volumes)"
+  },
+  "defects": {
+    "D01": {"name": "test junk", "default": "OVERRIDE", "alternatives": ["DRAFTER"]},
+    "D02": {"name": "language, mojibake, truncated text", "default": "RESEED", "alternatives": ["MOCKUPER"]},
+    "D03": {"name": "invalid Brazilian format", "default": "OVERRIDE", "alternatives": ["DRAFTER"]},
+    "D04": {"name": "relational incoherence (dates, totals, state)", "default": "OVERRIDE", "alternatives": []},
+    "D05": {"name": "little variety", "default": "OVERRIDE", "alternatives": ["RESEED"]},
+    "D06": {"name": "implausible value for the business", "default": "OVERRIDE", "alternatives": ["RESEED"]},
+    "D07": {"name": "empty core table", "default": "DRAFTER", "alternatives": ["BRIEF"]},
+    "D08": {"name": "PII or e-mail outside example.*", "default": "DRAFTER", "alternatives": ["MOCKUPER"]},
+    "D09": {"name": "no story (apps)", "default": "BRIEF", "alternatives": ["MOCKUPER"]},
+    "D10": {"name": "volume off target", "default": "OVERRIDE", "alternatives": ["BRIEF"]},
+    "D11": {"name": "placeholder or filler text", "default": "RESEED", "alternatives": ["OVERRIDE", "MOCKUPER"]},
+    "D12": {"name": "wrong role created the row", "default": "DRAFTER", "alternatives": ["PACK"]}
+  },
+  "limits": {
+    "findingsPerObject": 5,
+    "evidenceChars": 160,
+    "suggestionChars": 300,
+    "notesChars": 300,
+    "batchSize": 8,
+    "opusCallsPerDay": 6,
+    "digestBytes": 4096,
+    "reviseRoundsBeforeOwner": 3
+  },
+  "sampling": {
+    "greenFraction": 0.15,
+    "alwaysReviewKinds": ["solution", "app"],
+    "alwaysReviewIds": [],
+    "acceptGreenMinSample": 5,
+    "acceptGreenMinPassRate": 0.9,
+    "note": "alwaysReviewIds is the list of first-release packs (fill it when the pilot picks them). RED and AMBER are always reviewed; GREEN is sampled by a stable hash of the id."
+  }
+}

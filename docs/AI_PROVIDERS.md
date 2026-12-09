@@ -58,6 +58,9 @@ older than a month deserves a second look.
 | `mistral` | free | yes | the Experiment plan, while no billing is attached. One verified phone number per plan, and Mistral says the requests may be used to train its models | yes |
 | `zai` | free | yes | GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash; an id not ending `-flash` is billed | yes |
 | `cohere` | free | yes | a trial key: 1,000 calls a month, and Cohere forbids production use of it | no |
+| `inception` | free | yes | a one-time grant of 100M tokens per new account (Mercury models), no card until it runs low. It may train on prompts unless the account turns off "Improve the model for everyone" | no |
+| `requesty` | free | yes | four chat models priced at zero (`nvidia/nemotron-3.5-lightning-30b-a3b`, `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `google/gemma-4-31b-it`) sharing 200 requests a day per organization, "free for now"; no card. Any other id is billed | no |
+| `gonka` | free | yes | at least 1M tokens a month on the 1st (unused ones expire; the broker may change or end it), a verified mobile number and no card. The network hosts that run the models are separate parties | no |
 | `kilo` | free | no | one model, the alias `kilo-auto/free`, which Kilo itself rotates over its current free models (200 requests an hour per IP). Every free Kilo model may train on prompts, so it takes synthetic data only | no |
 | `ollama` | local | no | your own machine | yes |
 | `anthropic`, `openai`, `cerebras` | paid | yes | nothing: a paid opt-in is needed. Cerebras ended its free tier in July 2026 (a one-time $5 credit, with a card, valid 30 days) | yes |
@@ -133,11 +136,22 @@ npdev ai profiles unassign <role>                # hands the role back to the ma
 npdev ai users add <user> [--profile <p>] [--email <e>] [--key <provider>]...   # hidden prompt for each key
 npdev ai users set <user> [--name N] [--email <e> | --clear-email] [--profile <p> | --generic] [--mode M | --clear-mode]
 npdev ai users key <user> <provider>             # stores or replaces one key of an existing user
+npdev ai users import [file] [--check] [--template] [--add-missing] [--no-wipe] [--skip-existing]   # many keys at once from one JSON file
 npdev ai users remove <user>                     # its stored keys stay in the OS store
 npdev ai users use <user>                        # every call on this machine uses it (NPDEV_AI_USER overrides, per shell)
 npdev ai users report [--key-hint]               # every user and profile: services, where each key comes from, models
 npdev ai usage --by user                         # per user: calls, success rate, seconds, retries, time spent waiting
 ```
+
+**Many keys at once.** `npdev ai users import --template` writes an empty `keys-import.json` (next to `users.json`, outside
+any repository) with one block per user and one slot per provider; `NPDevCli/ai-keys-import.sample.json` is a sample for four
+users. Fill in the keys, then `npdev ai users import`: every entry is checked first (an unknown user or provider, a placeholder
+or a key that looks wrong stores nothing, and the same key text for two users of one provider is refused, because a free quota
+belongs to the account), each key is stored in the OS store and read back, and the imported keys are blanked in the file
+(`--no-wipe` keeps them). A user block with `"_store": "mockuper-env"` (the `seed` profile in the template) writes the
+keys to Mockuper's `.env`, where the seeder's keys live (that block also takes `sambanova`, which only Mockuper reads and
+which is not in the catalogue above). When the catalogue gains a provider, `npdev ai users import --add-missing` adds its empty
+slot to the file you already have, changing nothing in it. No key is ever printed.
 
 A call picks its key in this order: the account named on the call, the active user, the users of the profile that holds
 the call's role, the account of the AI preset, and last the provider's main key. When a profile has several users, every

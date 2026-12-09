@@ -45,6 +45,11 @@ ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 EMAIL_PATTERN = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$")
 EMAIL_MAX_LENGTH = 254
 PURPOSE_MAX_LENGTH = 200
+# What a user may personalise in the Manager window: its theme (an id the Manager's appearance list knows, built-in
+# or made by the person) and its language (two letters, as the language picker offers). Labels like the e-mail: the
+# window decides what an unknown one means, so a hand-made theme id is never refused here.
+THEME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,47}$")
+LANGUAGE_PATTERN = re.compile(r"^[a-z]{2}$")
 
 
 class UserError(Exception):
@@ -231,8 +236,22 @@ def check_email(document: dict, user_id: str, email: str) -> str:
     return email
 
 
+def check_theme(theme: str) -> str:
+    theme = (theme or "").strip().lower()
+    if not THEME_PATTERN.match(theme):
+        raise UserError("a theme is the id of one of the Manager's themes: 1-48 characters, a-z, 0-9, '.', '-' or '_'")
+    return theme
+
+
+def check_language(language: str) -> str:
+    language = (language or "").strip().lower()
+    if not LANGUAGE_PATTERN.match(language):
+        raise UserError("a language is two letters, as the Manager's language picker offers (en, pt)")
+    return language
+
+
 def add_user(document: dict, user_id: str, display_name: str | None = None, email: str | None = None,
-             profile: str | None = None) -> None:
+             profile: str | None = None, theme: str | None = None, language: str | None = None) -> None:
     check_id("user", user_id)
     if user_id in document["users"]:
         raise UserError(f"user {user_id!r} exists")
@@ -243,14 +262,19 @@ def add_user(document: dict, user_id: str, display_name: str | None = None, emai
         entry["profile"] = profile
     if email:
         entry["email"] = check_email(document, user_id, email)
+    if theme:
+        entry["theme"] = check_theme(theme)
+    if language:
+        entry["language"] = check_language(language)
     document["users"][user_id] = entry
 
 
 def set_user(document: dict, user_id: str, *, display_name: str | None = None, email: str | None = None,
              clear_email: bool = False, profile: str | None = None, generic: bool = False, mode: str | None = None,
-             clear_mode: bool = False) -> None:
-    """Change what is given: the display name, the e-mail (or clear it), the profile (or `generic`: none), the mode
-    (or clear it). Everything is checked before anything changes."""
+             clear_mode: bool = False, theme: str | None = None, clear_theme: bool = False,
+             language: str | None = None, clear_language: bool = False) -> None:
+    """Change what is given: the display name, the e-mail (or clear it), the profile (or `generic`: none), the mode,
+    the theme and the language (each or clear it). Everything is checked before anything changes."""
     entry = _user(document, user_id)
     if profile and generic:
         raise UserError("give a profile or --generic, not both")
@@ -258,6 +282,8 @@ def set_user(document: dict, user_id: str, *, display_name: str | None = None, e
         _profile(document, profile)
     new_email = check_email(document, user_id, email) if email else None
     new_mode = check_mode(mode) if mode and not clear_mode else None
+    new_theme = check_theme(theme) if theme and not clear_theme else None
+    new_language = check_language(language) if language and not clear_language else None
     if display_name:
         entry["displayName"] = display_name.strip()
     if clear_email:
@@ -272,6 +298,14 @@ def set_user(document: dict, user_id: str, *, display_name: str | None = None, e
         entry.pop("mode", None)
     elif new_mode:
         entry["mode"] = new_mode
+    if clear_theme:
+        entry.pop("theme", None)
+    elif new_theme:
+        entry["theme"] = new_theme
+    if clear_language:
+        entry.pop("language", None)
+    elif new_language:
+        entry["language"] = new_language
 
 
 def remove_user(document: dict, user_id: str) -> None:

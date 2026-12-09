@@ -150,6 +150,10 @@ SUM_UPPER_VALUES = [50, 75, 100, 150]
 # Mockuper draws it on its own (the api-docs carry a `minimum` at most), so the field takes values spread over the range.
 LITERAL_BOUND = re.compile(r"(\w+) (>=|>|<=|<) (-?\d+(?:\.\d+)?)")
 NULL_GUARD = re.compile(r"(\w+) == null")
+# a start/end pair of DATE-TIMES (a visit, a slot, a booking) lasts minutes, not the 1-30 days the other date orders get (Opus review 2026-12-08:
+# barbershop, beauty-salon and online-booking all ended a booking 15-30 days after it started)
+SPAN_START = re.compile(r"start(s|ed)?(_?(at|time))?|begins?(_?at)?|from(_?(at|time))?", re.IGNORECASE)
+SPAN_END = re.compile(r"ends?(_?(at|time))?|finish(es|ed)?(_?(at|time))?|until|to(_?(at|time))?", re.IGNORECASE)
 DATE_TYPES = {"date", "datetime"}
 NUMBER_TYPES = {"integer", "int", "long", "decimal", "number", "money", "double", "float"}
 
@@ -224,7 +228,8 @@ def _order_rule(expr: str, types: dict[str, str], required: set[str]) -> dict | 
     if len(kinds) != 1 or "" in kinds:
         return None
     guarded = [g.group(1) for g in guards if g.group(1) not in required]
-    return {"kind": kinds.pop(), "later": later, "earlier": earlier, "strict": op in (">", "<"), "guarded": guarded}
+    return {"kind": kinds.pop(), "later": later, "earlier": earlier, "strict": op in (">", "<"), "guarded": guarded,
+            "datetime": types[later] == "datetime" and types[earlier] == "datetime"}
 
 
 def _sum_rule(expr: str, types: dict[str, str]) -> dict | None:
@@ -479,13 +484,21 @@ def _example_values(api_docs: dict, table: str, unique: list[str]) -> dict[str, 
 LONG_TEXT = 512   # a column this long is a payload or a note, not something a person reads closely: the AI gains nothing, costs tokens
 
 
+HUMAN_TEXT = re.compile(r"(body|message|msg|text|content|comment|note|description|summary|reply|answer|template|bio|about)", re.IGNORECASE)
+URL_LIKE = re.compile(r"(url|uri|href|link)", re.IGNORECASE)
+
+
 def _long_text_local(api_docs: dict, table: str, taken: set[str]) -> dict[str, str]:
     """{column: Faker provider} for free-text columns of 512+ characters (payments PixCharge.brCode, a Pix copy-and-paste payload): the
-    AI's answer for such a column is often refused by Mockuper ("invalid response after retry"), and a sentence does as well."""
+    AI's answer for such a column is often refused by Mockuper ("invalid response after retry"), and a sentence does as well.
+    A column a PERSON writes (a message body, a template, a description) is NOT made here, however long its limit is: Mockuper's local
+    sentence is the same neutral business filler on every row ("O cliente revisou a documentação..." in a WhatsApp inbox), and a limit of
+    4096 does not make the text long. The AI writes those, with the table's story. A URL gets a URL, not a sentence."""
     props = ((((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}).get("properties")) or {}
-    return {col: "sentence" for col, prop in props.items()
+    return {col: ("uri" if URL_LIKE.search(col) else "sentence") for col, prop in props.items()
             if col not in taken and prop.get("type") == "string" and not (prop.get("format") or prop.get("enum") or prop.get("readOnly"))
-            and isinstance(prop.get("maxLength"), int) and prop["maxLength"] >= LONG_TEXT}
+            and isinstance(prop.get("maxLength"), int) and prop["maxLength"] >= LONG_TEXT
+            and (URL_LIKE.search(col) or not HUMAN_TEXT.search(col))}
 
 
 def _unique_local(api_docs: dict, table: str, unique: list[str], hinted: set[str]) -> dict[str, str]:
@@ -500,11 +513,81 @@ def _unique_local(api_docs: dict, table: str, unique: list[str], hinted: set[str
                 or "x-npdev-ref" in prop):
             continue   # a UNIQUE reference is one-to-one with its target: Mockuper picks the target's ids, never Faker
         high = prop.get("maxLength")
+        if EMAIL_LIKE.search(col) and not (high and high < 16):
+            out[col] = "safe_email"   # an e-mail that is unique is still an e-mail: ean8 gave "72641958" in a PortalAccount (Opus, 2026-12-08)
+            continue
         out[col] = "word" if NAME_LIKE.search(col) or (high and high < 8) else "ean8"
     return out
 
 
+TAX_ID_COLUMN = re.compile(r"^tax_?id$", re.IGNORECASE)
+COMPANY_TABLE = re.compile(r"(organi[sz]ation|company|firm|supplier|vendor|employer|merchant|business|entity|bank|institution)", re.IGNORECASE)
+
+
+def _tax_id_local(api_docs: dict, table: str, taken: set[str]) -> dict[str, str]:
+    """{column: `cnpj` or `cpf`} for the catalogue's `taxId` text column: made locally, with valid check digits. Left to the AI it became
+    "12.345.678/0001-90" on every row (the shape of an example, invalid digits); as a UNIQUE column it became an 8-digit ean8
+    (person Person.taxId "57765280"). A company table (Organization, ClientCompany, Supplier...) holds a CNPJ, any other a CPF."""
+    props = ((((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}).get("properties")) or {}
+    provider = "cnpj" if COMPANY_TABLE.search(table.rpartition("__")[2]) else "cpf"
+    digits = 14 if provider == "cnpj" else 11
+    return {col: provider for col, prop in props.items()
+            if col not in taken and TAX_ID_COLUMN.match(col) and prop.get("type") == "string"
+            and not (prop.get("format") or prop.get("enum") or prop.get("readOnly") or "x-npdev-ref" in prop)
+            and not (isinstance(prop.get("maxLength"), int) and prop["maxLength"] < digits)}   # too short for the digits: the unique/AI rules decide
+
+
+# "decidedBy", "decisionComment", "approvedAt", "cancelledReason": who/when/why a request left its first state. A request still in that
+# state has none of them, and a reader who sees "PENDING" next to a decision comment sees a seed that contradicts itself.
+DECISION_COLUMN = re.compile(r"^(decided|decision|approved|approval|rejected|rejection|resolved|resolution|completed|closed|cancell?ed|"
+                             r"cancell?ation|reviewed|released|withdrawn|expired|settled|signed|confirmed|paid|refunded|finali[sz]ed)"
+                             r"(by|at|on|date|comments?|reason|notes?|user|userid)$", re.IGNORECASE)
+# the state(s) a column belongs to, by the word it starts with ("rejectedBy" -> REJECTED/DENIED); without a match, every state after the first
+STATE_WORDS = {"approv": ("APPROV",), "reject": ("REJECT", "DENIED"), "cancel": ("CANCEL",), "expire": ("EXPIR",), "withdraw": ("WITHDRAW",),
+               "sign": ("SIGN",), "paid": ("PAID",), "refund": ("REFUND",), "releas": ("RELEAS",)}
+
+
+NOT_A_DECISION = ("EXPIR", "CANCEL", "WITHDRAW", "TIMEOUT", "TIMED_OUT")
+
+
+def _decision_columns(api_docs: dict, table: str, taken: set[str]) -> dict[str, tuple[str, list[str]]]:
+    """{column: (status field, the states it may hold a value in)} for the optional decision columns of a table with a lifecycle. Mockuper
+    draws each column alone, so a PENDING request got a decider and a comment (approvals 3.0.0, the Opus review of 2026-12-07); `only_when`
+    leaves them NULL in the first state. Required, read-only, reference and `taken` columns are left alone."""
+    life = _lifecycle(api_docs, table)
+    if not life or not life.get("initial") or not life.get("field"):
+        return {}
+    initial, field = life["initial"], life["field"]
+    later = list(dict.fromkeys(t.get("to") for t in life["transitions"] if t.get("to") and t.get("to") != initial))
+    schema = ((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}
+    required = set(schema.get("required") or [])
+    out: dict[str, tuple[str, list[str]]] = {}
+    for col, prop in (schema.get("properties") or {}).items():
+        m = DECISION_COLUMN.match(col)
+        if (not later or not m or col in taken or col in required or col == field or prop.get("type") != "string"
+                or prop.get("readOnly") or "x-npdev-ref" in prop or prop.get("enum")):
+            continue
+        prefix = m.group(1).lower()
+        words = next((w for k, w in STATE_WORDS.items() if prefix.startswith(k)), None)
+        if words:
+            mine = [s for s in later if any(w in str(s).upper() for w in words)]
+        elif prefix in ("decided", "decision"):   # a person decides: a time-out or a withdrawal is no decision
+            mine = [s for s in later if not any(w in str(s).upper() for w in NOT_A_DECISION)]
+        else:
+            mine = later
+        out[col] = (field, mine or later)
+    return out
+
+
+def _with_clause(line: str, clause: str) -> str:
+    """Put one more `key: value` into the flow mapping a drafted column line already holds (before its trailing `# comment`)."""
+    cut = line.find("}   #")
+    end = cut if cut >= 0 else line.rstrip().rfind("}")
+    return line[:end] + ", " + clause + line[end:]
+
+
 NAME_LIKE = re.compile(r"(name|title|label|nome|titulo)", re.IGNORECASE)
+EMAIL_LIKE = re.compile(r"e_?mail", re.IGNORECASE)
 HASH_LIKE = re.compile(r"(checksum|sha\d*|hash|digest)", re.IGNORECASE)
 
 
@@ -793,6 +876,8 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         "demand: " + _quote(demand),
         "seed: 7",
         f"locale: {locale}",
+        # Mockuper's local free text falls back to Latin lorem ipsum in pt_BR; this key writes Portuguese (opt-in: it is part of the cache key)
+        "local_text: pt",
         'period: "2026-01-01/2026-11-15"',
         "cache_dir: cache",
         "",
@@ -826,6 +911,10 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
                 if col in uniq_of(t) and target in light and target != parent_of[t]:
                     one_to_one_children.setdefault(target, []).append(t)
     single_children = {c for kids in one_to_one_children.values() for c in kids}
+    # A child whose UNIQUE reference is to its OWN parent has at most one row per parent (e-signature SignatureEvidence.signatureRequest:
+    # 1-3 per request broke the uniqueness).
+    single_children |= {t for t in tables if t in parent_of
+                        and any(col in uniq_of(t) and target == parent_of[t] for col, target, _required in _api_refs(api_docs, t))}
 
     def rows_of(table: str) -> int | None:
         """Rows to make (None: a child, its count comes from per_parent). A UNIQUE reference is one-to-one: never more rows than its target."""
@@ -866,7 +955,9 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         examples = _example_values(api_docs, table, uniq)
         hints = {c: h for c, h in _length_hints(api_docs, table, f["domain"] if f else {}).items() if c not in examples}
         group_cols = [c for group in (all_facts[table]["composite"] if table in all_facts else []) for c in group]
-        local_unique = _unique_local(api_docs, table, list(dict.fromkeys(uniq + group_cols)), set(hints))
+        tax_ids = _tax_id_local(api_docs, table, set(examples) | set(hints))   # before the UNIQUE rule: that one would give a taxId an 8-digit ean8
+        local_unique = _unique_local(api_docs, table, list(dict.fromkeys(uniq + group_cols)), set(hints) | set(tax_ids))
+        local_unique.update(tax_ids)
         local_unique.update(_hash_local(api_docs, table, set(examples) | set(hints) | set(local_unique)))
         local_unique.update(_long_text_local(api_docs, table, set(examples) | set(hints) | set(local_unique)))
         for col in uniq:
@@ -909,10 +1000,13 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         taken |= (set(pins_here) | set(active_cols) | {c for pair in pairs for c in pair} | {c for s in sums for c in (s["total"], *s["parts"])}
                   | {r["field"] for r in ranges})
         numeric_nulls = [c for c in (f["numeric_nulls"] if f else []) if c not in taken and c not in blocked_fields(table)]
+        decision_cols = _decision_columns(api_docs, table, (taken - set(examples) - set(hints) - set(local_unique)) | set(blocked_fields(table))
+                                          | set(uniq) | set(group_cols) | set(numeric_nulls))
         state_cols = {c: v for c, v in state_cols.items() if c not in pins_here}
         if (server_owned or hints or local_unique or examples or nulled.get(table) or ordered or numeric_nulls or pins_here or pairs
-                or state_cols or zero_cols or active_cols or sums or ranges or presence):
+                or state_cols or zero_cols or active_cols or sums or ranges or presence or decision_cols):
             lines.append("    columns:")
+            columns_at = len(lines)
             for p in presence:
                 weights = ", ".join(f"{v}: 1" for v in p["others"])
                 lines.append(f"      {p['field']}: {{weights: {{{weights}}}}}   # the pack names {p['target']} only while {p['field']} is {p['value']}: the rows stay in the other states")
@@ -938,6 +1032,10 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
             for col in numeric_nulls:
                 lines.append(f"      {col}: {{null_rate: 1}}   # the pack's invariant keeps it below another number: left empty")
             for col, o in ordered.items():
+                if o.get("datetime") and SPAN_END.fullmatch(col) and SPAN_START.fullmatch(o["earlier"]):
+                    lines.append(f"      {col}: {{after: {o['earlier']}, gap_minutes: {{min: 30, max: 90}}, gap_step_minutes: 15}}"
+                                 f"   # the pack's invariant: {col} is not before {o['earlier']}; the span is minutes, not days")
+                    continue
                 gap = 1 if o["strict"] else 0
                 lines.append(f"      {col}: {{after: {o['earlier']}, gap_days: {{min: {gap}, max: 30}}}}   # the pack's invariant: {col} is not before {o['earlier']}")
             for col in nulled.get(table, []):
@@ -951,6 +1049,13 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
                 lines.append(f"      {col}: {{strategy: local, faker: {provider}}}   # unique or very long text: made locally, never by the AI")
             for col, hint in hints.items():
                 lines.append(f"      {col}: {{strategy: llm_rows, hint: {_quote(hint)}}}   # the server refuses a shorter value; Mockuper only knows maxLength")
+            for col, (status_field, states) in decision_cols.items():
+                clause = f"only_when: {{column: {status_field}, in: {_flow(states)}}}"
+                at = next((i for i in range(columns_at, len(lines)) if lines[i].startswith(f"      {col}: {{")), None)
+                if at is None:
+                    lines.append(f"      {col}: {{{clause}}}   # a decision is recorded only once the row has left its first state")
+                else:
+                    lines[at] = _with_clause(lines[at], clause)
         output_tables.append(table)
 
     lines += ["", "output:", "  api:", f"    base_url_env: {TARGET_URL_ENV}", "    rps: 20", "    identities:"]
