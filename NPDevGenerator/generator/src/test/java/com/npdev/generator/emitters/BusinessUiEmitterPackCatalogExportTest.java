@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -60,5 +61,24 @@ public class BusinessUiEmitterPackCatalogExportTest {
                 "the controller must support the opt-in for recording unresolved references");
         assertTrue(java.contains("unresolvedReferences"),
                 "unresolved references must be recorded, never dropped silently");
+    }
+
+    /**
+     * REG-376: the install-intents endpoint answered 500 on every page load of an in-memory app. The emitted
+     * controller chose the durable table by {@code DataSource != null}, but the step0/trial sandbox has a DataSource
+     * over an empty H2 and no intent table. Both the read and the record route must decide by the host's storage mode
+     * through the one runtime-support predicate (behaviour proven in PackInstallIntentStorageTest), never by
+     * DataSource presence.
+     */
+    @Test
+    void installIntentStorageIsDecidedByTheStorageModeNotByDataSourcePresence() throws Exception {
+        String java = emitControllerJava();
+
+        assertTrue(java.contains("@org.springframework.beans.factory.annotation.Value(\"${npdev.storage.mode:in-memory}\")"),
+                "the controller must read the same npdev.storage.mode (default in-memory) the CRUD support is given");
+        int decisions = java.split("PackInstallIntentStorage\\.usesDatabase\\(", -1).length - 1;
+        assertTrue(decisions >= 2, "the read AND the record route must ask the shared predicate, found " + decisions);
+        assertFalse(java.contains("if (dataSource != null)"),
+                "DataSource presence must not decide where intents live (an in-memory app has a DataSource over an empty H2)");
     }
 }

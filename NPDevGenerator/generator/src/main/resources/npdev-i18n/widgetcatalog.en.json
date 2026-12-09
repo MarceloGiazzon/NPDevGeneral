@@ -1,0 +1,18 @@
+{
+  "widgetcatalog.page.title": "Widget catalogue — {appName}",
+  "widgetcatalog.page.heading": "Widget catalogue",
+  "widgetcatalog.intro.lead": "Every field widget this app's generator knows how to render ({count} in total).",
+  "widgetcatalog.intro.source": "Source of truth, shared with the CLI command npdev widgets:",
+  "widgetcatalog.intro.placeholder": "Widgets whose rendering depends on live model data (a reference's rows, an enum's declared values) show a placeholder instead of a fake demo. Raw data:",
+  "widgetcatalog.card.compatibleTypes": "compatible types:",
+  "widgetcatalog.card.defaultFor": "default for:",
+  "widgetcatalog.card.needsContext": "Needs live model data (reference rows / enum values / a custom registration) to demo — see it on any concept using this widget instead.",
+  "widgetcatalog.demo.value": "value: {value}",
+  "widgetcatalog.demo.unset": "(unset)",
+  "widgetcatalog.demo.empty": "(empty)",
+  "widgetcatalog.demo.noFile": "(no file)",
+  "widgetcatalog.demo.show": "Show",
+  "widgetcatalog.demo.hide": "Hide",
+  "widgetcatalog.demo.copy": "Copy",
+  "widgetcatalog.demo.editMe": "Edit me"
+}

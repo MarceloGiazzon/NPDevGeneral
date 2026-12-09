@@ -237,7 +237,9 @@ adding a new density tier means adding one more `body[data-np-density="..."]` bl
 individual selectors.
 
 **Theme mode.** `light` | `dark` | `system`, applied as `data-np-theme` on both `<html>` and `<body>`
-(shell.css checks both — the `prefers-color-scheme` escape hatch specifically targets `<html>`). Two
+(shell.css declares the dark token values on `:root[data-np-theme="dark"]` ONLY, and the `prefers-color-scheme`
+escape hatch targets `<html>` too: a token declared on `<body>` would beat the values the theme engine writes inline
+on `<html>`, so a built-in theme's own dark set never reached the page — REG-380). Two
 sources feed it, in cascade order:
 
 1. **App-wide default** — the `ui.theme.mode`/`ui.density` settings (`NpdevSettings`, resolved
@@ -257,6 +259,37 @@ literal string `"system"`) — that is what lets the `prefers-color-scheme` medi
 `applyThemeMode()`/`applyDensity()` in `shell.js.mustache` are the one place this logic lives; extend
 them rather than re-deriving the cascade elsewhere.
 
+**Scales and one focus ring** (C3, 2026-12-08). Besides the colours, `:root` declares additive scales that an app
+`/theme.css` overrides like any other token: spacing `--np-space-1` to `-6` (4 to 32 px), radius `--np-radius-sm`,
+`-md` (the base `--np-radius`), `-lg` and `-pill`, type `--np-text-xs` to `-xl` (11 to 20 px), elevation
+`--np-elev-sm|md|lg`, motion `--np-dur-fast`, `--np-dur`, `--np-dur-slow` and `--np-ease`, the aliases `--np-focus`,
+`--np-info` and `--np-font-mono`, and the eight-colour chart palette `--np-chart-1` to `-8`. In `business-ui-style` the
+fallback of `--np-accent` is the shell's own `#0b5fff` everywhere (it used to be a different blue, `#1769aa`), the page
+body and the frameless layout are `100dvh` tall so a phone's address bar does not cover them, and keyboard focus is ONE mechanism: a 2 px outline in
+the `--np-focus` colour (default the accent) drawn by `body.npdev-shell-active *:focus-visible`, which survives
+overflow clipping and forced-colors modes; a form control adds at most an accent border. The stylesheet is moving its
+fixed pixel font sizes to the `--np-text-*` scale; many are still literal.
+
+**Default look: radius, elevation, derived colours** (C4, 2026-12-09). The base `--np-radius` is 8 px; `--np-radius-sm`
+(x 0.5) and `--np-radius-lg` (x 1.25 = 10 px, used by cards, panels and dialogs) are DERIVED from it, so a theme's
+`shape.radius` (the engine writes `--np-radius`) moves the whole scale (`retro` and `windows` square every corner).
+Two elevation levels: `--np-elev-sm` is a resting card (concept panel, gadget, row card), `--np-elev-lg` a floating
+surface (dialog, menu, toast); `--np-elev-md` is still the chrome shadow the engine drives. Their dark values are visible
+(a dark shadow on a dark page is not), and a theme whose elevation is `flat` or `bevel` switches the resting shadow off
+(`flat` also swaps the floating shadow for a border ring) through `:root[data-np-elevation="..."]`. A dialog paints
+`--np-surface-raised`. The table head (`--np-grid-head-bg`, `--np-grid-head-text`) and the new `--np-page-head-bg` (the
+tinted band behind a concept page's title row: the accent at 6% over the surface) are `color-mix` formulas over the
+ACTIVE theme's text/accent and surface, so every theme and both modes follow them;
+`scripts/quality/check-themes.py` re-proves their contrast (>= 4.5:1) on every colour set of every built-in theme
+whenever a percentage in `shell.css` changes, and `DefaultThemeRefreshTest` pins the values and that
+`NPDevContract/themes/npdev-default.json` mirrors the shell token block.
+The same pass removed the last hard-coded look: the active sidebar link's label is the accent pulled 20% toward the
+text (`color-mix`), because the pure accent over its own tint fell under 4.5:1; the toggle's off track and an empty
+rating star use `--np-border-strong` (the old `#c7ccd1` was 1.62:1 on the surface, under the 3:1 non-text floor);
+the last extra blue is `--np-accent`; the floating panels that `shell.js` and the collaboration bell draw (quick
+access, execution list, mobile drawers, recorder, bell) take `--np-elev-lg` and the radius scale; and the
+experience pages' `.card` / `.panel` / `.widget` are cards on the same scale (`--np-radius-lg`, `--np-elev-sm`).
+
 **Themes (THM-6..9).** Beyond light/dark, an app can use any `npdev-theme.v1` theme -- the same data file that
 styles the NPDev Manager. A theme is DATA (thirteen hex colours, two font lists from a safe character set, a radius
 0..24 and an elevation `flat|soft|bevel|glow`; schema `NPDevContract/themes/theme.schema.json`), never CSS, so a theme
@@ -265,9 +298,9 @@ from an AI or a stranger cannot inject styles or fetch anything. Three settings,
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `ui.theme.name` | `npdev-default` | The app's theme: a built-in (`npdev-default` = today's look, `npdev-dark`, `npdev-light`, `retro`, `synth`, `farm`, `warm`, `windows`, `high-contrast`) or one of the app's own `themes/<id>.json` next to its `model.json`. |
+| `ui.theme.name` | `npdev-default` | The app's theme: a built-in (`npdev-default` = the default look: 8 px controls, 10 px cards, two elevation levels, `npdev-dark`, `npdev-light`, `retro`, `synth`, `farm`, `warm`, `windows`, `high-contrast`) or one of the app's own `themes/<id>.json` next to its `model.json`. |
 | `ui.theme.choices` | empty | Comma-separated ids an END USER may pick in the Display menu, or `*` for every bundled theme. Empty = no theme picker (the author decides the look). |
-| `ui.a11y.menu` | `false` | Show the Display (accessibility) menu: text size, motion, keyboard focus, text spacing, links, colour-blind safe status colours. Off by default; the author turns it on. |
+| `ui.a11y.menu` | `true` | Show the Display menu: Appearance (Auto / Light / Dark), text size, motion, keyboard focus, text spacing, links, colour-blind safe status colours. On by default (owner decision 2026-12-08); `false` turns it off. |
 
 At generation, `ThemeEmitter` validates every theme the app owns (structure and WCAG 2.2 contrast: 4.5:1 text, 3:1
 control edges, 7:1 for `high-contrast`) and **fails generation** naming the file and the colour pair, e.g.
@@ -289,8 +322,26 @@ element of the shell. `--np-danger` is now `var(--np-negative)` (it was `#d64545
 load `shell.js`, but they link `/shell.css` (before their inline style) and `/theme.css` (last, harmless
 when the app has none), and their page-local names (`--np-ink`, `--np-line`, `--np-danger`, ...) are
 aliases of the shared tokens. So an app `/theme.css` and the OS dark mode (`prefers-color-scheme`)
-restyle them like every other screen. An explicit app-wide `ui.theme.mode` of `dark` or `light` is
-applied by `shell.js`, so it does not reach a workbench page; only the OS preference does.
+restyle them like every other screen. An explicit app-wide `ui.theme.mode` of `dark` or `light` reaches them
+too: `npdev-display.js` applies it on any page without `shell.js` (LOTE 3, 2026-12-08), as it does on the
+sign-in pages and the peripheral pages.
+
+**Peripheral pages** (LOTE 3, 2026-12-08): the info page, model surface, model authoring, widget catalogue, the
+operator console (`/npdev-ui/`) and the build-time pages (control panel, verification, properties, app tree,
+agent prompter) share ONE stylesheet, `/np-page.css` (classes `npp-*`), whose token block is copied from the
+`np-tokens:begin` / `np-tokens:end` comments of `shell.css` by `PeripheralPageAssetsEmitter` -- the `:root` of
+`shell.css` stays the single declaration site. Each page has a top strip with a "back to app" link to `/` and
+follows the visitor's language (`npdev.ui.locale`) through the catalogue (`/np-page-i18n.js` or an inline
+`NPDevI18n.use`), the app theme, `/theme.css` and the Display choices. `info.html` carries these assets inline,
+because its `starter.html` copy is opened from `file://` with the app off.
+
+**Authentication pages** (C5, 2026-12-08): sign in (`login.html`), reset password, invite user, change password and
+security have no CSS of their own beyond what is unique to each: they link `/np-page.css` and carry `<body class="npa">`,
+so the shared `.npa` block draws them from the `--np-*` tokens (card, form controls, banners, password show/hide and
+Caps Lock hint, links, focus outline). The app theme, `/theme.css`, the visitor's Display choice and -- with Appearance
+"Auto" -- the operating system's dark mode therefore reach them like every other screen. Element ids and the `.hidden`
+toggle the pages' scripts and the browser routines use are unchanged; a page rule that overrides the shared block starts
+with `.npa`; `--npa-card-w` and `--npa-primary-w` are the two tunables.
 
 ## Shared global states (W1.5 + S10)
 
@@ -573,6 +624,92 @@ starts with `=`, `+`, `-` or `@` is prefixed with `'` on copy and download so a 
 as a formula, the same rule Export CSV already applies. The manifest carries `selectionTools: false` on
 the concept only when it opts out, so a manifest that predates the option is unchanged.
 
+## List, detail and menu behaviour (UI review, 2026-12-08)
+
+What the generated business UI does by default on its list, detail and menu screens. None of it needs a model key;
+where an existing key takes part it is named.
+
+**Columns.** A list opens with the columns `list.defaultColumns` names in the manifest. The key is present only when
+it trims something: a concept with more than 7 columns keeps the first 7, and a generated UUID `id` column is always
+left out (a string or number key stays). A concept whose declared panel names its own columns is never trimmed. The
+**Columns** toggle above the grid is always offered when the list has two or more columns, whether or not the model
+declares a `views__<Concept>` property. Each checkbox is remembered in this browser, per concept
+(`localStorage["npdev.businessUi.columns.<Concept>"]`), and wins over the default on the next visit; one column always
+stays visible, and a stored choice that would hide every column (the model changed under it) is ignored. Where the
+model declares `views__<Concept>`, a saved view can still carry its own column set.
+
+**Order and the Id column.** Until the person sorts, a list opens in the first of these orders that applies: the
+concept's own `ui.defaultSort` (`"-field"`, `"field desc"`, `"field asc"` or `"field"`, naming a sortable field);
+else its date or datetime field, newest first (a name containing "creat" wins, then "updat" or "modif", then the
+first declared); else its display-label field A to Z; else the Id. The opening order is derived from the declared
+field order only, so the manifest stays byte-stable. The Id column is not among the opening columns for a UUID key
+(see Columns; the toggle brings it back), and the detail screen shows it last, muted.
+
+**Dates and long text.** In a list cell a `date` or `datetime` value is written in the visitor's language
+(`08/12/2026` in pt, `12/08/2026` in en; a datetime adds hh:mm). A date-only value is built from its parts, never
+parsed as UTC midnight, so it cannot slip a day; a value that is not a valid date shows as stored, and the cell's
+tooltip carries the stored text. A string longer than 60 characters, and a reference cell whose label is longer than
+60, is cut to two lines (a CSS line clamp on an inner `.cell-clamp` span; the whole text stays in the DOM, and for a
+string also in the tooltip). On a phone-width screen, where each row is a card of "label: value" lines, such a cell
+(`td.cell-long`) becomes a plain block, label above and text below, so the clamp still shows its ellipsis instead of
+being flattened by the card's flex row. The detail screen, print and CSV keep the stored values.
+
+**Status badges.** An enum option's `badgeHint` folds into one of five tones: `success`, `ok` or `positive` is
+positive; `warning` or `warn`, warning; `danger`, `error` or `negative`, negative; `info` or `progress`, info;
+`neutral` or `muted`, neutral. An unknown hint reads as neutral; an option with no hint has no tone (plain text in
+the grid, the base chip in a role experience). The badge is the tone's theme colour (`--np-positive`, `--np-warning`,
+`--np-negative`, `--np-accent`, `--np-text-muted`) at 14% over the surface with the text pulled 30% toward the body
+text, which holds 4.5:1 in light, dark and the high-contrast theme. The grid (`.enum-badge--<tone>`) and the role
+experiences (`.badge--<tone>`) share the five tones; the two tone tables are twins, kept identical by
+`BusinessUiEmitterBadgeToneTest`. The older `.badge-success|info|warning|danger|progress|neutral` class names stay
+(the admin panels and the bulk bar use them directly) and take the same tone colours.
+
+**Nothing to open, and choosing.** A signed-in account that is not the super user, may open no concept and sees no
+declared panel gets one empty-state card (an inbox icon and "Your account cannot open anything in this app yet. Ask
+an administrator for access.", id `app.empty.nothingForYou`, English and Portuguese) instead of a blank page. In a
+create or edit form an enum field's select opens on an empty entry labelled "— choose —" (`panels.form.choose`,
+"— escolha —" in pt) instead of a blank line; its value is still the empty string until the person picks.
+
+**Detail screen.** Opening one record shows a header: the record's name on the left, **Edit** and **Delete** on
+the right. The name is the first non-empty field called `displayName`, `name`, `title`, `label`, `fullName`,
+`subject`, `code`, `number` or `reference` (in declared order), else the first non-empty text field, shortened to
+60 characters; a record with neither shows the concept's singular name, never its UUID. The two buttons are the grid's
+own row actions: they appear only when the caller's permission allows `update` or `delete`, Delete is hidden when the
+server's delete hint for that row is false, and the dialog closes after Delete only when the row is really gone. From
+900 px up the dialog widens (to 920 px at most) and lays the field rows out in two columns. "Open selected" (several
+records in one dialog) keeps the plain single-column rows, without the header.
+
+**Menu.** The platform's own entries (the admin concepts, Store, Box Inspector, Promotion and Executions for the
+super user; Model map for ADMIN or SUPERUSER) sit in ONE sidebar group named **Administration** (id
+`shell.nav.administration`), which replaces the always-open "NPDev" header. The group starts shut. Opening it is
+remembered in this browser (`localStorage["npdev.shell.openedGroups"]`), and it opens by itself, without being
+remembered, when it holds the current page. Entry labels and `href`s are unchanged. The groups of the app's own
+entries (the derived Data and Panels groups and any `appShell.navigation` group) are collapsible too: they start open
+and remember being shut (`localStorage["npdev.shell.collapsedGroups"]`). A shut group's links stay in the DOM but are
+not displayed, so a browser routine that clicks an entry by its label must open the group first (or navigate by
+`href`).
+
+**Column filters.** The per-column filter row of a list is shut by default: a **Filters** button in the toolbar (a funnel
+icon, `app.filter.columnFilters`) opens it and moves the focus into its first box. The row opens by itself, and the
+button shows the number of active filters (tooltip `app.filter.columnFiltersActive`), whenever a column filter already
+holds a value, so a filtered list never looks unfiltered. The choice is kept per panel while the page stays open. On a
+phone-width screen the list is cards and the button is not offered.
+
+**Menu with many packs.** When the app's own entries number more than 15 and come from more than one pack, the derived
+Data group is split into one collapsible group per pack, titled with the pack id read as a name (`professional-registry` becomes
+"Professional registry"; the manifest concept carries its `origin`); the concepts the app itself declared stay under **Data**. Past 12 links the sidebar shows a **Filter the
+menu** box (`shell.nav.filterLabel`) that hides the entries, and the groups with no match, as the person types; while a
+filter is typed every group with a match is open. Past 40 own entries the groups after the first start shut.
+
+**Forms.** A form whose model gives no `formColumns` flows its short fields (numbers, dates, choices, yes/no) side by side
+as far as the dialog allows (at least 260 px a column) and gives text, reference and file fields the whole row; a model
+that sets `formColumns` keeps exactly that grid. In a tab with more than 8 fields and at least 3 optional ones, the
+required fields (`required` or `requiredWhen`) come first and the optional ones sit under a **More fields (n)** block
+(`app.form.moreFields`) that starts shut. It opens by itself when an edit holds a value in one of them, and when a save
+is refused on one (`revealFieldTab` opens the block as it opens the tab). A field whose write access the server
+restricts shows a lock next to its label instead of the word "restricted"; the word stays for a screen reader and in the
+tooltip.
+
 ## Mobile layout (768 px breakpoint)
 
 At 768 px and below the shell injects one responsive block (`injectResponsiveShellStyle` in
@@ -582,6 +719,21 @@ right, opened by the rail toggle, which stays visible. Only one drawer is open a
 one closes the other), and the shared backdrop, Escape, or growing the viewport past 768 px closes
 them. The desktop collapsed state (and its `localStorage` key) is untouched above the breakpoint. A
 page whose GuidePage has no right region still hides both the rail and its toggle.
+
+## Tablet tier (769-1100 px) and dialogs
+
+Between 769 and 1100 px the shell narrows its rails (left nav 200 px, right rail 240 px) and drops the
+clock and company name from the top bar; a list screen wraps its toolbar under the title, lets the
+filters fill the row, stacks the column filters, breaks grid cells between words, and reflows a
+multi-column form into as many 220 px columns as fit (a model's `formColumns` is ignored there). At 1100
+px and below, tablet and phone alike, the toolbar keeps New / Refresh / Clear in view and folds the other
+actions (exports, import, print, report downloads) into a "More" menu. A dialog (create/edit form, details,
+import, bulk set-field, the unsaved-changes prompt) scrolls as one box: its header sticks to the top and, where
+it has one, its action row sticks to the bottom, painted with the theme's surface colour and border so
+Save and Cancel stay reachable on a long form in light and dark alike; an inline (non-modal) form keeps its action row in
+the flow. At 768 px and below the dialog becomes a bottom sheet: full width, anchored to the bottom edge,
+rounded top corners, at most 90% of the viewport tall, sliding up on entrance (no motion when the user
+prefers reduced motion), with the action row padded by the device's bottom safe-area inset.
 
 ## Dashboard filter bar
 
@@ -613,8 +765,8 @@ small contract map `PlatformStrings`. Pages call `NPDevI18n.t(id, englishText, v
 `/npdev-i18n.js`: the chosen language's catalogue (language part of the tag), then the app's own catalogue
 (`admin.locale`, with `admin.strings` overrides), then the English text in the call. Not
 translated by design: model labels (the model's own label maps), field/concept names, commands, the
-documentation, the developer pages (info page, model surface, model authoring, operator console) and text
-the server sends. `scripts/quality/check-ui-i18n.py` keeps both languages in step. "Auto" clears the key, so
+documentation, the JavaScript messages of model authoring, the app tree and the operator console (their static
+markup IS translated, LOTE 3), widget descriptions, baked JSON data and text the server sends. `scripts/quality/check-ui-i18n.py` keeps both languages in step. "Auto" clears the key, so
 `Accept-Language` decides server-side and the app's generation-time catalogue decides the platform text.
 
 ## Breadcrumbs and default route (W1.6)
@@ -637,3 +789,14 @@ positional `concepts[0]` fallback — built and validated in W1.1, unchanged her
 Recents stay a per-viewer `localStorage` convenience (`RECENT_ITEMS_KEY`, capped at 10) — deliberately
 NOT promoted to a model-owned concept for this task. A model-owned "recent" belongs to the workspace
 pack, not the shell, and is out of scope here (see W1.6's own ledger item for the tradeoff).
+
+Home (N2): when the account can open at least two screens, the landing is the Home screen (`views/home.js`, route
+`#concept-__home__`, the first link of the menu), in the order URL hash, then `admin.defaultRoute`, then Home, then the
+first concept -- so a model that pins `admin.defaultRoute` keeps its first screen exactly as before. Home reads only what
+the browser already holds and adds no request except `GET /api/tasks` while it is on show: one tile per screen the account
+can open with the total of the list `bootstrap()` already fetched (a hidden or platform/admin concept is never a tile, so
+its count is never drawn; a row-scoped concept's count is the person's own rows; a filtered list shows a dash), "Needs your
+attention" (open human tasks, overdue ones flagged, and screens that failed to load, with Try again) and "Recent" (the
+device-local list above, restricted to screens this account can open now). One screen, or none, keeps today's landing and
+the zero-access message has no Home. It is not model-owned and adds no keyword: an author's own dashboard remains
+`admin.pages[].gadgets`.

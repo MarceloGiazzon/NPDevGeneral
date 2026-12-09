@@ -21,7 +21,7 @@
 
   function setMessage(text, isError) {
     messageBox.textContent = text || "";
-    messageBox.style.color = isError ? "var(--np-accent)" : "";
+    messageBox.style.color = isError ? "var(--np-negative)" : "";
   }
 
   function cell(text) {

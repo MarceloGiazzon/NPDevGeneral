@@ -43,5 +43,18 @@
   "views.search.noMatches": "No matches.",
   "views.search.shortcutTip": "Search (Ctrl+K)",
   "views.locale.language": "Language",
-  "views.locale.auto": "Auto"
+  "views.locale.auto": "Auto",
+  "views.home.attentionTitle": "Needs your attention",
+  "views.home.attentionNone": "Nothing needs your attention right now.",
+  "views.home.attentionTasks": "{count} task(s) waiting for you",
+  "views.home.attentionOverdue": "{count} overdue",
+  "views.home.attentionLoadFailed": "{name} could not be loaded.",
+  "views.home.dataTitle": "Your data",
+  "views.home.dataRowScoped": "yours",
+  "views.home.dataShowAll": "Show all {count}",
+  "views.home.dataShowFewer": "Show fewer",
+  "views.home.dataEmpty": "There is no data yet. Start with {name}.",
+  "views.home.recentTitle": "Recent",
+  "views.home.recentNone": "Nothing opened yet. Pick a screen from the menu.",
+  "views.home.dashboardTitle": "Your dashboard"
 }

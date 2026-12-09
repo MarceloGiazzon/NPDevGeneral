@@ -133,7 +133,20 @@
   function effective() {
     var s = read();
     var theme = s.theme && allowed(s.theme) ? s.theme : cfg.themeName;
-    return { theme: theme, a11y: s.a11y || {} };
+    return { theme: theme, a11y: s.a11y || {}, mode: storedMode(s) };
+  }
+
+  // B8 (beta 2026-12-08): the person's own Appearance (light / dark) wins over the app's default and a GuidePage's
+  // mode; "" (Auto) leaves the shell's cascade alone.
+  function storedMode(s) {
+    return s && (s.mode === "light" || s.mode === "dark") ? s.mode : "";
+  }
+
+  function applyStoredMode() {
+    var m = storedMode(read());
+    if (!m) { reapplyMode(); return; }
+    root.document.documentElement.dataset.npTheme = m;
+    if (root.document.body) root.document.body.dataset.npTheme = m;
   }
 
   function applyNow(done) {
@@ -145,24 +158,25 @@
       if (root.NPDevTheme) {
         root.NPDevTheme.applyA11y(A11Y_DEFAULTS);
         clearInline();
-        reapplyMode();
       }
+      applyStoredMode();
       return done && done();
     }
     if (!a11yIsDefault(eff.a11y)) ensureA11yCss();
     ensureEngine(function (err) {
-      if (err || token !== applying) return done && done();
+      if (err || token !== applying) { applyStoredMode(); return done && done(); }
       var finishA11y = function () {
         root.NPDevTheme.applyA11y({
           textScale: eff.a11y.textScale, motion: eff.a11y.motion, focus: eff.a11y.focus,
           spacing: eff.a11y.spacing, links: eff.a11y.links, cvd: eff.a11y.cvd
         });
+        applyStoredMode();
         done && done();
       };
       if (eff.theme === DEFAULT_ID && eff.a11y.cvd !== "safe") return finishA11y();
       loadTheme(eff.theme === DEFAULT_ID ? DEFAULT_ID : eff.theme, function (e2, flat) {
         if (e2 || token !== applying) return finishA11y();
-        root.NPDevTheme.apply(flat, { host: "app", mode: cfg.mode || "system", cvd: eff.a11y.cvd });
+        root.NPDevTheme.apply(flat, { host: "app", mode: eff.mode || cfg.mode || "system", cvd: eff.a11y.cvd });
         finishA11y();
       });
     });
@@ -199,8 +213,12 @@
   function init(opts) {
     cfg = { themeName: opts.themeName || DEFAULT_ID, mode: opts.mode || "system", choices: opts.choices || [] };
     var s = read();
-    var hasChoice = (s.theme && s.theme !== cfg.themeName) || !a11yIsDefault(s.a11y);
-    if (cfg.themeName === DEFAULT_ID && !hasChoice) return opts.done && opts.done();
+    var hasChoice = (s.theme && s.theme !== cfg.themeName) || !a11yIsDefault(s.a11y) || !!storedMode(s);
+    if (cfg.themeName === DEFAULT_ID && !hasChoice) {
+      // LOTE 3: a page without the shell (workbench, sign-in, peripheral pages) still takes the app's ui.theme.mode.
+      if (!root.NPDevShell) reapplyMode();
+      return opts.done && opts.done();
+    }
     applyNow(opts.done);
   }
 
@@ -214,6 +232,9 @@
   function set(patch, done) {
     var s = read();
     if (patch.theme !== undefined) s.theme = patch.theme;
+    if (patch.mode !== undefined) {
+      if (patch.mode === "light" || patch.mode === "dark") s.mode = patch.mode; else delete s.mode;
+    }
     if (patch.a11y) {
       s.a11y = s.a11y || {};
       Object.keys(patch.a11y).forEach(function (k) { s.a11y[k] = patch.a11y[k]; });
@@ -240,6 +261,10 @@
       case "button": return NPDevI18n.t("shell.display.button", "Display");
       case "title": return NPDevI18n.t("shell.display.title", "Display");
       case "theme": return NPDevI18n.t("shell.display.theme", "Theme");
+      case "appearance": return NPDevI18n.t("shell.display.appearance", "Appearance");
+      case "appearanceAuto": return NPDevI18n.t("shell.display.appearanceAuto", "Auto");
+      case "appearanceLight": return NPDevI18n.t("shell.display.appearanceLight", "Light");
+      case "appearanceDark": return NPDevI18n.t("shell.display.appearanceDark", "Dark");
       case "textSize": return NPDevI18n.t("shell.display.textSize", "Text size");
       case "motion": return NPDevI18n.t("shell.display.motion", "Motion");
       case "motionSystem": return NPDevI18n.t("shell.display.motionSystem", "Follow my device");
@@ -274,7 +299,15 @@
     ".np-display-panel select{display:block;width:100%;margin-top:3px;padding:4px;font:inherit;color:inherit;" +
     "background:var(--np-surface,#fff);border:1px solid var(--np-border-strong,#7d8da1);border-radius:4px}" +
     ".np-display-actions{display:flex;gap:8px;justify-content:flex-end}" +
-    ".np-display-actions button{padding:4px 10px;font:inherit;cursor:pointer}";
+    ".np-display-actions button{padding:4px 10px;font:inherit;cursor:pointer}" +
+    // B8: on a phone the identity block scrolls sideways (overflow-x:auto) and clipped the absolute panel; a fixed
+    // sheet under the top bar escapes it.
+    "@media (max-width:768px){.np-display-panel{position:fixed;top:var(--np-topbar-h,48px);left:8px;right:8px;width:auto;" +
+    "min-width:0;max-height:calc(100vh - var(--np-topbar-h,48px) - 16px);overflow-y:auto}}" +
+    // T8: signed in, the panel is a section of the shell's account menu (mountMenu opts.trigger), not a popover of its own.
+    ".np-display--embedded{display:block;margin-left:0}" +
+    ".np-display--embedded .np-display-panel{position:static;top:auto;left:auto;right:auto;width:auto;min-width:0;max-height:none;" +
+    "overflow:visible;padding:6px 10px 2px;border:0;border-radius:0;background:transparent;box-shadow:none}";
 
   function injectMenuCss() {
     if (root.document.querySelector("style[data-npdev-display]")) return;
@@ -305,28 +338,35 @@
   }
 
   /**
-   * Builds the Display button + panel into `container`. opts: { showThemes, showA11y }.
+   * Builds the Display button + panel into `container`. opts: { showThemes, showA11y, trigger }.
    * The a11y preferences are always offered; the theme picker only when the author allowed more than one theme.
+   * T8: with opts.trigger (a button the caller owns, e.g. the shell's account-menu "Appearance" entry) no button is
+   * made: that one toggles the panel, which then sits inline in `container` instead of floating under a button.
    */
   function mountMenu(container, opts) {
     opts = opts || {};
     var t = label;
     injectMenuCss();
     var wrap = root.document.createElement("span");
-    wrap.className = "np-display";
-    var btn = root.document.createElement("button");
-    btn.type = "button";
-    btn.setAttribute("aria-haspopup", "true");
+    var btn = opts.trigger;
+    if (btn) {
+      wrap.className = "np-display np-display--embedded";
+    } else {
+      wrap.className = "np-display";
+      btn = root.document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("aria-haspopup", "true");
+      btn.textContent = t("button");
+    }
     btn.setAttribute("aria-expanded", "false");
     btn.setAttribute("aria-controls", "np-display-panel");
-    btn.textContent = t("button");
     var panel = root.document.createElement("div");
     panel.id = "np-display-panel";
     panel.className = "np-display-panel";
     panel.setAttribute("role", "group");
     panel.setAttribute("aria-label", t("title"));
     panel.hidden = true;
-    wrap.appendChild(btn);
+    if (!opts.trigger) wrap.appendChild(btn);
     wrap.appendChild(panel);
     container.appendChild(wrap);
 
@@ -338,6 +378,9 @@
       var change = function (k, numeric) {
         return function (v) { var patch = {}; patch[k] = numeric ? Number(v) : v; set({ a11y: patch }); };
       };
+      panel.appendChild(field("np-display-appearance", t("appearance"),
+        [["", t("appearanceAuto")], ["light", t("appearanceLight")], ["dark", t("appearanceDark")]], eff.mode,
+        function (v) { set({ mode: v }); }));
       if (opts.showThemes && index && index.themes) {
         var offered = (cfg.choices.indexOf("*") >= 0 ? index.themes.map(function (x) { return x.id; }) : cfg.choices.slice());
         if (offered.indexOf(cfg.themeName) < 0) offered.unshift(cfg.themeName);

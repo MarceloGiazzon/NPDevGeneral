@@ -22,6 +22,15 @@
   // Path A P6.1: same shell version identity as business-ui-app.mustache and
   // shell-manifest.json -- see NpdevUiShellVersion and docs/UI_CONTRACT.md.
   var NPDEV_UI_SHELL_VERSION = "{{{shellVersion}}}";
+
+  // B8: no flash of the wrong mode -- a stored Appearance is put on <html> before anything paints (applyThemeMode
+  // mirrors it onto <body> once the shell mounts).
+  (function () {
+    try {
+      var stored = JSON.parse(window.localStorage.getItem("npdev.display") || "null");
+      if (stored && (stored.mode === "light" || stored.mode === "dark")) { document.documentElement.dataset.npTheme = stored.mode; }
+    } catch (e) { /* private mode or a broken value: the app default applies */ }
+  })();
   var NPDEV_UI_SHELL_CONTRACT_COMPAT = { min: "{{{uiContractCompatMin}}}", max: "{{{uiContractCompatMax}}}" };
   window.NPDevUiShell = window.NPDevUiShell || { version: NPDEV_UI_SHELL_VERSION, contractCompat: NPDEV_UI_SHELL_CONTRACT_COMPAT };
 
@@ -214,12 +223,12 @@
     var style = document.createElement("style");
     style.setAttribute("data-npdev-shell-executions", "true");
     style.textContent =
-      ".npdev-shell-executions-toggle{display:none;margin-left:8px;padding:4px 9px;border:1px solid var(--np-border,#d8dee7);" +
-      "border-radius:14px;background:var(--np-surface,#fff);color:var(--np-text,#1c2333);font-size:13px;cursor:pointer;}" +
+      /* A13: the button's look is the shared .npdev-shell-iconbtn rule in shell.css; only its hidden-until-first-run state lives here. */
+      ".npdev-shell-executions-toggle{display:none;}" +
       ".npdev-shell-executions-toggle.npdev-shell-executions-toggle-visible{display:inline-flex;align-items:center;gap:4px;}" +
       ".npdev-shell-executions-panel{display:none;position:fixed;top:44px;right:16px;z-index:70;width:min(320px,calc(100vw - 32px));" +
       "max-height:360px;overflow-y:auto;background:var(--np-surface,#fff);border:1px solid var(--np-border,#d8dee7);" +
-      "border-radius:8px;box-shadow:0 12px 32px rgba(24,32,42,.22);padding:6px;}" +
+      "border-radius:var(--np-radius-md,8px);box-shadow:var(--np-elev-lg,0 12px 32px rgba(24,32,42,.22));padding:6px;}" +
       ".npdev-shell-executions-panel.npdev-shell-executions-panel-open{display:block;}" +
       ".npdev-shell-execution-row{display:flex;align-items:center;justify-content:space-between;gap:10px;" +
       "padding:7px 8px;font-size:13px;border-bottom:1px solid var(--np-border,#eef1f5);}" +
@@ -243,12 +252,10 @@
     var style = document.createElement("style");
     style.setAttribute("data-npdev-shell-quickaccess", "true");
     style.textContent =
-      ".npdev-shell-quickaccess-toggle{margin-left:8px;padding:4px 9px;border:1px solid var(--np-border,#d8dee7);" +
-      "border-radius:14px;background:var(--np-surface,#fff);color:var(--np-text,#1c2333);font-size:13px;" +
-      "cursor:pointer;display:inline-flex;align-items:center;gap:4px;}" +
+      /* A13: the toggle's look is the shared .npdev-shell-iconbtn rule in shell.css. */
       ".npdev-shell-quickaccess-panel{display:none;position:fixed;top:44px;left:16px;z-index:70;" +
       "width:min(280px,calc(100vw - 32px));max-height:360px;overflow-y:auto;background:var(--np-surface,#fff);" +
-      "border:1px solid var(--np-border,#d8dee7);border-radius:8px;box-shadow:0 12px 32px rgba(24,32,42,.22);" +
+      "border:1px solid var(--np-border,#d8dee7);border-radius:var(--np-radius-md,8px);box-shadow:var(--np-elev-lg,0 12px 32px rgba(24,32,42,.22));" +
       "padding:6px;}" +
       ".npdev-shell-quickaccess-panel.npdev-shell-quickaccess-panel-open{display:block;}" +
       ".npdev-shell-quickaccess-panel ul{list-style:none;margin:0;padding:0;}" +
@@ -275,9 +282,10 @@
     style.textContent =
       mq + "{" +
       ".npdev-shell-sidebar{position:fixed;top:var(--np-topbar-h,52px);bottom:0;left:0;z-index:40;" +
-      "width:min(84vw,300px);transform:translateX(-100%);transition:transform .18s ease;" +
-      "box-shadow:0 12px 32px rgba(24,32,42,.28);}" +
-      "body.npdev-shell-sidebar-mobile-open .npdev-shell-sidebar{transform:translateX(0);}" +
+      "width:min(84vw,300px);transform:translateX(-100%);transition:transform .18s ease;}" +
+      /* The shadow only while open: a closed drawer parked off-screen still bled a grey band onto the edge. */
+      "body.npdev-shell-sidebar-mobile-open .npdev-shell-sidebar{transform:translateX(0);" +
+      "box-shadow:var(--np-elev-lg,0 12px 32px rgba(24,32,42,.28));}" +
       /* A drawer ignores the desktop icon-rail width/label-hiding -- always full width, labels on. */
       "body.npdev-shell-sidebar-collapsed .npdev-shell-sidebar{width:min(84vw,300px);}" +
       "body.npdev-shell-sidebar-collapsed .npdev-shell-sidebar .npdev-shell-nav-label," +
@@ -290,33 +298,35 @@
       "body.npdev-shell-sidebar-mobile-open .npdev-shell-sidebar-backdrop{display:block;}" +
       /* R7.10 touch targets: the nav links/collapse toggle grow to >=44px hit areas on a drawer a
          thumb has to tap, without changing the desktop rail's denser 28px controls. */
-      ".npdev-shell-topbar .npdev-shell-collapse-toggle{width:44px;height:44px;}" +
+      ".npdev-shell-topbar .npdev-shell-iconbtn{width:36px;height:36px;}" +
       ".npdev-shell-sidebar a,.npdev-shell-sidebar .npdev-shell-nav-group-header{min-height:44px;}" +
       ".npdev-shell-body{position:relative;}" +
-      /* The topbar is a single nowrap row. On a phone the identity block (actor, Change password, Security,
-         Invite, Sign out) outgrew it and pushed Sign out past the right edge, under the right-rail toggle.
-         Drop the breadcrumb, let the logo shrink, and let the identity block scroll sideways with Sign out
-         pinned to its right edge so the one control a shared phone needs is always on screen. */
+      /* The topbar is a single nowrap row. On a phone it holds the menu button, the logo, the icon buttons and the account
+         avatar (T8: ONE menu replaced the identity text, Change password / Security / Invite / Sign out and the
+         language and Display buttons). Drop the breadcrumb and the company badge, let the logo shrink, and keep the
+         avatar at its own width on the right edge. */
       ".npdev-shell-topbar{gap:8px;padding:0 8px;}" +
       ".npdev-shell-topbar .npdev-shell-breadcrumb{display:none;}" +
-      /* The clock and company badge are what ate the row (the identity block was measured at 0px wide at 390px
-         and its Sign out button drew under the rail toggle); they are chrome, not controls, so they go. */
-      ".npdev-shell-topbar .npdev-shell-clock,.npdev-shell-topbar .npdev-shell-company{display:none;}" +
+      ".npdev-shell-topbar .npdev-shell-company{display:none;}" +
       ".npdev-shell-topbar .npdev-shell-logo{min-width:0;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;}" +
-      ".npdev-shell-topbar .npdev-shell-identity{min-width:96px;flex:1 1 96px;overflow-x:auto;gap:12px;scrollbar-width:none;}" +
-      ".npdev-shell-topbar .npdev-shell-identity::-webkit-scrollbar{display:none;}" +
-      ".npdev-shell-topbar button.npdev-shell-logout{position:sticky;right:0;margin-left:auto;flex-shrink:0;min-height:36px;}" +
+      ".npdev-shell-topbar .npdev-shell-identity{flex:0 0 auto;min-width:0;overflow:visible;gap:6px;}" +
       ".npdev-shell-topbar button.npdev-shell-rightbar-toggle{flex-shrink:0;}" +
+      /* The account menu is a sheet under the bar here: a popover hung from an avatar this close to the edge has no room. */
+      ".npdev-shell-topbar .npdev-usermenu-panel{position:fixed;top:var(--np-topbar-h,52px);right:8px;left:auto;width:min(320px,calc(100vw - 16px));" +
+      "max-height:calc(100vh - var(--np-topbar-h,52px) - 16px);max-height:calc(100dvh - var(--np-topbar-h,52px) - 16px);overflow-y:auto;}" +
+      "@media (max-width:480px){" +
+      ".npdev-shell-topbar{gap:4px;}" +
+      "}" +
       /* UI-7: the right gadget rail is a drawer from the right at this width (mirror of the left
          nav drawer) so KPI/chart/table gadgets stay reachable on a phone instead of being hidden.
          It must not stay in the flex flow (it would squeeze the content column). The desktop
          "collapsed" state means nothing on a drawer. A page with no right region
          (body.npdev-shell-no-right) keeps shell.css's display:none and loses the toggle too. */
       ".npdev-shell-rightbar{position:fixed;top:var(--np-topbar-h,52px);bottom:0;right:0;z-index:40;" +
-      "width:min(90vw,340px);padding:14px;transform:translateX(100%);transition:transform .18s ease;" +
-      "box-shadow:0 12px 32px rgba(24,32,42,.28);}" +
+      "width:min(90vw,340px);padding:14px;transform:translateX(100%);transition:transform .18s ease;}" +
       "body.npdev-shell-rightbar-collapsed .npdev-shell-rightbar{width:min(90vw,340px);padding:14px;overflow-y:auto;}" +
-      "body.npdev-shell-rightbar-mobile-open .npdev-shell-rightbar{transform:translateX(0);}" +
+      "body.npdev-shell-rightbar-mobile-open .npdev-shell-rightbar{transform:translateX(0);" +
+      "box-shadow:var(--np-elev-lg,0 12px 32px rgba(24,32,42,.28));}" +
       "body.npdev-shell-rightbar-mobile-open .npdev-shell-sidebar-backdrop{display:block;}" +
       "body.npdev-shell-no-right .npdev-shell-topbar button.npdev-shell-rightbar-toggle{display:none;}" +
       "}";
@@ -368,7 +378,12 @@
 
   function fetchJson(path, token) {
     return fetch(path, { headers: authHeaders(token) }).then(function (res) {
-      if (!res.ok) throw new Error(path + " -> HTTP " + res.status);
+      if (!res.ok) {
+        // The message is internal (console only); the HTTP status is what the read-failure state branches on.
+        var failure = new Error(path + " -> HTTP " + res.status);
+        failure.status = res.status;
+        throw failure;
+      }
       return res.json();
     });
   }
@@ -501,24 +516,19 @@
     return content;
   }
 
-  function updateClock() {
-    if (!el.clock) return;
-    el.clock.textContent = new Date().toLocaleString((window.NPDevI18n ? window.NPDevI18n.language() : undefined));
-  }
-
   function buildTopbar() {
     var bar = document.createElement("div");
     bar.className = "npdev-shell-topbar";
-    // a11y: the topbar is the page's banner landmark, so logo/breadcrumb/clock/identity/locale are
+    // a11y: the topbar is the page's banner landmark, so logo/breadcrumb/account menu/locale are
     // inside a landmark region (axe `region`) instead of loose body content.
     bar.setAttribute("role", "banner");
 
     var sidebarToggle = document.createElement("button");
-    sidebarToggle.className = "npdev-shell-collapse-toggle";
+    sidebarToggle.className = "npdev-shell-collapse-toggle npdev-shell-iconbtn";
     sidebarToggle.type = "button";
     sidebarToggle.title = shellString("shell.toggleMenu", "Collapse/expand menu");
     sidebarToggle.setAttribute("aria-label", shellString("shell.toggleMenu", "Collapse/expand menu"));
-    sidebarToggle.textContent = "☰";
+    sidebarToggle.appendChild(shellIcon("menu"));
     sidebarToggle.setAttribute("aria-expanded", "false");
     // R7.10: ties the toggle to the drawer it controls for assistive tech, on both the desktop
     // icon-rail and the mobile drawer -- "sideNav" is paintSkeleton()'s own fixed id for the same
@@ -543,7 +553,8 @@
     bar.appendChild(sidebarToggle);
     el.sidebarToggle = sidebarToggle;
 
-    var logo = document.createElement("span");
+    // N2 slice 2: an anchor so it can lead to Home; renderSidebar() sets its href only while the host offers Home.
+    var logo = document.createElement("a");
     logo.className = "npdev-shell-logo";
     logo.textContent = state.appName || (document.title || "NPDev App").split(" - ")[0];
     bar.appendChild(logo);
@@ -564,14 +575,29 @@
     // just rendered somewhere every app is guaranteed to show it instead of only on GuidePages that
     // opt into the gadget rail.
     var quickAccessToggle = document.createElement("button");
-    quickAccessToggle.className = "npdev-shell-quickaccess-toggle";
+    quickAccessToggle.className = "npdev-shell-quickaccess-toggle npdev-shell-iconbtn";
     quickAccessToggle.type = "button";
     quickAccessToggle.title = shellString("shell.quickAccess", "Quick access");
     quickAccessToggle.setAttribute("aria-label", shellString("shell.quickAccess", "Quick access"));
-    quickAccessToggle.textContent = "★";
+    quickAccessToggle.appendChild(shellIcon("star"));
+    quickAccessToggle.setAttribute("aria-expanded", "false");
     quickAccessToggle.addEventListener("click", function () {
       renderQuickAccessPanel();
-      el.quickAccessPanel.classList.toggle("npdev-shell-quickaccess-panel-open");
+      setQuickAccessOpen(!el.quickAccessPanel.classList.contains("npdev-shell-quickaccess-panel-open"));
+    });
+    // The panel closes like any popover: Escape (focus back on the star) or a click outside it.
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && el.quickAccessPanel
+          && el.quickAccessPanel.classList.contains("npdev-shell-quickaccess-panel-open")) {
+        setQuickAccessOpen(false);
+        quickAccessToggle.focus();
+      }
+    });
+    document.addEventListener("click", function (event) {
+      if (el.quickAccessPanel && el.quickAccessPanel.classList.contains("npdev-shell-quickaccess-panel-open")
+          && !el.quickAccessPanel.contains(event.target) && !quickAccessToggle.contains(event.target)) {
+        setQuickAccessOpen(false);
+      }
     });
     bar.appendChild(quickAccessToggle);
     el.quickAccessToggle = quickAccessToggle;
@@ -582,15 +608,27 @@
     quickAccessPanel.setAttribute("aria-label", shellString("shell.quickAccess", "Quick access"));
     bar.appendChild(quickAccessPanel);
     el.quickAccessPanel = quickAccessPanel;
+    function setQuickAccessOpen(open) {
+      el.quickAccessPanel.classList.toggle("npdev-shell-quickaccess-panel-open", open);
+      quickAccessToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    }
 
     // R7.7: recent-executions rail toggle. Stays display:none (see injectExecutionsRailStyle)
     // until the first tracked execution arrives, so an app with no async invocations shows nothing
     // new here at all.
     var executionsToggle = document.createElement("button");
-    executionsToggle.className = "npdev-shell-executions-toggle";
+    executionsToggle.className = "npdev-shell-executions-toggle npdev-shell-iconbtn";
     executionsToggle.type = "button";
     executionsToggle.title = shellString("shell.executions.title", "Recent flow executions");
-    executionsToggle.textContent = "⏱";
+    executionsToggle.setAttribute("aria-label", shellString("shell.executions.title", "Recent flow executions"));
+    // The icon and the pending-count badge are children: renderExecutionsRail must only touch the
+    // badge (a textContent write on the button would delete the SVG).
+    executionsToggle.appendChild(shellIcon("clock"));
+    var executionsCount = document.createElement("span");
+    executionsCount.className = "npdev-shell-iconbtn-count";
+    executionsCount.hidden = true;
+    executionsToggle.appendChild(executionsCount);
+    el.executionsCount = executionsCount;
     executionsToggle.addEventListener("click", function () {
       el.executionsPanel.classList.toggle("npdev-shell-executions-panel-open");
     });
@@ -604,14 +642,8 @@
     bar.appendChild(executionsPanel);
     el.executionsPanel = executionsPanel;
 
-    // WMS-9 N4: the shell chrome previously showed no live date/time anywhere -- a generic gap,
-    // not app-specific. Ticks every 30s (plenty for a clock, no point re-rendering every second).
-    var clock = document.createElement("span");
-    clock.className = "npdev-shell-clock";
-    bar.appendChild(clock);
-    el.clock = clock;
-    updateClock();
-    setInterval(updateClock, 30000);
+    // T8 (UI review 2026-12-08): the WMS-9 N4 live clock is gone -- the operating system already shows the time,
+    // and the bar needs the room for the account menu. Nothing renders a clock any more.
 
     // WMS-9 N4 (company-name half): the platform has no generic notion of "the one company the
     // user is logged into" -- tenancy here is row-level (tenant_id), not "one org per session" the
@@ -635,10 +667,11 @@
     el.identity = identity;
 
     var rightbarToggle = document.createElement("button");
-    rightbarToggle.className = "npdev-shell-rightbar-toggle";
+    rightbarToggle.className = "npdev-shell-rightbar-toggle npdev-shell-iconbtn";
     rightbarToggle.type = "button";
     rightbarToggle.title = shellString("shell.toggleRightbar", "Show/hide side panel");
-    rightbarToggle.textContent = "▤";
+    rightbarToggle.setAttribute("aria-label", shellString("shell.toggleRightbar", "Show/hide side panel"));
+    rightbarToggle.appendChild(shellIcon("panel"));
     rightbarToggle.setAttribute("aria-expanded", "false");
     rightbarToggle.addEventListener("click", function () {
       if (isMobileViewport()) {
@@ -749,66 +782,236 @@
     return fallback;
   }
 
-  function applyIdentity() {
-    el.identity.innerHTML = "";
-    if (state.token && state.actorId) {
-      var text = document.createElement("span");
-      text.textContent = shellString("shell.signedInAs", "Signed in as") + " " + state.actorId + (state.roles.length ? " (" + state.roles.join(", ") + ")" : "");
-      el.identity.appendChild(text);
-      // WMS-9 N6: "change my password" is a jwt-mode-only endpoint/page (ChangePasswordController,
-      // change-password.html) -- an apiKey app's "token" is a static dev key with no per-user
-      // credential to change, so the link only renders when the manifest's own auth block (fetched
-      // before this function ever runs, see applyData above) reports the Bearer scheme.
-      if (state.manifest && state.manifest.auth && state.manifest.auth.scheme === "Bearer") {
-        var changePasswordLink = document.createElement("a");
-        changePasswordLink.className = "npdev-shell-change-password";
-        changePasswordLink.href = "/change-password.html";
-        changePasswordLink.textContent = shellString("shell.changePassword", "Change password");
-        el.identity.appendChild(changePasswordLink);
-        // SEC-12: account security (authenticator-app second factor), same Bearer-only gating.
-        var securityLink = document.createElement("a");
-        securityLink.className = "npdev-shell-security";
-        securityLink.href = "/security.html";
-        securityLink.textContent = shellString("shell.security", "Security");
-        el.identity.appendChild(securityLink);
-        // SEC-7: tenant admins get an "Invite user" page (invite-user.html -> POST /api/auth/invite).
-        // The server's own gate is the literal ADMIN role (CreateUserController.requireAdmin), NOT
-        // manifest.superUserRole (the SUPERUSER ControlPanel role), so the link tests the same literal.
-        if (state.roles.indexOf("ADMIN") !== -1) {
-          var inviteLink = document.createElement("a");
-          inviteLink.className = "npdev-shell-invite-user";
-          inviteLink.href = "/invite-user.html";
-          inviteLink.textContent = shellString("shell.inviteUser", "Invite user");
-          el.identity.appendChild(inviteLink);
-        }
+  // T8 user menu
+  // T8 (UI review 2026-12-08, finding N4): ONE account menu replaces the loose "Signed in as admin (ADMIN)" text, Change
+  // password, Security, Invite user, Sign out, the language select and the Display button that used to crowd the bar.
+  // The trigger is an avatar (the initial of the actor's id); the raw role names are never shown. The panel is a popover:
+  // click / Enter / ArrowDown opens it, Esc closes it with focus back on the trigger, so do a click outside and focus
+  // leaving it. Arrow keys move between its entries, Tab walks them in order.
+  var USER_MENU_FOCUSABLE = "a[href], button:not([disabled]):not([hidden]), select:not([disabled])";
+  var userMenuListening = false;
+
+  function userInitial(actorId) {
+    var text = String(actorId || "").trim();
+    return text ? text.charAt(0).toLocaleUpperCase() : "?";
+  }
+
+  function userMenuItems(panel) {
+    return Array.prototype.slice.call(panel.querySelectorAll(USER_MENU_FOCUSABLE)).filter(function (node) {
+      return node.offsetParent !== null;
+    });
+  }
+
+  function setUserMenuOpen(open, focusFirst) {
+    var menu = el.userMenu;
+    if (!menu) return;
+    menu.panel.hidden = !open;
+    menu.trigger.setAttribute("aria-expanded", open ? "true" : "false");
+    menu.wrap.classList.toggle("npdev-usermenu-open", open);
+    if (open && focusFirst) {
+      var items = userMenuItems(menu.panel);
+      if (items.length) items[0].focus();
+    }
+  }
+
+  function userMenuDisplayOpen(menu) {
+    return !!menu.panel.querySelector(".np-display-panel:not([hidden])");
+  }
+
+  function listenForUserMenuDismissal() {
+    if (userMenuListening) return;
+    userMenuListening = true;
+    // One pair of document listeners for the page's life: applyIdentity rebuilds the menu, never these.
+    document.addEventListener("click", function (event) {
+      var menu = el.userMenu;
+      if (menu && !menu.panel.hidden && !menu.wrap.contains(event.target)) setUserMenuOpen(false, false);
+    });
+    document.addEventListener("keydown", function (event) {
+      var menu = el.userMenu;
+      if (!menu || menu.panel.hidden || event.key !== "Escape" || event.defaultPrevented) return;
+      // The Display section inside the menu closes first (npdev-display.js handles that Esc); the next one closes the menu.
+      if (userMenuDisplayOpen(menu)) return;
+      setUserMenuOpen(false, false);
+      menu.trigger.focus();
+    }, true);
+  }
+
+  function buildUserMenu() {
+    var wrap = document.createElement("span");
+    wrap.className = "npdev-usermenu";
+    var label = shellString("shell.userMenu.label", "Account menu for {user}", { user: state.actorId });
+
+    var trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "npdev-usermenu-trigger";
+    trigger.title = label;
+    trigger.setAttribute("aria-label", label);
+    trigger.setAttribute("aria-haspopup", "true");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-controls", "npdev-usermenu-panel");
+    var avatar = document.createElement("span");
+    avatar.className = "npdev-usermenu-avatar";
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.textContent = userInitial(state.actorId);
+    trigger.appendChild(avatar);
+    trigger.appendChild(shellIcon("chevron"));
+    wrap.appendChild(trigger);
+
+    var panel = document.createElement("div");
+    panel.id = "npdev-usermenu-panel";
+    panel.className = "npdev-usermenu-panel";
+    panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", label);
+    // Focusable by a click on empty space inside it, so that click does not read as "focus left the menu".
+    panel.tabIndex = -1;
+    panel.hidden = true;
+    wrap.appendChild(panel);
+
+    function addItem(className, text, href) {
+      var item = document.createElement(href ? "a" : "button");
+      if (href) { item.href = href; } else { item.type = "button"; }
+      item.className = "npdev-usermenu-item " + className;
+      item.textContent = text;
+      panel.appendChild(item);
+      return item;
+    }
+
+    var head = document.createElement("div");
+    head.className = "npdev-usermenu-head";
+    var caption = document.createElement("span");
+    caption.className = "npdev-usermenu-caption";
+    caption.textContent = shellString("shell.signedInAs", "Signed in as");
+    var actor = document.createElement("strong");
+    actor.className = "npdev-usermenu-actor";
+    actor.textContent = state.actorId;
+    head.appendChild(caption);
+    head.appendChild(actor);
+    panel.appendChild(head);
+
+    // WMS-9 N6: "change my password" is a jwt-mode-only endpoint/page (ChangePasswordController,
+    // change-password.html) -- an apiKey app's "token" is a static dev key with no per-user
+    // credential to change, so the entry only renders when the manifest's own auth block (fetched
+    // before this function ever runs, see applyData above) reports the Bearer scheme.
+    if (state.manifest && state.manifest.auth && state.manifest.auth.scheme === "Bearer") {
+      addItem("npdev-shell-change-password", shellString("shell.changePassword", "Change password"), "/change-password.html");
+      // SEC-12: account security (authenticator-app second factor), same Bearer-only gating.
+      addItem("npdev-shell-security", shellString("shell.security", "Security"), "/security.html");
+      // SEC-7: tenant admins get an "Invite user" page (invite-user.html -> POST /api/auth/invite).
+      // The server's own gate is the literal ADMIN role (CreateUserController.requireAdmin), NOT
+      // manifest.superUserRole (the SUPERUSER ControlPanel role), so the entry tests the same literal.
+      if (state.roles.indexOf("ADMIN") !== -1) {
+        addItem("npdev-shell-invite-user", shellString("shell.inviteUser", "Invite user"), "/invite-user.html");
       }
-      var logoutBtn = document.createElement("button");
-      logoutBtn.className = "npdev-shell-logout";
-      logoutBtn.type = "button";
-      logoutBtn.textContent = shellString("shell.signOut", "Sign out");
-      logoutBtn.addEventListener("click", function () {
-        // MOB-2: signing out wipes this device's offline cache AND its queue; do not do that silently
-        // while edits have not reached the server yet.
-        var unsynced = queuePendingCount();
-        if (unsynced > 0 && !window.confirm(shellString("shell.signOutUnsynced",
-            "You have {count} change(s) saved on this device that have not synced yet. Signing out discards them. Sign out anyway?", { count: unsynced }))) {
-          return;
-        }
-        // SEC-2: the npdev_jwt cookie is HttpOnly, so only the server can expire it. Reload after
-        // the call settles (success, failure or an apiKey app with no logout endpoint alike).
-        var headers = authHeaders(findToken());
-        fetch("/api/auth/logout", { method: "POST", headers: headers })
-          .catch(function () {})
-          .then(function () {
-            TOKEN_STORAGE_KEYS.forEach(function (key) { localStorage.removeItem(key); });
-            offlineClearAll();
-            sessionStorage.clear();
-            window.location.reload();
-          });
-      });
-      el.identity.appendChild(logoutBtn);
+    }
+
+    // Language (views/locale.js puts its switch here when the model declares two or more languages) and Appearance
+    // (npdev-display.js mounts its panel here); both slots stay invisible while empty.
+    var language = document.createElement("div");
+    language.className = "npdev-usermenu-language";
+    panel.appendChild(language);
+    var display = document.createElement("div");
+    display.className = "npdev-usermenu-display";
+    panel.appendChild(display);
+
+    var separator = document.createElement("div");
+    separator.className = "npdev-usermenu-sep";
+    separator.setAttribute("role", "separator");
+    panel.appendChild(separator);
+
+    var logoutBtn = addItem("npdev-shell-logout", shellString("shell.signOut", "Sign out"), "");
+    logoutBtn.addEventListener("click", function () {
+      // MOB-2: signing out wipes this device's offline cache AND its queue; do not do that silently
+      // while edits have not reached the server yet.
+      var unsynced = queuePendingCount();
+      if (unsynced > 0 && !window.confirm(shellString("shell.signOutUnsynced",
+          "You have {count} change(s) saved on this device that have not synced yet. Signing out discards them. Sign out anyway?", { count: unsynced }))) {
+        return;
+      }
+      // SEC-2: the npdev_jwt cookie is HttpOnly, so only the server can expire it. Reload after
+      // the call settles (success, failure or an apiKey app with no logout endpoint alike).
+      var headers = authHeaders(findToken());
+      fetch("/api/auth/logout", { method: "POST", headers: headers })
+        .catch(function () {})
+        .then(function () {
+          TOKEN_STORAGE_KEYS.forEach(function (key) { localStorage.removeItem(key); });
+          offlineClearAll();
+          sessionStorage.clear();
+          window.location.reload();
+        });
+    });
+
+    trigger.addEventListener("click", function () {
+      setUserMenuOpen(panel.hidden, true);
+    });
+    wrap.addEventListener("keydown", function (event) {
+      var key = event.key;
+      if (key === "ArrowDown" && event.target === trigger && panel.hidden) {
+        event.preventDefault();
+        setUserMenuOpen(true, true);
+        return;
+      }
+      if ((key !== "ArrowDown" && key !== "ArrowUp") || panel.hidden) return;
+      // A select keeps its own arrow keys (they change its value).
+      if (event.target && event.target.tagName === "SELECT") return;
+      var items = userMenuItems(panel);
+      if (!items.length) return;
+      event.preventDefault();
+      var at = items.indexOf(document.activeElement);
+      var next = key === "ArrowDown" ? (at + 1) % items.length : (at <= 0 ? items.length - 1 : at - 1);
+      items[next].focus();
+    });
+    wrap.addEventListener("focusout", function () {
+      // Focus walked out of the menu (Tab past the last entry, a click elsewhere): close it, do not leave it floating.
+      window.setTimeout(function () {
+        if (!panel.hidden && !wrap.contains(document.activeElement)) setUserMenuOpen(false, false);
+      }, 0);
+    });
+
+    el.userMenu = { wrap: wrap, trigger: trigger, panel: panel, language: language, display: display };
+    listenForUserMenuDismissal();
+    return wrap;
+  }
+
+  // views/locale.js hands its language switch here: true = it now sits in the account menu, false = no menu yet (signed
+  // out, or the shell has not built it), so locale.js keeps it in the bar and buildUserMenu() moves it in later.
+  function placeLocaleSwitch(localeWrap) {
+    var menu = el.userMenu;
+    if (!localeWrap || !menu || !document.body.contains(menu.language)) return false;
+    if (!menu.language.querySelector(".npdev-usermenu-row-label")) {
+      var rowLabel = document.createElement("span");
+      rowLabel.className = "npdev-usermenu-row-label";
+      rowLabel.setAttribute("aria-hidden", "true");
+      rowLabel.textContent = shellString("views.locale.language", "Language");
+      menu.language.insertBefore(rowLabel, menu.language.firstChild);
+    }
+    localeWrap.classList.add("npdev-shell-locale-wrap--menu");
+    menu.language.appendChild(localeWrap);
+    return true;
+  }
+
+  // /T8 user menu
+
+  function applyIdentity() {
+    // The language switch may be sitting in the menu about to be replaced: park it in the bar so it survives.
+    var carried = el.identity.querySelector(".npdev-shell-locale-wrap");
+    if (carried && el.identity.parentNode) {
+      carried.classList.remove("npdev-shell-locale-wrap--menu");
+      el.identity.parentNode.appendChild(carried);
+    }
+    el.identity.innerHTML = "";
+    el.identity.removeAttribute("title");
+    el.userMenu = null;
+    if (state.token && state.actorId) {
+      el.identity.appendChild(buildUserMenu());
+      var loose = document.querySelector(".npdev-shell-topbar .npdev-shell-locale-wrap");
+      if (loose) placeLocaleSwitch(loose);
     } else {
-      el.identity.textContent = shellString("shell.notSignedIn", "Not signed in");
+      // In a span so a phone's top bar hides it like the signed-in text (<=480px rule in shell.css).
+      el.identity.textContent = "";
+      var notSignedIn = document.createElement("span");
+      notSignedIn.className = "npdev-shell-identity-text";
+      notSignedIn.textContent = shellString("shell.notSignedIn", "Not signed in");
+      el.identity.appendChild(notSignedIn);
     }
     mountDisplayMenu();
   }
@@ -875,7 +1078,15 @@
     var hasEntries = state.executions.length > 0;
     el.executionsToggle.classList.toggle("npdev-shell-executions-toggle-visible", hasEntries);
     var pendingCount = state.executions.filter(function (item) { return item.outcome === "PENDING"; }).length;
-    el.executionsToggle.textContent = pendingCount ? "⏱ " + pendingCount : "⏱";
+    // Only the badge and the accessible name change: the button's children are the icon and the badge,
+    // so a textContent write here would delete the SVG.
+    el.executionsCount.textContent = pendingCount ? String(pendingCount) : "";
+    el.executionsCount.hidden = !pendingCount;
+    var executionsLabel = pendingCount
+      ? shellString("shell.executions.pendingLabel", "Recent flow executions ({count} running)", { count: pendingCount })
+      : shellString("shell.executions.title", "Recent flow executions");
+    el.executionsToggle.title = executionsLabel;
+    el.executionsToggle.setAttribute("aria-label", executionsLabel);
     el.executionsPanel.innerHTML = "";
     state.executions.forEach(function (item) {
       var row = document.createElement("div");
@@ -965,21 +1176,152 @@
     container.appendChild(header);
   }
 
-  // First-letter glyph shown only when the sidebar is collapsed (CSS hides it otherwise) -- gives
-  // collapsed mode an actual icon rail instead of a column of blank, unlabeled pills.
-  function buildNavIcon(label) {
+  // T6 (UI review 2026-12-08): a sidebar section as a collapsible group that remembers its state, like a
+  // workspace::Menu group. A group collapsed by default remembers being OPENED (OPENED_GROUPS_KEY) instead of
+  // being collapsed, so the default holds until the person opens it. Returns the container for its links;
+  // call openIfActive(group) after filling it so the section holding the current page is never shut.
+  var OPENED_GROUPS_KEY = "npdev.shell.openedGroups";
+
+  function groupIsCollapsed(groupId, collapsedByDefault) {
+    if (!collapsedByDefault) return isCollapsed(groupId);
+    return readJsonStorage(localStorage, OPENED_GROUPS_KEY, []).indexOf(groupId) === -1;
+  }
+
+  function rememberGroup(groupId, collapsedByDefault, collapsed) {
+    if (!collapsedByDefault) { setCollapsed(groupId, collapsed); return; }
+    var ids = readJsonStorage(localStorage, OPENED_GROUPS_KEY, []);
+    var idx = ids.indexOf(groupId);
+    if (!collapsed && idx === -1) ids.push(groupId);
+    if (collapsed && idx !== -1) ids.splice(idx, 1);
+    writeJsonStorage(localStorage, OPENED_GROUPS_KEY, ids);
+  }
+
+  function addCollapsibleSection(container, groupId, label, collapsedByDefault) {
+    var group = document.createElement("div");
+    group.className = "npdev-shell-nav-group npdev-shell-nav-group--section";
+    group.dataset.groupId = groupId;
+    var collapsed = groupIsCollapsed(groupId, collapsedByDefault);
+    if (collapsed) group.classList.add("collapsed");
+
+    var header = document.createElement("button");
+    header.type = "button";
+    header.className = "npdev-shell-nav-group-header";
+    header.title = label;
+    header.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    var caret = document.createElement("span");
+    caret.className = "npdev-shell-nav-caret";
+    caret.textContent = "▼";
+    header.appendChild(caret);
+    header.appendChild(buildNavIcon("folder"));
+    var labelSpan = document.createElement("span");
+    labelSpan.className = "npdev-shell-nav-label";
+    labelSpan.textContent = label;
+    header.appendChild(labelSpan);
+    header.addEventListener("click", function () {
+      var nowCollapsed = !group.classList.contains("collapsed");
+      group.classList.toggle("collapsed", nowCollapsed);
+      header.setAttribute("aria-expanded", nowCollapsed ? "false" : "true");
+      rememberGroup(groupId, collapsedByDefault, nowCollapsed);
+    });
+    group.appendChild(header);
+
+    var children = document.createElement("div");
+    children.className = "npdev-shell-nav-children";
+    group.appendChild(children);
+    container.appendChild(group);
+    return children;
+  }
+
+  // The current page's link is inside a shut group: show it open (not remembered -- the stored choice stays).
+  function openIfActive(children) {
+    var group = children.parentNode;
+    if (group && group.classList.contains("collapsed") && children.querySelector("a.active")) {
+      group.classList.remove("collapsed");
+      var header = group.querySelector(".npdev-shell-nav-group-header");
+      if (header) header.setAttribute("aria-expanded", "true");
+    }
+  }
+
+  // Stroke icons (24x24, currentColor) for the nav. Chosen from the link's destination, so no model
+  // change is needed; the SVG is aria-hidden and has no text, so a link's textContent (what a
+  // screen reader or a test reads) is its label alone.
+  var NAV_ICON_PATHS = {
+    table: "M3 5h18v14H3z M3 10h18 M9 10v9",
+    panel: "M3 3h8v8H3z M13 3h8v5h-8z M13 10h8v11h-8z M3 13h8v8H3z",
+    page: "M6 2h9l5 5v15H6z M14 2v6h6",
+    workbench: "M9 3h6v3H9z M7 4H5v17h14V4h-2 M9 12h6 M9 16h6",
+    store: "M5 8h14l-1 13H6z M9 8V6a3 3 0 0 1 6 0v2",
+    box: "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10",
+    promote: "M12 20V5 M6 11l6-6 6 6",
+    run: "M7 4l13 8-13 8z",
+    map: "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15",
+    folder: "M3 6h6l2 2h10v11H3z",
+    home: "M3 11l9-8 9 8 M5 10v10h5v-6h4v6h5V10"
+  };
+
+  function navIconKind(href) {
+    var h = href || "";
+    if (h.indexOf("#concept-__panel-") === 0) return "panel";
+    if (h === "#concept-__store__") return "store";
+    if (h === "#concept-__boxview__") return "box";
+    if (h === "#concept-__promotion__") return "promote";
+    if (h === "#concept-__home__") return "home";
+    if (h.indexOf("#concept-") === 0) return "table";
+    if (h.indexOf("executions") >= 0) return "run";
+    if (h.indexOf("model-map") >= 0) return "map";
+    if (h.indexOf("/npdev-workbench/") >= 0) return "workbench";
+    return "page";
+  }
+
+  function buildNavIcon(kind) {
     var icon = document.createElement("span");
     icon.className = "npdev-shell-nav-icon";
-    icon.setAttribute("data-icon", (label || "?").trim().charAt(0).toUpperCase() || "?");
     icon.setAttribute("aria-hidden", "true");
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("focusable", "false");
+    var path = document.createElementNS(ns, "path");
+    path.setAttribute("d", NAV_ICON_PATHS[kind] || NAV_ICON_PATHS.page);
+    svg.appendChild(path);
+    icon.appendChild(svg);
     return icon;
+  }
+
+  // A13/B7: the top bar's six controls (menu, quick access, executions, side panel, search, bell) were
+  // six unrelated text glyphs with four different button looks. They now share the platform's one icon
+  // set (24x24, 1.8 stroke, round caps -- the same grid as experience/core.js) and one button style
+  // (.npdev-shell-iconbtn in shell.css). The class is npdev-shell-icon, NOT np-icon: that one is the
+  // grid's 16px / 2px-stroke icon and must not be reused here. Exposed as NPDevShell.icon so the
+  // search trigger and the bell (separate scripts) draw from the same set.
+  var SHELL_ICON_PATHS = {
+    menu: "M4 6h16M4 12h16M4 18h16",
+    star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z",
+    clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2",
+    panel: "M4 5h16v14H4zM15 5v14",
+    search: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M16 16l4 4",
+    bell: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
+    chevron: "M6 9l6 6 6-6"
+  };
+
+  function shellIcon(name) {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    var path = document.createElementNS(ns, "path");
+    svg.setAttribute("class", "npdev-shell-icon");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    path.setAttribute("d", SHELL_ICON_PATHS[name] || "");
+    svg.appendChild(path);
+    return svg;
   }
 
   function addLeafLink(container, href, label, path) {
     var a = document.createElement("a");
     a.href = href;
     a.title = label;
-    a.appendChild(buildNavIcon(label));
+    a.appendChild(buildNavIcon(navIconKind(href)));
     var labelSpan = document.createElement("span");
     labelSpan.className = "npdev-shell-nav-label";
     labelSpan.textContent = label;
@@ -1041,7 +1383,7 @@
     caret.className = "npdev-shell-nav-caret";
     caret.textContent = "▼";
     header.appendChild(caret);
-    header.appendChild(buildNavIcon(node.label));
+    header.appendChild(buildNavIcon("folder"));
     var labelSpan = document.createElement("span");
     labelSpan.className = "npdev-shell-nav-label";
     labelSpan.textContent = node.label;
@@ -1096,17 +1438,21 @@
     var modelMap = state.roles.indexOf("ADMIN") !== -1 || state.roles.indexOf("SUPERUSER") !== -1;
     if (!adminConcepts.length && !modelMap) return;
 
-    addSectionHeader(container, "NPDev");
+    // T6: the platform's own surfaces sit in one "Administration" group, shut until the person opens it.
+    var links = addCollapsibleSection(container, "npdev-administration",
+      shellString("shell.nav.administration", "Administration"), true);
+    var path = currentPath();
     if (adminConcepts.length) {
       adminConcepts.forEach(function (concept) {
-        addLeafLink(container, businessHref(concept.conceptName), concept.displayName, null);
+        addLeafLink(links, businessHref(concept.conceptName), concept.displayName, path);
       });
-      addLeafLink(container, businessHref("__store__"), shellString("shell.nav.store", "Store"), null);
-      addLeafLink(container, businessHref("__boxview__"), shellString("shell.nav.boxInspector", "Box Inspector"), null);
-      addLeafLink(container, businessHref("__promotion__"), shellString("shell.nav.promotion", "Promotion"), null);
-      addLeafLink(container, "/npdev-business-ui/ops/executions.html", shellString("shell.nav.executions", "Executions"), null);
+      addLeafLink(links, businessHref("__store__"), shellString("shell.nav.store", "Store"), path);
+      addLeafLink(links, businessHref("__boxview__"), shellString("shell.nav.boxInspector", "Box Inspector"), path);
+      addLeafLink(links, businessHref("__promotion__"), shellString("shell.nav.promotion", "Promotion"), path);
+      addLeafLink(links, "/npdev-business-ui/ops/executions.html", shellString("shell.nav.executions", "Executions"), path);
     }
-    if (modelMap) addLeafLink(container, "/model-map.html", shellString("shell.nav.modelMap", "Model map"), null);
+    if (modelMap) addLeafLink(links, "/model-map.html", shellString("shell.nav.modelMap", "Model map"), path);
+    openIfActive(links);
   }
 
   // Host-mode-only: business concepts and declared Panels have no natural home in the System tree
@@ -1114,13 +1460,17 @@
   // section (admin-gated). app.js supplies these via NPDevShell.mount({ deriveNativeGroups }) so
   // an app that has never authored a menu.json/Menu row still gets a working nav for every
   // concept/Panel, exactly like the SPA's own pre-Phase-4 default nav did.
-  function renderNativeGroup(container, label, items) {
+  function renderNativeGroup(container, label, items, collapsedByDefault) {
     if (!items || !items.length) return;
-    addSectionHeader(container, label);
+    // T6: a native group collapses and remembers it like a menu group; it starts open, so nothing a person (or a
+    // browser routine) used to see right away is hidden until someone shuts it. Only a long sidebar (see
+    // renderSidebar) starts its later groups shut; the group holding the current page opens itself.
+    var links = addCollapsibleSection(container, "native-" + label, label, !!collapsedByDefault);
     items.forEach(function (item) {
       // #20: an aggregate's workbench entry links straight to its served page (item.href).
-      addLeafLink(container, item.href || "#" + item.hash, item.label, null);
+      addLeafLink(links, item.href || "#" + item.hash, item.label, null);
     });
+    openIfActive(links);
   }
 
   // PROC-3: "Work" section -- only when the generated manifest says the model declares at least one
@@ -1142,8 +1492,67 @@
     }).catch(function () { /* no badge */ });
   }
 
+  // T6 half 2: past this many links a sidebar gets a filter box, and past SIDEBAR_FOLD_ITEMS native entries every group
+  // but the first starts shut.
+  var SIDEBAR_FILTER_MIN_LINKS = 12;
+  var SIDEBAR_FOLD_ITEMS = 40;
+
+  // Hides the links that do not contain the typed text (and the groups left empty); while a text is typed every group
+  // shows its matches even if the person had shut it (CSS: .npdev-shell-nav-filtering).
+  function applySidebarFilter() {
+    var query = String(state.navFilter || "").trim().toLowerCase();
+    el.sidebar.classList.toggle("npdev-shell-nav-filtering", query !== "");
+    el.sidebar.querySelectorAll("a").forEach(function (a) {
+      a.hidden = query !== "" && (a.title || a.textContent || "").toLowerCase().indexOf(query) === -1;
+    });
+    el.sidebar.querySelectorAll(".npdev-shell-nav-group").forEach(function (group) {
+      group.hidden = query !== "" && !group.querySelector("a:not([hidden])");
+    });
+  }
+
+  function addSidebarFilter() {
+    var wrap = document.createElement("div");
+    wrap.className = "npdev-shell-nav-filter";
+    var input = document.createElement("input");
+    input.type = "search";
+    input.className = "npdev-shell-nav-filter-input";
+    input.value = state.navFilter || "";
+    input.placeholder = shellString("shell.nav.filterPlaceholder", "Find a screen");
+    input.setAttribute("aria-label", shellString("shell.nav.filterLabel", "Filter the menu"));
+    input.addEventListener("input", function () {
+      state.navFilter = input.value;
+      applySidebarFilter();
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && input.value) {
+        event.preventDefault();
+        input.value = "";
+        state.navFilter = "";
+        applySidebarFilter();
+      }
+    });
+    wrap.appendChild(input);
+    el.sidebar.insertBefore(wrap, el.sidebar.firstChild);
+    return input;
+  }
+
   function renderSidebar() {
+    var active = document.activeElement;
+    var filterHadFocus = !!(active && active.classList && active.classList.contains("npdev-shell-nav-filter-input"));
     el.sidebar.innerHTML = "";
+    // N2: the host (business-ui-app.js) offers a "Home" entry when the account has at least two screens to choose from;
+    // it is the first link of the menu.
+    var homeNav = state.hostMode && typeof state.deriveNativeGroups === "function" ? (state.deriveNativeGroups() || {}).home : null;
+    if (homeNav) addLeafLink(el.sidebar, "#" + homeNav.hash, homeNav.label, null);
+    if (el.logo) {
+      if (homeNav) {
+        el.logo.setAttribute("href", "#" + homeNav.hash);
+        el.logo.title = homeNav.label;
+      } else {
+        el.logo.removeAttribute("href");
+        el.logo.removeAttribute("title");
+      }
+    }
     renderSystemSection(el.sidebar, state.manifest ? state.manifest.appName : "", state.menuRows);
     if (state.hostMode && typeof state.deriveNativeGroups === "function") {
       // Path A W1.1: deriveNativeGroups() now returns an ORDERED list of named groups (appShell's
@@ -1151,12 +1560,21 @@
       // fixed two-bucket shape -- an app with no appShell still gets exactly the same two groups
       // as before, just carried in this more general shape.
       var native = state.deriveNativeGroups() || {};
-      (native.groups || []).forEach(function (group) {
-        renderNativeGroup(el.sidebar, group.label, group.items);
+      var nativeGroups = native.groups || [];
+      var nativeItems = nativeGroups.reduce(function (sum, group) { return sum + ((group.items || []).length); }, 0);
+      nativeGroups.forEach(function (group, index) {
+        renderNativeGroup(el.sidebar, group.label, group.items, nativeItems > SIDEBAR_FOLD_ITEMS && nativeGroups.length > 2 && index > 0);
       });
     }
     renderWorkSection(el.sidebar, state.manifest);
     renderNpdevSection(el.sidebar, state.manifest);
+    if (el.sidebar.querySelectorAll("a").length > SIDEBAR_FILTER_MIN_LINKS) {
+      var filterInput = addSidebarFilter();
+      applySidebarFilter();
+      if (filterHadFocus) filterInput.focus();
+    } else {
+      state.navFilter = "";
+    }
   }
 
   // -------------------------------------------------------------- gadgets ----
@@ -1309,7 +1727,7 @@
     return list;
   }
 
-  function buildGadgetFilters(gadgets, pageName) {
+  function buildGadgetFilters(gadgets, pageName, repaint) {
     var params = distinctGadgetParams(gadgets);
     if (!params.length) return null;
     var bar = document.createElement("div");
@@ -1330,7 +1748,7 @@
       input.addEventListener("change", function () {
         dashboardParams[p.name] = input.value;
         try { localStorage.setItem(key, input.value); } catch (ignored) { /* private mode */ }
-        renderGadgets(gadgets, pageName);
+        if (repaint) { repaint(); } else { renderGadgets(gadgets, pageName); }
       });
       label.appendChild(input);
       bar.appendChild(label);
@@ -1452,7 +1870,7 @@
         makeClickableElement(big, shellString("shell.gadgets.view", "View {concept}", { concept: result.concept }),function () { navigateToDrilldown(result.concept, [], {}); });
       }
       container.appendChild(big);
-    }).catch(function (err) { gadgetMessage(container, shellString("shell.gadgets.error", "Error: {message}", { message: err.message })); });
+    }).catch(function (err) { renderReadFailure(container, { error: err, retry: function () { container.innerHTML = ""; renderKpiGadget(container, gadget); } }); });
   }
 
   function renderTableGadget(container, gadget) {
@@ -1489,10 +1907,20 @@
       });
       table.appendChild(tbody);
       container.appendChild(table);
-    }).catch(function (err) { gadgetMessage(container, shellString("shell.gadgets.error", "Error: {message}", { message: err.message })); });
+    }).catch(function (err) { renderReadFailure(container, { error: err, retry: function () { container.innerHTML = ""; renderTableGadget(container, gadget); } }); });
   }
 
-  var CHART_COLORS = ["#295572", "#4d8fe8", "#e05d5d", "#f0a868", "#4caf7d", "#9b6bd1", "#c2185b", "#607d8b"];
+  // A15: the series colours are the theme tokens --np-chart-1..8 (shell.css: one light palette, one
+  // dark palette, both >= 3:1 on their surface), so a donut / bar / line recolours live when the theme
+  // toggles and is never an invisible #295572 on a dark page. These hex values are only the var()
+  // fallback for a page without shell.css. An SVG presentation ATTRIBUTE cannot hold var(): the colour
+  // goes through `style` (stroke / fill) or a CSS class, never through setAttribute.
+  var CHART_COLORS = ["#2f6fdb", "#e07b39", "#2e9e6b", "#9b59b6", "#d4a017", "#c0392b", "#16a0b5", "#7f8c8d"];
+
+  function chartColor(i) {
+    var n = i % CHART_COLORS.length;
+    return "var(--np-chart-" + (n + 1) + ", " + CHART_COLORS[n] + ")";
+  }
 
   function svgEl(tag, attrs) {
     var node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -1540,13 +1968,14 @@
       viewBox: "0 0 " + width + " " + height, width: "100%", height: String(height),
       "class": "npdev-shell-gadget-chart"
     });
-    svg.appendChild(svgEl("line", { x1: padLeft, y1: padTop, x2: padLeft, y2: padTop + innerH, stroke: "#c8d0da" }));
+    // Axis / tick / label colours are classes (shell.css), so they follow light and dark.
+    svg.appendChild(svgEl("line", { x1: padLeft, y1: padTop, x2: padLeft, y2: padTop + innerH, "class": "npdev-shell-chart-axis" }));
     svg.appendChild(svgEl("line", {
-      x1: padLeft, y1: padTop + innerH, x2: padLeft + innerW, y2: padTop + innerH, stroke: "#c8d0da"
+      x1: padLeft, y1: padTop + innerH, x2: padLeft + innerW, y2: padTop + innerH, "class": "npdev-shell-chart-axis"
     }));
     [0, 0.5, 1].forEach(function (t) {
       var y = padTop + innerH - t * innerH;
-      var tick = svgEl("text", { x: padLeft - 6, y: y + 3, "text-anchor": "end", "font-size": "9", fill: "#6b7280" });
+      var tick = svgEl("text", { x: padLeft - 6, y: y + 3, "text-anchor": "end", "font-size": "9", "class": "npdev-shell-chart-tick" });
       tick.textContent = String(Math.round(maxValue * t));
       svg.appendChild(tick);
     });
@@ -1556,19 +1985,22 @@
 
     if (chartType === "line") {
       seriesValues.forEach(function (s, si) {
-        var color = CHART_COLORS[si % CHART_COLORS.length];
+        var color = chartColor(si);
         var pts = categories.map(function (c, ci) {
           var v = valueByKey[c + "" + s] || 0;
           var x = padLeft + catBand * (ci + 0.5);
           var y = padTop + innerH - (v / maxValue) * innerH;
           return x + "," + y;
         });
-        svg.appendChild(svgEl("polyline", { points: pts.join(" "), fill: "none", stroke: color, "stroke-width": "2" }));
+        var polyline = svgEl("polyline", { points: pts.join(" "), fill: "none", "stroke-width": "2" });
+        polyline.style.stroke = color;
+        svg.appendChild(polyline);
         categories.forEach(function (c, ci) {
           var v = valueByKey[c + "" + s] || 0;
           var x = padLeft + catBand * (ci + 0.5);
           var y = padTop + innerH - (v / maxValue) * innerH;
-          var point = svgEl("circle", { cx: x, cy: y, r: "2.5", fill: color });
+          var point = svgEl("circle", { cx: x, cy: y, r: "2.5" });
+          point.style.fill = color;
           if (drillConcept) {
             makeClickableSvg(point, c + (seriesField ? " / " + s : ""), function () {
               navigateToDrilldown(drillConcept, drillKeys, rowByKey[c + "" + s]);
@@ -1587,9 +2019,9 @@
           var x = padLeft + catBand * ci + (catBand - groupWidth) / 2 + si * barWidth;
           var y = padTop + innerH - barH;
           var bar = svgEl("rect", {
-            x: x, y: y, width: Math.max(1, barWidth - 2), height: Math.max(0, barH),
-            fill: CHART_COLORS[si % CHART_COLORS.length]
+            x: x, y: y, width: Math.max(1, barWidth - 2), height: Math.max(0, barH)
           });
+          bar.style.fill = chartColor(si);
           if (drillConcept) {
             makeClickableSvg(bar, c + (seriesField ? " / " + s : ""), function () {
               navigateToDrilldown(drillConcept, drillKeys, rowByKey[c + "" + s]);
@@ -1602,7 +2034,7 @@
 
     categories.forEach(function (c, ci) {
       var x = padLeft + catBand * (ci + 0.5);
-      var label = svgEl("text", { x: x, y: padTop + innerH + 13, "text-anchor": "middle", "font-size": "9", fill: "#1c2333" });
+      var label = svgEl("text", { x: x, y: padTop + innerH + 13, "text-anchor": "middle", "font-size": "9", "class": "npdev-shell-chart-label" });
       label.textContent = c.length > 10 ? c.slice(0, 9) + "…" : c;
       svg.appendChild(label);
     });
@@ -1616,7 +2048,7 @@
         var item = document.createElement("span");
         item.className = "npdev-shell-gadget-legend-item";
         var swatch = document.createElement("i");
-        swatch.style.background = CHART_COLORS[si % CHART_COLORS.length];
+        swatch.style.background = chartColor(si);
         item.appendChild(swatch);
         item.appendChild(document.createTextNode(s));
         legend.appendChild(item);
@@ -1630,7 +2062,7 @@
       var rows = (result && result.rows) || [];
       if (!rows.length) { gadgetMessage(container, shellString("shell.gadgets.noData", "No data.")); return; }
       renderXyChart(container, rows, gadget, chartType, result);
-    }).catch(function (err) { gadgetMessage(container, shellString("shell.gadgets.error", "Error: {message}", { message: err.message })); });
+    }).catch(function (err) { renderReadFailure(container, { error: err, retry: function () { container.innerHTML = ""; renderXyChartGadget(container, gadget, chartType); } }); });
   }
 
   // VIEW-2: share-of-total ring + legend (label, value, percent). Same SVG maths as the panel widget's
@@ -1656,11 +2088,12 @@
       points.forEach(function (point, i) {
         var fraction = point.value / total;
         var slice = svgEl("circle", {
-          cx: "70", cy: "70", r: String(radius), fill: "none", stroke: CHART_COLORS[i % CHART_COLORS.length],
+          cx: "70", cy: "70", r: String(radius), fill: "none",
           "stroke-width": "26", "stroke-dasharray": (fraction * circumference) + " " + (circumference - fraction * circumference),
           "stroke-dashoffset": String(-offset), transform: "rotate(-90 70 70)",
           "data-label": point.label, "data-value": String(point.value)
         });
+        slice.style.stroke = chartColor(i);
         var title = svgEl("title", {});
         title.textContent = point.label + ": " + formatNumber(point.value);
         slice.appendChild(title);
@@ -1677,7 +2110,7 @@
         item.setAttribute("data-label", point.label);
         item.setAttribute("data-value", String(point.value));
         var swatch = document.createElement("i");
-        swatch.style.background = CHART_COLORS[i % CHART_COLORS.length];
+        swatch.style.background = chartColor(i);
         item.appendChild(swatch);
         item.appendChild(document.createTextNode(
           point.label + " — " + formatNumber(point.value) + " (" + Math.round(point.value / total * 100) + "%)"));
@@ -1688,7 +2121,7 @@
       });
       wrap.appendChild(legend);
       container.appendChild(wrap);
-    }).catch(function (err) { gadgetMessage(container, shellString("shell.gadgets.error", "Error: {message}", { message: err.message })); });
+    }).catch(function (err) { renderReadFailure(container, { error: err, retry: function () { container.innerHTML = ""; renderDonutGadget(container, gadget); } }); });
   }
 
   gadgetRenderers["kpi"] = function (container, gadget) { renderKpiGadget(container, gadget); };
@@ -1697,10 +2130,25 @@
   gadgetRenderers["line"] = function (container, gadget) { renderXyChartGadget(container, gadget, "line"); };
   gadgetRenderers["donut"] = function (container, gadget) { renderDonutGadget(container, gadget); };
 
+  // N2 slice 2: while the Home screen draws the page's gadgets in its own column, the host switches the rail off
+  // (suppressRail) so the same gadgets are not shown twice; every re-application of a guide page honours it.
+  var railSuppressed = false;
+
   function renderGadgets(gadgets, pageName) {
     el.rightbar.innerHTML = "";
-    var filterBar = buildGadgetFilters(gadgets, pageName);
-    if (filterBar) el.rightbar.appendChild(filterBar);
+    // A right region with nothing to show was a blank sheet that squeezed the table (the Id column
+    // wrapped per character) and, on a phone, a blank 340px drawer: no gadget, no rail and no toggle.
+    if (railSuppressed || !gadgets || !gadgets.length) {
+      document.body.classList.add("npdev-shell-no-right");
+      return;
+    }
+    renderGadgetCards(el.rightbar, gadgets, pageName, null);
+  }
+
+  // The filter bar plus one card per gadget, appended to `target` (the right rail, or any element a host draws them in).
+  function renderGadgetCards(target, gadgets, pageName, repaint) {
+    var filterBar = buildGadgetFilters(gadgets, pageName, repaint);
+    if (filterBar) target.appendChild(filterBar);
     (gadgets || []).forEach(function (gadget) {
       var card = document.createElement("div");
       card.className = "npdev-shell-gadget";
@@ -1718,8 +2166,15 @@
         placeholder.textContent = shellString("shell.gadgets.unknownType", "Unknown gadget type: {type}", { type: gadget.type });
         body.appendChild(placeholder);
       }
-      el.rightbar.appendChild(card);
+      target.appendChild(card);
     });
+  }
+
+  // N2 slice 2: draws gadgets into an element of the host's own (the Home dashboard); a filter change repaints it there.
+  function renderGadgetsInto(target, gadgets, pageName) {
+    target.innerHTML = "";
+    if (!gadgets || !gadgets.length) return;
+    renderGadgetCards(target, gadgets, pageName, function () { renderGadgetsInto(target, gadgets, pageName); });
   }
 
   // ---------------------------------------------------------- guide pages ----
@@ -1739,11 +2194,24 @@
 
   // W1.4: shared by the app-wide default (applyData, from manifest.theme) and any per-GuidePage
   // override (applyGuidePage, from page.theme) -- both selectors shell.css checks
-  // (body[data-np-theme="dark"] and the prefers-color-scheme escape hatch ":root:not([data-np-
-  // theme=\"light\"])") look at <html>, not just <body>, so both elements get the attribute.
+  // (:root[data-np-theme="dark"] and the prefers-color-scheme escape hatch ":root:not([data-np-
+  // theme=\"light\"])") look at <html> (REG-380: shell.css no longer declares the dark tokens on <body>), so <html>
+  // must get the attribute; <body> gets it too, harmlessly.
   // "system" is applied as NO attribute at all (removed, not set to the literal string), which is
   // what lets shell.css's prefers-color-scheme media query decide.
+  // B8 (beta 2026-12-08): the Appearance a person chose in the Display menu (npdev.display.mode) wins over the app
+  // default and a GuidePage's mode. Read straight from storage: npdev-display.js may not be loaded yet.
+  function storedAppearance() {
+    try {
+      var stored = JSON.parse(window.localStorage.getItem("npdev.display") || "null");
+      return stored && (stored.mode === "light" || stored.mode === "dark") ? stored.mode : "";
+    } catch (e) {
+      return "";
+    }
+  }
+
   function applyThemeMode(mode) {
+    mode = storedAppearance() || mode;
     if (!mode) return;
     if (mode === "system") {
       document.documentElement.removeAttribute("data-np-theme");
@@ -1808,11 +2276,24 @@
     var theme = (state.manifest && state.manifest.theme) || {};
     var wantsThemes = !!(theme.choices && theme.choices.length > 0);
     if (!displayReady || !el.identity || !(theme.a11yMenu || wantsThemes)) return;
+    var opts = { t: shellString, showThemes: wantsThemes, showA11y: !!theme.a11yMenu };
+    if (el.userMenu) {
+      // T8: signed in, the Display panel is the account menu's "Appearance" entry, not a second button in the bar.
+      var host = el.userMenu.display;
+      host.textContent = "";
+      var appearance = document.createElement("button");
+      appearance.type = "button";
+      appearance.className = "npdev-usermenu-item npdev-usermenu-appearance";
+      appearance.textContent = shellString("shell.display.appearance", "Appearance");
+      appearance.appendChild(shellIcon("chevron"));
+      host.appendChild(appearance);
+      opts.trigger = appearance;
+      window.NPDevDisplay.mountMenu(host, opts);
+      return;
+    }
     var old = el.identity.querySelector(".np-display");
     if (old) old.parentNode.removeChild(old);
-    window.NPDevDisplay.mountMenu(el.identity, {
-      t: shellString, showThemes: wantsThemes, showA11y: !!theme.a11yMenu
-    });
+    window.NPDevDisplay.mountMenu(el.identity, opts);
   }
 
   // ------------------------------------------------------------ shared states ----
@@ -1830,6 +2311,12 @@
   function stateBox(kind) {
     var box = document.createElement("div");
     box.className = "npdev-shell-state npdev-shell-state-" + kind;
+    // An error or a refusal is announced as it appears; loading and offline are polite status updates.
+    if (kind === "error" || kind === "denied") {
+      box.setAttribute("role", "alert");
+    } else if (kind === "offline" || kind === "loading") {
+      box.setAttribute("role", "status");
+    }
     return box;
   }
 
@@ -1910,6 +2397,35 @@
     appendStateLine(box, "npdev-shell-state-message", ctx.message || shellString("shell.state.offline", "You're offline. Reconnect to continue."));
     appendStateAction(box, ctx.retry);
     container.appendChild(box);
+  }
+
+  // B12 (beta 2026-12-08): ONE answer to "a read failed" for every surface. context: { error, message, retry, reason }
+  // -- error may carry .status (HTTP); retry is a function that re-runs the failed read. A 403 is the role's refusal:
+  // say so and offer no retry that would be refused again. A 401 is a session problem: offer sign-in. No status at
+  // all is a network failure. Anything else gets a readable message and Try again -- never the raw "path -> HTTP n".
+  function renderReadFailure(container, context) {
+    var ctx = context || {};
+    var status = ctx.error && ctx.error.status;
+    var retryAction = typeof ctx.retry === "function"
+      ? { label: shellString("shell.state.retry", "Try again"), onClick: ctx.retry } : null;
+    if (status === 403) { renderDenied(container, { reason: ctx.reason }); return; }
+    if (status === 401) {
+      renderError(container, { message: shellString("shell.api.sessionExpired", "Your session expired. Sign in again."), action: signInAction() });
+      return;
+    }
+    if (status === undefined || status === null || status === 0) { renderOffline(container, { retry: retryAction }); return; }
+    renderError(container, { message: ctx.message || shellString("shell.state.readFailed", "Could not load this. Try again in a moment."), action: retryAction });
+  }
+
+  function signInAction() {
+    return {
+      label: shellString("shell.state.signIn", "Sign in"),
+      onClick: function () {
+        var auth = (state.manifest && state.manifest.auth) || readJsonStorage(localStorage, AUTH_CONFIG_KEY, null);
+        // jwt apps go to their login page and come back; an api-key app reloads onto its sign-in card.
+        if (auth && auth.loginPath) { redirectToLogin(auth.loginPath); } else { window.location.reload(); }
+      }
+    };
   }
 
   function applyGuidePage(manifest, name) {
@@ -2055,7 +2571,7 @@
     if (el.sidebarToggle) { el.sidebarToggle.title = menu; el.sidebarToggle.setAttribute("aria-label", menu); }
     if (el.quickAccessToggle) { el.quickAccessToggle.title = quick; el.quickAccessToggle.setAttribute("aria-label", quick); }
     if (el.quickAccessPanel) { el.quickAccessPanel.setAttribute("aria-label", quick); }
-    if (el.rightbarToggle) { el.rightbarToggle.title = rail; }
+    if (el.rightbarToggle) { el.rightbarToggle.title = rail; el.rightbarToggle.setAttribute("aria-label", rail); }
   }
 
   // REG-349: a hand-made or platform page that marks static text with data-i18n / data-i18n-attrs gets it
@@ -2097,7 +2613,9 @@
     applyAppTheme(manifest);
     // P6: guide-page gadgets run authenticated queries -- not for a logged-out visitor of a public page.
     if (!(isPublicPage() && !token)) applyGuidePage(manifest, currentGuidePageName());
-    recordRecentItem(document.title, window.location.pathname);
+    // The page part of the title only: "Widget order - trial.dslconformancemax" listed the app's technical
+    // name in every quick-access entry.
+    recordRecentItem(String(document.title || "").split(" - ")[0].trim(), window.location.pathname);
     // R3.9: the routine recorder never even builds its UI for a visitor who is not both the app's
     // superUserRole AND explicitly opted in -- see the routine-recorder section below.
     if (state.isSuperUser && recorderOptedIn()) {
@@ -2294,6 +2812,13 @@
     var text = recorderShortText(el);
     if (text && (tag === "button" || tag === "a" || tag === "label" || el.getAttribute("role") === "button")) {
       return { selector: prefix + tag + ":has-text(\"" + recorderCssEscape(text) + "\")", unstable: false };
+    }
+
+    // An icon-only control (the top bar's menu / quick access / side panel buttons) has no text, but it
+    // carries an accessible name: that is a stable hook, unlike the positional path below.
+    var aria = el.getAttribute && el.getAttribute("aria-label");
+    if (aria && (tag === "button" || tag === "a")) {
+      return { selector: prefix + tag + "[aria-label=\"" + recorderCssEscape(aria) + "\"]", unstable: false };
     }
 
     return { selector: prefix + recorderStructuralPath(el, ancestor), unstable: true };
@@ -2495,8 +3020,8 @@
     style.setAttribute("data-npdev-recorder-style", "true");
     style.textContent =
       "#npdevRecorderPanel{position:fixed;right:14px;bottom:14px;z-index:80;width:min(320px,calc(100vw - 28px));" +
-      "background:var(--np-surface,#fff);border:1px solid var(--np-border,#d8dee7);border-radius:10px;" +
-      "box-shadow:0 12px 32px rgba(24,32,42,.25);font-size:12px;color:var(--np-text,#1c2333);}" +
+      "background:var(--np-surface,#fff);border:1px solid var(--np-border,#d8dee7);border-radius:var(--np-radius-lg,10px);" +
+      "box-shadow:var(--np-elev-lg,0 12px 32px rgba(24,32,42,.25));font-size:12px;color:var(--np-text,#1c2333);}" +
       "#npdevRecorderPanel .npdev-rec-head{display:flex;align-items:center;justify-content:space-between;" +
       "padding:8px 10px;font-weight:600;border-bottom:1px solid var(--np-border,#eef1f5);cursor:pointer;}" +
       "#npdevRecorderPanel .npdev-rec-dot{display:inline-block;width:8px;height:8px;border-radius:50%;" +
@@ -2669,10 +3194,21 @@
   // it does for a hand-authored page -- app.js itself never builds a header or nav again.
   window.NPDevShell = {
     registerGadget: function (type, renderFn) { gadgetRenderers[type] = renderFn; },
+    // N2: the screens opened lately in this browser (device-local, [{ label, href }]), for the Home screen's "Recent".
+    recentItems: recentItems,
+    // N2 slice 2: the Home screen draws the default page's gadgets in its own column and switches the rail off while it is on show.
+    renderGadgetsInto: renderGadgetsInto,
+    suppressRail: function (on) { railSuppressed = Boolean(on); },
+    // A13/B7: the top bar's icon set (menu, star, clock, panel, search, bell) for the scripts that add a
+    // control of their own to it (the search trigger, the notification bell).
+    icon: shellIcon,
+    // T8: views/locale.js hands the language switch to the account menu (returns false while there is no menu).
+    placeLocaleSwitch: placeLocaleSwitch,
     // THM-7: NPDevDisplay asks for the light/dark cascade to be re-applied after it clears a theme.
     reapplyThemeMode: function () {
       var theme = (state.manifest && state.manifest.theme) || {};
-      applyThemeMode(theme.mode);
+      // "system" when the app declares no mode, so going back to Auto removes a dark/light the person had chosen.
+      applyThemeMode(theme.mode || "system");
     },
     // MOB-1 (M3): the per-user offline read cache, used by the business UI's list loader.
     offline: {
@@ -2728,6 +3264,7 @@
     renderError: renderError,
     renderDenied: renderDenied,
     renderOffline: renderOffline,
+    renderReadFailure: renderReadFailure,
     api: {
       ready: function () { return readyPromise; },
       user: currentUser,

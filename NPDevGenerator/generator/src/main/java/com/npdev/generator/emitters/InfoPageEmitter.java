@@ -59,8 +59,13 @@ public final class InfoPageEmitter extends AbstractEmitter {
         super(templates, writer);
     }
 
-    public void emit(CompiledModel model, GeneratedDatabasePlan databasePlan) {
-        Map<String, Object> info = buildInfo(model, databasePlan);
+    /**
+     * @param loginPageEmitted whether this app ships {@code static/login.html} (jwt auth AND the business UI, see
+     *                         {@link LoginPageEmitter}); an api-key app has no such page, and listing it sent the reader
+     *                         to a 404.
+     */
+    public void emit(CompiledModel model, GeneratedDatabasePlan databasePlan, boolean loginPageEmitted) {
+        Map<String, Object> info = buildInfo(model, databasePlan, loginPageEmitted);
         String json = toJson(info);
 
         writer.writeRelative("src/main/resources/static/info.json", json + "\n");
@@ -70,6 +75,12 @@ public final class InfoPageEmitter extends AbstractEmitter {
         // The SAME bytes the .json file carries. Escaping "</" is what stops a concept named
         // `</script>` from terminating the tag early.
         ctx.put("infoJson", json.replace("</", "<\\/"));
+        // LOTE 3: the page is also opened from file:// (starter.html, app off), where /np-page.css and /npdev-i18n.js
+        // cannot load -- so the stylesheet, the catalogue runtime and np-page.js are carried inline, like the data.
+        ctx.put("pageCss", PeripheralPageAssetsEmitter.inlineSafe(PeripheralPageAssetsEmitter.pageCss(templates)));
+        ctx.put("i18nRuntime", PeripheralPageAssetsEmitter.inlineSafe(PeripheralPageAssetsEmitter.i18nRuntime(templates)));
+        ctx.put("pageJs", PeripheralPageAssetsEmitter.inlineSafe(PeripheralPageAssetsEmitter.pageJs(templates)));
+        ctx.put("i18nJson", PageI18n.inlineJson(model, "info.", "pages.chrome."));
         writer.writeRelative("src/main/resources/static/info.html", templates.render("info-page.mustache", ctx));
     }
 
@@ -81,42 +92,47 @@ public final class InfoPageEmitter extends AbstractEmitter {
      * choice made after generation -- and never an absolute filesystem path, because that is a fact
      * about the generating machine rather than about the app.
      */
-    static Map<String, Object> buildInfo(CompiledModel model, GeneratedDatabasePlan databasePlan) {
+    static Map<String, Object> buildInfo(CompiledModel model, GeneratedDatabasePlan databasePlan, boolean loginPageEmitted) {
         List<Map<String, Object>> records = new ArrayList<>();
 
-        records.add(url("URLs", "Base URL", "/"));
-        records.add(url("URLs", "Home", "/"));
-        records.add(url("URLs", "Login", "/login.html"));
-        records.add(url("URLs", "Operator UI", "/npdev-ui"));
-        records.add(url("URLs", "Business UI", "/npdev-business-ui/"));
-        records.add(url("URLs", "Control Panel", "/control-panel.html"));
-        records.add(url("URLs", "Agent Prompter", "/agent-prompter.html"));
-        records.add(url("URLs", "App tree", "/app-tree.html"));
-        records.add(url("URLs", "Info page (this page)", "/info.html"));
+        records.add(labelled(url("URLs", "Base URL", "/"), "info.row.baseUrl", null));
+        records.add(labelled(url("URLs", "Home", "/"), "info.row.home", null));
+        if (loginPageEmitted) {
+            records.add(labelled(url("URLs", "Login", "/login.html"), "info.row.login", null));
+        }
+        records.add(labelled(url("URLs", "Operator UI", "/npdev-ui"), "info.row.operatorUi", null));
+        records.add(labelled(url("URLs", "Business UI", "/npdev-business-ui/"), "info.row.businessUi", null));
+        records.add(labelled(url("URLs", "Control Panel", "/control-panel.html"), "info.row.controlPanel", null));
+        records.add(labelled(url("URLs", "Agent Prompter", "/agent-prompter.html"), "info.row.agentPrompter", null));
+        records.add(labelled(url("URLs", "App tree", "/app-tree.html"), "info.row.appTree", null));
+        records.add(labelled(url("URLs", "Info page (this page)", "/info.html"), "info.row.infoPage", null));
         // OPS-1: the header NAME plus where the key lives -- never a key value. There is no fixed
         // dev credential any more (T1/C2); the first boot generates one into secrets/api-key.env.
         // This file is served unauthenticated, so the real key must never appear here.
-        records.add(literal("URLs", "API key header", "X-Api-Key: <key from secrets/api-key.env>", false));
+        records.add(labelled(literal("URLs", "API key header", "X-Api-Key: <key from secrets/api-key.env>", false),
+                "info.row.keyHeader", null));
 
-        records.add(url("Monitoring", "Health", "/actuator/health"));
+        records.add(labelled(url("Monitoring", "Health", "/actuator/health"), "info.row.health", null));
         // AMBIGUOUS row settled (helpers/info-field-partition.md): a ROUTE is generated; a COUNT
         // would be probed. Both of these are routes.
-        records.add(url("Monitoring", "Audit", "/api/audit"));
-        records.add(url("Monitoring", "Storage summary", "/api/admin/storage/summary"));
+        records.add(labelled(url("Monitoring", "Audit", "/api/audit"), "info.row.audit", null));
+        records.add(labelled(url("Monitoring", "Storage summary", "/api/admin/storage/summary"), "info.row.storageSummary", null));
 
-        records.add(url("Flows", "Flows list", "/api/flows"));
+        records.add(labelled(url("Flows", "Flows list", "/api/flows"), "info.row.flowsList", null));
         for (String flow : flowNames(model)) {
-            records.add(url("Flows", "Execute " + flow, "/api/flows/" + encodePathSegment(flow) + "/execute"));
+            records.add(labelled(url("Flows", "Execute " + flow, "/api/flows/" + encodePathSegment(flow) + "/execute"),
+                    "info.row.executeFlow", Map.of("name", flow)));
         }
 
         for (Map<String, String> concept : conceptRoutes(model)) {
-            records.add(url("Concepts", "CRUD " + concept.get("name"), "/api/" + concept.get("route")));
+            records.add(labelled(url("Concepts", "CRUD " + concept.get("name"), "/api/" + concept.get("route")),
+                    "info.row.crudConcept", Map.of("name", concept.get("name"))));
         }
 
         // AMBIGUOUS row settled: the old ops-wrapper page appeared to list "DB engine" twice, but the
         // two occurrences are the branches of one if/else -- exactly one is ever emitted. So: once.
-        records.add(literal("Database", "DB engine",
-                databasePlan == null ? "in-memory" : databasePlan.engine().externalName(), false));
+        records.add(labelled(literal("Database", "DB engine",
+                databasePlan == null ? "in-memory" : databasePlan.engine().externalName(), false), "info.row.dbEngine", null));
 
         Map<String, Object> info = new LinkedHashMap<>();
         info.put("schemaVersion", SCHEMA_VERSION);
@@ -134,6 +150,25 @@ public final class InfoPageEmitter extends AbstractEmitter {
         info.put("note", "Portable facts only. Anything true of one machine rather than of this app "
                 + "is supplied by `npdev monitor probe` at display time and is never written here.");
         return info;
+    }
+
+    /** The catalogue ids of the section headings, keyed by the stable English section name. */
+    private static final Map<String, String> SECTION_IDS = Map.of(
+            "URLs", "info.section.urls", "Monitoring", "info.section.monitoring", "Flows", "info.section.flows",
+            "Concepts", "info.section.concepts", "Database", "info.section.database");
+
+    /**
+     * LOTE 3: the page shows a row in the visitor's language. {@code section} and {@code property} stay the stable
+     * English the CLI, the Monitor and the browser routines read; {@code sectionId} / {@code labelId} (+ optional
+     * {@code labelVars}) are the catalogue ids the page draws them with, the English text being the fallback.
+     */
+    private static Map<String, Object> labelled(Map<String, Object> row, String labelId, Map<String, String> vars) {
+        row.put("sectionId", SECTION_IDS.get(String.valueOf(row.get("section"))));
+        row.put("labelId", labelId);
+        if (vars != null) {
+            row.put("labelVars", new LinkedHashMap<>(vars));
+        }
+        return row;
     }
 
     private static Map<String, Object> url(String section, String property, String path) {

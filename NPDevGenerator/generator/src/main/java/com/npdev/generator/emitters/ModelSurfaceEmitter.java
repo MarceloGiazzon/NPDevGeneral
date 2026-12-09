@@ -47,6 +47,8 @@ public final class ModelSurfaceEmitter extends AbstractEmitter {
         // Same escape InfoPageEmitter applies to its embedded JSON: stops a value that literally
         // contains "</script>" from closing the embedding tag early.
         ctx.put("modelJson", modelJson.replace("</", "<\\/"));
+        // LOTE 3: the page's own texts plus the shared back-link text, in every language (np-page.js applies them).
+        ctx.put("i18nJson", PageI18n.inlineJson(model, "modelsurface.", "pages.chrome."));
         writer.writeRelative("src/main/resources/static/model-surface.html",
                 templates.render("model-surface.mustache", ctx));
     }

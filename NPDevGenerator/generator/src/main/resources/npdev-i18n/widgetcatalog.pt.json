@@ -1,0 +1,18 @@
+{
+  "widgetcatalog.page.title": "Catálogo de widgets — {appName}",
+  "widgetcatalog.page.heading": "Catálogo de widgets",
+  "widgetcatalog.intro.lead": "Todos os widgets de campo que o gerador deste app sabe renderizar ({count} no total).",
+  "widgetcatalog.intro.source": "Fonte da verdade, compartilhada com o comando de CLI npdev widgets:",
+  "widgetcatalog.intro.placeholder": "Widgets cuja renderização depende de dados vivos do modelo (as linhas de uma referência, os valores declarados de um enum) mostram um espaço reservado em vez de uma demonstração falsa. Dados brutos:",
+  "widgetcatalog.card.compatibleTypes": "tipos compatíveis:",
+  "widgetcatalog.card.defaultFor": "padrão para:",
+  "widgetcatalog.card.needsContext": "Precisa de dados vivos do modelo (linhas de referência / valores de enum / um registro personalizado) para a demonstração — veja-o em qualquer conceito que use este widget.",
+  "widgetcatalog.demo.value": "valor: {value}",
+  "widgetcatalog.demo.unset": "(não definido)",
+  "widgetcatalog.demo.empty": "(vazio)",
+  "widgetcatalog.demo.noFile": "(nenhum arquivo)",
+  "widgetcatalog.demo.show": "Mostrar",
+  "widgetcatalog.demo.hide": "Ocultar",
+  "widgetcatalog.demo.copy": "Copiar",
+  "widgetcatalog.demo.editMe": "Edite-me"
+}

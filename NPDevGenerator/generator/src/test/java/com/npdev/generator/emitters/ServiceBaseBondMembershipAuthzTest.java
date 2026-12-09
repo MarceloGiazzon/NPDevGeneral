@@ -105,6 +105,56 @@ class ServiceBaseBondMembershipAuthzTest {
         }
     }
 
+    /**
+     * REG-373: a hard delete asks the runtime for the in-memory twin of the junction's ON DELETE rules
+     * BEFORE the row goes (a restrict bond refuses with 422, nothing changed) and runs the returned
+     * membership cleanup only AFTER the delete succeeded.
+     */
+    @Test
+    void aHardDeleteChecksTheBondRulesBeforeAndCleansMembershipAfter() throws Exception {
+        String source = generateArticleService();
+        int before = source.indexOf("Runnable bondMembershipCleanup = runtimeSupport.beforeConceptDelete(\"Article\", id, crudCtx);");
+        int delete = source.indexOf("deleteWithIntegrityMapping(id);", Math.max(before, 0));
+        int after = source.indexOf("bondMembershipCleanup.run();", Math.max(delete, 0));
+        assertTrue(before > 0, "the delete path asks beforeConceptDelete first; generated source:\n" + source);
+        assertTrue(delete > before, "the bond rules are checked BEFORE the row is deleted");
+        assertTrue(after > delete, "the membership cleanup runs only AFTER the delete succeeded");
+    }
+
+    /**
+     * A refused many-to-many target (missing, or another tenant's) is raised by the runtime as an
+     * InvariantViolationException -- a 422 by design. The bond endpoints did not catch it, so the
+     * refusal surfaced as HTTP 500 ("Internal Server Error") while create/update/delete on the very
+     * same controller mapped it. Every mutator must map it exactly like the base controller does.
+     */
+    @Test
+    void everyBondMembershipMutatorMapsAnInvariantViolationToItsStatusNotA500() throws Exception {
+        Path modelPath = Files.createTempFile("npdev-bond-ctl-", ".json");
+        Files.writeString(modelPath, MODEL_JSON);
+        CompiledModel model = new ModelCompiler().compile(new JsonModelParser().parse(modelPath));
+        Path out = Files.createTempDirectory("npdev-bond-ctl-out-");
+        new ControllerEmitter(new TemplateEngine("npdev-templates/"), new GeneratedSourceWriter(out, new RegenerationPolicy()))
+                .emit(model);
+
+        String controller;
+        try (var files = Files.walk(out)) {
+            controller = Files.readString(files
+                    .filter(path -> path.getFileName().toString().equals("ArticleController.java"))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("ArticleController.java was not emitted under " + out)));
+        }
+
+        for (String mutator : new String[]{"addTagsMember(", "removeTagsMember(", "replaceTagsMembers("}) {
+            int method = controller.indexOf("public Object " + mutator);
+            assertTrue(method > 0, mutator + " must be emitted; generated source:\n" + controller);
+            int end = controller.indexOf("\n    }", method);
+            String body = controller.substring(method, end);
+            assertTrue(body.contains("catch (com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationException ex)")
+                            && body.contains("status(ex.statusCode()).body(ex.toResponseBody())"),
+                    mutator + " must answer a refused target with the violation's own status, not a 500:\n" + body);
+        }
+    }
+
     @Test
     void theBondWriteGateAppliesBothTheCoarsePermissionAndTheRowLevelScope() throws Exception {
         String source = generateArticleService();

@@ -3,43 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{namespace}} -- Starter Info</title>
+  <title>{{namespace}}</title>
+  <!--
+    LOTE 3: the shared page stylesheet, the catalogue runtime and np-page.js are INLINE (PeripheralPageAssetsEmitter
+    supplies them): the ops wrapper copies this page to starter.html, opened from file:// with the app off, where
+    /np-page.css and /npdev-i18n.js cannot load. The author's /theme.css and the Display engine are optional extras
+    that only a live app serves.
+  -->
+  <style>{{{pageCss}}}</style>
   <style>
-    :root { color-scheme: light dark; }
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; line-height: 1.4; }
-    h1 { margin: 0 0 4px; font-size: 1.4rem; }
-    .subtitle { color: #666; margin: 0 0 16px; }
-    .offline { margin: 0 0 16px; padding: 10px 12px; border: 1px solid #b8860b80;
-               background: #b8860b1a; border-radius: 6px; }
-    .controls { margin: 0 0 12px; }
-    .controls input { font: inherit; padding: 4px 8px; min-width: 260px; }
-    h2 { font-size: 1rem; margin: 24px 0 8px; border-bottom: 1px solid #8883; padding-bottom: 4px; }
-    table { width: 100%; border-collapse: collapse; }
-    td { padding: 4px 8px; vertical-align: top; border-bottom: 1px solid #8882; }
-    td.prop { white-space: nowrap; color: #666; width: 1%; }
-    td.val { font-family: ui-monospace, monospace; word-break: break-all; }
-    td.act { white-space: nowrap; width: 1%; }
-    button { font: inherit; font-size: 0.8rem; padding: 2px 8px; margin-left: 6px; cursor: pointer; }
-    .empty { color: #888; font-style: italic; }
-    .probed { margin-top: 24px; padding: 10px 12px; border: 1px dashed #8886; border-radius: 6px; color: #666; }
-    code { font-family: ui-monospace, monospace; }
+    .info-filter { max-width: 320px; margin: 0 0 var(--np-space-3); }
+    .info-table { table-layout: fixed; }
+    .info-table td.prop { color: var(--np-text-muted); width: 16rem; }
+    .info-table td.act { width: 9.5rem; }
+    .info-table td.val { font-family: var(--np-font-mono); word-break: break-all; }
+    .info-table td.act { white-space: nowrap; }
+    .info-table td.act .npp-btn + .npp-btn { margin-left: var(--np-space-1); }
+    .info-empty { color: var(--np-text-muted); font-style: italic; }
+    .info-probed { border-style: dashed; color: var(--np-text-muted); font-size: var(--np-text-sm); }
+    @media (max-width: 600px) { .info-table td.prop { width: 34%; } .info-table td.act { width: 5.5rem; white-space: normal; } .info-table td.act .npp-btn { display: flex; width: 100%; } .info-table td.act .npp-btn + .npp-btn { margin: var(--np-space-1) 0 0; } }
   </style>
+  <link rel="stylesheet" href="/theme.css" onerror="this.remove()">
+  <script data-np="i18n-runtime">{{{i18nRuntime}}}</script>
+  <script data-np="i18n">NPDevI18n.use({{{i18nJson}}});</script>
+  <script src="/npdev-display.js" onerror="this.remove()"></script>
+  <script data-np="page">{{{pageJs}}}</script>
 </head>
-<body>
-<h1>{{namespace}}</h1>
-<p class="subtitle">Generated with the app. Portable facts only -- nothing here names a path on the machine that built it.</p>
+<body class="npp">
+<header class="npp-topbar">
+  <a class="npp-back" data-np-back href="/" data-i18n="pages.chrome.backToApp">Back to app</a>
+  <span class="npp-topbar-title" data-i18n="info.page.kind">App information</span>
+</header>
+<main class="npp-main">
+<h1 class="npp-h1">{{namespace}}</h1>
+<p class="npp-sub" data-i18n="info.page.subtitle">Generated with the app. Portable facts only: nothing here names a path on the machine that built it.</p>
 
-<div id="offline" class="offline" hidden></div>
-<div class="controls"><input id="filter" placeholder="filter&hellip;" autocomplete="off"></div>
+<div id="offline" class="npp-banner" hidden></div>
+<div class="info-filter"><input id="filter" placeholder="Filter…" data-i18n-attrs="placeholder=info.page.filter;aria-label=info.page.filter" aria-label="Filter…" autocomplete="off"></div>
 <div id="sections"></div>
 
-<div class="probed">
-  <b>Not here on purpose:</b> the jar, the <code>_ops</code> toolbox, the model file, the database
-  file, the super-user key file, the port, the PID and container state. Those are true of a machine
-  rather than of this app, so they are never written into generated output. Ask for them with
-  <code>npdev monitor probe --app-dir &lt;this app&gt;</code>, or open this app in the NPDev
-  Manager's Monitor, which overlays them onto this page's rows.
+<div class="npp-card info-probed">
+  <b data-i18n="info.probed.title">Not here on purpose:</b>
+  <span data-i18n="info.probed.body">the jar, the ops toolbox, the model file, the database file, the super-user key file, the port, the PID and container state. Those are true of a machine rather than of this app, so they are never written into generated output.</span>
+  <span data-i18n="info.probed.askFor">Ask for them with</span>
+  <code>npdev monitor probe --app-dir &lt;this app&gt;</code><!-- i18n-ignore: a command -->
+  <span data-i18n="info.probed.orManager">or open this app in the Monitor of the NPDev Manager, which adds them to the rows of this page.</span>
 </div>
+</main>
 
 <!--
   D2-b: the data is EMBEDDED, not fetched. The ops wrapper copies this page to the output root so it
@@ -50,6 +60,9 @@
 <script type="application/json" id="npdev-info">{{{infoJson}}}</script>
 <script>
 (function () {
+  // The ops wrapper (New-AppInfoPage.ps1) injects the machine overlay #npdev-local just before the closing body tag, i.e. AFTER
+  // this script: rendering waits for the whole document, or the overlay is never seen.
+  function render() {
   var info = JSON.parse(document.getElementById('npdev-info').textContent);
 
   // ONE renderer, two data sources -- which is what D2-a's "one model, one renderer" actually
@@ -75,21 +88,27 @@
   if (!live) {
     var banner = document.getElementById('offline');
     banner.hidden = false;
-    banner.innerHTML =
-      '<b>Opened from a file, not from the running app.</b> The URLs below need a live origin, so ' +
-      'only their paths are shown. Start the app and open <code>/info.html</code> to get clickable ' +
-      'links.';
-  }
-
-  function escapeHtml(value) {
-    return String(value == null ? '' : value)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    var title = document.createElement('b');
+    title.textContent = NPDevI18n.t('info.offline.title', 'Opened from a file, not from the running app.');
+    banner.appendChild(title);
+    banner.appendChild(document.createTextNode(' ' + NPDevI18n.t('info.offline.body',
+      'The URLs below need a live origin, so only their paths are shown. Start the app and open {path} to get clickable links.',
+      { path: '/info.html' })));
   }
 
   function displayValue(record) {
     if (typeof record.value === 'string') { return record.value; }
     if (typeof record.path === 'string') { return live ? origin + record.path : record.path; }
     return '';
+  }
+
+  function button(text, attr, value) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'npp-btn npp-btn--sm';
+    b.textContent = text;
+    b.setAttribute(attr, value);
+    return b;
   }
 
   var container = document.getElementById('sections');
@@ -101,33 +120,51 @@
   });
 
   order.forEach(function (section) {
+    var rows = bySection[section];
     var heading = document.createElement('h2');
-    heading.textContent = section;
+    // section stays the stable English the CLI and the Monitor read; sectionId is the catalogue id it is drawn with.
+    heading.textContent = rows[0] && rows[0].sectionId ? NPDevI18n.t(rows[0].sectionId, section) : section;
     container.appendChild(heading);
 
+    var wrap = document.createElement('div');
+    wrap.className = 'npp-table-wrap';
     var table = document.createElement('table');
-    var rows = bySection[section];
+    table.className = 'npp-table info-table';
+    var body = document.createElement('tbody');
+    table.appendChild(body);
     if (rows.length === 0) {
       var none = document.createElement('tr');
-      none.innerHTML = '<td class="empty" colspan="3">(none declared)</td>';
-      table.appendChild(none);
+      var cell = document.createElement('td');
+      cell.className = 'info-empty';
+      cell.colSpan = 3;
+      cell.textContent = NPDevI18n.t('info.table.none', '(none declared)');
+      none.appendChild(cell);
+      body.appendChild(none);
     }
     rows.forEach(function (record) {
       var value = displayValue(record);
+      var label = record.labelId ? NPDevI18n.t(record.labelId, record.property, record.labelVars) : record.property;
       var tr = document.createElement('tr');
-      tr.dataset.k = (record.property + ' ' + value).toLowerCase();
-      var openable = record.openable && live;
-      tr.innerHTML =
-        '<td class="prop">' + escapeHtml(record.property) + '</td>' +
-        '<td class="val">' + escapeHtml(value) + '</td>' +
-        '<td class="act">' +
-        '<button type="button" data-copy="' + escapeHtml(value) + '">Copy</button>' +
-        (openable ? '<button type="button" data-open="' + escapeHtml(value) + '">Open</button>' : '') +
-        '</td>';
-      table.appendChild(tr);
+      tr.dataset.k = (record.property + ' ' + label + ' ' + value).toLowerCase();
+      var prop = document.createElement('td');
+      prop.className = 'prop';
+      prop.textContent = label;
+      var val = document.createElement('td');
+      val.className = 'val';
+      val.textContent = value;
+      var act = document.createElement('td');
+      act.className = 'act';
+      act.appendChild(button(NPDevI18n.t('info.action.copy', 'Copy'), 'data-copy', value));
+      if (record.openable && live) { act.appendChild(button(NPDevI18n.t('info.action.open', 'Open'), 'data-open', value)); }
+      tr.appendChild(prop);
+      tr.appendChild(val);
+      tr.appendChild(act);
+      body.appendChild(tr);
     });
-    container.appendChild(table);
+    wrap.appendChild(table);
+    container.appendChild(wrap);
   });
+  }
 
   document.body.addEventListener('click', function (event) {
     var target = event.target;
@@ -147,7 +184,7 @@
     function flash() {
       var original = button.dataset.original || button.textContent;
       button.dataset.original = original;
-      button.textContent = 'copied';
+      button.textContent = NPDevI18n.t('info.action.copied', 'Copied');
       setTimeout(function () { button.textContent = original; }, 900);
     }
     if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
@@ -182,11 +219,14 @@
         tr.style.display = show ? '' : 'none';
         if (show) { anyVisible = true; }
       });
-      var heading = table.previousElementSibling;
+      var wrap = table.parentNode;
+      var heading = wrap ? wrap.previousElementSibling : null;
       if (heading && heading.tagName === 'H2') { heading.style.display = anyVisible ? '' : 'none'; }
-      table.style.display = anyVisible ? '' : 'none';
+      if (wrap) { wrap.style.display = anyVisible ? '' : 'none'; }
     });
   });
+
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', render); } else { render(); }
 })();
 </script>
 </body>

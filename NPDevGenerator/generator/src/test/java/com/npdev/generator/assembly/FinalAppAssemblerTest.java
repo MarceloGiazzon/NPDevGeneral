@@ -296,6 +296,8 @@ class FinalAppAssemblerTest {
                 "{\"namespace\":\"demo.sample\",\"version\":\"1.0\",\"dslVersion\":\"3.0.0\"}\n");
         write(webAssets.resolve("shell.js"), "// author's own, unrelated shell.js\n");
         write(webAssets.resolve("npdev-business-ui/index.html"), "<html>author collision</html>\n");
+        // ErrorPagesEmitter writes static/error/{404,4xx,5xx}.html: an author's web/error/ would collide with it.
+        write(webAssets.resolve("error/404.html"), "<html>author collision</html>\n");
 
         FinalAppAssembler assembler = new FinalAppAssembler();
         FinalAppAssembler.Options options = new FinalAppAssembler.Options(
@@ -305,6 +307,7 @@ class FinalAppAssemblerTest {
                 java.io.IOException.class, () -> assembler.assemble(options));
         assertTrue(failure.getMessage().contains("shell.js"));
         assertTrue(failure.getMessage().contains("npdev-business-ui/index.html"));
+        assertTrue(failure.getMessage().contains("error/404.html"));
         // mountWebAssets runs near the end of assemble() (after the RuntimeHost/artifact copies),
         // so the app dir legitimately exists by the time this refuses -- but neither colliding
         // author file was ever mounted into static/.

@@ -1,0 +1,28 @@
+{
+  "scenarioName": "shell-home-golden-scenario",
+  "targetPath": "/npdev-business-ui/",
+  "options": { "headless": true, "screenshots": "always", "collectDomOnFailure": true, "viewport": { "width": 1400, "height": 900 } },
+  "variables": {},
+  "steps": [
+    { "action": "goto", "url": "$targetUrl" },
+    { "action": "waitForSelector", "selector": "#apiKey", "state": "visible" },
+    { "action": "fill", "selector": "#apiKey", "valueFromCredential": "apiKey" },
+    { "action": "reload" },
+    { "action": "waitForSelector", "selector": "#concept-WidgetOrder", "state": "visible", "label": "An explicit admin.defaultRoute still wins over Home as the landing" },
+    { "action": "waitForSelector", "selector": "a.npdev-shell-logo[href=\"#concept-__home__\"]", "state": "visible", "label": "The logo links to Home (this sample hides the left menu, so the logo is the way home)" },
+    { "action": "click", "selector": "a.npdev-shell-logo[href=\"#concept-__home__\"]", "label": "Open Home from the logo" },
+    { "action": "waitForSelector", "selector": "#concept-__home__", "state": "visible", "label": "The Home screen is shown" },
+    { "action": "waitForSelector", "selector": "#concept-__home__ a.np-home-tile[href=\"#concept-WidgetCatalogEntry\"]", "state": "visible", "label": "A screen the account can open is a tile that links to it" },
+    { "action": "waitForTimeout", "timeoutMs": 900 },
+    { "action": "assertTextContains", "selector": "#concept-__home__", "text": "Needs your attention", "label": "The attention block is there (and says so when nothing is waiting)" },
+    { "action": "assertTextContains", "selector": "#concept-__home__", "text": "Your data", "label": "The data block is there" },
+    { "action": "assertTextContains", "selector": "#concept-__home__", "text": "Recent", "label": "The recent block is there" },
+    { "action": "assertCount", "selector": "#concept-WidgetOrder:visible", "operator": "=", "count": 0, "label": "Only Home is on show, no concept screen behind it" },
+    { "action": "screenshot", "name": "home_default" },
+    { "action": "click", "selector": "#concept-__home__ a.np-home-tile[href=\"#concept-WidgetCatalogEntry\"]", "label": "Open a screen from its tile" },
+    { "action": "waitForSelector", "selector": "#concept-WidgetCatalogEntry", "state": "visible", "label": "The tile opened the concept screen" },
+    { "action": "click", "selector": "a.npdev-shell-logo[href=\"#concept-__home__\"]", "label": "Back to Home from the logo" },
+    { "action": "waitForSelector", "selector": "#concept-__home__", "state": "visible", "label": "Home again" },
+    { "action": "collect", "what": ["console", "pageErrors"] }
+  ]
+}

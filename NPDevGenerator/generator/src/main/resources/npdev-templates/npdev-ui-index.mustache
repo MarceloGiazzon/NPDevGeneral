@@ -3,93 +3,104 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NPDev Operator UI</title>
+  <title data-i18n="operatorui.page.title">NPDev Operator UI</title>
+  <link rel="stylesheet" href="/np-page.css">
   <link rel="stylesheet" href="/npdev-ui/style.css">
+  <link rel="stylesheet" href="/theme.css" onerror="this.remove()">
+  <script src="/npdev-i18n.js"></script>
+  <script src="/np-page-i18n.js"></script>
+  <script src="/npdev-display.js" onerror="this.remove()"></script>
+  <script src="/np-page.js"></script>
 </head>
-<body>
+<body class="npp">
+<header class="npp-topbar">
+  <a class="npp-back" data-np-back href="/" data-i18n="pages.chrome.backToApp">Back to app</a>
+  <span class="npp-topbar-title" data-i18n="operatorui.page.title">NPDev Operator UI</span>
+</header>
 <div class="bg-shape bg-shape-a"></div>
 <div class="bg-shape bg-shape-b"></div>
 
 <main class="shell">
   <header class="topbar">
     <div>
-      <h1>NPDev Operator UI</h1>
-      <p class="subtitle">Operator UI: {{canonicalUiRoute}}</p>
+      <h1 data-i18n="operatorui.page.title">NPDev Operator UI</h1>
+      <p class="subtitle"><span data-i18n="operatorui.header.routeLabel">Operator UI:</span> <code>{{canonicalUiRoute}}</code></p>
       <div class="actions">
-        <button type="button" class="primary" id="openBusinessUi" onclick="window.location.href='/npdev-business-ui/'">Open business screens</button>
-        <button type="button" onclick="window.location.href='/model-authoring.html'">Open model authoring</button>
+        <button type="button" class="primary" id="openBusinessUi" onclick="window.location.href='/npdev-business-ui/'" data-i18n="operatorui.header.openBusiness">Open business screens</button>
+        <button type="button" onclick="window.location.href='/model-authoring.html'" data-i18n="operatorui.header.openAuthoring">Open model authoring</button>
       </div>
       <p class="hint" style="margin-top:12px;">
-        This page is the operator console for flows and traces. Your app's own screens (the list, create and edit
-        pages for your concepts) are at <code>/npdev-business-ui/</code>.
-        This runtime-served UI is <code>/npdev-ui/</code>. Canonical selection is controlled by <code>canonical-ui-selection.json</code>.
+        <span data-i18n="operatorui.header.hintOwnScreens">This page is the operator console for flows and traces. The screens of your app (the list, create and edit pages of your concepts) are at</span>
+        <code>/npdev-business-ui/</code>.
+        <span data-i18n="operatorui.header.hintRuntime">This runtime-served page is</span> <code>/npdev-ui/</code>.
+        <span data-i18n="operatorui.header.hintCanonical">The canonical choice is set in</span> <code>canonical-ui-selection.json</code>.
       </p>
     </div>
     <form class="identity" onsubmit="return false">
-      <label for="apiKey">API Key</label>
+      <label for="apiKey" data-i18n="operatorui.identity.key">API Key</label>
       <input id="apiKey" type="password" placeholder="api-dev">
-      <label for="apiBase">API Base</label>
-      <input id="apiBase" type="text" placeholder="(empty = same origin)">
+      <label for="apiBase" data-i18n="operatorui.identity.base">API Base</label>
+      <input id="apiBase" type="text" placeholder="(empty = same origin)" data-i18n-attrs="placeholder=operatorui.identity.basePlaceholder">
     </form>
   </header>
 
   <div id="statusBanner" class="status hidden"></div>
 
   <nav class="tabs">
-    <button class="tab active" data-view="flows">Flows</button>
-    <button class="tab" data-view="execute">Execute</button>
-    <button class="tab" data-view="executions">Executions</button>
-    <button class="tab" data-view="traces">Traces</button>
-    <button class="tab" data-view="events">Events</button>
-    <button class="tab" data-view="correlation">Correlation</button>
-    <button id="adminTab" class="tab hidden" data-view="admin">Admin</button>
+    <button class="tab active" data-view="flows" data-i18n="operatorui.tab.flows">Flows</button>
+    <button class="tab" data-view="execute" data-i18n="operatorui.tab.execute">Execute</button>
+    <button class="tab" data-view="executions" data-i18n="operatorui.tab.executions">Executions</button>
+    <button class="tab" data-view="traces" data-i18n="operatorui.tab.traces">Traces</button>
+    <button class="tab" data-view="events" data-i18n="operatorui.tab.events">Events</button>
+    <button class="tab" data-view="correlation" data-i18n="operatorui.tab.correlation">Correlation</button>
+    <button id="adminTab" class="tab hidden" data-view="admin" data-i18n="operatorui.tab.admin">Admin</button>
   </nav>
 
   <section id="view-flows" class="view active">
-    <h2>Flows</h2>
-    <p class="hint"><code>GET /api/v1/flows</code></p>
-    <button id="reloadFlows" class="primary">Load Flows</button>
+    <h2 data-i18n="operatorui.tab.flows">Flows</h2>
+    <p class="hint"><code>GET /api/v1/flows</code></p><!-- i18n-ignore: an HTTP route -->
+    <button id="reloadFlows" class="primary" data-i18n="operatorui.flows.load">Load Flows</button>
     <ul id="flowsList" class="list"></ul>
   </section>
 
   <section id="view-execute" class="view">
-    <h2>Execute Flow</h2>
+    <h2 data-i18n="operatorui.execute.title">Execute Flow</h2>
     <div class="grid">
-      <label for="executeFlowName">Flow Name</label>
+      <label for="executeFlowName" data-i18n="operatorui.execute.flowName">Flow Name</label>
       <select id="executeFlowName"></select>
-      <label>Typed Input</label>
+      <label data-i18n="operatorui.execute.typedInput">Typed Input</label>
       <div id="executeTypedContainer" class="light-panel"></div>
-      <label for="executeUseAdvanced">Advanced JSON Mode</label>
+      <label for="executeUseAdvanced" data-i18n="operatorui.execute.advanced">Advanced JSON Mode</label>
       <div class="inline-row">
         <input id="executeUseAdvanced" type="checkbox">
-        <span class="hint">Use raw JSON payload instead of typed fields.</span>
+        <span class="hint" data-i18n="operatorui.execute.advancedHint">Use raw JSON payload instead of typed fields.</span>
       </div>
-      <label for="executePayload">Payload (JSON)</label>
+      <label for="executePayload" data-i18n="operatorui.common.payload">Payload (JSON)</label>
       <textarea id="executePayload" rows="11">{}</textarea>
-      <button id="executeButton" class="primary">Execute</button>
+      <button id="executeButton" class="primary" data-i18n="operatorui.tab.execute">Execute</button>
     </div>
-    <h3>Input Validation Errors</h3>
+    <h3 data-i18n="operatorui.execute.validationErrors">Input Validation Errors</h3>
     <div id="executeValidationErrors" class="light-panel"></div>
-    <h3>Result</h3>
+    <h3 data-i18n="operatorui.execute.result">Result</h3>
     <details>
-      <summary>Raw Response JSON</summary>
+      <summary data-i18n="operatorui.execute.rawResponse">Raw Response JSON</summary>
       <pre id="executeResult" class="panel"></pre>
     </details>
     <div id="executeLinks" class="actions"></div>
   </section>
 
   <section id="view-executions" class="view">
-    <h2>Executions</h2>
+    <h2 data-i18n="operatorui.tab.executions">Executions</h2>
     <div class="controls wide">
-      <label for="executionsLimit">Limit</label>
+      <label for="executionsLimit" data-i18n="operatorui.common.limit">Limit</label>
       <input id="executionsLimit" type="number" min="1" value="50">
-      <label for="executionsOffset">Offset</label>
+      <label for="executionsOffset" data-i18n="operatorui.common.offset">Offset</label>
       <input id="executionsOffset" type="number" min="0" value="0">
-      <label for="staleOlderThanMinutes">Stale Minutes</label>
+      <label for="staleOlderThanMinutes" data-i18n="operatorui.executions.staleMinutes">Stale Minutes</label>
       <input id="staleOlderThanMinutes" type="number" min="1" value="60">
-      <label for="executionsStatusFilter">Status</label>
+      <label for="executionsStatusFilter" data-i18n="operatorui.common.status">Status</label>
       <select id="executionsStatusFilter">
-        <option value="">(any)</option>
+        <option value="" data-i18n="operatorui.common.any">(any)</option>
         <option value="RUNNING">RUNNING</option>
         <option value="WAITING_EVENT">WAITING_EVENT</option>
         <option value="COMPLETED">COMPLETED</option>
@@ -97,156 +108,156 @@
         <option value="FAILED_PERMANENT">FAILED_PERMANENT</option>
         <option value="STUCK">STUCK</option>
       </select>
-      <button id="loadExecutionsRecent" class="primary">Recent</button>
-      <button id="loadExecutionsWaiting">Waiting</button>
-      <button id="loadExecutionsStale">Stale</button>
-      <button id="executionsPrev">Prev</button>
-      <button id="executionsNext">Next</button>
+      <button id="loadExecutionsRecent" class="primary" data-i18n="operatorui.executions.recent">Recent</button>
+      <button id="loadExecutionsWaiting" data-i18n="operatorui.executions.waiting">Waiting</button>
+      <button id="loadExecutionsStale" data-i18n="operatorui.executions.stale">Stale</button>
+      <button id="executionsPrev" data-i18n="operatorui.common.prev">Prev</button>
+      <button id="executionsNext" data-i18n="operatorui.common.next">Next</button>
     </div>
     <div class="table-wrap">
       <table id="executionsTable">
         <thead>
         <tr>
-          <th>ExecutionId</th>
-          <th>Status</th>
-          <th>Flow</th>
-          <th>Correlation</th>
-          <th>Waiting Event</th>
-          <th>Resume Attempts</th>
-          <th>Next Eligible</th>
-          <th>Last Resume Error</th>
-          <th>Last Error Code</th>
-          <th>Failed At</th>
-          <th>Updated</th>
-          <th>Action</th>
+          <th data-i18n="operatorui.common.executionId">ExecutionId</th>
+          <th data-i18n="operatorui.common.status">Status</th>
+          <th data-i18n="operatorui.common.flow">Flow</th>
+          <th data-i18n="operatorui.tab.correlation">Correlation</th>
+          <th data-i18n="operatorui.executions.waitingEvent">Waiting Event</th>
+          <th data-i18n="operatorui.executions.resumeAttempts">Resume Attempts</th>
+          <th data-i18n="operatorui.common.nextEligible">Next Eligible</th>
+          <th data-i18n="operatorui.executions.lastResumeError">Last Resume Error</th>
+          <th data-i18n="operatorui.executions.lastErrorCode">Last Error Code</th>
+          <th data-i18n="operatorui.common.failedAt">Failed At</th>
+          <th data-i18n="operatorui.executions.updated">Updated</th>
+          <th data-i18n="operatorui.common.action">Action</th>
         </tr>
         </thead>
         <tbody></tbody>
       </table>
     </div>
-    <h3>Execution Status</h3>
+    <h3 data-i18n="operatorui.executions.statusTitle">Execution Status</h3>
     <div id="executionStatusBlock" class="light-panel status-block"></div>
-    <h3>Execution Details</h3>
+    <h3 data-i18n="operatorui.executions.details">Execution Details</h3>
     <pre id="executionDetails" class="panel"></pre>
-    <h3>Publish Awaited Event</h3>
+    <h3 data-i18n="operatorui.executions.publishAwaited">Publish Awaited Event</h3>
     <div class="grid">
-      <label for="executionAwaitedEventName">Event Name</label>
+      <label for="executionAwaitedEventName" data-i18n="operatorui.common.eventName">Event Name</label>
       <input id="executionAwaitedEventName" type="text">
-      <label for="executionCorrelationId">CorrelationId</label>
+      <label for="executionCorrelationId" data-i18n="operatorui.common.correlationId">CorrelationId</label>
       <input id="executionCorrelationId" type="text">
-      <label for="executionEventPayload">Payload (JSON)</label>
+      <label for="executionEventPayload" data-i18n="operatorui.common.payload">Payload (JSON)</label>
       <textarea id="executionEventPayload" rows="6">{}</textarea>
-      <button id="executionPublishEventButton" class="primary">Publish Event</button>
+      <button id="executionPublishEventButton" class="primary" data-i18n="operatorui.common.publishEvent">Publish Event</button>
     </div>
     <pre id="executionPublishResult" class="panel"></pre>
   </section>
 
   <section id="view-traces" class="view">
-    <h2>Traces</h2>
+    <h2 data-i18n="operatorui.tab.traces">Traces</h2>
     <div class="controls wide">
-      <label for="traceFilterFlowName">Flow</label>
+      <label for="traceFilterFlowName" data-i18n="operatorui.common.flow">Flow</label>
       <input id="traceFilterFlowName" type="text">
-      <label for="traceFilterStatus">Status</label>
+      <label for="traceFilterStatus" data-i18n="operatorui.common.status">Status</label>
       <select id="traceFilterStatus">
-        <option value="">(any)</option>
+        <option value="" data-i18n="operatorui.common.any">(any)</option>
         <option value="COMPLETED">COMPLETED</option>
         <option value="FAILED">FAILED</option>
         <option value="INVARIANT_FAILED">INVARIANT_FAILED</option>
       </select>
-      <label for="traceFilterFrom">From</label>
-      <input id="traceFilterFrom" type="text" placeholder="ISO timestamp">
-      <label for="traceFilterTo">To</label>
-      <input id="traceFilterTo" type="text" placeholder="ISO timestamp">
-      <label for="traceLimit">Limit</label>
+      <label for="traceFilterFrom" data-i18n="operatorui.traces.from">From</label>
+      <input id="traceFilterFrom" type="text" placeholder="ISO timestamp" data-i18n-attrs="placeholder=operatorui.traces.isoPlaceholder">
+      <label for="traceFilterTo" data-i18n="operatorui.traces.to">To</label>
+      <input id="traceFilterTo" type="text" placeholder="ISO timestamp" data-i18n-attrs="placeholder=operatorui.traces.isoPlaceholder">
+      <label for="traceLimit" data-i18n="operatorui.common.limit">Limit</label>
       <input id="traceLimit" type="number" min="1" value="50">
-      <label for="traceOffset">Offset</label>
+      <label for="traceOffset" data-i18n="operatorui.common.offset">Offset</label>
       <input id="traceOffset" type="number" min="0" value="0">
-      <button id="searchTraces" class="primary">Search</button>
-      <button id="tracePrev">Prev</button>
-      <button id="traceNext">Next</button>
+      <button id="searchTraces" class="primary" data-i18n="operatorui.traces.search">Search</button>
+      <button id="tracePrev" data-i18n="operatorui.common.prev">Prev</button>
+      <button id="traceNext" data-i18n="operatorui.common.next">Next</button>
     </div>
     <div class="table-wrap">
       <table id="traceSearchTable">
         <thead>
         <tr>
-          <th>ExecutionId</th>
-          <th>Flow</th>
-          <th>Outcome</th>
-          <th>Started</th>
-          <th>Correlation</th>
+          <th data-i18n="operatorui.common.executionId">ExecutionId</th>
+          <th data-i18n="operatorui.common.flow">Flow</th>
+          <th data-i18n="operatorui.traces.outcome">Outcome</th>
+          <th data-i18n="operatorui.traces.started">Started</th>
+          <th data-i18n="operatorui.tab.correlation">Correlation</th>
         </tr>
         </thead>
         <tbody></tbody>
       </table>
     </div>
-    <h3>Trace Detail</h3>
+    <h3 data-i18n="operatorui.traces.detail">Trace Detail</h3>
     <div class="controls wide">
-      <label for="traceExecutionId">ExecutionId</label>
+      <label for="traceExecutionId" data-i18n="operatorui.common.executionId">ExecutionId</label>
       <input id="traceExecutionId" type="text">
-      <button id="loadTrace" class="primary">Load Trace</button>
-      <button id="copyTraceExecutionId">Copy ExecutionId</button>
-      <button id="copyTraceCorrelationId">Copy CorrelationId</button>
-      <button id="copyTraceSummary">Copy Trace Summary</button>
-      <button id="copyTraceJson">Copy Trace JSON</button>
+      <button id="loadTrace" class="primary" data-i18n="operatorui.traces.load">Load Trace</button>
+      <button id="copyTraceExecutionId" data-i18n="operatorui.traces.copyExecutionId">Copy ExecutionId</button>
+      <button id="copyTraceCorrelationId" data-i18n="operatorui.traces.copyCorrelationId">Copy CorrelationId</button>
+      <button id="copyTraceSummary" data-i18n="operatorui.traces.copySummary">Copy Trace Summary</button>
+      <button id="copyTraceJson" data-i18n="operatorui.traces.copyJson">Copy Trace JSON</button>
     </div>
     <div id="traceSummary" class="light-panel"></div>
     <pre id="traceDetails" class="panel"></pre>
   </section>
 
   <section id="view-events" class="view">
-    <h2>Events</h2>
+    <h2 data-i18n="operatorui.tab.events">Events</h2>
     <div class="grid">
-      <label for="publishEventName">Event Name</label>
+      <label for="publishEventName" data-i18n="operatorui.common.eventName">Event Name</label>
       <input id="publishEventName" type="text">
-      <label for="publishCorrelationId">CorrelationId</label>
+      <label for="publishCorrelationId" data-i18n="operatorui.common.correlationId">CorrelationId</label>
       <input id="publishCorrelationId" type="text">
-      <label for="publishPayload">Payload (JSON)</label>
+      <label for="publishPayload" data-i18n="operatorui.common.payload">Payload (JSON)</label>
       <textarea id="publishPayload" rows="8">{}</textarea>
-      <button id="publishEventButton" class="primary">Publish Event</button>
+      <button id="publishEventButton" class="primary" data-i18n="operatorui.common.publishEvent">Publish Event</button>
     </div>
     <pre id="publishResult" class="panel"></pre>
   </section>
 
   <section id="view-correlation" class="view">
-    <h2>Correlation</h2>
+    <h2 data-i18n="operatorui.tab.correlation">Correlation</h2>
     <div class="controls wide">
-      <label for="timelineCorrelationId">CorrelationId</label>
+      <label for="timelineCorrelationId" data-i18n="operatorui.common.correlationId">CorrelationId</label>
       <input id="timelineCorrelationId" type="text">
-      <label for="timelineLimit">Limit</label>
+      <label for="timelineLimit" data-i18n="operatorui.common.limit">Limit</label>
       <input id="timelineLimit" type="number" min="1" value="50">
-      <label for="timelineOffset">Offset</label>
+      <label for="timelineOffset" data-i18n="operatorui.common.offset">Offset</label>
       <input id="timelineOffset" type="number" min="0" value="0">
-      <button id="loadTimeline" class="primary">Load Timeline</button>
-      <button id="timelinePrev">Prev</button>
-      <button id="timelineNext">Next</button>
+      <button id="loadTimeline" class="primary" data-i18n="operatorui.correlation.load">Load Timeline</button>
+      <button id="timelinePrev" data-i18n="operatorui.common.prev">Prev</button>
+      <button id="timelineNext" data-i18n="operatorui.common.next">Next</button>
     </div>
     <pre id="timelineDetails" class="panel"></pre>
   </section>
 
   <section id="view-admin" class="view">
-    <h2>Admin</h2>
+    <h2 data-i18n="operatorui.tab.admin">Admin</h2>
     <div class="controls wide">
-      <label for="adminLimit">Limit</label>
+      <label for="adminLimit" data-i18n="operatorui.common.limit">Limit</label>
       <input id="adminLimit" type="number" min="1" value="50">
-      <label for="adminOffset">Offset</label>
+      <label for="adminOffset" data-i18n="operatorui.common.offset">Offset</label>
       <input id="adminOffset" type="number" min="0" value="0">
-      <button id="adminSectionFailures" class="primary">Failures</button>
-      <button id="adminSectionStuck">Stuck</button>
-      <button id="loadAdminFailures">Load Failures</button>
-      <button id="loadAdminStuck">Load Stuck</button>
+      <button id="adminSectionFailures" class="primary" data-i18n="operatorui.admin.failures">Failures</button>
+      <button id="adminSectionStuck" data-i18n="operatorui.admin.stuck">Stuck</button>
+      <button id="loadAdminFailures" data-i18n="operatorui.admin.loadFailures">Load Failures</button>
+      <button id="loadAdminStuck" data-i18n="operatorui.admin.loadStuck">Load Stuck</button>
     </div>
     <div id="adminFailuresPanel">
-      <h3>Recent Failures</h3>
+      <h3 data-i18n="operatorui.admin.recentFailures">Recent Failures</h3>
       <div class="table-wrap">
         <table id="adminFailuresTable">
           <thead>
           <tr>
-            <th>Flow</th>
-            <th>ExecutionId</th>
-            <th>Correlation</th>
-            <th>Error</th>
-            <th>Failed At</th>
-            <th>Action</th>
+            <th data-i18n="operatorui.common.flow">Flow</th>
+            <th data-i18n="operatorui.common.executionId">ExecutionId</th>
+            <th data-i18n="operatorui.tab.correlation">Correlation</th>
+            <th data-i18n="operatorui.admin.error">Error</th>
+            <th data-i18n="operatorui.common.failedAt">Failed At</th>
+            <th data-i18n="operatorui.common.action">Action</th>
           </tr>
           </thead>
           <tbody></tbody>
@@ -255,19 +266,19 @@
       <pre id="adminFailuresResult" class="panel"></pre>
     </div>
     <div id="adminStuckPanel" class="hidden">
-      <h3>Recent Stuck Executions</h3>
+      <h3 data-i18n="operatorui.admin.recentStuck">Recent Stuck Executions</h3>
       <div class="table-wrap">
         <table id="adminStuckTable">
           <thead>
           <tr>
-            <th>Flow</th>
-            <th>ExecutionId</th>
-            <th>Correlation</th>
-            <th>Attempts</th>
-            <th>Last Error</th>
-            <th>Last Progress</th>
-            <th>Next Eligible</th>
-            <th>Action</th>
+            <th data-i18n="operatorui.common.flow">Flow</th>
+            <th data-i18n="operatorui.common.executionId">ExecutionId</th>
+            <th data-i18n="operatorui.tab.correlation">Correlation</th>
+            <th data-i18n="operatorui.admin.attempts">Attempts</th>
+            <th data-i18n="operatorui.admin.lastError">Last Error</th>
+            <th data-i18n="operatorui.admin.lastProgress">Last Progress</th>
+            <th data-i18n="operatorui.common.nextEligible">Next Eligible</th>
+            <th data-i18n="operatorui.common.action">Action</th>
           </tr>
           </thead>
           <tbody></tbody>
@@ -275,28 +286,28 @@
       </div>
       <pre id="adminResumeResult" class="panel"></pre>
     </div>
-    <h3>Circuits</h3>
+    <h3 data-i18n="operatorui.admin.circuits">Circuits</h3>
     <div class="controls wide">
-      <label for="adminCircuitCapability">Capability</label>
+      <label for="adminCircuitCapability" data-i18n="operatorui.admin.capability">Capability</label>
       <input id="adminCircuitCapability" type="text">
-      <label for="adminCircuitOperation">Operation</label>
+      <label for="adminCircuitOperation" data-i18n="operatorui.admin.operation">Operation</label>
       <input id="adminCircuitOperation" type="text">
-      <label for="adminCircuitLimit">Limit</label>
+      <label for="adminCircuitLimit" data-i18n="operatorui.common.limit">Limit</label>
       <input id="adminCircuitLimit" type="number" min="1" value="50">
-      <label for="adminCircuitOffset">Offset</label>
+      <label for="adminCircuitOffset" data-i18n="operatorui.common.offset">Offset</label>
       <input id="adminCircuitOffset" type="number" min="0" value="0">
-      <button id="loadAdminCircuits">Load Circuits</button>
+      <button id="loadAdminCircuits" data-i18n="operatorui.admin.loadCircuits">Load Circuits</button>
     </div>
     <pre id="adminCircuitsResult" class="panel"></pre>
-    <h3>Idempotency</h3>
+    <h3 data-i18n="operatorui.admin.idempotency">Idempotency</h3>
     <div class="controls wide">
-      <label for="adminIdempotencyKey">Key</label>
+      <label for="adminIdempotencyKey" data-i18n="operatorui.admin.key">Key</label>
       <input id="adminIdempotencyKey" type="text">
-      <label for="adminIdempotencyCapability">Capability</label>
+      <label for="adminIdempotencyCapability" data-i18n="operatorui.admin.capability">Capability</label>
       <input id="adminIdempotencyCapability" type="text">
-      <label for="adminIdempotencyOperation">Operation</label>
+      <label for="adminIdempotencyOperation" data-i18n="operatorui.admin.operation">Operation</label>
       <input id="adminIdempotencyOperation" type="text">
-      <button id="loadAdminIdempotency">Load Idempotency</button>
+      <button id="loadAdminIdempotency" data-i18n="operatorui.admin.loadIdempotency">Load Idempotency</button>
     </div>
     <pre id="adminIdempotencyResult" class="panel"></pre>
   </section>

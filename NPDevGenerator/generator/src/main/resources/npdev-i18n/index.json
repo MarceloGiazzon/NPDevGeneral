@@ -1,4 +1,4 @@
 {
   "locales": ["en", "pt"],
-  "fragments": ["app", "admin", "panels", "views", "shell", "workbench", "pages", "experience", "common", "modelmap"]
+  "fragments": ["app", "admin", "panels", "views", "shell", "workbench", "pages", "experience", "common", "modelmap", "info", "modelsurface", "modelauthoring", "widgetcatalog", "controlpanel", "verification", "properties", "apptree", "agentprompter", "operatorui"]
 }

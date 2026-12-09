@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("declaredPanels", function (host) {
     const {
-      button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, sectionId, setStatus, state, text, trackFlowExecution
+      button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution
     } = host;
 
     // REG-349: a label the compiler baked from the platform catalogue (New/Save/Delete/...) carries its id as
@@ -30,6 +30,51 @@
     }
 
 
+    // Beta 2026-12-08: panels used to show raw field keys ("sku", "displayName", "unitPrice") as card labels and
+    // input placeholders. The manifest already carries every concept field's display label (the same one the grid
+    // header and the forms use, localized by the UI-8 overlay), so look it up there; a key the manifest does not
+    // know (a flow/procedure input, a computed query column) is humanized the way the manifest would have done.
+    function humanizeKey(key) {
+      return String(key === null || key === undefined ? "" : key)
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .replace(/[_-]+/g, " ")
+        .replace(/^./, function (first) { return first.toUpperCase(); })
+        .trim();
+    }
+
+
+    function manifestConceptMatches(candidate, wanted) {
+      const have = String(candidate || "").toLowerCase();
+      const want = String(wanted || "").toLowerCase();
+      return !!want && (have === want || have.endsWith("::" + want) || want.endsWith("::" + have));
+    }
+
+
+    function fieldLabelFor(conceptName, fieldName) {
+      const name = String(fieldName === null || fieldName === undefined ? "" : fieldName);
+      const concepts = (state.manifest && Array.isArray(state.manifest.concepts)) ? state.manifest.concepts : [];
+      const concept = conceptName
+        ? concepts.find(function (candidate) { return manifestConceptMatches(candidate.conceptName, conceptName); })
+        : null;
+      if (concept && Array.isArray(concept.fields)) {
+        const lower = name.toLowerCase();
+        const field = concept.fields.find(function (candidate) { return candidate.name === name; })
+          || concept.fields.find(function (candidate) { return String(candidate.name).toLowerCase() === lower; });
+        if (field && field.label) { return field.label; }
+      }
+      return humanizeKey(name);
+    }
+
+
+    // The concept a dataSource reads: its declared one, else the one its record envelopes carry.
+    function declaredPanelConceptName(entry, dataSourceName, rows) {
+      const dataSourceMeta = (entry.dataSources || []).find(function (ds) { return ds.name === dataSourceName; });
+      if (dataSourceMeta && dataSourceMeta.concept) { return String(dataSourceMeta.concept); }
+      const enveloped = (Array.isArray(rows) ? rows : []).find(function (row) { return row && typeof row === "object" && row.concept; });
+      return enveloped ? String(enveloped.concept) : "";
+    }
+
+
     // Declared Panel Objects fetch their own data lazily from the existing, already-real generic
     // PanelRuntime endpoints -- same lazy-load-on-first-render pattern as Store/Box View/Preferences,
     // and no new backend surface, since /api/runtime/metadata/ui/panels/{name} already exists and
@@ -41,6 +86,7 @@
       if (panelMeta.workbenchUrl) { return; }
       const entry = declaredPanelState(panelMeta);
       entry.loading = true;
+      entry.loadError = null;
       render();
       try {
         const payload = await fetchJson("/api/runtime/metadata/ui/panels/" + encodeURIComponent(panelMeta.name), {
@@ -57,7 +103,10 @@
         entry.actions = payload.actions || [];
         entry.loaded = true;
       } catch (error) {
-        setStatus(error.message, true);
+        // B12: the failure is shown inside the panel (with Try again); stale data from an earlier load is dropped.
+        entry.loadError = error;
+        entry.loaded = false;
+        entry.data = {};
       } finally {
         entry.loading = false;
         render();
@@ -86,7 +135,7 @@
         await loadDeclaredPanel(panelMeta);
       } catch (error) {
         recordPanelHistory(entry, actionName, error.message, true);
-        setStatus(error.message, true);
+        notify(error.message, true);
         render();
       }
     }
@@ -107,7 +156,7 @@
         notify(NPDevI18n.t("panels.declared.rowAdded", "Row added to \"{dataSource}\".", { dataSource: dataSourceName }), false);
         await loadDeclaredPanel(panelMeta);
       } catch (error) {
-        setStatus(error.message, true);
+        notify(error.message, true);
         render();
       }
     }
@@ -123,7 +172,7 @@
         notify(NPDevI18n.t("panels.declared.rowRemoved", "Row removed from \"{dataSource}\".", { dataSource: dataSourceName }), false);
         await loadDeclaredPanel(panelMeta);
       } catch (error) {
-        setStatus(error.message, true);
+        notify(error.message, true);
         render();
       }
     }
@@ -153,8 +202,25 @@
     function createDeclaredPanelTextInput(field) {
       const input = document.createElement("textarea");
       input.rows = 1;
-      input.placeholder = field;
+      // data-field is the stable hook (browser routines, tests) now that the placeholder is display text.
+      input.setAttribute("data-field", field);
+      input.placeholder = humanizeKey(field);
+      input.setAttribute("aria-label", input.placeholder);
       input.className = "declared-panel-edit-input";
+      // Looks like a one-line box; grows (to a cap) only when a pasted/typed value really has several lines.
+      input.addEventListener("input", function () {
+        input.style.height = "auto";
+        input.style.height = Math.min(input.scrollHeight + 2, 160) + "px";
+      });
+      return input;
+    }
+
+
+    // Swaps the humanized fallback for the concept field's own display label when the manifest knows it.
+    function labelDeclaredPanelInput(input, field, conceptName) {
+      const label = fieldLabelFor(conceptName, field);
+      input.placeholder = label;
+      input.setAttribute("aria-label", label);
       return input;
     }
 
@@ -177,6 +243,12 @@
         // value is inherently multi-line was corrupted identically, and fixing only the twin REG-92
         // happens to name is precisely how REG-76's workbench fix failed to reach this side.
         const input = createDeclaredPanelTextInput(field);
+        labelDeclaredPanelInput(input, field, dataSourceMeta.concept);
+        const declaredColumn = (columns || []).find(function (column) { return column.sourceField === field && column.label; });
+        if (declaredColumn) {
+          input.placeholder = declaredColumn.label;
+          input.setAttribute("aria-label", declaredColumn.label);
+        }
         inputsByField[field] = input;
         form.appendChild(input);
       });
@@ -323,7 +395,16 @@
 
     const SVG_NS = "http://www.w3.org/2000/svg";
 
+    // A15: the series colours are the theme tokens --np-chart-1..8 (shell.css: a light and a dark palette, both
+    // >= 3:1 on their surface), the SAME palette as the shell's gadget charts. These hex values are only the var()
+    // fallback for a page without shell.css. An SVG presentation ATTRIBUTE cannot hold var(), so the colour is applied
+    // through `style` (stroke / fill / background), which also lets a chart recolour live when the theme toggles.
     const CHART_COLORS = ["#2f6fdb", "#e07b39", "#2e9e6b", "#9b59b6", "#d4a017", "#c0392b", "#16a0b5", "#7f8c8d"];
+
+    function chartColor(i) {
+      const n = i % CHART_COLORS.length;
+      return "var(--np-chart-" + (n + 1) + ", " + CHART_COLORS[n] + ")";
+    }
 
 
     function svgEl(name, attrs) {
@@ -348,10 +429,12 @@
       points.forEach(function (point, i) {
         const barHeight = (h - 2 * pad) * (point.value / max);
         const x = pad + i * slot + slot * 0.15;
-        svg.appendChild(svgEl("rect", {
+        const barRect = svgEl("rect", {
           x: x, y: h - pad - barHeight, width: slot * 0.7, height: Math.max(barHeight, 0),
-          fill: CHART_COLORS[i % CHART_COLORS.length], "data-label": point.label, "data-value": point.value
-        }));
+          "data-label": point.label, "data-value": point.value
+        });
+        barRect.style.fill = chartColor(i);
+        svg.appendChild(barRect);
         svg.appendChild(svgText(x + slot * 0.35, h - pad - barHeight - 4, formatWidgetNumber(point.value)));
         svg.appendChild(svgText(x + slot * 0.35, h - pad + 12, point.label));
       });
@@ -367,15 +450,19 @@
       const coords = points.map(function (point, i) {
         return [pad + i * step, h - pad - (h - 2 * pad) * (point.value / max)];
       });
-      svg.appendChild(svgEl("polyline", {
+      const line = svgEl("polyline", {
         points: coords.map(function (c) { return c[0] + "," + c[1]; }).join(" "),
-        fill: "none", stroke: CHART_COLORS[0], "stroke-width": 2
-      }));
+        fill: "none", "stroke-width": 2
+      });
+      line.style.stroke = chartColor(0);
+      svg.appendChild(line);
       points.forEach(function (point, i) {
-        svg.appendChild(svgEl("circle", {
-          cx: coords[i][0], cy: coords[i][1], r: 4, fill: CHART_COLORS[0],
+        const dot = svgEl("circle", {
+          cx: coords[i][0], cy: coords[i][1], r: 4,
           "data-label": point.label, "data-value": point.value
-        }));
+        });
+        dot.style.fill = chartColor(0);
+        svg.appendChild(dot);
         svg.appendChild(svgText(coords[i][0], h - pad + 12, point.label));
       });
       return svg;
@@ -384,7 +471,7 @@
 
     function renderDonutChart(points) {
       const wrap = document.createElement("div");
-      wrap.style.cssText = "display:flex;align-items:center;gap:16px;flex-wrap:wrap";
+      wrap.className = "chart-donut";
       const radius = 54;
       const circumference = 2 * Math.PI * radius;
       const total = points.reduce(function (sum, p) { return sum + p.value; }, 0);
@@ -392,24 +479,27 @@
       let offset = 0;
       points.forEach(function (point, i) {
         const fraction = total > 0 ? point.value / total : 0;
-        svg.appendChild(svgEl("circle", {
-          cx: 70, cy: 70, r: radius, fill: "none", stroke: CHART_COLORS[i % CHART_COLORS.length], "stroke-width": 26,
+        const slice = svgEl("circle", {
+          cx: 70, cy: 70, r: radius, fill: "none", "stroke-width": 26,
           "stroke-dasharray": (fraction * circumference) + " " + (circumference - fraction * circumference),
           "stroke-dashoffset": -offset, transform: "rotate(-90 70 70)",
           "data-label": point.label, "data-value": point.value
-        }));
+        });
+        slice.style.stroke = chartColor(i);
+        svg.appendChild(slice);
         offset += fraction * circumference;
       });
       wrap.appendChild(svg);
       const legend = document.createElement("ul");
       legend.className = "chart-legend";
-      legend.style.cssText = "list-style:none;margin:0;padding:0";
       points.forEach(function (point, i) {
         const item = document.createElement("li");
         item.setAttribute("data-label", point.label);
         item.setAttribute("data-value", String(point.value));
         const swatch = document.createElement("span");
-        swatch.style.cssText = "display:inline-block;width:10px;height:10px;margin-right:6px;background:" + CHART_COLORS[i % CHART_COLORS.length];
+        swatch.className = "chart-swatch";
+        // The one inline style left: the swatch colour is DATA (the series colour), not theme.
+        swatch.style.background = chartColor(i);
         item.appendChild(swatch);
         item.appendChild(document.createTextNode(point.label + ": " + formatWidgetNumber(point.value)));
         legend.appendChild(item);
@@ -427,20 +517,26 @@
 
 
     function renderWidgetGrid(panelMeta, entry, actionHost) {
+      // Theme-able: every colour, radius and gap comes from CSS classes (views.css "declared panels") that read the
+      // shell's --np-* tokens -- the inline hex border this used to carry was far too bright in the dark theme. The
+      // host is the container the grid's responsive rules query, so the columns follow the panel's own width (the
+      // nav and the gadget rail change it) rather than the window's. `data-span` is the author's width hint
+      // (tile 1, chart 2, everything else a full row); the stylesheet maps it onto the equal-width track grid.
+      const host = document.createElement("div");
+      host.className = "panel-widgets-host";
       const grid = document.createElement("div");
       grid.className = "panel-widgets panel-widgets-" + entry.layout.type;
-      grid.style.cssText = "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0";
+      host.appendChild(grid);
       entry.layout.widgets.forEach(function (widget) {
         const card = document.createElement("div");
         card.className = "panel-widget panel-widget-" + widget.kind;
         card.setAttribute("data-widget", widget.kind);
         const defaultSpan = widget.kind === "tile" ? 1 : (widget.kind === "chart" ? 2 : 4);
-        card.style.cssText = "grid-column:span " + (widget.span || defaultSpan)
-          + ";border:1px solid #c8d0d8;border-radius:8px;padding:10px 14px;min-width:0";
+        card.setAttribute("data-span", String(Math.min(Math.max(parseInt(widget.span || defaultSpan, 10) || 1, 1), 4)));
         if (widget.title) {
           const heading = document.createElement("h4");
+          heading.className = "panel-widget-title";
           heading.textContent = widget.title;
-          heading.style.cssText = "margin:0 0 6px 0;font-size:13px;opacity:.75";
           card.appendChild(heading);
         }
         if (widget.kind === "tile") {
@@ -449,7 +545,6 @@
           card.setAttribute("data-value", String(value));
           const number = document.createElement("div");
           number.className = "widget-value";
-          number.style.cssText = "font-size:28px;font-weight:600";
           number.textContent = formatWidgetNumber(value);
           card.appendChild(number);
         } else if (widget.kind === "chart") {
@@ -479,13 +574,12 @@
           } else {
             const list = document.createElement("ol");
             list.className = "widget-history";
-            list.style.cssText = "margin:0;padding-left:20px";
             history.forEach(function (run) {
               const item = document.createElement("li");
               item.setAttribute("data-action", run.action);
               item.setAttribute("data-status", run.status);
               item.textContent = run.at.toLocaleTimeString((window.NPDevI18n ? window.NPDevI18n.language() : undefined)) + " \u2014 " + run.action + " \u2014 " + run.status;
-              if (run.failed) { item.style.color = "#c0392b"; }
+              if (run.failed) { item.className = "is-failed"; }
               list.appendChild(item);
             });
             card.appendChild(list);
@@ -495,7 +589,7 @@
         }
         grid.appendChild(card);
       });
-      return grid;
+      return host;
     }
 
 
@@ -510,14 +604,23 @@
         const wbHeader = document.createElement("div");
         wbHeader.className = "panel-header";
         const wbTitle = document.createElement("h2");
-        wbTitle.textContent = panelMeta.title || panelMeta.name;
+        // An authored title wins; a generated aggregate panel only carries its own name ("PurchaseOrderWorkbench"),
+        // so that one is turned into display words, minus the trailing "Workbench" the link text already says.
+        const authoredTitle = panelMeta.title && panelMeta.title !== panelMeta.name ? panelMeta.title : "";
+        const stubTitle = authoredTitle || humanizeKey(panelMeta.name).replace(/\s+workbench$/i, "");
+        wbTitle.textContent = stubTitle;
         wbHeader.appendChild(wbTitle);
         section.appendChild(wbHeader);
+        // A padded body holding a primary-styled link (still a real <a>: middle-click / open in a new tab work).
+        // The title is the panel's display title; the old stub printed the raw concept name as a bare underlined link.
+        const wbBody = document.createElement("div");
+        wbBody.className = "declared-panel-body declared-panel-workbench-stub";
         const link = document.createElement("a");
-        link.className = "declared-panel-body";
+        link.className = "declared-panel-open-workbench primary";
         link.href = panelMeta.workbenchUrl;
-        link.textContent = NPDevI18n.t("panels.declared.openWorkbench", "Open {panel} workbench →", { panel: panelMeta.title || panelMeta.name });
-        section.appendChild(link);
+        link.textContent = NPDevI18n.t("panels.declared.openWorkbench", "Open {panel} workbench →", { panel: stubTitle.replace(/\s+workbench$/i, "") });
+        wbBody.appendChild(link);
+        section.appendChild(wbBody);
         return section;
       }
 
@@ -541,10 +644,11 @@
       // by name here so the header-button loop below can still iterate the boot-time list unchanged.
       const headerEntry = declaredPanelState(panelMeta);
       // F6-2 / F6-3: a console/dashboard layout places the action buttons itself (the `actions` widget);
-      // every other layout appends them straight to the section, exactly as before.
+      // every other layout puts them in a padded toolbar row under the header (they used to be appended straight
+      // to the bordered section and sat flush against its edge).
       const widgetLayout = !!headerEntry.loaded && isWidgetLayout(headerEntry.layout);
-      const actionHost = widgetLayout ? document.createElement("div") : section;
-      if (widgetLayout) { actionHost.className = "panel-widget-actions"; }
+      const actionHost = document.createElement("div");
+      actionHost.className = widgetLayout ? "panel-widget-actions" : "declared-panel-actions";
       (panelMeta.actions || []).forEach(function (action) {
         // G2: scope="row" actions render per row inside renderDeclaredColumnsTable instead -- skip here.
         if (action.scope === "row") { return; }
@@ -570,10 +674,13 @@
         // REG-92 made that free-text control newline-preserving, see createDeclaredPanelTextInput.
         const inputsByField = {};
         if (fieldNames.length) {
+          // A concept-bound action knows its concept only on the live entry.actions (see loadDeclaredPanel).
+          const liveForLabels = (headerEntry.actions || []).find(function (a) { return a.name === action.name; });
           const inlineForm = document.createElement("span");
           inlineForm.className = "declared-panel-action-inputs";
           fieldNames.forEach(function (field) {
             const input = createDeclaredPanelTextInput(field);
+            labelDeclaredPanelInput(input, field, liveForLabels && liveForLabels.concept);
             inputsByField[field] = input;
             inlineForm.appendChild(input);
           });
@@ -589,6 +696,7 @@
         actionButton.disabled = !panelEnabled || !evaluateWhen(action.enabledWhen, panelContext);
         actionHost.appendChild(actionButton);
       });
+      if (!widgetLayout && actionHost.childNodes.length) { section.appendChild(actionHost); }
 
       const entry = declaredPanelState(panelMeta);
       // F6-1 layoutSlot: slots only mount once the panel's data has loaded (the component is handed it).
@@ -600,6 +708,8 @@
       body.className = "declared-panel-body";
       if (entry.loading) {
         body.textContent = NPDevI18n.t("panels.declared.loading", "Loading…");
+      } else if (entry.loadError) {
+        renderReadFailure(body, entry.loadError, { retry: function () { loadDeclaredPanel(panelMeta); } });
       } else if (entry.loaded) {
         Object.keys(entry.data || {}).forEach(function (dataSourceName) {
           const block = document.createElement("div");
@@ -623,7 +733,7 @@
       const replaceSlot = slots.find(function (slot) { return slot.placement === "replace"; });
       section.appendChild(replaceSlot
         ? mountPanelSlot(panelMeta, entry, replaceSlot)
-        : (widgetLayout ? renderWidgetGrid(panelMeta, entry, actionHost) : body));
+        : (widgetLayout && !entry.loadError ? renderWidgetGrid(panelMeta, entry, actionHost) : body));
       slots.forEach(function (slot) {
         if (slot.placement === "below") { section.appendChild(mountPanelSlot(panelMeta, entry, slot)); }
       });
@@ -803,7 +913,7 @@
                   target.inputsByField[field].value = value === null || value === undefined ? "" : value;
                 });
               });
-              notify(NPDevI18n.t("panels.declared.cloneDone", "Values copied to the add-item form -- adjust and confirm."), false);
+              notify(NPDevI18n.t("panels.declared.cloneDone", "Values copied to the add-item form — adjust and confirm."), false);
             }));
           }
           if (saveAction) {
@@ -831,6 +941,7 @@
             if (fieldNames.length) {
               fieldNames.forEach(function (field) {
                 const input = createDeclaredPanelTextInput(field);
+                labelDeclaredPanelInput(input, field, action.concept || (dataSourceMeta && dataSourceMeta.concept));
                 rowInputsByField[field] = input;
                 actionTd.appendChild(input);
               });
@@ -930,16 +1041,21 @@
     }
 
 
-    function declaredPanelGridFields(rows, columns, entry) {
+    // Card labels are display text: the binding's own label, else the concept field's manifest label, else the
+    // humanized key -- never the raw key ("sku", "displayName", "unitPrice") the cards used to print.
+    function declaredPanelGridFields(rows, columns, entry, dataSourceName) {
+      const conceptName = declaredPanelConceptName(entry, dataSourceName, rows);
       if (columns && columns.length) {
-        return columns.map(function (column) { return { key: column.sourceField, label: column.label || column.field }; });
+        return columns.map(function (column) {
+          return { key: column.sourceField, label: column.label || fieldLabelFor(conceptName, column.sourceField || column.field) };
+        });
       }
       const declared = (entry.layout && entry.layout.fields) || [];
       const keys = declared.length ? declared : Array.from(rows.reduce(function (set, row) {
         Object.keys(declaredPanelRowData(row)).forEach(function (key) { set.add(key); });
         return set;
       }, new Set()));
-      return keys.map(function (key) { return { key: key, label: key }; });
+      return keys.map(function (key) { return { key: key, label: fieldLabelFor(conceptName, key) }; });
     }
 
 
@@ -953,7 +1069,7 @@
     function renderDeclaredPanelGrid(rows, columns, entry, panelMeta, dataSourceName) {
       const dataSourceMeta = declaredPanelDataSourceMeta(entry, dataSourceName);
       const deletable = Boolean(dataSourceMeta && (dataSourceMeta.rowOps || []).indexOf("delete") !== -1);
-      const fields = declaredPanelGridFields(rows, columns, entry);
+      const fields = declaredPanelGridFields(rows, columns, entry, dataSourceName);
       const grid = document.createElement("div");
       grid.className = "panel-card-grid";
       rows.forEach(function (row) {

@@ -4,70 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in — {{appName}}</title>
+<link rel="stylesheet" href="/np-page.css">
+<link rel="stylesheet" href="/theme.css" onerror="this.remove()">
 <style>
-  /* THM-8: every colour reads the shared --np-* theme variables when a theme is applied (npdev-display.js), and falls
-     back to the page's own value otherwise, so an app with the default theme looks exactly as before. */
-  :root {
-    --bg: var(--np-bg, #f4f5f7); --card: var(--np-surface, #ffffff); --ink: var(--np-text, #1f2430); --muted: var(--np-text-muted, #6b7280);
-    --accent: var(--np-accent, #2563eb); --accent-ink: var(--np-on-accent, #ffffff); --line: var(--np-border, #e2e5ea);
-    --error: var(--np-negative, #b91c1c); --error-bg: #fef2f2; --ok: var(--np-positive, #15803d); --ok-bg: #f0fdf4;
-  }
-  html[data-np-theme-name] {
-    --error-bg: color-mix(in srgb, var(--np-negative) 12%, var(--np-surface));
-    --ok-bg: color-mix(in srgb, var(--np-positive) 12%, var(--np-surface));
-  }
-  html[data-np-theme-name] .tab { background: var(--bg); }
-  html[data-np-theme-name] .oauth-button { background: var(--card); color: var(--ink); }
-  html[data-np-theme-name] .oauth-button:hover { background: var(--bg); }
-  html[data-np-theme-name] input { background: var(--card); color: var(--ink); }
-  html[data-np-theme-name] input:focus { border-color: var(--accent); }
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-         background: var(--bg); color: var(--ink);
-         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .card { width: 22rem; max-width: calc(100vw - 2rem); background: var(--card);
-          border: 1px solid var(--line); border-radius: 10px; padding: 1.5rem 1.5rem 1.75rem;
-          box-shadow: 0 6px 24px rgba(16, 24, 40, .07); }
-  h1 { font-size: 1.15rem; margin: 0 0 1.1rem; font-weight: 600; }
+  /* C5: the card, the form controls, the banners and the password helpers are the shared auth block of /np-page.css
+     (body.npa); what is below is only the sign-in page's own tabs and provider buttons. */
   .tabs { display: flex; gap: .25rem; margin-bottom: 1.1rem; }
-  .tab { flex: 1; padding: .45rem .5rem; border: 1px solid var(--line); background: #f9fafb;
-         border-radius: 7px; cursor: pointer; color: var(--muted); font-size: .9rem; }
-  .tab.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-  .pane.hidden, .hidden, .divider.hidden { display: none; }
-  label { display: block; margin-bottom: .85rem; font-size: .85rem; color: var(--muted); }
-  input { width: 100%; margin-top: .3rem; padding: .55rem .6rem; border: 1px solid var(--line);
-          border-radius: 7px; font-size: .95rem; }
-  input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
-  .primary { width: 100%; padding: .6rem; border: 0; border-radius: 7px; background: var(--accent);
-             color: var(--accent-ink); font-size: .95rem; cursor: pointer; }
-  .primary:hover { filter: brightness(1.05); }
-  .divider { display: flex; align-items: center; gap: .6rem; margin: 1.1rem 0; color: var(--muted); font-size: .8rem; }
-  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .tab { flex: 1; padding: .45rem .5rem; border: 1px solid var(--np-border-strong); background: var(--np-bg);
+         border-radius: var(--np-radius); cursor: pointer; color: var(--np-text-muted); font-size: .9rem; }
+  .tab.active { background: var(--np-accent); border-color: var(--np-accent); color: var(--np-on-accent); }
+  .divider { display: flex; align-items: center; gap: .6rem; margin: 1.1rem 0; color: var(--np-text-muted); font-size: .8rem; }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--np-border); }
   .oauth-buttons { display: flex; flex-direction: column; gap: .5rem; }
-  .oauth-button { width: 100%; padding: .6rem; border: 1px solid var(--line); border-radius: 7px;
-            background: #fff; cursor: pointer; font-size: .95rem; display: flex; align-items: center;
-            justify-content: center; gap: .5rem; }
+  .oauth-button { width: 100%; padding: .6rem; border: 1px solid var(--np-border-strong); border-radius: var(--np-radius);
+            background: var(--np-surface); color: var(--np-text); cursor: pointer; font-size: .95rem; display: flex;
+            align-items: center; justify-content: center; gap: .5rem; }
   .oauth-button svg { width: 18px; height: 18px; }
-  .oauth-button:hover { background: #f9fafb; }
-  .note { font-size: .85rem; color: var(--muted); margin: 0 0 .9rem; line-height: 1.45; }
-  .banner { margin-top: 1rem; padding: .6rem .7rem; border-radius: 7px; font-size: .85rem; line-height: 1.4; }
-  .banner.error { background: var(--error-bg); color: var(--error); }
-  .banner.ok { background: var(--ok-bg); color: var(--ok); }
-  .pw-tools { display: flex; justify-content: space-between; align-items: center; gap: .5rem;
-              margin: -.55rem 0 .85rem; min-height: 1.75rem; }
-  .pw-caps { font-size: .8rem; color: var(--error); }
-  .pw-toggle { margin-left: auto; background: none; border: 0; padding: .25rem .45rem; border-radius: 5px;
-               color: var(--accent); font-size: .85rem; cursor: pointer; min-height: 1.75rem; }
-  .pw-toggle:hover { text-decoration: underline; }
-  .pw-toggle:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); }
-  button[aria-busy="true"] { cursor: progress; }
+  .oauth-button:hover { background: var(--np-bg); }
 </style>
 <script src="/npdev-i18n.js"></script>
 <script>NPDevI18n.use({{{i18nJson}}});</script>
 <script src="/npdev-display.js"></script>
 <script>if (window.NPDevDisplay) { NPDevDisplay.boot(); }</script>
 </head>
-<body data-app-name="{{appName}}">
+<body class="npa" data-app-name="{{appName}}">
 <main class="card">
   <h1>{{appName}}</h1>
 
@@ -241,7 +201,7 @@
   // labeled button, it just renders without an icon.
   var PROVIDER_ICONS = {
     google: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15A10.97 10.97 0 0 0 12 1 11 11 0 0 0 2.18 7.06l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z"/></svg>',
-    github: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#181717" d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.49 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.83.58A12 12 0 0 0 12 .5z"/></svg>'
+    github: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.49 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.83.58A12 12 0 0 0 12 .5z"/></svg>'
   };
 
   function showError(code) {

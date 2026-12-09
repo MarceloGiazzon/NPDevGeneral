@@ -81,6 +81,9 @@ public final class WidgetCatalogueEmitter extends AbstractEmitter {
         ctx.put("namespace", model.getNamespace() == null ? "" : model.getNamespace());
         ctx.put("widgets", templateEntries);
         ctx.put("widgetCount", entries.size());
+        // LOTE 3: the page's own texts plus the shared back-link text, in every language. Widget names and
+        // descriptions are data (they stay English), so they are not part of this catalogue.
+        ctx.put("i18nJson", PageI18n.inlineJson(model, "widgetcatalog.", "pages.chrome."));
         writer.writeRelative("src/main/resources/static/widget-catalog.html",
                 templates.render("widget-catalog.mustache", ctx));
     }

@@ -45,11 +45,11 @@
     },
     "mob2-offline-write-verify-routine": {
       "critical": 0,
-      "serious": 2,
+      "serious": 0,
       "moderate": 0,
       "minor": 0,
-      "ruleCount": 1,
-      "measuredOn": "2026-10-22T04:43:30.8561322Z"
+      "ruleCount": 0,
+      "measuredOn": "2026-12-08T22:01:02.4553343Z"
     },
     "selection-tools-verify-routine": {
       "critical": 0,
@@ -98,6 +98,14 @@
       "minor": 0,
       "ruleCount": 1,
       "measuredOn": "2026-11-20T23:23:57.9465236Z"
+    },
+    "home-verify-routine": {
+      "critical": 0,
+      "serious": 0,
+      "moderate": 0,
+      "minor": 0,
+      "ruleCount": 0,
+      "measuredOn": "2026-12-09T05:18:43.5989830Z"
     }
   }
 }

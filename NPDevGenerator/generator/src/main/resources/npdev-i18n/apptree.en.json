@@ -1,0 +1,18 @@
+{
+  "apptree.page.title": "{app} - definition tree",
+  "apptree.header.meta": "definition tree · read-only",
+  "apptree.toolbar.expandAll": "Expand all",
+  "apptree.toolbar.collapseAll": "Collapse all",
+  "apptree.toolbar.exportAll": "Export all",
+  "apptree.toolbar.filterPlaceholder": "Filter name, value, key…",
+  "apptree.toolbar.exportTitle": "Download the whole definition as a ZIP",
+  "apptree.toolbar.reload": "Reload",
+  "apptree.page.titleAdvanced": "{app} - definition tree (advanced)",
+  "apptree.header.metaAdvanced": "definition tree · read-only · categorized",
+  "apptree.toolbar.expand": "Expand",
+  "apptree.toolbar.collapse": "Collapse",
+  "apptree.toolbar.export": "Export",
+  "apptree.detail.selectNode": "Select a node",
+  "apptree.detail.selectNodeHint": "Click a folder in the tree to view its contents here, or click any node to inspect it.",
+  "apptree.detail.inspectNode": "Select a node to inspect"
+}

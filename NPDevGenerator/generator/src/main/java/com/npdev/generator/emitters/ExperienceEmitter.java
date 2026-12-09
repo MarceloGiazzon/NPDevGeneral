@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
+import com.npdev.dsl.v1.compiled.CompiledEnumOption;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledFlow;
 import com.npdev.dsl.v1.compiled.CompiledModel;
@@ -32,7 +33,8 @@ import java.util.regex.Pattern;
  *
  * <p>Resolution adds to each screen a {@code dataUrl} (the REST path its rows are fetched from: the concept's
  * generic collection route, or the named-query route) and a {@code fieldMeta} ({@code {field:{type,label}}} for the
- * plain field names the screen mentions: {@code type}, {@code label}, {@code required}, and {@code values} for an enum),
+ * plain field names the screen mentions: {@code type}, {@code label}, {@code required}, and {@code values} for an enum, plus
+ * {@code badges} ({@code {value: badgeHint}}, only the options that declare a hint) that the client folds into a status-badge tone),
  * an {@code idField} (the key a row is fetched by, {@code dataUrl + "/" + id}), and to each action a {@code startUrl}
  * ({@code /api/x/flows/<flow>/execute}, the only route that starts an {@code expose: ui} flow from a browser).
  * Everything else is the screen exactly as authored. Experience order is declaration order, which is
@@ -219,6 +221,16 @@ public final class ExperienceEmitter extends AbstractEmitter {
                 if (!field.getEnumValues().isEmpty()) {
                     ArrayNode values = meta.putArray("values");
                     field.getEnumValues().forEach(values::add);
+                }
+                // C2: the badge hint of each enum option that declares one (declaration order), so the client can tone its badge.
+                ObjectNode badges = null;
+                for (CompiledEnumOption option : field.getEnumOptions()) {
+                    if (option != null && hasText(option.getValue()) && hasText(option.getBadgeHint())) {
+                        if (badges == null) {
+                            badges = meta.putObject("badges");
+                        }
+                        badges.put(option.getValue(), option.getBadgeHint().trim());
+                    }
                 }
                 return;
             }

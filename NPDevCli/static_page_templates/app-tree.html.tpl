@@ -1,53 +1,39 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>__APP__ - definition tree</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__APP__ - definition tree</title><!-- i18n-ignore: the script below sets the translated title -->
+<link rel="stylesheet" href="/np-page.css">
+<link rel="stylesheet" href="/theme.css" onerror="this.remove()">
+<script src="/npdev-i18n.js"></script>
+<script>window.NPDevI18n = window.NPDevI18n || { use: function () {}, apply: function () {}, language: function () { return 'en'; }, t: function (id, text, vars) { return String(text).replace(/\{(\w+)\}/g, function (m, n) { return vars && vars[n] != null ? vars[n] : m; }); } };</script>
+<script src="/np-page-i18n.js"></script>
+<script src="/npdev-display.js"></script>
+<script src="/np-page.js"></script>
 <style>
- :root{
-   --bg:#0b0e14;--bg2:#0f1420;--panel:#111725;--panel-2:#0c1119;--border:#1e2637;--border-2:#28324a;
-   --text:#e6edf7;--muted:#7d8aa3;--fold:#e7eefc;--key:#8ea9d6;--accent:#4c8dff;--accent-soft:rgba(76,141,255,.14);
-   --str:#9ece6a;--num:#e0af68;--bool:#bb9af7;--null:#6b7686;
-   --code-bg:#0a0d14;--code-fg:#c4d0e4;--gutter:#39435c;
-   --tk-c:#5a6784;--tk-s:#9ece6a;--tk-k:#7aa2f7;--tk-n:#e0af68;--tk-t:#f7768e;
-   --shadow:0 8px 30px rgba(0,0,0,.35);
+ /* The page's own names are aliases of the shared --np-* tokens, so the app theme, the visitor's Display choices and the
+    operating system decide the colours; there is no theme switch of its own. */
+ body.npp{
+   --bg:var(--np-bg);--bg2:var(--np-bg);--panel:var(--np-surface);--panel-2:var(--np-bg);--border:var(--np-border);--border-2:var(--np-border-strong);
+   --text:var(--np-text);--muted:var(--np-text-muted);--fold:var(--np-text);--key:var(--np-accent);--accent:var(--np-accent);
+   --accent-soft:color-mix(in srgb,var(--np-accent) 14%,transparent);
+   --str:var(--np-positive);--num:var(--np-warning);--bool:var(--np-chart-4);--null:var(--np-text-muted);
+   --code-bg:var(--np-bg);--code-fg:var(--np-text);--gutter:var(--np-text-muted);
+   --tk-c:var(--np-text-muted);--tk-s:var(--np-positive);--tk-k:var(--np-accent);--tk-n:var(--np-warning);--tk-t:var(--np-negative);
+   --shadow:var(--np-elev-lg);
  }
- html[data-theme="light"]{
-   --bg:#f4f6fb;--bg2:#eef1f8;--panel:#ffffff;--panel-2:#f7f9fd;--border:#e2e7f0;--border-2:#d3dbe8;
-   --text:#1a2233;--muted:#67748c;--fold:#12203a;--key:#3f5f9e;--accent:#2f6bff;--accent-soft:rgba(47,107,255,.10);
-   --str:#3f8f3f;--num:#b06400;--bool:#8250df;--null:#94a0b4;
-   --code-bg:#f7f9fd;--code-fg:#22304a;--gutter:#b6c1d4;
-   --tk-c:#8a94a8;--tk-s:#3f8f3f;--tk-k:#2f6bff;--tk-n:#b06400;--tk-t:#c0325a;
-   --shadow:0 8px 26px rgba(30,45,90,.12);
- }
- *{box-sizing:border-box}
- body{margin:0;background:var(--bg);color:var(--text);font-size:13.5px;line-height:1.55;
-   font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-   -webkit-font-smoothing:antialiased}
- .mono{font-family:ui-monospace,"Cascadia Code",Consolas,"SF Mono",Menlo,monospace}
- header{position:sticky;top:0;z-index:10;display:flex;gap:12px;align-items:center;flex-wrap:wrap;
-   padding:12px 20px;background:color-mix(in srgb,var(--panel) 82%,transparent);
-   backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+ .mono{font-family:var(--np-font-mono)}
+ .npp-topbar.at-top{position:sticky;top:0;z-index:10;flex-wrap:wrap;padding-top:var(--np-space-2);padding-bottom:var(--np-space-2)}
  .brand{display:flex;align-items:center;gap:11px;min-width:0}
  .logo{width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center;font-weight:800;
-   color:#fff;background:linear-gradient(135deg,var(--accent),#8a5bff);box-shadow:0 4px 14px rgba(76,141,255,.4)}
+   color:var(--np-on-accent);background:var(--np-accent)}
  .brand .txt{min-width:0}
  .brand .name{font-size:15px;font-weight:700;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .brand .sub{font-size:11.5px;color:var(--muted)}
  .spacer{flex:1}
- .search{position:relative;display:flex;align-items:center}
+ .search{position:relative;display:flex;align-items:center;flex:1 1 220px;max-width:360px}
  .search svg{position:absolute;left:10px;width:15px;height:15px;color:var(--muted);pointer-events:none}
- .search input{background:var(--panel-2);border:1px solid var(--border-2);color:var(--text);border-radius:9px;
-   padding:7px 11px 7px 31px;font-size:13px;min-width:230px;outline:none;transition:border-color .15s,box-shadow .15s}
- .search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
- .btn{background:var(--panel-2);color:var(--text);border:1px solid var(--border-2);border-radius:9px;
-   padding:7px 12px;cursor:pointer;font-size:12.5px;font-weight:500;transition:background .15s,border-color .15s}
- .btn:hover{background:var(--accent-soft);border-color:var(--accent)}
- .btn.icon{padding:7px 9px;line-height:1}
- .btn.primary{color:#fff;border-color:transparent;background:linear-gradient(135deg,var(--accent),#8a5bff);
-   box-shadow:0 4px 14px rgba(76,141,255,.35);font-weight:600}
- .btn.primary:hover{filter:brightness(1.08)}
- .btn[disabled]{opacity:.6;cursor:progress}
- main{padding:16px 20px 80px;max-width:1200px}
- .err{color:#f77;padding:16px 20px}
+ #search{padding-left:31px}
+ .at-main{padding-bottom:80px}
+ .err{color:var(--np-negative);padding:16px 20px}
  ul.tree,ul.children{list-style:none;margin:0;padding:0}
  ul.children{margin-left:9px;padding-left:11px;border-left:1px solid var(--border)}
  ul.tree>li>.row{margin-top:6px}
@@ -76,15 +62,15 @@
  .code-head{display:flex;align-items:center;gap:9px;padding:7px 11px;background:var(--panel);
    border-bottom:1px solid var(--border)}
  .code-head .fname{font-size:12.5px;font-weight:600;color:var(--fold)}
- .code-head .lang{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#fff;
-   background:linear-gradient(135deg,var(--accent),#8a5bff);border-radius:6px;padding:1px 7px}
+ .code-head .lang{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--np-on-accent);
+   background:var(--np-accent);border-radius:6px;padding:1px 7px}
  .code-head .lines{font-size:11px;color:var(--muted)}
  .code-head .copy{margin-left:auto;font-size:11.5px;padding:4px 10px;border-radius:7px;border:1px solid var(--border-2);
    background:var(--panel-2);color:var(--text);cursor:pointer;transition:background .12s}
  .code-head .copy:hover{background:var(--accent-soft);border-color:var(--accent)}
  .code-head .copy.done{color:var(--str);border-color:var(--str)}
  pre.code{margin:0;padding:12px 0;overflow:auto;max-height:520px;color:var(--code-fg);
-   font-family:ui-monospace,"Cascadia Code",Consolas,Menlo,monospace;font-size:12.5px;line-height:1.6;
+   font-family:var(--np-font-mono);font-size:12.5px;line-height:1.6;
    counter-reset:ln;white-space:pre;tab-size:2}
  pre.code .cl{display:block;padding:0 14px 0 0}
  pre.code .cl::before{counter-increment:ln;content:counter(ln);display:inline-block;width:3em;margin-right:14px;
@@ -93,33 +79,52 @@
  pre.code .cl:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
  .tk-c{color:var(--tk-c);font-style:italic}.tk-s{color:var(--tk-s)}.tk-k{color:var(--tk-k)}
  .tk-n{color:var(--tk-n)}.tk-t{color:var(--tk-t)}
- mark{background:var(--accent);color:#fff;border-radius:3px;padding:0 1px}
+ mark{background:var(--accent);color:var(--np-on-accent);border-radius:3px;padding:0 1px}
  li.hide{display:none}
  ::-webkit-scrollbar{width:11px;height:11px}
  ::-webkit-scrollbar-thumb{background:var(--border-2);border-radius:8px;border:3px solid transparent;background-clip:padding-box}
  ::-webkit-scrollbar-thumb:hover{background:var(--muted);background-clip:padding-box}
-</style></head><body>
-<header>
+ @media (max-width:600px){ .code-head{flex-wrap:wrap} .search{max-width:none} }
+
+/* ---- Super-user-key gate (O7 / REG-375): the server gives the source files only to the Super user ---- */
+#gate{position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:60;width:min(480px,92vw);margin:0}
+#gate h2{margin:0 0 var(--np-space-2);font-size:15px}
+#gate p{margin:0 0 var(--np-space-2)}
+#gate .gate-note{font-size:12px;color:var(--np-text-muted)}
+#gate form{flex-wrap:nowrap}
+#gate input{flex:1 1 auto;min-width:0}
+</style></head><body class="npp">
+<header class="npp-topbar at-top">
+  <a class="npp-back" data-np-back href="/" data-i18n="pages.chrome.backToApp">Back to app</a>
   <div class="brand">
     <div class="logo" id="logo">A</div>
     <div class="txt">
       <div class="name" id="appLabel">__APP__</div>
-      <div class="sub" id="meta">definition tree · read-only</div>
+      <div class="sub" id="meta" data-i18n="apptree.header.meta">definition tree · read-only</div>
     </div>
   </div>
   <span class="spacer"></span>
   <label class="search">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-    <input type="search" id="search" placeholder="Filter name, value, key…" autocomplete="off">
+    <input type="search" id="search" data-i18n-attrs="placeholder=apptree.toolbar.filterPlaceholder" placeholder="Filter name, value, key…" autocomplete="off">
   </label>
-  <button class="btn" id="expandAll">Expand all</button>
-  <button class="btn" id="collapseAll">Collapse all</button>
-  <button class="btn primary" id="exportAll" title="Download the whole definition as a ZIP">⬇ Export all</button>
-  <button class="btn icon" id="theme" title="Toggle theme">◐</button>
-  <button class="btn icon" id="reload" title="Reload">⟳</button>
+  <button class="npp-btn npp-btn--sm" id="expandAll" data-i18n="apptree.toolbar.expandAll">Expand all</button>
+  <button class="npp-btn npp-btn--sm" id="collapseAll" data-i18n="apptree.toolbar.collapseAll">Collapse all</button>
+  <button class="npp-btn npp-btn--sm npp-btn--primary" id="exportAll" data-i18n-attrs="title=apptree.toolbar.exportTitle" title="Download the whole definition as a ZIP" data-i18n="apptree.toolbar.exportAll">Export all</button>
+  <button class="npp-btn npp-btn--sm" id="reload" data-i18n-attrs="title=apptree.toolbar.reload" title="Reload">⟳</button>
 </header>
-<main><ul class="tree" id="tree"></ul></main>
+<section class="npp-card" id="gate" role="dialog" aria-labelledby="gateTitle" hidden>
+  <h2 id="gateTitle">Super user key needed</h2>
+  <p id="gateMsg"></p>
+  <form id="gateForm" class="npp-row" autocomplete="off">
+    <input type="password" id="gateKey" aria-label="Super user key" placeholder="paste this app's super user key" autocomplete="off">
+    <button type="submit" class="npp-btn npp-btn--primary">Unlock</button>
+  </form>
+  <p class="gate-note">This page shows the app's source files, so the server gives them only to the Super user. It is the key the Control Panel asks for (on a first start it is in <code>_ops/SUPER_USER_KEY.txt</code>). It is kept in this browser, in the same place the Control Panel keeps it.</p>
+</section>
+<main class="npp-main npp-main--wide at-main"><ul class="tree" id="tree"></ul></main>
 <script>
+document.title = NPDevI18n.t('apptree.page.title', '{app} - definition tree', { app: document.getElementById('appLabel').textContent });
 const treeEl = document.getElementById('tree');
 const CODE_KEYS = new Set(['expr','condition','code','source','sql','query','template','script','body','content','value','purpose','description']);
 const KEYWORDS = {
@@ -275,6 +280,27 @@ document.getElementById('expandAll').onclick  = () => setAll(false);
 document.getElementById('collapseAll').onclick = () => setAll(true);
 document.getElementById('reload').onclick = () => window.location.reload();
 
+// ---- access: the server gives app-tree*.json and app-files.json only to the Super user (O7 / REG-375) ----
+const KEY_STORE = 'npdev.controlpanel.key'; // the Control Panel and the Verification page keep the key here too
+const gateEl = document.getElementById('gate');
+function savedKey(){ try { return localStorage.getItem(KEY_STORE) || ''; } catch (_) { return ''; } }
+function fetchSource(url, key){
+  const k = key || savedKey();
+  return fetch(url, { cache: 'no-store', headers: k ? { 'X-Super-User-Key': k } : {} });
+}
+function refused(r){ return r.status === 401 || r.status === 403; }
+function showGate(msg){
+  document.getElementById('gateMsg').textContent = msg;
+  gateEl.hidden = false;
+  document.getElementById('gateKey').focus();
+}
+document.getElementById('gateForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const k = document.getElementById('gateKey').value.trim();
+  if (k) loadTree(k);
+});
+let treeRendered = false;
+
 // ---- Export all: fetch the raw project files and build a ZIP in-browser (no libraries) ----
 const CRC_T = (() => { const t = new Uint32Array(256);
   for (let n=0;n<256;n++){ let c=n; for (let k=0;k<8;k++) c = c&1 ? 0xEDB88320 ^ (c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
@@ -306,7 +332,8 @@ const exportBtn = document.getElementById('exportAll');
 exportBtn.onclick = async () => {
   const label = exportBtn.textContent; exportBtn.disabled = true; exportBtn.textContent = 'Preparing…';
   try {
-    const r = await fetch('app-files.json', { cache: 'no-store' });
+    const r = await fetchSource('app-files.json');
+    if (refused(r)) { showGate('Exporting needs the Super user key.'); throw new Error('HTTP ' + r.status); }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const doc = await r.json();
     const enc = new TextEncoder();
@@ -327,13 +354,6 @@ exportBtn.onclick = async () => {
   } finally { exportBtn.disabled = false; }
 };
 
-// theme toggle (persisted)
-const root = document.documentElement;
-try { const saved = localStorage.getItem('npdev-tree-theme'); if (saved) root.dataset.theme = saved; } catch(_){}
-document.getElementById('theme').onclick = () => {
-  const next = root.dataset.theme === 'light' ? 'dark' : 'light';
-  root.dataset.theme = next; try { localStorage.setItem('npdev-tree-theme', next); } catch(_){}
-};
 
 // Filter: a node is visible if it or any descendant matches; matches auto-expand.
 const searchEl = document.getElementById('search');
@@ -355,21 +375,33 @@ searchEl.oninput = () => {
   }, 160);
 };
 
-fetch('app-tree.json', { cache: 'no-store' })
-  .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-  .then(data => {
-    const app = data.appId || 'App';
-    document.getElementById('appLabel').textContent = app;
-    document.getElementById('logo').textContent = (app[0] || 'A').toUpperCase();
-    document.getElementById('meta').textContent =
-      'definition tree · read-only · generated ' + (data.generatedAt || '').replace('T',' ').slice(0,19);
-    const sections = data.sections || {};
-    Object.keys(sections).forEach(k => treeEl.appendChild(nodeFor(k, sections[k], 0)));
-  })
-  .catch(e => {
+function renderTree(data){
+  const app = data.appId || 'App';
+  document.getElementById('appLabel').textContent = app;
+  document.getElementById('logo').textContent = (app[0] || 'A').toUpperCase();
+  document.getElementById('meta').textContent =
+    'definition tree · read-only · generated ' + (data.generatedAt || '').replace('T',' ').slice(0,19);
+  const sections = data.sections || {};
+  Object.keys(sections).forEach(k => treeEl.appendChild(nodeFor(k, sections[k], 0)));
+}
+async function loadTree(key){
+  try {
+    const r = await fetchSource('app-tree.json', key);
+    if (refused(r)) {
+      showGate(key ? 'That key was not accepted. Check it and try again.' : 'Paste the Super user key to open this page.');
+      return;
+    }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    if (key) { try { localStorage.setItem(KEY_STORE, key); } catch (_) { /* private mode: works for this visit */ } }
+    gateEl.hidden = true;
+    if (!treeRendered) { treeRendered = true; renderTree(data); }
+  } catch (e) {
     const p = el('p','err','Could not load app-tree.json: ' + e.message +
       ' — run New-AppTreePage.ps1 first, and open this page over http:// (not file://).');
     treeEl.replaceWith(p);
-  });
+  }
+}
+loadTree();
 </script>
 </body></html>

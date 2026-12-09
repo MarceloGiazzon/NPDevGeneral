@@ -1,0 +1,18 @@
+{
+  "apptree.page.title": "{app} - árvore de definição",
+  "apptree.header.meta": "árvore de definição · somente leitura",
+  "apptree.toolbar.expandAll": "Expandir tudo",
+  "apptree.toolbar.collapseAll": "Recolher tudo",
+  "apptree.toolbar.exportAll": "Exportar tudo",
+  "apptree.toolbar.filterPlaceholder": "Filtrar por nome, valor, chave…",
+  "apptree.toolbar.exportTitle": "Baixar a definição inteira em um ZIP",
+  "apptree.toolbar.reload": "Recarregar",
+  "apptree.page.titleAdvanced": "{app} - árvore de definição (avançado)",
+  "apptree.header.metaAdvanced": "árvore de definição · somente leitura · categorizada",
+  "apptree.toolbar.expand": "Expandir",
+  "apptree.toolbar.collapse": "Recolher",
+  "apptree.toolbar.export": "Exportar",
+  "apptree.detail.selectNode": "Selecione um nó",
+  "apptree.detail.selectNodeHint": "Clique em uma pasta da árvore para ver o conteúdo aqui, ou clique em qualquer nó para inspecioná-lo.",
+  "apptree.detail.inspectNode": "Selecione um nó para inspecionar"
+}

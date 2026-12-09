@@ -6,7 +6,7 @@
     "pt": "Padrão NPDev",
     "es": "Predeterminado NPDev"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "NPDev",
   "description": "The generated-app shell's current corporate look (shell.css), light and dark.",
   "colorScheme": "light",
@@ -41,11 +41,11 @@
     "info": "#6fa8ff"
   },
   "typography": {
-    "fontUi": "\"Segoe UI\", system-ui, -apple-system, Roboto, sans-serif",
+    "fontUi": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, system-ui, sans-serif",
     "fontMono": "\"Cascadia Mono\", Consolas, \"Courier New\", monospace"
   },
   "shape": {
-    "radius": 6,
+    "radius": 8,
     "elevation": "soft"
   }
 }

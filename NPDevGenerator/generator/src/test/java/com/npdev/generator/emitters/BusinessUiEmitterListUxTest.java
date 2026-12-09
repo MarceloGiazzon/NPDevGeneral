@@ -96,7 +96,8 @@ public class BusinessUiEmitterListUxTest {
     void rowsAreClickableAndSortHeadersAccessible() throws Exception {
         String js = emitAppJs();
         assertTrue(js.contains("tr.classList.add(\"clickable-row\")"));
-        assertTrue(js.contains("closest(\"button, a, input, label, select, textarea\")"));
+        // A click that expands a shortened UUID cell is not "open the row" (browser proof 2026-12-08).
+        assertTrue(js.contains("closest(\"button, a, input, label, select, textarea, .cell-uuid\")"));
         assertTrue(js.contains("th.tabIndex = 0;"));
         assertTrue(js.contains("\"aria-sort\""));
         assertTrue(js.contains("event.key === \"Enter\" || event.key === \" \""));

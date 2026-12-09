@@ -10,7 +10,7 @@
     { "action": "waitForSelector", "selector": "#sideNav a[href=\"#concept-Project\"]", "state": "visible", "label": "Nav ready" },
     { "action": "click", "selector": "#sideNav a[href=\"#concept-Project\"]", "label": "Open the Project concept" },
     { "action": "waitForSelector", "selector": "#concept-Project table.records", "state": "visible", "label": "Grid rendered" },
-    { "action": "assertVisible", "selector": "#concept-Project .panel-actions a", "label": "Export CSV link present (toolbar precedent)" },
+    { "action": "assertVisible", "selector": "#concept-Project .panel-actions button:has-text(\"Export CSV\")", "label": "Export CSV button present (toolbar precedent)" },
     { "action": "evaluate", "name": "printRootDisplayBefore", "script": "return getComputedStyle(document.getElementById('printRoot')).display" },
     { "action": "screenshot", "name": "before_print" },
     { "action": "click", "selector": "#concept-Project button:has-text(\"Print\")", "label": "Click the Print toolbar button" },

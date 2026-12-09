@@ -38,7 +38,7 @@ class ExperienceEmitterTest {
                 { "name": "Ticket", "fields": [
                   { "name": "id", "type": "uuid", "id": true, "required": true },
                   { "name": "title", "type": "string", "ui": { "label": "Headline" } },
-                  { "name": "status", "type": "enum", "enumValues": ["OPEN", "DONE"], "required": true } ] },
+                  { "name": "status", "type": "enum", "enumValues": [ { "value": "OPEN", "badge": "info" }, "DONE" ], "required": true } ] },
                 { "name": "TicketCategory", "fields": [
                   { "name": "id", "type": "uuid", "id": true, "required": true },
                   { "name": "name", "type": "string" } ] }
@@ -100,6 +100,10 @@ class ExperienceEmitterTest {
         assertEquals("OPEN", tickets.path("fieldMeta").path("status").path("values").path(0).asText());
         assertEquals(2, tickets.path("fieldMeta").path("status").path("values").size());
         assertFalse(tickets.path("fieldMeta").path("title").has("values"), "values only for an enum field");
+        // C2: the badge hint of an option that declares one reaches the client (it folds the hint into a status-badge tone).
+        assertEquals("info", tickets.path("fieldMeta").path("status").path("badges").path("OPEN").asText());
+        assertFalse(tickets.path("fieldMeta").path("status").path("badges").has("DONE"), "an option without a hint has no entry");
+        assertFalse(tickets.path("fieldMeta").path("title").has("badges"), "badges only for an enum field");
         JsonNode action = tickets.path("actions").path(0);
         assertEquals("/api/x/flows/CloseTicket/execute", action.path("startUrl").asText(), "canonical flow name");
         assertEquals("closeticket", action.path("flow").asText(), "the authored flow reference is untouched");

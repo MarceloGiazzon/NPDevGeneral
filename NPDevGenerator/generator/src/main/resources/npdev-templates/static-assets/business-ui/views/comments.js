@@ -193,9 +193,15 @@
         if (!list.childNodes.length) { status.textContent = NPDevI18n.t("views.comments.empty", "No comments yet."); }
       }, function (error) {
         form.style.display = "none";
-        status.textContent = error && error.status === 404 ? NPDevI18n.t("views.comments.notAvailable", "Comments are not available for this record.")
-          : NPDevI18n.t("views.comments.loadFailed", "Could not load comments: {message}",
+        if (error && error.status === 404) {
+          status.textContent = NPDevI18n.t("views.comments.notAvailable", "Comments are not available for this record.");
+        } else if (ctx.helpers.renderReadFailure) {
+          // B12: the shared read-failure state; Try again re-reads the thread and shows the form again on success.
+          ctx.helpers.renderReadFailure(status, error, { retry: function () { status.textContent = ""; form.style.display = ""; load(); } });
+        } else {
+          status.textContent = NPDevI18n.t("views.comments.loadFailed", "Could not load comments: {message}",
             { message: error && error.message ? error.message : NPDevI18n.t("views.comments.errorWord", "error") });
+        }
       });
     }
 

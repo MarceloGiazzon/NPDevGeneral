@@ -3,48 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{namespace}} -- Model Surface</title>
+  <title>Model surface — {{namespace}}</title>
+  <link rel="stylesheet" href="/np-page.css">
   <style>
-    :root { color-scheme: light dark; }
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; line-height: 1.4; max-width: 1100px; }
-    h1 { margin: 0 0 4px; font-size: 1.4rem; }
-    .subtitle { color: #666; margin: 0 0 16px; max-width: 72ch; }
-    .controls { margin: 0 0 16px; }
-    .controls input { font: inherit; padding: 4px 8px; min-width: 280px; }
-    nav.np-toc { margin: 0 0 20px; padding: 10px 12px; border: 1px solid #8883; border-radius: 6px; }
-    nav.np-toc a { display: inline-block; margin: 2px 10px 2px 0; font-size: 0.85rem; text-decoration: none; }
-    nav.np-toc a .np-count { color: #888; }
-    section.np-part { margin: 0 0 10px; }
-    section.np-part > summary { cursor: pointer; font-size: 1.05rem; padding: 6px 0; border-bottom: 1px solid #8883; }
-    section.np-part > summary .np-count { color: #888; font-weight: normal; font-size: 0.85rem; margin-left: 6px; }
+    .np-controls { margin: 0 0 var(--np-space-3); }
+    .np-controls input { max-width: 420px; }
+    nav.np-toc { margin: 0 0 var(--np-space-4); padding: var(--np-space-2) var(--np-space-3); border: 1px solid var(--np-border); border-radius: var(--np-radius); background: var(--np-surface); }
+    nav.np-toc a { display: inline-block; margin: 2px 10px 2px 0; font-size: var(--np-text-sm); text-decoration: none; }
+    nav.np-toc a .np-count { color: var(--np-text-muted); }
+    .np-part { margin: 0 0 var(--np-space-2); }
+    .np-part > summary { cursor: pointer; font-size: var(--np-text-lg); padding: 6px 0; border-bottom: 1px solid var(--np-border); }
+    .np-part > summary .np-count { color: var(--np-text-muted); font-weight: normal; font-size: var(--np-text-sm); margin-left: 6px; }
     details.np-item { margin: 2px 0 2px 14px; }
     details.np-item > summary { cursor: pointer; padding: 2px 0; }
-    table.np-kv { border-collapse: collapse; margin: 4px 0 4px 14px; }
-    table.np-kv td { padding: 2px 8px; vertical-align: top; border-bottom: 1px solid #8881; }
-    td.np-key { white-space: nowrap; color: #666; width: 1%; font-family: ui-monospace, monospace; }
-    td.np-val { font-family: ui-monospace, monospace; word-break: break-word; }
-    .np-scalar { }
-    .np-empty, .np-null { color: #888; font-style: italic; }
+    table.np-kv { border-collapse: collapse; margin: 4px 0 4px 14px; max-width: 100%; }
+    table.np-kv td { padding: 2px 8px; vertical-align: top; border-bottom: 1px solid var(--np-border); }
+    td.np-key { white-space: nowrap; color: var(--np-text-muted); width: 1%; font-family: var(--np-font-mono); font-size: var(--np-text-sm); }
+    td.np-val { font-family: var(--np-font-mono); font-size: var(--np-text-sm); overflow-wrap: anywhere; word-break: break-word; }
+    .np-empty, .np-null { color: var(--np-text-muted); font-style: italic; }
     .np-hidden { display: none !important; }
-    code { font-family: ui-monospace, monospace; }
+    @media (max-width: 600px) {
+      #np-root { overflow-x: auto; }
+      details.np-item { margin-left: 6px; }
+      table.np-kv { margin-left: 4px; }
+      td.np-key { white-space: normal; overflow-wrap: anywhere; width: auto; }
+    }
   </style>
+  <link rel="stylesheet" href="/theme.css" onerror="this.remove()">
+  <script src="/npdev-i18n.js"></script>
+  <script data-np="i18n">NPDevI18n.use({{{i18nJson}}});</script>
+  <script src="/npdev-display.js"></script>
+  <script src="/np-page.js"></script>
 </head>
-<body>
-<h1>{{namespace}}</h1>
-<p class="subtitle">
-  Every top-level part of the compiled model, generated fresh with this build. Nothing on this page
-  is hand-picked: whatever the compiler carries is walked and shown here, so a part added after this
-  page was first written still shows up without it being changed. Read-only -- there is nothing
-  here that writes anything back.
-</p>
-<p class="subtitle">
-  Looking to edit a model instead of just viewing this one? See
-  <a href="model-authoring.html">local model authoring</a> -- a separate, client-side workspace over
-  a model.json you choose from your own machine, not this app's own model above.
-</p>
+<body class="npp" data-app-name="{{namespace}}">
+<script data-np="title">if (window.NPDevI18n) { document.title = NPDevI18n.t("modelsurface.page.title", "Model surface — {appName}", { appName: document.body.getAttribute("data-app-name") }); }</script>
+<header class="npp-topbar"><a class="npp-back" data-np-back href="/" data-i18n="pages.chrome.backToApp">Back to app</a><span class="npp-topbar-title">{{namespace}}</span><!-- i18n-ignore: the app's own name --></header>
+<main class="npp-main">
+<h1 class="npp-h1" data-i18n="modelsurface.page.heading">Model surface</h1>
+<p class="npp-sub" data-i18n="modelsurface.intro.lead">Every top-level part of the compiled model, generated fresh with this build. Nothing on this page is hand-picked: whatever the compiler carries is walked and shown here, so a part added after this page was first written still shows up without it being changed. Read-only — there is nothing here that writes anything back.</p>
+<p class="npp-sub"><span data-i18n="modelsurface.intro.editPrefix">Looking to edit a model instead of just viewing this one? See</span> <a href="model-authoring.html" data-i18n="modelsurface.intro.editLink">local model authoring</a> <span data-i18n="modelsurface.intro.editSuffix">— a separate, client-side workspace over a model.json you choose from your own machine, not this app's own model above.</span></p>
 
-<div class="controls"><input id="np-filter" placeholder="filter&hellip;" autocomplete="off"></div>
-<nav class="np-toc" id="np-toc"></nav>
+<div class="np-controls"><input id="np-filter" type="search" placeholder="filter…" aria-label="Filter model parts" data-i18n-attrs="placeholder=modelsurface.filter.placeholder;aria-label=modelsurface.filter.label" autocomplete="off"></div>
+<nav class="np-toc" id="np-toc" aria-label="Parts of the model" data-i18n-attrs="aria-label=modelsurface.toc.label"></nav>
 <div id="np-root"></div>
 
 <!--
@@ -54,9 +54,13 @@
   (the same reasoning info.html documents for its own embedded JSON).
 -->
 <script type="application/json" id="npdev-model">{{{modelJson}}}</script>
+</main>
 <script>
 (function () {
   'use strict';
+
+  // The text catalogue is its own script; opened from a plain folder it is absent, and each call below then shows its English text.
+  var NPDevI18n = window.NPDevI18n || { t: function (id, text) { return text; } };
 
   var model = JSON.parse(document.getElementById('npdev-model').textContent);
   var root = document.getElementById('np-root');
@@ -102,7 +106,7 @@
       if (value.length === 0) {
         var emptyList = document.createElement('span');
         emptyList.className = 'np-empty';
-        emptyList.textContent = '(none declared)';
+        emptyList.textContent = NPDevI18n.t('modelsurface.view.noneDeclared', '(none declared)');
         return emptyList;
       }
       var list = document.createDocumentFragment();
@@ -122,7 +126,7 @@
       if (keys.length === 0) {
         var emptyObj = document.createElement('span');
         emptyObj.className = 'np-empty';
-        emptyObj.textContent = '(empty)';
+        emptyObj.textContent = NPDevI18n.t('modelsurface.view.empty', '(empty)');
         return emptyObj;
       }
       var table = document.createElement('table');

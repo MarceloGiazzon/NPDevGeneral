@@ -138,6 +138,23 @@ class ShellRoutineRecorderTest {
                 "a recorded password field must never write the typed secret into the routine file");
     }
 
+    @Test
+    @DisplayName("an icon-only top-bar button (no text) is recorded by its aria-label, before any positional path")
+    void iconOnlyButtonsAreRecordedByAriaLabel() throws Exception {
+        String source = Files.readString(shellJsTemplatePath());
+        int builder = source.indexOf("function recorderBuildSelector(el)");
+        assertTrue(builder >= 0, "recorderBuildSelector is gone -- this test needs updating");
+        int ariaFallback = source.indexOf("[aria-label=", builder);
+        int structuralFallback = source.indexOf("recorderStructuralPath(el, ancestor), unstable: true", builder);
+        assertTrue(ariaFallback > builder && structuralFallback > builder,
+                "recorderBuildSelector must build a button[aria-label=\"...\"] selector for a text-less button/link");
+        assertTrue(ariaFallback < structuralFallback,
+                "the aria-label selector must be tried BEFORE the unstable positional path, or the star / menu / "
+                        + "side-panel icon buttons record as nth-of-type chains");
+        assertTrue(source.contains("el.getAttribute && el.getAttribute(\"aria-label\")"),
+                "the aria-label fallback must read the element's own aria-label");
+    }
+
     // ------------------------------------------------------------------------------------------
     // Mirrors NPDevCli/npdev_explore.py's compose_engine_request: drop the file-only `targetPath`,
     // inject the absolute `targetUrl` the engine actually requires, forward everything else as-is.

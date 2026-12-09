@@ -147,6 +147,8 @@
     });
     overlay.addEventListener("click", function (e) { if (e.target === overlay) { close(); } });
     document.addEventListener("keydown", function (e) {
+      // B1: nothing to search while the page waits for a key on its sign-in card.
+      if (document.body.classList.contains("npdev-signin-required")) { return; }
       var typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || "") || (e.target && e.target.isContentEditable);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); open(); }
       else if (e.key === "/" && !typing && overlay.hidden) { e.preventDefault(); open(); }
@@ -157,10 +159,19 @@
     // fall back to a floating button when the page has no shell chrome (GuidePage "None").
     var trigger = document.createElement("button");
     trigger.type = "button";
-    trigger.className = "global-search-trigger";
+    trigger.className = "global-search-trigger npdev-shell-iconbtn";
     trigger.title = NPDevI18n.t("views.search.shortcutTip", "Search (Ctrl+K)");
     trigger.setAttribute("aria-label", NPDevI18n.t("views.search.allRecords", "Search all records"));
+    // A13: the shared top-bar icon (NPDevShell.icon). This script may run before the shell has painted
+    // (and before the icon exists), so the text glyph is the fallback and is swapped out when the shell
+    // is there -- see useShellIcon, also called from the MutationObserver branch below.
+    function useShellIcon() {
+      if (trigger.querySelector(".npdev-shell-icon") || !(window.NPDevShell && window.NPDevShell.icon)) { return; }
+      trigger.textContent = "";
+      trigger.appendChild(window.NPDevShell.icon("search"));
+    }
     trigger.textContent = "🔍";
+    useShellIcon();
     trigger.addEventListener("click", open);
     var topbar = document.querySelector(".npdev-shell-topbar");
     if (topbar) { topbar.appendChild(trigger); } else {
@@ -172,6 +183,7 @@
           if (late) {
             trigger.classList.remove("global-search-trigger-floating");
             late.appendChild(trigger);
+            useShellIcon();
             observer.disconnect();
           }
         });

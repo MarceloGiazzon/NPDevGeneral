@@ -85,6 +85,9 @@ public final class ModelAuthoringEmitter extends AbstractEmitter {
     public void emit(CompiledModel model) {
         Map<String, Object> ctx = new LinkedHashMap<>();
         ctx.put("namespace", model.getNamespace() == null ? "" : model.getNamespace());
+        // LOTE 3 (O1): only the static markup is translated -- the page's own texts plus the shared back-link text.
+        // The validation messages the script builds stay English, and no catalogue text carries a server path.
+        ctx.put("i18nJson", PageI18n.inlineJson(model, "modelauthoring.", "pages.chrome."));
         writer.writeRelative("src/main/resources/static/model-authoring.html",
                 templates.render("model-authoring.mustache", ctx));
     }

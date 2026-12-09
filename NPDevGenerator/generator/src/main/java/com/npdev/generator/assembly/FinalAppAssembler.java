@@ -186,15 +186,16 @@ public final class FinalAppAssembler {
      * here already requires) -- fails loud rather than silently mounting nothing.
      */
     // REG-167: reserved relative paths under static/ that the platform's own generated bundle
-    // writes unconditionally (BusinessUiEmitter, InfoPageEmitter, ModelSurfaceEmitter) into the SAME
+    // writes unconditionally (BusinessUiEmitter, InfoPageEmitter, ModelSurfaceEmitter, ErrorPagesEmitter -> error/) into the SAME
     // static/ tree mountWebAssets copies into -- see those classes' own literal path strings. Two of
     // the four reserved names are whole DIRECTORIES (npdev-business-ui/, npdev-workbench/) rather
     // than a fixed file list, because npdev-workbench/<panel>.html is emitted once per model panel
     // and so cannot be enumerated statically here.
     private static final Set<String> RESERVED_WEB_ASSET_FILES =
             Set.of("shell.js", "shell.css", "npdev-review.js", "npdev-xlsx.js", "npdev-i18n.js", "npdev-expr.js", "info.html", "info.json", "model-surface.html", "model-authoring.html",
-                    "npdev-theme.js", "npdev-a11y.css", "npdev-display.js", "model-map.html");
-    private static final Set<String> RESERVED_WEB_ASSET_DIRECTORIES = Set.of("npdev-business-ui", "npdev-workbench", "themes", "x", "npdev-model-map");
+                    "npdev-theme.js", "npdev-a11y.css", "npdev-display.js", "model-map.html",
+                    "widget-catalog.html", "widget-catalog.json", "np-page.css", "np-page.js", "np-page-i18n.js");
+    private static final Set<String> RESERVED_WEB_ASSET_DIRECTORIES = Set.of("npdev-business-ui", "npdev-workbench", "themes", "x", "npdev-model-map", "error");
 
     private static int mountWebAssets(Options options) throws IOException {
         if (options.webAssetsRoot() == null) {

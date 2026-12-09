@@ -58,7 +58,7 @@
       try {
         const collected = await collectExportRows(concept);
         downloadCsv(buildCsv(collected.columns, collected.rows), csvFilenameFor(concept));
-        setStatus(NPDevI18n.t("panels.csv.exportReady", "{concept} export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
+        notify(NPDevI18n.t("panels.csv.exportReady", "{concept} export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
       } catch (error) {
         notify(error.message, true);
       }
@@ -75,7 +75,7 @@
         const collected = await collectExportRows(concept);
         const blob = window.NpdevXlsx.writeXlsx(collected.columns, collected.rows, concept.displayName);
         downloadBlob(blob, csvFilenameFor(concept).replace(/\.csv$/, ".xlsx"));
-        setStatus(NPDevI18n.t("panels.csv.excelExportReady", "{concept} Excel export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
+        notify(NPDevI18n.t("panels.csv.excelExportReady", "{concept} Excel export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
       } catch (error) {
         notify(error.message, true);
       }
@@ -330,7 +330,7 @@
       const fields = importableFields(concept);
       const table = parseCsvText(csvText);
       if (!table.length) {
-        return { error: NPDevI18n.t("panels.csv.noRows", "No rows found -- upload a CSV file or paste CSV text first."), fields: fields, rows: [] };
+        return { error: NPDevI18n.t("panels.csv.noRows", "No rows found — upload a CSV file or paste CSV text first."), fields: fields, rows: [] };
       }
       const headerRow = table[0];
       const columnFields = headerRow.map(function (cell) { return matchImportField(fields, cell); });
@@ -388,7 +388,7 @@
           created += 1;
         } catch (error) {
           row.status = "rejected";
-          row.serverErrors = fieldViolations(error.payload, error.message);
+          row.serverErrors = fieldViolations(error.payload, error.message, concept);
           row.serverMessage = error.message;
           rejected += 1;
         }
@@ -418,6 +418,8 @@
     // them). Uses the SAME openModal/closeModal (-> openModalInto/closeModalIn) every other dialog in
     // this template uses, so Escape-to-close, the Tab focus trap and restore-focus-on-close (R7.9/
     // EDIT-10) apply here for free -- nothing about dialog behavior is reimplemented.
+    let importDropSeq = 0;
+
     function openImportDialog(concept) {
       const fields = importableFields(concept);
       const body = document.createElement("div");
@@ -431,16 +433,62 @@
           + (requiredLabels.length ? " " + NPDevI18n.t("panels.csv.introRequired", "Required columns: {columns}.", { columns: requiredLabels.join(", ") }) : "");
       body.appendChild(intro);
 
-      const fileLabel = document.createElement("label");
-      fileLabel.className = "import-file-label";
-      const fileLabelText = document.createElement("span");
-      fileLabelText.textContent = NPDevI18n.t("panels.csv.fileLabel", "CSV or Excel file");
-      fileLabel.appendChild(fileLabelText);
+      // B14: a drop zone instead of a bare native file input (whose "Choose File / No file chosen" text is
+      // in the BROWSER's language). The native input stays, transparent, over the whole zone: a click opens
+      // the chooser and a native drop onto it selects the file and fires the one existing `change`
+      // handler below -- no parsing code is duplicated. The zone's own listeners only paint its state.
+      importDropSeq += 1;
+      const dropzone = document.createElement("div");
+      dropzone.className = "import-dropzone";
+      dropzone.dataset.state = "idle";
       const fileInput = document.createElement("input");
       fileInput.type = "file";
+      fileInput.className = "import-dropzone-input";
       fileInput.accept = ".csv,text/csv,.xlsx";
-      fileLabel.appendChild(fileInput);
-      body.appendChild(fileLabel);
+      fileInput.setAttribute("aria-label", NPDevI18n.t("panels.csv.fileLabel", "CSV or Excel file"));
+      const dropTitle = document.createElement("span");
+      dropTitle.className = "import-dropzone-title";
+      const dropHint = document.createElement("span");
+      dropHint.className = "import-dropzone-hint";
+      dropHint.id = "import-drop-hint-" + importDropSeq;
+      fileInput.setAttribute("aria-describedby", dropHint.id);
+      let chosenName = "";
+      function paintDropzone(state) {
+        dropzone.dataset.state = state;
+        if (state === "dragover") {
+          dropTitle.textContent = NPDevI18n.t("panels.csv.dropRelease", "Release to load the file");
+        } else if (chosenName) {
+          dropTitle.textContent = chosenName;
+          dropHint.textContent = NPDevI18n.t("panels.csv.dropReplace", "Drop or choose another file to replace this one");
+        } else {
+          dropTitle.textContent = NPDevI18n.t("panels.csv.dropTitle", "Drop a CSV or Excel file here");
+          dropHint.textContent = NPDevI18n.t("panels.csv.dropHint", "or choose a file (.csv, .xlsx)");
+        }
+      }
+      paintDropzone("idle");
+      ["dragenter", "dragover"].forEach(function (type) {
+        dropzone.addEventListener(type, function () { paintDropzone("dragover"); });
+      });
+      ["dragleave", "drop"].forEach(function (type) {
+        dropzone.addEventListener(type, function () { paintDropzone(chosenName ? "ready" : "idle"); });
+      });
+      dropzone.appendChild(fileInput);
+      dropzone.appendChild(dropTitle);
+      dropzone.appendChild(dropHint);
+      body.appendChild(dropzone);
+
+      // A header-only CSV built from the SAME columns the import matches on (importableFields /
+      // importColumnLabel), so a person can fill it in and drop it straight back.
+      const templateLink = document.createElement("button");
+      templateLink.type = "button";
+      templateLink.className = "import-template-link";
+      templateLink.textContent = NPDevI18n.t("panels.csv.templateLink", "Download template");
+      templateLink.addEventListener("click", function () {
+        const columns = fields.map(function (field) { return { name: field.name, label: importColumnLabel(field) }; });
+        downloadCsv(buildCsv(columns, []), csvFilenameFor(concept).replace(/\.csv$/, "-template.csv"));
+        summary.textContent = NPDevI18n.t("panels.csv.templateReady", "Template for {concept} downloaded: {count} column(s).", { concept: concept.displayName, count: columns.length });
+      });
+      body.appendChild(templateLink);
 
       const pasteLabel = document.createElement("label");
       pasteLabel.className = "import-paste-label";
@@ -459,6 +507,8 @@
         if (!chosen) {
           return;
         }
+        chosenName = chosen.name;
+        paintDropzone("ready");
         if (/\.xlsx$/i.test(chosen.name)) {
           // INT-9: the first worksheet becomes CSV text in the same textarea, so validation, mapping and
           // upload stay the single existing pipeline. Dates arrive as Excel serial numbers: format date
@@ -533,7 +583,7 @@
           return;
         }
         const acceptedCount = preview.rows.filter(function (row) { return row.status !== "invalid"; }).length;
-        summary.textContent = NPDevI18n.t("panels.csv.previewSummary", "{count} row(s) parsed -- {accepted} will be committed, {invalid} have validation errors and will be skipped.", { count: preview.rows.length, accepted: acceptedCount, invalid: preview.rows.length - acceptedCount });
+        summary.textContent = NPDevI18n.t("panels.csv.previewSummary", "{count} row(s) parsed — {accepted} will be committed, {invalid} have validation errors and will be skipped.", { count: preview.rows.length, accepted: acceptedCount, invalid: preview.rows.length - acceptedCount });
         commitButton.disabled = acceptedCount === 0;
         const table = document.createElement("table");
         table.className = "import-preview-table";

@@ -4,59 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Invite user — {{appName}}</title>
+<link rel="stylesheet" href="/np-page.css">
+<link rel="stylesheet" href="/theme.css" onerror="this.remove()">
 <style>
-  /* THM-8: every colour reads the shared --np-* theme variables when a theme is applied (npdev-display.js), and falls
-     back to the page's own value otherwise, so an app with the default theme looks exactly as before. */
-  :root {
-    --bg: var(--np-bg, #f4f5f7); --card: var(--np-surface, #ffffff); --ink: var(--np-text, #1f2430); --muted: var(--np-text-muted, #6b7280);
-    --accent: var(--np-accent, #2563eb); --accent-ink: var(--np-on-accent, #ffffff); --line: var(--np-border, #e2e5ea);
-    --error: var(--np-negative, #b91c1c); --error-bg: #fef2f2; --ok: var(--np-positive, #15803d); --ok-bg: #f0fdf4;
-  }
-  html[data-np-theme-name] {
-    --error-bg: color-mix(in srgb, var(--np-negative) 12%, var(--np-surface));
-    --ok-bg: color-mix(in srgb, var(--np-positive) 12%, var(--np-surface));
-  }
-  html[data-np-theme-name] .tab { background: var(--bg); }
-  html[data-np-theme-name] .oauth-button { background: var(--card); color: var(--ink); }
-  html[data-np-theme-name] .oauth-button:hover { background: var(--bg); }
-  html[data-np-theme-name] input { background: var(--card); color: var(--ink); }
-  html[data-np-theme-name] input:focus { border-color: var(--accent); }
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-         background: var(--bg); color: var(--ink);
-         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .card { width: 26rem; max-width: calc(100vw - 2rem); background: var(--card);
-          border: 1px solid var(--line); border-radius: 10px; padding: 1.5rem 1.5rem 1.75rem;
-          box-shadow: 0 6px 24px rgba(16, 24, 40, .07); }
-  h1 { font-size: 1.15rem; margin: 0 0 1.1rem; font-weight: 600; }
-  h2 { font-size: 1rem; margin: 1.6rem 0 .8rem; font-weight: 600; }
-  label { display: block; margin-bottom: .85rem; font-size: .85rem; color: var(--muted); }
-  input[type=email], input[type=text] { width: 100%; margin-top: .3rem; padding: .55rem .6rem;
-          border: 1px solid var(--line); border-radius: 7px; font-size: .95rem; }
-  input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
-  fieldset { border: 1px solid var(--line); border-radius: 7px; margin: 0 0 .85rem; padding: .5rem .7rem; }
-  legend { font-size: .85rem; color: var(--muted); padding: 0 .3rem; }
-  .role { display: flex; align-items: center; gap: .5rem; margin: .25rem 0; color: var(--ink); }
-  .primary { width: 100%; padding: .6rem; border: 0; border-radius: 7px; background: var(--accent);
-             color: var(--accent-ink); font-size: .95rem; cursor: pointer; }
-  .primary:hover { filter: brightness(1.05); }
-  .primary:disabled { opacity: .6; cursor: not-allowed; }
-  .secondary { padding: .45rem .8rem; border: 1px solid var(--line); border-radius: 7px; background: var(--card);
-               color: var(--ink); font-size: .85rem; cursor: pointer; }
-  .note { font-size: .85rem; color: var(--muted); margin: 0 0 1rem; line-height: 1.45; }
-  .banner { margin-top: 1rem; padding: .6rem .7rem; border-radius: 7px; font-size: .85rem; line-height: 1.4; }
-  .banner.error { background: var(--error-bg); color: var(--error); }
-  .banner.ok { background: var(--ok-bg); color: var(--ok); }
+  /* C5: shared auth block of /np-page.css (body.npa); only the invitation page's own parts are below. */
+  .npa { --npa-card-w: 26rem; }
+  .npa h2 { font-size: 1rem; margin: 1.6rem 0 .8rem; font-weight: 600; }
+  fieldset { border: 1px solid var(--np-border); border-radius: var(--np-radius); margin: 0 0 .85rem; padding: .5rem .7rem; }
+  legend { font-size: .85rem; color: var(--np-text-muted); padding: 0 .3rem; }
+  .npa .role { display: flex; align-items: center; gap: .5rem; margin: .25rem 0; color: var(--np-text); }
+  .secondary { padding: .45rem .8rem; border: 1px solid var(--np-border-strong); border-radius: var(--np-radius);
+               background: var(--np-surface); color: var(--np-text); font-size: .85rem; cursor: pointer; }
   .linkrow { display: flex; gap: .5rem; margin-top: .5rem; }
-  .linkrow input { flex: 1; margin: 0; }
-  .hidden { display: none; }
+  .npa .linkrow input { flex: 1; margin: 0; }
 </style>
 <script src="/npdev-i18n.js"></script>
 <script>NPDevI18n.use({{{i18nJson}}});</script>
 <script src="/npdev-display.js"></script>
 <script>if (window.NPDevDisplay) { NPDevDisplay.boot(); }</script>
 </head>
-<body data-app-name="{{appName}}">
+<body class="npa" data-app-name="{{appName}}">
 <main class="card">
   <h1 data-i18n="pages.invite.heading">Invite user</h1>
   <p class="note" data-i18n="pages.invite.note">Enter an e-mail address and choose the roles. The person receives a one-time link to choose their own password; you never see it.</p>

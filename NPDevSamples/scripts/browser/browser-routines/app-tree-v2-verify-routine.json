@@ -10,7 +10,7 @@
     {
       "action": "goto",
       "url": "$targetUrl",
-      "label": "Open the advanced app-tree page (static, no auth)"
+      "label": "Open the advanced app-tree page (needs the Super user key saved in this browser as localStorage npdev.controlpanel.key; REG-375)"
     },
     {
       "action": "waitForSelector",

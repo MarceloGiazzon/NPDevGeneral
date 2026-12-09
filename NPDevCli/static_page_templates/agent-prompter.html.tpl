@@ -2,115 +2,110 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>__APP__ - Agent Prompter</title>
+<title>__APP__ - Agent Prompter</title><!-- i18n-ignore: the script below sets the translated title -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/np-page.css">
+<link rel="stylesheet" href="/theme.css" onerror="this.remove()">
+<script src="/npdev-i18n.js"></script>
+<script>window.NPDevI18n = window.NPDevI18n || { use: function () {}, apply: function () {}, language: function () { return 'en'; }, t: function (id, text, vars) { return String(text).replace(/\{(\w+)\}/g, function (m, n) { return vars && vars[n] != null ? vars[n] : m; }); } };</script>
+<script src="/np-page-i18n.js"></script>
+<script src="/npdev-display.js"></script>
+<script src="/np-page.js"></script>
 <style>
-  :root { color-scheme: light dark; }
-  body { font: 14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif; margin: 0; padding: 24px; max-width: 860px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  .sub { color: #667; margin-bottom: 20px; }
-  fieldset { border: 1px solid #8884; border-radius: 8px; margin-bottom: 16px; padding: 12px 16px; }
-  legend { font-weight: 600; padding: 0 6px; }
-  label { display: block; font-size: 12px; text-transform: uppercase; color: #667; font-weight: 600; margin: 10px 0 4px; }
-  label:first-child { margin-top: 0; }
-  input[type=text] { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; }
-  textarea { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; resize: vertical; }
   #ask { height: 90px; }
-  #promptOut { height: 260px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
-  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
-  button { padding: 6px 14px; cursor: pointer; }
-  button.primary { font-weight: 600; }
-  .note { font-size: 12px; color: #667; }
-  #detected { font-size: 12.5px; color: #667; }
-  #detected b { color: inherit; }
-  #offline { display: none; background: #8884; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; }
-  #copyStatus { font-size: 12.5px; color: #2a7; }
-  select { padding: 5px 6px; font: inherit; }
-  input[type=password] { padding: 6px 8px; font: inherit; }
-  #providerNote { font-size: 12.5px; color: #667; }
+  #promptOut { height: 260px; font-family: var(--np-font-mono); font-size: var(--np-text-sm); }
+  #answer { height: 220px; font-family: var(--np-font-mono); font-size: var(--np-text-sm); }
+  .ap-check { display: flex; gap: var(--np-space-2); align-items: center; font-size: var(--np-text-md); color: var(--np-text); font-weight: 400; }
+  .ap-check input { width: auto; min-height: 0; }
+  .npp select.ap-auto { width: auto; }
+  .npp input.ap-model { width: auto; min-width: 220px; flex: 1 1 220px; }
+  .npp input.ap-key { flex: 1 1 260px; min-width: 0; }
+  #detected, #providerNote, #sendStatus { font-size: var(--np-text-sm); color: var(--np-text-muted); }
+  #detected, #providerNote { margin-bottom: var(--np-space-3); }
   #providerControls { display: none; }
   #responseBox { display: none; }
-  #answer { height: 220px; }
-  #sendStatus { font-size: 12.5px; color: #667; }
-  #sendStatus.err { color: #c33; }
+  #copyStatus, #copyAnswerStatus { font-size: var(--np-text-sm); color: var(--np-positive); }
+  #sendStatus.err { color: var(--np-negative); }
 </style>
 </head>
-<body>
-<h1>Agent Prompter <span class="note">(__APP__)</span></h1>
-<p class="sub">
-  Compose a prompt describing this app, then copy it into whichever AI tool you use &mdash; or, if
-  this app's operator has configured a provider, send it from here. The prompt is sent by the app's
-  own server, never by your browser: no API key is ever loaded into this page.
-</p>
-<div id="offline"></div>
+<body class="npp">
+<header class="npp-topbar">
+  <a class="npp-back" data-np-back href="/" data-i18n="pages.chrome.backToApp">Back to app</a>
+  <span class="npp-topbar-title" id="appLabel">__APP__</span>
+  <span class="npp-tools"></span>
+</header>
+<main class="npp-main npp-main--narrow">
+<h1 class="npp-h1" data-i18n="agentprompter.page.heading">Agent Prompter</h1>
+<p class="npp-sub" data-i18n="agentprompter.page.intro">Compose a prompt describing this app, then copy it into whichever AI tool you use — or, if this app's operator has configured a provider, send it from here. The prompt is sent by the app's own server, never by your browser: no API key is ever loaded into this page.</p>
+<div id="offline" class="npp-banner" hidden></div>
 
-<fieldset>
-  <legend>Target app</legend>
-  <div id="detected">detecting…</div>
-  <label for="appName">App name (used in the prompt; edit if the detected name is wrong)</label>
-  <input type="text" id="appName" placeholder="my-app" autocomplete="off">
-  <div class="row">
-    <label style="margin:0; text-transform:none; font-weight:normal; font-size:13px; display:flex; gap:6px; align-items:center">
-      <input type="checkbox" id="includeContext" style="width:auto">
-      Include the current model as context (concepts, fields, flows)
-    </label>
+<section class="npp-card">
+  <h2 data-i18n="agentprompter.target.heading">Target app</h2>
+  <div id="detected"></div>
+  <div class="npp-field">
+    <label for="appName" data-i18n="agentprompter.target.nameLabel">App name (used in the prompt; edit if the detected name is wrong)</label>
+    <input type="text" id="appName" placeholder="my-app" autocomplete="off">
   </div>
-</fieldset>
+  <label class="ap-check"><input type="checkbox" id="includeContext"><span data-i18n="agentprompter.target.includeContext">Include the current model as context (concepts, fields, flows)</span></label>
+</section>
 
-<fieldset>
-  <legend>What do you want to build or change?</legend>
-  <textarea id="ask" placeholder="e.g. Add a 'Priority' field to the Ticket concept, with values Low/Medium/High, and show it as a column on the Tickets list."></textarea>
-</fieldset>
+<section class="npp-card">
+  <h2 data-i18n="agentprompter.ask.heading">What do you want to build or change?</h2>
+  <textarea id="ask" data-i18n-attrs="placeholder=agentprompter.ask.placeholder" placeholder="e.g. Add a 'Priority' field to the Ticket concept, with values Low/Medium/High, and show it as a column on the Tickets list."></textarea>
+</section>
 
-<fieldset id="providerBox">
-  <legend>Send from this app (optional)</legend>
-  <div id="providerNote">checking…</div>
+<section class="npp-card" id="providerBox">
+  <h2 data-i18n="agentprompter.provider.heading">Send from this app (optional)</h2>
+  <div id="providerNote"></div>
   <div id="providerControls">
-    <div class="row">
-      <label for="vendor" style="margin:0">Provider</label>
-      <select id="vendor"></select>
-      <label for="model" style="margin:0">Model</label>
-      <input type="text" id="model" list="modelSuggestions" style="width:auto; min-width:220px" autocomplete="off">
+    <div class="npp-row">
+      <label for="vendor" class="npp-label" data-i18n="agentprompter.provider.vendor">Provider</label>
+      <select id="vendor" class="ap-auto"></select>
+      <label for="model" class="npp-label" data-i18n="agentprompter.provider.model">Model</label>
+      <input type="text" id="model" class="ap-model" list="modelSuggestions" autocomplete="off">
       <datalist id="modelSuggestions"></datalist>
       <span id="effortWrap" hidden>
-        <label for="effort" style="margin:0">Effort</label>
-        <select id="effort">
-          <option value="">default</option>
-          <option value="low">low</option>
-          <option value="medium">medium</option>
-          <option value="high">high</option>
+        <label for="effort" class="npp-label" data-i18n="agentprompter.provider.effort">Effort</label>
+        <select id="effort" class="ap-auto">
+          <option value="" data-i18n="agentprompter.provider.effortDefault">default</option>
+          <option value="low" data-i18n="agentprompter.provider.effortLow">low</option>
+          <option value="medium" data-i18n="agentprompter.provider.effortMedium">medium</option>
+          <option value="high" data-i18n="agentprompter.provider.effortHigh">high</option>
         </select>
       </span>
     </div>
   </div>
-  <label for="superKey">Super user key (header X-Super-User-Key &mdash; needed to send; kept in memory only, never stored)</label>
-  <div class="row">
-    <input type="password" id="superKey" placeholder="paste this app's super user key" autocomplete="off" style="flex:1; min-width:260px">
-    <button id="checkBtn">Check</button>
+  <div class="npp-field">
+    <label for="superKey" data-i18n="agentprompter.provider.keyLabel">Super user key (header X-Super-User-Key — needed to send; kept in memory only, never stored)</label>
+    <div class="npp-row">
+      <input type="password" id="superKey" class="ap-key" data-i18n-attrs="placeholder=agentprompter.provider.keyPlaceholder" placeholder="paste this app's super user key" autocomplete="off">
+      <button type="button" class="npp-btn" id="checkBtn" data-i18n="agentprompter.provider.check">Check</button>
+    </div>
   </div>
-</fieldset>
+</section>
 
-<div class="row">
-  <button class="primary" id="generateBtn">Generate prompt</button>
-  <button id="copyBtn">📋 Copy prompt</button>
-  <button id="sendBtn" disabled title="configure a provider first">Send to provider</button>
-  <span id="copyStatus"></span>
-  <span id="sendStatus"></span>
+<div class="npp-row">
+  <button type="button" class="npp-btn npp-btn--primary" id="generateBtn" data-i18n="agentprompter.actions.generate">Generate prompt</button>
+  <button type="button" class="npp-btn" id="copyBtn" data-i18n="agentprompter.actions.copy">Copy prompt</button>
+  <button type="button" class="npp-btn" id="sendBtn" disabled data-i18n-attrs="title=agentprompter.actions.sendDisabledTitle" title="configure a provider first" data-i18n="agentprompter.actions.send">Send to provider</button>
+  <span id="copyStatus" role="status"></span>
+  <span id="sendStatus" role="status"></span>
 </div>
 
-<fieldset>
-  <legend>Prompt</legend>
-  <textarea id="promptOut" readonly placeholder="Press &quot;Generate prompt&quot; above."></textarea>
-</fieldset>
+<section class="npp-card">
+  <h2 data-i18n="agentprompter.prompt.heading">Prompt</h2>
+  <textarea id="promptOut" readonly data-i18n-attrs="placeholder=agentprompter.prompt.placeholder" placeholder="Press &quot;Generate prompt&quot; above."></textarea>
+</section>
 
-<fieldset id="responseBox">
-  <legend>Response</legend>
+<section class="npp-card" id="responseBox">
+  <h2 data-i18n="agentprompter.response.heading">Response</h2>
   <textarea id="answer" readonly></textarea>
-  <div class="row">
-    <button id="copyAnswerBtn">📋 Copy response</button>
-    <span id="copyAnswerStatus" style="font-size:12.5px; color:#2a7"></span>
+  <div class="npp-row">
+    <button type="button" class="npp-btn" id="copyAnswerBtn" data-i18n="agentprompter.response.copy">Copy response</button>
+    <span id="copyAnswerStatus" role="status"></span>
   </div>
-</fieldset>
+</section>
+</main>
 
 <script>
 var APP_ID = "__APP__";
@@ -120,19 +115,26 @@ function origin_() {
   return /^https?:$/.test(window.location.protocol) && origin && origin !== 'null' ? origin : null;
 }
 
-async function detectApp() {
-  if (!origin_()) return null;
-  // Prefer app-tree.json: the fully-resolved model, concepts WITH fields. Run-on-demand
-  // (New-AppTreePage.ps1), so it may be absent even when the app is live.
+// app-tree.json: the fully-resolved model, concepts WITH fields. Run-on-demand (New-AppTreePage.ps1), so it may be
+// absent even when the app is live -- and it carries the whole definition, so the server gives it only to the
+// Super user (X-Super-User-Key, O7 / REG-375): with no key typed yet this is null and detectApp() falls back to info.json.
+async function readAppTree() {
   try {
-    var r = await fetch('app-tree.json', { cache: 'no-store' });
+    var r = await fetch('app-tree.json', { headers: authHeaders(), cache: 'no-store' });
     if (r.ok) {
       var doc = await r.json();
       var model = doc.sections && doc.sections.Model;
       return { source: 'app-tree.json', appName: doc.appId || APP_ID || '', context: model || null };
     }
-  } catch (e) { /* fall through to info.json */ }
-  // Always emitted by the core generator -- lighter (concept/flow NAMES only, no fields).
+  } catch (e) { /* unreadable: the caller falls back */ }
+  return null;
+}
+
+async function detectApp() {
+  if (!origin_()) return null;
+  var tree = await readAppTree();
+  if (tree) return tree;
+  // Always emitted by the core generator, open to anyone -- lighter (concept/flow NAMES only, no fields).
   try {
     var r2 = await fetch('info.json', { cache: 'no-store' });
     if (r2.ok) {
@@ -150,30 +152,36 @@ async function detectApp() {
 var detected = null;
 
 function setDetectedNote(text) {
-  document.getElementById('detected').innerHTML = text;
+  document.getElementById('detected').textContent = text;
+}
+
+function describeDetected() {
+  if (detected.source === 'info.json') {
+    return NPDevI18n.t('agentprompter.target.detectedNamesOnly', 'Detected from {source}: {name} (concept and flow names only). For the full model — fields and rules — enter this app’s super user key below and press Check. Not right, or describing a different app? Edit the field below.', { source: detected.source, name: detected.appName });
+  }
+  return NPDevI18n.t('agentprompter.target.detected', 'Detected from {source}: {name}. Not right, or describing a different app? Edit the field below.', { source: detected.source, name: detected.appName });
 }
 
 (async function init() {
+  document.title = NPDevI18n.t('agentprompter.page.title', '{app} - Agent Prompter', { app: document.getElementById('appLabel').textContent });
+  setDetectedNote(NPDevI18n.t('agentprompter.target.detecting', 'detecting…'));
+  setProviderNote(NPDevI18n.t('agentprompter.provider.checking', 'checking…'));
   if (!origin_()) {
     var banner = document.getElementById('offline');
     banner.hidden = false;
-    banner.textContent = 'Opened from a file, not from the running app. Start the app and reload ' +
-      'this page to auto-detect its model -- until then, type an app name below and describe the ' +
-      'change; the prompt just will not include current-model context.';
+    banner.textContent = NPDevI18n.t('agentprompter.target.offline', 'Opened from a file, not from the running app. Start the app and reload this page to auto-detect its model — until then, type an app name below and describe the change; the prompt just will not include current-model context.');
   }
   detected = await detectApp();
   var nameInput = document.getElementById('appName');
   var includeCb = document.getElementById('includeContext');
   if (detected && detected.appName) {
     nameInput.value = detected.appName;
-    setDetectedNote('Detected from <b>' + detected.source + '</b>: <b>' + detected.appName + '</b>. ' +
-      'Not right, or describing a different app? Edit the field below.');
+    setDetectedNote(describeDetected());
     includeCb.checked = !!detected.context;
     includeCb.disabled = !detected.context;
   } else {
     nameInput.value = APP_ID || '';
-    setDetectedNote('Could not detect a running app here. Type a name below, or start this app ' +
-      'and reload -- then this page uses its actual model as context.');
+    setDetectedNote(NPDevI18n.t('agentprompter.target.notDetected', 'Could not detect a running app here. Type a name below, or start this app and reload — then this page uses its actual model as context.'));
     includeCb.checked = false;
     includeCb.disabled = true;
   }
@@ -181,6 +189,7 @@ function setDetectedNote(text) {
 
 var CONTEXT_CHAR_CAP = 60000; // keep the clipboard payload sane for a large app
 
+// The prompt itself is written for the AI tool that receives it, so it stays English (it is data, not page text).
 function buildPrompt() {
   var appName = document.getElementById('appName').value.trim() || 'this app';
   var ask = document.getElementById('ask').value.trim() || '(describe what to build or change above)';
@@ -217,10 +226,10 @@ document.getElementById('copyBtn').addEventListener('click', async function () {
   var status = document.getElementById('copyStatus');
   try {
     await navigator.clipboard.writeText(out.value);
-    status.textContent = 'copied';
+    status.textContent = NPDevI18n.t('agentprompter.copy.done', 'copied');
     setTimeout(function () { status.textContent = ''; }, 2200);
   } catch (e) {
-    status.textContent = 'could not copy -- select the text and copy manually';
+    status.textContent = NPDevI18n.t('agentprompter.copy.failed', 'could not copy — select the text and copy manually');
   }
 });
 
@@ -287,17 +296,17 @@ async function loadProviderConfig(userInitiated) {
     if (r.status === 404) {
       // The controller is absent -- an app generated before this feature existed, or one running
       // with the proxy removed from its supported surface. Not an error the user can fix here.
-      setProviderNote('Live send is not available in this app. Compose and copy instead.');
+      setProviderNote(NPDevI18n.t('agentprompter.provider.unavailable', 'Live send is not available in this app. Compose and copy instead.'));
       return;
     }
     if (r.status === 401 || r.status === 403) {
       setProviderNote(userInitiated
-        ? 'That key was not accepted (' + r.status + '). Check it and press Check again.'
-        : 'Enter this app’s super user key above and press Check to see whether live send is available.');
+        ? NPDevI18n.t('agentprompter.provider.keyRejected', 'That key was not accepted ({status}). Check it and press Check again.', { status: r.status })
+        : NPDevI18n.t('agentprompter.provider.enterKey', 'Enter this app’s super user key above and press Check to see whether live send is available.'));
       return;
     }
     if (!r.ok) {
-      setProviderNote('Could not read the provider configuration (HTTP ' + r.status + '). Compose and copy still work.');
+      setProviderNote(NPDevI18n.t('agentprompter.provider.readFailed', 'Could not read the provider configuration (HTTP {status}). Compose and copy still work.', { status: r.status }));
       return;
     }
     providerConfig = await r.json();
@@ -305,9 +314,9 @@ async function loadProviderConfig(userInitiated) {
     if (!providerConfig.configured || usable.length === 0) {
       var names = (providerConfig.vendors || []).map(function (v) { return v.keyEnvVarName; })
         .filter(function (n) { return !!n; });
-      setProviderNote('Live send is not configured for this app — compose and copy instead. '
-        + '(Operator: copy secrets/agent-proxy.env.example to secrets/agent-proxy.env and set '
-        + (names.length ? 'one of ' + names.join(', ') : 'a provider key') + ', then restart via _ops.)');
+      setProviderNote(names.length
+        ? NPDevI18n.t('agentprompter.provider.notConfiguredNamed', 'Live send is not configured for this app — compose and copy instead. (Operator: copy secrets/agent-proxy.env.example to secrets/agent-proxy.env and set one of {names}, then restart via _ops.)', { names: names.join(', ') })
+        : NPDevI18n.t('agentprompter.provider.notConfigured', 'Live send is not configured for this app — compose and copy instead. (Operator: copy secrets/agent-proxy.env.example to secrets/agent-proxy.env and set a provider key, then restart via _ops.)'));
       return;
     }
     providerConfig.vendors = usable;
@@ -322,25 +331,36 @@ async function loadProviderConfig(userInitiated) {
     onVendorChanged();
     // 'block', not '': clearing the inline style would just re-expose the stylesheet's display:none.
     controls.style.display = 'block';
-    setProviderNote('Ready to send through this app’s server. The provider key stays on the server.');
+    setProviderNote(NPDevI18n.t('agentprompter.provider.ready', 'Ready to send through this app’s server. The provider key stays on the server.'));
     sendBtn.disabled = false;
     sendBtn.title = '';
   } catch (e) {
-    setProviderNote('Could not reach this app’s API (' + e.message + '). Compose and copy still work.');
+    setProviderNote(NPDevI18n.t('agentprompter.provider.unreachable', 'Could not reach this app’s API ({error}). Compose and copy still work.', { error: e.message }));
   }
 }
 
 document.getElementById('vendor').addEventListener('change', onVendorChanged);
-document.getElementById('checkBtn').addEventListener('click', function () { loadProviderConfig(true); });
+// The key typed above also unlocks app-tree.json, so Check upgrades the context from names only to the full model.
+async function upgradeContext() {
+  if (!origin_() || (detected && detected.source === 'app-tree.json')) return;
+  var tree = await readAppTree();
+  if (!tree) return;
+  detected = tree;
+  var includeCb = document.getElementById('includeContext');
+  includeCb.disabled = !detected.context;
+  setDetectedNote(describeDetected());
+}
+
+document.getElementById('checkBtn').addEventListener('click', function () { loadProviderConfig(true); upgradeContext(); });
 
 document.getElementById('sendBtn').addEventListener('click', async function () {
   var vendor = selectedVendor();
   var status = document.getElementById('sendStatus');
   status.className = '';
-  if (!vendor) { status.textContent = 'no provider selected'; return; }
+  if (!vendor) { status.textContent = NPDevI18n.t('agentprompter.send.noProvider', 'no provider selected'); return; }
   if (!document.getElementById('superKey').value.trim()) {
     status.className = 'err';
-    status.textContent = 'a super user key is required to send';
+    status.textContent = NPDevI18n.t('agentprompter.send.keyRequired', 'a super user key is required to send');
     return;
   }
 
@@ -351,7 +371,7 @@ document.getElementById('sendBtn').addEventListener('click', async function () {
 
   var sendBtn = document.getElementById('sendBtn');
   sendBtn.disabled = true;
-  status.textContent = 'sending…';
+  status.textContent = NPDevI18n.t('agentprompter.send.sending', 'sending…');
   try {
     var r = await fetch('api/agent-proxy/generate', {
       method: 'POST',
@@ -369,15 +389,15 @@ document.getElementById('sendBtn').addEventListener('click', async function () {
       // The server's 409 deny reasons are written to be read by an operator ("no API key configured
       // (env var ...)"), so show the reason rather than a generic failure.
       status.className = 'err';
-      status.textContent = 'failed (' + r.status + '): ' + ((body && (body.message || body.error)) || 'see the app log');
+      status.textContent = NPDevI18n.t('agentprompter.send.failed', 'failed ({status}): {reason}', { status: r.status, reason: (body && (body.message || body.error)) || NPDevI18n.t('agentprompter.send.seeLog', 'see the app log') });
       return;
     }
-    document.getElementById('answer').value = body.text || '(the provider returned no text)';
+    document.getElementById('answer').value = body.text || NPDevI18n.t('agentprompter.send.noText', '(the provider returned no text)');
     document.getElementById('responseBox').style.display = 'block';
-    status.textContent = 'answered by ' + body.vendor + ' / ' + body.model;
+    status.textContent = NPDevI18n.t('agentprompter.send.answeredBy', 'answered by {vendor} / {model}', { vendor: body.vendor, model: body.model });
   } catch (e) {
     status.className = 'err';
-    status.textContent = 'send failed: ' + e.message;
+    status.textContent = NPDevI18n.t('agentprompter.send.error', 'send failed: {error}', { error: e.message });
   } finally {
     sendBtn.disabled = false;
   }
@@ -387,10 +407,10 @@ document.getElementById('copyAnswerBtn').addEventListener('click', async functio
   var status = document.getElementById('copyAnswerStatus');
   try {
     await navigator.clipboard.writeText(document.getElementById('answer').value);
-    status.textContent = 'copied';
+    status.textContent = NPDevI18n.t('agentprompter.copy.done', 'copied');
     setTimeout(function () { status.textContent = ''; }, 2200);
   } catch (e) {
-    status.textContent = 'could not copy -- select the text and copy manually';
+    status.textContent = NPDevI18n.t('agentprompter.copy.failed', 'could not copy — select the text and copy manually');
   }
 });
 

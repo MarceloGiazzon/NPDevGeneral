@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>@appName@</title><!-- i18n-ignore: the app's own name, swapped in by ErrorPagesEmitter; the script prefixes the heading -->
+<style>
+  /* Beta 2026-12-08: replaces Spring's Whitelabel Error Page. NOT Mustache: ErrorPagesEmitter copies this file three
+     times (static/error/404.html, 4xx.html, 5xx.html), swapping the variant and app-name tokens and the script's two
+     data slots (texts table, default language).
+     Self-contained on purpose: the file is served as the answer to ANY failing browser request, at the failing URL (so
+     relative links would resolve against it), and an app without the business UI has neither shell.css nor
+     npdev-i18n.js. The palette is shell.css's token set (light, and dark through prefers-color-scheme). */
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8; --surface: #ffffff; --border: #e3e6ec; --text: #1c2333; --muted: #5f6673;
+    --accent: #0b5fff; --on-accent: #ffffff;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --surface: #1b1e24; --border: #2c313b; --text: #e7e9ee; --muted: #9aa2b1;
+      --accent: #6fa8ff; --on-accent: #0b1220;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .25);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
+         background: var(--bg); color: var(--text);
+         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; }
+  .card { width: 28rem; max-width: 100%; padding: 32px 32px 28px; text-align: center;
+          background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+  .code { margin: 0 0 4px; font-size: 3.5rem; font-weight: 700; line-height: 1; color: var(--accent);
+          font-variant-numeric: tabular-nums; }
+  h1 { margin: 0 0 12px; font-size: 1.25rem; font-weight: 600; }
+  p { margin: 0 0 24px; line-height: 1.5; color: var(--muted); }
+  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 20px;
+            border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--on-accent);
+            font-size: .95rem; font-weight: 600; text-decoration: none; }
+  .button:hover { filter: brightness(.92); }
+  .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .app { margin: 20px 0 0; font-size: .8rem; color: var(--muted); }
+  /* One block per variant; the emitter writes which one this copy is. */
+  [data-variant="notFound"] .only-client, [data-variant="notFound"] .only-server,
+  [data-variant="client"] .only-not-found, [data-variant="client"] .only-server,
+  [data-variant="server"] .only-not-found, [data-variant="server"] .only-client { display: none; }
+</style>
+</head>
+<body>
+<main class="card" data-variant="@variant@">
+  <div class="code only-not-found" aria-hidden="true">404</div>
+  <h1 class="only-not-found" data-i18n="pages.error.notFoundTitle">Page not found</h1>
+  <p class="only-not-found" data-i18n="pages.error.notFoundBody">We could not find what you were looking for. The link may be wrong, or the page may have moved.</p>
+  <h1 class="only-client" data-i18n="pages.error.clientTitle">This request could not be completed</h1>
+  <p class="only-client" data-i18n="pages.error.clientBody">Something about the request was not accepted. Go back to the app and try again.</p>
+  <h1 class="only-server" data-i18n="pages.error.serverTitle">Something went wrong</h1>
+  <p class="only-server" data-i18n="pages.error.serverBody">The app ran into a problem while handling your request. Try again in a moment.</p>
+  <a class="button" href="/" data-i18n="pages.error.backToApp">Back to the app</a>
+  <div class="app" id="appName">@appName@</div><!-- i18n-ignore: the app's own name -->
+</main>
+<script>
+(function () {
+  "use strict";
+  // The texts of this page in every shipped language ({ en: { id: text }, pt: { ... } }); the markup above carries
+  // the English text, so a language without an entry simply keeps it.
+  var texts = /*@error-texts*/{}/*@end*/;
+  // The app's own default language, written by ErrorPagesEmitter (the one every other generated page falls back to).
+  var appLanguage = /*@error-default*/"en"/*@end*/;
+
+  // Same order as the other generated pages: the visitor's own choice in the app (the language switch stores it), else
+  // the app's default language, else English. The browser's language is deliberately not consulted.
+  function chosenLanguage() {
+    var candidates = [];
+    try { candidates.push(localStorage.getItem("npdev.ui.locale") || ""); } catch (ignored) { /* storage can be blocked */ }
+    candidates.push(appLanguage);
+    for (var i = 0; i < candidates.length; i++) {
+      var language = String(candidates[i]).split("-")[0].toLowerCase();
+      if (language && texts[language]) { return language; }
+    }
+    return "en";
+  }
+
+  var language = chosenLanguage();
+  var table = texts[language] || {};
+  document.documentElement.setAttribute("lang", language);
+  var nodes = document.querySelectorAll("[data-i18n]");
+  for (var i = 0; i < nodes.length; i++) {
+    var text = table[nodes[i].getAttribute("data-i18n")];
+    if (text) { nodes[i].textContent = text; }
+  }
+  // The visible heading of this variant names the tab.
+  var headings = document.querySelectorAll("h1");
+  var heading = null;
+  for (var h = 0; h < headings.length; h++) {
+    if (headings[h].offsetParent !== null) { heading = headings[h]; break; }
+  }
+  document.title = (heading ? heading.textContent : "") + " — " + document.getElementById("appName").textContent;
+})();
+</script>
+</body>
+</html>

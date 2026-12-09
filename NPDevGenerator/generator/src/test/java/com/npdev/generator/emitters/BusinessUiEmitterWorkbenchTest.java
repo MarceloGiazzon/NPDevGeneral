@@ -76,6 +76,11 @@ public class BusinessUiEmitterWorkbenchTest {
         assertFalse(html.contains("--np-accent:#2b6cb0"), "no competing accent token");
         assertFalse(html.contains("src=\"/shell.js\""), "the workbench stays a standalone page (no shell.js chrome)");
 
+        // LOTE 3 (390px): the selection list and the items-region table scroll in their own box, never the page.
+        assertTrue(html.contains(".tbl-scroll{overflow-x:auto"), "the scroll box style is there");
+        assertTrue(html.contains("listScroll.append(tbl); host.append(listScroll);"), "the selection list sits in it");
+        assertTrue(html.contains("itemsScroll.append(tbl); ib.append(itemsScroll);"), "the items-region table sits in it");
+
         // Move 6 Move D: every generated workbench page ships the mounted-component machinery
         // unconditionally (an app using none of it never even calls these), so a model that later
         // adds transaction.regions gets it without a generator change.

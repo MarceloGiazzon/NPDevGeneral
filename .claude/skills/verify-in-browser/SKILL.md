@@ -15,7 +15,7 @@ proof for UI/runtime changes; tests alone don't exercise the generated page.
 ## Non-negotiable gotchas (each has burned a session before)
 - **Navigate to `http://127.0.0.1:<port>`, NOT `localhost`.** The SSRF allowlist + browser context
   resolve `127.0.0.1`; `localhost` is rejected/flaky. (`scrapforai-localhost-127`)
-- **Authenticate before asserting content:** fill the `#apiKey` field and reload first. The initial
+- **Authenticate before asserting content:** a fresh browser shows a sign-in card; fill its `#apiKey` field and reload first. The initial
   unauthenticated page load emits benign `401`s — not failures.
 - **`Assert-RoutineGreen` treats any `console.error` as failure**, but two are benign and expected:
   a `theme.css` 404 (apps with no custom theme get this by design) and the pre-auth `401`s above.

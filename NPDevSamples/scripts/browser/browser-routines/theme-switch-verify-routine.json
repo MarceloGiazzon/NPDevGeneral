@@ -37,14 +37,25 @@
     },
     {
       "action": "waitForSelector",
-      "selector": ".np-display > button",
+      "selector": ".npdev-usermenu-trigger",
       "state": "visible",
-      "label": "The Display menu is offered (ui.theme.choices and ui.a11y.menu are set)"
+      "label": "The account menu is offered (T8: Appearance is an entry of it)"
     },
     {
       "action": "click",
-      "selector": ".np-display > button",
-      "label": "Open the Display menu"
+      "selector": ".npdev-usermenu-trigger",
+      "label": "Open the account menu"
+    },
+    {
+      "action": "waitForSelector",
+      "selector": ".npdev-usermenu-appearance",
+      "state": "visible",
+      "label": "The Appearance entry is offered (ui.theme.choices and ui.a11y.menu are set)"
+    },
+    {
+      "action": "click",
+      "selector": ".npdev-usermenu-appearance",
+      "label": "Open the Display panel inside the menu"
     },
     {
       "action": "waitForSelector",

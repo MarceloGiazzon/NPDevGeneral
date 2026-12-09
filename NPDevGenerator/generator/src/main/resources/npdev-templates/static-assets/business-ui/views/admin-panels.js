@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("adminPanels", function (host) {
     const {
-      BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, openModal, render, sectionId, setStatus, state, text, textCell, visibleConcepts
+      BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, notify, openModal, render, renderReadFailure, sectionId, setStatus, state, text, textCell, visibleConcepts
     } = host;
     const PROMOTION_STAGES = ["S0_IDEA", "S1_DECLARED", "S2_GENERATED", "S3_CUSTOMIZED", "S4_RUNNABLE",
       "S5_TESTED", "S6_EVIDENCE_BACKED", "S7_RELEASE_APPROVED", "S8_RELEASED"];
@@ -19,6 +19,9 @@
     // Read-only "app store" view of every built-in platform pack the generator found on disk,
     // and whether internal.tables composed it into this app.
     async function loadStore() {
+      // B12: one attempt per open (the Refresh button calls this again); a failing read must not re-fire on every render.
+      state.store.attempted = true;
+      state.store.loadError = null;
       state.store.loading = true;
       render();
       try {
@@ -37,7 +40,7 @@
         }
         setStatus(NPDevI18n.t("admin.store.catalogLoaded", "Pack catalog loaded."), false);
       } catch (error) {
-        setStatus(error.message, true);
+        state.store.loadError = error;
       }
       state.store.loading = false;
       render();
@@ -51,7 +54,7 @@
           headers: headers()
         });
         state.store.installedIntents[alias] = Boolean(payload.configWritten);
-        setStatus(payload.message || NPDevI18n.t("admin.store.installRecorded", "Install intent recorded."), false);
+        notify(payload.message || NPDevI18n.t("admin.store.installRecorded", "Install intent recorded."), false);
         render();
       } catch (error) {
         setStatus(error.message, true);
@@ -119,7 +122,7 @@
                   + "/fields/" + encodeURIComponent(field.name),
                 { method: "PUT", headers: headers(), body: JSON.stringify({ type: newType, enumValues: enumValues }) }
               );
-              setStatus(result.message || NPDevI18n.t("admin.store.fieldUpdated", "Field updated."), false);
+              notify(result.message || NPDevI18n.t("admin.store.fieldUpdated", "Field updated."), false);
               field.type = newType;
               refresh();
             } catch (error) {
@@ -136,7 +139,7 @@
                   + "/fields/" + encodeURIComponent(field.name),
                 { method: "DELETE", headers: headers() }
               );
-              setStatus(result.message || NPDevI18n.t("admin.store.fieldRemoved", "Field removed."), false);
+              notify(result.message || NPDevI18n.t("admin.store.fieldRemoved", "Field removed."), false);
               const index = concept.fields.indexOf(field);
               if (index !== -1) { concept.fields.splice(index, 1); }
               refresh();
@@ -178,7 +181,7 @@
               "/api/admin/packs/" + encodeURIComponent(pack.alias) + "/concepts/" + encodeURIComponent(concept.name) + "/fields",
               { method: "POST", headers: headers(), body: JSON.stringify({ name: newFieldName, type: addTypeSelect.value, enumValues: enumValues }) }
             );
-            setStatus(result.message || NPDevI18n.t("admin.store.fieldAdded", "Field added."), false);
+            notify(result.message || NPDevI18n.t("admin.store.fieldAdded", "Field added."), false);
             if (!Array.isArray(concept.fields)) { concept.fields = []; }
             concept.fields.push({ name: newFieldName, type: addTypeSelect.value });
             refresh();
@@ -340,8 +343,14 @@
       header.appendChild(actions);
       section.appendChild(header);
 
-      if (!state.store.loaded && !state.store.loading) {
+      if (!state.store.loaded && !state.store.loading && !state.store.attempted) {
         loadStore();
+      }
+      if (state.store.loadError && !state.store.loading) {
+        const failure = document.createElement("div");
+        renderReadFailure(failure, state.store.loadError, { retry: loadStore });
+        section.appendChild(failure);
+        return section;
       }
       if (state.store.loaded && !state.store.discoverable) {
         const note = document.createElement("p");
@@ -537,7 +546,7 @@
             headers: headers(),
             body: JSON.stringify(payload)
           });
-          setStatus(result.message || (result.exported ? NPDevI18n.t("admin.export.done", "Exported.") : NPDevI18n.t("admin.export.notDone", "Not exported.")), !result.exported);
+          notify(result.message || (result.exported ? NPDevI18n.t("admin.export.done", "Exported.") : NPDevI18n.t("admin.export.notDone", "Not exported.")), !result.exported);
           if (result.exported) {
             loadStore();
           }
@@ -562,6 +571,9 @@
     // The semantic graph (P2.2) is fetched separately and never cached into a box -- every "Why?"
     // answer is a live filter over graph.edges, not a string baked in ahead of time.
     async function loadBoxView() {
+      // B12: one attempt per open (the Refresh button calls this again); a failing read must not re-fire on every render.
+      state.boxView.attempted = true;
+      state.boxView.loadError = null;
       state.boxView.loading = true;
       render();
       try {
@@ -581,7 +593,7 @@
         state.boxView.loaded = true;
         setStatus(NPDevI18n.t("admin.box.loaded", "Box Inspector loaded."), false);
       } catch (error) {
-        setStatus(error.message, true);
+        state.boxView.loadError = error;
       }
       state.boxView.loading = false;
       render();
@@ -958,8 +970,14 @@
       header.appendChild(actions);
       section.appendChild(header);
 
-      if (!state.boxView.loaded && !state.boxView.loading) {
+      if (!state.boxView.loaded && !state.boxView.loading && !state.boxView.attempted) {
         loadBoxView();
+      }
+      if (state.boxView.loadError && !state.boxView.loading) {
+        const failure = document.createElement("div");
+        renderReadFailure(failure, state.boxView.loadError, { retry: loadBoxView });
+        section.appendChild(failure);
+        return section;
       }
 
       // Application Box: the root of the hierarchy every Module/Concept box below belongs to.
@@ -1071,6 +1089,9 @@
     // returns the current accepted stage AND the full append-only history (including past REJECTED
     // attempts) in one call, so a single load covers both the status line and the audit table.
     async function loadPromotion() {
+      // B12: one attempt per open (the Refresh button calls this again); a failing read must not re-fire on every render.
+      state.promotion.attempted = true;
+      state.promotion.loadError = null;
       state.promotion.loading = true;
       render();
       try {
@@ -1080,13 +1101,12 @@
         state.promotion.loaded = true;
         setStatus(NPDevI18n.t("admin.promotion.loaded", "Promotion state loaded."), false);
       } catch (error) {
-        setStatus(error.message, true);
+        state.promotion.loadError = error;
       }
       // A completed attempt (success OR failure) must not auto-retry. On in-memory-storage apps
       // /api/admin/promotion returns 503 and never sets loaded=true, which previously made
       // renderPromotionPanel()'s auto-load guard re-trigger loadPromotion() on every render -- an
       // unbounded loop. The Refresh button (which calls loadPromotion directly) is unaffected.
-      state.promotion.attempted = true;
       state.promotion.loading = false;
       render();
     }
@@ -1102,7 +1122,7 @@
           headers: headers(),
           body: JSON.stringify({ stage: stage, evidence: evidence })
         });
-        setStatus(NPDevI18n.t("admin.promotion.advanced", "Promotion advanced to {stage}.", { stage: stage }), false);
+        notify(NPDevI18n.t("admin.promotion.advanced", "Promotion advanced to {stage}.", { stage: stage }), false);
       } catch (error) {
         setStatus(error.message, true);
       } finally {
@@ -1136,6 +1156,12 @@
 
       if (!state.promotion.loaded && !state.promotion.loading && !state.promotion.attempted) {
         loadPromotion();
+      }
+      if (state.promotion.loadError && !state.promotion.loading) {
+        const failure = document.createElement("div");
+        renderReadFailure(failure, state.promotion.loadError, { retry: loadPromotion });
+        section.appendChild(failure);
+        return section;
       }
 
       const status = document.createElement("p");

@@ -70,6 +70,18 @@ class ModelAuthoringEmitterTest {
                 "Remove field", "Remove state", "Delete concept")) {
             assertTrue(html.contains(action), "Expected editing action \"" + action + "\":\n" + html);
         }
+
+        // LOTE 3 (O1): the page wears the shared peripheral-page style, theme and way back to the app, and its static
+        // labels come from the catalogue; the catalogue script carries an attribute so the first BARE script is still
+        // the page's own (the tests below split the page there).
+        assertTrue(html.contains("href=\"/np-page.css\""), "Expected the shared page stylesheet:\n" + html);
+        assertTrue(html.contains("<a class=\"npp-back\" data-np-back href=\"/\""), "Expected the back-to-app link:\n" + html);
+        assertTrue(html.contains("<script data-np=\"i18n\">NPDevI18n.use("), "Expected the inline text catalogue:\n" + html);
+        assertTrue(html.contains("\"modelauthoring.add.concept\"") && html.contains("\"pages.chrome.backToApp\""),
+                "Expected the page's own ids and the shared back-link id in the catalogue:\n" + html);
+        assertTrue(html.contains("Adicionar conceito"), "Expected the Portuguese catalogue to travel with the page:\n" + html);
+        assertTrue(html.indexOf("<script data-np=\"i18n\">") < html.indexOf("<script>"),
+                "The catalogue script must come before the page's own bare script:\n" + html);
     }
 
     /**

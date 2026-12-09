@@ -342,6 +342,7 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             "form-inputs.js",
             "csv-io.js",
             "declared-panels.js",
+            "home.js",
             "views.css"
     );
 
@@ -605,6 +606,10 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             Map<String, Object> node = new LinkedHashMap<>();
             node.put("conceptName", concept.getName());
             node.put("displayName", displayName(concept));
+            if (concept.getOrigin() != null && concept.getOrigin().packId() != null && !concept.getOrigin().packId().isBlank()) {
+                // T6 (UI review 2026-12-08): the pack the concept came from, so the sidebar can group a large app by pack.
+                node.put("origin", concept.getOrigin().packId());
+            }
             // REG-353: the concept's name per language (a pack's catalogue translation or the author's own label map), so the
             // screen title, menu and sentences that name it follow the visitor's language like the field labels do.
             if (concept.getUi() != null && concept.getUi().getLabelLocales() != null && !concept.getUi().getLabelLocales().isEmpty()) {
@@ -887,25 +892,120 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                 .filter(BusinessUiEmitter::isShowInUi)
                 .map(CompiledField::getName)
                 .toList();
-        List<String> columns = declaredColumns == null || declaredColumns.isEmpty()
-                ? shown
-                : declaredColumns.stream().filter(shown::contains).toList();
-        Map<String, Object> sort = new LinkedHashMap<>();
-        sort.put("field", idField.getName());
-        sort.put("direction", "asc");
+        boolean columnsDeclared = declaredColumns != null && !declaredColumns.isEmpty();
+        List<String> columns = columnsDeclared
+                ? declaredColumns.stream().filter(shown::contains).toList()
+                : shown;
 
         Map<String, Object> list = new LinkedHashMap<>();
         list.put("columns", columns);
-        if ((declaredColumns == null || declaredColumns.isEmpty()) && columns.size() > DEFAULT_COLUMN_BUDGET) {
-            // Column budget: key present only when it trims something, so a small concept's manifest is unchanged.
-            // The UI opens with these and keeps the rest one click away in the Columns toggle.
-            list.put("defaultColumns", columns.subList(0, DEFAULT_COLUMN_BUDGET));
+        if (!columnsDeclared) {
+            // Column budget: key present only when it trims something. The UI opens with these and keeps the rest one
+            // click away in the Columns toggle. A generated UUID key means nothing to the person reading the list, so
+            // it is the first column to go (T5, UI review 2026-12-08); a natural key (string/number id) stays.
+            List<String> opening = hidesUuidIdColumn(idField)
+                    ? columns.stream().filter(name -> !name.equals(idField.getName())).toList()
+                    : columns;
+            if (opening.isEmpty()) {
+                opening = columns;
+            }
+            if (opening.size() > DEFAULT_COLUMN_BUDGET) {
+                opening = opening.subList(0, DEFAULT_COLUMN_BUDGET);
+            }
+            if (opening.size() < columns.size()) {
+                list.put("defaultColumns", opening);
+            }
         }
-        list.put("defaultSort", sort);
+        list.put("defaultSort", defaultSort(concept, idField));
         list.put("pageSize", 20);
         list.put("maxPageSize", 100);
         list.put("filterMode", "bounded-in-memory-v1");
         return list;
+    }
+
+    /** True for a generated UUID key: the list opens without that column (the Columns toggle brings it back). */
+    private static boolean hidesUuidIdColumn(CompiledField idField) {
+        return "uuid".equals(manifestType(idField));
+    }
+
+    /**
+     * The order a list opens in (T5, UI review 2026-12-08). A UUID is random to the person reading the list, so the
+     * order is, first match wins: the concept's own {@code ui.defaultSort} ({@code "-field"}, {@code "field desc"},
+     * {@code "field asc"}, {@code "field"}); else a date/datetime field, newest first (a created-like name, then an
+     * updated-like one, then the first one declared); else the display/label field A-Z; else the id.
+     * Derived from declared order only, so the manifest stays byte-stable.
+     */
+    private static Map<String, Object> defaultSort(CompiledConcept concept, CompiledField idField) {
+        String field = idField.getName();
+        String direction = "asc";
+        Optional<Map.Entry<String, String>> declared = declaredDefaultSort(concept);
+        if (declared.isPresent()) {
+            field = declared.get().getKey();
+            direction = declared.get().getValue();
+        } else {
+            CompiledField temporal = naturalTemporalField(concept);
+            if (temporal != null) {
+                field = temporal.getName();
+                direction = "desc";
+            } else {
+                CompiledField labelField = fieldByName(concept, inferReferenceDisplayField(concept));
+                if (labelField != null && !labelField.isId() && isSortable(labelField) && isShowInUi(labelField)) {
+                    field = labelField.getName();
+                }
+            }
+        }
+        Map<String, Object> sort = new LinkedHashMap<>();
+        sort.put("field", field);
+        sort.put("direction", direction);
+        return sort;
+    }
+
+    /** The concept's declared {@code ui.defaultSort} as (existing sortable field, asc|desc), or empty when absent/unknown. */
+    private static Optional<Map.Entry<String, String>> declaredDefaultSort(CompiledConcept concept) {
+        String raw = concept.getUi() == null ? null : concept.getUi().getDefaultSort();
+        if (raw == null || raw.isBlank()) {
+            return Optional.empty();
+        }
+        String text = raw.trim();
+        String direction = "asc";
+        if (text.startsWith("-")) {
+            direction = "desc";
+            text = text.substring(1).trim();
+        } else if (text.startsWith("+")) {
+            text = text.substring(1).trim();
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(" desc")) {
+            direction = "desc";
+            text = text.substring(0, text.length() - 5).trim();
+        } else if (lower.endsWith(" asc")) {
+            text = text.substring(0, text.length() - 4).trim();
+        }
+        for (CompiledField field : concept.getFieldsInDeclaredOrder()) {
+            if (field.getName().equalsIgnoreCase(text) && isSortable(field)) {
+                return Optional.of(Map.entry(field.getName(), direction));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The date/datetime field a list sorts by, newest first: created-like, then updated-like, then the first declared. */
+    private static CompiledField naturalTemporalField(CompiledConcept concept) {
+        CompiledField best = null;
+        int bestRank = Integer.MAX_VALUE;
+        for (CompiledField field : concept.getFieldsInDeclaredOrder()) {
+            String type = manifestType(field);
+            if (field.isId() || !("date".equals(type) || "datetime".equals(type)) || !isShowInUi(field)) {
+                continue;
+            }
+            String name = field.getName().toLowerCase(Locale.ROOT);
+            int rank = name.contains("creat") ? 0 : (name.contains("updat") || name.contains("modif") ? 1 : 2);
+            if (rank < bestRank) {
+                best = field;
+                bestRank = rank;
+            }
+        }
+        return best;
     }
 
     private static CompiledField idField(CompiledConcept concept) {

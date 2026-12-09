@@ -136,8 +136,8 @@
       wrap.appendChild(table);
       body.appendChild(wrap);
       openModal(isDelete
-        ? NPDevI18n.t("panels.bulk.resultsTitleDelete", "Delete results -- {concept}", { concept: concept.displayName })
-        : NPDevI18n.t("panels.bulk.resultsTitleSetField", "Set field results -- {concept}", { concept: concept.displayName }), body);
+        ? NPDevI18n.t("panels.bulk.resultsTitleDelete", "Delete results — {concept}", { concept: concept.displayName })
+        : NPDevI18n.t("panels.bulk.resultsTitleSetField", "Set field results — {concept}", { concept: concept.displayName }), body);
     }
 
 
@@ -246,7 +246,7 @@
       actions.appendChild(applyButton);
       body.appendChild(actions);
 
-      openModal(NPDevI18n.t("panels.bulk.setFieldTitle", "Set field -- {concept}", { concept: concept.displayName }), body);
+      openModal(NPDevI18n.t("panels.bulk.setFieldTitle", "Set field — {concept}", { concept: concept.displayName }), body);
     }
 
 
@@ -337,7 +337,7 @@
       const picked = selectedExport(concept, panel);
       if (!picked.rows.length) { return; }
       downloadCsv(buildCsv(picked.columns, picked.rows), csvFilenameFor(concept).replace(/\.csv$/, "-selected.csv"));
-      setStatus(NPDevI18n.t("panels.bulk.statusDownloaded", "{count} selected row(s) downloaded.", { count: picked.rows.length }), false);
+      notify(NPDevI18n.t("panels.bulk.statusDownloaded", "{count} selected row(s) downloaded.", { count: picked.rows.length }), false);
     }
 
 
@@ -349,6 +349,10 @@
       if (!ids.length) { return null; }
       const bar = document.createElement("div");
       bar.className = "bulk-actions-bar";
+      // B14: a named group, so assistive tech announces "Actions for the selected rows" on entry. (No
+      // live region: the bar is rebuilt on every render, which makes announcements unreliable.)
+      bar.setAttribute("role", "group");
+      bar.setAttribute("aria-label", NPDevI18n.t("panels.bulk.barLabel", "Actions for the selected rows"));
       const count = document.createElement("span");
       count.className = "bulk-actions-count";
       count.textContent = NPDevI18n.t("panels.bulk.selectedCount", "{count} selected", { count: ids.length });

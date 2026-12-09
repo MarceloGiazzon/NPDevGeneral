@@ -204,6 +204,7 @@ try {
         "theme-a11y-dark-verify-routine.json"          = @{}
         "theme-a11y-high-contrast-verify-routine.json" = @{}
         "i18n-pt-verify-routine.json"                  = @{}  # REG-349: leaves the profile as found
+        "home-verify-routine.json"                     = @{}  # N2: the Home screen (read-only)
     }
     $routineOrder = @(
         "list-verify-routine.json",
@@ -217,7 +218,8 @@ try {
         "theme-switch-verify-routine.json",
         "theme-a11y-dark-verify-routine.json",
         "theme-a11y-high-contrast-verify-routine.json",
-        "i18n-pt-verify-routine.json"
+        "i18n-pt-verify-routine.json",
+        "home-verify-routine.json"
     )
     $routineDir = Join-Path $repoRoot "NPDevSamples\scripts\browser\browser-routines"
     $evidenceDir = Join-Path (Join-Path $outputRoot "RunOutput") "browser"

@@ -102,7 +102,8 @@
     body.appendChild(load);
     section.appendChild(body);
 
-    load.addEventListener("click", async function () {
+    load.addEventListener("click", showHistory);
+    async function showHistory() {
       body.textContent = NPDevI18n.t("views.history.loading", "Loading…");
       var params = new URLSearchParams();
       params.set("resourceType", String(ctx.concept.conceptName).toUpperCase());
@@ -112,12 +113,17 @@
         var rows = await ctx.helpers.fetchJson("/api/audit?" + params.toString(), { method: "GET", headers: ctx.helpers.headers() });
         renderEntries(ctx, Array.isArray(rows) ? rows : [], body);
       } catch (error) {
-        body.textContent = error && error.status === 403
-          ? NPDevI18n.t("views.history.forbidden", "Change history is visible to users with the audit permission.")
-          : NPDevI18n.t("views.history.loadFailed", "Could not load history: {message}",
+        if (error && error.status === 403) {
+          body.textContent = NPDevI18n.t("views.history.forbidden", "Change history is visible to users with the audit permission.");
+        } else if (ctx.helpers.renderReadFailure) {
+          // B12: the shared read-failure state, with Try again re-running this read.
+          ctx.helpers.renderReadFailure(body, error, { retry: showHistory });
+        } else {
+          body.textContent = NPDevI18n.t("views.history.loadFailed", "Could not load history: {message}",
             { message: error && error.message ? error.message : NPDevI18n.t("views.history.errorWord", "error") });
+        }
       }
-    });
+    }
     return section;
   }
 

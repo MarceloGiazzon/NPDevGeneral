@@ -25,10 +25,13 @@
     return e;
   }
 
-  var button = el("button", "npdev-shell-bell", "🔔");
+  // A13: the shared top-bar icon (NPDevShell.icon); the text glyph stays only as the fallback for a shell
+  // that predates the icon set.
+  var button = el("button", "npdev-shell-bell npdev-shell-iconbtn", shell.icon ? null : "🔔");
   button.type = "button";
   button.title = NPDevI18n.t("shell.bell.title", "Notifications");
   button.setAttribute("aria-label", NPDevI18n.t("shell.bell.title", "Notifications"));
+  if (shell.icon) button.appendChild(shell.icon("bell"));
   var badge = el("span", "npdev-shell-bell-count");
   badge.hidden = true;
   button.appendChild(badge);

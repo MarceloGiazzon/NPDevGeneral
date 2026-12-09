@@ -31,7 +31,7 @@
 
   function setMessage(text, isError) {
     messageBox.textContent = text || "";
-    messageBox.style.color = isError ? "var(--np-accent)" : "";
+    messageBox.style.color = isError ? "var(--np-negative)" : "";
   }
 
   function el(tag, className, text) {
@@ -110,7 +110,7 @@
       tr.appendChild(cell(ms(row.waitMs.medianMs)));
       tr.appendChild(cell(row.elapsedMs.count));
       var barCell = el("td", "bar-cell");
-      var bar = el("span", "bar");
+      var bar = el("span", "histo-bar");
       bar.style.width = Math.max(2, Math.round(100 * row.elapsedMs.medianMs / top)) + "%";
       barCell.appendChild(bar);
       tr.appendChild(barCell);

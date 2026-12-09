@@ -46,6 +46,7 @@ ROOT = Path(__file__).resolve().parents[2]
 THEMES_DIR = ROOT / "NPDevContract" / "themes"
 SEASONS_DIR = ROOT / "NPDevSamples" / "themes" / "seasons"
 TOKENS_CSS = ROOT / "NPDevManager" / "ui" / "tokens.css"
+SHELL_CSS = ROOT / "NPDevGenerator" / "generator" / "src" / "main" / "resources" / "npdev-templates" / "shell.css.mustache"
 
 # The validator lives in NPDevCli (REG-323 T4.3): the relay checks a browser AI's theme with it BEFORE writing it, so one
 # module serves both callers. The four-place key rule (theme-allowed-keys-four-place) now names that module.
@@ -80,6 +81,97 @@ def check_all_themes() -> list[str]:
     missing = BUILT_IN_IDS - seen
     if missing:
         failures.append(f"built-in themes missing: {sorted(missing)}")
+    return failures
+
+
+# C4 (UI review 2026-12-09): the default shell derives three colours from whatever theme is active instead of hard-coding
+# them, so the claim "every built-in theme keeps its contrast" has to be re-proved whenever the formula changes. The
+# formulas are read from the shell's token block (one source), so editing a percentage in the CSS re-runs this sweep.
+DERIVED_FORMULAS = {
+    # token: (mixed-in colour var, base colour var) -- `color-mix(in srgb, <first> N%, <second>)`
+    "--np-grid-head-bg": ("--np-text", "--np-surface"),
+    "--np-grid-head-text": ("--np-text", "--np-surface"),
+    "--np-page-head-bg": ("--np-accent", "--np-surface"),
+}
+DERIVED_FLOOR = 4.5
+# The active sidebar link: label = the accent pulled N% toward the body text, over a row tinted with the accent (M% over the surface).
+NAV_ACTIVE_RULE = re.compile(r"\.npdev-shell-sidebar a\.active \{\s*background: color-mix\(in srgb, var\(--np-accent\) (\d+)%, transparent\);"
+                             r"\s*color: color-mix\(in srgb, var\(--np-accent\) (\d+)%, var\(--np-text\)\);")
+
+
+def _srgb_lin(channel: int) -> float:
+    c = channel / 255
+    return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _luminance(hex_color: str) -> float:
+    n = int(hex_color[1:], 16)
+    return 0.2126 * _srgb_lin((n >> 16) & 255) + 0.7152 * _srgb_lin((n >> 8) & 255) + 0.0722 * _srgb_lin(n & 255)
+
+
+def _ratio(a: str, b: str) -> float:
+    la, lb = _luminance(a), _luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def _mix(top: str, base: str, weight: float) -> str:
+    """CSS `color-mix(in srgb, top W%, base)`: a straight mix of the sRGB bytes."""
+    a, b = int(top[1:], 16), int(base[1:], 16)
+    return "#%02x%02x%02x" % tuple(round(((a >> s) & 255) * weight + ((b >> s) & 255) * (1 - weight)) for s in (16, 8, 0))
+
+
+def derived_percentages(shell_css: str) -> tuple[dict[str, float], list[str]]:
+    percentages: dict[str, float] = {}
+    failures: list[str] = []
+    for token, (top, base) in DERIVED_FORMULAS.items():
+        match = re.search(re.escape(token) + r":\s*color-mix\(in srgb,\s*var\((--np-[a-z-]+)\)\s+(\d+(?:\.\d+)?)%,\s*var\((--np-[a-z-]+)\)\)\s*;",
+                          shell_css)
+        if not match:
+            failures.append(f"shell.css.mustache: {token} is no longer `color-mix(in srgb, var({top}) N%, var({base}))` -- "
+                            f"re-prove the contrast of the new formula here before changing its shape")
+        elif (match.group(1), match.group(3)) != (top, base):
+            failures.append(f"shell.css.mustache: {token} mixes {match.group(1)} over {match.group(3)}, expected {top} over {base}")
+        else:
+            percentages[token] = float(match.group(2)) / 100
+    return percentages, failures
+
+
+def check_derived_tokens(shell_css: str | None = None) -> list[str]:
+    """Table head text on head, and text / muted text / accent on the page-header band, over every colour set (light and
+    dark) of every built-in theme: >= 4.5:1, computed from the formulas the shell CSS really declares."""
+    if shell_css is None:
+        if not SHELL_CSS.exists():
+            return [f"{SHELL_CSS.relative_to(ROOT)} does not exist"]
+        shell_css = SHELL_CSS.read_text(encoding="utf-8")
+    percentages, failures = derived_percentages(shell_css)
+    nav = NAV_ACTIVE_RULE.search(shell_css)
+    if percentages and not nav:
+        failures.append("shell.css.mustache: the `.npdev-shell-sidebar a.active` rule is no longer an accent tint with a label of "
+                        "`color-mix(in srgb, var(--np-accent) N%, var(--np-text))` -- re-prove its contrast here before changing its shape")
+    if failures:
+        return failures
+    for path in sorted(THEMES_DIR.glob("*.json")):
+        if path.name == "theme.schema.json":
+            continue
+        theme = json.loads(path.read_text(encoding="utf-8"))
+        if theme.get("id") not in BUILT_IN_IDS:
+            continue
+        sets = [("colors", theme["colors"])]
+        if theme.get("darkColors"):
+            sets.append(("darkColors", theme["darkColors"]))
+        for set_name, c in sets:
+            head = _mix(c["text"], c["surface"], percentages["--np-grid-head-bg"])
+            head_text = _mix(c["text"], c["surface"], percentages["--np-grid-head-text"])
+            band = _mix(c["accent"], c["surface"], percentages["--np-page-head-bg"])
+            nav_bg = _mix(c["accent"], c["surface"], int(nav.group(1)) / 100)
+            nav_fg = _mix(c["accent"], c["text"], int(nav.group(2)) / 100)
+            for label, fg, bg in (("table head text on head", head_text, head), ("text on page-header band", c["text"], band),
+                                  ("active sidebar link label on its tinted row", nav_fg, nav_bg),
+                                  ("muted text on page-header band", c["textMuted"], band),
+                                  ("accent on page-header band", c["accent"], band)):
+                ratio = _ratio(fg, bg)
+                if ratio < DERIVED_FLOOR:
+                    failures.append(f"{path.name}: {set_name}: derived {label} ({fg} on {bg}) is {ratio:.2f}:1, needs {DERIVED_FLOOR}:1")
     return failures
 
 
@@ -215,7 +307,12 @@ def self_test() -> bool:
     if not validate(base, strict=True):
         print("SELF-TEST FAILED: npdev-light should NOT meet the 7:1 floor, so strict mode is not strict")
         return False
-    print("Self-test: low contrast is named by pair, hostile CSS is refused, strict mode is strict -- OK")
+    planted = (SHELL_CSS.read_text(encoding="utf-8") if SHELL_CSS.exists() else "").replace(
+        "--np-grid-head-text: color-mix(in srgb, var(--np-text) 80%", "--np-grid-head-text: color-mix(in srgb, var(--np-text) 40%")
+    if check_derived_tokens("") == [] or not any("table head text on head" in e for e in check_derived_tokens(planted)):
+        print("SELF-TEST FAILED: a weakened derived-token formula was not named by the C4 sweep")
+        return False
+    print("Self-test: low contrast is named by pair, hostile CSS is refused, strict mode is strict, a weak derived formula is named -- OK")
     return True
 
 
@@ -240,6 +337,8 @@ def main() -> int:
     failures += check_all_themes()
     print(f"  {len(theme_files())} theme files checked (structure + contrast)")
     failures += check_tokens_css_defaults()
+    failures += check_derived_tokens()
+    print("  derived default-shell tokens (table head, page-header band): contrast swept over every built-in colour set")
     failures += check_engine_test()
     if failures:
         print(f"\nFAILED: {len(failures)} problem(s):")

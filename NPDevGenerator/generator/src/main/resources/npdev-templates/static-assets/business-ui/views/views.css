@@ -36,7 +36,7 @@
 
 .history-head {
   color: var(--np-text-muted);
-  font-size: 12.5px;
+  font-size: var(--np-text-sm, 12.5px);
 }
 
 .history-changes th {
@@ -68,7 +68,7 @@
 
 .comment-head {
   color: var(--np-text-muted);
-  font-size: 12.5px;
+  font-size: var(--np-text-sm, 12.5px);
 }
 
 .comment-body {
@@ -88,7 +88,7 @@
 
 .comment-status {
   color: var(--np-text-muted);
-  font-size: 12.5px;
+  font-size: var(--np-text-sm, 12.5px);
   margin-top: 4px;
 }
 
@@ -262,7 +262,7 @@
   text-align: left;
   font-size: 12px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--np-radius-sm, 4px);
   background: color-mix(in srgb, var(--np-accent) 14%, var(--np-surface));
   color: var(--np-text);
   margin-top: 2px;
@@ -285,7 +285,7 @@
   }
 
   .calendar-chip {
-    font-size: 11px;
+    font-size: var(--np-text-xs, 11px);
   }
 }
 /* UI-8: language switch in the shell top bar (views/locale.js). */
@@ -297,3 +297,370 @@
   background: var(--np-surface);
   color: var(--np-text);
 }
+/* B8: the wrapper only matters on a phone, where the select becomes a globe + short code (locale.js). */
+.npdev-shell-locale-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.npdev-shell-locale-short {
+  display: none;
+}
+@media (max-width: 480px) {
+  .npdev-shell-locale-short {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 40px;
+    height: var(--np-control-h);
+    padding: 0 6px;
+    box-sizing: border-box;
+    border: 1px solid var(--np-border);
+    border-radius: var(--np-radius);
+    background: var(--np-surface);
+    color: var(--np-text);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .npdev-shell-locale-short::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    box-sizing: border-box;
+    background: linear-gradient(currentColor, currentColor) center / 1.5px 100% no-repeat,
+      linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat;
+  }
+  .npdev-shell-locale-wrap .npdev-shell-locale {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .npdev-shell-locale-wrap {
+    margin-left: 8px;
+  }
+  .npdev-shell-locale-wrap:focus-within .npdev-shell-locale-short {
+    outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
+    outline-offset: 1px;
+  }
+}
+/* T8 locale in menu */
+/* T8: in the account menu the language is a plain labelled select at every width: no globe-and-code stand-in. */
+.npdev-usermenu-panel .npdev-shell-locale-wrap { display: flex; width: 100%; margin: 0; }
+.npdev-usermenu-panel .npdev-shell-locale-wrap .npdev-shell-locale-short { display: none; }
+.npdev-usermenu-panel .npdev-shell-locale-wrap .npdev-shell-locale {
+  position: static;
+  width: 100%;
+  height: var(--np-control-h);
+  margin: 0;
+  padding: 0 6px;
+  opacity: 1;
+}
+/* /T8 locale in menu */
+
+/* declared panels (beta 2026-12-08)
+   Dashboard / console / gallery panels (views/declared-panels.js). They used to carry inline styles with a
+   hard-coded #c8d0d8 border (too bright in the dark theme), no inset from the panel border and per-card spans on a
+   fixed 4-column grid. Everything below reads the shell's --np-* tokens (fallbacks only for a page without
+   shell.css) and loads after style.css, so it refines the older .panel-card / .declared-panel-* rules there. */
+.declared-panel-body {
+  padding: 0 var(--np-space-4, 16px) var(--np-space-4, 16px);
+}
+
+.declared-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--np-space-2, 8px);
+  padding: var(--np-space-3, 12px) var(--np-space-4, 16px) 0;
+}
+
+.declared-panel-action-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--np-space-2, 8px);
+}
+
+/* The mini-form control is a one-row <textarea> (REG-92: an <input> would collapse pasted newlines). Give it the
+   padding, height and width of a normal field so it reads as one; it grows only when the value has several lines. */
+textarea.declared-panel-edit-input {
+  width: 180px;
+  max-width: 100%;
+  min-height: var(--np-control-h, 36px);
+  padding: 6px 10px;
+  line-height: 1.4;
+  overflow-y: auto;
+}
+
+.declared-panel-action-inputs textarea.declared-panel-edit-input {
+  flex: 1 1 160px;
+  width: auto;
+  min-width: 140px;
+  max-width: 280px;
+}
+
+/* The per-row action inputs sit inside table cells (declared-panels.js renderDeclaredColumnsTable), where several of
+   them in one row used to be 100px each. On a phone keep that compact width so the table does not grow past the screen;
+   wider viewports keep the normal field width above. */
+@media (max-width: 768px) {
+  td textarea.declared-panel-edit-input {
+    width: 100px;
+  }
+}
+
+/* Widget grid: equal-width tracks that follow the PANEL's width (container query on the host), not the window's. */
+.panel-widgets-host {
+  container-type: inline-size;
+  container-name: np-widgets;
+  padding: var(--np-space-4, 16px);
+}
+
+.panel-widgets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: var(--np-space-4, 16px);
+}
+
+.panel-widget {
+  min-width: 0;
+  padding: var(--np-space-3, 12px) var(--np-space-4, 16px);
+  background: var(--np-surface);
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius-lg, 12px);
+  box-shadow: var(--np-elev-sm, none);
+}
+
+/* data-span is the author's hint (declared-panels.js): 1 = a tile, 2 = a chart, 3-4 = a full row. */
+.panel-widget[data-span="3"],
+.panel-widget[data-span="4"] {
+  grid-column: 1 / -1;
+}
+
+@container np-widgets (min-width: 480px) {
+  .panel-widget[data-span="2"] {
+    grid-column: span 2;
+  }
+}
+
+.panel-widget-title {
+  margin: 0 0 var(--np-space-2, 8px);
+  font-size: var(--np-text-sm, 12.5px);
+  font-weight: 600;
+  color: var(--np-text-muted);
+}
+
+.widget-value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--np-text);
+}
+
+.widget-history {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.widget-history li.is-failed {
+  color: var(--np-negative, #b42323);
+}
+
+.panel-widget-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--np-space-2, 8px);
+}
+
+.chart-donut {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--np-space-4, 16px);
+}
+
+.chart-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.chart-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+
+/* Gallery (panelLayout.type "grid"): same track width as the widget grid, same card surface. */
+.panel-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: var(--np-space-4, 16px);
+}
+
+.panel-card {
+  min-width: 0;
+  padding: var(--np-space-3, 12px) var(--np-space-4, 16px);
+  background: var(--np-surface);
+  border-color: var(--np-border);
+  border-radius: var(--np-radius-lg, 12px);
+}
+
+.panel-card-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--np-space-2, 8px);
+  line-height: 1.5;
+}
+
+.panel-card-label {
+  margin-right: 0;
+  color: var(--np-text-muted);
+}
+
+/* Aggregate-workbench stub: the display title in the header, then a padded body with a primary-styled link. */
+.declared-panel-workbench-stub {
+  margin-top: 0;
+  padding-top: var(--np-space-4, 16px);
+}
+
+.declared-panel-open-workbench {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--np-control-h, 34px);
+  padding: 0 var(--np-space-4, 16px);
+  border: 1px solid var(--np-accent, #0b5fff);
+  border-radius: var(--np-radius, 6px);
+  background: var(--np-accent, #0b5fff);
+  color: var(--np-on-accent, #ffffff);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.declared-panel-open-workbench:hover {
+  background: color-mix(in srgb, #000 10%, var(--np-accent, #0b5fff));
+  border-color: color-mix(in srgb, #000 10%, var(--np-accent, #0b5fff));
+}
+
+.declared-panel-open-workbench:focus-visible {
+  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
+  outline-offset: 2px;
+}
+
+/* N2 home */
+/* The Home screen (views/home.js): the page header, the tiles (.panel-widgets / .panel-widget), the block titles and a
+   few one-line lists. Tokens only, each with a fallback; the card look (surface, border, radius, shadow) comes from
+   .panel-widget above, the focus ring from the shell's one outline rule. */
+.np-home-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--np-space-6, 24px);
+}
+
+.np-home-block-title {
+  margin: 0 0 var(--np-space-3, 12px);
+  font-size: var(--np-text-lg, 15px);
+  font-weight: 600;
+  color: var(--np-text);
+}
+
+.np-home-group-title {
+  margin: var(--np-space-4, 16px) 0 var(--np-space-2, 8px);
+  font-size: var(--np-text-sm, 12.5px);
+  font-weight: 600;
+  color: var(--np-text-muted);
+}
+
+.np-home-calm {
+  margin: 0;
+  color: var(--np-text-muted);
+}
+
+.np-home-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--np-space-2, 8px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.np-home-attention-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--np-space-2, 8px) var(--np-space-3, 12px);
+}
+
+.np-home-flag {
+  padding: 1px var(--np-space-2, 8px);
+  border: 1px solid var(--np-negative, #b42323);
+  border-radius: var(--np-radius, 6px);
+  color: var(--np-negative, #b42323);
+  font-size: var(--np-text-xs, 11.5px);
+  font-weight: 600;
+}
+
+a.np-home-tile {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+a.np-home-tile:hover {
+  border-color: var(--np-accent, #0b5fff);
+}
+
+.np-home-tile .panel-widget-title,
+.np-home-tile .widget-value {
+  display: block;
+}
+
+.widget-value.is-muted {
+  color: var(--np-text-muted);
+}
+
+.np-home-tile-note {
+  display: block;
+  margin-top: var(--np-space-1, 4px);
+  font-size: var(--np-text-xs, 11.5px);
+  color: var(--np-text-muted);
+}
+
+.np-home-more {
+  margin-top: var(--np-space-3, 12px);
+}
+
+/* The dashboard: the default guide page's gadget cards (shell.css .npdev-shell-gadget) in a grid of this column. */
+.np-home-gadgets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: var(--np-space-4, 16px);
+}
+
+.np-home-gadgets .npdev-shell-gadget {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.np-home-gadgets .npdev-shell-gadget-filters {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+/* The top-bar logo leads to Home while Home is offered (shell.js sets its href); it keeps the logo's look. */
+.npdev-shell-topbar a.npdev-shell-logo {
+  text-decoration: none;
+}
+
+.npdev-shell-topbar a.npdev-shell-logo[href]:hover {
+  text-decoration: underline;
+}
+/* /N2 home */

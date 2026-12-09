@@ -63,19 +63,33 @@ public class {{entityName}}Controller extends {{entityName}}ControllerBase {
 
     @PostMapping("/{id}/{{name}}/{targetAnchor}")
     public Object add{{capName}}Member(@PathVariable UUID id, @PathVariable String targetAnchor) {
-        service.add{{capName}}Member(id, targetAnchor);
+        try {
+            service.add{{capName}}Member(id, targetAnchor);
+        } catch (com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationException ex) {
+            // A refused target (missing, or in another tenant) is the caller's 422, not a server error --
+            // the same mapping create/update/delete get in the base controller.
+            return org.springframework.http.ResponseEntity.status(ex.statusCode()).body(ex.toResponseBody());
+        }
         return list{{capName}}Members(id);
     }
 
     @DeleteMapping("/{id}/{{name}}/{targetAnchor}")
     public Object remove{{capName}}Member(@PathVariable UUID id, @PathVariable String targetAnchor) {
-        service.remove{{capName}}Member(id, targetAnchor);
+        try {
+            service.remove{{capName}}Member(id, targetAnchor);
+        } catch (com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationException ex) {
+            return org.springframework.http.ResponseEntity.status(ex.statusCode()).body(ex.toResponseBody());
+        }
         return list{{capName}}Members(id);
     }
 
     @PutMapping("/{id}/{{name}}")
     public Object replace{{capName}}Members(@PathVariable UUID id, @RequestBody java.util.List<Object> targetAnchors) {
-        service.replace{{capName}}Members(id, targetAnchors);
+        try {
+            service.replace{{capName}}Members(id, targetAnchors);
+        } catch (com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationException ex) {
+            return org.springframework.http.ResponseEntity.status(ex.statusCode()).body(ex.toResponseBody());
+        }
         return list{{capName}}Members(id);
     }
 

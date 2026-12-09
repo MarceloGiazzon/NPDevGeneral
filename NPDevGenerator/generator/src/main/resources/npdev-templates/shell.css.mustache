@@ -5,6 +5,7 @@
    theme, so a GuidePage only ever needs to flip `data-np-theme` and/or override `--np-accent`. */
 /* npdev-ui-shell version: {{{shellVersion}}} (ui-contract compat {{{uiContractCompatMin}}}..{{{uiContractCompatMax}}}) */
 
+/* np-tokens:begin -- PeripheralPageAssetsEmitter copies everything up to np-tokens:end into np-page.css: one token source */
 :root {
   --np-bg: #f5f6f8;
   --np-surface: #ffffff;
@@ -17,7 +18,9 @@
   /* ACC-6: was #d64545, 4.38:1 on white (below the 4.5:1 AA floor for text). It now follows the semantic colour, so it
      passes in light and dark and a theme that sets "negative" sets it too. */
   --np-danger: var(--np-negative);
-  --np-radius: 6px;
+  /* C4: controls 8px. -sm and -lg below are DERIVED from it, so a theme's shape.radius (the engine writes --np-radius)
+     moves the whole scale: retro/windows 0, high-contrast 4. */
+  --np-radius: 8px;
   --np-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
   --np-pad: 10px;
   --np-topbar-h: 52px;
@@ -46,17 +49,67 @@
   --np-topbar-border: var(--np-border);
   --np-topbar-logo: var(--np-accent);
   --np-topbar-hover: var(--np-bg);
-  --np-grid-head-bg: #f9fafc;
-  --np-grid-head-text: #4c5a69;
+  /* C4: derived from the theme's own text and surface, so the table head follows every theme and both modes. The dark
+     blocks do not re-declare them: the dark values sit on :root too (REG-380), so the formula resolves there. */
+  --np-grid-head-bg: color-mix(in srgb, var(--np-text) 6%, var(--np-surface));
+  --np-grid-head-text: color-mix(in srgb, var(--np-text) 80%, var(--np-surface));
+  /* C4: the tinted band behind a concept page's title row (accent 6% over the surface). */
+  --np-page-head-bg: color-mix(in srgb, var(--np-accent) 6%, var(--np-surface));
+  /* A15: the one chart series palette (shell gadgets and panel charts), >= 3:1 on --np-surface. */
+  --np-chart-1: #2f6fdb;
+  --np-chart-2: #e07b39;
+  --np-chart-3: #2e9e6b;
+  --np-chart-4: #9b59b6;
+  --np-chart-5: #d4a017;
+  --np-chart-6: #c0392b;
+  --np-chart-7: #16a0b5;
+  --np-chart-8: #7f8c8d;
   --np-row-stripe: rgba(16, 24, 40, .02);
   --np-row-hover: rgba(11, 95, 255, .05);
   --np-positive: #1e7a34;
   --np-negative: #b42323;
   --np-warning: #95620a;
+
+  /* --- Style-pass additive scales (2026-12). Additive only: every name here is NEW, so no
+     existing token value changes and npdev-default.json / the contrast gate are untouched.
+     An app /theme.css may override any of these the same way it overrides the base tokens. --- */
+  --np-space-1: 4px;
+  --np-space-2: 8px;
+  --np-space-3: 12px;
+  --np-space-4: 16px;
+  --np-space-5: 24px;
+  --np-space-6: 32px;
+  --np-radius-sm: calc(var(--np-radius) * .5);
+  --np-radius-md: var(--np-radius);
+  --np-radius-lg: calc(var(--np-radius) * 1.25);
+  --np-radius-pill: 999px;
+  --np-text-xs: 11px;
+  --np-text-sm: 12.5px;
+  --np-text-md: 13.5px;
+  --np-text-lg: 16px;
+  --np-text-xl: 20px;
+  /* C4: two elevation levels. -sm = a resting card (concept panel, gadget, row card); -lg = a floating surface (dialog,
+     menu, toast, popover). -md stays the chrome shadow (top bar). The dark blocks below carry stronger values (a dark
+     shadow on a dark page is invisible); a theme whose engine elevation is flat/bevel switches them off after those. */
+  --np-elev-sm: 0 1px 2px rgba(16, 24, 40, .06), 0 2px 8px rgba(16, 24, 40, .06);
+  --np-elev-md: var(--np-shadow);
+  --np-elev-lg: 0 2px 6px rgba(16, 24, 40, .08), 0 16px 40px -8px rgba(16, 24, 40, .22);
+  --np-dur-fast: 120ms;
+  --np-dur: 180ms;
+  --np-dur-slow: 260ms;
+  --np-ease: cubic-bezier(.2, .7, .3, 1);
+  /* Aliases a few components already referenced before they existed: --np-focus (outline colour,
+     distinct from the --np-focus-ring box-shadow) and --np-info/--np-font-mono (previously only set
+     by the theme engine). */
+  --np-focus: var(--np-accent);
+  --np-info: var(--np-accent);
+  --np-font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
 }
 
-:root[data-np-theme="dark"],
-body[data-np-theme="dark"] {
+/* REG-380: the dark values are declared on :root ONLY. A custom property declared on <body> beats the value the engine
+   writes inline on <html>, so a built-in theme's own dark set (high-contrast dark, ...) never reached the page content.
+   Every writer of data-np-theme sets it on <html> (shell.js, npdev-display.js, theme-engine.js, experience/app.js). */
+:root[data-np-theme="dark"] {
   --np-bg: #14161a;
   --np-surface: #1b1e24;
   --np-surface-raised: #22262e;
@@ -66,8 +119,16 @@ body[data-np-theme="dark"] {
   --np-accent: #6fa8ff;
   --np-on-accent: #0b1220;
   --np-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .25);
-  --np-grid-head-bg: #22262e;
-  --np-grid-head-text: #9aa2b1;
+  --np-elev-sm: 0 1px 2px rgba(0, 0, 0, .40), 0 2px 8px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .04);
+  --np-elev-lg: 0 2px 6px rgba(0, 0, 0, .40), 0 16px 40px -8px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255, 255, 255, .05);
+  --np-chart-1: #6fb3e0;
+  --np-chart-2: #7aa7ff;
+  --np-chart-3: #ef7d7d;
+  --np-chart-4: #f0a868;
+  --np-chart-5: #5fc48c;
+  --np-chart-6: #b48df0;
+  --np-chart-7: #e8709b;
+  --np-chart-8: #8fa7b3;
   --np-row-stripe: rgba(255, 255, 255, .025);
   --np-row-hover: rgba(111, 168, 255, .09);
   --np-positive: #58b96b;
@@ -86,8 +147,16 @@ body[data-np-theme="dark"] {
     --np-accent: #6fa8ff;
     --np-on-accent: #0b1220;
     --np-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .25);
-    --np-grid-head-bg: #22262e;
-    --np-grid-head-text: #9aa2b1;
+    --np-elev-sm: 0 1px 2px rgba(0, 0, 0, .40), 0 2px 8px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .04);
+    --np-elev-lg: 0 2px 6px rgba(0, 0, 0, .40), 0 16px 40px -8px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255, 255, 255, .05);
+    --np-chart-1: #6fb3e0;
+    --np-chart-2: #7aa7ff;
+    --np-chart-3: #ef7d7d;
+    --np-chart-4: #f0a868;
+    --np-chart-5: #5fc48c;
+    --np-chart-6: #b48df0;
+    --np-chart-7: #e8709b;
+    --np-chart-8: #8fa7b3;
     --np-row-stripe: rgba(255, 255, 255, .025);
     --np-row-hover: rgba(111, 168, 255, .09);
     --np-positive: #58b96b;
@@ -95,6 +164,13 @@ body[data-np-theme="dark"] {
     --np-warning: #d9a13c;
   }
 }
+
+/* C4: a theme whose engine elevation is flat or bevel (theme-engine.js sets data-np-elevation on <html>) casts no resting
+   shadow; flat also swaps the floating shadow for a strong border ring. Same specificity as the dark blocks, so it stays
+   AFTER them. */
+:root[data-np-elevation="flat"],
+:root[data-np-elevation="bevel"] { --np-elev-sm: none; }
+:root[data-np-elevation="flat"] { --np-elev-lg: 0 0 0 1px var(--np-border-strong); }
 
 body[data-np-density="compact"] {
   --np-density-scale: .75;
@@ -104,19 +180,55 @@ body[data-np-density="compact"] {
   --np-row-font-size: 12.5px;
   --np-control-h: 28px;
 }
+/* np-tokens:end */
 
 html, body { height: 100%; }
 body.npdev-shell-active {
-  margin: 0; display: flex; flex-direction: column; min-height: 100vh;
+  margin: 0; display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
   background: var(--np-bg); color: var(--np-text); font-family: var(--np-font);
 }
 body.npdev-shell-active a { color: inherit; }
-body.npdev-shell-active *:focus-visible { outline: none; box-shadow: var(--np-focus-ring); }
+/* C3 (UI review 2026-12-08): ONE focus-ring mechanism -- an outline in the --np-focus colour. Unlike the box-shadow ring it
+   replaces, an outline survives overflow clipping on table rows and forced-colors/high-contrast modes. */
+body.npdev-shell-active *:focus-visible { outline: 2px solid var(--np-focus, var(--np-accent)); outline-offset: 2px; }
 
 /* ---- regions: GuidePage toggles these on <body> (npdev-shell-no-top/-left/-right) ---- */
 body.npdev-shell-no-top .npdev-shell-topbar { display: none; }
 body.npdev-shell-no-left .npdev-shell-sidebar { display: none; }
 body.npdev-shell-no-right .npdev-shell-rightbar { display: none; }
+/* Scoped under the top bar so it outranks the shared .npdev-shell-iconbtn display rule (same page, no right region). */
+body.npdev-shell-no-right .npdev-shell-topbar .npdev-shell-rightbar-toggle { display: none; }
+
+/* B1 (beta 2026-12-08): while the business UI waits for a key (its sign-in card), only the top bar's language,
+   Display/theme and identity stay; navigation, rails, collapse toggles, quick access, breadcrumb, search and the
+   company badge would all be dead controls. */
+body.npdev-signin-required .npdev-shell-sidebar,
+body.npdev-signin-required .npdev-shell-sidebar-backdrop,
+body.npdev-signin-required .npdev-shell-rightbar,
+body.npdev-signin-required .npdev-shell-rightbar-toggle,
+body.npdev-signin-required .npdev-shell-collapse-toggle,
+body.npdev-signin-required .npdev-shell-quickaccess-toggle,
+body.npdev-signin-required .npdev-shell-quickaccess-panel,
+body.npdev-signin-required .npdev-shell-breadcrumb,
+body.npdev-signin-required .npdev-shell-executions-toggle,
+body.npdev-signin-required .global-search-trigger { display: none !important; }
+
+/* A phone's top bar has no room for "Signed in as <id> (<roles>)": it was clipped to "Signe" under
+   Sign out and pushed the language select past the edge. The text stays as the identity's tooltip. */
+@media (max-width: 480px) {
+  .npdev-shell-identity-text { display: none; }
+}
+
+/* T6 half 2: the sidebar's filter box, and the matches of a typed text shown even in a group the person had shut. */
+.npdev-shell-nav-filter { padding: 8px 10px 4px; position: sticky; top: 0; z-index: 1; background: var(--np-surface); }
+.npdev-shell-nav-filter-input {
+  width: 100%; min-height: 30px; padding: 4px 8px; font-size: 13px; color: var(--np-text);
+  background: var(--np-bg); border: 1px solid var(--np-border); border-radius: var(--np-radius);
+}
+.npdev-shell-nav-filter-input:focus-visible { outline: 2px solid var(--np-accent); outline-offset: 1px; }
+.npdev-shell-nav-filtering .npdev-shell-nav-group.collapsed > .npdev-shell-nav-children { display: block; }
+.npdev-shell-nav-filtering .npdev-shell-nav-section { display: none; }
+.npdev-shell-nav-group[hidden], .npdev-shell-nav-children a[hidden], .npdev-shell-nav a[hidden] { display: none !important; }
 
 /* ---- visually hidden, still read by assistive tech (page-level h1, icon-column header text) ---- */
 .npdev-shell-page-title, .npdev-sr-only {
@@ -131,41 +243,83 @@ body.npdev-shell-no-right .npdev-shell-rightbar { display: none; }
   border-bottom: 1px solid var(--np-topbar-border); font-size: 13px;
   flex-shrink: 0; box-shadow: var(--np-shadow); position: relative; z-index: 2;
 }
-.npdev-shell-topbar .npdev-shell-collapse-toggle {
-  background: transparent; border: 1px solid var(--np-topbar-border); border-radius: var(--np-radius);
-  color: var(--np-topbar-muted); width: 28px; height: 28px; cursor: pointer; font-size: 14px;
-  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+/* A13/B7: ONE button style for the top bar's icon controls (menu, quick access, executions, side panel,
+   search, bell) and ONE icon set (shell.js SHELL_ICON_PATHS: 24x24 grid, 1.8 stroke, round caps). The
+   existing per-control classes stay (routines and tests select on them); this class only adds the look. */
+.npdev-shell-icon {
+  width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
 }
-.npdev-shell-topbar .npdev-shell-collapse-toggle { transition: background-color .15s ease, color .15s ease; }
-.npdev-shell-topbar .npdev-shell-collapse-toggle:hover { background: var(--np-topbar-hover); color: var(--np-topbar-text); }
+.npdev-shell-topbar .npdev-shell-iconbtn {
+  position: relative; flex-shrink: 0; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0; margin: 0; background: transparent; color: var(--np-topbar-muted);
+  border: 1px solid var(--np-topbar-border); border-radius: var(--np-radius); cursor: pointer;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+/* The executions toggle stays display:none until its first entry (shell.js adds ...-visible). */
+.npdev-shell-topbar .npdev-shell-iconbtn:not(.npdev-shell-executions-toggle) { display: inline-flex; }
+.npdev-shell-topbar .npdev-shell-executions-toggle.npdev-shell-executions-toggle-visible { display: inline-flex; }
+.npdev-shell-topbar .npdev-shell-iconbtn:hover,
+.npdev-shell-topbar .npdev-shell-iconbtn[aria-expanded="true"] { background: var(--np-topbar-hover); color: var(--np-topbar-text); }
+.npdev-shell-topbar .npdev-shell-iconbtn:focus-visible { outline: 2px solid var(--np-accent); outline-offset: 2px; }
+.npdev-shell-iconbtn-count {
+  position: absolute; top: -6px; right: -6px; min-width: 16px; padding: 0 4px; border-radius: 9px;
+  background: var(--np-danger, #b3261e); color: var(--np-on-accent, #fff); font-size: var(--np-text-xs, 11px); line-height: 16px; text-align: center;
+}
+/* The floating search trigger (no shell chrome) has no bar behind it: give it its own surface. */
+.global-search-trigger-floating { background: var(--np-surface); box-shadow: var(--np-shadow); }
 .npdev-shell-topbar .npdev-shell-logo { font-weight: 700; color: var(--np-topbar-logo); letter-spacing: .2px; font-size: 14px; }
 .npdev-shell-topbar .npdev-shell-breadcrumb { color: var(--np-topbar-muted); font-size: 12px; font-weight: 500; }
 .npdev-shell-topbar .npdev-shell-identity {
   margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px;
   color: var(--np-topbar-muted); white-space: nowrap;
 }
-.npdev-shell-topbar button.npdev-shell-logout {
-  background: var(--np-topbar-hover); color: var(--np-topbar-text); border: 1px solid var(--np-topbar-border);
-  border-radius: var(--np-radius); padding: 5px 12px; cursor: pointer; font-size: 12px;
-  transition: background-color .15s ease;
+/* T8 user menu */
+/* T8 (UI review 2026-12-08): ONE account menu -- an avatar that opens Change password, Security, Invite user, Language,
+   Appearance and Sign out. The panel hangs from the avatar on a desktop and becomes a sheet under the bar on a phone
+   (the rule that does it lives in shell.js's responsive style block, next to the other phone rules). */
+.npdev-usermenu { position: relative; display: inline-flex; }
+.npdev-usermenu-trigger {
+  display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 8px 0 3px; margin: 0;
+  background: transparent; color: var(--np-topbar-muted); border: 1px solid var(--np-topbar-border);
+  border-radius: var(--np-radius-pill, 999px); cursor: pointer; font: inherit;
+  transition: background-color var(--np-dur-fast, .12s) ease, color var(--np-dur-fast, .12s) ease;
 }
-.npdev-shell-topbar button.npdev-shell-logout:hover { background: var(--np-topbar-border); }
-.npdev-shell-topbar a.npdev-shell-change-password,
-.npdev-shell-topbar a.npdev-shell-invite-user {
-  color: var(--np-topbar-muted); font-size: 12px; text-decoration: none;
+.npdev-usermenu-trigger:hover, .npdev-usermenu-trigger[aria-expanded="true"] { background: var(--np-topbar-hover); color: var(--np-topbar-text); }
+.npdev-usermenu-avatar {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--np-accent); color: var(--np-on-accent); font-size: 13px; font-weight: 700; line-height: 1;
 }
-.npdev-shell-topbar a.npdev-shell-invite-user:hover,
-.npdev-shell-topbar a.npdev-shell-change-password:hover { text-decoration: underline; color: var(--np-topbar-text); }
-.npdev-shell-topbar a.npdev-shell-security {
-  color: var(--np-topbar-muted); font-size: 12px; text-decoration: none; margin-left: 8px;
+.npdev-usermenu-panel {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 1000; box-sizing: border-box; width: 280px;
+  max-width: calc(100vw - 16px); padding: 6px; background: var(--np-surface-raised); color: var(--np-text);
+  border: 1px solid var(--np-border); border-radius: var(--np-radius-lg, 12px); box-shadow: var(--np-elev-lg);
+  white-space: normal; text-align: left; font-size: 13px; font-weight: 400;
 }
-.npdev-shell-topbar a.npdev-shell-security:hover { text-decoration: underline; color: var(--np-topbar-text); }
-.npdev-shell-topbar button.npdev-shell-rightbar-toggle {
-  background: transparent; border: 1px solid var(--np-topbar-border); border-radius: var(--np-radius);
-  color: var(--np-topbar-muted); width: 28px; height: 28px; cursor: pointer; font-size: 13px;
-  transition: background-color .15s ease, color .15s ease;
+.npdev-usermenu-panel[hidden] { display: none; }
+.npdev-usermenu-panel:focus { outline: none; }
+.npdev-usermenu-head {
+  display: flex; flex-direction: column; gap: 1px; padding: 8px 10px 10px; margin-bottom: 4px;
+  border-bottom: 1px solid var(--np-border);
 }
-.npdev-shell-topbar button.npdev-shell-rightbar-toggle:hover { background: var(--np-topbar-hover); color: var(--np-topbar-text); }
+.npdev-usermenu-caption { color: var(--np-text-muted); font-size: var(--np-text-xs, 11px); }
+.npdev-usermenu-actor { font-weight: 600; overflow-wrap: anywhere; }
+.npdev-usermenu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; box-sizing: border-box;
+  min-height: 36px; padding: 6px 10px; margin: 0; background: transparent; color: var(--np-text); border: 0;
+  border-radius: var(--np-radius); font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.npdev-usermenu-item:hover { background: var(--np-bg); }
+.npdev-usermenu-item[aria-expanded="true"] .npdev-shell-icon { transform: rotate(180deg); }
+body.npdev-shell-active .npdev-usermenu-item:focus-visible { outline-offset: -2px; }
+.npdev-usermenu-sep { height: 1px; margin: 4px 0; background: var(--np-border); }
+.npdev-usermenu-language:empty, .npdev-usermenu-display:empty { display: none; }
+.npdev-usermenu-language { display: flex; flex-direction: column; gap: 3px; padding: 4px 10px 6px; }
+.npdev-usermenu-row-label { color: var(--np-text-muted); font-size: var(--np-text-xs, 11px); }
+@media (max-width: 768px) {
+  .npdev-usermenu-item { min-height: 44px; }
+}
+/* /T8 user menu */
 
 /* ---- body row ---- */
 .npdev-shell-body { display: flex; flex: 1; min-height: 0; }
@@ -174,7 +328,7 @@ body.npdev-shell-no-right .npdev-shell-rightbar { display: none; }
 /* PROC-3: pending-count pill on the "Work > My tasks" link. */
 .npdev-shell-nav-badge {
   margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 9px;
-  background: var(--np-accent); color: var(--np-on-accent); font-size: 11px; line-height: 18px; text-align: center;
+  background: var(--np-accent); color: var(--np-on-accent); font-size: var(--np-text-xs, 11px); line-height: 18px; text-align: center;
 }
 body.npdev-shell-sidebar-collapsed .npdev-shell-sidebar .npdev-shell-nav-badge { display: none; }
 .npdev-shell-sidebar {
@@ -201,17 +355,21 @@ body.npdev-shell-sidebar-collapsed .npdev-shell-sidebar .npdev-shell-nav-childre
   padding-left: 0; margin-left: 0; border-left: none;
 }
 
+/* Nav icons: an aria-hidden SVG with no text (Friction #20: a link's textContent is its label
+   alone). Shown expanded and collapsed; the active link's icon takes the accent. */
 .npdev-shell-nav-icon {
-  display: none; flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
-  background: var(--np-border); color: var(--np-text-muted); font-size: 11px; font-weight: 700;
-  align-items: center; justify-content: center; line-height: 1;
+  display: inline-flex; flex-shrink: 0; width: 18px; height: 18px;
+  align-items: center; justify-content: center; color: var(--np-text-muted);
 }
-/* Friction #20: the glyph is generated content, not a text node, so a nav link's textContent (and
-   what a screen reader or a test reads) is its label alone, never "MMosaics". */
-.npdev-shell-nav-icon::before { content: attr(data-icon); }
-body.npdev-shell-sidebar-collapsed .npdev-shell-sidebar .npdev-shell-nav-icon { display: flex; }
+.npdev-shell-nav-icon svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.npdev-shell-sidebar a:hover .npdev-shell-nav-icon { color: var(--np-text); }
+.npdev-shell-sidebar a.active .npdev-shell-nav-icon { color: var(--np-accent); }
+.npdev-shell-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.npdev-shell-sidebar-collapsed .npdev-shell-sidebar a.active .npdev-shell-nav-icon {
-  background: var(--np-accent); color: var(--np-on-accent);
+  color: var(--np-accent);
 }
 
 .npdev-shell-sidebar .npdev-shell-nav-section {
@@ -240,8 +398,18 @@ body.npdev-shell-sidebar-collapsed .npdev-shell-sidebar a.active .npdev-shell-na
   transition: background-color .15s ease, color .15s ease;
 }
 .npdev-shell-sidebar a:hover { background: var(--np-bg); }
+/* C4: the active link's label was the accent over an accent-tinted row: 4.19:1 in the default light theme and 4.29:1 in warm,
+   under the 4.5:1 AA floor for text (axe color-contrast serious). Pulling the label 20% toward the body text gives >= 5.12:1 on
+   every built-in colour set (check-themes.py sweeps it); the icon keeps the pure accent (non-text, 3:1). */
 .npdev-shell-sidebar a.active {
-  background: color-mix(in srgb, var(--np-accent) 14%, transparent); color: var(--np-accent); font-weight: 600;
+  background: color-mix(in srgb, var(--np-accent) 14%, transparent); color: color-mix(in srgb, var(--np-accent) 80%, var(--np-text)); font-weight: 600;
+}
+
+/* ---- tablet tier (769-1100px): narrower side and right rails, no company badge in the top bar,
+   so the content keeps a usable width. Below 769px the mobile drawer rules take over. ---- */
+@media (min-width: 769px) and (max-width: 1100px) {
+  :root { --np-sidebar-w: 200px; --np-rightbar-w: 240px; }
+  .npdev-shell-company { display: none; }
 }
 
 /* ---- content ---- */
@@ -256,8 +424,8 @@ body.npdev-shell-sidebar-collapsed .npdev-shell-sidebar a.active .npdev-shell-na
 body.npdev-shell-rightbar-collapsed .npdev-shell-rightbar { width: 0; padding: 0; overflow: hidden; border-left: none; }
 
 .npdev-shell-gadget {
-  background: var(--np-surface-raised); border: 1px solid var(--np-border); border-radius: var(--np-radius);
-  padding: 12px; margin-bottom: 12px; box-shadow: var(--np-shadow);
+  background: var(--np-surface-raised); border: 1px solid var(--np-border); border-radius: var(--np-radius-lg);
+  padding: 12px; margin-bottom: 12px; box-shadow: var(--np-elev-sm);
   transition: box-shadow .15s ease, transform .15s ease;
 }
 .npdev-shell-gadget:hover { box-shadow: 0 2px 6px rgba(16, 24, 40, .1), 0 4px 10px rgba(16, 24, 40, .08); transform: translateY(-1px); }
@@ -276,7 +444,7 @@ body.npdev-shell-rightbar-collapsed .npdev-shell-rightbar { width: 0; padding: 0
   color: var(--np-text-muted); font-weight: 700;
 }
 .npdev-shell-gadget ul { list-style: none; margin: 0; padding: 0; }
-.npdev-shell-gadget li { padding: 5px 0; border-bottom: 1px solid var(--np-border); font-size: 12.5px; }
+.npdev-shell-gadget li { padding: 5px 0; border-bottom: 1px solid var(--np-border); font-size: var(--np-text-sm, 12.5px); }
 .npdev-shell-gadget li:last-child { border-bottom: 0; }
 .npdev-shell-gadget li a { color: var(--np-text); text-decoration: none; transition: color .15s ease; }
 .npdev-shell-gadget li a:hover { color: var(--np-accent); }
@@ -289,7 +457,14 @@ body.npdev-shell-rightbar-collapsed .npdev-shell-rightbar { width: 0; padding: 0
   text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--np-border);
 }
 .npdev-shell-gadget-table th { color: var(--np-text-muted); font-weight: 600; font-size: 10.5px; text-transform: uppercase; }
+/* C4: numbers line up by their digits in the rail and in the top bar's counters. */
+.npdev-shell-gadget-kpi, .npdev-shell-gadget-table, .npdev-shell-nav-badge, .npdev-shell-iconbtn-count { font-variant-numeric: tabular-nums; }
 .npdev-shell-gadget-chart { display: block; overflow: visible; }
+/* A15: chart axes and labels follow the theme (they were hard-coded #c8d0da / #6b7280 / #1c2333: the axis
+   label was 1.06:1 on a dark surface). Series colours are --np-chart-1..8, applied by shell.js via style. */
+.npdev-shell-chart-axis { stroke: var(--np-border); }
+.npdev-shell-chart-tick { fill: var(--np-text-muted); }
+.npdev-shell-chart-label { fill: var(--np-text); }
 .npdev-shell-gadget-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 10.5px; color: var(--np-text-muted); }
 .npdev-shell-gadget-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .npdev-shell-gadget-legend-item i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }

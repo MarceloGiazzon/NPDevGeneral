@@ -78,6 +78,17 @@ class ModelSurfaceEmitterTest {
         // Sanity: the namespace substitution and embedding safety still work.
         assertTrue(html.contains("r102.model.surface.test"));
         assertTrue(html.contains("id=\"npdev-model\""));
+
+        // LOTE 3: the shared peripheral-page chrome -- the one stylesheet, the way back to the app, and the page's own
+        // texts (with the shared back-link text) carried inline in a script that has an attribute, so the first BARE
+        // script stays the page's own.
+        assertTrue(html.contains("href=\"/np-page.css\""), "Expected the shared page stylesheet:\n" + html);
+        assertTrue(html.contains("<a class=\"npp-back\" data-np-back href=\"/\""), "Expected the back-to-app link:\n" + html);
+        assertTrue(html.contains("<script data-np=\"i18n\">NPDevI18n.use("), "Expected the inline text catalogue:\n" + html);
+        assertTrue(html.contains("\"modelsurface.page.heading\"") && html.contains("\"pages.chrome.backToApp\""),
+                "Expected the page's own ids and the shared back-link id in the catalogue:\n" + html);
+        assertTrue(html.contains("Voltar ao app"), "Expected the Portuguese catalogue to travel with the page:\n" + html);
+        assertFalse(html.contains("\"controlpanel."), "The page must carry only its own fragment, not the whole catalogue");
     }
 
     @Test

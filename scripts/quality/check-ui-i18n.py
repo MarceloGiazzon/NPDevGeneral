@@ -40,6 +40,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 I18N = ROOT / "NPDevGenerator/generator/src/main/resources/npdev-i18n"
 TEMPLATES = ROOT / "NPDevGenerator/generator/src/main/resources/npdev-templates"
+# LOTE 3: the build-time pages (control panel, verification, properties, app tree, agent prompter, hosting) are
+# templates the PowerShell builders and the Python port both read; they are scanned like any page markup.
+STATIC_PAGE_TEMPLATES = ROOT / "NPDevCli/static_page_templates"
 CONTRACT = ROOT / "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/PlatformStrings.java"
 JAVA_ROOT = ROOT / "NPDevGenerator/generator/src/main/java"
 POLICY = ROOT / "scripts/policy/ui-i18n-policy.json"
@@ -83,6 +86,8 @@ def iter_template_files():
             continue
         if path.suffix in SCAN_SUFFIXES or (path.suffix == ".mustache" and path.name in ui_mustache):
             yield path
+    for path in sorted(STATIC_PAGE_TEMPLATES.glob("*.html.tpl")):
+        yield path
 
 
 def rel(path: Path) -> str:

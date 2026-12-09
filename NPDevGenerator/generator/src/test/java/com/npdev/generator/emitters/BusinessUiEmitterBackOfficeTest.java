@@ -86,12 +86,16 @@ public class BusinessUiEmitterBackOfficeTest {
         JsonNode list = concept("Ride").get("list");
         assertEquals(9, list.get("columns").size(), "every field stays available to the Columns toggle");
         assertEquals(BusinessUiEmitter.DEFAULT_COLUMN_BUDGET, list.get("defaultColumns").size());
-        assertEquals("id", list.get("defaultColumns").get(0).asText());
+        // T5: the generated UUID key is the first column to go, so the budget is spent on real fields.
+        assertEquals("riderId", list.get("defaultColumns").get(0).asText());
     }
 
     @Test
-    void aSmallConceptHasNoDefaultColumnsKey() {
-        assertFalse(concept("Vehicle").get("list").has("defaultColumns"));
+    void aSmallConceptOnlyLosesItsUuidIdColumnFromTheOpeningSet() {
+        JsonNode list = concept("Vehicle").get("list");
+        assertEquals(2, list.get("columns").size());
+        assertEquals(1, list.get("defaultColumns").size());
+        assertEquals("plate", list.get("defaultColumns").get(0).asText());
     }
 
     @Test
@@ -127,5 +131,115 @@ public class BusinessUiEmitterBackOfficeTest {
         assertFalse(js.contains("\"Create \" + concept.displayName"), "no hand-concatenated English title");
         assertTrue(js.contains("only sees the ones that belong to it"));
         assertTrue(js.contains("function defaultHiddenColumns(concept)"));
+    }
+
+    @Test
+    void theColumnsToggleIsAlwaysOfferedAndRemembersTheChoice() throws Exception {
+        // T1 (UI review 2026-12-08): the column budget hides columns beyond list.defaultColumns on every concept,
+        // so the toggle that brings them back must not depend on the model declaring views__<Concept>.
+        String js = CarvedUiModules.appJsWithModules(out).replace("\r\n", "\n");
+        int gate = js.indexOf("if (savedViewsSupported(concept)) {\n      section.appendChild(buildViewsBar(concept, panel));\n    }");
+        assertTrue(gate >= 0, "the views bar alone stays behind the views__<Concept> gate");
+        int toggle = js.indexOf("const columnsToggle = buildColumnsToggle(concept, panel);");
+        assertTrue(toggle > gate, "the Columns toggle is built after, and outside, the saved-views gate");
+        assertTrue(js.contains("hiddenColumns: storedHiddenColumns(concept) || defaultHiddenColumns(concept)"),
+                "a grid opens with the columns this browser chose last, else the budget");
+        assertTrue(js.contains("storeHiddenColumns(concept, hidden);"), "a toggle click is remembered");
+        assertTrue(js.contains("const COLUMNS_STORAGE_PREFIX = \"npdev.businessUi.columns.\";"));
+    }
+
+    @Test
+    void listCellsShowReadableDatesAndClampLongTextButPrintAndDetailKeepTheStoredValue() throws Exception {
+        // T4 + C1 (UI review 2026-12-08).
+        String js = CarvedUiModules.appJsWithModules(out);
+        assertTrue(js.contains("function formatDateValue(field, rawValue)"));
+        assertTrue(js.contains("(field.type === \"date\" || field.type === \"datetime\") && !includeRawId && !forPrint"),
+                "print and the detail view keep the stored date");
+        assertTrue(js.contains("rawValue.length > LONG_TEXT_CHARS && !includeRawId && !forPrint"),
+                "print and the detail view keep the whole text");
+        assertTrue(js.contains("new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))"),
+                "a date-only value is built from its parts, never parsed as UTC midnight");
+    }
+
+    @Test
+    void anAccountThatMayOpenNothingIsToldSoAndAnEnumOffersAChoosePrompt() throws Exception {
+        // T2 + F3 (UI review 2026-12-08).
+        String js = CarvedUiModules.appJsWithModules(out);
+        assertTrue(js.contains("platformString(\"app.empty.nothingForYou\""), "zero-access state, from the catalogue");
+        assertTrue(js.contains("concepts.length === 0 && !state.isSuperUser && state.permissions"),
+                "shown only once the permissions are known, never while they load");
+        assertTrue(js.contains("new Option(NPDevI18n.t(\"panels.form.choose\", \"— choose —\"), \"\")"),
+                "the empty enum choice says what to do");
+    }
+
+    @Test
+    void thePlatformSurfacesSitInOneAdministrationGroupShutByDefault() throws Exception {
+        // T6 (UI review 2026-12-08).
+        String shell;
+        try (var walk = Files.walk(out)) {
+            shell = Files.readString(walk.filter(p -> p.getFileName().toString().equals("shell.js")).findFirst().orElseThrow());
+        }
+        assertTrue(shell.contains("addCollapsibleSection(container, \"npdev-administration\","));
+        assertTrue(shell.contains("shellString(\"shell.nav.administration\", \"Administration\"), true);"),
+                "the Administration group starts collapsed");
+        assertTrue(shell.contains("var links = addCollapsibleSection(container, \"native-\" + label, label, !!collapsedByDefault);"),
+                "a native group starts open unless the sidebar is long enough to ask for it shut");
+        // T6 half 2: only a long sidebar starts its later groups shut (and never the first), and past a dozen links it
+        // gets a filter box, so nothing a routine used to see right away is hidden on a short menu.
+        assertTrue(shell.contains("nativeItems > SIDEBAR_FOLD_ITEMS && nativeGroups.length > 2 && index > 0"),
+                "groups after the first start shut only past the fold threshold");
+        assertTrue(shell.contains("var SIDEBAR_FILTER_MIN_LINKS = 12;") && shell.contains("var SIDEBAR_FOLD_ITEMS = 40;"));
+        assertTrue(shell.contains("npdev-shell-nav-filter-input") && shell.contains("shellString(\"shell.nav.filterLabel\""),
+                "the sidebar filter box, labelled from the catalogue");
+        assertFalse(shell.contains("addSectionHeader(container, \"NPDev\");"), "no bare NPDev header any more");
+        assertTrue(shell.contains("openIfActive(links);"), "the group holding the current page is shown open");
+    }
+
+    @Test
+    void aLongFormFoldsItsOptionalFieldsAndAListKeepsItsColumnFiltersShutUntilAsked() throws Exception {
+        // T3 + T7 (UI review 2026-12-08): behaviour is proven in a real browser (Playwright on a 54-pack app); this pins
+        // the pieces so a template edit cannot drop one silently.
+        String js = CarvedUiModules.appJsWithModules(out);
+        assertTrue(js.contains("const FORM_MORE_THRESHOLD = 8;"));
+        assertTrue(js.contains("platformString(\"app.form.moreFields\", \"More fields ({count})\""),
+                "the fold is labelled from the catalogue");
+        assertTrue(js.contains("more.className = \"form-more\";"));
+        assertTrue(js.contains("const folded = wrapper.closest(\"details.form-more\");"),
+                "a refused save on a folded field opens the block (revealFieldTab)");
+        assertTrue(js.contains("function isOptionalFormField(field) {\n    return !field.required && !field.requiredWhen;"),
+                "a required-when field is never folded away");
+        assertTrue(js.contains("columnFilterRow.hidden = !columnFiltersVisible(panel);"),
+                "the column filter row is shut unless asked or a filter is active");
+        String css = Files.readString(out.resolve("src/main/resources/static/npdev-business-ui/style.css")).replace("\r\n", "\n");
+        assertTrue(css.contains(".form-grid--auto {\n  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));"));
+        assertTrue(css.contains(".form-more {") && css.contains(".column-filters-toggle {"));
+        assertTrue(css.contains(".records tbody td.cell-long {\n    display: block;"),
+                "a long-text cell is a block in card mode so its clamp still ellipsizes");
+    }
+
+    @Test
+    void theGridPagerOffersARowsPerPageChoiceAndAJumpToAPage() throws Exception {
+        // N5 + L8 (UI review 2026-12-08): behaviour is proven in a real browser; this pins the pieces so a template edit
+        // cannot drop one silently.
+        String js = CarvedUiModules.appJsWithModules(out).replace("\r\n", "\n");
+        assertTrue(js.contains("const PAGE_SIZE_CHOICES = [10, 20, 50, 100];"), "the server caps a page at 100");
+        assertTrue(js.contains("size: tablePageSize(concept),"), "a grid opens with the size this browser chose, else list.pageSize");
+        assertTrue(js.contains("panel.size = view ? Math.min(100, view.pageSize || 100) : tablePageSize(concept);"),
+                "going back to the table restores the chosen size, not a hard-coded 20");
+        assertTrue(js.contains("pager.appendChild(buildPageSizePicker(concept, panel));")
+                && js.contains("pager.appendChild(buildPageJump(concept, panel, totalPages));"), "both controls sit in the pager");
+        assertTrue(js.contains("if (activeViewName(concept) === \"table\") {\n      pager.appendChild(buildPageSizePicker"),
+                "a board or calendar view keeps its own fixed window, so only the grid offers a size");
+        assertTrue(js.contains("panel.page = Math.floor((panel.page * panel.size) / chosen);"),
+                "a new size keeps the row the person was looking at");
+        assertTrue(js.contains("platformString(\"app.pager.pageSize\", \"Rows per page\")")
+                && js.contains("platformString(\"app.pager.ofPages\", \"of {pages}\""), "labelled from the catalogue");
+        assertTrue(js.contains("input.dataset.filterKey = \"__pager.jump\";"), "focus survives the rebuild after a load");
+        assertTrue(js.contains("rememberPagerFocus(\"__pager.size\", concept);") && js.contains("rememberPagerFocus(\"__pager.jump\", concept);")
+                && js.contains("if (pendingPagerFocus) {"), "the skeleton render (no pager) must not cost the control its focus");
+        assertTrue(js.contains("panel.page = Math.max(0, panel.page - 1);") && js.contains("iconButton(platformString(\"app.pager.next\""),
+                "Previous/Next are unchanged");
+        String css = Files.readString(out.resolve("src/main/resources/static/npdev-business-ui/style.css")).replace("\r\n", "\n");
+        assertTrue(css.contains(".pager-size-select,\n.pager-jump-input {") && css.contains(".pager-jump-input {\n  width: 4.5em;"));
     }
 }

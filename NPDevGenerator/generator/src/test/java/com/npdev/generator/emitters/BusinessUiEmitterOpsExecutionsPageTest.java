@@ -73,6 +73,7 @@ public class BusinessUiEmitterOpsExecutionsPageTest {
     void shellNpdevSectionLinksTheExecutionsPage() throws Exception {
         String shell = TEMPLATES.render("shell.js.mustache", Map.of(
                 "shellVersion", "t", "uiContractCompatMin", "1", "uiContractCompatMax", "2"));
-        assertTrue(shell.contains("addLeafLink(container, \"/npdev-business-ui/ops/executions.html\", shellString(\"shell.nav.executions\", \"Executions\"), null)"));
+        // T6 (2026-12-08): the platform links now sit inside the collapsible Administration group (`links`).
+        assertTrue(shell.contains("addLeafLink(links, \"/npdev-business-ui/ops/executions.html\", shellString(\"shell.nav.executions\", \"Executions\"), path)"));
     }
 }

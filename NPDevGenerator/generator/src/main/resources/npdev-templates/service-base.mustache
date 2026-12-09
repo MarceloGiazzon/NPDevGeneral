@@ -442,6 +442,12 @@ public class {{entityName}}ServiceBase {
         // LNCH-13/REG-16-resid R2: see the create-path note above -- runs BEFORE any delete flow,
         // not only in its absence, so a declared access.write row-level rule is checked before the
         // flow's own side effects run.
+{{^softDelete}}
+        // REG-373: the in-memory engine's many-to-many membership follows the junction's ON DELETE rules --
+        // a restrict bond holding this row refuses here (422) before anything is deleted; the returned
+        // action drops/cascades the membership once the delete succeeded. A no-op on a JDBC engine.
+        Runnable bondMembershipCleanup = runtimeSupport.beforeConceptDelete("{{conceptName}}", id, crudCtx);
+{{/softDelete}}
 {{#kernelControlled}}
         enforceDeleteWithConceptGateway("{{conceptName}}", id);
 {{/kernelControlled}}
@@ -449,6 +455,9 @@ public class {{entityName}}ServiceBase {
         enforceWithDeleteFlow(crudCtx, id);
 {{/hasDeleteFlow}}
         deleteWithIntegrityMapping(id);
+{{^softDelete}}
+        bondMembershipCleanup.run();
+{{/softDelete}}
 {{#hasFileFields}}
         // HARDEN-GC-P1: cascade AFTER the record delete succeeds -- a store-delete failure is
         // logged and tolerated (never rethrown), so it can never abort the delete that already

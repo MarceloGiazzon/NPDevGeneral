@@ -18,6 +18,7 @@ import com.npdev.generator.emitters.SecurityPageEmitter;
 import com.npdev.generator.emitters.ControllerEmitter;
 import com.npdev.generator.emitters.DtoEmitter;
 import com.npdev.generator.emitters.EntityEmitter;
+import com.npdev.generator.emitters.ErrorPagesEmitter;
 import com.npdev.generator.emitters.ExtensionInventoryEmitter;
 import com.npdev.generator.emitters.GeneratedFolderSignatureEmitter;
 import com.npdev.generator.emitters.InfoPageEmitter;
@@ -362,7 +363,19 @@ public final class GeneratorFacade {
                 settingResolver.value(NpdevSettings.UI_GENERATE_BUSINESS_UI, SettingTarget.app()));
         new SeedFilesEmitter(writer).emit(model, modelSourcePath);
         new CompanionPagesMenuEmitter(writer).emit(modelSourcePath);
-        new InfoPageEmitter(templates, writer).emit(model, databasePlan);
+        // login.html exists only for a jwt-mode app that generates the business UI (LoginPageEmitter, below): the info page
+        // lists it under exactly that condition, so an api-key app no longer shows a link to a 404. The two flags are read
+        // ONCE here and drive both the info page and the business-UI block below, so they cannot drift apart.
+        boolean generateBusinessUi = settingResolver.value(NpdevSettings.UI_GENERATE_BUSINESS_UI, SettingTarget.app());
+        boolean jwtMode = "jwt".equalsIgnoreCase(settingResolver.value(NpdevSettings.AUTH_MODE, SettingTarget.app()));
+        boolean loginPageEmitted = generateBusinessUi && jwtMode;
+        new InfoPageEmitter(templates, writer).emit(model, databasePlan, loginPageEmitted);
+        // Beta 2026-12-08: friendly 404 / 4xx / 5xx pages (Spring serves static/error/<status>.html instead of the
+        // Whitelabel Error Page). Unconditional and model-free, like info.html.
+        new ErrorPagesEmitter(templates, writer).emit(model);
+        // LOTE 3: np-page.css / np-page.js / npdev-i18n.js / np-page-i18n.js for every peripheral page (info, model
+        // surface, model authoring, widget catalogue, build-time pages, operator console). Unconditional, like info.html.
+        new com.npdev.generator.emitters.PeripheralPageAssetsEmitter(templates, writer).emit(model);
         // R10.2: schema-driven model surface, emitted unconditionally (like info.html) rather than
         // gated on UI_GENERATE_BUSINESS_UI -- it walks the canonical model JSON itself, not the
         // business UI's panels, so it has no dependency on that flag being on.
@@ -386,7 +399,7 @@ public final class GeneratorFacade {
         if (settingResolver.value(NpdevSettings.CHECKS_GPU_ARTIFACTS, SettingTarget.app())) {
             new GpuCheckEmitter(templates, writer).emit(model);
         }
-        if (settingResolver.value(NpdevSettings.UI_GENERATE_BUSINESS_UI, SettingTarget.app())) {
+        if (generateBusinessUi) {
             // THM-6: the app's themes -- validated here (an invalid theme fails generation), then shipped.
             new ThemeEmitter(templates, writer).emit(settingResolver, modelSourcePath);
             new BusinessUiEmitter(templates, writer).emit(
@@ -395,28 +408,28 @@ public final class GeneratorFacade {
             // authenticates with JWT (apiKey apps sign in through the inline key field instead).
             new LoginPageEmitter(templates, writer).emit(
                     model == null ? "" : model.getNamespace(),
-                    "jwt".equalsIgnoreCase(settingResolver.value(NpdevSettings.AUTH_MODE, SettingTarget.app())), model);
+                    jwtMode, model);
             // WMS-9 N6: logged-in self-service "change my password" screen, same jwt-mode gating
             // as the login/signup screen above (an apiKey app has no user session to change).
             new ChangePasswordPageEmitter(templates, writer).emit(
                     model == null ? "" : model.getNamespace(),
-                    "jwt".equalsIgnoreCase(settingResolver.value(NpdevSettings.AUTH_MODE, SettingTarget.app())), model);
+                    jwtMode, model);
             // SEC-7: tenant-admin "Invite user" screen (backed by SEC-6's InvitationController), jwt-mode only.
             new InviteUserPageEmitter(templates, writer).emit(
                     model == null ? "" : model.getNamespace(),
-                    "jwt".equalsIgnoreCase(settingResolver.value(NpdevSettings.AUTH_MODE, SettingTarget.app())), model);
+                    jwtMode, model);
             // SEC-12: signed-in account-security screen (authenticator-app second factor), same gating.
             new SecurityPageEmitter(templates, writer).emit(
                     model == null ? "" : model.getNamespace(),
-                    "jwt".equalsIgnoreCase(settingResolver.value(NpdevSettings.AUTH_MODE, SettingTarget.app())), model);
+                    jwtMode, model);
             // SEC-4: logged-out "forgot password" screen (mailed single-use code), same jwt-mode gating.
             new ResetPasswordPageEmitter(templates, writer).emit(
                     model == null ? "" : model.getNamespace(),
-                    "jwt".equalsIgnoreCase(settingResolver.value(NpdevSettings.AUTH_MODE, SettingTarget.app())), model);
+                    jwtMode, model);
             // AGENT-1 (A6.4): the Telegram/WhatsApp/MCP self-service page, same jwt-mode gating,
             // only when the model declares an agentAccess block at all.
             new AgentLinkPageEmitter(templates, writer).emit(
-                    model, "jwt".equalsIgnoreCase(settingResolver.value(NpdevSettings.AUTH_MODE, SettingTarget.app())));
+                    model, jwtMode);
             // Phase 7: provenance/store/box-view admin surfaces ride along with the business UI,
             // since they are only reachable through its super-user admin nav.
             // P3.3: also computes and attaches each specialized concept's lineage (parent,

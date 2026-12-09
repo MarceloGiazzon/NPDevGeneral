@@ -209,5 +209,13 @@
   "pages.agentLink.telegramNotConfigured": "Telegram is not configured on this app.",
   "pages.agentLink.whatsappNotConfigured": "WhatsApp is not configured on this app.",
   "pages.agentLink.number": "Number: {number}",
-  "pages.agentLink.tokenFailed": "Could not create a token."
+  "pages.agentLink.tokenFailed": "Could not create a token.",
+  "pages.error.notFoundTitle": "Page not found",
+  "pages.error.notFoundBody": "We could not find what you were looking for. The link may be wrong, or the page may have moved.",
+  "pages.error.clientTitle": "This request could not be completed",
+  "pages.error.clientBody": "Something about the request was not accepted. Go back to the app and try again.",
+  "pages.error.serverTitle": "Something went wrong",
+  "pages.error.serverBody": "The app ran into a problem while handling your request. Try again in a moment.",
+  "pages.error.backToApp": "Back to the app",
+  "pages.chrome.backToApp": "Back to app"
 }

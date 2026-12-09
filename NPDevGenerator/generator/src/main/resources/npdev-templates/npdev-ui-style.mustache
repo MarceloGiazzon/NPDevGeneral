@@ -1,12 +1,14 @@
+/* LOTE 3: the operator console takes the app's design tokens from /np-page.css (shell.css token block), so it follows
+   the app theme, the author's /theme.css, the Display choices and light/dark like every other page. */
 :root {
-  --bg: #f4f1e8;
-  --panel: #fffdf8;
-  --line: #d4c8b0;
-  --text: #1d232e;
-  --muted: #586274;
-  --accent: #0b7a6e;
-  --accent-2: #f08d35;
-  --danger: #b42318;
+  --bg: var(--np-bg);
+  --panel: var(--np-surface);
+  --line: var(--np-border);
+  --text: var(--np-text);
+  --muted: var(--np-text-muted);
+  --accent: var(--np-accent);
+  --accent-2: var(--np-accent);
+  --danger: var(--np-negative);
 }
 
 * {
@@ -15,13 +17,14 @@
 
 body {
   margin: 0;
-  font-family: "IBM Plex Sans", "Trebuchet MS", sans-serif;
+  font-family: var(--np-font);
   color: var(--text);
-  background: radial-gradient(circle at 12% 8%, #fff9ef 0%, var(--bg) 55%, #ede8db 100%);
+  background: var(--bg);
   min-height: 100vh;
 }
 
 .bg-shape {
+  display: none;
   position: fixed;
   pointer-events: none;
   opacity: 0.22;
@@ -75,9 +78,9 @@ body {
   margin-top: 10px;
   padding: 4px 8px;
   border-radius: 999px;
-  border: 1px solid #cc6d20;
-  background: #fff1df;
-  color: #a24f11;
+  border: 1px solid var(--np-warning);
+  background: color-mix(in srgb, var(--np-warning) 14%, var(--np-surface));
+  color: var(--np-text);
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -108,25 +111,25 @@ input, select, textarea {
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--panel);
 }
 
 textarea {
-  font-family: "Courier Prime", "Consolas", monospace;
+  font-family: var(--np-font-mono);
 }
 
 button {
   cursor: pointer;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--panel);
   border-radius: 10px;
   padding: 8px 12px;
 }
 
 button.primary {
-  border-color: #056d61;
-  background: linear-gradient(135deg, var(--accent), #0b8f80);
-  color: #fff;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--np-on-accent);
 }
 
 .tabs {
@@ -138,8 +141,8 @@ button.primary {
 
 .tab.active {
   background: var(--accent-2);
-  border-color: #cc6d20;
-  color: #fff;
+  border-color: var(--accent-2);
+  color: var(--np-on-accent);
 }
 
 .view {
@@ -174,7 +177,7 @@ button.primary {
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px 12px;
-  background: #fff;
+  background: var(--panel);
 }
 
 .grid, .controls {
@@ -203,7 +206,7 @@ button.primary {
 table {
   width: 100%;
   border-collapse: collapse;
-  background: #fff;
+  background: var(--panel);
 }
 
 th, td {
@@ -217,7 +220,7 @@ tbody tr {
 }
 
 tbody tr:hover {
-  background: #f8f4eb;
+  background: var(--np-row-hover);
 }
 
 .actions-cell {
@@ -231,11 +234,11 @@ tbody tr:hover {
   min-height: 120px;
   max-height: 420px;
   overflow: auto;
-  background: #111827;
-  color: #e8f0f7;
+  background: var(--np-grid-head-bg);
+  color: var(--np-grid-head-text);
   border-radius: 10px;
   padding: 12px;
-  font-family: "Courier Prime", "Consolas", monospace;
+  font-family: var(--np-font-mono);
   font-size: 0.88rem;
 }
 
@@ -255,7 +258,7 @@ tbody tr:hover {
   margin-top: 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--panel);
   color: var(--text);
   padding: 12px;
 }
@@ -316,7 +319,7 @@ tbody tr:hover {
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 4px 10px;
-  background: #fff;
+  background: var(--panel);
 }
 
 .runbook-links a:hover {
@@ -328,7 +331,7 @@ tbody tr:hover {
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 8px 10px;
-  background: #fff;
+  background: var(--panel);
 }
 
 .runbook-note summary {
@@ -345,7 +348,7 @@ tbody tr:hover {
   margin-top: 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--panel);
   padding: 10px;
 }
 
@@ -361,23 +364,23 @@ tbody tr:hover {
 
 .trace-step-card-policy {
   margin-top: 6px;
-  font-family: "Courier Prime", "Consolas", monospace;
+  font-family: var(--np-font-mono);
   font-size: 0.8rem;
-  color: #435066;
+  color: var(--muted);
 }
 
 .status {
   margin-bottom: 14px;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid #e0ab00;
-  background: #fff6dd;
-  color: #7a5800;
+  border: 1px solid var(--np-warning);
+  background: color-mix(in srgb, var(--np-warning) 12%, var(--np-surface));
+  color: var(--np-text);
 }
 
 .status.error {
-  border-color: #f3b8b3;
-  background: #fef1f0;
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--np-surface));
   color: var(--danger);
 }
 
@@ -419,3 +422,7 @@ tbody tr:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* LOTE 3: the shared top strip (np-page.css .npp-topbar) above the console */
+body.npp .shell { margin-top: 0; }
+@media (max-width: 768px) { .shell { padding: 12px; } .topbar { flex-direction: column; } }

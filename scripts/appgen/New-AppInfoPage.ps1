@@ -164,7 +164,10 @@ if ($html -notmatch '</body>') {
   $starter = $html
 }
 else {
-  $starter = $html -replace '</body>', $injection
+  # Only the LAST </body>: an inline script or comment may quote the tag, and -replace would hit every one
+  # (and treat `$` in the overlay JSON as a substitution). LOTE 3 inlines the page assets, so this matters now.
+  $at = $html.LastIndexOf('</body>')
+  $starter = $html.Substring(0, $at) + $injection + $html.Substring($at + '</body>'.Length)
 }
 
 # starter.html only. info.html and info.json are the emitter's, and overwriting them is precisely

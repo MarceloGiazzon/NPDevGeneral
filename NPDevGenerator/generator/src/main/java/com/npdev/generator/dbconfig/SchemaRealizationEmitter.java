@@ -1614,8 +1614,9 @@ public final class SchemaRealizationEmitter {
         }
     }
 
-    /** SER-G8: every bond field on this concept becomes one FK — the SAME (column -&gt; targetTable.anchor)
-     *  relationship {@code appendBondConstraints}/the additive path emit as DDL. */
+    /** SER-G8: every scalar (N:1 / 1:1) bond field on this concept becomes one FK — the SAME (column -&gt;
+     *  targetTable.anchor) relationship {@code appendBondConstraints}/the additive path emit as DDL. A
+     *  many-to-many bond is not here: it has no column, its FKs live on its junction table. */
     private static List<ForeignKeyDecl> collectForeignKeys(
             CompiledConcept concept, Map<String, CompiledConcept> conceptsByName) {
         List<ForeignKeyDecl> foreignKeys = new ArrayList<>();
@@ -1625,6 +1626,15 @@ public final class SchemaRealizationEmitter {
                 continue;
             }
             Bond resolved = bond.get();
+            if (resolved.cardinality() == Cardinality.MANY_TO_MANY) {
+                // A many-to-many bond has NO scalar column on its source table -- its membership lives
+                // in a junction table (appendJunctionTableShapes), whose own FKs are junction-table
+                // DDL, not a business-table entry. Declaring a FK on "<field column>" here named a
+                // column that fullColumnNames() never emits: the runtime's missing-FK diff reported
+                // it forever, ExternallyManaged verification refused a correct database, and a
+                // manifest-driven table creation (MissingTableCreationPass) hit "column not found".
+                continue;
+            }
             foreignKeys.add(new ForeignKeyDecl(
                     bondSourceColumns(resolved, SqlIdentifierSupport.columnName(field)),
                     resolved.targetTable(),
@@ -1664,7 +1674,10 @@ public final class SchemaRealizationEmitter {
             indexes.add(new IndexDecl(List.copyOf(unique.columns()), true));
         }
         for (CompiledField field : concept.getFields()) {
-            if (BondModelSupport.resolveBond(concept, field, conceptsByName).isPresent()) {
+            Optional<Bond> bondIndex = BondModelSupport.resolveBond(concept, field, conceptsByName);
+            // A many-to-many bond has no column to index (see collectForeignKeys); its junction
+            // table carries its own source/target indexes.
+            if (bondIndex.isPresent() && bondIndex.get().cardinality() != Cardinality.MANY_TO_MANY) {
                 indexes.add(new IndexDecl(List.of(SqlIdentifierSupport.columnName(field)), false));
             }
         }

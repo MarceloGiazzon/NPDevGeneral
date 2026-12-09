@@ -161,6 +161,29 @@ await test("formatValue: money/unitScale, stars, duration, distance, badge, empt
   assert.equal(f({ a: 1 }, {}).text, '{"a":1}');
 });
 
+// C2 (UI review 2026-12-08): a status badge takes a tone from the enum option's badge hint; no hint = the plain badge.
+await test("badge tone: hints fold into five tones, an unknown hint is neutral, no hint adds nothing, the manifest's badges reach the column", () => {
+  assert.equal(core.badgeTone("success"), "positive");
+  assert.equal(core.badgeTone("Warning"), "warning");
+  assert.equal(core.badgeTone("danger"), "negative");
+  assert.equal(core.badgeTone("progress"), "info");
+  assert.equal(core.badgeTone("muted"), "neutral");
+  assert.equal(core.badgeTone("sparkly"), "neutral", "an unknown hint reads as neutral");
+  assert.equal(core.badgeTone("constructor"), "neutral", "never the prototype's property");
+  assert.equal(core.badgeTone(""), null);
+  assert.equal(core.badgeTone(undefined), null);
+  const meta = { status: { type: "enum", values: ["OPEN", "DONE", "LOST"], badges: { OPEN: "info", DONE: "success" } } };
+  const col = core.selectColumns({ columns: ["status"], fieldMeta: meta })[0];
+  assert.deepEqual(col.badges, { OPEN: "info", DONE: "success" });
+  const f = (v) => core.formatValue(v, col, { locale: "en-US" });
+  assert.deepEqual(f("DONE"), { text: "Done", kind: "badge", tone: "positive" });
+  assert.deepEqual(f("OPEN"), { text: "Open", kind: "badge", tone: "info" });
+  assert.deepEqual(f("LOST"), { text: "Lost", kind: "badge" }, "an option without a hint keeps the plain badge");
+  assert.equal(core.valueNode(f("DONE")).className, "badge badge--positive");
+  assert.equal(core.valueNode(f("LOST")).className, "badge");
+  assert.equal(core.valueNode({ text: "x", kind: "text" }).className, "");
+});
+
 // ---- forms ---------------------------------------------------------------------------------------------------
 await test("form: field types -> controls, coercion, required and number errors, form -> input", () => {
   assert.deepEqual(core.inputKind({ type: "integer" }), { control: "input", type: "number", step: "1", inputmode: "numeric" });

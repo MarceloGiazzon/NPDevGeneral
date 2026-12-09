@@ -13,7 +13,7 @@ import java.util.List;
 final class CarvedUiModules {
 
     static final List<String> FILES = List.of(
-            "admin-panels.js", "declared-panels.js", "csv-io.js", "form-inputs.js", "bulk-actions.js");
+            "admin-panels.js", "declared-panels.js", "csv-io.js", "form-inputs.js", "bulk-actions.js", "home.js");
 
     private CarvedUiModules() {
     }

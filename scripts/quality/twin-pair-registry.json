@@ -957,10 +957,17 @@
         "\"npdev-a11y.css\"",
         "\"npdev-display.js\"",
         "\"model-map.html\"",
+        "\"npdev-i18n.js\"",
+        "\"widget-catalog.html\"",
+        "\"widget-catalog.json\"",
+        "\"np-page.css\"",
+        "\"np-page.js\"",
+        "\"np-page-i18n.js\"",
         "\"npdev-business-ui\"",
         "\"npdev-workbench\"",
         "\"themes\"",
-        "\"npdev-model-map\""
+        "\"npdev-model-map\"",
+        "\"error\""
       ],
       "caseSensitive": true,
       "files": [
@@ -1100,6 +1107,92 @@
       "files": [
         "NPDevCli/npdev_relay_pack.py",
         "NPDevCli/npdev_pack_workshop.py"
+      ]
+    },
+    {
+      "id": "storage-mode-decided-in-one-place",
+      "citedBy": "REG-374 (in-memory engine with an EntityManager present)",
+      "description": "The in-memory storage mode is decided by ONE predicate, GeneratedCrudRuntimeSupport.usesGatewayStore() (host flag npdev.storage.mode=in-memory OR no EntityManager). The step0/trial sandbox boots JPA over an empty H2 for an InMemory-engine model, so `entityManager == null` alone misreports it as JDBC and native SQL hits business tables that do not exist (HTTP 500 on every write with a scalar reference). Both collaborators that branch on the mode must call the owner's predicate; a new branch on `entityManager == null` in either one is the bug coming back.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "usesGatewayStore"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java",
+        "NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/CrudLifecycleSupport.java",
+        "NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/CrudReferenceLookupSupport.java"
+      ]
+    },
+    {
+      "id": "bond-junction-on-delete-in-memory-twin",
+      "citedBy": "REG-373 (in-memory many-to-many membership ignored ON DELETE)",
+      "description": "A many-to-many bond's delete rules live in the JDBC junction DDL (SchemaRealizationEmitter.appendBondConstraints: source FK ON DELETE CASCADE, target FK ON DELETE <policy> via BondModelSupport.onDeleteSql). The in-memory engine has no junction: the generated service's delete() calls GeneratedCrudRuntimeSupport.beforeConceptDelete, which applies the same cascade/nullify/restrict rules to InMemoryBondMemberships. A change to the policy names (onDelete) on one side without the other makes the two engines answer the same DELETE differently (204 vs 422).",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "onDelete"
+      ],
+      "caseSensitive": false,
+      "files": [
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/SchemaRealizationEmitter.java",
+        "NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java"
+      ]
+    },
+    {
+      "id": "neutral-machine-path-three-emitters",
+      "citedBy": "REG-375 (app-tree.json / app-tree-v2.json / app-files.json carried absolute machine paths)",
+      "description": "The JSON files the app-tree pages fetch carry the app's definition verbatim, so they must carry no absolute machine path (`$schema`, the generator config's root/outputRoot). Three emitters write them and each rewrites every string through the same scrub: npdev_static_pages.py (`npdev generate app`) and the two PowerShell builders New-AppTreePage.ps1 / New-AppTreePageV2.ps1 (Windows AppGen builds). The patterns and the neutral form (`schemas/<tail>` for a *.schema.json reference, `<local-path>/<last segment>` otherwise) must stay identical; a change in one without the others re-opens the leak on that build path. test_static_pages.MachinePathScrubTest runs both PowerShell builders against the Python port.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "npdev-neutral-machine-path"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevCli/npdev_static_pages.py",
+        "scripts/appgen/New-AppTreePage.ps1",
+        "scripts/appgen/New-AppTreePageV2.ps1"
+      ]
+    },
+    {
+      "id": "app-source-json-emitted-and-guarded",
+      "citedBy": "REG-375 (the same three files were served without any login)",
+      "description": "The files npdev_static_pages.py writes into an app's static/ folder that hold the content of every file of the definition (app-files.json, app-tree.json, app-tree-v2.json) must be the ones AppSourceGuardFilter refuses without the live Super user key. Adding a fourth emitted file of that kind to the emitter without adding it to the filter's PROTECTED_FILE_NAMES serves it to anyone who can reach the port.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "app-files.json",
+        "app-tree.json",
+        "app-tree-v2.json"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevCli/npdev_static_pages.py",
+        "NPDevRuntimeHost/src/main/java/com/finalexec/config/AppSourceGuardFilter.java"
+      ]
+    },
+    {
+      "id": "internal-table-stores-decided-by-storage-mode",
+      "citedBy": "REG-378 (nextNumber(), delayed scheduleEvent and cron fire claiming all answered 500 / failed on an in-memory app that had a DataSource over an empty H2)",
+      "description": "Every runtime store backed by an INTERNAL table (npdev_sequence_counter, npdev_scheduled_event, npdev_cron_fire_claim, npdev_pack_install_intent) is chosen by the host storage mode (npdev.storage.mode, default in-memory) AND the presence of a DataSource, never by `dataSource == null` alone: the step0/trial sandbox boots JPA over an EMPTY H2 for an InMemory-engine model, so a DataSource exists while the internal tables do not. REG-374 fixed the business-row decision (usesGatewayStore) and left these three siblings on the old test; each of them must carry the same inMemoryStorage decision (NpdevCapabilityBindingConfig.sequenceAllocatorFor, GeneratedCrudRuntimeSupport.usesScheduledEventTable, NpdevCronSchedulerService's claim store). A new internal-table store added to any of these classes must read the flag too.",
+      "kind": "field-in-all-files",
+      "trackedFields": ["inMemoryStorage"],
+      "caseSensitive": true,
+      "files": [
+        "NPDevRuntimeHost/src/main/java/com/finalexec/config/NpdevCapabilityBindingConfig.java",
+        "NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/scheduler/NpdevCronSchedulerService.java"
+      ]
+    },
+    {
+      "id": "default-theme-derived-tokens-three-place",
+      "citedBy": "C4",
+      "description": "The default shell derives its table-head and page-header-band colours in shell.css.mustache's np-tokens block. The contrast of the derived colours is swept over every built-in theme by scripts/quality/check-themes.py (it reads the percentages from the CSS) and the values are pinned by DefaultThemeRefreshTest: rename or retune one of these tokens in only one of the three places and either a theme loses its contrast guarantee silently or the guard asserts a name that no longer exists.",
+      "kind": "field-in-all-files",
+      "trackedFields": ["--np-grid-head-bg", "--np-grid-head-text", "--np-page-head-bg"],
+      "caseSensitive": true,
+      "files": [
+        "NPDevGenerator/generator/src/main/resources/npdev-templates/shell.css.mustache",
+        "scripts/quality/check-themes.py",
+        "NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/DefaultThemeRefreshTest.java"
       ]
     }
   ]

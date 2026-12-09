@@ -3,305 +3,260 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{namespace}} -- Local Model Authoring</title>
+  <title>Local model authoring — {{namespace}}</title>
+  <link rel="stylesheet" href="/np-page.css">
   <style>
-    :root { color-scheme: light dark; }
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; line-height: 1.4; max-width: 1100px; }
-    h1 { margin: 0 0 4px; font-size: 1.4rem; }
-    h2 { font-size: 1.05rem; margin: 28px 0 8px; padding-top: 12px; border-top: 1px solid #8883; }
-    .subtitle { color: #666; margin: 0 0 16px; max-width: 72ch; }
-    .np-warn { border: 1px solid #b58900; background: #b5890022; padding: 8px 12px; border-radius: 6px; max-width: 72ch; }
-    .np-status { margin: 8px 0; min-height: 1.2em; font-size: 0.9rem; }
-    .np-status.np-ok { color: #2a8a3e; }
-    .np-status.np-err { color: #c0392b; }
-    button { font: inherit; padding: 6px 12px; cursor: pointer; }
-    button:disabled { cursor: not-allowed; opacity: 0.5; }
-    input, select { font: inherit; padding: 4px 8px; }
-    .np-row { display: flex; gap: 8px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
-    .np-field-row input[type="text"] { width: 200px; }
+    .npp-main h2 { margin: 28px 0 8px; padding-top: 12px; border-top: 1px solid var(--np-border); }
+    .np-warn { border: 1px solid var(--np-warning); background: color-mix(in srgb, var(--np-warning) 14%, var(--np-surface)); padding: var(--np-space-2) var(--np-space-3); border-radius: var(--np-radius); max-width: 72ch; }
+    .np-status { margin: var(--np-space-2) 0; min-height: 1.2em; font-size: var(--np-text-sm); }
+    .np-status.np-ok { color: var(--np-positive); }
+    .np-status.np-err { color: var(--np-negative); }
+    .npp button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--np-control-h); padding: 0 var(--np-space-3); font: inherit; cursor: pointer; background: var(--np-surface); color: var(--np-text); border: 1px solid var(--np-border-strong); border-radius: var(--np-radius); }
+    .npp button:hover:not(:disabled) { background: var(--np-row-hover); }
+    .npp button:disabled { cursor: not-allowed; opacity: 0.5; }
+    .np-row { display: flex; gap: var(--np-space-2); align-items: center; margin: 4px 0; flex-wrap: wrap; }
+    .npp .np-row input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), .npp .np-row select { width: auto; max-width: 100%; }
+    .npp .np-row.np-field-row input[type="text"]:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]) { width: min(200px, 100%); }
+    .npp .np-row input.np-wide:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]) { width: min(360px, 100%); }
     #np-field-rows { margin: 8px 0; }
-    label.np-lbl { font-size: 0.85rem; color: #666; margin-right: 4px; }
-    table.np-kv { border-collapse: collapse; margin: 4px 0 4px 14px; }
-    table.np-kv td { padding: 2px 8px; vertical-align: top; border-bottom: 1px solid #8881; }
-    td.np-key { white-space: nowrap; color: #666; width: 1%; font-family: ui-monospace, monospace; }
-    td.np-val { font-family: ui-monospace, monospace; word-break: break-word; }
+    label.np-lbl { display: inline-flex; align-items: center; gap: 4px; font-size: var(--np-text-sm); color: var(--np-text-muted); margin-right: 4px; }
+    #np-structure { overflow-x: auto; }
+    table.np-kv { border-collapse: collapse; margin: 4px 0 4px 14px; max-width: 100%; }
+    table.np-kv td { padding: 2px 8px; vertical-align: top; border-bottom: 1px solid var(--np-border); }
+    td.np-key { white-space: nowrap; color: var(--np-text-muted); width: 1%; font-family: var(--np-font-mono); font-size: var(--np-text-sm); }
+    td.np-val { font-family: var(--np-font-mono); font-size: var(--np-text-sm); overflow-wrap: anywhere; word-break: break-word; }
     details.np-item { margin: 2px 0 2px 14px; }
     details.np-item > summary { cursor: pointer; padding: 2px 0; }
-    details.np-action { border: 1px solid #8883; border-radius: 6px; margin: 6px 0; padding: 6px 10px; }
+    details.np-action { border: 1px solid var(--np-border); border-radius: var(--np-radius); margin: 6px 0; padding: 6px 10px; background: var(--np-surface); }
     details.np-action > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
-    details.np-action .np-hint { color: #666; font-size: 0.85rem; margin: 4px 0 0; max-width: 72ch; }
-    .np-empty, .np-null { color: #888; font-style: italic; }
-    .np-deferred { color: #666; font-size: 0.85rem; max-width: 72ch; }
+    .np-hint { color: var(--np-text-muted); font-size: var(--np-text-sm); margin: 4px 0 0; max-width: 72ch; }
+    .np-empty, .np-null { color: var(--np-text-muted); font-style: italic; }
+    .np-deferred { color: var(--np-text-muted); font-size: var(--np-text-sm); max-width: 72ch; }
     .np-hidden { display: none !important; }
-    code { font-family: ui-monospace, monospace; }
+    @media (max-width: 600px) {
+      details.np-item { margin-left: 6px; }
+      table.np-kv { margin-left: 4px; }
+      td.np-key { white-space: normal; overflow-wrap: anywhere; width: auto; }
+    }
   </style>
+  <link rel="stylesheet" href="/theme.css" onerror="this.remove()">
+  <script src="/npdev-i18n.js"></script>
+  <script data-np="i18n">NPDevI18n.use({{{i18nJson}}});</script>
+  <script src="/npdev-display.js"></script>
+  <script src="/np-page.js"></script>
 </head>
-<body>
-<h1>{{namespace}}</h1>
-<p class="subtitle">
-  A minimal, entirely client-side model-authoring workspace. It reads and writes a
-  <code>model.json</code> in a LOCAL folder you choose via the browser's own file picker -- this
-  app's server is never called, never sees the folder you pick, and never stores or serves back an
-  edited model. It has nothing to do with this app's own running model, shown separately on
-  <a href="model-surface.html">the read-only model surface</a>.
-</p>
+<body class="npp" data-app-name="{{namespace}}">
+<script data-np="title">if (window.NPDevI18n) { document.title = NPDevI18n.t("modelauthoring.page.title", "Local model authoring — {appName}", { appName: document.body.getAttribute("data-app-name") }); }</script>
+<header class="npp-topbar"><a class="npp-back" data-np-back href="/" data-i18n="pages.chrome.backToApp">Back to app</a><span class="npp-topbar-title">{{namespace}}</span><!-- i18n-ignore: the app's own name --></header>
+<main class="npp-main">
+<h1 class="npp-h1" data-i18n="modelauthoring.page.heading">Local model authoring</h1>
+<p class="npp-sub"><span data-i18n="modelauthoring.intro.lead">A minimal, entirely client-side model-authoring workspace. It reads and writes a</span> <code>model.json</code> <span data-i18n="modelauthoring.intro.rest">in a LOCAL folder you choose via the browser's own file picker — this app's server is never called, never sees the folder you pick, and never stores or serves back an edited model. It has nothing to do with this app's own running model, shown separately on</span> <a href="model-surface.html" data-i18n="modelauthoring.intro.surfaceLink">the read-only model surface</a>.</p>
 
-<div id="np-unsupported" class="np-warn np-hidden" role="alert">
-  This browser does not support the File System Access API
-  (<code>window.showDirectoryPicker</code>), so local-folder import/export cannot work here. Try a
-  current Chromium-based browser (Chrome, Edge).
-</div>
+<div id="np-unsupported" class="np-warn np-hidden" role="alert"><span data-i18n="modelauthoring.unsupported.message">This browser does not support the File System Access API, so local-folder import/export cannot work here. Try a current Chromium-based browser (Chrome, Edge). Missing function:</span> <code>window.showDirectoryPicker</code></div>
 
-<h2>1. Import</h2>
+<h2 data-i18n="modelauthoring.section.import">1. Import</h2>
 <div class="np-row">
-  <button id="np-import-btn" type="button">Choose folder &amp; import model.json</button>
+  <button id="np-import-btn" type="button" data-i18n="modelauthoring.import.button">Choose folder &amp; import model.json</button>
 </div>
 <p id="np-import-status" class="np-status"></p>
 
-<h2>2. Starter templates</h2>
+<h2 data-i18n="modelauthoring.section.starters">2. Starter templates</h2>
 <div class="np-row">
-  <label class="np-lbl" for="np-starter-select">Template</label>
+  <label class="np-lbl" for="np-starter-select" data-i18n="modelauthoring.starter.label">Template</label>
   <select id="np-starter-select">
-    <option value="business-record">Business Record Starter</option>
-    <option value="approval-workflow">Approval Workflow Starter</option>
+    <option value="business-record" data-i18n="modelauthoring.starter.businessRecord">Business Record Starter</option>
+    <option value="approval-workflow" data-i18n="modelauthoring.starter.approvalWorkflow">Approval Workflow Starter</option>
   </select>
-  <button id="np-starter-btn" type="button" disabled>Apply starter template</button>
+  <button id="np-starter-btn" type="button" disabled data-i18n="modelauthoring.starter.apply">Apply starter template</button>
 </div>
 <p id="np-starter-status" class="np-status"></p>
-<p class="np-hint" style="color:#666;font-size:0.85rem;max-width:72ch;">
-  Applying a template MERGES it into the model you imported: anything whose name already exists is
-  skipped, never overwritten, so a template can be applied to a populated model without destroying
-  it. Nothing is written to disk until you Export.
-</p>
+<p class="np-hint" data-i18n="modelauthoring.starter.hint">Applying a template MERGES it into the model you imported: anything whose name already exists is skipped, never overwritten, so a template can be applied to a populated model without destroying it. Nothing is written to disk until you Export.</p>
 
-<h2>3. Structure</h2>
-<p id="np-structure-empty" class="np-empty">Nothing imported yet.</p>
+<h2 data-i18n="modelauthoring.section.structure">3. Structure</h2>
+<p id="np-structure-empty" class="np-empty" data-i18n="modelauthoring.structure.empty">Nothing imported yet.</p>
 <div id="np-structure"></div>
 
-<h2>4. Scaffolding actions</h2>
+<h2 data-i18n="modelauthoring.section.actions">4. Scaffolding actions</h2>
 
 <details class="np-action" open>
-  <summary>Add concept</summary>
+  <summary data-i18n="modelauthoring.add.concept">Add concept</summary>
   <div class="np-row">
-    <label class="np-lbl" for="np-concept-name">Concept name</label>
-    <input id="np-concept-name" type="text" placeholder="e.g. Invoice" autocomplete="off">
+    <label class="np-lbl" for="np-concept-name" data-i18n="modelauthoring.addConcept.nameLabel">Concept name</label>
+    <input id="np-concept-name" type="text" placeholder="e.g. Invoice" data-i18n-attrs="placeholder=modelauthoring.addConcept.namePlaceholder" autocomplete="off">
   </div>
   <div id="np-field-rows"></div>
   <div class="np-row">
-    <button id="np-add-field-row-btn" type="button">+ Add field row</button>
-    <button id="np-add-concept-btn" type="button">Add concept</button>
+    <button id="np-add-field-row-btn" type="button" data-i18n="modelauthoring.addConcept.addRow">+ Add field row</button>
+    <button id="np-add-concept-btn" type="button" data-i18n="modelauthoring.add.concept">Add concept</button>
   </div>
-  <p class="np-hint">
-    Every new concept gets a standard <code>id</code> field (uuid, required) automatically; add your
-    own fields above it.
-  </p>
+  <p class="np-hint"><span data-i18n="modelauthoring.addConcept.hintLead">Every new concept gets a standard</span> <code>id</code> <span data-i18n="modelauthoring.addConcept.hintRest">field (uuid, required) automatically; add your own fields above it.</span></p>
 </details>
 
 <details class="np-action">
-  <summary>Add field</summary>
+  <summary data-i18n="modelauthoring.add.field">Add field</summary>
   <div class="np-row">
-    <label class="np-lbl" for="np-field-concept">Concept</label>
+    <label class="np-lbl" for="np-field-concept" data-i18n="modelauthoring.common.concept">Concept</label>
     <select id="np-field-concept" class="np-concept-select"></select>
-    <input id="np-new-field-name" type="text" placeholder="field name" autocomplete="off">
-    <select id="np-new-field-type"></select>
+    <input id="np-new-field-name" type="text" placeholder="field name" aria-label="field name" data-i18n-attrs="placeholder=modelauthoring.common.fieldNamePlaceholder;aria-label=modelauthoring.common.fieldNamePlaceholder" autocomplete="off">
+    <select id="np-new-field-type" aria-label="Field type" data-i18n-attrs="aria-label=modelauthoring.common.fieldType"></select>
     <span id="np-new-field-extras" class="np-kind-extras"></span>
-    <label class="np-lbl"><input id="np-new-field-required" type="checkbox"> required</label>
-    <button id="np-add-field-btn" type="button">Add field</button>
+    <label class="np-lbl"><input id="np-new-field-required" type="checkbox"> <span data-i18n="modelauthoring.common.required">required</span></label>
+    <button id="np-add-field-btn" type="button" data-i18n="modelauthoring.add.field">Add field</button>
   </div>
-  <p class="np-hint">
-    <code>enum</code> takes a comma-separated value list; <code>reference</code> points at another
-    concept of this model (a concept from a pack, such as <code>identity::User</code>, is not listed
-    here -- edit it into <code>model.json</code> by hand); <code>file</code> needs nothing extra.
-  </p>
+  <p class="np-hint"><code>enum</code> <span data-i18n="modelauthoring.addField.hintEnum">takes a comma-separated list of values.</span> <code>reference</code> <span data-i18n="modelauthoring.addField.hintReference">points at another concept of this model; concepts that come from a pack (for example</span> <code>identity::User</code><span data-i18n="modelauthoring.addField.hintPack">) are not listed, so edit them into</span> <code>model.json</code> <span data-i18n="modelauthoring.addField.hintByHand">by hand.</span> <code>file</code> <span data-i18n="modelauthoring.addField.hintFile">needs nothing extra.</span></p>
 </details>
 
 <details class="np-action">
-  <summary>Add invariant</summary>
+  <summary data-i18n="modelauthoring.add.invariant">Add invariant</summary>
   <div class="np-row">
-    <label class="np-lbl" for="np-invariant-concept">Concept</label>
+    <label class="np-lbl" for="np-invariant-concept" data-i18n="modelauthoring.common.concept">Concept</label>
     <select id="np-invariant-concept" class="np-concept-select"></select>
-    <input id="np-invariant-name" type="text" placeholder="e.g. AmountPositive" autocomplete="off">
+    <input id="np-invariant-name" type="text" placeholder="e.g. AmountPositive" data-i18n-attrs="placeholder=modelauthoring.addInvariant.namePlaceholder" autocomplete="off">
   </div>
   <div class="np-row">
-    <label class="np-lbl" for="np-invariant-expr">Expression</label>
-    <input id="np-invariant-expr" type="text" placeholder="e.g. amount != null &amp;&amp; amount &gt; 0" style="width:360px" autocomplete="off">
-    <button id="np-add-invariant-btn" type="button">Add invariant</button>
+    <label class="np-lbl" for="np-invariant-expr" data-i18n="modelauthoring.addInvariant.exprLabel">Expression</label>
+    <input id="np-invariant-expr" class="np-wide" type="text" placeholder="e.g. amount != null &amp;&amp; amount &gt; 0" data-i18n-attrs="placeholder=modelauthoring.addInvariant.exprPlaceholder" autocomplete="off">
+    <button id="np-add-invariant-btn" type="button" data-i18n="modelauthoring.add.invariant">Add invariant</button>
   </div>
 </details>
 
 <details class="np-action">
-  <summary>Add state</summary>
+  <summary data-i18n="modelauthoring.add.state">Add state</summary>
   <div class="np-row">
-    <label class="np-lbl" for="np-state-concept">Concept</label>
+    <label class="np-lbl" for="np-state-concept" data-i18n="modelauthoring.common.concept">Concept</label>
     <select id="np-state-concept" class="np-concept-select"></select>
-    <input id="np-state-value" type="text" placeholder="e.g. Approved" autocomplete="off">
-    <input id="np-state-label" type="text" placeholder="label (optional)" autocomplete="off">
-    <label class="np-lbl"><input id="np-state-initial" type="checkbox"> initial</label>
-    <label class="np-lbl"><input id="np-state-terminal" type="checkbox"> terminal</label>
-    <button id="np-add-state-btn" type="button">Add state</button>
+    <input id="np-state-value" type="text" placeholder="e.g. Approved" data-i18n-attrs="placeholder=modelauthoring.addState.valuePlaceholder" autocomplete="off">
+    <input id="np-state-label" type="text" placeholder="label (optional)" data-i18n-attrs="placeholder=modelauthoring.common.labelOptional" autocomplete="off">
+    <label class="np-lbl"><input id="np-state-initial" type="checkbox"> <span data-i18n="modelauthoring.addState.initial">initial</span></label>
+    <label class="np-lbl"><input id="np-state-terminal" type="checkbox"> <span data-i18n="modelauthoring.addState.terminal">terminal</span></label>
+    <button id="np-add-state-btn" type="button" data-i18n="modelauthoring.add.state">Add state</button>
   </div>
-  <p class="np-hint">
-    Creates the concept's lifecycle on first use, together with the <code>status</code> field its
-    <code>statusField</code> points at -- typed <code>enum</code> and rebuilt from the states on
-    every change, because the validator requires that field to exist, to be an enum, and to carry a
-    value for every state. A lifecycle also needs exactly one initial state and at least one
-    transition; this page says so while it is still incomplete rather than letting a later build
-    report it.
-  </p>
+  <p class="np-hint" data-i18n="modelauthoring.addState.hint">Creates the concept's lifecycle on first use, together with the status field it points at. That field is typed enum and rebuilt from the states on every change, because the validator requires it to exist, to be an enum and to carry a value for every state. A lifecycle also needs exactly one initial state and at least one transition; this page says so while it is still incomplete rather than letting a later build report it.</p>
 </details>
 
 <details class="np-action">
-  <summary>Add transition</summary>
+  <summary data-i18n="modelauthoring.add.transition">Add transition</summary>
   <div class="np-row">
-    <label class="np-lbl" for="np-transition-concept">Concept</label>
+    <label class="np-lbl" for="np-transition-concept" data-i18n="modelauthoring.common.concept">Concept</label>
     <select id="np-transition-concept" class="np-concept-select"></select>
-    <label class="np-lbl" for="np-transition-from">from</label>
+    <label class="np-lbl" for="np-transition-from" data-i18n="modelauthoring.addTransition.from">from</label>
     <select id="np-transition-from"></select>
-    <label class="np-lbl" for="np-transition-to">to</label>
+    <label class="np-lbl" for="np-transition-to" data-i18n="modelauthoring.addTransition.to">to</label>
     <select id="np-transition-to"></select>
-    <input id="np-transition-label" type="text" placeholder="action label (optional)" autocomplete="off">
-    <button id="np-add-transition-btn" type="button">Add transition</button>
+    <input id="np-transition-label" type="text" placeholder="action label (optional)" data-i18n-attrs="placeholder=modelauthoring.addTransition.labelPlaceholder" autocomplete="off">
+    <button id="np-add-transition-btn" type="button" data-i18n="modelauthoring.add.transition">Add transition</button>
   </div>
-  <p class="np-hint">
-    The from/to lists are the states that concept actually declares -- add states first.
-  </p>
+  <p class="np-hint" data-i18n="modelauthoring.addTransition.hint">The from/to lists are the states that concept actually declares — add states first.</p>
 </details>
 
 <details class="np-action">
-  <summary>Add flow</summary>
+  <summary data-i18n="modelauthoring.add.flow">Add flow</summary>
   <div class="np-row">
-    <label class="np-lbl" for="np-flow-name">Flow name</label>
-    <input id="np-flow-name" type="text" placeholder="e.g. SubmitInvoice" autocomplete="off">
-    <label class="np-lbl" for="np-flow-concept">Concept</label>
+    <label class="np-lbl" for="np-flow-name" data-i18n="modelauthoring.addFlow.nameLabel">Flow name</label>
+    <input id="np-flow-name" type="text" placeholder="e.g. SubmitInvoice" data-i18n-attrs="placeholder=modelauthoring.addFlow.namePlaceholder" autocomplete="off">
+    <label class="np-lbl" for="np-flow-concept" data-i18n="modelauthoring.common.concept">Concept</label>
     <select id="np-flow-concept" class="np-concept-select"></select>
-    <label class="np-lbl" for="np-flow-mode">mode</label>
+    <label class="np-lbl" for="np-flow-mode" data-i18n="modelauthoring.addFlow.modeLabel">mode</label>
     <select id="np-flow-mode">
       <option value="create">create</option>
       <option value="update">update</option>
     </select>
-    <button id="np-add-flow-btn" type="button">Add flow</button>
+    <button id="np-add-flow-btn" type="button" data-i18n="modelauthoring.add.flow">Add flow</button>
   </div>
-  <p class="np-hint">
-    Scaffolds a runnable shape -- an <code>input</code> bound to the chosen concept plus a single
-    <code>return</code> step -- rather than an empty shell that would not compile.
-  </p>
+  <p class="np-hint" data-i18n="modelauthoring.addFlow.hint">Scaffolds a runnable shape (an input bound to the chosen concept plus a single return step) rather than an empty shell that would not compile.</p>
 </details>
 
 <details class="np-action">
-  <summary>Add panel</summary>
+  <summary data-i18n="modelauthoring.add.panel">Add panel</summary>
   <div class="np-row">
-    <label class="np-lbl" for="np-panel-name">Panel name</label>
-    <input id="np-panel-name" type="text" placeholder="e.g. InvoiceReviewPanel" autocomplete="off">
-    <label class="np-lbl" for="np-panel-route">route</label>
+    <label class="np-lbl" for="np-panel-name" data-i18n="modelauthoring.addPanel.nameLabel">Panel name</label>
+    <input id="np-panel-name" type="text" placeholder="e.g. InvoiceReviewPanel" data-i18n-attrs="placeholder=modelauthoring.addPanel.namePlaceholder" autocomplete="off">
+    <label class="np-lbl" for="np-panel-route" data-i18n="modelauthoring.addPanel.routeLabel">route</label>
     <input id="np-panel-route" type="text" placeholder="/invoice-review" autocomplete="off">
-    <label class="np-lbl" for="np-panel-concept">Concept</label>
+    <label class="np-lbl" for="np-panel-concept" data-i18n="modelauthoring.common.concept">Concept</label>
     <select id="np-panel-concept" class="np-concept-select"></select>
-    <button id="np-add-panel-btn" type="button">Add panel</button>
+    <button id="np-add-panel-btn" type="button" data-i18n="modelauthoring.add.panel">Add panel</button>
   </div>
-  <p class="np-hint">
-    Leave the route blank to derive one from the panel name.
-  </p>
+  <p class="np-hint" data-i18n="modelauthoring.addPanel.hint">Leave the route blank to derive one from the panel name.</p>
 </details>
 
 <p id="np-action-status" class="np-status"></p>
 
-<h2>5. Edit what exists</h2>
+<h2 data-i18n="modelauthoring.section.edit">5. Edit what exists</h2>
 
 <details class="np-action">
-  <summary>Rename concept</summary>
+  <summary data-i18n="modelauthoring.edit.renameConcept">Rename concept</summary>
   <div class="np-row">
-    <select id="np-rename-concept" class="np-concept-select"></select>
-    <label class="np-lbl" for="np-rename-concept-to">new name</label>
-    <input id="np-rename-concept-to" type="text" placeholder="e.g. SalesInvoice" autocomplete="off">
-    <button id="np-rename-concept-btn" type="button">Rename concept</button>
+    <select id="np-rename-concept" class="np-concept-select" aria-label="Concept" data-i18n-attrs="aria-label=modelauthoring.common.concept"></select>
+    <label class="np-lbl" for="np-rename-concept-to" data-i18n="modelauthoring.common.newName">new name</label>
+    <input id="np-rename-concept-to" type="text" placeholder="e.g. SalesInvoice" data-i18n-attrs="placeholder=modelauthoring.editRenameConcept.placeholder" autocomplete="off">
+    <button id="np-rename-concept-btn" type="button" data-i18n="modelauthoring.edit.renameConcept">Rename concept</button>
   </div>
-  <p class="np-hint">
-    Records <code>renamedFrom</code> so a regeneration classifies the table as a RENAME rather than
-    an unrelated drop-and-create -- without it the rename destroys the table's data. Every reference
-    to the old name elsewhere in the model is repointed in the same step, and the original on-disk
-    name is preserved across repeated renames.
-  </p>
+  <p class="np-hint"><code>renamedFrom</code> <span data-i18n="modelauthoring.editRenameConcept.hint">is recorded so a regeneration classifies the table as a RENAME rather than an unrelated drop-and-create; without it the rename destroys the table's data. Every reference to the old name elsewhere in the model is repointed in the same step, and the original on-disk name is preserved across repeated renames.</span></p>
 </details>
 
 <details class="np-action">
-  <summary>Rename field</summary>
+  <summary data-i18n="modelauthoring.edit.renameField">Rename field</summary>
   <div class="np-row">
-    <select id="np-rename-field-concept" class="np-concept-select"></select>
-    <select id="np-rename-field-name"></select>
-    <label class="np-lbl" for="np-rename-field-to">new name</label>
-    <input id="np-rename-field-to" type="text" placeholder="e.g. netAmount" autocomplete="off">
-    <button id="np-rename-field-btn" type="button">Rename field</button>
+    <select id="np-rename-field-concept" class="np-concept-select" aria-label="Concept" data-i18n-attrs="aria-label=modelauthoring.common.concept"></select>
+    <select id="np-rename-field-name" aria-label="Field" data-i18n-attrs="aria-label=modelauthoring.common.field"></select>
+    <label class="np-lbl" for="np-rename-field-to" data-i18n="modelauthoring.common.newName">new name</label>
+    <input id="np-rename-field-to" type="text" placeholder="e.g. netAmount" data-i18n-attrs="placeholder=modelauthoring.editRenameField.placeholder" autocomplete="off">
+    <button id="np-rename-field-btn" type="button" data-i18n="modelauthoring.edit.renameField">Rename field</button>
   </div>
-  <p class="np-hint">
-    Same <code>renamedFrom</code> treatment, at column level. Expressions that mention the old field
-    name (invariants, guards) are NOT rewritten -- they are free text this page will not parse, so it
-    reports which ones look affected instead of silently editing them.
-  </p>
+  <p class="np-hint"><code>renamedFrom</code> <span data-i18n="modelauthoring.editRenameField.hint">gets the same treatment, at column level. Expressions that mention the old field name (invariants, guards) are NOT rewritten: they are free text this page will not parse, so it reports which ones look affected instead of silently editing them.</span></p>
 </details>
 
 <details class="np-action">
-  <summary>Change field type</summary>
+  <summary data-i18n="modelauthoring.edit.retypeField">Change field type</summary>
   <div class="np-row">
-    <select id="np-retype-concept" class="np-concept-select"></select>
-    <select id="np-retype-field"></select>
-    <label class="np-lbl" for="np-retype-to">new type</label>
+    <select id="np-retype-concept" class="np-concept-select" aria-label="Concept" data-i18n-attrs="aria-label=modelauthoring.common.concept"></select>
+    <select id="np-retype-field" aria-label="Field" data-i18n-attrs="aria-label=modelauthoring.common.field"></select>
+    <label class="np-lbl" for="np-retype-to" data-i18n="modelauthoring.common.newType">new type</label>
     <select id="np-retype-to"></select>
     <span id="np-retype-extras" class="np-kind-extras"></span>
-    <button id="np-retype-btn" type="button">Change field type</button>
+    <button id="np-retype-btn" type="button" data-i18n="modelauthoring.edit.retypeField">Change field type</button>
   </div>
 </details>
 
 <details class="np-action">
-  <summary>Remove field</summary>
+  <summary data-i18n="modelauthoring.edit.removeField">Remove field</summary>
   <div class="np-row">
-    <select id="np-remove-field-concept" class="np-concept-select"></select>
-    <select id="np-remove-field-name"></select>
-    <button id="np-remove-field-btn" type="button">Remove field</button>
+    <select id="np-remove-field-concept" class="np-concept-select" aria-label="Concept" data-i18n-attrs="aria-label=modelauthoring.common.concept"></select>
+    <select id="np-remove-field-name" aria-label="Field" data-i18n-attrs="aria-label=modelauthoring.common.field"></select>
+    <button id="np-remove-field-btn" type="button" data-i18n="modelauthoring.edit.removeField">Remove field</button>
   </div>
-  <p class="np-hint">
-    Refuses to remove the concept's <code>id</code> field or the field its lifecycle's
-    <code>statusField</code> points at -- either would leave a model that cannot compile.
-  </p>
+  <p class="np-hint" data-i18n="modelauthoring.editRemoveField.hint">Refuses to remove the concept's id field or the field its lifecycle's status field points at, because either would leave a model that cannot compile.</p>
 </details>
 
 <details class="np-action">
-  <summary>Remove state</summary>
+  <summary data-i18n="modelauthoring.edit.removeState">Remove state</summary>
   <div class="np-row">
-    <select id="np-remove-state-concept" class="np-concept-select"></select>
-    <select id="np-remove-state-value"></select>
-    <button id="np-remove-state-btn" type="button">Remove state</button>
+    <select id="np-remove-state-concept" class="np-concept-select" aria-label="Concept" data-i18n-attrs="aria-label=modelauthoring.common.concept"></select>
+    <select id="np-remove-state-value" aria-label="State" data-i18n-attrs="aria-label=modelauthoring.common.state"></select>
+    <button id="np-remove-state-btn" type="button" data-i18n="modelauthoring.edit.removeState">Remove state</button>
   </div>
-  <p class="np-hint">
-    Also drops every transition into or out of that state and rebuilds the status enum, so the
-    lifecycle cannot be left naming a value it no longer declares. If that empties the states or the
-    transitions, the whole lifecycle goes with it -- neither is representable, so the alternative
-    would be a <code>model.json</code> that will not parse.
-  </p>
+  <p class="np-hint" data-i18n="modelauthoring.editRemoveState.hint">Also drops every transition into or out of that state and rebuilds the status enum, so the lifecycle cannot be left naming a value it no longer declares. If that empties the states or the transitions, the whole lifecycle goes with it, because neither can be left empty: the alternative would be a model.json that will not parse.</p>
 </details>
 
 <details class="np-action">
-  <summary>Delete concept</summary>
+  <summary data-i18n="modelauthoring.edit.deleteConcept">Delete concept</summary>
   <div class="np-row">
-    <select id="np-delete-concept" class="np-concept-select"></select>
-    <button id="np-delete-concept-btn" type="button">Delete concept</button>
+    <select id="np-delete-concept" class="np-concept-select" aria-label="Concept" data-i18n-attrs="aria-label=modelauthoring.common.concept"></select>
+    <button id="np-delete-concept-btn" type="button" data-i18n="modelauthoring.edit.deleteConcept">Delete concept</button>
   </div>
-  <p class="np-hint">
-    Refused while anything else in the model still points at it, naming each referencing path --
-    deleting it anyway would leave dangling references the generator rejects.
-  </p>
+  <p class="np-hint" data-i18n="modelauthoring.editDeleteConcept.hint">Refused while anything else in the model still points at it, naming each referencing path: deleting it anyway would leave dangling references the generator rejects.</p>
 </details>
 
 <p id="np-edit-status" class="np-status"></p>
-<p class="np-deferred">
-  Still deferred, not in this slice: multi-step flow authoring, and editing a flow's or panel's internals once created. See
-  <code>ledger/items/EDIT-12.yml</code>.
-</p>
+<p class="np-deferred"><span data-i18n="modelauthoring.deferred.note">Still deferred, not in this slice: multi-step flow authoring, and editing a flow's or panel's internals once created. See</span> <code>ledger/items/EDIT-12.yml</code>.</p>
 
-<h2>6. Export</h2>
+<h2 data-i18n="modelauthoring.section.export">6. Export</h2>
 <div class="np-row">
-  <button id="np-export-btn" type="button" disabled>Export to same folder (model.json)</button>
+  <button id="np-export-btn" type="button" disabled data-i18n="modelauthoring.export.button">Export to same folder (model.json)</button>
 </div>
 <p id="np-export-status" class="np-status"></p>
+</main>
 
 <script>
 (function () {

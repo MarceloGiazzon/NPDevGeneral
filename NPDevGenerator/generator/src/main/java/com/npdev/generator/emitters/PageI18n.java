@@ -27,4 +27,31 @@ final class PageI18n {
         // "</" inside a string must not be able to close the script element.
         return UiStrings.json(payload).replace("</", "<\\/");
     }
+
+    /**
+     * LOTE 3: the same triple limited to the ids under {@code prefixes} (a peripheral page carries only its own ids
+     * plus {@code pages.chrome.*}, not the whole catalogue). Insertion order is kept, so the output is deterministic.
+     */
+    static String inlineJson(CompiledModel model, String... prefixes) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("strings", only(UiStrings.appStrings(model), prefixes));
+        Map<String, Map<String, String>> byLocale = new LinkedHashMap<>();
+        UiStrings.byLocale(model).forEach((language, texts) -> byLocale.put(language, only(texts, prefixes)));
+        payload.put("stringsByLocale", byLocale);
+        payload.put("defaultLanguage", UiStrings.appLanguage(model));
+        return UiStrings.json(payload).replace("</", "<\\/");
+    }
+
+    private static Map<String, String> only(Map<String, String> texts, String... prefixes) {
+        Map<String, String> kept = new LinkedHashMap<>();
+        texts.forEach((id, text) -> {
+            for (String prefix : prefixes) {
+                if (id.startsWith(prefix)) {
+                    kept.put(id, text);
+                    return;
+                }
+            }
+        });
+        return kept;
+    }
 }

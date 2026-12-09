@@ -1,0 +1,140 @@
+/* np-page.css -- ONE stylesheet for every peripheral page (info, model surface, model authoring, widget catalogue,
+   control panel, verification, properties, app tree, agent prompter, operator console). LOTE 3 (beta 2026-12-08).
+   The token block below is copied by PeripheralPageAssetsEmitter from shell.css (np-tokens:begin..end), so the
+   :root of shell.css stays the single declaration site of the --np-* tokens; npdev-theme.js and the author's
+   /theme.css override the same names. Classes use the npp- prefix so they never collide with a page's own rules. */
+/*@np-tokens*/
+:root { color-scheme: light; }
+:root[data-np-theme="dark"] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-np-theme="light"]) { color-scheme: dark; } }
+
+.npp, .npp * { box-sizing: border-box; }
+.npp { margin: 0; min-height: 100vh; background: var(--np-bg); color: var(--np-text);
+       font: var(--np-text-md)/1.5 var(--np-font); }
+.npp a { color: var(--np-accent); }
+.npp :focus-visible { outline: 2px solid var(--np-focus, var(--np-accent)); outline-offset: 2px; }
+.npp-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden;
+               clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.npp-hidden { display: none !important; }
+
+/* top strip: back link + page name (+ optional tools slot) */
+.npp-topbar { display: flex; align-items: center; gap: var(--np-space-3); min-height: var(--np-topbar-h);
+              padding: 0 var(--np-space-4); background: var(--np-topbar-bg); color: var(--np-topbar-text);
+              border-bottom: 1px solid var(--np-topbar-border); box-shadow: var(--np-shadow); }
+.npp-back { display: inline-flex; align-items: center; gap: var(--np-space-1); min-height: var(--np-control-h);
+            padding: 0 var(--np-space-3); border: 1px solid var(--np-topbar-border); border-radius: var(--np-radius);
+            background: var(--np-topbar-hover); color: var(--np-topbar-text); text-decoration: none; font-size: var(--np-text-sm);
+            white-space: nowrap; }
+.npp .npp-back { color: var(--np-topbar-text); }
+.npp-back::before { content: "\2190"; }
+.npp-back:hover { background: var(--np-topbar-border); }
+.npp-topbar-title { color: var(--np-topbar-muted); font-size: var(--np-text-sm); font-weight: 600; overflow: hidden;
+                    text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.npp-tools { margin-left: auto; display: flex; gap: var(--np-space-2); align-items: center; }
+
+.npp-main { max-width: var(--npp-max, 1100px); margin: 0 auto; padding: var(--np-space-5) var(--np-space-4); }
+.npp-main--narrow { --npp-max: 760px; }
+.npp-main--wide { --npp-max: 1400px; }
+.npp-h1 { margin: 0 0 var(--np-space-1); font-size: var(--np-text-xl); font-weight: 600; }
+.npp-sub, .npp-note { color: var(--np-text-muted); font-size: var(--np-text-sm); max-width: 72ch; margin: 0 0 var(--np-space-4); }
+.npp h2 { font-size: var(--np-text-lg); margin: var(--np-space-5) 0 var(--np-space-2); }
+
+.npp-card { background: var(--np-surface); border: 1px solid var(--np-border); border-radius: var(--np-radius-lg);
+            box-shadow: var(--np-elev-sm); padding: var(--np-space-4); margin: 0 0 var(--np-space-4); }
+.npp-card > h2:first-child { margin-top: 0; }
+.npp-card--accent { border-color: var(--np-accent); }
+.npp-grid { display: grid; gap: var(--np-space-3); grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
+.npp-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--np-space-2); margin: var(--np-space-2) 0; }
+.npp-field { display: flex; flex-direction: column; gap: var(--np-space-1); margin: 0 0 var(--np-space-3); }
+.npp-field > label, .npp-label { font-size: var(--np-text-sm); font-weight: 600; color: var(--np-text-muted); }
+
+.npp input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), .npp select, .npp textarea {
+  width: 100%; min-height: var(--np-control-h); padding: 4px var(--np-space-2); font: inherit;
+  background: var(--np-surface); color: var(--np-text); border: 1px solid var(--np-border-strong); border-radius: var(--np-radius); }
+.npp textarea { min-height: 4.5em; resize: vertical; }
+.npp-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--np-space-1);
+           min-height: var(--np-control-h); padding: 0 var(--np-space-3); font: inherit; cursor: pointer;
+           background: var(--np-surface); color: var(--np-text); border: 1px solid var(--np-border-strong); border-radius: var(--np-radius); }
+.npp-btn:hover { background: var(--np-row-hover); }
+.npp-btn--primary { background: var(--np-accent); border-color: var(--np-accent); color: var(--np-on-accent); }
+.npp-btn--primary:hover { background: var(--np-accent); filter: brightness(1.08); }
+.npp-btn--danger { color: var(--np-negative); border-color: var(--np-negative); }
+.npp-btn--sm { min-height: 28px; padding: 0 var(--np-space-2); font-size: var(--np-text-sm); }
+.npp-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.npp-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+.npp-table { width: 100%; border-collapse: collapse; background: var(--np-surface); font-size: var(--np-row-font-size); }
+.npp-table th { background: var(--np-grid-head-bg); color: var(--np-grid-head-text); text-align: left; font-weight: 600;
+                font-size: var(--np-text-xs); text-transform: uppercase; letter-spacing: .04em; }
+.npp-table th, .npp-table td { padding: var(--np-row-pad-v) var(--np-row-pad-h); border-bottom: 1px solid var(--np-border);
+                               vertical-align: top; overflow-wrap: anywhere; }
+.npp-table tbody tr:nth-child(even) { background: var(--np-row-stripe); }
+.npp-table tbody tr:hover { background: var(--np-row-hover); }
+.npp-table td { font-variant-numeric: tabular-nums; }
+.npp-mono, .npp code, .npp pre { font-family: var(--np-font-mono); font-size: var(--np-text-sm); }
+.npp pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.npp-badge { display: inline-block; padding: 1px 8px; border-radius: var(--np-radius-pill); font-size: var(--np-text-xs);
+             border: 1px solid currentColor; }
+.npp-badge--ok   { color: var(--np-positive); background: color-mix(in srgb, var(--np-positive) 14%, var(--np-surface)); }
+.npp-badge--bad  { color: var(--np-negative); background: color-mix(in srgb, var(--np-negative) 14%, var(--np-surface)); }
+.npp-badge--warn { color: var(--np-warning);  background: color-mix(in srgb, var(--np-warning) 14%, var(--np-surface)); }
+.npp-badge--info { color: var(--np-accent);   background: color-mix(in srgb, var(--np-accent) 12%, var(--np-surface)); }
+.npp-status { min-height: 1.3em; margin: var(--np-space-2) 0; font-size: var(--np-text-sm); }
+.npp-status--ok { color: var(--np-positive); }
+.npp-status--err { color: var(--np-negative); }
+.npp-banner { padding: var(--np-space-2) var(--np-space-3); border: 1px solid var(--np-warning); border-radius: var(--np-radius);
+              background: color-mix(in srgb, var(--np-warning) 12%, var(--np-surface)); }
+
+@media (max-width: 768px) {                      /* same breakpoint as shell.js MOBILE_BREAKPOINT_PX */
+  .npp-main { padding: var(--np-space-3); }
+  .npp-topbar { padding: 0 var(--np-space-3); }
+}
+@media (max-width: 600px) {
+  .npp-table--stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .npp-table--stack, .npp-table--stack tbody, .npp-table--stack tr, .npp-table--stack td { display: block; width: 100%; }
+  .npp-table--stack tr { border: 1px solid var(--np-border); border-radius: var(--np-radius); margin: 0 0 var(--np-space-2);
+                         padding: var(--np-space-2); }
+  .npp-table--stack td { border: 0; padding: 2px 0; }
+  .npp-table--stack td[data-label]::before { content: attr(data-label); display: block; font-size: var(--np-text-xs);
+                                              text-transform: uppercase; letter-spacing: .04em; color: var(--np-text-muted); }
+}
+@media (prefers-reduced-motion: reduce) { .npp * { transition: none !important; } }
+
+/* ---- auth pages: sign in, reset password, invite, change password, security (C5, beta 2026-12-08) ----
+   Body class "npa". ONE block for the five pages: the colours, the type and the radius all come from the --np-* tokens
+   above, so the visitor's Display choice, the app theme, /theme.css and the operating system's dark mode (Appearance
+   "Auto") reach them like every other screen; each page's own <style> keeps only what is unique to it. Tunables:
+   --npa-card-w (card width, 22rem) and --npa-primary-w (width of .primary, 100%). The focus ring is the shell's one
+   mechanism (an outline in the --np-focus colour). Page rules that override this block start with ".npa". */
+.npa, .npa * { box-sizing: border-box; }
+.npa { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+       background: var(--np-bg); color: var(--np-text); font-family: var(--np-font); }
+.npa a { color: var(--np-accent); }
+.npa :focus-visible { outline: 2px solid var(--np-focus, var(--np-accent)); outline-offset: 2px; }
+.npa button, .npa input { font-family: inherit; }
+.npa .card { width: var(--npa-card-w, 22rem); max-width: calc(100vw - 2rem); background: var(--np-surface);
+             border: 1px solid var(--np-border); border-radius: var(--np-radius-lg); padding: 1.5rem 1.5rem 1.75rem;
+             box-shadow: var(--np-elev-lg); }
+.npa h1 { font-size: 1.15rem; margin: 0 0 1.1rem; font-weight: 600; }
+.npa label { display: block; margin-bottom: .85rem; font-size: .85rem; color: var(--np-text-muted); }
+.npa input:where(:not([type="checkbox"]):not([type="radio"])) { width: 100%; margin-top: .3rem; padding: .55rem .6rem;
+       font-size: .95rem; background: var(--np-surface); color: var(--np-text); border: 1px solid var(--np-border-strong);
+       border-radius: var(--np-radius); }
+.npa input:focus { border-color: var(--np-accent); }
+.npa .primary { width: var(--npa-primary-w, 100%); padding: .6rem; border: 0; border-radius: var(--np-radius);
+                background: var(--np-accent); color: var(--np-on-accent); font-size: .95rem; cursor: pointer; }
+.npa .primary:hover { filter: brightness(1.05); }
+.npa .primary:disabled { opacity: .6; cursor: not-allowed; }
+.npa button[aria-busy="true"], .npa button[aria-busy="true"]:disabled { cursor: progress; }
+.npa .note { font-size: .85rem; color: var(--np-text-muted); margin: 0 0 1rem; line-height: 1.45; }
+.npa .banner { margin-top: 1rem; padding: .6rem .7rem; border-radius: var(--np-radius); font-size: .85rem; line-height: 1.4; }
+.npa .banner.error { background: color-mix(in srgb, var(--np-negative) 12%, var(--np-surface)); color: var(--np-negative); }
+.npa .banner.ok { background: color-mix(in srgb, var(--np-positive) 12%, var(--np-surface)); color: var(--np-positive); }
+.npa .pw-tools { display: flex; justify-content: space-between; align-items: center; gap: .5rem;
+                 margin: -.55rem 0 .85rem; min-height: 1.75rem; }
+.npa .pw-caps { font-size: .8rem; color: var(--np-negative); }
+.npa .pw-toggle { margin-left: auto; background: none; border: 0; padding: .25rem .45rem; border-radius: var(--np-radius-sm);
+                  color: var(--np-accent); font-size: .85rem; cursor: pointer; min-height: 1.75rem; }
+.npa .pw-toggle:hover { text-decoration: underline; }
+.npa .hidden { display: none; }

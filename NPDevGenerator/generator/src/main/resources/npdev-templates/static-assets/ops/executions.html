@@ -14,17 +14,17 @@
       background: var(--np-surface); color: var(--np-text); }
     .ops-executions button { padding: 6px 12px; border: 1px solid var(--np-border); border-radius: var(--np-radius);
       background: var(--np-surface); color: var(--np-text); cursor: pointer; }
-    .ops-executions button.primary { background: var(--np-accent); border-color: var(--np-accent); color: #fff; }
+    .ops-executions button.primary { background: var(--np-accent); border-color: var(--np-accent); color: var(--np-on-accent); }
     .ops-executions .table-wrap { overflow-x: auto; }
     .ops-executions table { width: 100%; border-collapse: collapse; background: var(--np-surface); }
     .ops-executions th, .ops-executions td { text-align: left; padding: 8px; border-bottom: 1px solid var(--np-border); vertical-align: top; }
     .ops-executions .status { font-weight: 600; }
-    .ops-executions .status-FAILED, .ops-executions .status-STUCK { color: var(--np-accent); }
+    .ops-executions .status-FAILED, .ops-executions .status-STUCK { color: var(--np-negative); }
     .ops-executions .actions { display: flex; gap: 6px; flex-wrap: wrap; }
     .ops-executions .message { margin: 8px 0; min-height: 1.4em; }
     .ops-executions .tabs { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--np-border); }
     .ops-executions .tabs button { border-bottom: 0; border-radius: var(--np-radius) var(--np-radius) 0 0; }
-    .ops-executions .tabs button[aria-selected="true"] { background: var(--np-accent); border-color: var(--np-accent); color: #fff; }
+    .ops-executions .tabs button[aria-selected="true"] { background: var(--np-accent); border-color: var(--np-accent); color: var(--np-on-accent); }
     .ops-executions .summary { margin: 8px 0; display: flex; flex-wrap: wrap; gap: 16px; }
     .ops-executions .summary strong { font-size: 18px; }
     .ops-executions .flow-card { border: 1px solid var(--np-border); border-radius: var(--np-radius);
@@ -38,7 +38,7 @@
     .ops-executions .step-box .name { font-weight: 600; }
     .ops-executions .step-box .counts { color: var(--np-text-muted); font-size: 12px; }
     .ops-executions .bar-cell { min-width: 140px; }
-    .ops-executions .bar { display: block; height: 8px; margin: 0; background: var(--np-accent); border-radius: 4px; }
+    .ops-executions .histo-bar { display: block; height: 8px; margin: 0; background: var(--np-accent); border-radius: 4px; }
     .ops-executions [hidden] { display: none !important; }
     @media (max-width: 768px) { .ops-executions { padding: 8px; } }
   </style>

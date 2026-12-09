@@ -9,7 +9,7 @@ body {
 a { color: inherit; text-decoration: none; }
 .boot { padding: 24px 16px; color: var(--np-text-muted, #5f6673); }
 [hidden] { display: none !important; }
-*:focus-visible { outline: 2px solid var(--np-accent, #0b5fff); outline-offset: 2px; }
+*:focus-visible { outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff)); outline-offset: 2px; }
 
 .shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
 .content { flex: 1; width: 100%; max-width: 720px; margin: 0 auto; padding: 8px 16px 96px; }
@@ -51,7 +51,7 @@ a { color: inherit; text-decoration: none; }
 .banner { margin: 8px 0; padding: 12px 16px; border-radius: var(--np-radius, 6px); background: var(--np-surface, #fff); border: 1px solid var(--np-border, #e3e6ec); }
 .banner.ok { border-color: var(--np-positive, #1e7a34); color: var(--np-positive, #1e7a34); }
 .banner.error { border-color: var(--np-negative, #b42323); color: var(--np-negative, #b42323); }
-.card { margin: 12px 0; padding: 16px; border-radius: var(--np-radius, 6px); background: var(--np-surface, #fff); border: 1px solid var(--np-border, #e3e6ec); }
+.card { margin: 12px 0; padding: 16px; border-radius: var(--np-radius-lg, 10px); background: var(--np-surface, #fff); border: 1px solid var(--np-border, #e3e6ec); box-shadow: var(--np-elev-sm, none); }
 .card p { margin: 4px 0 0; }
 .card.empty, .card.loading { color: var(--np-text-muted, #5f6673); text-align: center; padding: 32px 16px; }
 .card.error { border-color: var(--np-negative, #b42323); }
@@ -72,9 +72,21 @@ a.row:active, a.row:hover { background: var(--np-row-hover, rgba(11, 95, 255, .0
 }
 .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600;
   background: var(--np-row-hover, rgba(11, 95, 255, .1)); color: var(--np-accent, #0b5fff); }
+/* C2: a status badge takes a tone from the enum option's badge hint (core.js badgeTone). The tone's theme colour at 14% over
+   the surface is the background; the text is that colour pulled 30% toward the body text, which holds 4.5:1 in light, dark
+   and the 7:1 high-contrast theme (the bare tone colour on its own tint fell to 3.9:1 in npdev-light). Same pair as the back
+   office's .enum-badge--* tones. */
+.badge--positive, .badge--warning, .badge--negative, .badge--info, .badge--neutral {
+  background: color-mix(in srgb, var(--badge-tone) 14%, var(--np-surface, #fff));
+  color: color-mix(in srgb, var(--badge-tone) 70%, var(--np-text, #1c2333)); }
+.badge--positive { --badge-tone: var(--np-positive, #1e7a34); }
+.badge--warning { --badge-tone: var(--np-warning, #95620a); }
+.badge--negative { --badge-tone: var(--np-negative, #b42323); }
+.badge--info { --badge-tone: var(--np-accent, #0b5fff); }
+.badge--neutral { --badge-tone: var(--np-text-muted, #5f6673); }
 
 /* detail, status, form */
-.panel { padding: 8px 16px 16px; border-radius: var(--np-radius, 6px); background: var(--np-surface, #fff); border: 1px solid var(--np-border, #e3e6ec); }
+.panel { padding: 8px 16px 16px; border-radius: var(--np-radius-lg, 10px); background: var(--np-surface, #fff); border: 1px solid var(--np-border, #e3e6ec); box-shadow: var(--np-elev-sm, none); }
 .fields { margin: 0; }
 .field { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--np-border, #e3e6ec); }
 .field dt { color: var(--np-text-muted, #5f6673); }
@@ -118,7 +130,7 @@ input[type="checkbox"].control { width: 28px; min-height: 28px; }
 
 /* dashboard: a grid of widgets; span-N = N columns (2 per row on a phone, 4 from tablet width) */
 .widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.widget { min-width: 0; padding: 12px 16px; border-radius: var(--np-radius, 6px); background: var(--np-surface, #fff); border: 1px solid var(--np-border, #e3e6ec); }
+.widget { min-width: 0; padding: 12px 16px; border-radius: var(--np-radius-lg, 10px); background: var(--np-surface, #fff); border: 1px solid var(--np-border, #e3e6ec); box-shadow: var(--np-elev-sm, none); }
 .widget .card { margin: 0; padding: 12px; }
 .widget-title { margin: 0 0 8px; font-size: .9rem; font-weight: 600; color: var(--np-text-muted, #5f6673); }
 .widget-link { display: block; }

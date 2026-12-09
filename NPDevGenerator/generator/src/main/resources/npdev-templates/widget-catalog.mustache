@@ -3,64 +3,75 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{namespace}} -- Widget Catalogue</title>
+  <title>Widget catalogue — {{namespace}}</title>
+  <link rel="stylesheet" href="/np-page.css">
   <style>
-    :root { color-scheme: light dark; }
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; line-height: 1.4; max-width: 900px; }
-    h1 { margin: 0 0 4px; font-size: 1.4rem; }
-    .subtitle { color: #666; margin: 0 0 20px; max-width: 72ch; }
-    .widget-card { border: 1px solid #8883; border-radius: 8px; padding: 14px 16px; margin: 0 0 14px; }
-    .widget-card h2 { margin: 0 0 4px; font-size: 1.05rem; font-family: ui-monospace, monospace; }
-    .widget-card .desc { color: #666; margin: 0 0 8px; max-width: 68ch; }
-    .widget-card .meta { font-size: 0.8rem; color: #888; margin: 0 0 10px; }
-    .widget-card .meta code { font-family: ui-monospace, monospace; }
-    .demo { background: #8881; border-radius: 6px; padding: 10px 12px; }
-    .demo-value { font-size: 0.8rem; color: #666; margin-top: 6px; font-family: ui-monospace, monospace; }
-    .needs-context { color: #888; font-style: italic; font-size: 0.9rem; }
-    input, select, textarea { font: inherit; padding: 4px 8px; }
-    button { font: inherit; padding: 4px 10px; cursor: pointer; }
+    .npp-main { --npp-max: 900px; }
+    .widget-card h2 { margin: 0 0 4px; font-size: var(--np-text-lg); font-family: var(--np-font-mono); }
+    .widget-card .desc { color: var(--np-text-muted); margin: 0 0 8px; max-width: 68ch; }
+    .widget-card .meta { font-size: var(--np-text-sm); color: var(--np-text-muted); margin: 0 0 10px; overflow-wrap: anywhere; }
+    .demo { background: color-mix(in srgb, var(--np-text) 6%, var(--np-surface)); border-radius: var(--np-radius); padding: 10px 12px; }
+    .demo-value { font-size: var(--np-text-sm); color: var(--np-text-muted); margin-top: 6px; font-family: var(--np-font-mono); }
+    .needs-context { color: var(--np-text-muted); font-style: italic; font-size: var(--np-text-sm); margin: 0; }
+    .npp .demo input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), .npp .demo textarea { width: auto; min-width: min(16rem, 100%); max-width: 100%; }
     .slider-row { display: flex; align-items: center; gap: 10px; }
-    .rating-star { font-size: 1.3rem; background: none; border: none; cursor: pointer; color: #ccc; padding: 0 2px; }
-    .rating-star.filled { color: #e0a800; }
+    .rating-star { font-size: 1.3rem; background: none; border: none; cursor: pointer; color: var(--np-border-strong); padding: 0 2px; }
+    .rating-star.filled { color: var(--np-warning); }
     .toggle-switch { position: relative; display: inline-block; width: 40px; height: 22px; }
     .toggle-switch input { opacity: 0; width: 0; height: 0; }
-    .toggle-slider { position: absolute; inset: 0; background: #8886; border-radius: 22px; transition: 0.15s; cursor: pointer; }
-    .toggle-slider::before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; top: 3px; background: white; border-radius: 50%; transition: 0.15s; }
-    input:checked + .toggle-slider { background: #2a6df4; }
+    .toggle-slider { position: absolute; inset: 0; background: var(--np-border-strong); border-radius: 22px; transition: 0.15s; cursor: pointer; }
+    .toggle-slider::before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; top: 3px; background: var(--np-on-accent); border-radius: 50%; transition: 0.15s; }
+    input:checked + .toggle-slider { background: var(--np-accent); }
     input:checked + .toggle-slider::before { transform: translateX(18px); }
-    .richtext-editor { border: 1px solid #8883; border-radius: 4px; padding: 6px 8px; min-height: 2.4em; }
+    .toggle-switch input:focus-visible + .toggle-slider { box-shadow: var(--np-focus-ring); }
+    .richtext-editor { border: 1px solid var(--np-border); border-radius: var(--np-radius); padding: 6px 8px; min-height: 2.4em; background: var(--np-surface); }
+    .richtext-toolbar { margin-bottom: 4px; }
     .richtext-toolbar button { margin-right: 4px; }
-    .uuid-box { display: flex; gap: 6px; }
-    .uuid-box input { font-family: ui-monospace, monospace; background: #8881; }
+    .uuid-box { display: flex; gap: 6px; flex-wrap: wrap; }
+    .npp .uuid-box input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]) { font-family: var(--np-font-mono); }
     .currency-row { display: flex; align-items: center; gap: 6px; }
+    @media (prefers-reduced-motion: reduce) { .toggle-slider, .toggle-slider::before { transition: none; } }
   </style>
+  <link rel="stylesheet" href="/theme.css" onerror="this.remove()">
+  <script src="/npdev-i18n.js"></script>
+  <script data-np="i18n">NPDevI18n.use({{{i18nJson}}});</script>
+  <script src="/npdev-display.js"></script>
+  <script src="/np-page.js"></script>
 </head>
-<body>
-<h1>{{namespace}} -- Widget Catalogue</h1>
-<p class="subtitle">
-  Every field widget this app's generator knows how to render ({{widgetCount}} total), generated
-  from <code>FieldWidgetDefaults.catalogue()</code> -- the same source of truth the
-  <code>npdev widgets</code> CLI command reads. Widgets whose rendering depends on live model data
-  (a reference's rows, an enum's declared values) show a placeholder instead of a fake demo; see
-  <a href="widget-catalog.json">widget-catalog.json</a> for the raw data.
-</p>
+<body class="npp" data-app-name="{{namespace}}">
+<script data-np="title">if (window.NPDevI18n) { document.title = NPDevI18n.t("widgetcatalog.page.title", "Widget catalogue — {appName}", { appName: document.body.getAttribute("data-app-name") }); }</script>
+<header class="npp-topbar"><a class="npp-back" data-np-back href="/" data-i18n="pages.chrome.backToApp">Back to app</a><span class="npp-topbar-title">{{namespace}}</span><!-- i18n-ignore: the app's own name --></header>
+<main class="npp-main">
+<h1 class="npp-h1" data-i18n="widgetcatalog.page.heading">Widget catalogue</h1>
+<p class="npp-sub" id="np-widget-lead" data-count="{{widgetCount}}">Every field widget this app's generator knows how to render ({{widgetCount}} in total).</p>
+<p class="npp-sub"><span data-i18n="widgetcatalog.intro.source">Source of truth, shared with the CLI command npdev widgets:</span> <code>FieldWidgetDefaults.catalogue()</code></p>
+<p class="npp-sub"><span data-i18n="widgetcatalog.intro.placeholder">Widgets whose rendering depends on live model data (a reference's rows, an enum's declared values) show a placeholder instead of a fake demo. Raw data:</span> <a href="widget-catalog.json">widget-catalog.json</a></p>
 
 {{#widgets}}
-<div class="widget-card">
+<div class="npp-card widget-card">
   <h2>{{name}}</h2>
   <p class="desc">{{description}}</p>
-  <p class="meta">compatible types: <code>{{compatibleTypesJoined}}</code>{{#hasDefaults}} &middot; default for: <code>{{isDefaultForJoined}}</code>{{/hasDefaults}}</p>
+  <p class="meta"><span data-i18n="widgetcatalog.card.compatibleTypes">compatible types:</span> <code>{{compatibleTypesJoined}}</code>{{#hasDefaults}} &middot; <span data-i18n="widgetcatalog.card.defaultFor">default for:</span> <code>{{isDefaultForJoined}}</code>{{/hasDefaults}}</p>
   <div class="demo" data-widget="{{name}}">
     {{#needsModelContext}}
-    <p class="needs-context">Needs live model data (reference rows / enum values / a custom registration) to demo -- see it on any concept using this widget instead.</p>
+    <p class="needs-context" data-i18n="widgetcatalog.card.needsContext">Needs live model data (reference rows / enum values / a custom registration) to demo — see it on any concept using this widget instead.</p>
     {{/needsModelContext}}
   </div>
 </div>
 {{/widgets}}
+</main>
 
 <script>
 (function () {
   "use strict";
+
+  // The text catalogue is its own script; opened from a plain folder it is absent, and each call below then shows its English text.
+  var NPDevI18n = window.NPDevI18n || { t: function (id, text, vars) {
+    return String(text).replace(/\{([A-Za-z0-9_]+)\}/g, function (whole, name) { return vars && vars[name] != null ? String(vars[name]) : whole; });
+  } };
+
+  var lead = document.getElementById("np-widget-lead");
+  lead.textContent = NPDevI18n.t("widgetcatalog.intro.lead", "Every field widget this app's generator knows how to render ({count} in total).", { count: lead.getAttribute("data-count") });
 
   function demoOf(name) {
     return document.querySelector('.demo[data-widget="' + name + '"]');
@@ -70,6 +81,16 @@
     label.className = "demo-value";
     demo.appendChild(label);
     return label;
+  }
+  function valueText(value) {
+    return NPDevI18n.t("widgetcatalog.demo.value", "value: {value}", { value: value });
+  }
+  function smallButton(text) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "npp-btn npp-btn--sm";
+    button.textContent = text;
+    return button;
   }
 
   // -- plain native inputs, one row per widget name -> input type --
@@ -88,9 +109,9 @@
     demo.appendChild(input);
     var label = valueLabel(demo);
     var read = function () { return type === "checkbox" ? String(input.checked) : input.value; };
-    label.textContent = "value: " + read();
-    input.addEventListener("input", function () { label.textContent = "value: " + read(); });
-    input.addEventListener("change", function () { label.textContent = "value: " + read(); });
+    label.textContent = valueText(read());
+    input.addEventListener("input", function () { label.textContent = valueText(read()); });
+    input.addEventListener("change", function () { label.textContent = valueText(read()); });
   });
 
   // -- slider --
@@ -121,8 +142,8 @@
     wrap.appendChild(input); wrap.appendChild(slider);
     demo.appendChild(wrap);
     var label = valueLabel(demo);
-    label.textContent = "value: false";
-    input.addEventListener("change", function () { label.textContent = "value: " + input.checked; });
+    label.textContent = valueText("false");
+    input.addEventListener("change", function () { label.textContent = valueText(String(input.checked)); });
   })();
 
   // -- rating --
@@ -134,7 +155,7 @@
     var stars = [];
     function refresh() {
       stars.forEach(function (s, i) { s.classList.toggle("filled", i < current); s.textContent = i < current ? "★" : "☆"; });
-      label.textContent = "value: " + (current || "(unset)");
+      label.textContent = valueText(current || NPDevI18n.t("widgetcatalog.demo.unset", "(unset)"));
     }
     for (var i = 0; i < 5; i++) {
       (function (idx) {
@@ -163,8 +184,8 @@
     row.appendChild(symbol); row.appendChild(input);
     demo.appendChild(row);
     var label = valueLabel(demo);
-    label.textContent = "value: (empty)";
-    input.addEventListener("input", function () { label.textContent = "value: " + input.value; });
+    label.textContent = valueText(NPDevI18n.t("widgetcatalog.demo.empty", "(empty)"));
+    input.addEventListener("input", function () { label.textContent = valueText(input.value); });
   })();
 
   // -- password --
@@ -173,12 +194,11 @@
     if (!demo) { return; }
     var input = document.createElement("input");
     input.type = "password";
-    var toggle = document.createElement("button");
-    toggle.type = "button"; toggle.textContent = "Show";
+    var toggle = smallButton(NPDevI18n.t("widgetcatalog.demo.show", "Show"));
     toggle.addEventListener("click", function () {
       var showing = input.type === "text";
       input.type = showing ? "password" : "text";
-      toggle.textContent = showing ? "Show" : "Hide";
+      toggle.textContent = showing ? NPDevI18n.t("widgetcatalog.demo.show", "Show") : NPDevI18n.t("widgetcatalog.demo.hide", "Hide");
     });
     demo.appendChild(input); demo.appendChild(toggle);
   })();
@@ -190,9 +210,9 @@
     var input = document.createElement("input");
     input.type = "file";
     var label = valueLabel(demo);
-    label.textContent = "(no file)";
+    label.textContent = NPDevI18n.t("widgetcatalog.demo.noFile", "(no file)");
     input.addEventListener("change", function () {
-      label.textContent = (input.files && input.files[0]) ? input.files[0].name : "(no file)";
+      label.textContent = (input.files && input.files[0]) ? input.files[0].name : NPDevI18n.t("widgetcatalog.demo.noFile", "(no file)");
     });
     demo.appendChild(input);
   })();
@@ -206,8 +226,7 @@
     var input = document.createElement("input");
     input.type = "text"; input.readOnly = true;
     input.value = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
-    var copy = document.createElement("button");
-    copy.type = "button"; copy.textContent = "Copy";
+    var copy = smallButton(NPDevI18n.t("widgetcatalog.demo.copy", "Copy"));
     copy.addEventListener("click", function () {
       if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(input.value); }
     });
@@ -222,8 +241,7 @@
     var toolbar = document.createElement("div");
     toolbar.className = "richtext-toolbar";
     ["B", "I"].forEach(function (label) {
-      var b = document.createElement("button");
-      b.type = "button"; b.textContent = label;
+      var b = smallButton(label);
       b.addEventListener("mousedown", function (e) { e.preventDefault(); });
       b.addEventListener("click", function () {
         document.execCommand(label === "B" ? "bold" : "italic", false, null);
@@ -233,7 +251,7 @@
     var editor = document.createElement("div");
     editor.className = "richtext-editor";
     editor.contentEditable = "true";
-    editor.textContent = "Edit me";
+    editor.textContent = NPDevI18n.t("widgetcatalog.demo.editMe", "Edit me");
     demo.appendChild(toolbar);
     demo.appendChild(editor);
   })();

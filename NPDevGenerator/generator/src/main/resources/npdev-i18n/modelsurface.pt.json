@@ -1,0 +1,13 @@
+{
+  "modelsurface.page.title": "Superfície do modelo — {appName}",
+  "modelsurface.page.heading": "Superfície do modelo",
+  "modelsurface.intro.lead": "Cada parte de nível superior do modelo compilado, gerada novamente a cada build. Nada nesta página foi escolhido a dedo: tudo o que o compilador carrega é percorrido e mostrado aqui, então uma parte acrescentada depois que a página foi escrita aparece sem que ela precise mudar. Somente leitura — nada aqui grava nada de volta.",
+  "modelsurface.intro.editPrefix": "Quer editar um modelo em vez de só ver este? Veja",
+  "modelsurface.intro.editLink": "autoria local de modelo",
+  "modelsurface.intro.editSuffix": "— um espaço de trabalho separado, no lado do cliente, sobre um model.json que você escolhe no seu computador, e não sobre o modelo do próprio app mostrado acima.",
+  "modelsurface.filter.placeholder": "filtrar…",
+  "modelsurface.filter.label": "Filtrar partes do modelo",
+  "modelsurface.toc.label": "Partes do modelo",
+  "modelsurface.view.noneDeclared": "(nenhum declarado)",
+  "modelsurface.view.empty": "(vazio)"
+}

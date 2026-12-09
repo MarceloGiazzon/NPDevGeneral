@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -96,13 +97,26 @@ class BusinessUiEmitterShellVersionTest {
     }
 
     @Test
-    void shellTopbarCarriesALiveClock(@TempDir Path tempDir) throws Exception {
-        // WMS-9 N4: the shell chrome had no live date/time anywhere -- a generic, platform-wide gap,
-        // not app-specific.
+    void shellTopbarHasNoClockAndOneAccountMenu(@TempDir Path tempDir) throws Exception {
+        // T8 (UI review 2026-12-08, finding N4): the WMS-9 N4 live clock and the loose "Signed in as admin (ADMIN)" text,
+        // Change password, Security, Invite and Sign out are gone from the bar; ONE account menu (avatar) holds them.
         Path out = emit(tempDir, MODEL_A);
         String shellJs = Files.readString(out.resolve("src/main/resources/static/shell.js"));
-        assertTrue(shellJs.contains("npdev-shell-clock"), "topbar should carry a clock element");
-        assertTrue(shellJs.contains("setInterval(updateClock"), "clock should tick on an interval");
+        assertFalse(shellJs.contains("npdev-shell-clock"), "the top bar no longer carries a clock");
+        assertFalse(shellJs.contains("updateClock"), "nothing ticks a clock any more");
+        assertFalse(shellJs.contains("state.roles.join(\", \")"), "the raw role names are never shown in the bar");
+        assertTrue(shellJs.contains("npdev-usermenu-trigger") && shellJs.contains("npdev-usermenu-panel"),
+                "the account menu: an avatar trigger and its panel");
+        assertTrue(shellJs.contains("trigger.setAttribute(\"aria-haspopup\", \"true\");")
+                && shellJs.contains("trigger.setAttribute(\"aria-expanded\", \"false\");"), "the trigger announces its popup");
+        assertTrue(shellJs.contains("event.key !== \"Escape\"") && shellJs.contains("menu.trigger.focus();"),
+                "Esc closes the menu and returns focus to the trigger");
+        assertTrue(shellJs.contains("addItem(\"npdev-shell-logout\"") && shellJs.contains("addItem(\"npdev-shell-security\"")
+                && shellJs.contains("addItem(\"npdev-shell-invite-user\""), "the old class names (routines select on them) stay on the entries");
+        assertTrue(shellJs.contains("placeLocaleSwitch: placeLocaleSwitch,"), "the language switch is handed to the menu");
+        String css = Files.readString(out.resolve("src/main/resources/static/shell.css"));
+        assertFalse(css.contains(".npdev-shell-clock"));
+        assertTrue(css.contains(".npdev-usermenu-panel {"));
     }
 
     @Test

@@ -102,13 +102,11 @@
   "unrouted": {},
   "unroutedFrozenTotal": 0,
   "englishOnlyDeveloperTools": [
-    "info-page.mustache",
-    "model-surface.mustache",
     "model-authoring.mustache",
-    "widget-catalog.mustache",
-    "npdev-ui-index.mustache",
     "npdev-ui-app.mustache",
-    "npdev-ui-style.mustache",
+    "app-tree.html.tpl",
+    "app-tree-v2.html.tpl",
+    "hosting.html.tpl",
     "npdev-expr.js.mustache",
     "npdev-sw.js.mustache"
   ],
@@ -132,6 +130,12 @@
     "security-page.html.mustache",
     "change-password-page.html.mustache",
     "invite-user-page.html.mustache",
-    "agent-link-page.html.mustache"
+    "agent-link-page.html.mustache",
+    "info-page.mustache",
+    "npdev-ui-index.mustache",
+    "npdev-ui-style.mustache",
+    "model-surface.mustache",
+    "widget-catalog.mustache",
+    "model-authoring.mustache"
   ]
 }

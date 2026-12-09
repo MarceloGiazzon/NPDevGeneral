@@ -119,7 +119,12 @@
           payload = await ctx.helpers.fetchJson(url, { method: "GET", headers: ctx.helpers.headers() });
           cache[url] = { at: Date.now(), payload: payload };
         } catch (error) {
-          grid.textContent = NPDevI18n.t("views.calendar.loadFailed", "Could not load: {message}", { message: error.message });
+          if (ctx.helpers.renderReadFailure) {
+            // B12: the shared read-failure state; Try again re-reads the month on screen.
+            ctx.helpers.renderReadFailure(grid, error, { retry: load });
+          } else {
+            grid.textContent = NPDevI18n.t("views.calendar.loadFailed", "Could not load: {message}", { message: error.message });
+          }
           return;
         }
       }

@@ -2,47 +2,51 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>__APP__ - Verification</title>
+<title>__APP__ - Verification</title><!-- i18n-ignore: the script below sets the translated title -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/np-page.css">
+<link rel="stylesheet" href="/theme.css" onerror="this.remove()">
+<script src="/npdev-i18n.js"></script>
+<script>window.NPDevI18n = window.NPDevI18n || { use: function () {}, apply: function () {}, language: function () { return 'en'; }, t: function (id, text, vars) { return String(text).replace(/\{(\w+)\}/g, function (m, n) { return vars && vars[n] != null ? vars[n] : m; }); } };</script>
+<script src="/np-page-i18n.js"></script>
+<script src="/npdev-display.js"></script>
+<script src="/np-page.js"></script>
 <style>
-  body { font: 14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif; margin: 0; padding: 24px; max-width: 1100px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  .sub { color: #667; margin-bottom: 20px; font-size: 13px; }
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 24px; }
-  .col { border: 1px solid #8884; border-radius: 8px; padding: 10px 12px; }
-  .col h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #667; }
-  .col b { float: right; }
-  table { width: 100%; border-collapse: collapse; }
-  td, th { text-align: left; padding: 7px 8px; border-bottom: 1px solid #8882; vertical-align: top; font-size: 13px; }
-  th { font-size: 11px; text-transform: uppercase; color: #667; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-  .badge { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 4px; border: 1px solid #8884; }
-  .passed   { color: #1a7f37; background: #f0fff4; }
-  .failed   { color: #c33;   background: #fff0f0; }
-  .skip, .skipped, .cancelled, .not-applicable { color: #9a6b00; background: #fffaf0; }
-  .running  { color: #0969da; background: #f0f6ff; }
-  .never    { color: #888; }
-  .note { font-size: 12px; color: #667; margin-top: 18px; }
-  .actbtn { font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #8884; background: #fff; cursor: pointer; margin-right: 4px; }
-  .actbtn:disabled { opacity: .4; cursor: default; }
-  .actbtn.run { border-color: #1a7f37; color: #1a7f37; }
-  .actbtn.stop { border-color: #c33; color: #c33; }
+  .vf-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: var(--np-space-3); margin-bottom: var(--np-space-5); }
+  .vf-col { border: 1px solid var(--np-border); background: var(--np-surface); border-radius: var(--np-radius-lg); padding: var(--np-space-3); }
+  .vf-col h3 { margin: 0; font-size: var(--np-text-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--np-text-muted); font-weight: 600; }
+  .vf-col b { float: right; color: var(--np-text); }
+  .vf-id { color: var(--np-text-muted); }
+  .vf-never { color: var(--np-text-muted); }
+  .vf-badge { text-transform: uppercase; }
+  .vf-act { margin-right: var(--np-space-1); }
+  .vf-run { color: var(--np-positive); border-color: var(--np-positive); }
+  .vf-run::before { content: "\25B6\00a0"; }
+  .vf-stop::before { content: "\25A0\00a0"; }
+  @media (max-width: 600px) { .npp-table--stack td:empty { display: none; } }
 </style>
 </head>
-<body>
-<h1>__APP__ &mdash; Verification</h1>
-<div class="sub" id="subject">Inventory of this app's verification checks and their last-known results.</div>
-<p class="sub" id="healthNote" style="display:none">Signed in as Super User: Status-App, Status-Environment and Check-Provenance can be run live below. Every other row stays a last-known snapshot -- no other script is ever reachable from this page.</p>
+<body class="npp">
+<header class="npp-topbar">
+  <a class="npp-back" data-np-back href="/" data-i18n="pages.chrome.backToApp">Back to app</a>
+  <span class="npp-topbar-title" id="appName">__APP__</span>
+  <span class="npp-tools"></span>
+</header>
+<main class="npp-main npp-main--wide">
+<h1 class="npp-h1" data-i18n="verification.page.heading">Verification</h1>
+<p class="npp-sub" id="subject"></p>
+<p class="npp-sub" id="healthNote" style="display:none" data-i18n="verification.page.healthNote">Signed in as Super User: Status-App, Status-Environment and Check-Provenance can be run live below. Every other row stays a last-known snapshot — no other script is ever reachable from this page.</p>
 
-<div class="cols" id="cols"></div>
-<table id="table">
-  <thead><tr>
-    <th>State</th><th>Item</th><th>Category</th><th>Last result</th><th>Last run</th><th>Last duration</th><th>Last-known description</th><th>Live</th>
-  </tr></thead>
+<div class="vf-cols" id="cols"></div>
+<div class="npp-table-wrap">
+<table id="table" class="npp-table npp-table--stack">
+  <thead id="head"></thead>
   <tbody id="rows"></tbody>
 </table>
+</div>
 
-<p class="note">Rows without a Live action show what was true when this page was generated (works with the app stopped). To see fresh results for those, re-run the generated verification and regenerate this page.</p>
+<p class="npp-note" data-i18n="verification.page.note">Rows without a Live action show what was true when this page was generated (works with the app stopped). To see fresh results for those, re-run the generated verification and regenerate this page.</p>
+</main>
 
 <script>
 var VERIFICATION = __BLOB__;
@@ -53,10 +57,40 @@ var HEALTH_POLL = null;
 function key(){ return localStorage.getItem('npdev.controlpanel.key') || ''; }
 function esc(v){ var d=document.createElement('div'); d.textContent= v==null?'':String(v); return d.innerHTML; }
 function dur(v){ if(v==null) return '—'; return v>=60 ? (v/60).toFixed(1)+' min' : v+'s'; }
-function rel(iso){ if(!iso) return '—'; var d=(new Date(iso)).getTime(); if(!isFinite(d)) return esc(iso); var m=Math.floor((Date.now()-d)/60000); if(m<1)return 'just now'; if(m<60)return m+'m ago'; var h=Math.floor(m/60); if(h<24)return h+'h ago'; return Math.floor(h/24)+'d ago'; }
+function rel(iso){
+  if(!iso) return '—';
+  var d=(new Date(iso)).getTime(); if(!isFinite(d)) return esc(iso);
+  var m=Math.floor((Date.now()-d)/60000);
+  if(m<1) return NPDevI18n.t('verification.time.justNow', 'just now');
+  if(m<60) return NPDevI18n.t('verification.time.minutesAgo', '{n}m ago', { n: m });
+  var h=Math.floor(m/60);
+  if(h<24) return NPDevI18n.t('verification.time.hoursAgo', '{n}h ago', { n: h });
+  return NPDevI18n.t('verification.time.daysAgo', '{n}d ago', { n: Math.floor(h/24) });
+}
 function col(item){ if(!item.lastRun) return 'never-run'; if(item.lastRun.result==='failed'||item.lastRun.result==='timed-out') return 'failing'; return 'healthy'; }
-var COLS={ 'never-run':'NEVER RUN','failing':'FAILING','stale':'STALE','healthy':'HEALTHY' };
-function badge(r){ if(!r) return '<span class="never">—</span>'; var c=(r==='skipped'||r==='not-applicable'||r==='cancelled'||r==='stopped')?'skip':r; return '<span class="badge '+c+'">'+esc(r.toUpperCase())+'</span>'; }
+var COL_KEYS=['never-run','failing','stale','healthy'];
+function colLabel(k){
+  if(k==='never-run') return NPDevI18n.t('verification.state.neverRun', 'Never run');
+  if(k==='failing') return NPDevI18n.t('verification.state.failing', 'Failing');
+  if(k==='stale') return NPDevI18n.t('verification.state.stale', 'Stale');
+  return NPDevI18n.t('verification.state.healthy', 'Healthy');
+}
+function resultLabel(r){
+  if(r==='passed') return NPDevI18n.t('verification.result.passed', 'Passed');
+  if(r==='failed') return NPDevI18n.t('verification.result.failed', 'Failed');
+  if(r==='timed-out') return NPDevI18n.t('verification.result.timedOut', 'Timed out');
+  if(r==='running') return NPDevI18n.t('verification.result.running', 'Running');
+  if(r==='skipped') return NPDevI18n.t('verification.result.skipped', 'Skipped');
+  if(r==='not-applicable') return NPDevI18n.t('verification.result.notApplicable', 'Not applicable');
+  if(r==='cancelled') return NPDevI18n.t('verification.result.cancelled', 'Cancelled');
+  if(r==='stopped') return NPDevI18n.t('verification.result.stopped', 'Stopped');
+  return String(r);
+}
+function badge(r){
+  if(!r) return '<span class="vf-never">—</span>';
+  var c = r==='passed' ? 'ok' : (r==='failed'||r==='timed-out') ? 'bad' : r==='running' ? 'info' : 'warn';
+  return '<span class="npp-badge npp-badge--'+c+' vf-badge">'+esc(resultLabel(r))+'</span>';
+}
 
 function effectiveItem(i){
   // The live overlay wins whenever it has actually run this session -- otherwise fall back to the
@@ -71,29 +105,50 @@ function actionsCell(i){
   if(!i.healthId || !HEALTH_AVAILABLE) return '';
   var live = HEALTH_ITEMS[i.healthId] || {};
   var running = live.lastRun && live.lastRun.result === 'running';
-  var runBtn = '<button class="actbtn run" data-run="'+esc(i.healthId)+'"'+(running?' disabled':'')+'>▶ Run</button>';
-  var stopBtn = '<button class="actbtn stop" data-stop="'+esc(i.healthId)+'"'+(running?'':' disabled')+'>■ Stop</button>';
-  var logBtn = (live.lastRun) ? '<button class="actbtn" data-log="'+esc(i.healthId)+'">Log</button>' : '';
+  var runBtn = '<button class="npp-btn npp-btn--sm vf-act vf-run actbtn run" data-run="'+esc(i.healthId)+'"'+(running?' disabled':'')+'>'+esc(NPDevI18n.t('verification.live.run', 'Run'))+'</button>';
+  var stopBtn = '<button class="npp-btn npp-btn--sm npp-btn--danger vf-act vf-stop actbtn stop" data-stop="'+esc(i.healthId)+'"'+(running?'':' disabled')+'>'+esc(NPDevI18n.t('verification.live.stop', 'Stop'))+'</button>';
+  var logBtn = (live.lastRun) ? '<button class="npp-btn npp-btn--sm vf-act actbtn" data-log="'+esc(i.healthId)+'">'+esc(NPDevI18n.t('verification.live.log', 'Log'))+'</button>' : '';
   return runBtn+stopBtn+logBtn;
+}
+
+function renderHead(){
+  var labels = [
+    NPDevI18n.t('verification.col.state', 'State'),
+    NPDevI18n.t('verification.col.item', 'Item'),
+    NPDevI18n.t('verification.col.category', 'Category'),
+    NPDevI18n.t('verification.col.lastResult', 'Last result'),
+    NPDevI18n.t('verification.col.lastRun', 'Last run'),
+    NPDevI18n.t('verification.col.lastDuration', 'Last duration'),
+    NPDevI18n.t('verification.col.description', 'Last-known description'),
+    NPDevI18n.t('verification.col.live', 'Live')
+  ];
+  document.getElementById('head').innerHTML = '<tr>'+labels.map(function(l){ return '<th>'+esc(l)+'</th>'; }).join('')+'</tr>';
 }
 
 function render(){
   var doc = VERIFICATION;
-  if(!doc || !doc.items) { document.getElementById('rows').innerHTML='<tr><td colspan="8">No verification items declared.</td></tr>'; return; }
+  renderHead();
+  if(!doc || !doc.items) {
+    document.getElementById('subject').textContent = NPDevI18n.t('verification.page.subject', "Inventory of this app's verification checks and their last-known results.");
+    document.getElementById('rows').innerHTML='<tr><td colspan="8">'+esc(NPDevI18n.t('verification.page.none', 'No verification items declared.'))+'</td></tr>';
+    return;
+  }
   var counts={ 'never-run':0,'failing':0,'stale':0,'healthy':0 };
   var effective = doc.items.map(effectiveItem);
   effective.forEach(function(i){ counts[col(i)]++; });
   var cols='';
-  Object.keys(COLS).forEach(function(k){ cols+='<div class="col"><h3>'+COLS[k]+' <b>'+counts[k]+'</b></h3></div>'; });
+  COL_KEYS.forEach(function(k){ cols+='<div class="vf-col"><h3>'+esc(colLabel(k))+' <b>'+counts[k]+'</b></h3></div>'; });
   document.getElementById('cols').innerHTML=cols;
-  var s=doc.subject||{}; document.getElementById('subject').textContent='Inventory of \''+(s.name||'')+'\' — generated '+(doc.generatedAt||'');
+  var s=doc.subject||{};
+  document.getElementById('subject').textContent = NPDevI18n.t('verification.page.subjectGenerated', "Inventory of '{name}' — generated {at}", { name: s.name||'', at: doc.generatedAt||'' });
   document.getElementById('healthNote').style.display = HEALTH_AVAILABLE ? '' : 'none';
   var rows='';
   effective.forEach(function(i){ var l=i.lastRun||{}; rows+=
-    '<tr><td>'+COLS[col(i)]+'</td><td><strong>'+esc(i.name)+'</strong><div class="mono" style="color:#667">'+esc(i.id)+'</div></td>'+
-    '<td>'+esc(i.category||'')+'</td><td>'+badge(l.result)+'</td><td class="mono">'+rel(l.startedAt)+'</td>'+
+    '<tr><td>'+esc(colLabel(col(i)))+'</td><td><strong>'+esc(i.name)+'</strong><div class="npp-mono vf-id">'+esc(i.id)+'</div></td>'+
+    '<td>'+esc(i.category||'')+'</td><td>'+badge(l.result)+'</td><td class="npp-mono">'+rel(l.startedAt)+'</td>'+
     '<td>'+dur(l.durationSeconds)+'</td><td>'+esc(i.description||'')+'</td><td>'+actionsCell(i)+'</td></tr>'; });
   document.getElementById('rows').innerHTML=rows;
+  if(window.NPPage) { window.NPPage.labelCells(document.getElementById('table')); }
   document.querySelectorAll('[data-run]').forEach(function(b){ b.addEventListener('click', function(){ runHealthItem(b.dataset.run); }); });
   document.querySelectorAll('[data-stop]').forEach(function(b){ b.addEventListener('click', function(){ stopHealthItem(b.dataset.stop); }); });
   document.querySelectorAll('[data-log]').forEach(function(b){ b.addEventListener('click', function(){ window.open('/api/admin/health/log/'+encodeURIComponent(b.dataset.log), '_blank'); }); });
@@ -138,6 +193,7 @@ function startPolling(){
   }, 2000);
 }
 
+document.title = NPDevI18n.t('verification.page.title', '{app} - Verification', { app: document.getElementById('appName').textContent });
 render();
 refreshHealth();
 </script>

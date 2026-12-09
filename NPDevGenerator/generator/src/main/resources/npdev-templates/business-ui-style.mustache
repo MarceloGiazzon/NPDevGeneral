@@ -10,6 +10,18 @@
   color: var(--np-text, #18202a);
 }
 
+/* Native controls (checkbox, number spinners, scrollbars, date pickers) follow the active theme
+   instead of staying light on a dark page. Same two selectors shell.css uses for dark. */
+:root[data-np-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-np-theme="light"]) {
+    color-scheme: dark;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -17,6 +29,7 @@
 body {
   margin: 0;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -55,6 +68,7 @@ body.frame-none .side-nav {
 
 body.frame-none .layout {
   height: 100vh;
+  height: 100dvh;
 }
 
 /* Escape hatch shown only inside a "minimal" section (see app.js renderPanel) -- "none" sections
@@ -63,7 +77,7 @@ body.frame-none .layout {
   display: inline-block;
   margin: 0 0 12px 0;
   font-size: 13px;
-  color: #3f6fd1;
+  color: var(--np-accent, #0b5fff);
   text-decoration: none;
 }
 
@@ -88,8 +102,8 @@ body.frame-none .layout {
 }
 
 .side-nav a.active {
-  background: color-mix(in srgb, var(--np-accent, #1769aa) 12%, transparent);
-  color: var(--np-accent, #1769aa);
+  background: color-mix(in srgb, var(--np-accent, #0b5fff) 12%, transparent);
+  color: var(--np-accent, #0b5fff);
   font-weight: 600;
 }
 
@@ -97,7 +111,7 @@ body.frame-none .layout {
   margin: 14px 8px 4px;
   padding-top: 8px;
   border-top: 1px solid var(--np-border, #e1e7ef);
-  font-size: 11px;
+  font-size: var(--np-text-xs, 11px);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -106,8 +120,22 @@ body.frame-none .layout {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
+  /* One type scale: controls used to inherit the browser's 16px beside 12-13.5px tables and nav,
+     so every toolbar looked oversized (beta review 2026-12-08). */
+  font-size: var(--np-text-md, 13.5px);
+  line-height: 1.4;
+}
+
+/* Below 16px iOS zooms the page when a field takes focus: phones keep 16px in fields. */
+@media (max-width: 768px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
 
 button {
@@ -118,20 +146,39 @@ button {
   min-height: var(--np-control-h, 34px);
   padding: 0 12px;
   cursor: pointer;
+  transition: border-color var(--np-dur-fast, 120ms) var(--np-ease, ease),
+              background-color var(--np-dur-fast, 120ms) var(--np-ease, ease),
+              box-shadow var(--np-dur-fast, 120ms) var(--np-ease, ease),
+              transform var(--np-dur-fast, 120ms) var(--np-ease, ease);
 }
 
 button:hover {
   border-color: var(--np-border-strong, #7d8da1);
+  background: color-mix(in srgb, var(--np-text, #18202a) 4%, var(--np-surface, #ffffff));
+}
+
+button:active {
+  transform: translateY(1px);
 }
 
 button.primary {
-  background: var(--np-accent, #1769aa);
-  border-color: var(--np-accent, #1769aa);
+  background: var(--np-accent, #0b5fff);
+  border-color: var(--np-accent, #0b5fff);
   color: var(--np-on-accent, #ffffff);
+}
+
+button.primary:hover {
+  background: color-mix(in srgb, #000 10%, var(--np-accent, #0b5fff));
+  border-color: color-mix(in srgb, #000 10%, var(--np-accent, #0b5fff));
 }
 
 button.danger {
   color: var(--np-negative, #9f1d1d);
+}
+
+button.danger:hover {
+  border-color: var(--np-negative, #9f1d1d);
+  background: color-mix(in srgb, var(--np-negative, #9f1d1d) 8%, var(--np-surface, #ffffff));
 }
 
 button:disabled {
@@ -147,7 +194,7 @@ button:disabled {
   border: 1px solid var(--np-border);
   background: var(--np-surface);
   color: var(--np-text);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
   min-height: 34px;
   padding: 0 12px;
   text-decoration: none;
@@ -155,32 +202,73 @@ button:disabled {
 }
 
 .panel-actions a:hover {
-  border-color: #7d8da1;
+  border-color: var(--np-border-strong, #7d8da1);
 }
 
+/* A14: the active filters as chips (display:contents on the ul makes them flex items of the notice),
+   the Export CSV sentence on its own line below. */
 .export-filter-notice {
-  font-size: 0.85em;
-  color: var(--np-text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
   margin: 4px 0 8px;
+  padding: 0 16px;
+  font-size: var(--np-text-sm, 12.5px);
+  color: var(--np-text-muted);
+}
+.export-filter-label {
+  font-weight: 600;
+  color: var(--np-text);
+}
+.filter-chips {
+  display: contents;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.filter-chip {
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, var(--np-accent, #0b5fff) 30%, var(--np-border));
+  border-radius: var(--np-radius-pill, 999px);
+  background: color-mix(in srgb, var(--np-accent, #0b5fff) 10%, var(--np-surface));
+  color: var(--np-text);
+}
+.export-filter-hint {
+  flex-basis: 100%;
 }
 
 input,
 select,
 textarea {
   border: 1px solid var(--np-border);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
   min-height: 36px;
   padding: 6px 10px;
   background: var(--np-surface);
   color: var(--np-text);
+  transition: border-color var(--np-dur-fast, 120ms) var(--np-ease, ease),
+              box-shadow var(--np-dur-fast, 120ms) var(--np-ease, ease);
+}
+
+/* A checkbox/radio is a box, not a text field: its own size, left-aligned in a stretching
+   grid/flex field, tinted with the theme accent. (The <=768px block makes it 20px for touch.) */
+input[type="checkbox"],
+input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  justify-self: start;
+  align-self: flex-start;
+  accent-color: var(--np-accent, #0b5fff);
 }
 
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: none;
-  border-color: var(--np-accent, #1769aa);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--np-accent, #1769aa) 25%, transparent);
+  /* The ring is the shell's one :focus-visible outline (shell.css); a field adds only the accent border. */
+  border-color: var(--np-focus, var(--np-accent, #0b5fff));
 }
 
 textarea {
@@ -210,7 +298,7 @@ textarea {
 .nav-toggle {
   flex-shrink: 0;
   padding: 0 10px;
-  font-size: 16px;
+  font-size: var(--np-text-lg, 16px);
 }
 
 .app-bar h1 {
@@ -219,15 +307,155 @@ textarea {
   line-height: 1.2;
 }
 
+/* A8: the status host is a dismissible error banner and nothing else (non-errors go to a screen-reader live region). */
 .status {
-  min-height: 20px;
-  margin-top: 4px;
-  color: var(--np-text-muted);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--np-negative) 40%, var(--np-border));
+  border-left: 4px solid var(--np-negative);
+  border-radius: var(--np-radius-md, 6px);
+  background: color-mix(in srgb, var(--np-negative) 8%, var(--np-surface));
+  color: var(--np-text);
   font-size: 14px;
 }
 
-.status.is-error {
+.status[hidden] {
+  display: none;
+}
+
+.status-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.status-dismiss {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--np-text-muted);
+  cursor: pointer;
+  border-radius: var(--np-radius-sm, 4px);
+}
+
+.status-dismiss .np-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.status-dismiss:hover {
+  background: color-mix(in srgb, var(--np-text) 8%, transparent);
+}
+
+.status-dismiss:focus-visible {
+  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
+  outline-offset: 1px;
+}
+
+@media (max-width: 480px) {
+  .status-dismiss {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+/* B1: the sign-in card (first visit, a refused key, an expired jwt session). */
+.signin-card {
+  box-sizing: border-box;
+  width: min(420px, calc(100% - 32px));
+  margin: 8vh auto 0;
+  padding: 28px 24px;
+  display: grid;
+  gap: 12px;
+  justify-items: stretch;
+  text-align: left;
+  background: var(--np-surface);
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius-lg, 10px);
+  box-shadow: var(--np-shadow);
+  color: var(--np-text);
+}
+
+.signin-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--np-radius-pill, 999px);
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  background: var(--np-surface-raised, var(--np-bg));
+  border: 1px solid var(--np-border);
+  color: var(--np-accent);
+}
+
+.signin-icon .np-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.signin-card h2 {
+  margin: 0;
+  font-size: var(--np-text-xl, 20px);
+  text-align: center;
+}
+
+.signin-lead {
+  margin: 0;
+  text-align: center;
+  color: var(--np-text);
+}
+
+.signin-form {
+  display: grid;
+  gap: 8px;
+}
+
+.signin-form label {
+  font-size: 13px;
+  color: var(--np-text-muted);
+}
+
+.signin-form input {
+  min-height: var(--np-control-h, 36px);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.signin-error {
+  margin: 0;
   color: var(--np-negative);
+  font-size: 13px;
+}
+
+.signin-error[hidden] {
+  display: none;
+}
+
+.signin-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--np-text-muted);
+  text-align: center;
+}
+
+.signin-link {
+  justify-self: center;
+  text-decoration: none;
+}
+
+@media (max-width: 480px) {
+  .signin-card {
+    margin-top: 4vh;
+    padding: 20px 16px;
+  }
 }
 
 /* R7.1. The toast host must outrank .modal-backdrop (z-index 10): the .status line above lives
@@ -236,7 +464,8 @@ textarea {
    column never swallows clicks on the page beneath it. */
 .toast-host {
   position: fixed;
-  top: 16px;
+  /* Below the shell top bar, so a toast never covers Sign out / search / theme. */
+  top: calc(var(--np-topbar-h, 0px) + 12px);
   right: 16px;
   z-index: 60;
   display: grid;
@@ -245,27 +474,39 @@ textarea {
   pointer-events: none;
 }
 
+/* With a dialog open the toasts move to the bottom: at the top they covered the dialog's Close button. */
+body:has(.modal-backdrop) .toast-host {
+  top: auto;
+  bottom: 16px;
+}
+
 .toast {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   padding: 11px 10px 11px 13px;
   border: 1px solid var(--np-border);
-  border-left: 4px solid #4c5a69;
-  border-radius: 6px;
+  border-left: 4px solid var(--np-text-muted, #4c5a69);
+  border-radius: var(--np-radius, 6px);
   background: var(--np-surface);
-  box-shadow: 0 12px 32px rgba(24, 32, 42, .22);
+  box-shadow: var(--np-elev-lg, 0 12px 32px rgba(24, 32, 42, .22));
   color: var(--np-text);
   font-size: 14px;
   pointer-events: auto;
+  animation: npdev-toast-in var(--np-dur, 180ms) var(--np-ease, ease);
+}
+
+@keyframes npdev-toast-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 .toast.is-success {
-  border-left-color: #1f7a4d;
+  border-left-color: var(--np-positive, #1f7a4d);
 }
 
 .toast.is-error {
-  border-left-color: #a32424;
+  border-left-color: var(--np-negative, #a32424);
 }
 
 /* R7.7: a flow-backed invocation that returned 202 (or the panel-action equivalent, status
@@ -274,7 +515,7 @@ textarea {
    ::before so it survives resolveToast() swapping the class to is-success/is-error later without
    any extra DOM bookkeeping. */
 .toast.is-pending {
-  border-left-color: #a3720f;
+  border-left-color: var(--np-warning, #a3720f);
 }
 
 .toast.is-pending .toast-message::before {
@@ -284,8 +525,8 @@ textarea {
   height: 10px;
   margin-right: 8px;
   vertical-align: -1px;
-  border: 2px solid #eadcb8;
-  border-top-color: #a3720f;
+  border: 2px solid color-mix(in srgb, var(--np-warning, #a3720f) 35%, var(--np-surface, #fff));
+  border-top-color: var(--np-warning, #a3720f);
   border-radius: 50%;
   animation: npdev-toast-spin .8s linear infinite;
 }
@@ -304,7 +545,7 @@ textarea {
   min-height: 22px;
   padding: 0 6px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--np-radius-sm, 4px);
   background: transparent;
   color: var(--np-text-muted);
   font-size: 17px;
@@ -315,28 +556,6 @@ textarea {
   border-color: transparent;
   background: var(--np-bg);
   color: var(--np-text);
-}
-
-.api-key-field {
-  display: grid;
-  gap: 4px;
-  min-width: 260px;
-  color: var(--np-text-muted);
-  font-size: 13px;
-}
-
-/* Replaces the old static header's status/API-key strip now that the shell (shell.js) owns the
-   actual header -- this renders as the first child of #app instead, on every render(). Hidden
-   API-key field in jwt mode (see business-ui-app.mustache's render()), where the shell's own
-   identity/logout is the real session mechanism and this would just be redundant chrome. */
-.business-ui-authbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 20px;
-  border-bottom: 1px solid var(--np-border);
-  background: var(--np-surface);
 }
 
 .workspace {
@@ -351,8 +570,19 @@ textarea {
 .concept-panel {
   background: var(--np-surface);
   border: 1px solid var(--np-border);
-  border-radius: 8px;
-  overflow: hidden;
+  border-radius: var(--np-radius-lg, 10px);
+  box-shadow: var(--np-elev-sm);
+  /* B14: `clip` keeps the rounded corners but, unlike `hidden`, does NOT make the panel a scroll
+     container -- so the bulk bar and the grid header can stick to the real scroller (.workspace).
+     flow-root keeps the block-formatting context that `hidden` used to give. */
+  overflow: clip;
+  display: flow-root;
+}
+
+@supports not (overflow: clip) {
+  .concept-panel {
+    overflow: hidden;
+  }
 }
 
 .panel-header,
@@ -369,13 +599,19 @@ textarea {
   border-bottom: 1px solid var(--np-border);
 }
 
+/* C4: the title row of a concept page reads as a header -- the accent at 6% over the surface (--np-page-head-bg), no side
+   stripe. Scoped to the panel's own header: the shared rule above also serves .filters and .pager. */
+.concept-panel > .panel-header {
+  background: var(--np-page-head-bg, var(--np-surface));
+}
+
 .offline-banner {
   margin: 0 0 12px;
   padding: 8px 12px;
-  border: 1px solid #d97706;
-  border-radius: 6px;
-  background: #fffbeb;
-  color: #92400e;
+  border: 1px solid color-mix(in srgb, var(--np-warning, #d97706) 55%, var(--np-border));
+  border-radius: var(--np-radius, 6px);
+  background: color-mix(in srgb, var(--np-warning, #d97706) 12%, var(--np-surface));
+  color: var(--np-warning, #92400e);
   font-size: 13px;
 }
 .pending-sync-item {
@@ -387,7 +623,10 @@ textarea {
 
 .panel-header h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--np-text-xl, 20px);
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 1.25;
 }
 
 .panel-actions,
@@ -419,7 +658,7 @@ textarea {
 }
 
 .views-bar-label {
-  font-size: 12.5px;
+  font-size: var(--np-text-sm, 12.5px);
   font-weight: 600;
   color: var(--np-text-muted);
 }
@@ -436,7 +675,7 @@ textarea {
 
 .columns-toggle summary {
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: var(--np-text-sm, 12.5px);
   font-weight: 600;
   color: var(--np-text-muted);
 }
@@ -472,11 +711,73 @@ textarea {
   font-size: var(--np-row-font-size, 13.5px);
 }
 
+/* Numbers line up by their digits; a shortened UUID stays on one line in a monospace face. */
+.records td.cell-number,
+.records th[data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* C4: every numeric context lines up by its digits -- table cells, the pager, a detail value, a number input, a date, a badge. */
+.records td,
+.records th,
+.pager,
+.details .detail-row > span,
+input[type="number"],
+time,
+.enum-badge {
+  font-variant-numeric: tabular-nums;
+}
+
+.records td.cell-uuid {
+  font-family: var(--np-font-mono, ui-monospace, "SFMono-Regular", Consolas, monospace);
+  font-size: var(--np-text-sm, 12.5px);
+  white-space: nowrap;
+  overflow-wrap: normal;
+  /* In a table with many columns the cell is narrower than the 9 glyphs: cut with an ellipsis instead of
+     spilling over the neighbour. A click expands the whole id in place (see renderFieldValue). */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+/* T4/C1: a readable date stays on one line; a long text shows two lines (the whole text is in the tooltip and the
+   DOM). The clamp sits on an inner span: a table cell itself cannot be a -webkit-box without leaving the table. */
+.records td.cell-date {
+  white-space: nowrap;
+}
+
+.records td .cell-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.records td.cell-uuid.cell-uuid-open {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .records th {
   color: var(--np-grid-head-text, #4c5a69);
-  font-size: 13px;
+  font-size: var(--np-text-sm, 12.5px);
   font-weight: 600;
+  letter-spacing: .01em;
   background: var(--np-grid-head-bg, #f9fafc);
+  position: sticky;
+  /* B14: sits right under the sticky bulk bar when one is shown (--np-bulk-bar-h is set on the panel by
+     the app script from the bar's measured height; with no bar it stays 0). */
+  top: var(--np-bulk-bar-h, 0px);
+  z-index: 1;
+}
+
+.records tbody tr {
+  transition: background-color var(--np-dur-fast, 120ms) var(--np-ease, ease);
 }
 
 .records tbody tr:nth-child(even) {
@@ -496,7 +797,7 @@ textarea {
 
 .panel-card {
   border: 1px solid var(--np-border, var(--np-border));
-  border-radius: 8px;
+  border-radius: var(--np-radius-lg, 10px);
   padding: 10px;
   font-size: var(--np-row-font-size, 13.5px);
   overflow-wrap: anywhere;
@@ -521,7 +822,7 @@ textarea {
 }
 
 .records th.sortable:focus-visible {
-  outline: 2px solid var(--np-focus, #1769aa);
+  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
   outline-offset: -2px;
 }
 
@@ -552,6 +853,11 @@ textarea {
   padding: var(--np-row-pad-v, 10px) 16px;
   background: var(--np-grid-head-bg, #f9fafc);
   border-bottom: 1px solid var(--np-border, var(--np-border));
+  /* B14: stays in view while the list scrolls (the panel no longer clips with overflow:hidden). */
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-shadow: 0 1px 0 var(--np-border), 0 8px 12px -10px rgba(0, 0, 0, 0.35);
 }
 
 /* "Open selected": several records stacked in one dialog, a heading per record. */
@@ -564,6 +870,91 @@ textarea {
 .details-many-item h3 {
   margin: 0 0 8px;
   font-size: 14px;
+}
+
+/* A14: the read-only detail view reads as rows (label column, value column, a hairline between rows)
+   instead of a stack of label-over-value blocks. `div.details` outranks the shared
+   `.record-form, .details` grid rule that is declared further down; the label/value columns are
+   wide-screen only (<=768px keeps the single-column .detail-row rule of the mobile block). */
+div.details {
+  gap: 0;
+}
+.details > .detail-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--np-border);
+}
+.details > .detail-row:last-of-type {
+  border-bottom: 0;
+}
+.details > .detail-row > strong {
+  color: var(--np-text-muted);
+  font-size: var(--np-text-sm, 12.5px);
+  font-weight: 600;
+}
+.details > .detail-row > span {
+  color: var(--np-text);
+  overflow-wrap: anywhere;
+}
+.details > :not(.detail-row) {
+  margin-top: 12px;
+}
+@media (min-width: 769px) {
+  .details > .detail-row {
+    grid-template-columns: minmax(120px, 32%) 1fr;
+    gap: 4px 16px;
+    align-items: baseline;
+  }
+}
+
+/* T9: the one-record detail opens with the record's name and its Edit / Delete, lays the fields out in two columns once the
+   window is wide enough, and demotes the id to a small muted line at the end. (Several records stacked in one dialog keep
+   the plain single-column rows: they have no .details-record.) */
+.details > .details-header {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--np-border);
+}
+.details-header .details-name {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--np-text-lg, 18px);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.details-header .details-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.details-record > :not(.detail-row) {
+  grid-column: 1 / -1;
+}
+.details-record > .detail-row.detail-row-id {
+  grid-column: 1 / -1;
+  padding: 8px 0 0;
+  border-bottom: 0;
+}
+.details-record > .detail-row.detail-row-id > strong,
+.details-record > .detail-row.detail-row-id > span {
+  color: var(--np-text-muted);
+  font-size: var(--np-text-xs, 11.5px);
+  font-weight: 500;
+}
+@media (min-width: 900px) {
+  .modal:has(.details-record) {
+    width: min(920px, 100%);
+  }
+  div.details.details-record {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
 }
 
 .bulk-actions-count {
@@ -580,6 +971,32 @@ textarea {
   background: var(--np-grid-head-bg, #f9fafc);
   border-bottom: 1px solid var(--np-border, var(--np-border));
   vertical-align: middle;
+}
+
+/* T3: the row is folded behind the "Filters" button (hidden attribute); a `display` rule above must not reopen it. */
+.records tr.filter-row[hidden] {
+  display: none !important;
+}
+
+.column-filters-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.column-filters-toggle[aria-expanded="true"] {
+  border-color: var(--np-accent);
+}
+
+.column-filters-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--np-accent);
+  color: var(--np-on-accent, #fff);
+  font-size: var(--np-text-xs, 11px);
+  line-height: 18px;
+  text-align: center;
 }
 
 .column-filter {
@@ -600,11 +1017,128 @@ textarea {
   min-width: 0;
   min-height: 28px;
   padding: 2px 6px;
-  font-size: 12.5px;
+  font-size: var(--np-text-sm, 12.5px);
 }
 
 .records .row-actions {
   justify-content: flex-end;
+}
+
+/* Inline stroke icons (npIcon in the app script): sized to the text, coloured by currentColor. */
+.np-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+button.has-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Row actions: quiet, compact buttons; the row stays one line high on wide screens. */
+button.row-action {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--np-text-muted);
+}
+
+button.row-action:hover,
+button.row-action:focus-visible {
+  background: var(--np-surface-raised, var(--np-surface));
+  border-color: var(--np-border);
+  color: var(--np-text);
+}
+
+button.row-action.danger {
+  color: var(--np-negative);
+}
+
+button.row-action.danger:hover,
+button.row-action.danger:focus-visible {
+  border-color: var(--np-negative);
+  background: color-mix(in srgb, var(--np-negative) 8%, var(--np-surface));
+  color: var(--np-negative);
+}
+
+@media (min-width: 769px) {
+  .records td.row-actions {
+    display: table-cell;
+    white-space: nowrap;
+    text-align: right;
+    /* Aligned like every other cell (top), with the strut removed (line-height 0) and a 4px trim so
+       the 28px button's centre sits on the centre of the first text line of its neighbours -- not
+       centred in the row, which put the icons ~4.5px off the text (and wrong for a wrapped row). */
+    vertical-align: top;
+    line-height: 0;
+    padding-block: max(0px, calc(var(--np-row-pad-v, 8px) - 4px)) 0;
+    width: 1%;
+  }
+
+  .records td.row-actions > button + button {
+    margin-left: 2px;
+  }
+
+  .records td.row-actions > button.row-action {
+    vertical-align: top;
+    line-height: 1;
+  }
+
+  /* table-layout:fixed sizes columns from the header row: room for three 32px icon buttons. */
+  .records th.row-actions-head {
+    width: 120px;
+  }
+
+  /* Icon-only on wide screens: the label stays in the accessibility tree (visually hidden, so
+     screen readers and text locators still find "Edit"), and the button's title is the tooltip.
+     The <=768px card layout keeps the visible label. */
+  button.row-action {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  button.row-action > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+.records .sort-indicator {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 4px;
+  color: var(--np-focus, var(--np-text));
+}
+
+.records .sort-indicator .np-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.pager-range {
+  padding: 3px 10px;
+  border-radius: var(--np-radius-pill, 999px);
+  background: var(--np-surface-raised, var(--np-surface));
+  border: 1px solid var(--np-border);
+  font-size: var(--np-text-sm, 12.5px);
+  font-variant-numeric: tabular-nums;
 }
 
 .empty {
@@ -625,6 +1159,131 @@ textarea {
   margin: 0;
 }
 
+.empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--np-radius-pill, 999px);
+  background: var(--np-surface-raised, var(--np-bg));
+  border: 1px solid var(--np-border);
+  color: var(--np-text-muted);
+}
+
+.empty-state-icon .np-icon {
+  width: 24px;
+  height: 24px;
+}
+
+/* B12: a read that failed reads as a fault, not as "nothing here yet". */
+.empty-state.is-error .empty-state-message {
+  color: var(--np-negative);
+}
+
+.empty-state.is-error .empty-state-icon {
+  color: var(--np-negative);
+  border-color: color-mix(in srgb, var(--np-negative) 40%, var(--np-border));
+}
+
+/* "More" toolbar menu (<=1100px, or more than the standard four secondary actions;
+   collapseSecondaryActions): a native <details>, so keyboard and screen readers get open/close for
+   free. The menu floats under the TOOLBAR (.panel-actions is its containing block, the <details>
+   itself is static): on wide screens the toolbar sits at the right edge of the header, so the menu
+   is right-aligned to it (left:0 would run ~110px past the panel and be clipped by its overflow);
+   on tablet and phone the toolbar is full-width and left-aligned, so the menu opens from the left. */
+.panel-header .panel-actions {
+  position: relative;
+}
+
+.toolbar-more {
+  position: static;
+}
+
+.toolbar-more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--np-control-h, 34px);
+  padding: 0 12px;
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius, 6px);
+  background: var(--np-surface);
+  color: var(--np-text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.toolbar-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.toolbar-more > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+}
+
+.toolbar-more > summary:focus-visible {
+  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
+  outline-offset: 2px;
+}
+
+.toolbar-more-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto;
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+  padding: 6px;
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius, 6px);
+  background: var(--np-surface);
+  box-shadow: var(--np-elev-lg);
+}
+
+/* Same width as NARROW_TOOLBAR_QUERY in business-ui-app.mustache: the toolbar is left-aligned here. */
+@media (max-width: 1100px) {
+  .toolbar-more-menu {
+    left: 0;
+    right: auto;
+  }
+}
+
+/* An empty or error list is shorter than the menu: while it is open the panel must not clip it. */
+.concept-panel:has(.toolbar-more[open]) {
+  overflow: visible;
+}
+
+.toolbar-more-menu > button,
+.toolbar-more-menu > a {
+  justify-content: flex-start;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+}
+
+.toolbar-more-menu > button:hover,
+.toolbar-more-menu > a:hover {
+  background: var(--np-surface-raised, var(--np-bg));
+}
+
+button.modal-close {
+  border-color: transparent;
+  background: transparent;
+  color: var(--np-text-muted);
+}
+
+button.modal-close:hover {
+  border-color: var(--np-border);
+  color: var(--np-text);
+}
+
 .empty-state-actions {
   display: flex;
   flex-wrap: wrap;
@@ -632,10 +1291,77 @@ textarea {
   justify-content: center;
 }
 
+/* Loading skeletons: shimmer placeholders shown while a panel's rows load, instead of a bare
+   "Loading" line. Add .np-skeleton (or .np-skeleton-row) to a block-level box. */
+.np-skeleton,
+.np-skeleton-row {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--np-text, #18202a) 8%, var(--np-surface, #ffffff));
+  border-radius: var(--np-radius-sm, 4px);
+}
+.np-skeleton::after,
+.np-skeleton-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent,
+    color-mix(in srgb, var(--np-text, #18202a) 9%, transparent), transparent);
+  animation: npdev-shimmer 1.2s infinite;
+}
+.np-skeleton-list { padding: 8px 0; }
+.np-skeleton-row { height: 40px; margin: 6px 0; }
+@keyframes npdev-shimmer {
+  to { transform: translateX(100%); }
+}
+
+/* a11y.css (the theme engine's reduced-motion rules) only loads when the Display menu or a custom
+   theme is active, so every animation this stylesheet ships guards itself here. */
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+  .np-skeleton::after,
+  .np-skeleton-row::after { animation: none; }
+  button,
+  input,
+  select,
+  textarea,
+  .form-tab { transition: none; }
+}
+
 .pager {
   justify-content: flex-end;
+  flex-wrap: wrap;
   color: var(--np-text-muted);
 }
+
+/* N5 pager */
+/* N5 (UI review 2026-12-08, L8): rows per page and a jump to a page, beside the range and Previous/Next. */
+.pager-size,
+.pager-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--np-text-sm, 12.5px);
+}
+
+.pager-size-select,
+.pager-jump-input {
+  height: var(--np-control-h, 34px);
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius);
+  background: var(--np-surface);
+  color: var(--np-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.pager-jump-input {
+  width: 4.5em;
+}
+/* /N5 pager */
 
 .modal-backdrop {
   position: fixed;
@@ -645,15 +1371,54 @@ textarea {
   place-items: center;
   padding: 20px;
   background: rgba(24, 32, 42, .42);
+  animation: npdev-fade-in var(--np-dur, 180ms) var(--np-ease, ease);
 }
 
 .modal {
   width: min(720px, 100%);
   max-height: min(760px, 92vh);
   overflow: auto;
-  background: var(--np-surface);
-  border-radius: 8px;
-  box-shadow: 0 24px 70px rgba(24, 32, 42, .25);
+  background: var(--np-surface-raised, var(--np-surface));
+  border-radius: var(--np-radius-lg, 10px);
+  box-shadow: var(--np-elev-lg, 0 24px 70px rgba(24, 32, 42, .25));
+  animation: npdev-modal-in var(--np-dur, 180ms) var(--np-ease, ease);
+  /* A border keeps the dialog's edge visible in dark, where a dark shadow on a dark page is invisible; the raised
+     surface and --np-elev-lg's light edge ring (dark values) lift it further. */
+  border: 1px solid var(--np-border, #e1e7ef);
+}
+
+:root[data-np-theme="dark"] .modal-backdrop {
+  background: rgba(0, 0, 0, .62);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-np-theme="light"]) .modal-backdrop {
+    background: rgba(0, 0, 0, .62);
+  }
+}
+
+@keyframes npdev-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes npdev-modal-in {
+  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Mobile bottom-sheet entrance (see the "Modal footer and bottom sheet" block further down). */
+@keyframes npdev-sheet-in {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+
+/* The reduced-motion guard for the dialog lives HERE, after the .modal/.modal-backdrop rules it
+   overrides: the shared guard near the top of this file comes first in source order, so the
+   `animation` declarations above would win over it at equal specificity. */
+@media (prefers-reduced-motion: reduce) {
+  .modal,
+  .modal-backdrop { animation: none; }
 }
 
 .modal-header {
@@ -664,7 +1429,7 @@ textarea {
   gap: 12px;
   align-items: center;
   padding: 16px;
-  background: var(--np-surface);
+  background: var(--np-surface-raised, var(--np-surface));
   border-bottom: 1px solid var(--np-border);
 }
 
@@ -710,12 +1475,12 @@ textarea {
 .ext-field-badge {
   display: inline-block;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--np-radius-pill, 999px);
   font-size: 10px;
   font-weight: 600;
   line-height: 1.5;
-  color: var(--np-accent, #1769aa);
-  background: color-mix(in srgb, var(--np-accent, #1769aa) 14%, transparent);
+  color: var(--np-accent, #0b5fff);
+  background: color-mix(in srgb, var(--np-accent, #0b5fff) 14%, transparent);
   white-space: nowrap;
   vertical-align: middle;
 }
@@ -728,9 +1493,10 @@ textarea {
    SERVER remains the only real enforcement point regardless of this badge or the input's disabled
    state. */
 .access-restricted-badge {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  border-radius: var(--np-radius-pill, 999px);
   font-size: 10px;
   font-weight: 600;
   line-height: 1.5;
@@ -738,6 +1504,11 @@ textarea {
   background: color-mix(in srgb, var(--np-warning, #95620a) 14%, transparent);
   white-space: nowrap;
   vertical-align: middle;
+}
+
+.access-restricted-badge .np-icon {
+  width: 12px;
+  height: 12px;
 }
 
 .detail-row {
@@ -761,6 +1532,86 @@ textarea {
   justify-content: flex-end;
 }
 
+/* Modal footer and bottom sheet. .modal is the one scroll container: .modal-header sticks to its
+   top (above), and the action row sticks to its bottom, so Save/Cancel stay reachable while a long
+   form scrolls between them. Scoped to `.modal` so an inline (non-modal) form keeps its plain,
+   in-flow action row. The footer repaints the modal surface (--np-surface-raised) and a --np-border rule
+   on top, so light, dark and custom themes all follow the tokens -- no colour is hard-coded here. */
+.modal .modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 12px 16px;
+  background: var(--np-surface-raised, var(--np-surface));
+  border-top: 1px solid var(--np-border);
+}
+
+/* The three padded content wrappers that hold a footer (the create/edit form, the import / bulk
+   dialogs, the unsaved-changes confirm) lose their own bottom padding and let the footer run
+   edge to edge: its negative inline margins cancel their 16px side padding, so the sticky bar
+   spans the whole dialog and ends flush with the bottom edge when scrolled to the end. */
+.modal .record-form,
+.modal .import-modal-body,
+.modal .confirm-body {
+  padding-bottom: 0;
+}
+
+.modal .record-form > .modal-actions,
+.modal .import-modal-body > .modal-actions,
+.modal .confirm-body > .modal-actions {
+  margin-inline: -16px;
+}
+
+/* The inline (non-modal) form lives inside .concept-panel: its action row keeps the form's own padding
+   (the negative margin above is for the sticky MODAL footer only -- unscoped, it poked 16px past the
+   padding and was clipped by the panel) and gets a hairline above like the modal footer. */
+.concept-panel .record-form > .modal-actions {
+  gap: 8px;
+  margin-top: 4px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--np-border);
+}
+
+.confirm-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.confirm-body p {
+  margin: 0;
+}
+
+/* <=768px (the app's one mobile breakpoint, see the R7.10 block below): the dialog becomes a
+   bottom sheet -- full width, anchored to the bottom edge, rounded top corners, at most 90% of the
+   viewport tall (dvh where supported, so the on-screen keyboard does not hide the footer), sliding
+   up on entrance. The footer keeps clear of a home-indicator / gesture bar via the safe-area inset
+   (0 where the browser reports none). Entrance motion only runs without a reduced-motion
+   preference; the guard above already removes it for `reduce`. */
+@media (max-width: 768px) {
+  .modal-backdrop {
+    place-items: end center;
+    padding: 0;
+  }
+
+  .modal {
+    width: 100%;
+    max-height: 90vh;
+    max-height: 90dvh;
+    border-radius: var(--np-radius-lg, 8px) var(--np-radius-lg, 8px) 0 0;
+  }
+
+  .modal .modal-actions {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .modal {
+    animation: npdev-sheet-in var(--np-dur-slow, 260ms) var(--np-ease, ease);
+  }
+}
+
 .form-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -776,6 +1627,8 @@ textarea {
   color: var(--np-text-muted);
   padding: 8px 4px;
   min-height: 32px;
+  transition: color var(--np-dur-fast, 120ms) var(--np-ease, ease),
+              border-color var(--np-dur-fast, 120ms) var(--np-ease, ease);
 }
 
 .form-tab:hover {
@@ -783,9 +1636,9 @@ textarea {
 }
 
 .form-tab.active {
-  color: var(--np-accent, #1769aa);
+  color: var(--np-accent, #0b5fff);
   font-weight: 600;
-  border-bottom-color: var(--np-accent, #1769aa);
+  border-bottom-color: var(--np-accent, #0b5fff);
 }
 
 
@@ -796,6 +1649,55 @@ textarea {
 
 .form-field {
   display: grid;
+}
+
+/* T7: a form whose author did not choose a column count flows its short fields (numbers, dates, choices, yes/no) side by
+   side as far as the dialog or page allows, and gives text, references and files the whole row. The "More fields" block
+   (optional fields of a long form, closed until opened) spans the row and lays its own fields out the same way. */
+.form-grid--auto {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+
+.form-grid--auto > .form-field-wide {
+  grid-column: 1 / -1;
+}
+
+.form-more {
+  grid-column: 1 / -1;
+  padding-top: 6px;
+  border-top: 1px dashed var(--np-border);
+}
+
+.form-more > summary {
+  cursor: pointer;
+  padding: 6px 0;
+  font-size: var(--np-text-sm, 13px);
+  font-weight: 600;
+  color: var(--np-accent);
+}
+
+.form-more[open] > summary {
+  margin-bottom: 10px;
+}
+
+/* A10: a boolean is ONE row -- the control first, its label beside it. The DOM keeps label-then-control
+   (reading order); only the visual order flips. */
+.record-form .form-field-inline > label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.form-field-inline .field-label-row {
+  order: 2;
+}
+.form-field-inline input[type="checkbox"] {
+  order: 1;
+  flex: none;
+}
+
+/* A10: a date, a number or a pick-from-a-list does not need the full width of a 720px dialog. */
+.form-field-short > label > :not(.field-label-row) {
+  max-width: min(100%, 22rem);
 }
 
 .field-hidden {
@@ -821,8 +1723,8 @@ textarea {
 .form-field.has-error input,
 .form-field.has-error select,
 .form-field.has-error textarea {
-  border-color: #a32424;
-  outline-color: #a32424;
+  border-color: var(--np-negative, #a32424);
+  outline-color: var(--np-negative, #a32424);
 }
 
 .form-field.has-error .field-label-text {
@@ -852,13 +1754,70 @@ textarea {
   font-size: 13px;
 }
 
-.import-file-label,
 .import-paste-label {
   display: grid;
   gap: 6px;
   font-weight: 600;
   font-size: 13px;
   color: var(--np-text);
+}
+
+/* B14: the import dialog's file drop zone (openImportDialog in csv-io.js). The native input covers the
+   whole zone, transparent: a click opens the chooser and a native drop onto it selects the file. */
+.import-dropzone {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  min-height: 120px;
+  padding: 16px;
+  border: 2px dashed var(--np-border);
+  border-radius: var(--np-radius-lg, 8px);
+  background: var(--np-surface);
+  text-align: center;
+}
+.import-dropzone-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0;
+}
+.import-dropzone-title {
+  font-weight: 600;
+  color: var(--np-text);
+  overflow-wrap: anywhere;
+}
+.import-dropzone-hint {
+  font-size: var(--np-text-sm, 12.5px);
+  color: var(--np-text-muted);
+}
+.import-dropzone[data-state="dragover"] {
+  border-color: var(--np-accent, #0b5fff);
+  background: color-mix(in srgb, var(--np-accent, #0b5fff) 8%, var(--np-surface));
+}
+.import-dropzone[data-state="ready"] {
+  border-style: solid;
+}
+.import-dropzone:focus-within {
+  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
+  outline-offset: 2px;
+}
+.import-template-link {
+  justify-self: start;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--np-accent, #0b5fff);
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .import-paste-area {
@@ -871,7 +1830,7 @@ textarea {
   max-height: 320px;
   overflow: auto;
   border: 1px solid var(--np-border);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
 }
 
 .import-error {
@@ -923,7 +1882,7 @@ textarea {
 .import-row-note td {
   white-space: normal;
   color: var(--np-negative);
-  font-size: 11px;
+  font-size: var(--np-text-xs, 11px);
   padding-top: 0;
 }
 
@@ -947,34 +1906,51 @@ textarea {
   line-height: 1;
 }
 
-.badge-info {
-  background: color-mix(in srgb, var(--np-accent, #1769aa) 16%, var(--np-surface));
-  color: var(--np-accent, #1769aa);
-}
-
+/* C2 (UI review 2026-12-08): one status-badge look, the tone chosen by an enum option's badgeHint (badgeTone in app.js folds
+   success|info|warning|progress|danger|muted ... into five tones; an unknown hint is neutral). The background is the tone's
+   own theme colour at 14% over the surface (the .npp-badge--* mould); the text is that colour pulled 30% toward the body
+   text, which holds 4.5:1 in light, dark and the 7:1 high-contrast theme (the bare tone colour on its own tint fell to
+   3.9:1 in npdev-light). No hex colour here but the fallbacks shell.css defines. The legacy .badge-success/-info/
+   -warning/-danger/-progress/-neutral names stay: the admin panels and the bulk bar use them directly. */
+.enum-badge--positive,
 .badge-success {
-  background: color-mix(in srgb, var(--np-positive, #1e7a34) 16%, var(--np-surface));
-  color: var(--np-positive, #1e7a34);
+  --badge-tone: var(--np-positive, #1e7a34);
 }
 
+.enum-badge--warning,
 .badge-warning {
-  background: color-mix(in srgb, var(--np-warning, #95620a) 16%, var(--np-surface));
-  color: var(--np-warning, #95620a);
+  --badge-tone: var(--np-warning, #95620a);
 }
 
+.enum-badge--negative,
 .badge-danger {
-  background: color-mix(in srgb, var(--np-negative, #9f1d1d) 16%, var(--np-surface));
-  color: var(--np-negative, #9f1d1d);
+  --badge-tone: var(--np-negative, #b42323);
 }
 
+.enum-badge--info,
+.badge-info,
 .badge-progress {
-  background: color-mix(in srgb, #5b3aa0 22%, var(--np-surface));
-  color: var(--np-text);
+  --badge-tone: var(--np-accent, #0b5fff);
 }
 
+.enum-badge--neutral,
 .badge-neutral {
-  background: color-mix(in srgb, var(--np-text-muted) 18%, var(--np-surface));
-  color: var(--np-text-muted);
+  --badge-tone: var(--np-text-muted, #5f6673);
+}
+
+.enum-badge--positive,
+.enum-badge--warning,
+.enum-badge--negative,
+.enum-badge--info,
+.enum-badge--neutral,
+.badge-success,
+.badge-warning,
+.badge-danger,
+.badge-info,
+.badge-progress,
+.badge-neutral {
+  background: color-mix(in srgb, var(--badge-tone) 14%, var(--np-surface, #ffffff));
+  color: color-mix(in srgb, var(--badge-tone) 70%, var(--np-text, #1c2333));
 }
 
 .pack-detail-cell {
@@ -989,8 +1965,49 @@ textarea {
 }
 
 .pack-fork-badge {
-  color: var(--np-accent, #1769aa);
+  color: var(--np-accent, #0b5fff);
   font-style: italic;
+}
+
+/* Tablet tier (769-1100px): the toolbar wraps under the title instead of squeezing beside it,
+   filters and column filters stack, cells break between words, and inline multi-column forms
+   fall back to as many 220px columns as fit. */
+@media (min-width: 769px) and (max-width: 1100px) {
+  .workspace {
+    padding: 16px;
+  }
+
+  .panel-header {
+    flex-wrap: wrap;
+  }
+
+  .panel-header .panel-actions {
+    flex: 1 1 100%;
+  }
+
+  .filters input {
+    flex: 1 1 220px;
+    width: auto;
+  }
+
+  .column-filter {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .records th,
+  .records td {
+    overflow-wrap: break-word;
+    hyphens: auto;
+  }
+
+  .form-grid {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+  }
+
+  .form-grid .form-field {
+    grid-column: auto !important;
+  }
 }
 
 /* R7.10: the one small-viewport threshold this file's responsive rules key off -- 768 matches
@@ -1005,16 +2022,21 @@ textarea {
 
   .app-bar,
   .panel-header,
-  .filters,
-  .pager {
+  .filters {
     align-items: stretch;
     flex-direction: column;
   }
 
-  .api-key-field {
-    min-width: 0;
-    width: 100%;
+  /* N5 pager (phone) */
+  /* N5: the pager now holds the range, rows per page, a page jump and Previous/Next -- five full-width rows on a phone.
+     It wraps as a row instead: range and Next on one line, the two small selectors beneath. */
+  .pager {
+    align-items: center;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
   }
+  /* /N5 pager (phone) */
 
   /* R7.10: this used to be `overflow-x: auto` alongside a `.records { min-width: 720px }` --
      forcing the grid to keep its desktop table shape and scroll sideways. That is exactly what the
@@ -1094,7 +2116,8 @@ textarea {
     align-items: center;
     gap: 8px;
     position: sticky;
-    top: 0;
+    /* B14: stacks under the sticky bulk bar (the select-all row is the card list's "header"). */
+    top: var(--np-bulk-bar-h, 0px);
     z-index: 1;
   }
 
@@ -1103,7 +2126,8 @@ textarea {
      leading bulk-select header cell is the one exception: it stays, so "select all on this page"
      (R7.8) is still reachable without opening every card. */
   .records thead th:not(.bulk-select-col),
-  .records tr.filter-row {
+  .records tr.filter-row,
+  .filters .column-filters-toggle {
     display: none;
   }
 
@@ -1122,12 +2146,19 @@ textarea {
     white-space: nowrap;
   }
 
+  /* A15: a flex column so the card can reorder cells visually (title first, id last) without touching
+     the DOM order that tab order and screen readers follow; relative so the select checkbox can sit in
+     the card's corner. */
   .records tbody tr {
+    display: flex;
+    flex-direction: column;
+    position: relative;
     margin-bottom: 10px;
     padding: 10px 12px;
     border: 1px solid var(--np-border);
-    border-radius: 8px;
+    border-radius: var(--np-radius-lg, 10px);
     background: var(--np-surface);
+    box-shadow: var(--np-elev-sm);
   }
 
   .records tbody tr:nth-child(even) {
@@ -1159,6 +2190,18 @@ textarea {
     color: var(--np-grid-head-text, #4c5a69);
   }
 
+  /* T4/C1 at card width: a flex item cannot stay a -webkit-box, so the two-line clamp of a long text lost its
+     ellipsis. The cell becomes a plain block (label above, text below, left aligned) and the clamp works again. */
+  .records tbody td.cell-long {
+    display: block;
+    text-align: left;
+  }
+
+  .records tbody td.cell-long::before {
+    display: block;
+    margin: 0 0 2px;
+  }
+
   /* The bulk-select checkbox (no natural "label: value" reading) and the row-actions cell (its
      buttons already say what they do) both opt out of the generic label treatment above. */
   .records tbody td.bulk-select-col,
@@ -1171,14 +2214,45 @@ textarea {
     content: none;
   }
 
+  /* A15: the select checkbox is a 44x44 hit area in the card's top-right corner (no lone empty row
+     above the card's content). */
   .records tbody td.bulk-select-col {
-    padding-bottom: 8px;
-    margin-bottom: 4px;
-    border-bottom: 1px solid var(--np-border);
+    position: absolute;
+    top: 0;
+    right: 0;
+    order: -3;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    justify-content: center;
   }
 
   .records tbody td.row-actions {
     flex-wrap: wrap;
+    order: 100;
+  }
+
+  /* A15: the first non-id field is the card's title (bold, first, no label); the id is demoted to a
+     muted line near the bottom. The title reserves room for the corner checkbox. */
+  .records tbody td.cell-primary {
+    order: -2;
+    justify-content: flex-start;
+    text-align: left;
+    padding-right: 48px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .records tbody td.cell-primary::before {
+    content: none;
+  }
+
+  .records tbody td.cell-id {
+    order: 90;
+    font-size: 12px;
+    color: var(--np-text-muted);
   }
 
   .records .bulk-select-col input[type="checkbox"] {
@@ -1196,6 +2270,18 @@ textarea {
   .records tbody td.empty::before {
     content: none;
   }
+
+  /* B14: the sticky bulk bar is one scrollable row on a phone (a wrapped bar would eat the screen). */
+  .bulk-actions-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .bulk-actions-bar > * {
+    flex: none;
+    white-space: nowrap;
+  }
 }
 
 .lookup-control {
@@ -1212,12 +2298,14 @@ textarea {
   max-height: 220px;
   overflow-y: auto;
   border: 1px solid var(--np-border);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
   padding: 6px;
   background: var(--np-surface);
 }
 
-.multiselect-item {
+.multiselect-item,
+.record-form label.multiselect-item {
+  /* `.record-form label { display: grid }` stacked the checkbox above its own text. */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1254,7 +2342,7 @@ textarea {
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--np-border);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
   background: var(--np-surface);
   cursor: pointer;
   font-size: 12px;
@@ -1266,8 +2354,8 @@ textarea {
 }
 
 .image-select-card.selected {
-  border-color: #2f6fed;
-  box-shadow: 0 0 0 2px rgba(47, 111, 237, 0.2);
+  border-color: var(--np-accent, #0b5fff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--np-accent, #0b5fff) 20%, transparent);
 }
 
 .image-select-icon {
@@ -1284,7 +2372,7 @@ textarea {
 .pack-graph-container {
   position: relative;
   border: 1px solid var(--np-border);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
   background: var(--np-bg);
   overflow: auto;
   margin-top: 8px;
@@ -1299,7 +2387,7 @@ textarea {
 }
 
 .pack-graph-edge-line {
-  stroke: #2f6fed;
+  stroke: var(--np-accent, #0b5fff);
   stroke-width: 1.5;
 }
 
@@ -1311,16 +2399,16 @@ textarea {
 .graph-node {
   position: absolute;
   width: 190px;
-  border: 1px solid #2f6fed;
-  border-radius: 6px;
+  border: 1px solid var(--np-accent, #0b5fff);
+  border-radius: var(--np-radius, 6px);
   background: var(--np-surface);
   box-shadow: 0 1px 3px rgba(0,0,0,0.12);
   font-size: 12px;
 }
 
 .graph-node-header {
-  background: #2f6fed;
-  color: #fff;
+  background: var(--np-accent, #0b5fff);
+  color: var(--np-on-accent, #fff);
   font-weight: 600;
   padding: 6px 8px;
   border-radius: 6px 6px 0 0;
@@ -1336,8 +2424,6 @@ textarea {
 
 .lookup-display {
   flex: 1;
-  background: var(--np-bg);
-  cursor: default;
 }
 
 .lookup-clear {
@@ -1371,7 +2457,7 @@ textarea {
   max-height: 220px;
   overflow-y: auto;
   border: 1px solid var(--np-border);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
   background: var(--np-surface);
   box-shadow: 0 2px 8px rgba(0,0,0,0.12);
 }
@@ -1385,6 +2471,236 @@ textarea {
 .autocomplete-suggestion:hover {
   background: var(--np-bg);
 }
+
+/* N1 combobox */
+/* The reference field is a combobox (UI review 2026-12-08, F4): a normal text box with a caret, a list that opens under it,
+   a small Browse button beside it. Tokens only -- radius, elevation, surface, border, accent, muted text and the hover
+   tint all come from the theme, so a re-themed app re-skins the list with everything else. */
+.ref-combobox {
+  position: relative;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.ref-combobox .lookup-display {
+  flex: 1 1 12rem;
+  min-width: 0;
+  background-color: var(--np-surface);
+  color: var(--np-text);
+  cursor: text;
+  padding-right: 32px;
+  /* the caret: two gradient triangles in the muted text colour, no image and no extra button */
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--np-text-muted) 50%),
+    linear-gradient(135deg, var(--np-text-muted) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 55%, calc(100% - 12px) 55%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.ref-combobox .lookup-display::placeholder {
+  color: var(--np-text-muted);
+  opacity: 1;
+}
+
+.ref-combobox .lookup-display:disabled,
+.ref-combobox.is-denied .lookup-display {
+  background-image: none;
+}
+
+.ref-combobox.is-denied .lookup-display {
+  cursor: default;
+}
+
+/* a value the label lookup could not name keeps its raw text, muted and slanted (never colour alone) */
+.ref-combobox.is-unresolved .lookup-display {
+  color: var(--np-text-muted);
+  font-style: italic;
+}
+
+.ref-combobox .lookup-browse {
+  background: transparent;
+  border-color: transparent;
+  color: var(--np-accent);
+  padding: 0 8px;
+}
+
+.ref-combobox .lookup-browse:hover:not(:disabled) {
+  border-color: var(--np-border-strong, var(--np-border));
+}
+
+.ref-popup {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: var(--np-surface-raised, var(--np-surface));
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius-lg, 10px);
+  box-shadow: var(--np-elev-lg);
+}
+
+.ref-popup--up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+/* Inside a dialog the list is part of the form's flow: an absolutely placed list would be clipped by (or stretch)
+   the scrolling dialog. */
+.modal .ref-popup {
+  position: static;
+  flex: 0 0 100%;
+  box-shadow: none;
+}
+
+.ref-listbox {
+  position: relative;
+  max-height: 20rem;
+  max-height: min(46dvh, 20rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.ref-listbox[aria-busy="true"] {
+  opacity: .65;
+}
+
+.ref-group-label {
+  padding: 6px 14px 2px;
+  font-size: var(--np-text-xs, 11px);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--np-text-muted);
+}
+
+.ref-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-height: 36px;
+  padding: 6px 12px 6px 11px;
+  border-left: 3px solid transparent;
+  border-radius: var(--np-radius, 6px);
+  color: var(--np-text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.ref-option.is-active,
+.ref-option:hover {
+  background: var(--np-row-hover);
+  border-left-color: var(--np-accent);
+}
+
+.ref-option.is-current {
+  padding-right: 34px;
+  font-weight: 600;
+}
+
+.ref-option.is-current::after {
+  content: "✓";
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--np-accent);
+  font-weight: 700;
+}
+
+.ref-option-sub {
+  font-size: var(--np-text-sm, 12.5px);
+  font-weight: 400;
+  color: var(--np-text-muted);
+}
+
+.ref-status {
+  padding: 8px 14px;
+  font-size: var(--np-text-sm, 12.5px);
+  color: var(--np-text-muted);
+  border-top: 1px solid var(--np-border);
+}
+
+.ref-listbox:empty + .ref-status {
+  border-top: 0;
+}
+
+.ref-status-hint {
+  display: block;
+  margin-top: 2px;
+}
+
+.ref-status--error .ref-status-text {
+  color: var(--np-negative);
+}
+
+.ref-retry {
+  margin-left: 8px;
+  min-height: 30px;
+}
+
+.ref-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Phone: the list sits in the flow under the box (no floating layer over a thumb), Browse moves to its own line as a
+   text-style button, and every row is a 44px touch target. */
+@media (max-width: 768px) {
+  .ref-combobox .lookup-display {
+    flex: 1 1 calc(100% - 56px);
+  }
+
+  .ref-combobox .lookup-browse {
+    flex: 0 0 100%;
+    min-height: 44px;
+    padding: 0 4px;
+    text-align: left;
+  }
+
+  .ref-popup {
+    position: static;
+    flex: 0 0 100%;
+    box-shadow: none;
+  }
+
+  .ref-option {
+    min-height: 44px;
+  }
+
+  .ref-retry {
+    min-height: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  .ref-popup {
+    border: 1px solid CanvasText;
+  }
+
+  .ref-option.is-active {
+    background: Highlight;
+    color: HighlightText;
+    border: 1px solid CanvasText;
+  }
+
+  .ref-option.is-current::after {
+    color: inherit;
+  }
+}
+/* /N1 combobox */
 
 .picker-dialog {
   display: grid;
@@ -1404,7 +2720,7 @@ textarea {
   max-height: 360px;
   overflow-y: auto;
   border: 1px solid var(--np-border);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
 }
 
 .pack-export-form {
@@ -1448,7 +2764,7 @@ textarea {
 .declared-panel-json {
   background: var(--np-bg);
   border: 1px solid var(--np-border);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
   padding: 10px;
   font-size: 12px;
   overflow-x: auto;
@@ -1490,6 +2806,58 @@ textarea.declared-panel-edit-input {
   font-size: 13px;
 }
 
+/* A10: the file chooser's one visible face (createFileInput in form-inputs.js). The native input is
+   laid over it, transparent, so a click / Enter / Space still opens the chooser and the browser's own
+   "Choose File / No file chosen" text is never painted. Tokens only, so dark follows. */
+.file-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.file-picker-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0;
+}
+.file-picker-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--np-control-h, 34px);
+  padding: 0 12px;
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius, 6px);
+  background: var(--np-surface);
+  color: var(--np-text);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.file-picker:hover .file-picker-button {
+  background: var(--np-surface-raised, var(--np-surface));
+  border-color: var(--np-text-muted);
+}
+.file-picker-input:focus-visible + .file-picker-button {
+  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
+  outline-offset: 2px;
+}
+.file-picker-input:disabled + .file-picker-button {
+  opacity: 0.5;
+}
+/* Its own block: the shared 768px block belongs to the list/card rules. */
+@media (max-width: 768px) {
+  .file-picker-button,
+  .import-template-link {
+    min-height: 44px;
+  }
+}
+
 /* Image file fields: a thumbnail in list cells, a larger preview in detail and in the form. */
 .file-image-link {
   display: inline-block;
@@ -1499,7 +2867,7 @@ textarea.declared-panel-edit-input {
 .file-image {
   max-width: 240px;
   max-height: 180px;
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
   border: 1px solid var(--np-border);
   background: var(--np-bg);
   object-fit: contain;
@@ -1535,7 +2903,7 @@ table.records td .file-image {
   width: 36px;
   height: 20px;
   border-radius: 10px;
-  background: #c7ccd1;
+  background: var(--np-border-strong, #7d8da1);
   position: relative;
   cursor: pointer;
   outline-offset: 2px;
@@ -1555,7 +2923,7 @@ table.records td .file-image {
 }
 
 .toggle-switch-input:checked {
-  background: var(--np-accent, #1769aa);
+  background: var(--np-accent, #0b5fff);
 }
 
 .toggle-switch-input:checked::before {
@@ -1574,11 +2942,11 @@ table.records td .file-image {
   font-size: 18px;
   line-height: 1;
   padding: 2px;
-  color: #c7ccd1;
+  color: var(--np-border-strong, #7d8da1);
 }
 
 .rating-star-filled {
-  color: var(--np-accent, #1769aa);
+  color: var(--np-accent, #0b5fff);
 }
 
 .currency-control {
@@ -1605,7 +2973,7 @@ table.records td .file-image {
 .password-control-toggle {
   background: none;
   border: 1px solid var(--np-border);
-  border-radius: 4px;
+  border-radius: var(--np-radius-sm, 4px);
   cursor: pointer;
   font-size: 12px;
   padding: 2px 8px;
@@ -1628,7 +2996,7 @@ table.records td .file-image {
 .uuid-control-copy {
   background: none;
   border: 1px solid var(--np-border);
-  border-radius: 4px;
+  border-radius: var(--np-radius-sm, 4px);
   cursor: pointer;
   font-size: 12px;
   padding: 2px 8px;
@@ -1644,7 +3012,7 @@ table.records td .file-image {
 .richtext-control-tool {
   background: var(--np-bg);
   border: 1px solid var(--np-border);
-  border-radius: 4px;
+  border-radius: var(--np-radius-sm, 4px);
   cursor: pointer;
   font-size: 12px;
   padding: 2px 8px;
@@ -1653,7 +3021,7 @@ table.records td .file-image {
 
 .richtext-control-editor {
   border: 1px solid var(--np-border);
-  border-radius: 4px;
+  border-radius: var(--np-radius-sm, 4px);
   min-height: 4.5em;
   padding: 6px 8px;
   font-family: inherit;
@@ -1661,7 +3029,7 @@ table.records td .file-image {
 }
 
 .richtext-control-editor:focus-visible {
-  outline: 2px solid var(--np-accent, #1769aa);
+  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
   outline-offset: -1px;
 }
 
@@ -1683,15 +3051,15 @@ table.records td .file-image {
 
 .picker-row:hover td,
 .picker-row:focus-visible td {
-  background: color-mix(in srgb, var(--np-accent, #1769aa) 10%, transparent);
-  color: var(--np-accent, #1769aa);
+  background: color-mix(in srgb, var(--np-accent, #0b5fff) 10%, transparent);
+  color: var(--np-accent, #0b5fff);
 }
 
 /* R7.9: box-shadow (the shell's own :focus-visible ring, shell.css.mustache) is unreliable on a
    <tr> under table layout in some engines -- the :hover-matching background above is the
    guaranteed-visible fallback for keyboard focus on a picker row (see openPickerDialog). */
 .picker-row:focus-visible {
-  outline: 2px solid var(--np-accent, #1769aa);
+  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
   outline-offset: -2px;
 }
 
@@ -1728,7 +3096,7 @@ table.records td .file-image {
   padding: 4px 6px;
   font-size: 13px;
   border: 1px solid var(--np-border);
-  border-radius: 4px;
+  border-radius: var(--np-radius-sm, 4px);
 }
 
 .array-editor-table td:last-child {
@@ -1748,7 +3116,7 @@ table.records td .file-image {
 
 .object-group-editor {
   border: 1px solid var(--np-border);
-  border-radius: 6px;
+  border-radius: var(--np-radius, 6px);
   padding: 10px;
   background: var(--np-grid-head-bg);
 }

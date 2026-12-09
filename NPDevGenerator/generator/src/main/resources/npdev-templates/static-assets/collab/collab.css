@@ -2,7 +2,7 @@
    themes and an app's own /theme.css apply. Emitted verbatim (not Mustache). */
 .npdev-collab-page { max-width: 960px; margin: 0 auto; padding: 16px; font-family: var(--np-font, system-ui, sans-serif); color: var(--np-text, #1c2333); }
 .npdev-task-list { list-style: none; padding: 0; }
-.npdev-task { border: 1px solid var(--np-border, #e3e6ec); border-radius: 8px; margin: 8px 0; background: var(--np-surface, #fff); }
+.npdev-task { border: 1px solid var(--np-border, #e3e6ec); border-radius: var(--np-radius-md, 8px); margin: 8px 0; background: var(--np-surface, #fff); }
 .npdev-task-head { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; background: none; border: 0; cursor: pointer; color: inherit; font: inherit; }
 .npdev-task-title { font-weight: 600; }
 .npdev-task-meta { opacity: .75; font-size: 12px; margin-left: auto; }
@@ -15,10 +15,10 @@
 
 /* PROC-4: the shell notification bell (collab/bell.js). It lives in the topbar of EVERY shell page, so
    these rules carry no .npdev-collab-page ancestor. */
-.npdev-shell-bell { position: relative; margin-left: 8px; padding: 2px 8px; border: 1px solid var(--np-border, #d8dee7); border-radius: 14px; background: var(--np-surface, #fff); color: var(--np-text, #1c2333); font-size: 15px; line-height: 22px; cursor: pointer; }
+.npdev-shell-bell { position: relative; }  /* the button look is the shared .npdev-shell-iconbtn rule in shell.css (A13) */
 .npdev-shell-bell-count { position: absolute; top: -6px; right: -6px; min-width: 16px; padding: 0 4px; border-radius: 9px; background: var(--np-danger, #b3261e); color: var(--np-on-accent, #fff); font-size: 11px; line-height: 16px; text-align: center; }
 .npdev-shell-bell-count[hidden] { display: none; }
-.npdev-shell-bell-panel { position: fixed; top: 44px; right: 16px; z-index: 80; width: min(360px, calc(100vw - 32px)); max-height: 60vh; overflow: auto; background: var(--np-surface, #fff); color: var(--np-text, #1c2333); border: 1px solid var(--np-border, #d8dee7); border-radius: 8px; box-shadow: 0 12px 32px rgba(24, 32, 42, .22); padding: 6px; }
+.npdev-shell-bell-panel { position: fixed; top: 44px; right: 16px; z-index: 80; width: min(360px, calc(100vw - 32px)); max-height: 60vh; overflow: auto; background: var(--np-surface, #fff); color: var(--np-text, #1c2333); border: 1px solid var(--np-border, #d8dee7); border-radius: var(--np-radius-md, 8px); box-shadow: var(--np-elev-lg, 0 12px 32px rgba(24, 32, 42, .22)); padding: 6px; }
 .npdev-shell-bell-panel[hidden] { display: none; }
 .npdev-shell-bell-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 8px; border-bottom: 1px solid var(--np-border, #eef1f5); }
 .npdev-shell-bell-head button { background: none; border: 0; color: var(--np-accent, #1f5fbf); font-size: 12px; cursor: pointer; }

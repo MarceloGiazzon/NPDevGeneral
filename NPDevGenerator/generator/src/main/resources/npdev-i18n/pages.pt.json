@@ -209,5 +209,13 @@
   "pages.agentLink.telegramNotConfigured": "O Telegram não está configurado neste aplicativo.",
   "pages.agentLink.whatsappNotConfigured": "O WhatsApp não está configurado neste aplicativo.",
   "pages.agentLink.number": "Número: {number}",
-  "pages.agentLink.tokenFailed": "Não foi possível criar um token."
+  "pages.agentLink.tokenFailed": "Não foi possível criar um token.",
+  "pages.error.notFoundTitle": "Página não encontrada",
+  "pages.error.notFoundBody": "Não encontramos o que você procurava. O link pode estar incorreto ou a página pode ter sido movida.",
+  "pages.error.clientTitle": "Não foi possível concluir esta solicitação",
+  "pages.error.clientBody": "Algo na solicitação não foi aceito. Volte ao aplicativo e tente novamente.",
+  "pages.error.serverTitle": "Algo deu errado",
+  "pages.error.serverBody": "O aplicativo encontrou um problema ao processar a sua solicitação. Tente novamente em instantes.",
+  "pages.error.backToApp": "Voltar ao aplicativo",
+  "pages.chrome.backToApp": "Voltar ao app"
 }

@@ -78,6 +78,17 @@ export function iconNode(name) {
 
 /** A stored enum value as a person reads it: NO_DRIVER -> "No driver". Anything not SHOUTING_SNAKE stays as it is. */
 export const enumText = (value) => (/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/.test(String(value)) ? humanize(value) : String(value));
+
+// C2 (UI review 2026-12-08): the hints models declare (success, info, warning, progress, danger, muted ...) fold into five
+// tones, so the stylesheet keeps one colour pair per tone. Twin of BADGE_TONES in business-ui-app.mustache (the generator
+// test BusinessUiEmitterBadgeToneTest keeps the two literals identical).
+const BADGE_TONES = { positive: "positive", success: "positive", ok: "positive", warning: "warning", warn: "warning", negative: "negative", danger: "negative", error: "negative", info: "info", progress: "info", neutral: "neutral", muted: "neutral" };
+/** A badge hint -> "positive" | "warning" | "negative" | "info" | "neutral"; null for no hint, neutral for an unknown one. */
+export function badgeTone(hint) {
+  if (hint == null || String(hint).trim() === "") return null;
+  const key = String(hint).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+  return Object.prototype.hasOwnProperty.call(BADGE_TONES, key) ? BADGE_TONES[key] : "neutral";
+}
 const PATH = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 export const isPath = (text) => PATH.test(String(text));
 
@@ -172,6 +183,7 @@ export function normColumn(column, meta) {
   const info = (meta && meta[spec.value]) || {};
   spec.label = spec.label || info.label || humanize(spec.value);
   spec.format = spec.format || guessFormat(info.type);
+  if (info.badges && spec.badges == null) spec.badges = info.badges; // enum value -> badge hint, for the "badge" format
   return spec;
 }
 
@@ -242,7 +254,11 @@ export function formatValue(value, column, opts) {
     case "distance": return asText(Math.round(scaled * 10) / 10 + " km");
     case "duration": return asText(duration(scaled));
     case "stars": { const n = Math.max(0, Math.min(5, Math.round(scaled))); return asText("\u2605".repeat(n) + "\u2606".repeat(5 - n)); }
-    case "badge": return { text: enumText(value), kind: "badge" };
+    case "badge": {
+      const hint = column.badges && Object.prototype.hasOwnProperty.call(column.badges, String(value)) ? column.badges[String(value)] : null;
+      const tone = badgeTone(hint);
+      return tone ? { text: enumText(value), kind: "badge", tone } : { text: enumText(value), kind: "badge" };
+    }
     case "relative-time": return asText(relativeTime(value, o.now == null ? Date.now() : o.now));
     case "date": case "datetime": {
       const d = new Date(value);
@@ -255,7 +271,7 @@ export function formatValue(value, column, opts) {
   }
 }
 
-export const valueNode = (f) => h("span", { class: f.kind === "badge" ? "badge" : f.kind === "muted" ? "muted" : "", text: f.text });
+export const valueNode = (f) => h("span", { class: f.kind === "badge" ? (f.tone ? "badge badge--" + f.tone : "badge") : f.kind === "muted" ? "muted" : "", text: f.text });
 
 // ---- forms -------------------------------------------------------------------------------------------------
 /** Which control a field type needs (from fieldMeta.type). */

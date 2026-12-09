@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.dsl.v1.pack.PackExportReferenceClassifier;
+import com.npdev.runtime.support.PackInstallIntentStorage;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
@@ -75,12 +76,18 @@ public class GeneratedPackCatalogController {
 
     private final RuntimeContextService runtimeContextService;
     private final org.springframework.beans.factory.ObjectProvider<javax.sql.DataSource> dataSourceProvider;
+    // The same property that selects the in-memory ConceptStore (REG-374): an app can hold a DataSource while every
+    // row lives in memory (the step0/trial sandbox boots JPA over an EMPTY H2), so DataSource presence cannot say
+    // whether the intent table exists.
+    private final String storageMode;
 
     public GeneratedPackCatalogController(
             RuntimeContextService runtimeContextService,
-            org.springframework.beans.factory.ObjectProvider<javax.sql.DataSource> dataSourceProvider) {
+            org.springframework.beans.factory.ObjectProvider<javax.sql.DataSource> dataSourceProvider,
+            @org.springframework.beans.factory.annotation.Value("${npdev.storage.mode:in-memory}") String storageMode) {
         this.runtimeContextService = runtimeContextService;
         this.dataSourceProvider = dataSourceProvider;
+        this.storageMode = storageMode;
     }
 
     @GetMapping("/api/admin/packs")
@@ -90,18 +97,19 @@ public class GeneratedPackCatalogController {
     }
 
     /**
-     * Prefers the durable, deployment-independent {@code npdev_pack_install_intent} table when a
-     * real DataSource exists (any deployment shape) -- only falls back to the local intents file
-     * (the pre-existing, local-dev-only mechanism) when this app's engine has no physical database
-     * at all (e.g. a pure in-memory trial run), so the two records never silently diverge for the
-     * same deployment.
+     * Prefers the durable, deployment-independent {@code npdev_pack_install_intent} table when the
+     * app runs a JDBC storage mode and the table is really there ({@link PackInstallIntentStorage#usesDatabase}) --
+     * falls back to the local intents file (the pre-existing, local-dev-only mechanism) otherwise:
+     * an in-memory app (even one holding a DataSource over an empty H2, REG-376) or a database that
+     * does not hold the table yet. "Nothing recorded yet" is an empty list, never a 500. Both routes
+     * ask the same predicate, so the two records never silently diverge for the same deployment.
      */
     @GetMapping("/api/admin/packs/install-intents")
     public Map<String, Object> installIntents(HttpServletRequest request) {
         requireSuperUser(request);
         Map<String, Object> body = new LinkedHashMap<>();
         javax.sql.DataSource dataSource = dataSourceProvider.getIfAvailable();
-        if (dataSource != null) {
+        if (PackInstallIntentStorage.usesDatabase(dataSource, storageMode)) {
             body.put("intents", readIntentsFromDatabase(dataSource));
             body.put("durable", true);
         } else {
@@ -120,7 +128,7 @@ public class GeneratedPackCatalogController {
         boolean configWritten = tryWriteConfigInclude(alias);
         javax.sql.DataSource dataSource = dataSourceProvider.getIfAvailable();
         boolean recordedDurably = false;
-        if (dataSource != null) {
+        if (PackInstallIntentStorage.usesDatabase(dataSource, storageMode)) {
             recordIntentInDatabase(dataSource, alias, context.actorId(), configWritten);
             recordedDurably = true;
         } else {

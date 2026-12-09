@@ -38,6 +38,9 @@
   const STORE_SECTION = { conceptName: "__store__" };
   const BOX_VIEW_SECTION = { conceptName: "__boxview__" };
   const PROMOTION_SECTION = { conceptName: "__promotion__" };
+  // N2: the Home screen (views/home.js). Section id "concept-__home__"; shown as the landing only when there is no
+  // admin.defaultRoute and the account can open at least two screens (see homeEligible()).
+  const HOME_SECTION = { conceptName: "__home__" };
   const state = {
     manifest: null,
     panels: {},
@@ -90,32 +93,30 @@
     status: document.createElement("div"),
     apiKey: document.createElement("input")
   };
+  // A8 (beta 2026-12-08): the status host prepended to #app on every render(). It is INVISIBLE when there is nothing
+  // to say: an error is a banner the person can dismiss (role=alert), anything else ("Products loaded.") only reaches
+  // screen readers through a polite live region. The API key has no permanent field any more: it is typed on the
+  // sign-in card (B1), and Sign out is how a key is changed.
   el.status.className = "status";
-  el.status.setAttribute("role", "status");
+  el.status.setAttribute("role", "alert");
+  el.status.hidden = true;
+  el.statusText = document.createElement("span");
+  el.statusText.className = "status-text";
+  el.status.appendChild(el.statusText);
+  el.statusDismiss = document.createElement("button");
+  el.statusDismiss.type = "button";
+  el.statusDismiss.className = "status-dismiss";
+  el.statusDismiss.setAttribute("aria-label", platformString("app.toast.dismiss", "Dismiss"));
+  el.statusDismiss.addEventListener("click", function () { setStatus("", false); });
+  el.status.appendChild(el.statusDismiss);
+  el.statusLive = document.createElement("div");
+  el.statusLive.className = "npdev-sr-only";
+  el.statusLive.setAttribute("role", "status");
+  el.statusLive.setAttribute("aria-live", "polite");
   el.apiKey.id = "apiKey";
   el.apiKey.type = "password";
   el.apiKey.autocomplete = "off";
-
-  // A slim strip prepended to #app on every render(): always carries the last status message
-  // (load/error feedback that used to live in the header); the API Key field within it is hidden
-  // outright in jwt mode, where the shell's own identity/login flow is the real session mechanism
-  // and this field would just be redundant, unused chrome.
-  function buildAuthBar() {
-    const bar = document.createElement("div");
-    bar.className = "business-ui-authbar";
-    bar.appendChild(el.status);
-    const field = document.createElement("label");
-    field.className = "api-key-field";
-    const label = document.createElement("span");
-    label.textContent = platformString("app.auth.apiKey", "API Key");
-    el.apiKeyLabel = label; // relabelled in bootstrap() once the catalogue (manifest) is loaded
-    field.appendChild(label);
-    field.appendChild(el.apiKey);
-    bar.appendChild(field);
-    el.apiKeyField = field;
-    return bar;
-  }
-  el.authBar = buildAuthBar();
+  el.apiKey.spellcheck = false;
 
   // Declared Panel Objects (project_vision's "code-bearing creative surfaces") are a dynamic list
   // from the manifest, unlike the fixed Store/BoxView/Promotion sentinels above -- this builds an
@@ -316,9 +317,20 @@
   }
 
   function setStatus(message, error) {
-    el.status.textContent = message || "";
-    el.status.classList.toggle("is-error", Boolean(error));
-    state.statusIsLoadChatter = false;
+    const textValue = message || "";
+    if (error && textValue) {
+      el.statusText.textContent = textValue;
+      el.status.hidden = false;
+      el.statusLive.textContent = "";
+      return;
+    }
+    // An announcement ("Product batch loaded.") must not wipe an error the person has not seen yet: only clearing
+    // (Dismiss, moving to another screen) hides the banner.
+    if (!textValue) {
+      el.status.hidden = true;
+      el.statusText.textContent = "";
+    }
+    el.statusLive.textContent = textValue;
   }
 
   // Pigmentampas P9: boot loads every visible concept at once, so "<concept> loaded." from
@@ -327,7 +339,6 @@
   function announceLoaded(concept) {
     if (state.activeConcept && state.activeConcept !== concept) { return; }
     setStatus(platformString("app.status.loaded", "{name} loaded.", { name: concept.displayName }), false);
-    state.statusIsLoadChatter = true;
   }
 
   // R7.1. setStatus writes into el.status, which lives in the authbar strip at the top of #app --
@@ -352,6 +363,12 @@
     if (!copy) {
       return null;
     }
+    // The same message twice (a retried save, two loads failing alike) replaces the old toast instead of
+    // stacking a third and fourth copy (beta review 2026-12-08).
+    Array.prototype.forEach.call(el.toastHost.querySelectorAll(".toast.is-" + (kind || "info")), function (old) {
+      const oldBody = old.querySelector(".toast-message");
+      if (oldBody && oldBody.textContent === copy) { dismissToast(old); }
+    });
     const node = document.createElement("div");
     node.className = "toast is-" + (kind || "info");
     node.setAttribute("role", kind === "error" ? "alert" : "status");
@@ -614,15 +631,11 @@
   // NPDEV_UI_SHELL_CONTRACT_COMPAT degrades gracefully to the manifest's existing (unfiltered)
   // behavior -- see fetchUiContractBundle's catch below -- logged once so the degradation is
   // visible rather than silent.
-  var uiContractDiagnosticShown = false;
-
+  // Console only: the toast this used to raise fired on every load where any of the per-concept bundle fetches
+  // failed (a 401 before sign-in, offline) -- developer jargon that covered the API Key field (beta review 2026-12-08).
   function warnUiContractDegraded(conceptName, reason) {
     console.warn("[npdev-ui-shell] UI contract bundle unavailable for '" + conceptName + "' (" + reason
         + ") -- falling back to the generated manifest's own (unfiltered) field metadata.");
-    if (!uiContractDiagnosticShown) {
-      uiContractDiagnosticShown = true;
-      toast(platformString("app.contract.degraded", "Live permission data unavailable from the UI contract bundle; showing the generated manifest instead."), "info");
-    }
   }
 
   function uiContractVersionNumber(schemaVersion) {
@@ -695,7 +708,7 @@
       const defaultSort = concept.list && concept.list.defaultSort ? concept.list.defaultSort : {};
       state.panels[concept.conceptName] = {
         page: 0,
-        size: concept.list && concept.list.pageSize ? concept.list.pageSize : 20,
+        size: tablePageSize(concept),
         sort: defaultSort.field || concept.idField,
         direction: defaultSort.direction || "asc",
         filter: "",
@@ -710,7 +723,7 @@
         // R7.4: which model-declared columns the user has hidden from this grid (names, not
         // indices, so hiding survives a column being reordered upstream), and the saved-views
         // cache/selection -- both purely client-side until a Save action writes them out.
-        hiddenColumns: defaultHiddenColumns(concept),
+        hiddenColumns: storedHiddenColumns(concept) || defaultHiddenColumns(concept),
         savedViews: { mine: [], shared: [], loaded: false, loading: false },
         activeViewToken: "",
         // R7.8: bulk selection is page-scoped client state -- an array of string ids, reset by
@@ -725,6 +738,29 @@
   // UI-0: list view registry glue (window.NPDevViews, views/registry.js). New views are plain
   // files under views/ -- this template only owns the switcher and the dispatch in renderPanel.
   const VIEW_STORAGE_PREFIX = "npdev.businessUi.view.";
+  const COLUMNS_STORAGE_PREFIX = "npdev.businessUi.columns.";
+  // N5 (UI review 2026-12-08, L8): the rows-per-page this browser chose for a grid, remembered per concept. The server
+  // caps a page at 100 (business-concept-crud-controller.mustache MAX_PAGE_SIZE), so no choice goes above that.
+  const PAGE_SIZE_STORAGE_PREFIX = "npdev.businessUi.pageSize.";
+  const PAGE_SIZE_CHOICES = [10, 20, 50, 100];
+
+  // The pager control (data-filter-key) that asked for a reload and should have focus again once the grid is back.
+  let pendingPagerFocus = null;
+
+  function rememberPagerFocus(key, concept) {
+    pendingPagerFocus = { key: key, scope: concept.conceptName, at: Date.now() };
+  }
+
+  function defaultPageSize(concept) {
+    return concept.list && concept.list.pageSize ? concept.list.pageSize : 20;
+  }
+
+  // The grid's page size: what this browser chose last, else the model's list.pageSize, else 20.
+  function tablePageSize(concept) {
+    let stored = 0;
+    try { stored = Number(localStorage.getItem(PAGE_SIZE_STORAGE_PREFIX + concept.conceptName)); } catch (ignored) { stored = 0; }
+    return Number.isInteger(stored) && stored >= 1 && stored <= 100 ? stored : defaultPageSize(concept);
+  }
 
   // concept.views comes from the manifest: always starts with "table"; "board"/"calendar" only
   // when the concept qualifies and the view's script registered itself.
@@ -748,8 +784,7 @@
     const view = name === "table" ? null : window.NPDevViews.get(name);
     // Non-table views want more rows per fetch than the grid's page; the server caps at 100
     // (business-concept-crud-controller.mustache MAX_PAGE_SIZE).
-    panel.size = view ? Math.min(100, view.pageSize || 100)
-        : (concept.list && concept.list.pageSize ? concept.list.pageSize : 20);
+    panel.size = view ? Math.min(100, view.pageSize || 100) : tablePageSize(concept);
     panel.page = 0;
     loadPanel(concept);
   }
@@ -782,6 +817,7 @@
       records: panel.records,
       totalElements: panel.totalElements,
       helpers: {
+        renderReadFailure: renderReadFailure,
         openDetails: function (record) { openDetails(concept, record); },
         openForm: function (mode, record) { openForm(concept, mode, record); },
         setField: async function (record, fieldName, value) {
@@ -820,6 +856,7 @@
       helpers: {
         fetchJson: fetchJson,
         headers: headers,
+        renderReadFailure: renderReadFailure,
         field: listCtx.field,
         renderValue: listCtx.renderValue,
         notify: notify,
@@ -884,6 +921,44 @@
     });
   }
 
+  function activeColumnFilterCount(panel) {
+    return Object.keys(panel.columnFilters || {}).filter(function (name) {
+      const entry = panel.columnFilters[name];
+      return entry && String(entry.value || "").length > 0;
+    }).length;
+  }
+
+  // T3: the column-filter row is open when the user opened it, or by itself while a column filter has a value
+  // (until the user closes it on purpose; the "Filtered" chips above the grid keep naming what is active).
+  function columnFiltersVisible(panel) {
+    return panel.columnFiltersOpen === true || (panel.columnFiltersOpen !== false && columnFiltersActive(panel));
+  }
+
+  function buildColumnFiltersToggle(panel, section) {
+    const toggle = iconButton(platformString("app.filter.columnFilters", "Filters"), "column-filters-toggle", "filter", function () {
+      panel.columnFiltersOpen = !columnFiltersVisible(panel);
+      toggle.setAttribute("aria-expanded", panel.columnFiltersOpen ? "true" : "false");
+      const row = section.querySelector("tr.filter-row");
+      if (row) {
+        row.hidden = !panel.columnFiltersOpen;
+        const first = panel.columnFiltersOpen ? row.querySelector(".column-filter-value") : null;
+        if (first) {
+          first.focus();
+        }
+      }
+    });
+    toggle.setAttribute("aria-expanded", columnFiltersVisible(panel) ? "true" : "false");
+    const active = activeColumnFilterCount(panel);
+    if (active > 0) {
+      const badge = document.createElement("span");
+      badge.className = "column-filters-count";
+      badge.textContent = String(active);
+      toggle.title = platformString("app.filter.columnFiltersActive", "{count} column filters are active", { count: active });
+      toggle.appendChild(badge);
+    }
+    return toggle;
+  }
+
   // Builds the `where` query param from every column filter that currently has a value. Field names
   // come from the manifest (never user input), so this cannot smuggle an arbitrary clause the server
   // wouldn't otherwise accept.
@@ -898,7 +973,28 @@
     return clauses.join(",");
   }
 
-  function activeFilterSummary(concept, panel) {
+  // The operator spelled out for a sentence/chip ("is", "is not", "contains"); the dropdown keeps
+  // filterOperatorLabel's symbols ("=" / "≠").
+  function filterOperatorWords(op) {
+    if (op === "contains") { return platformString("app.filter.contains", "contains"); }
+    if (op === "eq") { return platformString("app.filter.summaryIs", "is"); }
+    if (op === "ne") { return platformString("app.filter.summaryIsNot", "is not"); }
+    return op;
+  }
+
+  // The value a person reads, not the stored code: Yes/No for a boolean, the option label for an
+  // enum. (A reference field still shows its raw id: no label is available client-side.)
+  function filterValueLabel(field, raw) {
+    if (field.type === "boolean") {
+      if (raw === "true") { return platformString("app.value.yes", "Yes"); }
+      if (raw === "false") { return platformString("app.value.no", "No"); }
+      return raw;
+    }
+    const option = findEnumOption(field, raw);
+    return option ? (option.label || raw) : raw;
+  }
+
+  function activeFilterParts(concept, panel) {
     const parts = [];
     if (panel.filter) {
       parts.push(platformString("app.filter.searchSummary", "search “{text}”", { text: panel.filter }));
@@ -906,12 +1002,11 @@
     filterableVisibleFields(concept, panel).forEach(function (field) {
       const entry = panel.columnFilters[field.name];
       if (entry && String(entry.value || "").length > 0) {
-        const opLabel = filterOperatorLabel(entry.operator);
         parts.push(platformString("app.filter.clauseSummary", "{field} {operator} “{value}”",
-          { field: field.label || field.name, operator: opLabel, value: entry.value }));
+          { field: field.label || field.name, operator: filterOperatorWords(entry.operator), value: filterValueLabel(field, entry.value) }));
       }
     });
-    return parts.join("; ");
+    return parts;
   }
 
   // Shared by both the grid's own list fetch and CSV export, so "what the grid shows" and "what
@@ -971,12 +1066,20 @@
   // field under the user's typing. While state.bootLoading, only the concept on screen asks for a
   // (throttled) render; hidden ones wait for the single render bootstrap() does once all have settled.
   let bootRenderTimer = null;
+  let homeRefreshTimer = null;
   function renderAfterLoad(concept) {
     if (!state.bootLoading) {
       render();
       return;
     }
     if (concept !== state.activeConcept) {
+      // N2: Home shows every concept's count, so while it is the screen on show a finished load repaints just its section.
+      if (state.activeConcept === HOME_SECTION && homeRefreshTimer === null) {
+        homeRefreshTimer = window.setTimeout(function () {
+          homeRefreshTimer = null;
+          refreshHome();
+        }, 100);
+      }
       return;
     }
     if (bootRenderTimer === null) {
@@ -990,6 +1093,10 @@
   async function loadPanel(concept) {
     const panel = panelState(concept);
     panel.loading = true;
+    // A new load starts clean: the previous failure (any of the branches below) must not outlive it.
+    panel.loadError = null;
+    panel.loadErrorStatus = null;
+    panel.loadErrorAnnounced = false;
     // R7.8: a fresh fetch invalidates any prior selection -- the rows a selected id referred to may
     // no longer be on screen (different page/filter/sort), so starting empty is the only choice that
     // can't silently point the bulk actions bar at rows the user can no longer see.
@@ -1006,7 +1113,9 @@
       panel.offlineEmpty = false;
       panel.records = Array.isArray(payload.content) ? payload.content : [];
       panel.totalElements = Number(payload.totalElements || panel.records.length);
+      panel.countKnown = true;
       panel.loading = false;
+      panel.loadError = null;
       announceLoaded(concept);
       renderAfterLoad(concept);
       await hydrateReferenceLabels(concept, panel.records);
@@ -1021,6 +1130,7 @@
           const cachedPayload = cached.payload;
           panel.records = Array.isArray(cachedPayload.content) ? cachedPayload.content : [];
           panel.totalElements = Number(cachedPayload.totalElements || panel.records.length);
+          panel.countKnown = true;
           panel.staleSince = cached.savedAt;
           panel.offlineEmpty = false;
           setStatus(platformString("app.offline.showingCached", "You are offline - showing {name} as last updated {when}.",
@@ -1036,6 +1146,12 @@
             { name: concept.displayName }), true);
         }
       } else {
+        // An HTTP refusal (403, 500...) is not "nothing here": the panel shows the error with a way to
+        // retry instead of the empty-state "No X yet", and stale rows from another page are dropped.
+        panel.records = [];
+        panel.totalElements = 0;
+        panel.loadError = error.message || platformString("app.error.server", "The server had a problem. Try again.");
+        panel.loadErrorStatus = error.status;
         setStatus(error.message, true);
       }
     }
@@ -1222,14 +1338,20 @@
     }
     const appTitle = state.manifest.appName || platformString("app.page.title", "Business Data");
     document.title = appTitle;
-    el.apiKeyField.style.display = (state.manifest.auth && state.manifest.auth.mode === "jwt") ? "none" : "";
+    if (state.signIn) {
+      el.app.innerHTML = "";
+      el.app.appendChild(buildSignInCard());
+      // Moving #apiKey into the rebuilt card drops focus, and render() runs more than once while the page boots.
+      window.requestAnimationFrame(focusSignInKey);
+      return;
+    }
     // Live filtering re-renders the whole app while the user is typing: remember which filter box had
     // focus (and the caret) so it can be given back after the rebuild.
     const focused = document.activeElement;
     const refocus = focused && focused.dataset && focused.dataset.filterKey
       ? { key: focused.dataset.filterKey, scope: focused.dataset.filterScope || "", start: focused.selectionStart, end: focused.selectionEnd }
       : null;
-    // Some nodes survive the rebuild (the API Key field, an open inline form), but detaching them drops
+    // Some nodes survive the rebuild (an open inline form), but detaching them drops
     // focus: whatever the user was typing went nowhere. Remember it to give focus (and caret) back.
     const survivor = !refocus && focused && focused !== document.body && el.app.contains(focused)
       ? { node: focused, start: null, end: null }
@@ -1238,8 +1360,25 @@
       try { survivor.start = focused.selectionStart; survivor.end = focused.selectionEnd; } catch (ignored) { /* number/date inputs */ }
     }
     el.app.innerHTML = "";
-    el.app.appendChild(el.authBar);
+    el.app.appendChild(el.status);
+    el.app.appendChild(el.statusLive);
     const concepts = visibleConcepts();
+    // T2 (UI review 2026-12-08): a signed-in account that may open nothing gets one sentence, not a blank page.
+    if (concepts.length === 0 && !state.isSuperUser && state.permissions
+        && !(state.manifest.panels || []).some(function (p) { return evaluateWhen(p.visibility, panelContextValues()); })) {
+      const nothing = document.createElement("div");
+      nothing.className = "empty-state empty-access";
+      const nothingIcon = document.createElement("div");
+      nothingIcon.className = "empty-state-icon";
+      nothingIcon.appendChild(npIcon("inbox"));
+      nothing.appendChild(nothingIcon);
+      const message = document.createElement("p");
+      message.className = "empty-state-message";
+      message.textContent = platformString("app.empty.nothingForYou",
+        "Your account cannot open anything in this app yet. Ask an administrator for access.");
+      nothing.appendChild(message);
+      el.app.appendChild(nothing);
+    }
     const activeId = state.activeConcept ? sectionId(state.activeConcept) : null;
     let activeTitle = "";
     concepts.forEach(function (concept, index) {
@@ -1264,6 +1403,25 @@
         }
       }
     }
+    // N5: a grid that is loading shows a skeleton without its pager, so the page-size select / page box that was
+    // focused is gone for one render; give focus back to its rebuilt twin as soon as it reappears (for a few seconds).
+    if (pendingPagerFocus) {
+      const wanted = pendingPagerFocus;
+      if (Date.now() - wanted.at > 5000) {
+        pendingPagerFocus = null;
+      } else {
+        const candidates = el.app.querySelectorAll("[data-filter-key]");
+        for (let i = 0; i < candidates.length; i++) {
+          const candidate = candidates[i];
+          if (candidate.dataset.filterKey === wanted.key && (candidate.dataset.filterScope || "") === wanted.scope
+              && candidate.offsetParent !== null) {
+            candidate.focus();
+            pendingPagerFocus = null;
+            break;
+          }
+        }
+      }
+    }
     if (survivor && survivor.node.isConnected && document.activeElement !== survivor.node) {
       survivor.node.focus();
       if (survivor.start !== null) {
@@ -1277,6 +1435,12 @@
       declaredPanelSection.style.display = activeId === sectionId(ref) ? "" : "none";
       el.app.appendChild(declaredPanelSection);
     });
+    // N2: Home (null when the account has fewer than two screens to choose from, or is not signed in).
+    const homeSection = renderHomeSection();
+    if (homeSection) {
+      homeSection.style.display = activeId === sectionId(HOME_SECTION) ? "" : "none";
+      el.app.appendChild(homeSection);
+    }
     if (state.isSuperUser) {
       const storePanel = renderStorePanel();
       storePanel.style.display = activeId === sectionId(STORE_SECTION) ? "" : "none";
@@ -1312,6 +1476,7 @@
     if (concept === STORE_SECTION) return platformString("app.section.store", "Store");
     if (concept === BOX_VIEW_SECTION) return platformString("app.section.boxInspector", "Box Inspector");
     if (concept === PROMOTION_SECTION) return platformString("app.section.promotion", "Promotion");
+    if (concept === HOME_SECTION) return platformString("app.nav.home", "Home");
     return concept.displayName || "";
   }
 
@@ -1331,6 +1496,10 @@
 
   function applyActiveGuidePage(concept) {
     applyFrameMode(concept);
+    // N2 slice 2: Home draws the default page's gadgets in its own column, so the right rail is off while it is on show.
+    if (window.NPDevShell && window.NPDevShell.suppressRail) {
+      window.NPDevShell.suppressRail(concept === HOME_SECTION && homeHasDashboard());
+    }
     if (window.NPDevShell && concept) {
       window.NPDevShell.applyGuidePage(concept.guidePage || (state.manifest && state.manifest.defaultGuidePage));
       const title = activeSectionLabel(concept);
@@ -1344,7 +1513,9 @@
   // deep link that carries one), it rides along in the published hash so a page reload or a second
   // click on the same slice reproduces the identical URL rather than losing the filter.
   function showConcept(concept, whereParam) {
-    if (state.statusIsLoadChatter && state.activeConcept !== concept) { setStatus("", false); }
+    // Any message belongs to the screen it was raised on: an old "The server had a problem" or "3 fields
+    // need attention" stayed on the next screen (a dashboard) as if it were about it (beta review 2026-12-08).
+    if (state.activeConcept !== concept) { setStatus("", false); }
     state.activeConcept = concept;
     el.app.querySelectorAll(".concept-panel").forEach(function (p) { p.style.display = "none"; });
     const section = document.getElementById(sectionId(concept));
@@ -1358,6 +1529,36 @@
     }
     if (window.location.hash !== hash) {
       window.location.hash = hash;
+    }
+  }
+
+  function showHome() {
+    showConcept(HOME_SECTION);
+    // Each visit shows fresh dashboard numbers: drop the old cards and repaint just the Home section.
+    resetDashboard();
+    refreshHome();
+    loadHomeTasks();
+  }
+
+  // N2: the sidebar offers Home (and it can be the landing) only for an account with at least two screens to choose from.
+  function homeEligible() {
+    return Boolean(state.manifest && deriveNativeGroups().home);
+  }
+
+  // Repaints just the Home section (a count arrived, tasks arrived, "Show all" was toggled), keeping focus on the control
+  // that had it; a full render() would rebuild every concept's grid for a few numbers.
+  function refreshHome() {
+    if (state.activeConcept !== HOME_SECTION) { return; }
+    const current = document.getElementById(sectionId(HOME_SECTION));
+    const next = renderHomeSection();
+    if (!current || !next) { return; }
+    const focused = document.activeElement;
+    const focusKey = focused && focused.dataset ? focused.dataset.homeKey : "";
+    next.style.display = current.style.display;
+    current.replaceWith(next);
+    if (focusKey) {
+      const again = next.querySelector('[data-home-key="' + focusKey + '"]');
+      if (again) { again.focus(); }
     }
   }
 
@@ -1403,6 +1604,7 @@
     if (!hash || !state.manifest) return null;
     const id = parseHashRoute(hash).id;
     if (!id) return null;
+    if (id === sectionId(HOME_SECTION)) return homeEligible() ? HOME_SECTION : null;
     const concept = visibleConcepts().find(function (c) { return sectionId(c) === id; });
     if (concept) return concept;
     if (state.isSuperUser) {
@@ -1471,6 +1673,7 @@
 
   function activateTarget(target, whereParam) {
     if (!target) return;
+    if (target === HOME_SECTION) { showHome(); return; }
     if (target === STORE_SECTION) { showStore(); return; }
     if (target === BOX_VIEW_SECTION) { showBoxView(); return; }
     if (target === PROMOTION_SECTION) { showPromotion(); return; }
@@ -1654,6 +1857,7 @@
         actions.appendChild(button(platformString("app.report.downloadCsv", "Download CSV"), "", function () { downloadReportCsv(doc); }));
       }
     });
+    collapseSecondaryActions(actions, exportButton);
     header.appendChild(actions);
     section.appendChild(header);
     if (panel.staleSince || panel.offlineEmpty) {
@@ -1678,10 +1882,28 @@
     // reuses the grid's own request, the honest thing to surface is confirmation of what's active,
     // not a warning about a mismatch that no longer exists.
     if (panel.filter || columnFiltersActive(panel)) {
+      // A14: the active filters are chips (operator and value in words, enum codes as their labels), the
+      // sentence about what Export CSV does sits on its own line -- not one " -- " joined wall of text.
       const exportNotice = document.createElement("div");
       exportNotice.className = "export-filter-notice";
-      exportNotice.textContent = platformString("app.filter.exportNotice", "Filtered ({summary}) -- Export CSV exports exactly these rows, sorted as shown.",
-          { summary: activeFilterSummary(concept, panel) });
+      const exportLabel = document.createElement("span");
+      exportLabel.className = "export-filter-label";
+      exportLabel.textContent = platformString("app.filter.exportLabel", "Filtered");
+      const exportChips = document.createElement("ul");
+      exportChips.className = "filter-chips";
+      exportChips.setAttribute("role", "list");
+      activeFilterParts(concept, panel).forEach(function (part) {
+        const chip = document.createElement("li");
+        chip.className = "filter-chip";
+        chip.textContent = part;
+        exportChips.appendChild(chip);
+      });
+      const exportHint = document.createElement("span");
+      exportHint.className = "export-filter-hint";
+      exportHint.textContent = platformString("app.filter.exportHint", "Export CSV exports exactly these rows, in the order shown.");
+      exportNotice.appendChild(exportLabel);
+      exportNotice.appendChild(exportChips);
+      exportNotice.appendChild(exportHint);
       section.appendChild(exportNotice);
     }
 
@@ -1712,6 +1934,12 @@
     filters.appendChild(button(platformString("app.filter.search", "Search"), "", function () {
       scheduleFilterReload(concept, 0);
     }));
+    // T3 (UI review 2026-12-08): the per-column filter row is folded behind this button instead of doubling the
+    // header's height on every list. The row stays in the DOM (`.column-filter[data-field]` is a hook for browser
+    // routines); it opens by itself while a column filter has a value.
+    if (visibleFields(concept, panel).some(function (field) { return field.filterable; })) {
+      filters.appendChild(buildColumnFiltersToggle(panel, section));
+    }
     section.appendChild(filters);
 
     // R7.4: opt-in per concept -- only rendered when the model declares this grid's
@@ -1719,16 +1947,27 @@
     // shows no change here at all.
     if (savedViewsSupported(concept)) {
       section.appendChild(buildViewsBar(concept, panel));
-      const columnsToggle = buildColumnsToggle(concept, panel);
-      if (columnsToggle) {
-        section.appendChild(columnsToggle);
-      }
+    }
+    // T1 (UI review 2026-12-08): the Columns toggle is ALWAYS offered -- the column budget
+    // (defaultHiddenColumns) hides columns on every concept with more fields than list.defaultColumns,
+    // and without the toggle those columns were unreachable unless the model declared views__<Concept>.
+    const columnsToggle = buildColumnsToggle(concept, panel);
+    if (columnsToggle) {
+      section.appendChild(columnsToggle);
     }
 
     if (panel.loading) {
       const loading = document.createElement("div");
-      loading.className = "empty";
-      loading.textContent = platformString("app.state.loading", "Loading");
+      loading.className = "np-skeleton-list";
+      loading.setAttribute("aria-busy", "true");
+      // A role-less div cannot carry a name: a status region with visually hidden text is announced.
+      loading.setAttribute("role", "status");
+      loading.appendChild(srOnlyLabel(platformString("app.state.loading", "Loading")));
+      for (let i = 0; i < 5; i++) {
+        const skeletonRow = document.createElement("div");
+        skeletonRow.className = "np-skeleton-row";
+        loading.appendChild(skeletonRow);
+      }
       section.appendChild(loading);
       return section;
     }
@@ -1738,6 +1977,14 @@
     const bulkBar = buildBulkActionsBar(concept, panel);
     if (bulkBar) {
       section.appendChild(bulkBar);
+      // B14: the bar is sticky; the grid header sticks right under it, so tell the CSS how tall the bar
+      // is (it wraps to a different height at different widths). The section is rebuilt on every
+      // render, so this observer dies with the bar; with no bar the property is simply unset.
+      if (window.ResizeObserver) {
+        new ResizeObserver(function () {
+          section.style.setProperty("--np-bulk-bar-h", Math.ceil(bulkBar.getBoundingClientRect().height) + "px");
+        }).observe(bulkBar);
+      }
     }
     // UI-0: a registered view (window.NPDevViews, views/*.js) replaces the grid when it is the
     // concept's active view. A view that throws falls back to the table; the grid path below is
@@ -1834,8 +2081,8 @@
     if (field.type === "boolean") {
       const select = document.createElement("select");
       select.className = "column-filter-value";
-      [["", platformString("app.filter.any", "Any")], ["true", platformString("app.filter.true", "True")],
-        ["false", platformString("app.filter.false", "False")]].forEach(function (pair) {
+      [["", platformString("app.filter.any", "Any")], ["true", platformString("app.value.yes", "Yes")],
+        ["false", platformString("app.value.no", "No")]].forEach(function (pair) {
         const option = document.createElement("option");
         option.value = pair[0];
         option.textContent = pair[1];
@@ -1910,9 +2157,159 @@
   // signed-in caller can reach DataSeedAdminController -- ADMIN/SUPERUSER, the identical guard the
   // endpoint enforces server-side) load one of them. A filtered-to-empty grid gets a narrower message
   // and no seed offer, since loading sample data wouldn't be the fix for "my filter matched nothing".
+  // B1 (beta 2026-12-08): a first visit (no key), a key the server refused, or an expired jwt session shows ONE centred
+  // card instead of an app full of empty panels and a red "session expired" line. api-key apps type the key here (the
+  // same persistent #apiKey node the browser routines fill); jwt apps get a link to their login page.
+  // Give focus back to the key field whenever nothing else holds it (never steal it from the top bar's controls).
+  function focusSignInKey() {
+    if (!state.signIn || !el.apiKey.isConnected) { return; }
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== el.apiKey) { return; }
+    el.apiKey.focus();
+    if (state.signIn.reason === "invalid" && !state.signIn.selected) {
+      el.apiKey.select();
+      state.signIn.selected = true;
+    }
+  }
+
+  function buildSignInCard() {
+    const reason = (state.signIn && state.signIn.reason) || "missing";
+    const auth = state.manifest.auth || {};
+    const card = document.createElement("section");
+    card.className = "signin-card";
+    card.setAttribute("aria-labelledby", "signinTitle");
+    const icon = document.createElement("div");
+    icon.className = "signin-icon";
+    icon.appendChild(npIcon("key"));
+    card.appendChild(icon);
+    const title = document.createElement("h2");
+    title.id = "signinTitle";
+    title.textContent = platformString("app.session.signIn", "Sign in");
+    card.appendChild(title);
+    const lead = document.createElement("p");
+    lead.className = "signin-lead";
+    card.appendChild(lead);
+    if (auth.mode === "jwt") {
+      lead.textContent = reason === "expired"
+        ? platformString("app.session.expired", "Your session expired. Sign in again.")
+        : platformString("app.signin.required", "Sign in to continue.");
+      const hint = document.createElement("p");
+      hint.className = "signin-hint";
+      hint.textContent = platformString("app.signin.jwtLead", "This app uses personal accounts. Sign in with your username and password.");
+      card.appendChild(hint);
+      if (auth.loginPath) {
+        const link = document.createElement("a");
+        link.className = "button primary signin-link";
+        link.href = "/" + String(auth.loginPath).replace(/^\/+/, "")
+          + "?next=" + encodeURIComponent(window.location.pathname + window.location.search + window.location.hash);
+        link.textContent = platformString("app.session.signIn", "Sign in");
+        card.appendChild(link);
+      }
+      return card;
+    }
+    lead.textContent = platformString("app.signin.lead", "Enter the API key for this app to continue.");
+    const form = document.createElement("form");
+    form.className = "signin-form";
+    form.noValidate = true;
+    const label = document.createElement("label");
+    label.htmlFor = "apiKey";
+    label.textContent = platformString("app.auth.apiKey", "API Key");
+    form.appendChild(label);
+    el.apiKey.setAttribute("aria-describedby", "signinMsg");
+    form.appendChild(el.apiKey);
+    const message = document.createElement("p");
+    message.id = "signinMsg";
+    message.className = "signin-error";
+    message.setAttribute("role", "alert");
+    message.hidden = true;
+    if (reason === "invalid") {
+      message.textContent = platformString("app.signin.invalid", "That key was not accepted. Check it and try again.");
+      message.hidden = false;
+    }
+    form.appendChild(message);
+    const submit = document.createElement("button");
+    submit.type = "submit";
+    submit.className = "primary";
+    submit.textContent = platformString("app.session.signIn", "Sign in");
+    form.appendChild(submit);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const value = el.apiKey.value.trim();
+      if (!value) {
+        message.textContent = platformString("app.signin.empty", "Enter a key to continue.");
+        message.hidden = false;
+        el.apiKey.focus();
+        return;
+      }
+      localStorage.setItem(STORAGE_KEY, value);
+      window.location.reload();
+    });
+    card.appendChild(form);
+    const ask = document.createElement("p");
+    ask.className = "signin-hint";
+    ask.textContent = platformString("app.signin.askKey", "Ask the person who set up this app for its key.");
+    card.appendChild(ask);
+    const stored = document.createElement("p");
+    stored.className = "signin-hint";
+    stored.textContent = platformString("app.signin.keyStored", "The key stays in this browser and is sent only to this app.");
+    card.appendChild(stored);
+    return card;
+  }
+
+  // B12: one read-failure state for every surface of this page (declared panels, admin panels, detail sections,
+  // pickers). The shell owns the look and the 401/403/offline branches; this only bridges to it, with a minimal
+  // fallback for a page that runs without the shell.
+  function renderReadFailure(container, error, opts) {
+    const options = opts || {};
+    if (window.NPDevShell && typeof window.NPDevShell.renderReadFailure === "function") {
+      window.NPDevShell.renderReadFailure(container, { error: error, retry: options.retry, message: options.message });
+      return;
+    }
+    container.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "empty-state-message";
+    message.setAttribute("role", "alert");
+    message.textContent = options.message || platformString("app.error.server", "The server had a problem. Try again.");
+    container.appendChild(message);
+    if (typeof options.retry === "function") {
+      container.appendChild(button(platformString("app.list.retry", "Try again"), "primary", options.retry));
+    }
+  }
+
   function buildEmptyStateCta(concept, panel) {
     const wrap = document.createElement("div");
     wrap.className = "empty-state";
+    const emptyIcon = document.createElement("div");
+    emptyIcon.className = "empty-state-icon";
+    emptyIcon.appendChild(npIcon(panel.loadError ? "alert" : "inbox"));
+    wrap.appendChild(emptyIcon);
+    if (panel.loadError) {
+      wrap.classList.add("is-error");
+      // 401/403 is a refusal of this role, not a fault: say so (as before the error state existed) and
+      // offer no retry that would be refused again.
+      const denied = panel.loadErrorStatus === 401 || panel.loadErrorStatus === 403;
+      const failed = document.createElement("p");
+      failed.className = "empty-state-message";
+      // Announced once, when the failure first shows; a re-render of the same failure stays quiet.
+      if (!panel.loadErrorAnnounced) {
+        failed.setAttribute("role", "alert");
+        panel.loadErrorAnnounced = true;
+      }
+      failed.textContent = denied
+        ? platformString("app.empty.noAccess", "Your role cannot see {name}.", { name: concept.displayName })
+        : platformString("app.list.loadFailed", "Could not load {name}: {reason}",
+          { name: concept.displayName, reason: panel.loadError });
+      wrap.appendChild(failed);
+      if (!denied) {
+        const retryRow = document.createElement("div");
+        retryRow.className = "empty-state-actions";
+        retryRow.appendChild(button(platformString("app.list.retry", "Try again"), "primary", function () {
+          loadPanel(concept);
+        }));
+        wrap.appendChild(retryRow);
+      }
+      return wrap;
+    }
     const hasActiveFilter = Boolean(panel.filter) || columnFiltersActive(panel);
     const message = document.createElement("p");
     message.className = "empty-state-message";
@@ -2030,7 +2427,9 @@
     }
     const badge = document.createElement("span");
     badge.className = "access-restricted-badge";
-    badge.textContent = platformString("app.badge.restricted", "restricted");
+    // T7 (UI review 2026-12-08): a lock with the tooltip instead of the technical word; the word stays for a screen reader.
+    badge.appendChild(npIcon("lock"));
+    badge.appendChild(srOnlyLabel(platformString("app.badge.restricted", "restricted")));
     badge.title = platformString("app.badge.restrictedTitle", "This field's write access is restricted by server-side policy -- shown read-only here; the server, not this screen, decides who may actually change it.");
     el.appendChild(badge);
   }
@@ -2065,6 +2464,9 @@
     fields.forEach(function (field) {
       const th = document.createElement("th");
       th.textContent = field.label || field.name;
+      if (NUMERIC_FIELD_TYPES.indexOf(field.type) >= 0 && !isReferenceField(field)) {
+        th.setAttribute("data-numeric", "");
+      }
       if (field.sortable) {
         th.className = "sortable";
         // Keyboard + screen-reader contract for a sortable header: focusable, Enter/Space sorts,
@@ -2076,7 +2478,7 @@
           const indicator = document.createElement("span");
           indicator.className = "sort-indicator";
           indicator.setAttribute("aria-hidden", "true");
-          indicator.textContent = panel.direction === "desc" ? " v" : " ^";
+          indicator.appendChild(npIcon(panel.direction === "desc" ? "down" : "up"));
           th.appendChild(indicator);
         }
         const applySort = function () {
@@ -2101,11 +2503,15 @@
       headRow.appendChild(th);
     });
     const actionHead = document.createElement("th");
+    // The grid is table-layout:fixed, so the icon-only actions column gets its width from here.
+    actionHead.className = "row-actions-head";
     // a11y: an empty <th> fails axe `empty-table-header`; the visually hidden text names the column.
     actionHead.appendChild(srOnlyLabel(platformString("app.table.actions", "Actions")));
     headRow.appendChild(actionHead);
     thead.appendChild(headRow);
-    thead.appendChild(buildColumnFilterRow(concept, panel, fields));
+    const columnFilterRow = buildColumnFilterRow(concept, panel, fields);
+    columnFilterRow.hidden = !columnFiltersVisible(panel);
+    thead.appendChild(columnFilterRow);
     table.appendChild(thead);
 
     const tbody = document.createElement("tbody");
@@ -2133,6 +2539,9 @@
         });
         selectTd.appendChild(rowBox);
         tr.appendChild(selectTd);
+        // A15: hooks for the 390 px card layout only (inert on the table): the first non-id cell is
+        // the card's title, the id cell is demoted to the bottom. DOM order never changes.
+        let titleCellMarked = false;
         fields.forEach(function (field) {
           const td = document.createElement("td");
           // R7.10: consumed by business-ui-style.mustache's mobile card-collapse rule
@@ -2140,23 +2549,30 @@
           // carry this text is hidden in card mode, so each cell has to know its own column label.
           td.setAttribute("data-label", field.label || field.name);
           renderFieldValue(td, field, record[field.name], false);
+          if (field.name === concept.idField) {
+            td.classList.add("cell-id");
+          } else if (!titleCellMarked) {
+            td.classList.add("cell-primary");
+            titleCellMarked = true;
+          }
           tr.appendChild(td);
         });
         const td = document.createElement("td");
         td.className = "row-actions";
-        td.appendChild(button(platformString("app.row.view", "View"), "", function () { openDetails(concept, record); }));
-        td.appendChild(button(platformString("app.row.edit", "Edit"), "", function () { openForm(concept, "edit", record); }));
+        td.appendChild(iconButton(platformString("app.row.view", "View"), "row-action", "view", function () { openDetails(concept, record); }));
+        td.appendChild(iconButton(platformString("app.row.edit", "Edit"), "row-action", "edit", function () { openForm(concept, "edit", record); }));
         // REG-366: not offered where the server's access.delete rule already refused this row (see loadDeleteHints).
         if (!(panel.deleteHints && panel.deleteHints[recordId] === false)) {
-          td.appendChild(button(platformString("app.row.delete", "Delete"), "danger", function () { deleteRecord(concept, record); }));
+          td.appendChild(iconButton(platformString("app.row.delete", "Delete"), "row-action danger", "delete", function () { deleteRecord(concept, record); }));
         }
         tr.appendChild(td);
         // Whole-row click opens the same details as the View button. Clicks on a control inside the
-        // row (buttons, links, checkboxes, inputs) and the end of a text selection are not "open".
+        // row (buttons, links, checkboxes, inputs), a click that expands a shortened UUID cell, and the end of a
+        // text selection are not "open".
         tr.classList.add("clickable-row");
         tr.addEventListener("click", function (event) {
           const target = event.target;
-          if (target && target.closest && target.closest("button, a, input, label, select, textarea")) {
+          if (target && target.closest && target.closest("button, a, input, label, select, textarea, .cell-uuid")) {
             return;
           }
           const selection = window.getSelection && window.getSelection();
@@ -2178,21 +2594,100 @@
     const start = panel.totalElements === 0 ? 0 : panel.page * panel.size + 1;
     const end = Math.min(panel.totalElements, (panel.page + 1) * panel.size);
     const label = document.createElement("span");
+    label.className = "pager-range";
     label.textContent = platformString("app.pager.range", "{start}-{end} of {total}", { start: start, end: end, total: panel.totalElements });
     pager.appendChild(label);
-    const prev = button(platformString("app.pager.previous", "Previous"), "", function () {
+    // N5: rows per page (the grid only: a board or calendar view loads its own fixed window) and a jump to a page.
+    if (activeViewName(concept) === "table") {
+      pager.appendChild(buildPageSizePicker(concept, panel));
+    }
+    const totalPages = Math.ceil(panel.totalElements / panel.size);
+    if (totalPages > 1) {
+      pager.appendChild(buildPageJump(concept, panel, totalPages));
+    }
+    const prev = iconButton(platformString("app.pager.previous", "Previous"), "", "left", function () {
       panel.page = Math.max(0, panel.page - 1);
       loadPanel(concept);
     });
     prev.disabled = panel.page === 0;
     pager.appendChild(prev);
-    const next = button(platformString("app.pager.next", "Next"), "", function () {
+    const next = iconButton(platformString("app.pager.next", "Next"), "", "right", function () {
       panel.page += 1;
       loadPanel(concept);
-    });
+    }, true);
     next.disabled = (panel.page + 1) * panel.size >= panel.totalElements;
     pager.appendChild(next);
     return pager;
+  }
+
+  // N5: render() rebuilds the whole grid after every load, so these two controls carry the data-filter-key/-scope pair
+  // render() already uses to give focus back to the box a person was typing in.
+  function buildPageSizePicker(concept, panel) {
+    const wrap = document.createElement("label");
+    wrap.className = "pager-size";
+    const text = document.createElement("span");
+    text.textContent = platformString("app.pager.pageSize", "Rows per page");
+    const select = document.createElement("select");
+    select.className = "pager-size-select";
+    select.dataset.filterKey = "__pager.size";
+    select.dataset.filterScope = concept.conceptName;
+    const choices = PAGE_SIZE_CHOICES.slice();
+    if (choices.indexOf(panel.size) < 0) { choices.push(panel.size); }
+    choices.sort(function (a, b) { return a - b; });
+    choices.forEach(function (count) {
+      const option = new Option(String(count), String(count));
+      option.selected = count === panel.size;
+      select.appendChild(option);
+    });
+    select.addEventListener("change", function () {
+      const chosen = Number(select.value);
+      if (!(chosen >= 1) || chosen === panel.size) { return; }
+      try { localStorage.setItem(PAGE_SIZE_STORAGE_PREFIX + concept.conceptName, String(chosen)); } catch (ignored) { /* private mode: it just will not be remembered */ }
+      // The page that now holds the row the old page began with, so the person does not lose their place.
+      panel.page = Math.floor((panel.page * panel.size) / chosen);
+      panel.size = chosen;
+      rememberPagerFocus("__pager.size", concept);
+      loadPanel(concept);
+    });
+    wrap.appendChild(text);
+    wrap.appendChild(select);
+    return wrap;
+  }
+
+  function buildPageJump(concept, panel, totalPages) {
+    const wrap = document.createElement("label");
+    wrap.className = "pager-jump";
+    const text = document.createElement("span");
+    text.textContent = platformString("app.pager.page", "Page");
+    const input = document.createElement("input");
+    input.type = "number";
+    input.className = "pager-jump-input";
+    input.min = "1";
+    input.max = String(totalPages);
+    input.step = "1";
+    input.value = String(panel.page + 1);
+    input.dataset.filterKey = "__pager.jump";
+    input.dataset.filterScope = concept.conceptName;
+    const of = document.createElement("span");
+    of.className = "pager-jump-total";
+    of.textContent = platformString("app.pager.ofPages", "of {pages}", { pages: totalPages });
+    function go() {
+      const wanted = Math.round(Number(input.value));
+      const target = Number.isFinite(wanted) ? Math.min(totalPages, Math.max(1, wanted)) - 1 : panel.page;
+      input.value = String(target + 1);
+      if (target === panel.page) { return; }
+      panel.page = target;
+      rememberPagerFocus("__pager.jump", concept);
+      loadPanel(concept);
+    }
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); go(); }
+    });
+    input.addEventListener("change", go);
+    wrap.appendChild(text);
+    wrap.appendChild(input);
+    wrap.appendChild(of);
+    return wrap;
   }
 
   // LNCH-10 slice 2 (REG-12): the print render mode. Renders the panel's CURRENT (already loaded)
@@ -2202,7 +2697,7 @@
   // outside of print). Deliberately self-contained, inlinable markup: this is also the seam Slice 3
   // (docs/REG12_DOCUMENT_EXPORT_PLAN.md) reuses -- its server-side PDF renderer is designed to render
   // this identical HTML shape, not a second bespoke layout.
-  function printPanel(concept) {
+  function printPanel(concept, fillOnly) {
     const panel = panelState(concept);
     const fields = visibleFields(concept, panel);
 
@@ -2217,7 +2712,7 @@
     const meta = document.createElement("div");
     meta.className = "print-meta";
     meta.textContent = panel.filter
-        ? platformString("app.print.metaFiltered", "Printed {when} -- filtered: \"{filter}\"", { when: new Date().toLocaleString((window.NPDevI18n ? window.NPDevI18n.language() : undefined)), filter: panel.filter })
+        ? platformString("app.print.metaFiltered", "Printed {when} — filtered: “{filter}”", { when: new Date().toLocaleString((window.NPDevI18n ? window.NPDevI18n.language() : undefined)), filter: panel.filter })
         : platformString("app.print.meta", "Printed {when}", { when: new Date().toLocaleString((window.NPDevI18n ? window.NPDevI18n.language() : undefined)) });
     header.appendChild(meta);
     doc.appendChild(header);
@@ -2248,7 +2743,7 @@
         const tr = document.createElement("tr");
         fields.forEach(function (field) {
           const td = document.createElement("td");
-          renderFieldValue(td, field, record[field.name], false);
+          renderFieldValue(td, field, record[field.name], false, true);
           tr.appendChild(td);
         });
         tbody.appendChild(tr);
@@ -2263,8 +2758,24 @@
     doc.appendChild(footer);
 
     el.printRoot.replaceChildren(doc);
-    window.print();
+    if (!fillOnly) { window.print(); }
   }
+
+  // Ctrl+P / the browser's Print menu skip the Print button: `@media print` then showed an empty
+  // #printRoot (a blank page). Fill it from the list on screen just before the browser prints. The print
+  // stylesheet shows ONLY #printRoot, so when the screen has no printable list (dashboard, store, box view,
+  // declared panel) it is emptied -- otherwise Ctrl+P would print the list printed before -- and it is
+  // emptied again after printing.
+  window.addEventListener("beforeprint", function () {
+    if (!el.printRoot) { return; }
+    const concept = state.activeConcept;
+    if (!concept || !state.manifest || !Array.isArray(state.manifest.concepts)
+        || state.manifest.concepts.indexOf(concept) < 0) { el.printRoot.replaceChildren(); return; }
+    try { printPanel(concept, true); } catch (error) { el.printRoot.replaceChildren(); console.warn("[npdev-ui-shell] print fill failed", error); }
+  });
+  window.addEventListener("afterprint", function () {
+    if (el.printRoot) { el.printRoot.replaceChildren(); }
+  });
 
   // R7.4: `panel` is optional (every pre-existing caller that omits it gets the full model-declared
   // set unchanged). When passed, columns the user hid via the Columns toggle are excluded -- this is
@@ -2585,9 +3096,29 @@
     return bar;
   }
 
-  // A model-declared column can be hidden from THIS grid session (and, once saved, from a view) --
-  // gated behind the same savedViewsSupported flag as the views bar itself, since hiding columns is
-  // only meaningful in service of naming a set of them.
+  // A model-declared column can be shown or hidden on this grid; the choice is kept in this browser
+  // (COLUMNS_STORAGE_PREFIX + concept) and, where the model declares views__<Concept>, a saved view
+  // can also carry it (a view applied later still wins for that session).
+  function storedHiddenColumns(concept) {
+    try {
+      const raw = localStorage.getItem(COLUMNS_STORAGE_PREFIX + concept.conceptName);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (!Array.isArray(parsed)) {
+        return null;
+      }
+      const columns = concept.list && Array.isArray(concept.list.columns) ? concept.list.columns : [];
+      const kept = parsed.filter(function (name) { return columns.indexOf(name) !== -1; });
+      // A stored set that would hide every column (the model changed under it) is ignored.
+      return kept.length < columns.length ? kept : null;
+    } catch (ignored) {
+      return null;
+    }
+  }
+
+  function storeHiddenColumns(concept, hidden) {
+    try { localStorage.setItem(COLUMNS_STORAGE_PREFIX + concept.conceptName, JSON.stringify(hidden)); } catch (ignored) { /* private mode */ }
+  }
+
   function buildColumnsToggle(concept, panel) {
     const allFields = visibleFields(concept);
     if (allFields.length <= 1) {
@@ -2623,6 +3154,7 @@
             hidden.push(field.name);
           }
         }
+        storeHiddenColumns(concept, hidden);
         panel.page = 0;
         loadPanel(concept);
       });
@@ -2867,7 +3399,9 @@
     return entry && entry.label ? entry.label : rawId;
   }
 
-  function renderFieldValue(target, field, value, includeRawId) {
+  // includeRawId: the detail view (references also show their raw id). forPrint: the printed list --
+  // paper has no tooltip, so a uuid is printed whole instead of shortened.
+  function renderFieldValue(target, field, value, includeRawId, forPrint) {
     target.innerHTML = "";
     if (field.widget === "password") {
       // Never render an actual password value, even in a read-only list/detail view.
@@ -2968,6 +3502,53 @@
         target.appendChild(renderEnumBadge(enumOption));
         return;
       }
+      if (NUMERIC_FIELD_TYPES.indexOf(field.type) >= 0 && (rawValue === "" || isFinite(Number(rawValue)))) {
+        target.classList.add("cell-number");
+        target.textContent = rawValue === "" ? "-" : formatNumberValue(field, rawValue);
+        return;
+      }
+      if (field.type === "boolean" && (value === true || value === false || rawValue === "true" || rawValue === "false")) {
+        target.textContent = (value === true || rawValue === "true")
+          ? platformString("app.value.yes", "Yes")
+          : platformString("app.value.no", "No");
+        return;
+      }
+      if (field.type === "uuid" && UUID_TEXT.test(rawValue) && !includeRawId && !forPrint) {
+        // A full UUID wraps a narrow column over several lines; the list shows its first block, the tooltip and the
+        // detail view keep the whole value. A tap or click expands it in place (touch has no tooltip); a keyboard
+        // user reads it whole in the row's View dialog, so the cell is not one more tab stop per row.
+        const shortUuid = rawValue.slice(0, 8) + "…";
+        target.classList.add("cell-uuid");
+        target.title = rawValue;
+        target.textContent = shortUuid;
+        target.addEventListener("click", function (event) {
+          if (event.detail > 1) { return; }
+          const open = target.classList.toggle("cell-uuid-open");
+          target.textContent = open ? rawValue : shortUuid;
+        });
+        return;
+      }
+      // T4 (UI review 2026-12-08): a list cell shows a date in the visitor's language; the tooltip, the detail view
+      // (includeRawId), print and CSV keep the stored value.
+      if ((field.type === "date" || field.type === "datetime") && !includeRawId && !forPrint) {
+        const readable = formatDateValue(field, rawValue);
+        if (readable) {
+          target.classList.add("cell-date");
+          target.title = rawValue;
+          target.textContent = readable;
+          return;
+        }
+      }
+      // C1: a long text is cut to two lines in the list (the whole text stays in the DOM and in the tooltip).
+      if (typeof value === "string" && rawValue.length > LONG_TEXT_CHARS && !includeRawId && !forPrint) {
+        const clamp = document.createElement("span");
+        clamp.className = "cell-clamp";
+        clamp.textContent = rawValue;
+        target.classList.add("cell-long");
+        target.title = rawValue;
+        target.appendChild(clamp);
+        return;
+      }
       target.textContent = formatValue(value);
       return;
     }
@@ -2977,7 +3558,17 @@
     }
 
     const label = referenceLabel(field, rawValue);
-    target.textContent = label;
+    if (label.length > LONG_TEXT_CHARS && !includeRawId && !forPrint) {
+      // C1 for references too: a long label (title + description) is cut to two lines like any long text.
+      const clamp = document.createElement("span");
+      clamp.className = "cell-clamp";
+      clamp.textContent = label;
+      target.classList.add("cell-long");
+      target.title = label;
+      target.appendChild(clamp);
+    } else {
+      target.textContent = label;
+    }
     if (field.tableDisplay && field.tableDisplay.showRawIdTooltip) {
       target.title = rawValue;
     }
@@ -2997,11 +3588,20 @@
     return field.enumOptions.find(function (option) { return text(option.value) === rawValue; }) || null;
   }
 
+  // C2 (UI review 2026-12-08): the hints models declare (success, info, warning, progress, danger, muted ...) fold into five
+  // tones, so the stylesheet keeps one colour pair per tone and an unknown hint reads as neutral. Twin of BADGE_TONES in
+  // experience/core.js (the generator test BusinessUiEmitterBadgeToneTest keeps the two literals identical).
+  const BADGE_TONES = { positive: "positive", success: "positive", ok: "positive", warning: "warning", warn: "warning", negative: "negative", danger: "negative", error: "negative", info: "info", progress: "info", neutral: "neutral", muted: "neutral" };
+  function badgeTone(hint) {
+    const key = slugify(hint);
+    return Object.prototype.hasOwnProperty.call(BADGE_TONES, key) ? BADGE_TONES[key] : "neutral";
+  }
+
   function renderEnumBadge(option) {
     const span = document.createElement("span");
     span.className = "enum-value";
     if (option.badgeHint) {
-      span.classList.add("enum-badge", "badge-" + slugify(option.badgeHint));
+      span.classList.add("enum-badge", "enum-badge--" + badgeTone(option.badgeHint), "badge-" + slugify(option.badgeHint));
     }
     if (option.iconHint) {
       const icon = document.createElement("span");
@@ -3024,7 +3624,43 @@
   }
 
   function openDetails(concept, record) {
-    openModal(concept.displayName, buildDetailsContent(concept, record));
+    openModal(concept.displayName, buildDetailsContent(concept, record, { header: true }));
+  }
+
+  // T9 (UI review 2026-12-08): the one-record detail leads with the record's own name and the two things a person does
+  // next, Edit and Delete -- the same actions, permission check (conceptAllows) and delete hint as the grid's row buttons.
+  // "Open selected" stacks several records under their own headings and keeps the plain rows (no header, one column).
+  function buildDetailsHeader(concept, record) {
+    const recordId = String(record[concept.idField]);
+    const header = document.createElement("div");
+    header.className = "details-header";
+    const shown = recordDisplayLabel(concept, record);
+    const title = document.createElement("h4");
+    title.className = "details-name";
+    // A record with no name-like field would otherwise show its UUID as the title: say what it is instead.
+    title.textContent = shown === recordId ? humanize(concept.singularName || concept.displayName || "") : shown;
+    header.appendChild(title);
+    const actions = document.createElement("div");
+    actions.className = "details-actions";
+    if (conceptAllows(concept, "update")) {
+      actions.appendChild(iconButton(platformString("app.row.edit", "Edit"), "details-action", "edit", function () {
+        closeModal();
+        if (state.activeConcept !== concept) { showConcept(concept); }
+        openForm(concept, "edit", record);
+      }));
+    }
+    const hints = panelState(concept).deleteHints;
+    if (conceptAllows(concept, "delete") && !(hints && hints[recordId] === false)) {
+      actions.appendChild(iconButton(platformString("app.row.delete", "Delete"), "details-action danger", "delete", function () {
+        deleteRecord(concept, record).then(function (deleted) {
+          if (deleted && header.isConnected) { closeModal(); }
+        });
+      }));
+    }
+    if (actions.children.length > 0) {
+      header.appendChild(actions);
+    }
+    return header;
   }
 
   // Several records in ONE dialog (the bulk bar's "Open selected"): the same per-record content
@@ -3041,15 +3677,28 @@
       section.appendChild(buildDetailsContent(concept, record));
       wrap.appendChild(section);
     });
-    openModal(records.length + " x " + concept.displayName, wrap);
+    openModal(platformString("app.details.manyTitle", "{count} selected {concept} records",
+        { count: records.length, concept: concept.displayName }), wrap);
   }
 
-  function buildDetailsContent(concept, record) {
+  function buildDetailsContent(concept, record, options) {
     const content = document.createElement("div");
     content.className = "details";
+    // T9: a single-record view (options.header) gets the name + actions header, two columns where the dialog has room
+    // (business-ui-style .details-record) and the id row demoted to the end of the field rows.
+    const singleRecord = Boolean(options && options.header);
+    let idRow = null;
+    if (singleRecord) {
+      content.classList.add("details-record");
+      content.appendChild(buildDetailsHeader(concept, record));
+    }
     concept.fields.forEach(function (field) {
       const row = document.createElement("div");
       row.className = "detail-row";
+      if (singleRecord && field.name === concept.idField) {
+        row.classList.add("detail-row-id");
+        idRow = row;
+      }
       const label = document.createElement("strong");
       label.textContent = field.label || field.name;
       appendExtensionBadge(label, field.extensionSource);
@@ -3062,8 +3711,13 @@
       }
       row.appendChild(label);
       row.appendChild(value);
-      content.appendChild(row);
+      if (row !== idRow) {
+        content.appendChild(row);
+      }
     });
+    if (idRow) {
+      content.appendChild(idRow);
+    }
     // UI-0: detail sections registered through NPDevViews.registerDetailSection (e.g. UI-4 history)
     // render below the field rows; a failing section never breaks the dialog.
     (window.NPDevViews ? window.NPDevViews.detailSections() : []).forEach(function (section) {
@@ -3209,6 +3863,7 @@
       }
       confirmFinish = finish;
       const content = document.createElement("div");
+      content.className = "confirm-body";
       const message = document.createElement("p");
       message.textContent = platformString("app.guard.unsaved", "You have unsaved changes. Discard them?");
       content.appendChild(message);
@@ -3243,6 +3898,30 @@
   // successful submit (see submitForm) and by the form's own Cancel button -- modal presentation
   // passes closeModal, standard presentation passes a callback that clears panel.formMode and
   // re-renders the grid (see renderPanel).
+
+  // A10: fields whose value is short by nature (numbers, dates, a pick from a list) are capped at
+  // 22rem by `.form-field-short`; references, text, textarea, uuid and file stay full width.
+  // (NUMERIC_FIELD_TYPES is a module constant declared further down: read at call time, never at load.)
+  function isShortFormField(field) {
+    return NUMERIC_FIELD_TYPES.indexOf(field.type) >= 0
+      || field.type === "date" || field.type === "datetime" || field.type === "time"
+      || field.widget === "date" || field.widget === "datetime-local" || field.widget === "number"
+      || Boolean(field.enumValues && field.enumValues.length);
+  }
+
+  // T7 (UI review 2026-12-08): a form with more than this many fields in one tab shows the required ones first and folds
+  // the optional ones behind "More fields". It opens by itself on an edit that already has a value in one of them, and
+  // when a save is refused on one (revealFieldTab).
+  const FORM_MORE_THRESHOLD = 8;
+
+  function isOptionalFormField(field) {
+    return !field.required && !field.requiredWhen;
+  }
+
+  function hasFormValue(value) {
+    return value !== undefined && value !== null && value !== false && String(value).length > 0;
+  }
+
   function buildFormElement(concept, mode, record, onDone) {
     const form = document.createElement("form");
     form.className = "record-form";
@@ -3252,6 +3931,16 @@
     const groups = groupFieldsByTab(fields);
     const showTabs = groups.length > 1;
     const columns = concept.formColumns && concept.formColumns > 1 ? concept.formColumns : 1;
+    // T7: an author who did not choose a column count gets the short fields (numbers, dates, choices, yes/no) side by side.
+    const autoColumns = columns === 1;
+    function newFormGrid() {
+      const g = document.createElement("div");
+      g.className = "form-grid" + (autoColumns ? " form-grid--auto" : "");
+      if (!autoColumns) {
+        g.style.gridTemplateColumns = "repeat(" + columns + ", 1fr)";
+      }
+      return g;
+    }
 
     const tabStrip = showTabs ? document.createElement("div") : null;
     if (tabStrip) {
@@ -3266,12 +3955,31 @@
       if (index !== 0) {
         section.classList.add("field-hidden");
       }
-      const grid = document.createElement("div");
-      grid.className = "form-grid";
-      grid.style.gridTemplateColumns = "repeat(" + columns + ", 1fr)";
-      group.fields.forEach(function (field) {
+      const grid = newFormGrid();
+      const optionalFields = group.fields.filter(isOptionalFormField);
+      const useMore = group.fields.length > FORM_MORE_THRESHOLD && optionalFields.length >= 3 && optionalFields.length < group.fields.length;
+      const primaryFields = useMore ? group.fields.filter(function (field) { return !isOptionalFormField(field); }) : group.fields;
+      let moreGrid = null;
+      if (useMore) {
+        const more = document.createElement("details");
+        more.className = "form-more";
+        more.open = Boolean(record) && optionalFields.some(function (field) { return hasFormValue(record[field.name]); });
+        const moreSummary = document.createElement("summary");
+        moreSummary.textContent = platformString("app.form.moreFields", "More fields ({count})", { count: optionalFields.length });
+        more.appendChild(moreSummary);
+        moreGrid = newFormGrid();
+        more.appendChild(moreGrid);
+        grid.appendChild(more);
+      }
+      function addFormField(field) {
         const wrapper = document.createElement("div");
-        wrapper.className = "form-field";
+        // A10: a boolean is one inline row (control, then its label) and shows no asterisk -- a checkbox
+        // is never "empty", so "required" can never block it and the star would promise a check that
+        // does not exist. A date / number / choice does not need the full width of a 720px dialog.
+        const inlineBoolean = field.type === "boolean";
+        wrapper.className = "form-field" + (inlineBoolean ? " form-field-inline" : "")
+          + (isShortFormField(field) ? " form-field-short" : "")
+          + (!inlineBoolean && !isShortFormField(field) ? " form-field-wide" : "");
         if (field.column) {
           wrapper.style.gridColumn = field.column + " / span " + (field.columnSpan || 1);
         } else if (field.columnSpan && field.columnSpan > 1) {
@@ -3285,7 +3993,7 @@
         labelHead.className = "field-label-row";
         const labelText = document.createElement("span");
         labelText.className = "field-label-text";
-        labelText.textContent = (field.label || field.name) + (field.required ? " *" : "");
+        labelText.textContent = (field.label || field.name) + (field.required && !inlineBoolean ? " *" : "");
         labelHead.appendChild(labelText);
         appendExtensionBadge(labelHead, field.extensionSource);
         appendAccessBadge(labelHead, field);
@@ -3297,8 +4005,13 @@
         input.addEventListener("change", function () { clearFieldErrorsIn(wrapper); applyConditionals(concept, form, record); });
         label.appendChild(input);
         wrapper.appendChild(label);
-        grid.appendChild(wrapper);
-      });
+        return wrapper;
+      }
+      // The required fields go into the grid ahead of the "More fields" block (appended above), the optional ones inside it.
+      primaryFields.forEach(function (field) { grid.insertBefore(addFormField(field), grid.querySelector(":scope > details.form-more")); });
+      if (moreGrid) {
+        optionalFields.forEach(function (field) { moreGrid.appendChild(addFormField(field)); });
+      }
       section.appendChild(grid);
       form.appendChild(section);
       sections.push(section);
@@ -3370,12 +4083,17 @@
         }
         const labelText = wrapper.querySelector(".field-label-text");
         if (labelText) {
-          labelText.textContent = (field.label || field.name) + (required ? " *" : "");
+          labelText.textContent = (field.label || field.name) + (required && field.type !== "boolean" ? " *" : "");
         }
       }
       control.disabled = !enabled || readonly;
       if ("readOnly" in control) {
         control.readOnly = readonly;
+      }
+      // N1: a reference combobox keeps its id in this (hidden) control; the visible box, Browse and the clear
+      // button follow the same disabled / read-only state through the hook the combobox installs.
+      if (typeof control._npdevSetState === "function") {
+        control._npdevSetState(control.disabled, readonly);
       }
     });
   }
@@ -3421,13 +4139,81 @@
   // first is anchored at end-of-message so it cannot fire on "Request body is required" or on the
   // enum message, whose field name is followed by more text. Either way a token that is not a real
   // field simply matches no control, and the toast reports it alone.
-  function fieldViolations(payload, message) {
+  // A unique-index refusal (code unique_integrity_failed) carries the store's own wording -- index names, a raw
+  // field list -- so the person is told, in their language, which value is already taken instead.
+  // The path may name one field ("sku") or, for a compound unique index, several ("tenantId, sku"):
+  // each name becomes its manifest label, and a list of several goes through ONE catalogue id
+  // ({fields}, joined by the locale's own list wording) -- never by gluing translated pieces.
+  function uniqueFieldLabels(concept, path) {
+    const fields = concept && Array.isArray(concept.fields) ? concept.fields : [];
+    return text(path).split(",").map(function (segment) { return segment.trim(); }).filter(Boolean).map(function (name) {
+      const field = fields.find(function (candidate) { return candidate && candidate.name === name; });
+      return field ? (field.label || field.name) : name;
+    });
+  }
+
+  function localeListText(items) {
+    const language = window.NPDevI18n ? window.NPDevI18n.language() : undefined;
+    try {
+      if (typeof Intl !== "undefined" && typeof Intl.ListFormat === "function") {
+        return new Intl.ListFormat(language, { style: "long", type: "conjunction" }).format(items);
+      }
+    } catch (ignored) { /* an unknown language tag: fall through to the plain list */ }
+    return items.join(", ");
+  }
+
+  // serverMessage is the server's own wording, shown as-is when there is no concept to name the
+  // record (an empty {name} would read "Another  already has ...").
+  function uniqueViolationText(concept, path, serverMessage) {
+    if (!concept) {
+      return serverMessage
+        ? NPDevI18n.server(text(serverMessage))
+        : platformString("app.validation.invalid", "This value is not valid.");
+    }
+    const labels = uniqueFieldLabels(concept, path);
+    const name = singularLabel(concept);
+    if (!labels.length) {
+      return platformString("app.validation.uniqueRecord", "Another {name} already has these values.", { name: name });
+    }
+    if (labels.length === 1) {
+      return platformString("app.validation.unique", "Another {name} already has this {field}.", { name: name, field: labels[0] });
+    }
+    return platformString("app.validation.uniqueFields", "Another {name} already has this combination of {fields}.", { name: name, fields: localeListText(labels) });
+  }
+
+  // The toast: every violation the server listed (the first one alone used to hide the rest), each in the
+  // person's language; a unique-index refusal is rewritten, any other message goes through the server catalogue.
+  function friendlyServerMessage(payload, message, concept) {
+    if (payload && typeof payload === "object") {
+      const violations = Array.isArray(payload.violations) ? payload.violations.filter(function (violation) { return violation && violation.message; }) : [];
+      if (violations.length > 1) {
+        const lines = [];
+        violations.forEach(function (violation) {
+          const line = violation.code === "unique_integrity_failed"
+            ? uniqueViolationText(concept, violation.path, violation.message)
+            : NPDevI18n.server(text(violation.message));
+          if (line && lines.indexOf(line) < 0) { lines.push(line); }
+        });
+        // Separate sentences: "...this SKU; Name is required." (the last keeps its own full stop).
+        return lines.map(function (line, index) { return index < lines.length - 1 ? line.replace(/\.+$/, "") : line; }).join("; ");
+      }
+      if (payload.code === "unique_integrity_failed") {
+        return uniqueViolationText(concept, payload.path, message);
+      }
+    }
+    return NPDevI18n.server(text(message));
+  }
+
+  function fieldViolations(payload, message, concept) {
     const out = [];
-    function push(path, detail) {
+    function push(path, detail, code) {
+      // A compound unique index names several fields: every one of them carries the same
+      // "this combination" sentence, built once from the whole path.
+      const friendly = code === "unique_integrity_failed" ? uniqueViolationText(concept, path, detail) : NPDevI18n.server(text(detail));
       text(path).split(",").forEach(function (segment) {
         const name = segment.split(/[.[]/)[0].trim();
         if (name) {
-          out.push({ field: name, message: NPDevI18n.server(text(detail)) });
+          out.push({ field: name, message: friendly });
         }
       });
     }
@@ -3435,11 +4221,11 @@
       const violations = Array.isArray(payload.violations) ? payload.violations : [];
       violations.forEach(function (violation) {
         if (violation) {
-          push(violation.path, violation.message || message);
+          push(violation.path, violation.message || message, violation.code);
         }
       });
       if (!out.length) {
-        push(payload.path, payload.message || message);
+        push(payload.path, payload.message || message, payload.code);
       }
     }
     if (!out.length) {
@@ -3484,8 +4270,10 @@
       note.id = "np-field-error-" + (++fieldErrorSeq);
       note.textContent = entry.message || platformString("app.validation.invalid", "This value is not valid.");
       wrapper.appendChild(note);
-      control.setAttribute("aria-invalid", "true");
-      control.setAttribute("aria-describedby", note.id);
+      // N1: a control that stands behind a visible stand-in (the reference combobox) carries the state on the stand-in.
+      const ariaTarget = control._npdevProxy || control;
+      ariaTarget.setAttribute("aria-invalid", "true");
+      ariaTarget.setAttribute("aria-describedby", note.id);
       addressed += 1;
       if (!firstWrapper) {
         firstWrapper = wrapper;
@@ -3493,7 +4281,7 @@
     });
     if (firstWrapper) {
       revealFieldTab(form, firstWrapper);
-      const focusTarget = firstWrapper.querySelector("input, select, textarea");
+      const focusTarget = firstWrapper.querySelector("input:not([type=hidden]), select, textarea");
       if (focusTarget && !focusTarget.disabled) {
         focusTarget.focus();
       }
@@ -3505,6 +4293,10 @@
   // applied off-screen. Click the section's own tab button so the existing tab handler does the
   // showing -- no second copy of that logic.
   function revealFieldTab(form, wrapper) {
+    const folded = wrapper.closest("details.form-more");
+    if (folded && !folded.open) {
+      folded.open = true;
+    }
     const section = wrapper.closest(".form-tab-section");
     if (!section || !section.classList.contains("field-hidden")) {
       return;
@@ -3807,8 +4599,8 @@
       // The form -- modal or inline -- stays exactly as the user left it: onDone() and
       // reloadAfterMutation() run only on the success path above, so nothing re-renders or rebuilds
       // it here, and applyFieldErrors touches no control's value. Everything typed is preserved.
-      applyFieldErrors(form, fieldViolations(error.payload, error.message));
-      notify(error.message, true);
+      applyFieldErrors(form, fieldViolations(error.payload, error.message, concept));
+      notify(friendlyServerMessage(error.payload, error.message, concept), true);
     } finally {
       delete form.dataset.inFlight;
       if (submitBtn) {
@@ -3841,19 +4633,23 @@
     const id = record[concept.idField];
     const label = recordDisplayLabel(concept, record);
     if (!window.confirm(platformString("app.row.confirmDelete", "Delete \"{label}\"?", { label: label }))) {
-      return;
+      return false;
     }
+    let deleted = false;
     try {
       // fetchJson is the one error seam: 401/403/404/5xx/network all map to the friendly sentences.
       await fetchJson(concept.endpointBase + "/" + encodeURIComponent(id), {
         method: "DELETE",
         headers: headers()
       });
+      deleted = true;
       notify(platformString("app.row.deleted", "Deleted \"{label}\".", { label: label }), false);
       await reloadAfterMutation(concept);
     } catch (error) {
       notify(error.message, true);
     }
+    // T9: the detail dialog's Delete closes itself only when the record is really gone.
+    return deleted;
   }
 
   async function reloadAfterMutation(concept) {
@@ -3924,7 +4720,7 @@
     const heading = document.createElement("h3");
     heading.textContent = title;
     header.appendChild(heading);
-    header.appendChild(button(platformString("app.modal.close", "Close"), "", function () { requestCloseModal(root); }));
+    header.appendChild(iconButton(platformString("app.modal.close", "Close"), "modal-close", "close", function () { requestCloseModal(root); }));
     modal.appendChild(header);
     modal.appendChild(content);
     backdrop.appendChild(modal);
@@ -3959,13 +4755,22 @@
       modal.removeEventListener("keydown", trapKeydown);
       if (opener && typeof opener.focus === "function" && document.contains(opener)) {
         opener.focus();
+        // An opener folded into the closed "More" menu cannot take focus: give it to the menu's summary.
+        const folded = document.activeElement !== opener && opener.closest ? opener.closest("details.toolbar-more") : null;
+        const foldedSummary = folded ? folded.querySelector("summary") : null;
+        if (foldedSummary) { foldedSummary.focus(); }
       }
     };
     // Prefer the first focusable control in the caller's OWN content (the form's first field, the
     // picker's search box) over the header's Close button -- a keyboard user opening a create/edit
     // form wants to start typing, not tab past chrome first. Falls back to the header, then the
     // modal itself, so a display-only dialog is still reachable.
-    const initialFocus = focusableIn(content)[0] || focusableIn(modal)[0] || modal;
+    // A tabbed form's tab buttons come first in document order: skip to the first visible,
+    // editable field so typing starts at once.
+    const firstField = focusableIn(content).filter(function (node) {
+      return /^(INPUT|SELECT|TEXTAREA)$/.test(node.tagName) && !node.readOnly && node.offsetParent !== null;
+    })[0];
+    const initialFocus = firstField || focusableIn(content)[0] || focusableIn(modal)[0] || modal;
     initialFocus.focus();
   }
 
@@ -3995,6 +4800,134 @@
       b.className = className;
     }
     b.addEventListener("click", onClick);
+    return b;
+  }
+
+  // Tablet and phone (<=1100px): the toolbar keeps New / Refresh / Clear in view and folds the rest
+  // (exports, import, print, report downloads) into a "More" menu, so it does not wrap into a
+  // ragged block. On wide screens the standard four secondary actions (Export CSV, Export Excel,
+  // Import CSV, Print) stay visible in the flat toolbar; it folds there only when a concept adds more
+  // than those four (declared report downloads). Crossing the width re-renders.
+  const NARROW_TOOLBAR_QUERY = "(max-width: 1100px)";
+  const MANY_SECONDARY_ACTIONS = 5;
+  let narrowToolbarListening = false;
+  let toolbarMoreDismissListening = false;
+
+  // The "More" menu closes like any popover (same pattern as the shell's quick-access star): Escape
+  // closes it and puts focus back on its summary; a click outside it, or tabbing out of it, just closes it.
+  function closeOpenToolbarMenus(returnFocus) {
+    Array.prototype.forEach.call(document.querySelectorAll("details.toolbar-more[open]"), function (open) {
+      open.open = false;
+      const openSummary = open.querySelector("summary");
+      if (returnFocus && openSummary) { openSummary.focus(); }
+    });
+  }
+
+  function listenToDismissToolbarMenus() {
+    if (toolbarMoreDismissListening) { return; }
+    toolbarMoreDismissListening = true;
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !event.defaultPrevented) { closeOpenToolbarMenus(true); }
+    });
+    document.addEventListener("click", function (event) {
+      Array.prototype.forEach.call(document.querySelectorAll("details.toolbar-more[open]"), function (open) {
+        if (!open.contains(event.target)) { open.open = false; }
+      });
+    });
+  }
+
+  function collapseSecondaryActions(actions, firstSecondary) {
+    if (!window.matchMedia || !firstSecondary || firstSecondary.parentNode !== actions) { return; }
+    const query = window.matchMedia(NARROW_TOOLBAR_QUERY);
+    if (!narrowToolbarListening && query.addEventListener) {
+      narrowToolbarListening = true;
+      query.addEventListener("change", function () { render(); });
+    }
+    // Wide screens fold too once there are MORE than the standard four secondary actions: with report
+    // downloads added, the buttons wrapped into two rows and squeezed the panel title (beta review 2026-12-08).
+    let secondaryCount = 0;
+    for (let n = firstSecondary; n; n = n.nextSibling) { if (n.nodeType === 1) { secondaryCount += 1; } }
+    if (!query.matches && secondaryCount < MANY_SECONDARY_ACTIONS) { return; }
+    listenToDismissToolbarMenus();
+    const more = document.createElement("details");
+    more.className = "toolbar-more";
+    const summary = document.createElement("summary");
+    summary.textContent = platformString("app.toolbar.more", "More");
+    summary.setAttribute("aria-expanded", "false");
+    more.addEventListener("toggle", function () { summary.setAttribute("aria-expanded", more.open ? "true" : "false"); });
+    more.appendChild(summary);
+    const menu = document.createElement("div");
+    menu.className = "toolbar-more-menu";
+    let node = firstSecondary;
+    while (node) {
+      const next = node.nextSibling;
+      menu.appendChild(node);
+      node = next;
+    }
+    menu.addEventListener("click", function (event) {
+      if (event.target && event.target.closest && event.target.closest("button, a")) {
+        // The clicked item is about to be hidden: bring focus back to the summary, unless the item
+        // already moved it somewhere else (Import CSV opens a dialog and focuses it).
+        const focusWasInMenu = more.contains(document.activeElement);
+        more.open = false;
+        if (focusWasInMenu) { summary.focus(); }
+      }
+    });
+    more.addEventListener("focusout", function (event) {
+      if (more.open && event.relatedTarget && !more.contains(event.relatedTarget)) { more.open = false; }
+    });
+    more.appendChild(menu);
+    actions.appendChild(more);
+  }
+
+  // Inline stroke icons (no external asset, inherit currentColor so every theme colours them).
+  // Always aria-hidden: the button that carries one keeps its visible, translated text label.
+  const NP_ICON_PATHS = {
+    view: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+    edit: "M17 3l4 4L8 20H4v-4L17 3z",
+    delete: "M3 6h18 M8 6V4h8v2 M6 6l1 14h10l1-14",
+    up: "M6 15l6-6 6 6",
+    down: "M6 9l6 6 6-6",
+    left: "M15 6l-6 6 6 6",
+    right: "M9 6l6 6-6 6",
+    close: "M6 6l12 12 M18 6L6 18",
+    inbox: "M3 13l3-8h12l3 8v6H3z M3 13h5l1 3h6l1-3h5",
+    filter: "M3 5h18l-7 8v6l-4 2v-8L3 5z",
+    lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3",
+    alert: "M12 3l10 18H2L12 3z M12 10v4 M12 17.5v.5",
+    key: "M15 7a4 4 0 1 1-3.9 4.9L4 19v-3h3v-2h2l1.1-1.1A4 4 0 0 1 15 7z"
+  };
+
+  function npIcon(name) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "np-icon");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", NP_ICON_PATHS[name] || "");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  // A button with a leading (or trailing) icon and its visible text in a span.
+  function iconButton(label, className, icon, onClick, trailing) {
+    const b = button("", className, onClick);
+    const text = document.createElement("span");
+    text.textContent = label;
+    if (trailing) {
+      b.appendChild(text);
+      b.appendChild(npIcon(icon));
+    } else {
+      b.appendChild(npIcon(icon));
+      b.appendChild(text);
+    }
+    b.classList.add("has-icon");
+    // Row actions show only the icon on wide screens (CSS); the tooltip says what it does.
+    if (b.classList.contains("row-action")) {
+      b.title = label;
+    }
     return b;
   }
 
@@ -4060,6 +4993,55 @@
     return cell;
   }
 
+  const NUMERIC_FIELD_TYPES = ["integer", "int", "long", "decimal", "number", "money"];
+  const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const DATE_ONLY_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const LONG_TEXT_CHARS = 60;
+
+  // A date or date-time in the visitor's language (08/12/2026 in pt, 12/08/2026 in en; a date-time adds hh:mm).
+  // A date-only value is built from its parts, never parsed as UTC midnight, so it cannot slip a day west of
+  // Greenwich. Anything that is not a valid date returns null and the cell shows the stored text.
+  function formatDateValue(field, rawValue) {
+    if (!rawValue) {
+      return null;
+    }
+    const dateOnly = DATE_ONLY_TEXT.exec(rawValue);
+    const parsed = dateOnly
+      ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+      : new Date(rawValue);
+    if (isNaN(parsed.getTime())) {
+      return null;
+    }
+    const options = { year: "numeric", month: "2-digit", day: "2-digit" };
+    if (!dateOnly && field.type === "datetime") { options.hour = "2-digit"; options.minute = "2-digit"; }
+    try {
+      const language = window.NPDevI18n ? window.NPDevI18n.language() : undefined;
+      return new Intl.DateTimeFormat(language, options).format(parsed);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // A number in the visitor's language (24,9 in pt, 24.9 in en). Thousands are grouped only from 10 000 up, so a
+  // year or a short code (2024) is never shown as "2,024"; a currency widget always shows two decimals.
+  // An identifier column (the id field) is a label, not a quantity: its digits are never grouped, so the cell
+  // reads exactly like the URL, the filter and the CSV. A plain decimal string with more than 15 digits
+  // cannot survive Number() without rounding, so it is shown exactly as stored. rawValue is the cell's text.
+  function formatNumberValue(field, rawValue) {
+    if (/^[+-]?\d+(\.\d+)?$/.test(rawValue) && rawValue.replace(/\D/g, "").length > 15) {
+      return rawValue;
+    }
+    const number = Number(rawValue);
+    const options = { maximumFractionDigits: 10, useGrouping: field.id !== true && Math.abs(number) >= 10000 };
+    if (field.widget === "currency") { options.minimumFractionDigits = 2; options.maximumFractionDigits = 2; }
+    try {
+      const language = window.NPDevI18n ? window.NPDevI18n.language() : undefined;
+      return new Intl.NumberFormat(language, options).format(number);
+    } catch (e) {
+      return String(number);
+    }
+  }
+
   function formatValue(value) {
     if (value === null || value === undefined || value === "") {
       return "-";
@@ -4093,33 +5075,25 @@
     }
     if (window.NPDevI18n) { window.NPDevI18n.apply(document); } // sets <html lang> for the visitor's language
     // Chrome built before the manifest (and so its catalogue) was available.
-    if (el.apiKeyLabel) { el.apiKeyLabel.textContent = platformString("app.auth.apiKey", "API Key"); }
+    el.statusDismiss.setAttribute("aria-label", platformString("app.toast.dismiss", "Dismiss"));
+    if (!el.statusDismiss.firstChild) { el.statusDismiss.appendChild(npIcon("close")); }
     el.toastHost.setAttribute("aria-label", platformString("app.toast.notifications", "Notifications"));
     await loadCustomWidgetScripts(state.manifest);
     // Set before NPDevShell.mount() below, which paints its logo from document.title synchronously
     // -- setting this later (e.g. inside render()) would leave the shell's own logo showing the
     // page's static <title> until some later re-render happened to run.
     document.title = state.manifest.appName || platformString("app.page.title", "Business Data");
-    if (state.manifest.auth && state.manifest.auth.devKeyHint) {
-      // R7 Stage D: devKeyHint is a static generation-time guess (the Spring `dev` profile's own
-      // known default) -- it is NOT the app's real key once launched via any of the platform's
-      // shipped launch pipelines, which now provision a random per-app key at boot
-      // (Ensure-NpdevApiKey, secrets/api-key.env) that overrides this default outright. Silently
-      // pre-filling+persisting a guess that usually no longer authenticates produced a confusing
-      // "auto-login" that just fails; show it as a PLACEHOLDER only (still useful on an actual
-      // `dev`-profile boot with no override) and let bootstrap()'s existing empty-key handling
-      // (loadPrincipal() gracefully renders an unauthenticated view) take it from there.
-      el.apiKey.placeholder = "dev/smoke: " + state.manifest.auth.devKeyHint;
-    }
     await loadPrincipal();
-    // R7.4: awaited (not fire-and-forget) -- cheap, and every grid's first render already needs to
-    // know whether to show its Views bar, so there is no useful "later" to defer this to.
-    await loadPropertyDeclarations();
-    // R7.2: fire-and-forget -- loadAvailableSeeds() re-renders itself when it resolves, so an empty
-    // grid already on screen by then picks up the "Load sample data" action without blocking the
-    // rest of bootstrap on an admin-only lookup an ordinary user's roles will just skip.
-    if (canManageSeeds()) {
-      loadAvailableSeeds();
+    if (!state.signIn) {
+      // R7.4: awaited (not fire-and-forget) -- cheap, and every grid's first render already needs to
+      // know whether to show its Views bar, so there is no useful "later" to defer this to.
+      await loadPropertyDeclarations();
+      // R7.2: fire-and-forget -- loadAvailableSeeds() re-renders itself when it resolves, so an empty
+      // grid already on screen by then picks up the "Load sample data" action without blocking the
+      // rest of bootstrap on an admin-only lookup an ordinary user's roles will just skip.
+      if (canManageSeeds()) {
+        loadAvailableSeeds();
+      }
     }
     // Delegates all chrome (header, nav tree, right rail) to the shared shell -- same runtime as
     // any hand-authored page, just told about business concepts/declared Panels via
@@ -4147,6 +5121,19 @@
         console.error("NPDevViews global " + g.name + " failed", error);
       }
     });
+    if (state.signIn) {
+      // B1: the shell's top bar (language, Display, theme) stays usable; navigation, rails, search and the panels
+      // wait for a key -- no hash routing and no per-concept loads that could only answer 401.
+      document.body.classList.add("npdev-signin-required");
+      render();
+      // The shell adopts #app into its layout asynchronously, which moves the card and drops focus again.
+      if (window.NPDevShell && window.NPDevShell.api && typeof window.NPDevShell.api.ready === "function") {
+        Promise.resolve(window.NPDevShell.api.ready()).then(focusSignInKey, function () { /* no shell session */ });
+      }
+      window.setTimeout(focusSignInKey, 600);
+      return;
+    }
+    document.body.classList.remove("npdev-signin-required");
     render();
     // A hash present at load (a deep link from a hand-authored page, or a bookmarked/shared URL)
     // overrides render()'s own index-0 default section. Otherwise, publish that default into the
@@ -4167,6 +5154,10 @@
         activateTarget(defaultTarget, null);
         if (!defaultTarget.declaredPanel) state.activeConcept = defaultTarget;
         window.location.hash = "#" + sectionId(defaultTarget);
+      } else if (homeEligible()) {
+        // N2: no pinned route and at least two screens to choose from: the calm Home screen is the landing.
+        activateTarget(HOME_SECTION, null);
+        window.location.hash = "#" + sectionId(HOME_SECTION);
       } else {
         // render() picks concepts[0] as the default active section by position, but (unlike
         // showConcept) never actually records it into state.activeConcept -- do that here so the
@@ -4208,6 +5199,7 @@
       } catch (permissionError) {
         state.permissions = null;
       }
+      state.signIn = null;
       shellOffline().setPrincipal({ tenantId: me.tenantId || "", actorId: state.actorId, roles: state.roles });
       // MOB-2: changes queued during an earlier offline session go up as soon as we are signed in again.
       window.setTimeout(function () { syncPendingWrites(); }, 0);
@@ -4217,6 +5209,11 @@
       const restored = error.status === undefined ? shellOffline().restorePrincipal() : null;
       state.roles = restored ? restored.roles : [];
       state.actorId = restored ? restored.actorId : "";
+      if (error.status === 401) {
+        const hadKey = Boolean(el.apiKey.value.trim());
+        const jwt = Boolean(state.manifest.auth && state.manifest.auth.mode === "jwt");
+        state.signIn = { reason: !hadKey ? "missing" : (jwt ? "expired" : "invalid") };
+      }
     }
     state.isSuperUser = Boolean(superUserRole) && state.roles.indexOf(superUserRole) !== -1;
   }
@@ -4241,6 +5238,14 @@
   // documents for its own tree). With no appShell declared at all, this renders the exact same
   // Data/Panels groups (shell.navData/shell.navPanels; "Dados"/"Paineis" in a pt app) as before appShell existed -- carried in the newer {groups: [...]}
   // shape shell.js.mustache's renderSidebar() now iterates, instead of the old fixed {data, panels}.
+  const NAV_GROUP_MIN_ITEMS = 15;
+
+  // "professional-registry" -> "Professional registry": a pack id read as a name (the compiled model carries no display name).
+  function packGroupLabel(packId) {
+    const words = String(packId).replace(/[-_]+/g, " ").trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
   function deriveNativeGroups() {
     const concepts = visibleConcepts().filter(function (c) { return !conceptIsAdmin(c); });
     // #20: a generated sub-surface (navEntry false: Detail/Form/Workbench/picker) is reached from
@@ -4285,31 +5290,62 @@
       });
     }
 
-    const leftoverData = concepts
+    const leftoverData = [];
+    const leftoverByOrigin = {};
+    concepts
       .filter(function (c) { return !usedConceptNames[c.conceptName]; })
-      .map(function (c) {
+      .forEach(function (c) {
         const navItem = conceptNavItem(c.displayName, c);
         if (navItem.panelName) usedPanelNames[navItem.panelName] = true;
-        return navItem;
+        leftoverData.push(navItem);
+        if (c.origin) {
+          (leftoverByOrigin[c.origin] = leftoverByOrigin[c.origin] || []).push(navItem);
+        }
       });
     const leftoverPanels = panels
       .filter(function (p) { return !usedPanelNames[p.name]; })
       .map(function (p) { return { label: p.title, hash: sectionId(panelSectionRef(p)) }; });
-    if (leftoverData.length) groups.push({ label: platformString("shell.navData", "Data"), items: leftoverData });
+    // T6 (UI review 2026-12-08): a large app (a handful of packs, 60-100 entities) is not one flat "Data" list. Past
+    // NAV_GROUP_MIN_ITEMS entries the concepts a pack brought sit under that pack's name, the app's own under "Data".
+    // A small app, or one whose concepts all come from one pack, keeps the single "Data" group it always had.
+    const originIds = Object.keys(leftoverByOrigin).sort();
+    const ownItems = leftoverData.filter(function (item) {
+      return !originIds.some(function (id) { return leftoverByOrigin[id].indexOf(item) !== -1; });
+    });
+    const groupByPack = leftoverData.length > NAV_GROUP_MIN_ITEMS && originIds.length + (ownItems.length ? 1 : 0) > 1;
+    if (groupByPack) {
+      if (ownItems.length) groups.push({ label: platformString("shell.navData", "Data"), items: ownItems });
+      originIds.forEach(function (id) { groups.push({ label: packGroupLabel(id), items: leftoverByOrigin[id] }); });
+    } else if (leftoverData.length) {
+      groups.push({ label: platformString("shell.navData", "Data"), items: leftoverData });
+    }
     if (leftoverPanels.length) groups.push({ label: platformString("shell.navPanels", "Panels"), items: leftoverPanels });
 
-    return { groups: groups };
+    return { groups: groups, home: homeEntry(groups) };
   }
 
 
   // CARVE-1 modules: begin (generated block; edit via views/*.js)
-  const { loadStore, renderStorePanel, loadBoxView, renderBoxViewPanel, loadPromotion, renderPromotionPanel } = NPDevViews.module("adminPanels", { BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, openModal, render, sectionId, setStatus, state, text, textCell, visibleConcepts });
-  const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, sectionId, setStatus, state, text, trackFlowExecution });
+  const { loadStore, renderStorePanel, loadBoxView, renderBoxViewPanel, loadPromotion, renderPromotionPanel } = NPDevViews.module("adminPanels", { BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, notify, openModal, render, renderReadFailure, sectionId, setStatus, state, text, textCell, visibleConcepts });
+  const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution });
   const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, reloadAfterMutation, setStatus, text, visibleFields });
-  const { createInput, sanitizeRichText } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, setStatus, state, text, whereExpression });
+  const { createInput, sanitizeRichText } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, renderReadFailure, setStatus, state, text, whereExpression });
   const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
+  const { homeEntry, homeHasDashboard, loadHomeTasks, renderHomeSection, resetDashboard } = NPDevViews.module("home", { HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, panelSectionRef, refreshHome, sectionId, state });
   // CARVE-1 modules: end
   bootstrap().catch(function (error) {
-    setStatus(error.message, true);
+    if (state.manifest) {
+      setStatus(error.message, true);
+      return;
+    }
+    // B12: the manifest itself did not load, so nothing was ever rendered (and the catalogue is not known yet:
+    // these strings fall back to English). A blank page is the worst answer -- show a centred failure with Try again.
+    el.app.replaceChildren();
+    renderReadFailure(el.app, error, {
+      message: error && error.status !== undefined
+        ? platformString("app.error.server", "The server had a problem. Try again.")
+        : platformString("app.error.offline", "Can't reach the server. Check your connection."),
+      retry: function () { window.location.reload(); }
+    });
   });
 })();

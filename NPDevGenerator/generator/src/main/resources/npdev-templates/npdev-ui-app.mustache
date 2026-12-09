@@ -11,6 +11,10 @@
     executionFilters: "npdev.ui.execution.filters"
   };
 
+  // Credentials written by the business UI / login page / shell (read-only fallbacks for apiKey above).
+  const FALLBACK_KEY_BUSINESS_UI = "npdev.businessUi.apiKey";
+  const FALLBACK_KEY_SHELL = "npdev.shell.token";
+
   const DEFAULT_LIMIT = 50;
   const DEFAULT_OFFSET = 0;
   const DEFAULT_DEV_API_KEY = "api-dev";
@@ -167,7 +171,12 @@
   }
 
   function readStoredInputs() {
-    const storedApiKey = localStorage.getItem(STORAGE_KEYS.apiKey);
+    // The business UI (and the jwt login page) store the signed-in credential under their own keys, so a
+    // visitor who is already signed in must not have to paste it again here: fall back to those when the
+    // console has not stored a key of its own (npdev-business-ui/app.js STORAGE_KEY, shell.js findToken()).
+    const storedApiKey = localStorage.getItem(STORAGE_KEYS.apiKey)
+      || localStorage.getItem(FALLBACK_KEY_BUSINESS_UI)
+      || localStorage.getItem(FALLBACK_KEY_SHELL);
     // R7 Stage D: DEFAULT_DEV_API_KEY is a static generation-time guess (the Spring `dev`
     // profile's own known default) -- it is NOT the app's real key once launched via any of the
     // platform's shipped launch pipelines, which now provision a random per-app key at boot
@@ -247,6 +256,11 @@
     const apiKey = normalizeText(el.apiKey.value);
     if (apiKey) {
       result["X-Api-Key"] = apiKey;
+      // A jwt-mode session token (from the login page) is accepted as a Bearer credential, never as an api key;
+      // shell.js sends both headers for the same reason (it cannot know the mode from a static asset).
+      if (/^[\w-]+\.[\w-]+\.[\w-]+$/.test(apiKey)) {
+        result["Authorization"] = "Bearer " + apiKey;
+      }
     }
     return result;
   }

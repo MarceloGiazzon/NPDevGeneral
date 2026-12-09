@@ -60,6 +60,9 @@
   .gwrap-scroll{max-height:280px;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--np-line);border-radius:4px}
   .gwrap-scroll table{border:0}
   .gwrap-scroll th{position:sticky;top:0;z-index:1}
+  /* LOTE 3 (390px): the selection list and the items-region table scroll inside their own box instead of
+     widening the page (list) or being cut by .region{overflow:hidden} (items). */
+  .tbl-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
   .btn{background:var(--np-accent);color:var(--np-on-accent,#fff);border:0;border-radius:4px;padding:5px 14px;font:12px var(--np-font);cursor:pointer}
   .msg{margin-left:10px;font-size:12px}
   .msg.ok{color:var(--np-ok)}.msg.err{color:var(--np-danger)}
@@ -111,6 +114,7 @@
        scanning, not just the ones they are about to tap. */
     .rowbtn,.addrow,.pick,.btn{min-height:44px}
     .rev{min-height:32px}
+    td,th{white-space:normal;overflow-wrap:anywhere}
   }
   dialog.npdev-review{max-width:640px;width:92vw;border:1px solid #bbb;border-radius:8px;padding:16px}
   dialog.npdev-review table{border-collapse:collapse;width:100%}
@@ -365,15 +369,51 @@
   var el = function (h) { var t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstChild; };
   // W1.5: every "Failed to load..." handler below used to concatenate the caught error straight
   // into an innerHTML string (`'<p>Failed to load: ' + e + '</p>'`) -- an XSS sink, since a fetch
-  // error can carry server-echoed request data. renderLoadError() puts the message through
+  // error can carry server-echoed request data. renderReadFailure() puts every message through
   // textContent instead, same fix as business-ui-app.mustache's REG-16-resid.
-  function renderLoadError(container, message) {
+  // B12 (beta 2026-12-08): the same read-failure state the shell gives every other page (this page does not load
+  // shell.js, so it is built here with the shell's own classes from shell.css). A 403 is the role's refusal (no retry),
+  // a 401 offers sign-in, no HTTP status is a network failure, anything else says so and offers Try again. Text goes
+  // through textContent only.
+  function readJson(r) {
+    if (r.ok) { return r.json(); }
+    var failure = new Error("HTTP " + r.status);
+    failure.status = r.status;
+    throw failure;
+  }
+  function renderReadFailure(container, error, retry) {
     container.innerHTML = "";
-    var p = document.createElement("p");
-    p.className = "sub";
-    p.style.color = "var(--np-danger)";
-    p.textContent = message;
-    container.appendChild(p);
+    var status = error && error.status;
+    var kind = status === 403 ? "denied" : (status === undefined ? "offline" : "error");
+    var box = document.createElement("div");
+    box.className = "npdev-shell-state npdev-shell-state-" + kind;
+    box.setAttribute("role", kind === "offline" ? "status" : "alert");
+    var message = document.createElement("div");
+    message.className = "npdev-shell-state-message";
+    message.textContent = status === 403 ? NPDevI18n.t("shell.state.denied", "You don't have permission to view this.")
+      : status === 401 ? NPDevI18n.t("shell.api.sessionExpired", "Your session expired. Sign in again.")
+      : status === undefined ? NPDevI18n.t("shell.state.offline", "You're offline. Reconnect to continue.")
+      : NPDevI18n.t("shell.state.readFailed", "Could not load this. Try again in a moment.");
+    box.appendChild(message);
+    if (status === 401) {
+      var auth = null;
+      try { auth = JSON.parse(localStorage.getItem("npdev.shell.authConfig") || "null"); } catch (ignored) { auth = null; }
+      var link = document.createElement("a");
+      link.className = "npdev-shell-state-action";
+      link.href = auth && auth.loginPath
+        ? "/" + String(auth.loginPath).replace(/^\/+/, "") + "?next=" + encodeURIComponent(location.pathname + location.search)
+        : "/npdev-business-ui/";
+      link.textContent = NPDevI18n.t("shell.state.signIn", "Sign in");
+      box.appendChild(link);
+    } else if (status !== 403 && typeof retry === "function") {
+      var again = document.createElement("button");
+      again.type = "button";
+      again.className = "npdev-shell-state-action";
+      again.textContent = NPDevI18n.t("shell.state.retry", "Try again");
+      again.addEventListener("click", retry);
+      box.appendChild(again);
+    }
+    container.appendChild(box);
   }
   var EDITABLE = true;
   // Focus tracking so a debounced recompute re-render can restore the caret to the cell being edited.
@@ -1338,7 +1378,7 @@
           if (EDITABLE) { var x = el('<button type="button" class="rowbtn" aria-label="' + NPDevI18n.t("workbench.grid.removeRow", "Remove row") + '">✕</button>'); x.onclick = function (e) { e.stopPropagation(); store.deleteRow(sec.collection, r.id); if (selected === r.id) selected = null; render(); }; del.append(x); }
           tr.append(del); tr.onclick = function () { selected = r.id; render(); }; tbl.append(tr);
         });
-        ib.append(tbl);
+        var itemsScroll = el('<div class="tbl-scroll"></div>'); itemsScroll.append(tbl); ib.append(itemsScroll);
         if (EDITABLE) {
           // R7.9: without a keyboard-reachable add-row control, an aggregate with a required
           // collection could never be created by a keyboard-only user at all -- the single most
@@ -1811,8 +1851,13 @@
       body.append(tbl);
     }
     if (picker.panel) {
+      loadPickerPanel();
+    } else {
+      loadPickerCollection();
+    }
+    function loadPickerPanel() {
       fetch("/api/runtime/metadata/ui/panels/" + encodeURIComponent(picker.panel), { headers: authHeaders() })
-        .then(function (r) { return r.json(); })
+        .then(readJson)
         .then(function (p) {
           if (p.metadata && p.metadata.returnMapping && Object.keys(p.metadata.returnMapping).length) {
             returnMapping = p.metadata.returnMapping;
@@ -1821,8 +1866,9 @@
           Object.keys(data).forEach(function (kk) { if (Array.isArray(data[kk]) && rows === null) rows = data[kk]; });
           renderRows((rows || []).map(function (r) { return { id: r.id, data: r.data || {} }; }));
         })
-        .catch(function (e) { renderLoadError(body, NPDevI18n.t("workbench.error.loadFailed", "Failed to load: {error}", { error: e })); });
-    } else {
+        .catch(function (e) { renderReadFailure(body, e, loadPickerPanel); });
+    }
+    function loadPickerCollection() {
       // B19: no panel -- the band's own collection concept, fetched through the SAME generic
       // reference-lookup endpoint an FK field's picker dialog already uses (GET .../api/concepts/<table>,
       // server-enforced `where` filter via ConceptQueryFilterSupport). Rows come back FLAT (no `.data`
@@ -1837,12 +1883,12 @@
       var where = bandPickerWhereExpression(picker.defaultFilterExpression, store.toDraft());
       if (where) { params.set("where", where); }
       fetch(picker.endpointBase + "?" + params.toString(), { headers: authHeaders() })
-        .then(function (r) { return r.json(); })
+        .then(readJson)
         .then(function (p) {
           var rows = Array.isArray(p.content) ? p.content : [];
           renderRows(rows.map(function (r) { return { id: r.id, data: r }; }));
         })
-        .catch(function (e) { renderLoadError(body, NPDevI18n.t("workbench.error.loadFailed", "Failed to load: {error}", { error: e })); });
+        .catch(function (e) { renderReadFailure(body, e, loadPickerCollection); });
     }
   }
 
@@ -2022,7 +2068,7 @@
       tr.onclick = function () { openRow(r.id); };
       tbl.append(tr);
     });
-    host.append(tbl);
+    var listScroll = el('<div class="tbl-scroll"></div>'); listScroll.append(tbl); host.append(listScroll);
   }
   function loadList() {
     if (!SELECTION_PANEL) { document.getElementById("app").innerHTML = '<p class="sub">' + NPDevI18n.t("workbench.list.noSelectionPanel", "No selection panel configured.") + '</p>'; return; }
@@ -2030,7 +2076,7 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .catch(function () { return null; });
     fetch("/api/runtime/metadata/ui/panels/" + encodeURIComponent(SELECTION_PANEL), { headers: authHeaders() })
-      .then(function (r) { return r.json(); })
+      .then(readJson)
       .then(function (p) {
         return manifest.then(function (m) {
           var concept = (p.metadata && p.metadata.concept) || "";
@@ -2049,7 +2095,7 @@
         listState.layoutType = (p.layout && p.layout.type) || "";
         renderList();
       })
-      .catch(function (e) { renderLoadError(document.getElementById("app"), NPDevI18n.t("workbench.error.loadListFailed", "Failed to load list: {error}", { error: e })); });
+      .catch(function (e) { renderReadFailure(document.getElementById("app"), e, loadList); });
   }
 
   function boot() {
@@ -2062,7 +2108,7 @@
     var wbId = (id === "new") ? "" : id;
     var url = "/api/runtime/metadata/ui/panels/" + encodeURIComponent(PANEL) + (wbId ? "?id=" + encodeURIComponent(wbId) : "");
     fetch(url, { headers: authHeaders() })
-      .then(function (r) { return r.json(); })
+      .then(readJson)
       .then(function (resp) {
         store = createStore(resp);
         // Move 6 Move D: load every app-owned web/regions/<name>.js this descriptor declares
@@ -2085,7 +2131,7 @@
           refreshServerDerivedFields();
         }
       })
-      .catch(function (e) { renderLoadError(document.getElementById("app"), NPDevI18n.t("workbench.error.loadWorkbenchFailed", "Failed to load workbench: {error}", { error: e })); });
+      .catch(function (e) { renderReadFailure(document.getElementById("app"), e, boot); });
   }
   // Unsaved-changes guard: closing/reloading the tab with staged, uncommitted edits asks first.
   window.addEventListener("beforeunload", function (event) {

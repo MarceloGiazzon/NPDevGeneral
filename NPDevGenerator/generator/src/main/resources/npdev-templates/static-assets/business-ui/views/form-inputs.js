@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("formInputs", function (host) {
     const {
-      button, closeModalIn, createCustomWidgetInput, el, fetchJson, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, setStatus, state, text, whereExpression
+      button, closeModalIn, createCustomWidgetInput, el, fetchJson, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, renderReadFailure, setStatus, state, text, whereExpression
     } = host;
 
     function createInput(field, value, recordId) {
@@ -321,7 +321,8 @@
     function createEnumSelect(field, value) {
       const select = document.createElement("select");
       select.name = field.name;
-      select.appendChild(new Option("", ""));
+      // F3 (UI review 2026-12-08): the empty choice says what to do instead of being a blank line.
+      select.appendChild(new Option(NPDevI18n.t("panels.form.choose", "— choose —"), ""));
 
       const options = Array.isArray(field.enumOptions) && field.enumOptions.length
         ? field.enumOptions
@@ -362,9 +363,137 @@
     }
 
 
-    function createLookupInput(field, value) {
+    // ---- N1: the reference combobox (UI review 2026-12-08, finding F4) ------------------------------------
+    // A single reference is a combobox: type to narrow the list, pick with the keyboard or the pointer, or
+    // Browse for a table with columns. The id lives in the hidden input, the only NAMED control of the field;
+    // the visible input is the combobox and carries no name, so form.elements, the unsaved-changes snapshot and
+    // submitForm still see exactly one control per field.
+    // Rules that matter:
+    //  - a search is pushed down as where=<displayField>:contains:<text>; the free-text filter parameter only
+    //    reads the first 1000 rows of a target, so it is the fallback, never the first choice;
+    //  - a stale answer is dropped by a sequence number, never by aborting the fetch (an aborted fetch looks
+    //    like a dead connection to fetchJson);
+    //  - a pick fires input and change on the hidden input, so the dirty guard and the visibleWhen rules run;
+    //  - the list shows only what the list route (or the label route) returned: it cannot show more than Browse.
+    const REF_PAGE_SIZE = 20;
+    const REF_RECENT_MAX = 5;
+    const REF_DEBOUNCE_MS = 250;
+    let refComboboxSeq = 0;
+
+    // The target concept's own name in words: a namespaced target keeps no namespace in the text.
+    function referenceConceptNoun(reference) {
+      const raw = text((reference || {}).targetConcept);
+      const at = raw.lastIndexOf("::");
+      const bare = at >= 0 ? raw.slice(at + 2) : raw;
+      return bare ? humanize(bare) : "";
+    }
+
+    // A where clause splits on a comma or a semicolon, so a typed value holding one cannot be pushed down; a target
+    // with no display field of its own (the id is the label) has nothing to match against either.
+    function referenceCanPushDown(reference, query) {
+      return Boolean(reference.displayField) && reference.displayField !== reference.targetIdField && !/[,;]/.test(query);
+    }
+
+    // More than one field can be shown or searched: a miss on the display field alone is worth one retry with the filter.
+    function referenceHasOtherSearchFields(reference) {
+      return (Array.isArray(reference.displayFields) && reference.displayFields.length > 1)
+        || (Array.isArray(reference.searchFields) && reference.searchFields.length > 1)
+        || Boolean(reference.displayTemplate) || Boolean(reference.labelVia);
+    }
+
+    // The query string of one list request: the first page only, sorted as the picker sorts, the declared picker
+    // filter ANDed with the typed text.
+    function referenceSearchParams(reference, query, declaredWhere, opts) {
+      const o = opts || {};
+      const q = text(query).trim();
+      const params = new URLSearchParams();
+      params.set("page", "0");
+      params.set("size", String(o.size || REF_PAGE_SIZE));
+      const sortField = Array.isArray(reference.orderBy) && reference.orderBy.length
+        ? reference.orderBy[0]
+        : (reference.displayField || reference.targetIdField);
+      if (sortField && !o.dropSort) {
+        params.set("sort", sortField);
+        params.set("direction", "asc");
+      }
+      const clauses = declaredWhere ? [declaredWhere] : [];
+      if (q) {
+        if (!o.forceFilter && referenceCanPushDown(reference, q)) {
+          clauses.push(reference.displayField + ":contains:" + q);
+        } else {
+          params.set("filter", q);
+        }
+      }
+      if (clauses.length) { params.set("where", clauses.join(",")); }
+      return params;
+    }
+
+    // Recents live under the offline-cache prefix the shell wipes at sign-out and on a change of person, so a shared
+    // phone never shows one person's labels to the next. The cache key already encodes the display rules.
+    function referenceRecentsKey(actorId, reference) {
+      return "npdev.offline.v1:recent:" + text(actorId) + ":" + referenceCacheKey(reference, "");
+    }
+
+    // The newest pick first, no duplicate id, at most `max` entries.
+    function referenceRecentsAdd(list, id, label, max) {
+      const key = text(id);
+      const out = [{ id: key, label: text(label) }];
+      (Array.isArray(list) ? list : []).forEach(function (entry) {
+        if (entry && text(entry.id) && text(entry.id) !== key) {
+          out.push({ id: text(entry.id), label: text(entry.label) });
+        }
+      });
+      return out.slice(0, max || REF_RECENT_MAX);
+    }
+
+    function referenceRecentsRead(storageKey) {
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
+        return (Array.isArray(parsed) ? parsed : []).filter(function (entry) {
+          return entry && typeof entry.id === "string" && entry.id && typeof entry.label === "string";
+        }).slice(0, REF_RECENT_MAX);
+      } catch (error) {
+        return [];
+      }
+    }
+
+    function referenceRecentsWrite(storageKey, list) {
+      try {
+        if (list.length) {
+          window.localStorage.setItem(storageKey, JSON.stringify(list));
+        } else {
+          window.localStorage.removeItem(storageKey);
+        }
+      } catch (error) {
+        // private mode or a full quota: recents are a convenience, never a requirement
+      }
+    }
+
+    // A muted second line for an option: the first picker columns that the label does not already show, so two rows
+    // with the same name can be told apart. Raw ids are never shown (they mean nothing to this audience).
+    function referenceOptionDetail(reference, row) {
+      if (reference.displayTemplate || !row) { return ""; }
+      const shown = Array.isArray(reference.displayFields) && reference.displayFields.length ? reference.displayFields : [reference.displayField];
+      const columns = Array.isArray(reference.pickerColumns) ? reference.pickerColumns : [];
+      const parts = [];
+      columns.forEach(function (column) {
+        if (parts.length >= 2 || !column || shown.indexOf(column) >= 0 || column === reference.targetIdField) { return; }
+        const raw = row[column];
+        if ((typeof raw === "string" && raw.trim()) || typeof raw === "number") { parts.push(String(raw)); }
+      });
+      return parts.join(" · ");
+    }
+
+    function createReferenceCombobox(field, value, opts) {
+      const reference = field.reference || {};
+      const withBrowse = !(opts && opts.browse === false);
+      const uid = "ref-combo-" + (++refComboboxSeq);
+      const noun = referenceConceptNoun(reference);
+      const nounOrRecord = noun || NPDevI18n.t("panels.form.recordFallback", "record");
+      const comboLabel = NPDevI18n.t("panels.form.comboAria", "{field}, choose {concept}", { field: field.label || field.name, concept: nounOrRecord });
+
       const wrapper = document.createElement("div");
-      wrapper.className = "lookup-control";
+      wrapper.className = "lookup-control ref-combobox";
 
       const hidden = document.createElement("input");
       hidden.type = "hidden";
@@ -372,44 +501,609 @@
       hidden.value = text(value);
       wrapper.appendChild(hidden);
 
-      const display = document.createElement("input");
-      display.type = "text";
-      display.readOnly = true;
-      display.className = "lookup-display";
-      display.placeholder = NPDevI18n.t("panels.form.selectPlaceholder", "— select {concept} —", { concept: humanize(field.reference.targetConcept || NPDevI18n.t("panels.form.recordFallback", "record")) });
-      wrapper.appendChild(display);
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "lookup-display";
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-autocomplete", "list");
+      input.setAttribute("aria-haspopup", "listbox");
+      input.setAttribute("aria-expanded", "false");
+      input.setAttribute("aria-controls", uid + "-list");
+      input.setAttribute("aria-label", comboLabel);
+      if (field.required) { input.setAttribute("aria-required", "true"); }
+      input.setAttribute("autocomplete", "off");
+      input.setAttribute("autocapitalize", "off");
+      input.setAttribute("enterkeyhint", "search");
+      input.spellcheck = false;
+      const searchPlaceholder = NPDevI18n.t("panels.form.searchConcept", "Search {concept}…", { concept: noun || NPDevI18n.t("panels.form.recordsFallback", "records") });
+      input.placeholder = searchPlaceholder;
+      wrapper.appendChild(input);
+
+      let committed = { id: text(value).trim(), label: "" };
+      let clearBtn = null;
+      let browseBtn = null;
+      let isOpen = false;
+      let typed = false;
+      let composing = false;
+      let denied = false;
+      let locked = false;
+      let failed = false;
+      let revealOnRender = false;
+      let items = [];
+      let active = -1;
+      let seq = 0;
+      let timer = null;
+      let recents = null;
+      let recentsChecked = false;
+      let lastResult = null;
 
       if (!field.required) {
-        const clearBtn = button("×", "lookup-clear", function () {
-          hidden.value = "";
-          display.value = "";
+        clearBtn = button("×", "lookup-clear", function () {
+          setValue("", "");
+          input.focus();
         });
-        clearBtn.title = NPDevI18n.t("panels.form.clearSelection", "Clear selection");
+        const clearLabel = NPDevI18n.t("panels.form.clearSelection", "Clear selection");
+        clearBtn.title = clearLabel;
+        clearBtn.setAttribute("aria-label", clearLabel);
+        clearBtn.hidden = !committed.id;
         wrapper.appendChild(clearBtn);
       }
 
-      const browseBtn = button(NPDevI18n.t("panels.form.browse", "Browse…"), "lookup-browse", function () {
-        openPickerDialog(field, function (id, label) {
-          hidden.value = id;
-          display.value = label;
-        }, browseBtn);
-      });
-      wrapper.appendChild(browseBtn);
+      if (withBrowse) {
+        browseBtn = button(NPDevI18n.t("panels.form.browse", "Browse…"), "lookup-browse", function () {
+          closeList();
+          openPickerDialog(field, function (id, label) { setValue(id, label); }, browseBtn);
+        });
+        browseBtn.setAttribute("aria-label", NPDevI18n.t("panels.form.browseAria", "Browse {concept}", { concept: nounOrRecord }));
+        wrapper.appendChild(browseBtn);
+      }
 
-      const rawId = text(value).trim();
-      if (rawId) {
-        const cached = state.referenceLabels[referenceCacheKey(field.reference, rawId)];
-        if (cached && cached.label) {
-          display.value = cached.label;
+      // The list is always in the DOM (hidden while closed) so aria-controls always resolves.
+      const popup = document.createElement("div");
+      popup.className = "ref-popup";
+      popup.hidden = true;
+      const listbox = document.createElement("div");
+      listbox.className = "ref-listbox";
+      listbox.id = uid + "-list";
+      listbox.setAttribute("role", "listbox");
+      listbox.setAttribute("aria-label", comboLabel);
+      const statusBox = document.createElement("div");
+      statusBox.className = "ref-status";
+      statusBox.hidden = true;
+      popup.appendChild(listbox);
+      popup.appendChild(statusBox);
+      // Focus stays in the input, and the label this control sits in must not turn a click on the list into a click
+      // on the input: both defaults are cancelled for everything inside the list.
+      popup.addEventListener("mousedown", function (event) { event.preventDefault(); });
+      popup.addEventListener("click", function (event) { event.preventDefault(); });
+      wrapper.appendChild(popup);
+
+      const live = document.createElement("div");
+      live.className = "ref-live";
+      live.setAttribute("role", "status");
+      live.setAttribute("aria-live", "polite");
+      wrapper.appendChild(live);
+
+      function recentsEnabled() {
+        return Boolean(state && state.actorId) && !(Array.isArray(reference.defaultFilterExpression) && reference.defaultFilterExpression.length);
+      }
+
+      function recentsStorageKey() {
+        return referenceRecentsKey(state.actorId, reference);
+      }
+
+      function readRecents() {
+        if (recents === null) { recents = referenceRecentsRead(recentsStorageKey()); }
+        return recents;
+      }
+
+      function rememberRecent(id, label) {
+        if (!recentsEnabled() || !id) { return; }
+        recents = referenceRecentsAdd(readRecents(), id, label, REF_RECENT_MAX);
+        referenceRecentsWrite(recentsStorageKey(), recents);
+      }
+
+      // The first time the list opens, each remembered pick is checked once: one that was deleted or is no longer
+      // readable disappears, one that was renamed shows its new label.
+      function validateRecents() {
+        if (recentsChecked || !recentsEnabled()) { return; }
+        recentsChecked = true;
+        const list = readRecents().slice();
+        if (!list.length) { return; }
+        Promise.all(list.map(function (entry) {
+          return loadReferenceLabel(field, entry.id).then(function (label) {
+            const known = state.referenceLabels[referenceCacheKey(reference, entry.id)];
+            const gone = known && (known.status === "missing" || known.status === "forbidden");
+            return gone ? null : { id: entry.id, label: label || entry.label };
+          }, function () { return entry; });
+        })).then(function (checked) {
+          const kept = checked.filter(Boolean);
+          const changed = kept.length !== list.length || kept.some(function (entry, index) { return entry.label !== list[index].label; });
+          if (!changed) { return; }
+          recents = kept;
+          referenceRecentsWrite(recentsStorageKey(), kept);
+          if (isOpen && lastResult) { renderResult(lastResult.result, lastResult.query, "none"); }
+        });
+      }
+
+      function currentQuery() {
+        return typed ? input.value.trim() : "";
+      }
+
+      // The one place a value is set: hidden id, visible label, then the events the form listens to.
+      function setValue(id, label) {
+        committed = { id: id, label: label };
+        hidden.value = id;
+        input.value = label;
+        typed = false;
+        wrapper.classList.remove("is-unresolved");
+        if (clearBtn) { clearBtn.hidden = !id; }
+        if (id) { rememberRecent(id, label); }
+        hidden.dispatchEvent(new Event("input", { bubbles: true }));
+        hidden.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+
+      // Leaving the field: uncommitted text goes back to the committed label; an emptied box clears the value.
+      function settle() {
+        if (!typed) { return; }
+        if (input.value.trim() === "" && committed.id) {
+          setValue("", "");
         } else {
-          display.value = rawId;
+          input.value = committed.label;
+          typed = false;
+        }
+      }
+
+      function markDenied() {
+        if (denied) { return; }
+        denied = true;
+        input.readOnly = true;
+        if (browseBtn) { browseBtn.hidden = true; }
+        wrapper.classList.add("is-denied");
+      }
+
+      hidden._npdevProxy = input;
+      hidden._npdevSetState = function (isDisabled, isReadOnly) {
+        const off = Boolean(isDisabled || isReadOnly);
+        if (off && !locked) { closeList(); }
+        locked = off;
+        input.disabled = off;
+        input.readOnly = denied;
+        if (browseBtn) { browseBtn.disabled = off; }
+        if (clearBtn) { clearBtn.disabled = off; }
+        wrapper.classList.toggle("is-locked", off);
+      };
+
+      function showRefStatus(kind, message, extra) {
+        statusBox.textContent = "";
+        statusBox.className = "ref-status" + (kind ? " ref-status--" + kind : "");
+        statusBox.hidden = !kind;
+        if (!kind) { return; }
+        const line = document.createElement("span");
+        line.className = "ref-status-text";
+        line.textContent = message;
+        statusBox.appendChild(line);
+        if (extra && extra.hint) {
+          const hint = document.createElement("span");
+          hint.className = "ref-status-hint";
+          hint.textContent = extra.hint;
+          statusBox.appendChild(hint);
+        }
+        if (extra && extra.retry) {
+          statusBox.appendChild(button(NPDevI18n.t("panels.form.refRetry", "Try again"), "ref-retry", extra.retry));
+        }
+      }
+
+      function announce(message) {
+        live.textContent = message;
+      }
+
+      function optionElement(item, index) {
+        const option = document.createElement("div");
+        option.className = "ref-option";
+        option.id = uid + "-opt-" + index;
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", "false");
+        if (committed.id && item.id === committed.id) {
+          option.classList.add("is-current");
+          option.setAttribute("aria-current", "true");
+        }
+        const main = document.createElement("span");
+        main.className = "ref-option-label";
+        main.textContent = item.label;
+        option.appendChild(main);
+        if (item.sub) {
+          const sub = document.createElement("span");
+          sub.className = "ref-option-sub";
+          sub.textContent = item.sub;
+          option.appendChild(sub);
+        }
+        option.addEventListener("click", function () { pick(item); });
+        option.addEventListener("mousemove", function () {
+          if (active !== index) { setActive(index, false); }
+        });
+        return option;
+      }
+
+      function groupElement(title) {
+        const group = document.createElement("div");
+        group.className = "ref-group";
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", title);
+        const head = document.createElement("div");
+        head.className = "ref-group-label";
+        head.setAttribute("aria-hidden", "true");
+        head.textContent = title;
+        group.appendChild(head);
+        return group;
+      }
+
+      function renderList(parts) {
+        listbox.textContent = "";
+        items = [];
+        parts.forEach(function (part) {
+          if (!part.items.length) { return; }
+          const container = part.title ? groupElement(part.title) : listbox;
+          part.items.forEach(function (item) {
+            container.appendChild(optionElement(item, items.length));
+            items.push(item);
+          });
+          if (container !== listbox) { listbox.appendChild(container); }
+        });
+        active = -1;
+        input.removeAttribute("aria-activedescendant");
+      }
+
+      function revealOption(option) {
+        const top = option.offsetTop;
+        const bottom = top + option.offsetHeight;
+        if (top < listbox.scrollTop) {
+          listbox.scrollTop = top;
+        } else if (bottom > listbox.scrollTop + listbox.clientHeight) {
+          listbox.scrollTop = bottom - listbox.clientHeight;
+        }
+      }
+
+      function setActive(index, reveal) {
+        const options = listbox.querySelectorAll(".ref-option");
+        active = index;
+        Array.prototype.forEach.call(options, function (option, position) {
+          const on = position === index;
+          option.classList.toggle("is-active", on);
+          option.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        if (index >= 0 && options[index]) {
+          input.setAttribute("aria-activedescendant", options[index].id);
+          if (reveal) { revealOption(options[index]); }
+        } else {
+          input.removeAttribute("aria-activedescendant");
+        }
+      }
+
+      function move(delta, clamp) {
+        if (!items.length) { return; }
+        let next;
+        if (active < 0) {
+          next = delta > 0 ? 0 : items.length - 1;
+        } else if (clamp) {
+          next = Math.max(0, Math.min(items.length - 1, active + delta));
+        } else {
+          next = (active + delta + items.length) % items.length;
+        }
+        setActive(next, true);
+      }
+
+      function recentItem(entry) {
+        return { id: entry.id, label: entry.label, sub: "", row: null };
+      }
+
+      function rowItem(row) {
+        const isViaRef = reference.via && reference.via !== "" && reference.anchorField && reference.anchorField !== reference.targetIdField;
+        const id = isViaRef ? text(row[reference.anchorField]) : text(row[reference.targetIdField]);
+        return { id: id, label: lookupLabel(reference, row), sub: referenceOptionDetail(reference, row), row: row };
+      }
+
+      function keepInView() {
+        if (window.getComputedStyle(popup).position !== "absolute" && popup.scrollIntoView) {
+          popup.scrollIntoView({ block: "nearest" });
+        }
+      }
+
+      function renderResult(result, query, highlight) {
+        lastResult = { result: result, query: query };
+        listbox.removeAttribute("aria-busy");
+        const rowItems = result.rows.map(rowItem);
+        const recentItems = (!query && recentsEnabled()) ? readRecents().map(recentItem) : [];
+        const titled = recentItems.length > 0;
+        renderList([
+          { title: titled ? NPDevI18n.t("panels.form.refRecent", "Recent") : "", items: recentItems },
+          { title: titled ? NPDevI18n.t("panels.form.refAll", "All choices") : "", items: rowItems }
+        ]);
+        let message = "";
+        if (!rowItems.length && !recentItems.length) {
+          if (query) {
+            message = NPDevI18n.t("panels.form.noMatches", "No matches for “{query}”.", { query: query });
+            showRefStatus("empty", message, withBrowse ? { hint: NPDevI18n.t("panels.form.refTryBrowse", "Try fewer letters, or browse the full list.") } : null);
+          } else {
+            message = NPDevI18n.t("panels.form.refEmpty", "Nothing to choose from yet.");
+            showRefStatus("empty", message);
+          }
+        } else if (result.total > rowItems.length) {
+          showRefStatus("more", NPDevI18n.t("panels.form.refMore", "Showing {shown} of {total}. Keep typing to narrow down.", { shown: rowItems.length, total: result.total.toLocaleString() }));
+        } else {
+          showRefStatus("", "");
+        }
+        if (!message) {
+          message = items.length === 1
+            ? NPDevI18n.t("panels.form.refCountOne", "1 result")
+            : NPDevI18n.t("panels.form.refCountMany", "{count} results", { count: items.length });
+        }
+        announce(message);
+        let index = -1;
+        if (items.length) {
+          if (highlight === "first") {
+            index = 0;
+          } else if (highlight === "selected" || highlight === "selectedOrFirst") {
+            index = committed.id ? items.findIndex(function (item) { return item.id === committed.id; }) : -1;
+            if (index < 0 && highlight === "selectedOrFirst") { index = 0; }
+          }
+        }
+        setActive(index, true);
+        if (revealOnRender) {
+          revealOnRender = false;
+          keepInView();
+        }
+      }
+
+      function renderFailure(error) {
+        listbox.removeAttribute("aria-busy");
+        renderList([]);
+        if (error && error.status === 403) {
+          markDenied();
+          const message = NPDevI18n.t("panels.form.refNoAccess", "You don't have access to the list of {concept}.", { concept: nounOrRecord });
+          showRefStatus("denied", message);
+          announce(message);
+          return;
+        }
+        failed = true;
+        const message = error && error.message ? error.message : "";
+        showRefStatus("error", message, { retry: function () { refresh(currentQuery(), "first"); } });
+        announce(message);
+      }
+
+      function isInvalidSort(error) {
+        try {
+          return JSON.stringify((error && error.payload) || "").indexOf("invalid_sort") >= 0;
+        } catch (ignored) {
+          return false;
+        }
+      }
+
+      // One search, with the two fallbacks that keep a failed or empty pushed-down search from being the last word.
+      async function loadChoices(query) {
+        if (!reference.endpointBase || !reference.targetIdField) {
+          throw new Error(NPDevI18n.t("panels.form.referenceIncomplete", "Reference metadata is incomplete."));
+        }
+        const declared = whereExpression(reference.defaultFilterExpression, input);
+        let forceFilter = false;
+        let dropSort = false;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const params = referenceSearchParams(reference, query, declared, { forceFilter: forceFilter, dropSort: dropSort });
+          const pushed = Boolean(query) && !forceFilter && referenceCanPushDown(reference, query);
+          let payload;
+          try {
+            payload = await fetchJson(reference.endpointBase + "?" + params.toString(), { method: "GET", headers: headers() });
+          } catch (error) {
+            const code = error && error.status;
+            if (isInvalidSort(error) && !dropSort) {
+              dropSort = true;
+              continue;
+            }
+            if (pushed && (code === 400 || code === 422 || code >= 500)) {
+              forceFilter = true;
+              continue;
+            }
+            throw error;
+          }
+          const rows = Array.isArray(payload && payload.content) ? payload.content : [];
+          if (!rows.length && pushed && referenceHasOtherSearchFields(reference)) {
+            forceFilter = true;
+            continue;
+          }
+          await labelRows(reference, rows); // REG-336: a satellite is labelled by the record it extends
+          const total = payload && typeof payload.totalElements === "number" ? payload.totalElements : rows.length;
+          return { rows: rows, total: total };
+        }
+        return { rows: [], total: 0 };
+      }
+
+      async function refresh(query, highlight) {
+        const mine = ++seq;
+        if (denied) {
+          renderFailure({ status: 403 });
+          return;
+        }
+        failed = false;
+        listbox.setAttribute("aria-busy", "true");
+        if (!listbox.firstChild) {
+          const early = (!query && recentsEnabled()) ? readRecents().map(recentItem) : [];
+          if (early.length) {
+            renderList([{ title: NPDevI18n.t("panels.form.refRecent", "Recent"), items: early }]);
+          }
+          showRefStatus("loading", NPDevI18n.t("panels.form.refLoading", "Loading…"));
+        } else {
+          showRefStatus("loading", NPDevI18n.t("panels.form.refSearching", "Searching…"));
+        }
+        let result;
+        try {
+          result = await loadChoices(query);
+        } catch (error) {
+          if (mine === seq) { renderFailure(error); }
+          return;
+        }
+        if (mine !== seq) { return; }
+        renderResult(result, query, highlight);
+      }
+
+      function expand() {
+        if (isOpen) { return; }
+        isOpen = true;
+        popup.classList.remove("ref-popup--up");
+        if (window.getComputedStyle(popup).position === "absolute") {
+          const rect = input.getBoundingClientRect();
+          const below = window.innerHeight - rect.bottom;
+          popup.classList.toggle("ref-popup--up", below < 220 && rect.top > below);
+        }
+        popup.hidden = false;
+        revealOnRender = true;
+        input.setAttribute("aria-expanded", "true");
+        wrapper.classList.add("is-open");
+      }
+
+      function openList(highlight) {
+        if (locked) { return; }
+        expand();
+        validateRecents();
+        refresh(currentQuery(), highlight);
+      }
+
+      function closeList() {
+        if (!isOpen) { return; }
+        isOpen = false;
+        clearTimeout(timer);
+        seq++;
+        popup.hidden = true;
+        listbox.removeAttribute("aria-busy");
+        input.setAttribute("aria-expanded", "false");
+        input.removeAttribute("aria-activedescendant");
+        wrapper.classList.remove("is-open");
+        active = -1;
+        announce("");
+      }
+
+      function pick(item) {
+        if (item.row) {
+          state.referenceLabels[referenceCacheKey(reference, item.id)] = { status: "resolved", label: item.label, row: item.row };
+        }
+        setValue(item.id, item.label);
+        closeList();
+      }
+
+      function scheduleSearch() {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          if (composing) { return; }
+          refresh(currentQuery(), "first");
+        }, REF_DEBOUNCE_MS);
+      }
+
+      input.addEventListener("input", function () {
+        typed = true;
+        expand();
+        scheduleSearch();
+      });
+      input.addEventListener("compositionstart", function () { composing = true; });
+      input.addEventListener("compositionend", function () {
+        composing = false;
+        scheduleSearch();
+      });
+      input.addEventListener("click", function () {
+        if (!isOpen) {
+          openList("selected");
+        }
+        if (!typed && input.value && !input.readOnly) { input.select(); }
+      });
+      input.addEventListener("keydown", function (event) {
+        if (event.isComposing) { return; }
+        switch (event.key) {
+          case "ArrowDown":
+            event.preventDefault();
+            if (!isOpen) {
+              openList(event.altKey ? "none" : "selectedOrFirst");
+            } else if (failed) {
+              refresh(currentQuery(), "first");
+            } else {
+              move(1, false);
+            }
+            break;
+          case "ArrowUp":
+            event.preventDefault();
+            if (isOpen) { move(-1, false); }
+            break;
+          case "PageDown":
+            if (isOpen) { event.preventDefault(); move(5, true); }
+            break;
+          case "PageUp":
+            if (isOpen) { event.preventDefault(); move(-5, true); }
+            break;
+          case "Enter":
+            if (isOpen) {
+              event.preventDefault();
+              if (active >= 0 && items[active]) {
+                pick(items[active]);
+              } else if (failed) {
+                refresh(currentQuery(), "first");
+              }
+            }
+            break;
+          case "Escape":
+            if (isOpen) {
+              closeList();
+              event.preventDefault();
+              event.stopPropagation();
+            } else if (typed) {
+              input.value = committed.label;
+              typed = false;
+              event.preventDefault();
+              event.stopPropagation();
+            }
+            break;
+          case "Tab":
+            closeList();
+            settle();
+            break;
+          default:
+            break;
+        }
+      });
+      wrapper.addEventListener("focusout", function (event) {
+        const next = event.relatedTarget;
+        if (next && wrapper.contains(next) && next === input) { return; }
+        closeList();
+        settle();
+      });
+
+      // An existing value shows its label: from the cache at once, otherwise after the label lookup. Until then the
+      // box reads as loading, and a value the lookup cannot name keeps the raw id (muted) rather than hiding it.
+      const rawId = committed.id;
+      if (rawId) {
+        const key = referenceCacheKey(reference, rawId);
+        const cached = state.referenceLabels[key];
+        if (cached && cached.label && cached.status !== "pending") {
+          committed.label = cached.label;
+          input.value = cached.label;
+          wrapper.classList.toggle("is-unresolved", cached.status !== "resolved");
+        } else {
+          input.placeholder = NPDevI18n.t("panels.form.refLoading", "Loading…");
+          wrapper.classList.add("is-resolving");
           loadReferenceLabel(field, rawId).then(function (label) {
-            if (label) { display.value = label; }
+            const entry = state.referenceLabels[key];
+            const shown = label || rawId;
+            wrapper.classList.remove("is-resolving");
+            input.placeholder = searchPlaceholder;
+            if (committed.id !== rawId) { return; }
+            committed.label = shown;
+            if (!typed) { input.value = shown; }
+            wrapper.classList.toggle("is-unresolved", Boolean(entry) && entry.status !== "resolved");
           });
         }
       }
 
       return wrapper;
+    }
+
+    function createLookupInput(field, value) {
+      return createReferenceCombobox(field, value, { browse: true });
     }
 
 
@@ -657,6 +1351,12 @@
     }
 
 
+    // A10: one visible face for the file chooser. The native input stays (role, keyboard, focus) but is
+    // transparent and laid over a styled face, so the browser's own "Choose File / No file chosen" (in
+    // the BROWSER's language, beside our own status) never shows. Not a nested <label>: the control
+    // already sits inside the field's <label>.
+    let fileInputSeq = 0;
+
     function createFileInput(field, value) {
       const wrapper = document.createElement("div");
       wrapper.className = "file-control";
@@ -704,6 +1404,13 @@
       }
       refreshDownloadLink(value);
 
+      const chooseText = NPDevI18n.t("panels.form.chooseFile", "Choose file");
+      const replaceText = NPDevI18n.t("panels.form.replaceFile", "Replace file");
+      const face = document.createElement("span");
+      face.className = "file-picker-button";
+      face.setAttribute("aria-hidden", "true");
+      face.textContent = value && value.originalName ? replaceText : chooseText;
+
       const picker = document.createElement("input");
       picker.type = "file";
       if (field.fileContentTypes && field.fileContentTypes.length) {
@@ -729,13 +1436,24 @@
           const savedHandle = await response.json();
           hidden.value = JSON.stringify(savedHandle);
           status.textContent = savedHandle.originalName || chosen.name;
+          face.textContent = replaceText;
           refreshDownloadLink(savedHandle);
         } catch (error) {
           status.textContent = NPDevI18n.t("panels.form.uploadFailedShort", "Upload failed");
           setStatus(error.message, true);
         }
       };
-      wrapper.appendChild(picker);
+      fileInputSeq += 1;
+      status.id = "file-status-" + fileInputSeq;
+      status.setAttribute("aria-live", "polite");
+      picker.className = "file-picker-input";
+      picker.title = chooseText; // replaces the browser-locale native tooltip
+      picker.setAttribute("aria-describedby", status.id);
+      const box = document.createElement("div");
+      box.className = "file-picker";
+      box.appendChild(picker);
+      box.appendChild(face);
+      wrapper.insertBefore(box, status); // order: [preview][button][status][download]
 
       return wrapper;
     }
@@ -795,122 +1513,10 @@
     }
 
 
-    // field.widget="autocomplete": a lighter-weight alternative to the picker dialog for a single
-    // (N:1/1:1) reference field with a LARGE candidate set, where a plain <select> (field.widget=
-    // "select", which fetches up to 200 rows upfront) becomes unwieldy. Same hidden-input-plus-
-    // display skeleton as the lookup picker (createLookupInput) -- the real submitted value is the
-    // anchor id in a hidden field, never the visible label -- but suggestions filter live via the
-    // same reference.endpointBase + "filter" query param the picker dialog's search box uses,
-    // without ever opening a modal.
+    // field.widget="autocomplete": a single reference with a large candidate set. It is the reference combobox
+    // (createReferenceCombobox) without the Browse button: same hidden id, same list, same keyboard.
     function createAutocompleteInput(field, value) {
-      const reference = field.reference || {};
-      const wrapper = document.createElement("div");
-      wrapper.className = "autocomplete-control";
-
-      const hidden = document.createElement("input");
-      hidden.type = "hidden";
-      hidden.name = field.name;
-      hidden.value = text(value);
-      wrapper.appendChild(hidden);
-
-      const search = document.createElement("input");
-      search.type = "text";
-      search.className = "autocomplete-search";
-      search.placeholder = NPDevI18n.t("panels.form.searchConcept", "Search {concept}…", { concept: humanize(reference.targetConcept || NPDevI18n.t("panels.form.recordsFallback", "records")) });
-      search.autocomplete = "off";
-      wrapper.appendChild(search);
-
-      const suggestions = document.createElement("div");
-      suggestions.className = "autocomplete-suggestions";
-      suggestions.style.display = "none";
-      wrapper.appendChild(suggestions);
-
-      if (!field.required) {
-        const clearBtn = button("×", "lookup-clear", function () {
-          hidden.value = "";
-          search.value = "";
-        });
-        clearBtn.title = NPDevI18n.t("panels.form.clearSelection", "Clear selection");
-        wrapper.appendChild(clearBtn);
-      }
-
-      function selectRow(row) {
-        const isViaRef = reference.via && reference.via !== "" && reference.anchorField && reference.anchorField !== reference.targetIdField;
-        const id = isViaRef ? text(row[reference.anchorField]) : text(row[reference.targetIdField]);
-        const label = lookupLabel(reference, row);
-        state.referenceLabels[referenceCacheKey(reference, id)] = { status: "resolved", label: label, row: row };
-        hidden.value = id;
-        search.value = label;
-        suggestions.style.display = "none";
-        suggestions.innerHTML = "";
-      }
-
-      async function loadSuggestions(query) {
-        if (!reference.endpointBase || !reference.targetIdField) {
-          return;
-        }
-        const params = new URLSearchParams();
-        params.set("page", "0");
-        params.set("size", "10");
-        params.set("sort", reference.displayField || reference.targetIdField);
-        params.set("direction", "asc");
-        if (query) { params.set("filter", query); }
-        try {
-          const payload = await fetchJson(reference.endpointBase + "?" + params.toString(), {
-            method: "GET",
-            headers: headers()
-          });
-          const rows = Array.isArray(payload.content) ? payload.content : [];
-          await labelRows(reference, rows); // REG-336: a satellite is labelled by the record it extends
-          suggestions.innerHTML = "";
-          if (rows.length === 0) {
-            suggestions.style.display = "none";
-            return;
-          }
-          rows.forEach(function (row) {
-            const item = document.createElement("div");
-            item.className = "autocomplete-suggestion";
-            item.textContent = lookupLabel(reference, row);
-            // mousedown (not click) fires before the search input's blur handler hides the dropdown.
-            item.addEventListener("mousedown", function (e) {
-              e.preventDefault();
-              selectRow(row);
-            });
-            suggestions.appendChild(item);
-          });
-          suggestions.style.display = "";
-        } catch (error) {
-          setStatus(error.message, true);
-        }
-      }
-
-      let searchTimer;
-      search.addEventListener("input", function () {
-        hidden.value = "";
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(function () { loadSuggestions(search.value.trim()); }, 300);
-      });
-      search.addEventListener("focus", function () {
-        if (!hidden.value) { loadSuggestions(search.value.trim()); }
-      });
-      search.addEventListener("blur", function () {
-        suggestions.style.display = "none";
-      });
-
-      const rawId = text(value).trim();
-      if (rawId) {
-        const cached = state.referenceLabels[referenceCacheKey(reference, rawId)];
-        if (cached && cached.label) {
-          search.value = cached.label;
-        } else {
-          search.value = rawId;
-          loadReferenceLabel(field, rawId).then(function (label) {
-            if (label) { search.value = label; }
-          });
-        }
-      }
-
-      return wrapper;
+      return createReferenceCombobox(field, value, { browse: false });
     }
 
 
@@ -966,7 +1572,8 @@
           rows = Array.isArray(payload.content) ? payload.content : [];
           await labelRows(reference, rows);
         } catch (error) {
-          window.NPDevShell.renderError(list, { message: text(error.message) });
+          // B12: the shared read-failure state with Try again (403 = no retry, never the raw "HTTP n" text).
+          renderReadFailure(list, error, { retry: loadOptionsAndCurrent });
           return;
         }
         if (recordId && reference.bondEndpointBase && reference.bondFieldName) {
@@ -1300,7 +1907,7 @@
             state.referenceLabels[referenceCacheKey(reference, id)] = { status: "resolved", label: cardLabel, row: row };
           });
         } catch (error) {
-          window.NPDevShell.renderError(grid, { message: text(error.message) });
+          renderReadFailure(grid, error, { retry: loadOptions });
         }
       }
 
@@ -1425,8 +2032,7 @@
           table.appendChild(tbody);
           tableWrapper.appendChild(table);
         } catch (error) {
-          window.NPDevShell.renderError(tableWrapper, { message: text(error.message) });
-          setStatus(error.message, true);
+          renderReadFailure(tableWrapper, error, { retry: function () { loadPickerRows(filter); } });
         }
       }
 
@@ -1440,6 +2046,9 @@
       openModalInto(el.pickerModalRoot, NPDevI18n.t("panels.form.selectTitle", "Select {concept}", { concept: humanize(reference.targetConcept || NPDevI18n.t("panels.form.recordFallback", "record")) }), content);
       setTimeout(function () { searchInput.focus(); }, 50);
     }
-    return { createInput, sanitizeRichText };
+    return {
+      createInput, sanitizeRichText,
+      referenceSearchParams, referenceCanPushDown, referenceConceptNoun, referenceOptionDetail, referenceRecentsKey, referenceRecentsAdd
+    };
   });
 })();

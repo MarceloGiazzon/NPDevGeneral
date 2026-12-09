@@ -176,8 +176,9 @@ class ModelMapEmitterTest {
     void theShellListsTheModelMapForExactlyTheRolesItsApiAdmits() {
         String shell = new TemplateEngine("npdev-templates/").render("shell.js.mustache", java.util.Map.of(
                 "shellVersion", "t", "uiContractCompatMin", "1", "uiContractCompatMax", "2"));
-        assertTrue(shell.contains("if (modelMap) addLeafLink(container, \"/model-map.html\", shellString(\"shell.nav.modelMap\", \"Model map\"), null);"),
-                "the NPDev section links the model map page");
+        // T6 (UI review 2026-12-08): the link sits in the shut "Administration" group, with the other platform surfaces
+        assertTrue(shell.contains("if (modelMap) addLeafLink(links, \"/model-map.html\", shellString(\"shell.nav.modelMap\", \"Model map\"), path);"),
+                "the Administration group links the model map page");
         // ModelMapController.requireAdmin admits the literal ADMIN or SUPERUSER role; the link must not offer more or less
         assertTrue(shell.contains("var modelMap = state.roles.indexOf(\"ADMIN\") !== -1 || state.roles.indexOf(\"SUPERUSER\") !== -1;"));
         assertTrue(shell.contains("if (!adminConcepts.length && !modelMap) return;"), "a plain ADMIN still gets the section");
