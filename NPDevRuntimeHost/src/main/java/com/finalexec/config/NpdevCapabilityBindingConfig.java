@@ -118,18 +118,34 @@ public class NpdevCapabilityBindingConfig {
      * The ONE governed semantic policy -- shared by {@link #conceptGateway} and
      * {@link #generatedCrudRuntimeSupport} (field defaults, incl. nextNumber() sequence allocation),
      * so both write paths allocate from the same counters. R5.3: degrades to an in-memory allocator
-     * when there is no DataSource (InMemory mode); with one, allocation SQL runs on the SAME ambient
+     * when the app runs the in-memory storage mode or has no DataSource; only a JDBC storage mode WITH a
+     * DataSource allocates through the database, and then the allocation SQL runs on the SAME ambient
      * connection the write's transaction opened, so a nextNumber() default and its row commit or roll
      * back together -- see JdbcSequenceAllocator's javadoc.
+     * REG-378: the storage mode decides, never the mere presence of a DataSource. The step0/trial sandbox
+     * boots JPA over an EMPTY H2 for an InMemory-engine model (a DataSource exists, npdev_sequence_counter
+     * does not), so choosing by {@code dataSource == null} made every create of a concept with a
+     * nextNumber() default answer 500 "Failed seeding sequence counter row".
      */
     @Bean
     public LiveConceptGatewaySemanticPolicy conceptGatewaySemanticPolicy(
-            ModelHolder modelHolder, ObjectProvider<DataSource> dataSourceProvider) {
-        var dataSource = dataSourceProvider.getIfAvailable();
-        com.npdev.kernel.ports.SequenceAllocator sequenceAllocator = dataSource == null
+            ModelHolder modelHolder,
+            ObjectProvider<DataSource> dataSourceProvider,
+            @Value("${npdev.storage.mode:in-memory}") String storageMode) {
+        return new LiveConceptGatewaySemanticPolicy(
+                modelHolder::get, sequenceAllocatorFor(dataSourceProvider.getIfAvailable(), storageMode));
+    }
+
+    /**
+     * The database allocator only when the host runs a JDBC storage mode and a DataSource exists; the in-memory
+     * allocator otherwise. The mode is read the way {@link #generatedCrudRuntimeSupport} reads it (REG-374):
+     * same property, same default, same comparison.
+     */
+    static com.npdev.kernel.ports.SequenceAllocator sequenceAllocatorFor(DataSource dataSource, String storageMode) {
+        boolean inMemoryStorage = storageMode != null && "in-memory".equalsIgnoreCase(storageMode.trim());
+        return dataSource == null || inMemoryStorage
                 ? com.npdev.kernel.ports.SequenceAllocator.inMemory()
                 : new com.finalexec.db.JdbcSequenceAllocator(dataSource);
-        return new LiveConceptGatewaySemanticPolicy(modelHolder::get, sequenceAllocator);
     }
 
     @Bean
@@ -138,8 +154,7 @@ public class NpdevCapabilityBindingConfig {
             ModelHolder modelHolder,
             ConceptStore conceptStore,
             AuditLogStore auditLogStore,
-            ObjectProvider<org.springframework.transaction.PlatformTransactionManager> transactionManager,
-            ObjectProvider<DataSource> dataSourceProvider
+            ObjectProvider<org.springframework.transaction.PlatformTransactionManager> transactionManager
     ) {
         // B18 (Move 9 A2, docs/ACCEPTED_BOUNDARIES.md): a real transaction manager (present against
         // any real DataSource-backed profile) closes the row-authz check-then-act race; its absence
@@ -149,15 +164,10 @@ public class NpdevCapabilityBindingConfig {
         com.npdev.kernel.ports.TransactionRunner transactionRunner = manager == null
                 ? com.npdev.kernel.ports.TransactionRunner.none()
                 : new SpringTransactionRunner(manager);
-        // R5.3: same "degrade to in-memory when there is no real DataSource" posture as the
-        // transaction runner above -- a JDBC-backed allocator with no DataSource (InMemory mode)
-        // would have nothing to allocate against. Its allocation SQL runs on the SAME ambient
-        // connection SpringTransactionRunner opens above, so a nextNumber() default and the concept
-        // row it defaults onto commit or roll back together -- see JdbcSequenceAllocator's javadoc.
-        var dataSource = dataSourceProvider.getIfAvailable();
-        com.npdev.kernel.ports.SequenceAllocator sequenceAllocator = dataSource == null
-                ? com.npdev.kernel.ports.SequenceAllocator.inMemory()
-                : new com.finalexec.db.JdbcSequenceAllocator(dataSource);
+        // The sequence allocator is chosen by conceptGatewaySemanticPolicy (sequenceAllocatorFor); this bean
+        // carried an unused second copy of that choice, removed with REG-378. Its allocation SQL runs on the
+        // SAME ambient connection SpringTransactionRunner opens above, so a nextNumber() default and the
+        // concept row it defaults onto commit or roll back together -- see JdbcSequenceAllocator's javadoc.
         // D1 Phase 2 fix (REG-236; was: "REG-208 (B28 lift): same named residual as invariantEngine
         // above -- the semantic policy is a snapshot built once from modelHolder.get() at
         // construction time"): LiveConceptGatewaySemanticPolicy re-derives the (expensive,
@@ -722,7 +732,12 @@ public class NpdevCapabilityBindingConfig {
             PermissionEvaluator permissionEvaluator,
             IdempotencyStore idempotencyStore,
             ConceptGateway conceptGateway,
-            LiveConceptGatewaySemanticPolicy conceptGatewaySemanticPolicy
+            LiveConceptGatewaySemanticPolicy conceptGatewaySemanticPolicy,
+            // The same property that selects the in-memory ConceptStore (NpdevRuntimeModeConfig) and defaults the
+            // same way. An EntityManager can exist while every business row lives in that store -- the step0/trial
+            // sandbox boots JPA over an empty H2 for an InMemory-engine model -- so "no EntityManager" alone cannot
+            // say where rows and many-to-many membership live.
+            @Value("${npdev.storage.mode:in-memory}") String storageMode
     ) {
         GeneratedCrudRuntimeSupport support = new GeneratedCrudRuntimeSupport(
                 modelHolder::get,
@@ -736,7 +751,8 @@ public class NpdevCapabilityBindingConfig {
                 auditLogStore,
                 permissionEvaluator,
                 idempotencyStore
-        ).withConceptGateway(conceptGateway).withFieldDefaults(conceptGatewaySemanticPolicy);
+        ).withConceptGateway(conceptGateway).withFieldDefaults(conceptGatewaySemanticPolicy)
+                .withInMemoryStorage(storageMode != null && "in-memory".equalsIgnoreCase(storageMode.trim()));
         return support;
     }
 

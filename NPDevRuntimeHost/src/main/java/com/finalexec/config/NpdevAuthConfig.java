@@ -112,6 +112,31 @@ public class NpdevAuthConfig {
         return bean;
     }
 
+    /**
+     * O7 / REG-375: app-files.json, app-tree.json and app-tree-v2.json hold the content of every file of
+     * the app's definition and were served as plain static files to anyone who could reach the port. The
+     * filter refuses them without the live Super user key; see {@link AppSourceGuardFilter}.
+     */
+    @Bean
+    public AppSourceGuardFilter appSourceGuardFilter() {
+        return new AppSourceGuardFilter();
+    }
+
+    @Bean
+    public FilterRegistrationBean<AppSourceGuardFilter> appSourceGuardFilterRegistration(
+            AppSourceGuardFilter appSourceGuardFilter
+    ) {
+        // After SuperUserCredentialAuthFilter (-110) so the SUPERUSER claim it resolves (if any) is already on
+        // the request. On /* rather than three exact url-patterns: the container's match is case-sensitive, the
+        // static-resource handler of an app run from exploded resources may not be (see the filter's javadoc);
+        // shouldNotFilter keeps every other request out of the check at the cost of one set lookup.
+        FilterRegistrationBean<AppSourceGuardFilter> bean = new FilterRegistrationBean<>();
+        bean.setFilter(appSourceGuardFilter);
+        bean.addUrlPatterns("/*");
+        bean.setOrder(-105);
+        return bean;
+    }
+
     @Bean
     public SuperUserCredentialAuthFilter superUserCredentialAuthFilter(
             CredentialRegistryService credentialRegistryService

@@ -87,7 +87,7 @@ final class CrudReferenceLookupSupport {
         if (entity == null || anchor == null || value == null) {
             return false;
         }
-        if (entityManager == null) {
+        if (owner.usesGatewayStore()) {
             return existenceOnly
                     ? existsByAnchorViaConceptGateway(entity, anchor, value, null, true)
                     : existsByAnchorViaConceptGateway(entity, anchor, value);
@@ -223,7 +223,7 @@ final class CrudReferenceLookupSupport {
             return false;
         }
         OffsetDateTime newEnd = start.plusMinutes(durationMinutes);
-        if (entityManager == null) {
+        if (owner.usesGatewayStore()) {
             return resourceHasConflictViaConceptGateway(
                     entity, resourceFieldPath, resourceId, startsAtFieldPath, start, durationMinutesFieldPath, newEnd, excludeId);
         }
@@ -318,7 +318,7 @@ final class CrudReferenceLookupSupport {
         if (expectedText.isEmpty()) {
             return false;
         }
-        if (entityManager == null) {
+        if (owner.usesGatewayStore()) {
             return listViaConceptGateway(SCOPE_LOOKUP, entity).stream()
                     .anyMatch(record -> referenceValuesEqual(record.data().get(field), expectedText));
         }

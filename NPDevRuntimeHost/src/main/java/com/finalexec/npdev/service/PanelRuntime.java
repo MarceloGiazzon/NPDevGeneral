@@ -619,10 +619,15 @@ public class PanelRuntime {
      * returned {@code rows} must be the SAME length, in the SAME order, with the SAME id at every
      * index. A violation is a hard failure, never a silent truncation or reorder -- an onRowLoad
      * that quietly became N+1 or dropped a row would discredit the whole mechanism.
+     *
+     * <p>REG-377: the name is a flow (procedures became flows), so its answer reaches here as the result's
+     * {@code return} -- the rows list itself, or the documented {@code {"rows": [...]}} object -- never as a
+     * {@code rows} state key, which a flow's result does not have. Zero rows never run the flow at all: there is
+     * nothing to enrich, and a page with no rows must be the empty list, not a flow instance and a failure.
      */
     private List<Map<String, Object>> applyRowLoad(
             CompiledPanelDataSource dataSource, List<Map<String, Object>> rows, ExecutionContext context) {
-        if (!hasText(dataSource.onRowLoad())) {
+        if (!hasText(dataSource.onRowLoad()) || rows.isEmpty()) {
             return rows;
         }
         ProcedureExecutionResult result = executeProcedure(dataSource.onRowLoad(), Map.of("rows", rows), context);
@@ -631,7 +636,10 @@ public class PanelRuntime {
                     "Panel dataSource " + dataSource.name() + " onRowLoad procedure " + dataSource.onRowLoad()
                             + " failed: " + result.failureCode() + " " + result.failureMessage());
         }
-        Object rawEnriched = result.state().get("rows");
+        Object rawEnriched = result.state().get("return");
+        if (rawEnriched instanceof Map<?, ?> rowsObject && rowsObject.containsKey("rows")) {
+            rawEnriched = rowsObject.get("rows");
+        }
         if (!(rawEnriched instanceof List<?> enrichedList)) {
             throw new IllegalStateException(
                     "Panel dataSource " + dataSource.name() + " onRowLoad procedure " + dataSource.onRowLoad()

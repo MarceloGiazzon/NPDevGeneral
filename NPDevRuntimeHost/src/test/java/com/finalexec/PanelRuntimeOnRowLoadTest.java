@@ -1,6 +1,7 @@
 package com.finalexec;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finalexec.acceptance.InProcessAcceptanceRunner;
 import com.finalexec.npdev.service.PanelRuntime;
 import com.finalexec.npdev.service.ProcedureRunner;
 import com.finalexec.npdev.service.RuntimeMetadataService;
@@ -16,11 +17,13 @@ import com.npdev.kernel.inproc.InMemoryConceptStore;
 import com.npdev.kernel.procedures.ProcedureExecutionResult;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -50,6 +53,11 @@ class PanelRuntimeOnRowLoadTest {
             { "name": "WidgetsPanel", "kind": "custom",
               "panel": { "route": "/widgets",
                 "dataSources": [ { "name": "widgets", "concept": "Widget", "onRowLoad": "EnrichWidgetsProcedure" } ] } }
+          ],
+          "flows": [
+            { "name": "EnrichWidgetsProcedure", "expose": "ui", "steps": [
+              { "name": "echo-rows", "type": "set", "value": "$input.rows", "output": "rows" },
+              { "name": "return-rows", "type": "return", "value": "$rows" } ] }
           ]
         }
         """;
@@ -101,7 +109,7 @@ class PanelRuntimeOnRowLoadTest {
                 row("trial", "Widget", "w1", Map.of("id", "w1", "label", "Widget One"), "flagged", true),
                 row("trial", "Widget", "w2", Map.of("id", "w2", "label", "Widget Two"), "flagged", false)
         );
-        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(Map.of("rows", enriched), List.of()));
+        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(Map.of("return", enriched), List.of()));
 
         Map<String, Object> loaded = runtime.loadPanel("WidgetsPanel", Map.of(), ExecutionContext.of("trial", "tester"));
         @SuppressWarnings("unchecked")
@@ -119,7 +127,7 @@ class PanelRuntimeOnRowLoadTest {
     @Test
     void countMismatchIsAHardFailure() throws Exception {
         List<Map<String, Object>> tooFew = List.of(row("trial", "Widget", "w1", Map.of()));
-        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(Map.of("rows", tooFew), List.of()));
+        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(Map.of("return", tooFew), List.of()));
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> runtime.loadPanel("WidgetsPanel", Map.of(), ExecutionContext.of("trial", "tester")));
@@ -133,7 +141,7 @@ class PanelRuntimeOnRowLoadTest {
                 row("trial", "Widget", "w2", Map.of()),
                 row("trial", "Widget", "w1", Map.of())
         );
-        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(Map.of("rows", reordered), List.of()));
+        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(Map.of("return", reordered), List.of()));
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> runtime.loadPanel("WidgetsPanel", Map.of(), ExecutionContext.of("trial", "tester")));
@@ -143,11 +151,100 @@ class PanelRuntimeOnRowLoadTest {
 
     @Test
     void missingRowsKeyIsAHardFailure() throws Exception {
-        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(Map.of("rows", "not-a-list"), List.of()));
+        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(Map.of("return", "not-a-list"), List.of()));
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> runtime.loadPanel("WidgetsPanel", Map.of(), ExecutionContext.of("trial", "tester")));
         assertTrue(ex.getMessage().contains("must return a \"rows\" list"), ex.getMessage());
+    }
+
+    /** The flow's answer reaches the panel as {@code state.return} (ProcedureRunner.toProcedureResult): a bare list or the documented {"rows": [...]} object. */
+    @Test
+    void theDocumentedRowsObjectIsAcceptedAsTheFlowAnswer() throws Exception {
+        List<Map<String, Object>> enriched = List.of(
+                row("trial", "Widget", "w1", Map.of("id", "w1"), "flagged", true),
+                row("trial", "Widget", "w2", Map.of("id", "w2"), "flagged", false));
+        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(
+                Map.of("return", Map.of("rows", enriched)), List.of()));
+
+        List<Map<String, Object>> widgets = widgetsOf(runtime.loadPanel("WidgetsPanel", Map.of(), ExecutionContext.of("trial", "tester")));
+        assertEquals(2, widgets.size());
+        assertEquals(Boolean.TRUE, widgets.get(0).get("flagged"));
+    }
+
+    /**
+     * REG-377: with the real flow engine, an onRowLoad flow that echoes {@code $input.rows} (the shape of
+     * dsl-conformance-max's EnrichWidgetOrderRowsProcedure) answered 503 "must return a \"rows\" list; got: nothing" --
+     * for ANY row count, not only an empty page: applyRowLoad read {@code state.rows}, a key a flow's result never
+     * has (a flow answers as {@code state.return}).
+     */
+    @Test
+    void aRealFlowOnRowLoadEnrichesRowsThroughTheFlowEngine() throws Exception {
+        PanelRuntime runtime = realFlowRuntime(2);
+
+        List<Map<String, Object>> widgets = widgetsOf(runtime.loadPanel("WidgetsPanel", Map.of(), ExecutionContext.of("trial", "tester")));
+
+        assertEquals(2, widgets.size(), "the flow's rows must come back, same count");
+        assertEquals(List.of("w1", "w2"), widgets.stream().map(w -> String.valueOf(w.get("id"))).sorted().toList());
+    }
+
+    /** REG-377: an onRowLoad over zero rows yields an empty list (the WidgetOrder panel has no rows on a fresh app). */
+    @Test
+    void aRealFlowOnRowLoadOverZeroRowsYieldsAnEmptyList() throws Exception {
+        PanelRuntime runtime = realFlowRuntime(0);
+
+        List<Map<String, Object>> widgets = widgetsOf(runtime.loadPanel("WidgetsPanel", Map.of(), ExecutionContext.of("trial", "tester")));
+
+        assertEquals(List.of(), widgets);
+    }
+
+    /** Nothing to enrich means nothing to run: no flow instance, no checkpoint, whatever the flow would have answered. */
+    @Test
+    void zeroRowsNeverRunTheOnRowLoadFlow() throws Exception {
+        DefaultConceptGateway gateway = new DefaultConceptGateway(new InMemoryConceptStore());
+        ProcedureRunner mustNotRun = new ProcedureRunner((CompiledModel) null, (ConceptGateway) null) {
+            @Override
+            public ProcedureExecutionResult execute(String procedureName, Map<String, Object> input, ExecutionContext context) {
+                throw new AssertionError("onRowLoad must not run over zero rows");
+            }
+        };
+        PanelRuntime runtime = new PanelRuntime(new RuntimeMetadataService(MAPPER), null, model(), gateway, mustNotRun);
+
+        List<Map<String, Object>> widgets = widgetsOf(runtime.loadPanel("WidgetsPanel", Map.of(), ExecutionContext.of("trial", "tester")));
+
+        assertEquals(List.of(), widgets);
+    }
+
+    /** Positive control for the tests above: the check is NOT weakened -- a flow that answers nothing for real rows still fails. */
+    @Test
+    void aFlowThatAnswersNothingForRealRowsIsStillAHardFailure() throws Exception {
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("return", null);
+        PanelRuntime runtime = runtimeWith(ProcedureExecutionResult.success(state, List.of()));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> runtime.loadPanel("WidgetsPanel", Map.of(), ExecutionContext.of("trial", "tester")));
+        assertTrue(ex.getMessage().contains("must return a \"rows\" list"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("got: nothing"), ex.getMessage());
+        assertFalse(ex.getMessage().contains("row-identity"), ex.getMessage());
+    }
+
+    private static PanelRuntime realFlowRuntime(int widgetCount) throws Exception {
+        CompiledModel model = model();
+        DefaultConceptGateway gateway = new DefaultConceptGateway(new InMemoryConceptStore());
+        ExecutionContext ctx = ExecutionContext.of("trial", "tester");
+        for (int i = 1; i <= widgetCount; i++) {
+            gateway.save(new ConceptWriteRequest("Widget", "w" + i, "trial", Map.of("id", "w" + i, "label", "Widget " + i)), ctx);
+        }
+        ProcedureRunner runner = new ProcedureRunner(model, gateway);
+        InProcessAcceptanceRunner.attachKernel(runner, model, null, gateway, null);
+        return new PanelRuntime(new RuntimeMetadataService(MAPPER), null, model, gateway, runner);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> widgetsOf(Map<String, Object> loaded) {
+        Map<String, Object> data = (Map<String, Object>) loaded.get("data");
+        return new ArrayList<>((List<Map<String, Object>>) data.get("widgets"));
     }
 
     @Test

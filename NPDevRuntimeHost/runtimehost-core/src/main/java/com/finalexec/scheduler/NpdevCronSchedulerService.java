@@ -144,22 +144,43 @@ public class NpdevCronSchedulerService {
         registerReloadListener();
     }
 
+    /** No storage-mode flag known: the DataSource alone decides, as before REG-378 (tests, embedders). */
+    public NpdevCronSchedulerService(
+            ModelHolder modelHolder,
+            KernelRunner kernelRunner,
+            ScheduleOutcomeTracker tracker,
+            int poolSize,
+            ObjectProvider<DataSource> dataSource
+    ) {
+        this(modelHolder, kernelRunner, tracker, poolSize, dataSource, null);
+    }
+
+    /**
+     * REG-378: fire claiming needs the durable {@code npdev_cron_fire_claim} table, which exists only when the host
+     * runs a JDBC storage mode AND a DataSource exists. The step0/trial sandbox gives an InMemory-engine app a
+     * DataSource over an empty H2 with no internal tables, so a claim store built from the DataSource alone made every
+     * scheduled fire fail ("Failed seeding cron fire claim row") and no scheduled flow ever ran. The mode is read the
+     * way REG-374 reads it: {@code npdev.storage.mode}, default in-memory, trimmed, case-insensitive.
+     */
     @Autowired
     public NpdevCronSchedulerService(
             ModelHolder modelHolder,
             KernelRunner kernelRunner,
             ScheduleOutcomeTracker tracker,
             @Value("${npdev.cronScheduler.poolSize:4}") int poolSize,
-            ObjectProvider<DataSource> dataSource
+            ObjectProvider<DataSource> dataSource,
+            @Value("${npdev.storage.mode:in-memory}") String storageMode
     ) {
         this.modelHolder = modelHolder;
         this.kernelRunner = kernelRunner;
         this.tracker = tracker;
         this.poolSize = poolSize;
         DataSource resolved = dataSource == null ? null : dataSource.getIfAvailable();
-        this.claimStore = resolved == null ? null : new CronFireClaimStore(resolved);
-        if (resolved == null) {
-            LOG.info("No DataSource available -- cron fire claiming is disabled, so this instance "
+        boolean inMemoryStorage = storageMode != null && "in-memory".equalsIgnoreCase(storageMode.trim());
+        this.claimStore = resolved == null || inMemoryStorage ? null : new CronFireClaimStore(resolved);
+        if (this.claimStore == null) {
+            LOG.info("No durable cron claim table (" + (resolved == null ? "no DataSource" : "in-memory storage mode")
+                    + ") -- cron fire claiming is disabled, so this instance "
                     + "fires every scheduled flow itself (single-instance behaviour).");
         }
         registerReloadListener();

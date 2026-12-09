@@ -81,7 +81,7 @@ final class CrudLifecycleSupport {
 
         CompiledStateTransition matchingTransition = findLifecycleTransition(lifecycle, previousStatus, nextStatus);
         if (matchingTransition == null) {
-            if (entityManager == null) {
+            if (owner.usesGatewayStore()) {
                 // in-memory storage: the ConceptGateway already refuses an undeclared edge with its
                 // own CONCEPT_LIFECYCLE_TRANSITION_INVALID answer; keep that contract (REG-275 only
                 // adds the requiredPayload / guard checks the gateway never ran).
@@ -176,7 +176,7 @@ final class CrudLifecycleSupport {
         if (entity == null || id == null) {
             return null;
         }
-        if (entityManager == null) {
+        if (owner.usesGatewayStore()) {
             // in-memory storage: the row lives in the ConceptStore, not a table (REG-275)
             return owner.readFieldViaConceptGateway(entity, id, statusField)
                     .map(value -> readLifecycleToken(value))

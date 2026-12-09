@@ -39,6 +39,7 @@ import com.npdev.kernel.security.PermissionDecision;
 import com.npdev.kernel.security.PermissionRequirement;
 import com.npdev.kernel.security.PermissionSubject;
 import com.npdev.runtime.support.crud.bonds.BondRuntimeShape;
+import com.npdev.runtime.support.crud.bonds.InMemoryBondMemberships;
 import com.npdev.runtime.support.crud.valuecoercion.DslTypeCoercionSupport;
 import com.npdev.runtime.support.crud.scheduling.ScheduledEventRecord;
 import com.npdev.runtime.support.crud.scheduling.ScheduledEventSql;
@@ -237,6 +238,51 @@ public final class GeneratedCrudRuntimeSupport {
     private final CrudSchemaValidationSupport schemaValidationSupport;
     private final CrudReferenceLookupSupport referenceLookupSupport;
     private ConceptGateway conceptGateway;
+    /** Many-to-many membership for the in-memory engine, which has no junction table to write to. */
+    private final InMemoryBondMemberships inMemoryBondMemberships = new InMemoryBondMemberships();
+
+    /** The host's {@code npdev.storage.mode=in-memory}: every business row is in the ConceptGateway's store. */
+    private boolean inMemoryStorage;
+
+    public GeneratedCrudRuntimeSupport withInMemoryStorage(boolean inMemoryStorage) {
+        this.inMemoryStorage = inMemoryStorage;
+        return this;
+    }
+
+    /**
+     * True when business rows live only in the ConceptGateway's in-memory store: the host said so
+     * ({@code npdev.storage.mode=in-memory}, {@link #withInMemoryStorage}) or there is simply no
+     * EntityManager. Reference checks then go through the gateway and many-to-many membership
+     * through {@link InMemoryBondMemberships}, never through business or junction tables, which
+     * that engine does not have. The host flag matters because an EntityManager can exist anyway:
+     * the step0/trial sandbox boots JPA over an empty H2 for an InMemory-engine model, and "no
+     * EntityManager" alone then misreports it as a JDBC engine.
+     */
+    private boolean inMemoryBusinessData() {
+        return conceptGateway != null && usesGatewayStore();
+    }
+
+    /**
+     * REG-374: the ONE storage-mode decision for this support and its collaborators
+     * ({@link CrudLifecycleSupport}, {@link CrudReferenceLookupSupport}): rows live in the gateway
+     * store when the host said {@code npdev.storage.mode=in-memory} or there is no EntityManager.
+     * Never test {@code entityManager == null} elsewhere: the step0/trial sandbox has an
+     * EntityManager over an empty H2 and native SQL there hits tables that do not exist.
+     */
+    boolean usesGatewayStore() {
+        return inMemoryStorage || entityManager == null;
+    }
+
+    /**
+     * REG-378: the durable {@code npdev_scheduled_event} table exists only when the host runs a JDBC storage mode
+     * AND a DataSource exists. The step0/trial sandbox gives an InMemory-engine app a DataSource over an empty H2
+     * that has no internal tables, so "no DataSource" alone made every delayed {@code scheduleEvent} step answer
+     * EVENT_PERSIST_FAILED (after the steps before it had written) and made the drain poll a missing table every
+     * few seconds. Without the table the schedule is the in-memory daemon-timer one.
+     */
+    boolean usesScheduledEventTable() {
+        return dataSource != null && !inMemoryStorage;
+    }
 
     // Fallback existence check for cross-concept reference validation when there is no
     // EntityManager (e.g. npdev.storage.mode=in-memory). Set via withConceptGateway after
@@ -519,7 +565,7 @@ public final class GeneratedCrudRuntimeSupport {
      */
     public void enforceBondTargetTenant(String entityName, Map<String, Object> payload, ExecutionContext context,
                                         Object existing) {
-        boolean inMemoryBusinessData = entityManager == null && conceptGateway != null;
+        boolean inMemoryBusinessData = inMemoryBusinessData();
         if (payload == null || (!inMemoryBusinessData && dataSource == null)) {
             return;
         }
@@ -839,36 +885,43 @@ public final class GeneratedCrudRuntimeSupport {
     /**
      * REG-294: lists only members whose target row is in the CALLER's tenant. The junction table has
      * no tenant column of its own, so the JDBC path joins the target table on its anchor and filters
-     * by its tenant_id; the in-memory path keeps the members the tenant-keyed gateway resolves.
+     * by its tenant_id; the in-memory path keeps the members the tenant-keyed gateway resolves with an
+     * existence-only read (tenant + existence, never the target's own access.read -- the same answer).
      */
     public List<Object> listBondMembers(String sourceConceptName, Object sourceId, String fieldName, ExecutionContext context) {
         BondRuntimeShape shape = requireBondRuntimeShape(sourceConceptName, fieldName);
+        if (inMemoryBusinessData()) {
+            // No junction table in the in-memory engine: the membership is held in process memory, and a
+            // member whose target row is gone (or sits in another tenant) is dropped through the
+            // tenant-keyed gateway, the same filter the JDBC join applies.
+            List<Object> out = new ArrayList<>();
+            for (Object member : inMemoryBondMemberships.list(
+                    normalizeTenantForBondCheck(context == null ? null : context.tenantId()),
+                    shape.junctionTable(),
+                    normalizeByDslType(shape.sourceIdField().getDslType(), sourceId))) {
+                if (referenceLookupSupport.existsByAnchorViaConceptGateway(
+                        shape.targetEntity(), shape.targetAnchorField(), member, context, true)) {
+                    out.add(member);
+                }
+            }
+            return List.copyOf(out);
+        }
         if (dataSource == null) {
             return List.of();
         }
-        boolean inMemoryBusinessData = entityManager == null && conceptGateway != null;
-        String sql = inMemoryBusinessData
-                ? "SELECT " + shape.targetColumn() + " FROM " + shape.junctionTable()
-                        + " WHERE CAST(" + shape.sourceColumn() + " AS VARCHAR) = ? ORDER BY " + shape.targetColumn()
-                : "SELECT j." + shape.targetColumn() + " FROM " + shape.junctionTable() + " j"
-                        + " JOIN " + SqlIdentifierSupport.tableName(shape.targetEntity()) + " t"
-                        + " ON t." + SqlIdentifierSupport.columnName(shape.targetAnchorField()) + " = j." + shape.targetColumn()
-                        + " WHERE CAST(j." + shape.sourceColumn() + " AS VARCHAR) = ? AND t.tenant_id = ?"
-                        + " ORDER BY j." + shape.targetColumn();
+        String sql = "SELECT j." + shape.targetColumn() + " FROM " + shape.junctionTable() + " j"
+                + " JOIN " + SqlIdentifierSupport.tableName(shape.targetEntity()) + " t"
+                + " ON t." + SqlIdentifierSupport.columnName(shape.targetAnchorField()) + " = j." + shape.targetColumn()
+                + " WHERE CAST(j." + shape.sourceColumn() + " AS VARCHAR) = ? AND t.tenant_id = ?"
+                + " ORDER BY j." + shape.targetColumn();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, String.valueOf(normalizeByDslType(shape.sourceIdField().getDslType(), sourceId)));
-            if (!inMemoryBusinessData) {
-                statement.setString(2, normalizeTenantForBondCheck(context == null ? null : context.tenantId()));
-            }
+            statement.setString(2, normalizeTenantForBondCheck(context == null ? null : context.tenantId()));
             try (ResultSet rows = statement.executeQuery()) {
                 List<Object> out = new ArrayList<>();
                 while (rows.next()) {
-                    Object member = rows.getObject(1);
-                    if (!inMemoryBusinessData || referenceLookupSupport.existsByAnchorViaConceptGateway(
-                            shape.targetEntity(), shape.targetAnchorField(), member, context)) {
-                        out.add(member);
-                    }
+                    out.add(rows.getObject(1));
                 }
                 return List.copyOf(out);
             }
@@ -886,6 +939,16 @@ public final class GeneratedCrudRuntimeSupport {
     public void addBondMember(String sourceConceptName, Object sourceId, String fieldName, Object targetAnchorValue,
                               ExecutionContext context) {
         BondRuntimeShape shape = requireBondRuntimeShape(sourceConceptName, fieldName);
+        if (inMemoryBusinessData()) {
+            requireBondSourceInCallerTenant(shape, sourceId, context);
+            requireBondTargetsInCallerTenant(shape, Collections.singletonList(targetAnchorValue), context);
+            inMemoryBondMemberships.add(
+                    normalizeTenantForBondCheck(context == null ? null : context.tenantId()),
+                    shape.junctionTable(),
+                    normalizeByDslType(shape.sourceIdField().getDslType(), sourceId),
+                    normalizeByDslType(shape.targetAnchorField().getDslType(), targetAnchorValue));
+            return;
+        }
         requireDataSourceForBond(shape);
         requireBondTargetsInCallerTenant(shape, Collections.singletonList(targetAnchorValue), context);
         String sql = "INSERT INTO " + shape.junctionTable()
@@ -904,6 +967,15 @@ public final class GeneratedCrudRuntimeSupport {
 
     public void removeBondMember(String sourceConceptName, Object sourceId, String fieldName, Object targetAnchorValue) {
         BondRuntimeShape shape = requireBondRuntimeShape(sourceConceptName, fieldName);
+        if (inMemoryBusinessData()) {
+            ExecutionContext context = resolveCurrentCrudContext();
+            inMemoryBondMemberships.remove(
+                    normalizeTenantForBondCheck(context == null ? null : context.tenantId()),
+                    shape.junctionTable(),
+                    normalizeByDslType(shape.sourceIdField().getDslType(), sourceId),
+                    normalizeByDslType(shape.targetAnchorField().getDslType(), targetAnchorValue));
+            return;
+        }
         requireDataSourceForBond(shape);
         String sql = "DELETE FROM " + shape.junctionTable()
                 + " WHERE CAST(" + shape.sourceColumn() + " AS VARCHAR) = ?"
@@ -928,6 +1000,20 @@ public final class GeneratedCrudRuntimeSupport {
     public void replaceBondMembers(String sourceConceptName, Object sourceId, String fieldName, Collection<?> targetAnchorValues,
                                    ExecutionContext context) {
         BondRuntimeShape shape = requireBondRuntimeShape(sourceConceptName, fieldName);
+        if (inMemoryBusinessData()) {
+            requireBondSourceInCallerTenant(shape, sourceId, context);
+            requireBondTargetsInCallerTenant(shape, targetAnchorValues == null ? List.of() : targetAnchorValues, context);
+            List<Object> normalizedTargets = new ArrayList<>();
+            for (Object targetAnchorValue : targetAnchorValues == null ? List.of() : targetAnchorValues) {
+                normalizedTargets.add(normalizeByDslType(shape.targetAnchorField().getDslType(), targetAnchorValue));
+            }
+            inMemoryBondMemberships.replace(
+                    normalizeTenantForBondCheck(context == null ? null : context.tenantId()),
+                    shape.junctionTable(),
+                    normalizeByDslType(shape.sourceIdField().getDslType(), sourceId),
+                    normalizedTargets);
+            return;
+        }
         requireDataSourceForBond(shape);
         requireBondTargetsInCallerTenant(shape, targetAnchorValues == null ? List.of() : targetAnchorValues, context);
         String deleteSql = "DELETE FROM " + shape.junctionTable()
@@ -960,20 +1046,113 @@ public final class GeneratedCrudRuntimeSupport {
     }
 
     /**
+     * REG-373: the in-memory twin of the junction's ON DELETE rules, for a HARD delete of one
+     * {@code conceptName} row. The JDBC junction's source FK is {@code ON DELETE CASCADE} and its target
+     * FK carries the bond's policy ({@code BondModelSupport.onDeleteSql}: cascade, nullify = SET NULL,
+     * anything else = RESTRICT). The in-memory membership map sits outside the ConceptStore, whose own
+     * referential check never sees a many-to-many member, so the generated service calls this BEFORE the
+     * row is deleted: a restrict bond holding the row as a member refuses with the same 422
+     * {@code reference_integrity_failed} the JDBC engine answers, nothing changed. The returned action
+     * is run AFTER the delete succeeded: it drops the sets the row owns as a source and removes the row
+     * from cascade/nullify bonds (a junction row cannot hold a NULL key, so nullify removes it too).
+     * A no-op (returns a no-op) on a JDBC engine, where the database does all of this. Not called for a
+     * soft delete: on JDBC that is an UPDATE, no foreign key fires and the junction rows survive a restore.
+     */
+    public Runnable beforeConceptDelete(String conceptName, UUID id, ExecutionContext context) {
+        if (!inMemoryBusinessData() || conceptName == null || id == null) {
+            return () -> { };
+        }
+        CompiledModel model = modelSupplier.get();
+        if (model == null) {
+            return () -> { };
+        }
+        ExecutionContext caller = context != null ? context : resolveCurrentCrudContext();
+        String tenant = normalizeTenantForBondCheck(caller == null ? null : caller.tenantId());
+        List<Runnable> afterDelete = new ArrayList<>();
+        for (CompiledConcept source : model.getConcepts()) {
+            for (CompiledField field : source.getFields()) {
+                CompiledReferenceSemantics semantics = field == null ? null : field.getReferenceSemantics();
+                if (semantics == null || !semantics.isMultiple()) {
+                    continue;
+                }
+                BondRuntimeShape shape;
+                try {
+                    shape = requireBondRuntimeShape(source.getName(), field.getName());
+                } catch (IllegalArgumentException unresolvable) {
+                    continue;   // a bond the member endpoints cannot use either holds no membership to protect
+                }
+                if (shape.sourceEntity().getName().equalsIgnoreCase(conceptName)) {
+                    Object sourceKey = normalizeByDslType(shape.sourceIdField().getDslType(), id);
+                    afterDelete.add(() -> inMemoryBondMemberships.removeSource(tenant, shape.junctionTable(), sourceKey));
+                }
+                if (!shape.targetEntity().getName().equalsIgnoreCase(conceptName)) {
+                    continue;
+                }
+                Object anchor = shape.targetAnchorField() == null ? null
+                        : referenceLookupSupport.readFieldViaConceptGateway(
+                                shape.targetEntity(), id, shape.targetAnchorField().getName()).orElse(null);
+                if (anchor == null) {
+                    continue;
+                }
+                Object member = normalizeByDslType(shape.targetAnchorField().getDslType(), anchor);
+                String policy = semantics.getOnDelete() == null ? "" : semantics.getOnDelete().trim().toLowerCase(Locale.ROOT);
+                if (policy.equals("cascade") || policy.equals("nullify")) {
+                    afterDelete.add(() -> inMemoryBondMemberships.removeMemberEverywhere(tenant, shape.junctionTable(), member));
+                } else if (inMemoryBondMemberships.hasMember(tenant, shape.junctionTable(), member)) {
+                    throw new InvariantViolationException(List.of(new InvariantViolationDetail(
+                            "reference_integrity_failed",
+                            conceptName,
+                            "in_memory_reference_constraint",
+                            null,
+                            "A referenced record does not exist or is restricted by a bond ("
+                                    + shape.sourceEntity().getName() + "." + shape.sourceField().getName() + ")",
+                            false
+                    )));
+                }
+            }
+        }
+        return () -> afterDelete.forEach(Runnable::run);
+    }
+
+    /**
+     * In-memory twin of the junction's source foreign key ({@code FOREIGN KEY (source) REFERENCES <source table>
+     * ON DELETE CASCADE}, which makes the JDBC engine refuse a membership for a source row that is not there --
+     * 422 reference_integrity_failed): the source record must exist in the CALLER's tenant, checked BEFORE the
+     * membership map is touched so a refusal leaves nothing behind. Existence only ({@code existenceOnly=true}):
+     * whether the caller may WRITE the source is the generated service's gate, as it is on JDBC.
+     */
+    private void requireBondSourceInCallerTenant(BondRuntimeShape shape, Object sourceId, ExecutionContext context) {
+        Object value = sourceId == null ? null : normalizeByDslType(shape.sourceIdField().getDslType(), sourceId);
+        boolean exists = value != null && referenceLookupSupport.existsByAnchorViaConceptGateway(
+                shape.sourceEntity(), shape.sourceIdField(), value, context, true);
+        if (!exists) {
+            throw new InvariantViolationException(List.of(new InvariantViolationDetail(
+                    "bond_source_not_found",
+                    shape.sourceEntity().getName(),
+                    "BondTenantScope",
+                    shape.sourceField().getName(),
+                    shape.sourceEntity().getName() + " was not found",
+                    false
+            )));
+        }
+    }
+
+    /**
      * REG-294: a many-to-many target must exist in the CALLER's tenant -- the junction FK checks only
      * that the row exists somewhere, so without this tenant A could link tenant B's row and use
      * FK-error vs success as a cross-tenant existence oracle. Mirrors enforceBondTargetTenant: JDBC
-     * uses the tenant_id predicate, in-memory the tenant-keyed gateway; a miss is worded not-found.
+     * uses the tenant_id predicate, in-memory the tenant-keyed gateway (existence-only read, so a writer who
+     * cannot READ the target is treated as on JDBC: tenant + existence); a miss is worded not-found.
      */
     private void requireBondTargetsInCallerTenant(BondRuntimeShape shape, Collection<?> targetAnchorValues,
                                                   ExecutionContext context) {
-        boolean inMemoryBusinessData = entityManager == null && conceptGateway != null;
+        boolean inMemoryBusinessData = inMemoryBusinessData();
         String callerTenant = normalizeTenantForBondCheck(context == null ? null : context.tenantId());
         for (Object rawValue : targetAnchorValues) {
             Object value = rawValue == null ? null : normalizeByDslType(shape.targetAnchorField().getDslType(), rawValue);
             boolean exists = value != null && (inMemoryBusinessData
                     ? referenceLookupSupport.existsByAnchorViaConceptGateway(
-                            shape.targetEntity(), shape.targetAnchorField(), value, context)
+                            shape.targetEntity(), shape.targetAnchorField(), value, context, true)
                     : bondTargetExistsForTenant(
                             SqlIdentifierSupport.tableName(shape.targetEntity()),
                             SqlIdentifierSupport.columnName(shape.targetAnchorField()),
@@ -993,7 +1172,7 @@ public final class GeneratedCrudRuntimeSupport {
     }
 
     public List<Map<String, Object>> listScheduledEvents(Integer limit, Integer offset) {
-        if (dataSource == null) {
+        if (!usesScheduledEventTable()) {
             return List.of();
         }
         int safeLimit = sanitizeScheduleLimit(limit);
@@ -1061,7 +1240,7 @@ public final class GeneratedCrudRuntimeSupport {
         summary.put("skipped", 0);
         summary.put("failed", 0);
 
-        if (dataSource == null) {
+        if (!usesScheduledEventTable()) {
             summary.put("status", "scheduler_unavailable");
             return Map.copyOf(summary);
         }
@@ -1744,7 +1923,7 @@ public final class GeneratedCrudRuntimeSupport {
 
     /** Due rows, or null when the query itself failed -- never an empty list for a failure. */
     private List<ScheduledEventRecord> selectDueScheduledEvents(boolean forceDue, int limit, String tenantFilter) {
-        if (dataSource == null) {
+        if (!usesScheduledEventTable()) {
             return List.of();
         }
         String sql = ScheduledEventSql.selectDue(forceDue, tenantFilter != null, SqlDialects.active());
@@ -1862,7 +2041,7 @@ public final class GeneratedCrudRuntimeSupport {
         if (envelope == null) {
             return false;
         }
-        if (dataSource == null) {
+        if (!usesScheduledEventTable()) {
             return scheduleDeferredFlowEventInMemory(envelope, dueAtEpochMs);
         }
         String payloadJson;

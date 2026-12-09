@@ -132,12 +132,12 @@ public final class NpdevSettings {
 
     /**
      * ACC-5: show the Display menu (text size, motion, keyboard focus, text spacing, links, colour-blind safe status
-     * colours) in the shell. OFF by default (owner decision D7, 2026-11-03): the author turns it on. The "Skip to
-     * content" link is always present.
+     * colours, and the light/dark Appearance) in the shell. ON by default (owner decision 2026-12-08, reversing D7 of
+     * 2026-11-03): an author turns it off with false. The "Skip to content" link is always present.
      */
     public static final SettingKey<Boolean> UI_A11Y_MENU =
-            SettingKey.bool("ui.a11y.menu", false,
-                    "Show the Display (accessibility) menu in the shell (default off).");
+            SettingKey.bool("ui.a11y.menu", true,
+                    "Show the Display (appearance and accessibility) menu in the shell (default on).");
 
     /**
      * Persistence adapter variant for a concept's generated CRUD, overriding the model's declared
