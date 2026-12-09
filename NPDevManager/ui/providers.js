@@ -4,8 +4,10 @@
 // travels INTO the store; nothing here receives one back (both listings carry where a key comes from,
 // never the key), so a screenshot of this tab cannot leak one.
 //
-// WHOSE KEYS. Every key belongs to the main key or to one user (`npdev ai users`): the selector above the list (the same
-// buttons as in the USERS tab, users.js) decides whose keys the list shows and whom Add/Replace, Test and Remove key act
+// WHOSE KEYS. Every key belongs to the default user (the main key) or to one user (`npdev ai users`). The user is picked in
+// the top bar, next to the language (nav.js draws the select, users.js fills it), exactly like the language is: it is a
+// choice of THIS window, remembered here (localStorage), never a machine-wide switch -- who pays for a CLI job is still
+// decided by the roles. The picked user decides whose keys the list shows and whom Add/Replace, Test and Remove key act
 // on. `npdev ai users report` is the source of what each user has -- and of the profiles (types of user) that users.js
 // shows; a key goes in through `npdev providers add --account <user>`, which is the same vault entry `npdev ai users
 // key` writes, so the terminal and this window always agree.
@@ -24,7 +26,24 @@ let providersProfiles = [];   // the same report: the profiles (types of user), 
 let providersRoles = [];      // the same report: the AI roles (features) a profile may hold
 let providersModes = { default: "business", ids: [] };   // the same report: the working modes
 let providersShowPaid = false;   // KEYS list: paid providers you have no key for stay hidden until asked for
-let providersUser = "";    // whose keys this tab shows and changes: "" is the main key, otherwise a user id
+const PROVIDERS_USER_KEY = "npdev.manager.user";   // the picked user, remembered by this window (like the language)
+let providersUser = providersStoredUser();    // whose keys this tab shows and changes: "" is the default user (main key), otherwise a user id
+
+function providersStoredUser() {
+  try {
+    return window.localStorage.getItem(PROVIDERS_USER_KEY) || "";
+  } catch (e) {
+    return "";   // no storage: the window simply starts on the default user
+  }
+}
+
+function providersStoreUser(user) {
+  try {
+    window.localStorage.setItem(PROVIDERS_USER_KEY, user);
+  } catch (e) {
+    /* a refused write only means the choice is not remembered next time */
+  }
+}
 
 function providersEsc(value) {
   const div = document.createElement("div");
@@ -87,7 +106,7 @@ function providersRenderStore(store) {
   if (!(store && store.available)) document.getElementById("ai-help").open = true;   // a problem is never hidden in a fold
 }
 
-/** The person picked in "Whose keys", or null for the main key. */
+/** The user picked at the top, or null for the default user (the main key). */
 function providersUserRow() {
   return providersUsers.find((u) => !u.main && u.user === providersUser) || null;
 }
@@ -101,59 +120,24 @@ function providersKeyState(p) {
   return service ? { source: service.keySource, envVar: service.keyEnvVar } : { source: "missing", envVar: null };
 }
 
-/** How many keys a person (null: the main key) holds: saved in the key store or set through the environment. */
-function providersKeyCount(person) {
-  const has = (source) => source === "vault" || source === "env";
-  return person
-    ? person.services.filter((s) => has(s.keySource)).length
-    : aiProviders.filter((p) => p.keyEnvVar && has(p.keySource)).length;
-}
-
-function providersCountText(count) {
-  return count === 0 ? "No keys yet" : count === 1 ? "1 key saved" : `${count} keys saved`;
-}
-
-/** One visible button per user (the main key first), in the USERS tab and in this one: a closed drop-down hid them. */
-function providersRenderPeople(people) {
-  const part = (className, text) => Object.assign(document.createElement("span"), { className, textContent: text });
-  const choices = [{ user: "", title: "Main key", sub: "Used when no user applies", extra: "", count: providersKeyCount(null) }]
-    .concat(people.map((u) => ({ user: u.user, title: u.displayName, sub: "",
-                                 extra: u.profileName || "", count: providersKeyCount(u) })));
-  ["providers-people", "users-people"].forEach((host) => document.getElementById(host).replaceChildren(...choices.map((c) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "providers-person";
-    button.dataset.person = c.user;
-    button.setAttribute("aria-pressed", String(c.user === providersUser));
-    // spaces between the parts: a screen reader (and textContent) reads "Pack builder Pack builder 2 keys saved"
-    const parts = [part("providers-person-name", c.title), " "];
-    if (host === "users-people") {   // only the USERS tab shows the profile: it is a type of user, not a thing the keys depend on
-      if (c.user) parts.push(part("providers-person-profile", c.extra || "Generic (no profile)"), " ");
-    }
-    if (c.sub) parts.push(part("providers-person-sub", c.sub), " ");
-    parts.push(part("providers-person-count", providersCountText(c.count)));
-    button.append(...parts);
-    button.addEventListener("click", () => providersPick(c.user));
-    return button;
-  })));
-}
-
 function providersRenderUsers() {
   const people = providersUsers.filter((u) => !u.main);   // the report's own row for the main key is not a person
-  if (!people.some((u) => u.user === providersUser)) providersUser = "";
-  providersRenderPeople(people);
+  if (!people.some((u) => u.user === providersUser)) providersUser = "";   // a user deleted elsewhere: back to the default
+  providersStoreUser(providersUser);
+  usersFillPicker();
 
   const person = providersUserRow();
   const forNote = document.getElementById("providers-form-for");
   forNote.textContent = person
-    ? `Saving stores the key for ${person.displayName} only -- the main key and the other users are not touched.`
-    : "Saving stores the main key.";
+    ? `Saving stores the key for ${person.displayName} only -- the default user and the other users are not touched.`
+    : "Saving stores the key of the default user.";
   // The export writes the MAIN keys into an app; it has no per-user form, so it is not offered for a person.
   document.getElementById("providers-export-block").hidden = !!person;
   document.getElementById("providers-export-user-note").hidden = !person;
   usersTabRender();
 }
 
+/** The top-bar select (or a script) picked a user: "" is the default user. */
 function providersPick(user) {
   providersUser = user;
   usersFormOpen = false;   // a form is for one user: picking another closes it
@@ -162,6 +146,7 @@ function providersPick(user) {
   providersRenderUsers();
   providersRenderTable();
   providersRenderForm();
+  usersApplyPersonal();
 }
 
 /** Order of the KEYS list: 0 has a key, 1 free, 2 local, 3 paid without a key (hidden unless asked for). */
@@ -726,8 +711,8 @@ async function providersRefresh() {
 
 /** One plain sentence under the tabs: what the tab in front is for. */
 const AI_TAB_HINT = {
-  users: "Each user has its own AI accounts, so one user's free limit is never used up by another.",
-  providers: "The AI services, and the key the picked user has for each one.",
+  providers: "The AI services, and the key the user picked at the top has for each one.",
+  profiles: "A profile is a type of user: what it is for, and which AI work its users pay for.",
   models: "The models each provider offers, with their prices.",
   presets: "A preset is a ready-made choice of provider, model and effort that features can use.",
   uses: "Which feature uses which preset, and what it has cost so far.",
@@ -757,7 +742,7 @@ function initProviders() {
   document.getElementById("ai-preset-save").addEventListener("click", aiSavePreset);
   document.getElementById("ai-spend-cap-save").addEventListener("click", aiSaveCap);
   initUsersTab();
-  aiShowView("users");
+  aiShowView("providers");
   providersRefresh();
 }
 

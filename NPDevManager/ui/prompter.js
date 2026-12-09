@@ -21,6 +21,14 @@ const prompterState = {
   apps: [],
   appDir: null,
   context: null,
+  // The app `context` was read FOR, a counter that tells the answer to the latest read from a late
+  // answer to an earlier one, and the read itself (a promise) while it runs. A context only counts for
+  // the app it was read for: the pair "old app's context + new app picked" is what made a change be
+  // composed for an app that has no saved model (REG-379).
+  contextDir: null,
+  contextSeq: 0,
+  contextLoading: false,
+  contextLoad: null,
   profiles: [],
   validatedCandidate: null,
   loopRunning: false,
@@ -67,28 +75,108 @@ async function refreshPrompterApps(preferDir) {
   await loadPrompterContext();
 }
 
-async function loadPrompterContext() {
+/// What a context says to the person, and whether it can carry a CHANGE. Only the app's own saved
+/// model (source "model.json") can: a change prompt is made from that text read off the disk, and the
+/// answer to it is written back over that same file. The other two sources are real context to read,
+/// but this computer has no saved model of that app to change, so the prompt for them is honestly a
+/// new-app one -- and the box says so, unticked and off, instead of staying ticked and doing nothing
+/// (REG-379). The words are the person's: where the context came from, never a file name.
+function describePrompterContext(context) {
+  const source = context && context.context ? context.source : "none";
+  switch (source) {
+    case "model.json":
+      return { canChange: true, note: "Using this app's saved model.", why: "" };
+    case "app-tree.json":
+      return {
+        canChange: false,
+        note: "The full model of this app was read from the running app.",
+        why: "This computer has no saved copy of this app's model to change, so the prompt will ask for a new app.",
+      };
+    case "info.json":
+      return {
+        canChange: false,
+        note: "Only the names of this app's parts are known, not their fields.",
+        why: "Without the fields a change cannot be asked for, so the prompt will ask for a new app.",
+      };
+    default:
+      return {
+        canChange: false,
+        note: "no model context available (start the app for a fuller prompt) — composing still works",
+        why: "",
+      };
+  }
+}
+
+/// "change" only when the app now picked has a context that can carry one AND the person left the box
+/// ticked; anything else is a prompt for a new app. One function for the box and for the prompt, so the
+/// two cannot disagree again.
+function prompterIntent(state, includeChecked) {
+  const mayChange =
+    !!state.appDir && !!state.context && state.contextDir === state.appDir && describePrompterContext(state.context).canChange;
+  return mayChange && includeChecked ? "change" : "create";
+}
+
+/// While the app's context is being read the window must not compose: the answer that is still on its
+/// way decides whether a change can be asked for at all.
+function setPrompterContextBusy(busy) {
+  prompterState.contextLoading = busy;
+  for (const id of ["prompter-generate", "prompter-copy"]) {
+    const button = document.getElementById(id);
+    if (button) button.disabled = busy;
+  }
+}
+
+function loadPrompterContext() {
+  prompterState.contextLoad = readPrompterContext();
+  return prompterState.contextLoad;
+}
+
+async function readPrompterContext() {
   const note = document.getElementById("prompter-context");
   const includeBox = document.getElementById("prompter-include-context");
-  if (!prompterState.appDir) return;
-  note.textContent = "reading the app's model…";
-  try {
-    prompterState.context = await pInvoke("prompter_app_context", { appDir: prompterState.appDir });
-  } catch (e) {
-    prompterState.context = null;
-    note.textContent = `could not read the app: ${e}`;
-    includeBox.checked = false;
-    includeBox.disabled = true;
+  const why = document.getElementById("prompter-include-why");
+  const appDir = prompterState.appDir;
+  // Every read starts by forgetting the last one: the old app's context must not outlive the pick.
+  const seq = ++prompterState.contextSeq;
+  prompterState.context = null;
+  prompterState.contextDir = null;
+  includeBox.checked = false;
+  includeBox.disabled = true;
+  why.hidden = true;
+  why.textContent = "";
+  if (!appDir) {
+    setPrompterContextBusy(false);
     return;
   }
-  const nameBox = document.getElementById("prompter-appname");
-  if (prompterState.context.appName) nameBox.value = prompterState.context.appName;
-  const hasContext = !!prompterState.context.context;
-  includeBox.checked = hasContext;
-  includeBox.disabled = !hasContext;
-  note.textContent = hasContext
-    ? `model context from ${prompterState.context.source}`
-    : "no model context available (start the app for a fuller prompt) — composing still works";
+  setPrompterContextBusy(true);
+  note.textContent = "reading the app's model…";
+  try {
+    let answer = null;
+    let failure = null;
+    try {
+      answer = await pInvoke("prompter_app_context", { appDir });
+    } catch (e) {
+      failure = e;
+    }
+    // A newer pick took over while this one was reading: its answer is the one that counts.
+    if (seq !== prompterState.contextSeq) return;
+    if (failure !== null) {
+      note.textContent = `could not read the app: ${failure}`;
+      return;
+    }
+    prompterState.context = answer;
+    prompterState.contextDir = appDir;
+    const nameBox = document.getElementById("prompter-appname");
+    if (answer && answer.appName) nameBox.value = answer.appName;
+    const said = describePrompterContext(answer);
+    includeBox.checked = said.canChange;
+    includeBox.disabled = !said.canChange;
+    note.textContent = said.note;
+    why.textContent = said.why;
+    why.hidden = !said.why;
+  } finally {
+    if (seq === prompterState.contextSeq) setPrompterContextBusy(false);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -109,17 +197,18 @@ async function buildPrompterPrompt() {
     pStatus("describe what to build or change first", true);
     return "";
   }
+  // The button is off while the app's context is being read; a caller that is not the button (Send,
+  // the loop, a copy) waits for the read instead of composing from the app that was picked before.
+  if (prompterState.contextLoading && prompterState.contextLoad) await prompterState.contextLoad;
   // A change needs the app's model read from disk. Unticking "Include the current model" keeps the
-  // model on this machine, so that prompt is for a new app instead.
-  const changing =
-    !!prompterState.appDir &&
-    !!prompterState.context &&
-    prompterState.context.source === "model.json" &&
-    document.getElementById("prompter-include-context").checked;
+  // model on this machine, so that prompt is for a new app instead -- and so is every app whose model
+  // is not on this machine (prompterIntent).
+  const intent = prompterIntent(prompterState, document.getElementById("prompter-include-context").checked);
+  const changing = intent === "change";
   pStatus("composing…");
   try {
     const result = await pInvoke("relay_prompt", {
-      intent: changing ? "change" : "create",
+      intent,
       ask,
       appDir: changing ? prompterState.appDir : null,
       language: NPDevI18n.lang,

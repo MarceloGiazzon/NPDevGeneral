@@ -7,15 +7,17 @@
 //   * A USER is one person or account: name, e-mail, working mode and its own provider keys. It belongs to one profile or to
 //     none (generic).
 //
-// LIGHT BY DESIGN (a person who has never seen this must not meet everything at once): the tab shows who the users are, then ONE
-// card for the picked user (profile, e-mail, which keys, what it is used for) with the next step as the main button. The forms
-// open only on Edit / New and close on Save / Cancel; the profiles are folded away; ids are made from names; the working mode
-// sits under "More options".
+// WHO IS THE USER. The user is picked in the top bar, next to the language (nav.js draws the select, usersFillPicker fills
+// it): "(default user)" is the main key -- there is nobody else until someone creates a user -- then every user, then
+// "+ New user...". Like the language it is a choice of THIS window, remembered by it, not a machine-wide switch. The AI
+// screen shows that one user as ONE card (profile, e-mail, which keys, what it is used for) with the next step as the main
+// button; the forms open only on Edit / New and close on Save / Cancel; ids are made from names; the working mode sits
+// under "More options". A user may also carry a theme and a language, applied whenever it is picked.
 //
 // Keys are never typed or shown here: a user's keys go through the KEYS tab (`providers add --account <user>`), and the only
 // thing this tab says about them is which providers have one. The state (`providersUsers`, `providersProfiles`,
 // `providersRoles`, `providersModes`, the picked user `providersUser`) lives in providers.js, which reads
-// `npdev ai users report` once for both tabs.
+// `npdev ai users report` once for the card, the KEYS tab and the PROFILES tab.
 //
 // Free text always travels as `--name=<value>` (one argument): a value that begins with a dash can then never be taken for
 // a flag, and the Manager's allow-list (main.rs, ai_command_allowed) can refuse every `--k...` flag without looking at values.
@@ -26,6 +28,7 @@ let usersFormFor = null;         // what the user form was last filled for, so a
 let usersProfileOpen = false;    // the profile form is showing (after Edit on a profile or NEW PROFILE)
 let usersProfileEditing = "";    // the profile loaded in the profile form; "" is a new one
 let usersProfileFormFor = null;  // the same, for the profile form
+const USERS_NEW = "+new";        // the top-bar select's last option: not a user, a way to make one
 
 /** A plain name for each role (a feature): who the work is for. Unknown roles show their own name. */
 const USERS_ROLE_HELP = {
@@ -66,10 +69,76 @@ function usersTabRender() {
   usersFillSelect(usersEl("users-form-profile"), [["", "(generic: no profile)"]]
     .concat(providersProfiles.map((p) => [p.id, p.displayName])));
   usersFillSelect(usersEl("users-form-mode"), [["", "(the profile's, else the default)"]].concat(providersModes.ids.map((m) => [m, m])));
+  usersFillAppearanceSelects();
   usersFillSelect(usersEl("users-profile-mode"), [["", "(none: the default)"]].concat(providersModes.ids.map((m) => [m, m])));
   usersTabFillUserForm();
   usersTabRenderProfiles();
   usersTabFillProfileForm();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The top-bar select: the user, like the language
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Fill the select nav.js drew in the top bar: the default user, every user, then "+ New user...". The bar is
+ * `translate="no"` (nav.js writes it in the language itself), so the two fixed options are translated here; nav.js
+ * redraws the bar -- and calls this again -- on every language change.
+ */
+function usersFillPicker() {
+  const select = document.getElementById("user-picker");
+  if (!select) return;   // the bar is not drawn yet: nav.js calls this again once it is
+  const people = providersUsers.filter((u) => !u.main);
+  usersFillSelect(select, [["", NPDevI18n.tr("(default user)")]]
+    .concat(people.map((u) => [u.user, u.displayName]), [[USERS_NEW, NPDevI18n.tr("+ New user…")]]));
+  select.value = providersUser;
+}
+window.__npdevFillUserPicker = usersFillPicker;
+
+/** The select changed. "+ New user..." is an action: the select goes back to the user in use and the form opens. */
+window.__npdevUserPicked = function (value) {
+  if (value !== USERS_NEW) {
+    providersPick(value);
+    return;
+  }
+  usersFillPicker();
+  if (typeof window.__npdevShowScreen === "function") window.__npdevShowScreen("providers");
+  usersTabOpenUserForm(true);
+  usersEl("users-form-panel").scrollIntoView({ block: "nearest" });
+};
+
+/** The theme and the language the picked user carries are applied now; nothing is touched for a user that has none. */
+function usersApplyPersonal() {
+  const person = providersUserRow();
+  if (!person) return;
+  if (person.language && window.NPDevI18n && NPDevI18n.lang !== person.language
+      && NPDevI18n.languages.some((l) => l.id === person.language)) NPDevI18n.setLang(person.language);
+  const appearance = window.NPDevAppearance;
+  if (person.theme && appearance && appearance.state.catalog[person.theme]
+      && appearance.state.appearance.theme_id !== person.theme) appearance.choose(person.theme);
+}
+
+function usersThemeName(id) {
+  const appearance = window.NPDevAppearance;
+  const theme = appearance && appearance.state.catalog[id];
+  const lang = (window.NPDevI18n && NPDevI18n.lang) || "en";
+  return theme ? ((theme.names && theme.names[lang]) || theme.name || id) : id;
+}
+
+function usersLanguageName(id) {
+  const language = (window.NPDevI18n ? NPDevI18n.languages : []).find((l) => l.id === id);
+  return language ? language.label : id;
+}
+
+/** The theme and language selects of the user form, filled from what the window knows now (the themes load late). */
+function usersFillAppearanceSelects() {
+  const appearance = window.NPDevAppearance;
+  const themes = appearance ? appearance.state.list.map((t) => [t.id, usersThemeName(t.id)]) : [];
+  const person = providersUserRow();
+  if (person && person.theme && !themes.some(([id]) => id === person.theme)) themes.push([person.theme, person.theme]);   // never drop what is stored
+  usersFillSelect(usersEl("users-form-theme"), [["", "(keep the current theme)"]].concat(themes));
+  usersFillSelect(usersEl("users-form-language"), [["", "(keep the current language)"]]
+    .concat((window.NPDevI18n ? NPDevI18n.languages : []).map((l) => [l.id, l.label])));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -94,13 +163,20 @@ function usersTabRenderDetail() {
   const parts = [list];
   if (person) {
     const used = person.aiRoles.map(usersRoleName);
-    list.append(...fact("Profile", person.profileName || "Generic (no profile)"), ...fact("E-mail", person.email || "not set"),
-      ...fact("Keys", keys.length ? keys.join(", ") : "none yet"), ...fact("Used for", used.length ? used.join(", ") : "nothing yet"));
+    list.append(...fact("E-mail", person.email || "not set"), ...fact("Keys", keys.length ? keys.join(", ") : "none yet"),
+      ...fact("Used for", used.length ? used.join(", ") : "nothing yet"));
+    if (person.theme || person.language) {
+      list.append(...fact("Window", [person.theme ? NPDevI18n.tr("theme {name}", { name: usersThemeName(person.theme) }) : "",
+        person.language ? NPDevI18n.tr("language {name}", { name: usersLanguageName(person.language) }) : ""].filter(Boolean).join(", ")));
+    }
   } else {
-    parts.unshift(Object.assign(document.createElement("p"), { textContent: "The main key is not a user: it pays when no user and no profile applies." }));
+    parts.unshift(Object.assign(document.createElement("p"), { textContent: "Nobody in particular: its key pays whenever no user applies. Create a user when someone needs their own accounts." }));
     list.append(...fact("Keys", keys.length ? keys.join(", ") : "none yet"));
   }
-  usersEl("users-detail-name").textContent = person ? person.displayName : "Main key";
+  usersEl("users-detail-name").textContent = person ? person.displayName : "(default user)";
+  const sub = usersEl("users-detail-sub");
+  sub.textContent = person ? (person.profileName || "Generic (no profile)") : "";
+  sub.hidden = !person;
   usersEl("users-user-info").replaceChildren(...parts);
   // the next step is the main button: no key yet -> add one
   const keysButton = usersEl("users-open-keys");
@@ -135,6 +211,9 @@ function usersTabFillUserForm() {
   usersEl("users-form-email").value = editing && person.email ? person.email : "";
   usersEl("users-form-profile").value = editing && person.profile ? person.profile : "";
   usersEl("users-form-mode").value = editing && person.mode ? person.mode : "";
+  usersFillAppearanceSelects();
+  usersEl("users-form-theme").value = editing && person.theme ? person.theme : "";
+  usersEl("users-form-language").value = editing && person.language ? person.language : "";
 }
 
 function usersTabOpenUserForm(isNew) {
@@ -152,7 +231,7 @@ function usersTabCloseUserForm() {
 }
 
 /** Run the CLI commands in order, then refresh. A step that fails leaves the earlier ones done, so the refresh comes first. */
-async function usersTabRun(steps, done, select) {
+async function usersTabRun(steps, done, select, after) {
   try {
     for (const args of steps) await aiRun(args);
   } catch (error) {
@@ -168,6 +247,7 @@ async function usersTabRun(steps, done, select) {
   usersProfileFormFor = null;
   providersStatus(done, false);
   await providersRefresh();
+  if (after) after();
 }
 
 function usersTabSaveUser() {
@@ -188,7 +268,14 @@ function usersTabSaveUser() {
   else if (editing) args.push("--generic");
   if (value("users-form-mode")) args.push(`--mode=${value("users-form-mode")}`);
   else if (editing) args.push("--clear-mode");
-  usersTabRun([args], NPDevI18n.tr(editing ? "saved user {name}" : "added user {name}", { name: name || id }), id);
+  if (value("users-form-theme")) args.push(`--theme=${value("users-form-theme")}`);
+  else if (editing) args.push("--clear-theme");
+  if (value("users-form-language")) args.push(`--language=${value("users-form-language")}`);
+  else if (editing) args.push("--clear-language");
+  usersTabRun([args], NPDevI18n.tr(editing ? "saved user {name}" : "added user {name}", { name: name || id }), id, () => {
+    usersApplyPersonal();
+    if (!editing) openKeysFor();   // a new user has no keys: the next step is the first one
+  });
 }
 
 function usersTabDeleteUser() {
@@ -322,10 +409,21 @@ function usersTabDeleteProfile(id) {
   usersTabRun([["profiles", "remove", id, "--detach"]], NPDevI18n.tr("deleted profile {name}", { name: profile.displayName }));
 }
 
+/** The next step for the user picked at the top: the KEYS tab, with the cursor on the key field. */
+function openKeysFor() {
+  aiShowView("providers");
+  usersEl("providers-form-key").focus();
+}
+
 function initUsersTab() {
+  // The theme names follow the language, and the card says "theme {name}" in it: draw both again when it changes.
+  document.addEventListener("npdev:lang-changed", () => {
+    usersFillAppearanceSelects();
+    usersTabRenderDetail();
+  });
   usersEl("users-new").addEventListener("click", () => usersTabOpenUserForm(true));
   usersEl("users-edit").addEventListener("click", () => usersTabOpenUserForm(false));
-  usersEl("users-open-keys").addEventListener("click", () => aiShowView("providers"));
+  usersEl("users-open-keys").addEventListener("click", openKeysFor);
   usersEl("users-form-save").addEventListener("click", usersTabSaveUser);
   usersEl("users-form-cancel").addEventListener("click", usersTabCloseUserForm);
   usersEl("users-form-delete").addEventListener("click", usersTabDeleteUser);

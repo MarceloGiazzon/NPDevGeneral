@@ -777,9 +777,10 @@
           <input type="text" id="prompter-appname" placeholder="my-app" autocomplete="off" style="width:100%">
         </label>
         <label class="subtitle" style="display:flex;gap:6px;align-items:center;margin-top:10px">
-          <input type="checkbox" id="prompter-include-context" style="width:auto">
+          <input type="checkbox" id="prompter-include-context" style="width:auto" aria-describedby="prompter-include-why">
           Include the current model as context (concepts, fields, flows)
         </label>
+        <p class="subtitle" id="prompter-include-why" style="margin:4px 0 0 22px" hidden></p>
       </div>
 
       <div class="pane" style="margin-top:14px">
@@ -1143,11 +1144,45 @@
         </p>
         <div id="providers-store" class="providers-store"></div>
       </details>
+      <!-- WHO. The user is picked in the top bar, next to the language (nav.js; users.js fills it). This one card is
+           that user -- or the default user, which is the main key: what it is, what it has, and the next step. -->
+      <div class="users-detail" id="users-detail">
+        <div class="users-detail-head">
+          <h3 aria-level="2" id="users-detail-name"></h3>
+          <span class="users-detail-sub" id="users-detail-sub"></span>
+        </div>
+        <div class="users-facts" id="users-user-info"></div>
+        <div class="users-actions">
+          <button class="btn" id="users-open-keys">ADD A KEY&#8230;</button>
+          <button class="btn ghost" id="users-edit">EDIT</button>
+          <button class="btn ghost" id="users-new">+ NEW USER</button>
+          <button class="btn ghost" id="users-form-delete">DELETE USER</button>
+        </div>
+      </div>
+
+      <div class="secrets-panel users-form" id="users-form-panel" hidden>
+        <h3 aria-level="2" id="users-form-title">NEW USER</h3>
+        <p class="secrets-note" id="users-form-note"></p>
+        <label>Name <input type="text" id="users-form-name" autocomplete="off" /></label>
+        <label>E-mail <input type="text" id="users-form-email" placeholder="the account it signs up with at the providers" autocomplete="off" /></label>
+        <label>Profile <select id="users-form-profile"></select></label>
+        <label>Theme <select id="users-form-theme" translate="no"></select></label>
+        <label>Language <select id="users-form-language" translate="no"></select></label>
+        <p class="secrets-note">The theme and the language are applied whenever this user is picked at the top. Its keys come next, in KEYS.</p>
+        <details class="ai-more">
+          <summary>More options</summary>
+          <label>Id <input type="text" id="users-form-id" placeholder="made from the name if left empty" autocomplete="off" /></label>
+          <label>Working mode <select id="users-form-mode"></select></label>
+        </details>
+        <button class="btn" id="users-form-save">SAVE USER</button>
+        <button class="btn ghost" id="users-form-cancel">CANCEL</button>
+      </div>
+
       <div class="packs-toolbar">
         <div class="tabbar" id="ai-views">
-          <button data-ai-view="users" class="active">USERS</button>
-          <button data-ai-view="providers">KEYS</button>
+          <button data-ai-view="providers" class="active">KEYS</button>
           <span class="ai-tab-sep">ADVANCED</span>
+          <button data-ai-view="profiles">PROFILES</button>
           <button data-ai-view="models">MODELS</button>
           <button data-ai-view="presets">PRESETS</button>
           <button data-ai-view="uses">USES</button>
@@ -1157,73 +1192,33 @@
       </div>
       <p class="ai-tab-hint" id="ai-tab-hint"></p>
 
-      <div class="ai-pane" data-ai-pane="users">
-        <div class="providers-whose">
-          <div class="providers-whose-title" id="users-whose-title">Users</div>
-          <div class="providers-people" id="users-people" role="group" aria-labelledby="users-whose-title"></div>
-          <div class="users-actions">
-            <button class="btn ghost" id="users-new">+ NEW USER</button>
-          </div>
+      <div class="ai-pane" data-ai-pane="profiles" hidden>
+        <p class="secrets-note">A profile is a type of user, defined by what it is for. It holds the AI work its users pay for.</p>
+        <div id="users-profiles-list"></div>
+        <div class="users-actions">
+          <button class="btn ghost" id="users-profile-new">+ NEW PROFILE</button>
         </div>
-
-        <div class="users-detail" id="users-detail">
-          <h3 aria-level="2" id="users-detail-name"></h3>
-          <div class="users-facts" id="users-user-info"></div>
-          <div class="users-actions">
-            <button class="btn" id="users-open-keys">ADD A KEY&#8230;</button>
-            <button class="btn ghost" id="users-edit">EDIT</button>
-            <button class="btn ghost" id="users-form-delete">DELETE USER</button>
-          </div>
-        </div>
-
-        <div class="secrets-panel users-form" id="users-form-panel" hidden>
-          <h3 aria-level="2" id="users-form-title">NEW USER</h3>
-          <p class="secrets-note" id="users-form-note"></p>
-          <label>Name <input type="text" id="users-form-name" autocomplete="off" /></label>
-          <label>E-mail <input type="text" id="users-form-email" placeholder="the account it signs up with at the providers" autocomplete="off" /></label>
-          <label>Profile <select id="users-form-profile"></select></label>
+        <div class="secrets-panel users-form" id="users-profile-panel" hidden>
+          <h3 aria-level="2">ADD OR EDIT A PROFILE</h3>
+          <p class="secrets-note" id="users-profile-note"></p>
+          <label>Name <input type="text" id="users-profile-name" autocomplete="off" /></label>
+          <label>Purpose <input type="text" id="users-profile-purpose" placeholder="what this kind of user is for" autocomplete="off" /></label>
+          <fieldset class="users-roles">
+            <legend>AI work its users pay for</legend>
+            <div id="users-profile-roles"></div>
+          </fieldset>
           <details class="ai-more">
             <summary>More options</summary>
-            <label>Id <input type="text" id="users-form-id" placeholder="made from the name if left empty" autocomplete="off" /></label>
-            <label>Working mode <select id="users-form-mode"></select></label>
+            <label>Id <input type="text" id="users-profile-id" placeholder="made from the name if left empty" autocomplete="off" /></label>
+            <label>Working mode <select id="users-profile-mode"></select></label>
           </details>
-          <button class="btn" id="users-form-save">SAVE USER</button>
-          <button class="btn ghost" id="users-form-cancel">CANCEL</button>
+          <button class="btn" id="users-profile-save">SAVE PROFILE</button>
+          <button class="btn ghost" id="users-profile-cancel">CANCEL</button>
         </div>
-
-        <details class="ai-more users-profiles" id="users-profiles">
-          <summary>Profiles (types of user)</summary>
-          <p class="secrets-note">A profile is a type of user, defined by what it is for. It holds the AI work its users pay for.</p>
-          <div id="users-profiles-list"></div>
-          <div class="users-actions">
-            <button class="btn ghost" id="users-profile-new">+ NEW PROFILE</button>
-          </div>
-          <div class="secrets-panel users-form" id="users-profile-panel" hidden>
-            <h3 aria-level="2">ADD OR EDIT A PROFILE</h3>
-            <p class="secrets-note" id="users-profile-note"></p>
-            <label>Name <input type="text" id="users-profile-name" autocomplete="off" /></label>
-            <label>Purpose <input type="text" id="users-profile-purpose" placeholder="what this kind of user is for" autocomplete="off" /></label>
-            <fieldset class="users-roles">
-              <legend>AI work its users pay for</legend>
-              <div id="users-profile-roles"></div>
-            </fieldset>
-            <details class="ai-more">
-              <summary>More options</summary>
-              <label>Id <input type="text" id="users-profile-id" placeholder="made from the name if left empty" autocomplete="off" /></label>
-              <label>Working mode <select id="users-profile-mode"></select></label>
-            </details>
-            <button class="btn" id="users-profile-save">SAVE PROFILE</button>
-            <button class="btn ghost" id="users-profile-cancel">CANCEL</button>
-          </div>
-        </details>
       </div>
 
-      <div class="secrets-columns" data-ai-pane="providers" hidden>
+      <div class="secrets-columns" data-ai-pane="providers">
         <div class="secrets-table">
-          <div class="providers-whose">
-            <div class="providers-whose-title" id="providers-whose-title">Whose keys</div>
-            <div class="providers-people" id="providers-people" role="group" aria-labelledby="providers-whose-title"></div>
-          </div>
           <div id="providers-list"></div>
         </div>
         <div class="secrets-panel">
@@ -1273,7 +1268,7 @@
           </label>
           <button class="btn" id="ai-prov-add">ADD PROVIDER</button>
 
-          <p class="secrets-note providers-gap" id="providers-export-user-note" hidden>Export uses the main keys: pick the main key in Whose keys first.</p>
+          <p class="secrets-note providers-gap" id="providers-export-user-note" hidden>Export uses the keys of the default user: pick the default user at the top first.</p>
           <div id="providers-export-block">
           <h3 aria-level="2" class="providers-gap">USE IN A GENERATED APP</h3>
           <p class="secrets-note">

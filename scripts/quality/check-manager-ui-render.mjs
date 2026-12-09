@@ -232,6 +232,23 @@ window.__TAURI__ = {
           window.__targetChoices = (window.__targetChoices || []).concat([args]);
           if (window.__chooseFails) throw "no verdict";
           return args.target === "google-ai-mode" ? F.relay.chosenBig : F.relay.chosen;
+        // The Prompter's app context (REG-379): a check puts one answer per app folder in window.__ctxAnswers, each
+        // { answer } or { error }, optionally with a delay in ms (the real command takes seconds on a running app).
+        case "prompter_app_context": {
+          (window.__ctxCalls = window.__ctxCalls || []).push(args.appDir);
+          const spec = (window.__ctxAnswers || {})[args.appDir];
+          if (!spec) return { appName: "", source: "none", context: null };
+          if (spec.delay) await new Promise((r) => setTimeout(r, spec.delay));
+          if (spec.error) throw spec.error;
+          return spec.answer;
+        }
+        // The Prompter's own prompt: like the real command, a CHANGE needs an app whose saved model is on this computer
+        // (window.__savedModels), and says so the real way when it is not.
+        case "relay_prompt": {
+          (window.__promptCalls = window.__promptCalls || []).push(args);
+          if (args.intent === "change" && !(window.__savedModels || []).includes(args.appDir)) throw "could not find this app's model";
+          return Object.assign({}, F.relay.prompt, { intent: args.intent });
+        }
         case "relay_prompt_attachment": {
           window.__attachmentCalls = (window.__attachmentCalls || []).concat([args]);
           if (window.__attachmentAnswer) return window.__attachmentAnswer;
@@ -805,25 +822,26 @@ await page.waitForTimeout(200);
 const settingsScreen = await page.$eval("main > section.screen:not([hidden])", (s) => s.id);
 check("opening a place shows its first screen", settingsScreen === "screen-providers", settingsScreen);
 
-// ---- AI users: the USERS tab (users and profiles = types of user, over `npdev ai users report`) --------------
+// ---- AI users: the user is picked in the top bar like the language; the AI screen shows ONE card for it -------------
 {
   const text = (selector) => page.$eval(selector, (e) => e.textContent.trim());
   const shown = (selector) => page.$eval(selector, (e) => !e.hidden && e.offsetParent !== null);
-  await page.evaluate(async () => { window.__aiScreen = true; window.__aiCalls = []; await providersRefresh(); });
+  await page.evaluate(async () => { window.__aiScreen = true; window.__aiCalls = []; await providersRefresh(); aiShowView("providers"); });
   const userCalls = () => page.evaluate(() => window.__aiCalls.filter((a) => a[0] === "users" || a[0] === "profiles").filter((a) => a[1] !== "report"));
   const clearCalls = () => page.evaluate(() => { window.__aiCalls = []; });
-  const chips = () => page.$$eval("#users-people button", (b) => b.map((x) => ({ person: x.dataset.person, pressed: x.getAttribute("aria-pressed"),
-    text: x.textContent.replace(/\s+/g, " ").trim() })));
-  const pick = async (user) => { await page.click(`#users-people [data-person="${user}"]`); await page.waitForTimeout(80); };
+  const options = () => page.$$eval("#user-picker option", (o) => o.map((x) => ({ value: x.value, text: x.textContent.trim() })));
+  const picked = () => page.$eval("#user-picker", (s) => s.value);
+  const pick = async (user) => { await page.selectOption("#user-picker", user); await page.waitForTimeout(80); };
   const noKeyFlag = (calls) => calls.every((c) => c.every((a) => !String(a).startsWith("--k")));
   const facts = () => page.$$eval("#users-user-info dt", (dts) => Object.fromEntries(dts.map((dt) => [dt.textContent.trim(), dt.nextElementSibling.textContent.trim()])));
   const openFold = (selector) => page.evaluate((s) => { document.querySelector(s).open = true; }, selector);
+  const focusId = () => page.evaluate(() => (document.activeElement && document.activeElement.id) || "");
 
   // The screen is light: the long explanation, the browser-AI switch and the rare tools are folded, one hint says what the tab is for.
   const tabs = await page.$$eval("#ai-views button", (b) => b.map((x) => x.textContent.trim() + (x.classList.contains("active") ? "*" : "")));
-  check("AI screen: USERS and KEYS are the main tabs, USERS shows first, and MODELS / PRESETS / USES sit under ADVANCED",
-    tabs.join(",") === "USERS*,KEYS,MODELS,PRESETS,USES" && (await text("#ai-views .ai-tab-sep")) === "ADVANCED"
-      && (await shown("#users-people")) && !(await shown("#providers-people")), tabs.join(","));
+  check("AI screen: KEYS is the main tab and shows first; PROFILES / MODELS / PRESETS / USES sit under ADVANCED",
+    tabs.join(",") === "KEYS*,PROFILES,MODELS,PRESETS,USES" && (await text("#ai-views .ai-tab-sep")) === "ADVANCED"
+      && (await shown('[data-ai-pane="providers"]')) && !(await shown('[data-ai-pane="profiles"]')), tabs.join(","));
   const folds = await page.evaluate(() => {
     const help = document.getElementById("ai-help");
     const state = { openWhenNoStore: help.open, storeBad: document.getElementById("providers-store").classList.contains("bad") };
@@ -835,48 +853,63 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
     state.h1 = document.querySelector("#screen-providers h1").textContent.replace(/\s+/g, " ").trim();
     return state;
   });
-  check("AI screen: the long explanation folds away unless the key store is unusable (then it opens itself); the browser-AI switch is folded; one sentence under the tabs says what USERS is for",
+  check("AI screen: the long explanation folds away unless the key store is unusable (then it opens itself); the browser-AI switch is folded; one sentence under the tabs says what KEYS is for",
     folds.storeBad === true && folds.openWhenNoStore === true && folds.openWhenStoreWorks === false && folds.relay === false
-      && /^Each user has its own AI accounts/.test(folds.hint) && folds.h1.includes("AI SETUP"), JSON.stringify(folds));
-  const people = await chips();
-  const chipText = (user) => (people.find((c) => c.person === user) || {}).text;
-  check("AI users: one button per user with its profile and key count, no e-mail; the main key is first and says when it is used",
-    people.map((c) => c.person).join(",") === ",app-builder,checker,guest,pack-builder"
-      && /^Main key Used when no user applies/.test(people[0].text)
-      && chipText("checker") === "Checker Checker 1 key saved"
-      && chipText("pack-builder") === "Pack builder Pack builder 2 keys saved",
-    people.map((c) => c.text).join(" | "));
-  check("AI users: a user with no profile says it is generic",
-    chipText("guest") === "Guest Generic (no profile) No keys yet", chipText("guest"));
-  check("AI users: the buttons form a named group and the main key starts pressed",
-    (await page.$eval("#users-people", (g) => g.getAttribute("role") === "group" && !!document.getElementById(g.getAttribute("aria-labelledby")))) === true
-      && people.map((c) => c.pressed).join(",") === "true,false,false,false,false", people.map((c) => c.pressed).join(","));
-  check("AI users: nothing is being edited at first -- both forms are closed and the profiles are folded",
-    !(await shown("#users-form-panel")) && !(await shown("#users-profile-panel")) && (await page.$eval("#users-profiles", (d) => d.open)) === false, "");
+      && /^The AI services, and the key the user picked at the top/.test(folds.hint) && folds.h1.includes("AI SETUP"), JSON.stringify(folds));
+
+  // WHO: a select in the top bar, beside the language -- the default user first, then every user, then "+ New user…".
+  const choices = await options();
+  const bar = await page.evaluate(() => {
+    const select = document.getElementById("user-picker");
+    const language = document.getElementById("lang-picker");
+    return { inTools: !!select.closest(".tabs .nav-tools"), beforeLanguage: !!(select.compareDocumentPosition(language) & Node.DOCUMENT_POSITION_FOLLOWING),
+      name: select.getAttribute("aria-label"), tag: select.tagName };
+  });
+  check("AI users: the user is a select in the top bar before the language -- the default user first, then each user, then + New user…",
+    choices.map((c) => c.value).join(",") === ",app-builder,checker,guest,pack-builder,+new"
+      && choices[0].text === "(default user)" && choices[choices.length - 1].text === "+ New user…"
+      && choices.find((c) => c.value === "checker").text === "Checker" && (await picked()) === ""
+      && bar.tag === "SELECT" && bar.inTools && bar.beforeLanguage && bar.name === "User",
+    JSON.stringify([choices, bar]));
+  check("AI users: nothing is being edited at first -- the user form is closed",
+    !(await shown("#users-form-panel")), "");
+
+  // The default user: nobody in particular, no EDIT and no DELETE, but NEW USER is offered.
+  check("AI users: the default user's card says it is nobody in particular and offers NEW USER, not EDIT or DELETE",
+    (await text("#users-detail-name")) === "(default user)" && !(await shown("#users-detail-sub"))
+      && (await text("#users-user-info p")).startsWith("Nobody in particular")
+      && !(await shown("#users-edit")) && !(await shown("#users-form-delete")) && (await shown("#users-new")), "");
 
   // The card of the picked user: what it is, which keys it has, what it is for -- and the next step as the main button.
   await pick("guest");
   const guestButton = await page.$eval("#users-open-keys", (b) => ({ text: b.textContent.trim(), ghost: b.classList.contains("ghost") }));
   const guestFacts = await facts();
-  check("AI users: a user with no key shows 'none yet' and ADD A KEY as the main button",
-    guestFacts.Keys === "none yet" && guestFacts.Profile === "Generic (no profile)" && guestFacts["E-mail"] === "not set"
-      && guestFacts["Used for"] === "nothing yet" && guestButton.text === "ADD A KEY…" && guestButton.ghost === false, JSON.stringify([guestFacts, guestButton]));
+  check("AI users: a user with no key shows 'none yet' and ADD A KEY as the main button; no profile says generic",
+    guestFacts.Keys === "none yet" && (await text("#users-detail-sub")) === "Generic (no profile)" && guestFacts["E-mail"] === "not set"
+      && guestFacts["Used for"] === "nothing yet" && guestButton.text === "ADD A KEY…" && guestButton.ghost === false
+      && !("Window" in guestFacts), JSON.stringify([guestFacts, guestButton]));
   await pick("checker");
   const checkerFacts = await facts();
   const checkerButton = await page.$eval("#users-open-keys", (b) => ({ text: b.textContent.trim(), ghost: b.classList.contains("ghost") }));
   check("AI users: the picked user's card names its profile, e-mail, the providers it has a key for and what it is used for",
-    (await text("#users-detail-name")) === "Checker" && checkerFacts.Profile === "Checker" && checkerFacts["E-mail"] === "checker@example.com"
+    (await text("#users-detail-name")) === "Checker" && (await text("#users-detail-sub")) === "Checker" && checkerFacts["E-mail"] === "checker@example.com"
       && checkerFacts.Keys === "OpenRouter (':free' models only)" && checkerFacts["Used for"] === "AI review, AI tester"
       && checkerButton.text === "MANAGE KEYS…" && checkerButton.ghost === true, JSON.stringify([checkerFacts, checkerButton]));
-  check("AI users: the card offers EDIT and DELETE for a user",
-    (await shown("#users-edit")) && (await shown("#users-form-delete")), "");
+  check("AI users: the card offers EDIT, NEW USER and DELETE for a user",
+    (await shown("#users-edit")) && (await shown("#users-new")) && (await shown("#users-form-delete")), "");
   await page.screenshot({ path: path.join(OUT, "ai-users.png"), fullPage: true });
 
+  // PROFILES (types of user) live under ADVANCED.
+  await page.click('#ai-views [data-ai-view="profiles"]');
+  check("AI users: PROFILES opens its own pane and says what a profile is",
+    (await shown('[data-ai-pane="profiles"]')) && !(await shown('[data-ai-pane="providers"]')) && /^A profile is a type of user/.test(await text("#ai-tab-hint")), "");
   const profileRows = await page.$$eval("#users-profiles-list tbody tr", (rows) => rows.map((r) => r.textContent.replace(/\s+/g, " ").trim()));
   check("AI users: the profiles are listed with their purpose, the work they are used for and their users",
     profileRows.length === 4 && profileRows[0].startsWith("App builder") && profileRows[0].includes("Builds apps: the Prompter") && profileRows[0].includes("Scrap assistant")
       && profileRows[1].includes("Reviews and tests what the others build") && profileRows[1].includes("AI review") && profileRows[1].includes("AI tester")
       && /Seeder.*nothing yet.*no users yet/.test(profileRows[3]), profileRows.join(" | "));
+  await page.screenshot({ path: path.join(OUT, "ai-profiles.png"), fullPage: true });
+  await page.click('#ai-views [data-ai-view="providers"]');
 
   // Edit: the form opens with the user's values; the id is under "More options" and cannot change.
   await page.click("#users-edit");
@@ -885,21 +918,27 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
     id: document.getElementById("users-form-id").value, idLocked: document.getElementById("users-form-id").disabled,
     name: document.getElementById("users-form-name").value, email: document.getElementById("users-form-email").value,
     profile: document.getElementById("users-form-profile").value, mode: document.getElementById("users-form-mode").value,
+    theme: document.getElementById("users-form-theme").value, language: document.getElementById("users-form-language").value,
+    themes: [...document.getElementById("users-form-theme").options].map((o) => o.value).join(","),
+    themeLabels: [...document.getElementById("users-form-theme").options].map((o) => o.textContent).slice(0, 3).join("|"),
+    languages: [...document.getElementById("users-form-language").options].map((o) => o.value).join(","),
     profiles: [...document.getElementById("users-form-profile").options].map((o) => o.value).join(","),
     profileLabels: [...document.getElementById("users-form-profile").options].map((o) => o.textContent).join("|"),
     idFolded: !document.getElementById("users-form-id").closest("details").open,
   }));
-  check("AI users: EDIT opens the form with the user's values; the profile menu offers generic first and names (no ids); id and mode are folded",
+  check("AI users: EDIT opens the form with the user's values; the profile menu offers generic first and names (no ids); the theme and language menus offer 'keep the current'; id and mode are folded",
     (await shown("#users-form-panel")) && formState.title === "EDIT USER" && formState.note === "Editing Checker."
       && formState.id === "checker" && formState.idLocked && formState.name === "Checker" && formState.email === "checker@example.com"
       && formState.profile === "check" && formState.mode === "" && formState.profiles === ",app,check,pack,seed"
-      && formState.profileLabels === "(generic: no profile)|App builder|Checker|Pack builder|Seeder" && formState.idFolded,
+      && formState.profileLabels === "(generic: no profile)|App builder|Checker|Pack builder|Seeder" && formState.idFolded
+      && formState.theme === "" && formState.language === "" && formState.languages === ",en,pt"
+      && formState.themes.startsWith(",npdev-dark,npdev-light") && formState.themeLabels.startsWith("(keep the current theme)|Dark|Light"),
     JSON.stringify(formState));
   await page.screenshot({ path: path.join(OUT, "ai-users-edit.png"), fullPage: true });
   await page.click("#users-form-cancel");
   check("AI users: CANCEL closes the form and sends nothing", !(await shown("#users-form-panel")) && (await userCalls()).length === 0, "");
 
-  // Edit again and save: a changed name, a cleared e-mail, generic (no profile), a mode of its own.
+  // Edit again and save: a changed name, a cleared e-mail, generic (no profile), a mode of its own; no theme or language stays none.
   await clearCalls();
   await page.click("#users-edit");
   await page.fill("#users-form-name", "Check bot");
@@ -911,7 +950,7 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
   await page.waitForTimeout(250);
   let sent = await userCalls();
   check("AI users: saving an edit is one `users set` with the changes as single --name= style arguments and no key flag",
-    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "set", "checker", "--name=Check bot", "--clear-email", "--generic", "--mode=technical"]) && noKeyFlag(sent),
+    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "set", "checker", "--name=Check bot", "--clear-email", "--generic", "--mode=technical", "--clear-theme", "--clear-language"]) && noKeyFlag(sent),
     JSON.stringify(sent));
   check("AI users: the status line says what was saved and the form closes", (await text("#providers-status")) === "saved user Check bot" && !(await shown("#users-form-panel")), await text("#providers-status"));
 
@@ -919,8 +958,10 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
   await clearCalls();
   await page.click("#users-new");
   const fresh = await page.evaluate(() => ({ title: document.getElementById("users-form-title").textContent, id: document.getElementById("users-form-id").value,
-    idLocked: document.getElementById("users-form-id").disabled, name: document.getElementById("users-form-name").value }));
-  check("AI users: NEW USER opens an empty form whose id is not locked", (await shown("#users-form-panel")) && fresh.title === "NEW USER" && fresh.id === "" && !fresh.idLocked && fresh.name === "", JSON.stringify(fresh));
+    idLocked: document.getElementById("users-form-id").disabled, name: document.getElementById("users-form-name").value,
+    theme: document.getElementById("users-form-theme").value, language: document.getElementById("users-form-language").value }));
+  check("AI users: NEW USER opens an empty form whose id is not locked and whose theme and language keep the current ones",
+    (await shown("#users-form-panel")) && fresh.title === "NEW USER" && fresh.id === "" && !fresh.idLocked && fresh.name === "" && fresh.theme === "" && fresh.language === "", JSON.stringify(fresh));
   await page.fill("#users-form-name", "Night Owl é");
   await page.selectOption("#users-form-profile", "seed");
   await page.click("#users-form-save");
@@ -928,23 +969,44 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
   sent = await userCalls();
   check("AI users: a new user needs only a name -- its id is made from it (night-owl-e), the profile is optional",
     sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "add", "night-owl-e", "--name=Night Owl é", "--profile=seed"]) && noKeyFlag(sent), JSON.stringify(sent));
+  check("AI users: after a new user is saved the next step is its first key: the KEYS pane with the cursor on the key field",
+    (await shown('[data-ai-pane="providers"]')) && (await focusId()) === "providers-form-key" && !(await shown("#users-form-panel")), await focusId());
   await clearCalls();
   await page.click("#users-new");
   await openFold("#users-form-panel details");
   await page.fill("#users-form-id", "seeder");
   await page.fill("#users-form-name", "-Seeder");
   await page.fill("#users-form-email", "seeder@example.com");
+  await page.selectOption("#users-form-theme", "npdev-light");
+  await page.selectOption("#users-form-language", "pt");
   await page.click("#users-form-save");
   await page.waitForTimeout(250);
   sent = await userCalls();
-  check("AI users: an id typed under More options wins; a name with a leading dash is one --name= value",
-    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "add", "seeder", "--name=-Seeder", "--email=seeder@example.com"]) && noKeyFlag(sent), JSON.stringify(sent));
+  check("AI users: an id typed under More options wins; a name with a leading dash is one --name= value; a theme and a language travel as --theme= and --language=",
+    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "add", "seeder", "--name=-Seeder", "--email=seeder@example.com", "--theme=npdev-light", "--language=pt"]) && noKeyFlag(sent), JSON.stringify(sent));
   await clearCalls();
   await page.click("#users-new");
   await page.click("#users-form-save");
   check("AI users: a user with no name and no id is refused in plain words and nothing is sent",
     (await text("#providers-status")) === "a user needs a name" && (await userCalls()).length === 0, await text("#providers-status"));
   await page.click("#users-form-cancel");
+
+  // "+ New user…" in the top-bar select is the same form, and the select stays on the user in use.
+  await pick("pack-builder");
+  await pick("+new");
+  check("AI users: '+ New user…' in the top bar opens the empty NEW USER form and the select stays on the user in use",
+    (await shown("#users-form-panel")) && (await text("#users-form-title")) === "NEW USER" && (await picked()) === "pack-builder"
+      && (await text("#users-detail-name")) === "Pack builder", `${await picked()} / ${await text("#users-detail-name")}`);
+  await page.click("#users-form-cancel");
+  await pick("");
+  check("AI users: picking another user in the top bar closes a form that was open for the first",
+    await (async () => {
+      await pick("checker");
+      await page.click("#users-edit");
+      const open = await shown("#users-form-panel");
+      await pick("guest");
+      return open && !(await shown("#users-form-panel"));
+    })(), "");
 
   // Delete: a question first, and the keys are named in it.
   await pick("checker");
@@ -959,15 +1021,12 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
   await page.click("#users-form-delete");
   await page.waitForTimeout(250);
   sent = await userCalls();
-  check("AI users: a Yes is one `users remove` and the main key is picked again",
-    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "remove", "checker"])
-      && (await page.$eval('#users-people [data-person=""]', (b) => b.getAttribute("aria-pressed"))) === "true", JSON.stringify(sent));
-  check("AI users: the main key's card has neither EDIT nor DELETE and says it is not a user",
-    !(await shown("#users-edit")) && !(await shown("#users-form-delete")) && (await text("#users-user-info p")).startsWith("The main key is not a user"), "");
+  check("AI users: a Yes is one `users remove` and the default user is picked again",
+    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(["users", "remove", "checker"]) && (await picked()) === ""
+      && (await text("#users-detail-name")) === "(default user)", JSON.stringify(sent));
 
-  // Profiles: folded; unfold, edit one (take a role from another profile, give one up), then new, then delete.
-  await page.click("#users-profiles > summary");
-  check("AI users: the profiles open on request", await page.$eval("#users-profiles", (d) => d.open), "");
+  // Profiles: under ADVANCED; edit one (take a role from another profile, give one up), then new, then delete.
+  await page.click('#ai-views [data-ai-view="profiles"]');
   await page.click('[data-users-profile-edit="check"]');
   const profForm = await page.evaluate(() => ({
     shown: !document.getElementById("users-profile-panel").hidden,
@@ -1020,51 +1079,58 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
       && JSON.stringify(sent) === JSON.stringify([["profiles", "remove", "check", "--detach"]]), JSON.stringify(sent));
   await page.evaluate(() => { window.confirm = window.__realConfirm; });
 
-  // The next step: the card's main button leads to the KEYS pane with the same user still picked.
+  // The next step: the card's main button leads back to KEYS with the same user still picked and the cursor on the key field.
   await pick("pack-builder");
+  await page.click('#ai-views [data-ai-view="profiles"]');
   await page.click("#users-open-keys");
   await page.waitForTimeout(100);
-  check("AI users: the card's key button opens the KEYS pane with the same user picked, and the hint changes with the tab",
-    (await shown("#providers-people")) && !(await shown("#users-people"))
-      && (await page.$eval('#providers-people [data-person="pack-builder"]', (b) => b.getAttribute("aria-pressed"))) === "true"
-      && /^The AI services, and the key the picked user has/.test(await text("#ai-tab-hint")), "");
+  check("AI users: the card's key button opens the KEYS pane with the same user picked and the cursor on the key field, and the hint changes with the tab",
+    (await shown('[data-ai-pane="providers"]')) && (await picked()) === "pack-builder" && (await focusId()) === "providers-form-key"
+      && /^The AI services, and the key the user picked at the top/.test(await text("#ai-tab-hint")), `${await picked()} / ${await focusId()}`);
+
+  // The theme and the language a user carries show on its card and are applied when it is picked.
+  const originalTheme = await page.evaluate(() => NPDevAppearance.state.appearance.theme_id);
+  await page.evaluate(() => { const u = providersUsers.find((x) => x.user === "checker"); u.theme = "npdev-light"; u.language = "pt"; });
+  await pick("checker");
+  await page.waitForTimeout(250);
+  const applied = await page.evaluate(() => ({ lang: document.documentElement.lang, theme: NPDevAppearance.state.appearance.theme_id }));
+  check("AI users: picking a user that carries a theme and a language applies both",
+    applied.lang === "pt" && applied.theme === "npdev-light", JSON.stringify(applied));
+  await page.selectOption("#lang-picker", "en");
+  await page.waitForTimeout(250);
+  const windowFact = (await facts()).Window;
+  check("AI users: the card says which theme and language the user carries", windowFact === "theme Light, language Português", windowFact);
+  await page.evaluate(async (theme) => { const u = providersUsers.find((x) => x.user === "checker"); delete u.theme; delete u.language; await NPDevAppearance.choose(theme); }, originalTheme);
+  await pick("pack-builder");
 
   await page.selectOption("#lang-picker", "pt");
   await page.waitForTimeout(250);
-  await page.evaluate(() => aiShowView("users"));
-  await page.waitForTimeout(150);
   const ptTabs = await page.$$eval("#ai-views button", (b) => b.map((x) => x.textContent.trim()).join(","));
-  const ptChips = await page.$$eval("#users-people button", (b) => b.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join(" | "));
+  const ptOptions = await options();
   const ptFacts = await facts();
-  const ptButtons = `${await text("#users-open-keys")} / ${await text("#users-edit")} / ${await text("#users-new")} / ${await text("#users-profiles > summary")}`;
+  const ptButtons = `${await text("#users-open-keys")} / ${await text("#users-edit")} / ${await text("#users-new")}`;
   const ptHead = `${await text("#screen-providers h1")} / ${await text("#ai-help > summary")} / ${await text("#ai-tab-hint")}`;
-  check("AI users: the tabs, the cards, the facts and the buttons read in Portuguese",
-    ptTabs === "USUÁRIOS,CHAVES,MODELOS,PREDEFINIÇÕES,USOS" && ptChips.includes("Genérico (sem perfil)")
-      && ptFacts.Perfil === "Pack builder" && ptFacts["Serve para"] === "Benchmark (escrever packs)" && ptFacts.Chaves === "Google Gemini (AI Studio free tier), Groq (free tier)"
-      && ptButtons === "GERENCIAR CHAVES… / EDITAR / + NOVO USUÁRIO / Perfis (tipos de usuário)"
-      && ptHead.includes("CONFIGURAÇÃO DA IA") && ptHead.includes("Como isto funciona") && ptHead.includes("Cada usuário tem as próprias contas"),
-    `${ptTabs} // ${ptChips} // ${JSON.stringify(ptFacts)} // ${ptButtons} // ${ptHead}`);
+  const ptName = await page.$eval("#user-picker", (s) => s.getAttribute("aria-label"));
+  check("AI users: the top-bar select, the tabs, the card, the facts and the buttons read in Portuguese",
+    ptTabs === "CHAVES,PERFIS,MODELOS,PREDEFINIÇÕES,USOS" && ptOptions[0].text === "(usuário padrão)" && ptOptions[ptOptions.length - 1].text === "+ Novo usuário…"
+      && ptName === "Usuário" && (await text("#users-detail-sub")) === "Pack builder"
+      && ptFacts["Serve para"] === "Benchmark (escrever packs)" && ptFacts.Chaves === "Google Gemini (AI Studio free tier), Groq (free tier)"
+      && ptButtons === "GERENCIAR CHAVES… / EDITAR / + NOVO USUÁRIO"
+      && ptHead.includes("CONFIGURAÇÃO DA IA") && ptHead.includes("Como isto funciona") && ptHead.includes("o usuário escolhido no topo"),
+    `${ptTabs} // ${JSON.stringify(ptOptions)} // ${ptName} // ${JSON.stringify(ptFacts)} // ${ptButtons} // ${ptHead}`);
   await page.selectOption("#lang-picker", "en");
   await page.waitForTimeout(200);
-  await page.evaluate(() => { window.__aiScreen = false; providersPick(""); aiShowView("users"); });
+  await page.evaluate(() => { window.__aiScreen = false; providersPick(""); aiShowView("providers"); });
 }
 
-// ---- AI providers: Whose keys (the selector over `npdev ai users report`) -------------------------------------
+// ---- AI providers: whose keys (the user picked in the top bar, over `npdev ai users report`) -------------------------
 {
   await page.evaluate(async () => { window.__aiScreen = true; window.__providerCalls = []; await providersRefresh(); aiShowView("providers"); });
-  // One visible button per person (a closed drop-down hid the users): the main key first, then each user.
-  const chips = () => page.$$eval("#providers-people button", (b) => b.map((x) => ({ person: x.dataset.person, pressed: x.getAttribute("aria-pressed"),
-    text: x.textContent.replace(/\s+/g, " ").trim() })));
-  const pick = async (user) => { await page.click(`#providers-people [data-person="${user}"]`); await page.waitForTimeout(80); };
-  const people = await chips();
-  const chipText = (user) => (people.find((c) => c.person === user) || {}).text;
-  check("AI providers: Whose keys shows one button for the main key, then one per user with its key count",
-    people.length === 5 && people[0].person === "" && /^Main key/.test(people[0].text) && chipText("pack-builder") === "Pack builder 2 keys saved"
-      && chipText("checker") === "Checker 1 key saved" && /No keys yet$/.test(people[0].text),
-    people.map((c) => c.text).join(" | "));
-  check("AI providers: the buttons form a named group and the main key starts pressed",
-    (await page.$eval("#providers-people", (g) => g.getAttribute("role") === "group" && !!document.getElementById(g.getAttribute("aria-labelledby")))) === true
-      && people.map((c) => c.pressed).join(",") === "true,false,false,false,false", people.map((c) => c.pressed).join(","));
+  const pick = async (user) => { await page.selectOption("#user-picker", user); await page.waitForTimeout(80); };
+  const options = () => page.$$eval("#user-picker option", (o) => o.map((x) => ({ value: x.value, text: x.textContent.trim() })));
+  const cardKeys = () => page.$$eval("#users-user-info dt", (dts) => Object.fromEntries(dts.map((dt) => [dt.textContent.trim(), dt.nextElementSibling.textContent.trim()]))).then((f) => f.Keys);
+  check("AI providers: the default user starts picked and its card says it has no keys yet",
+    (await page.$eval("#user-picker", (s) => s.value)) === "" && (await cardKeys()) === "none yet", await cardKeys());
   const badge = (id) => page.evaluate((provider) => {
     const button = document.querySelector(`#providers-list [data-providers-pick="${provider}"]`);
     return button ? button.closest("tr").querySelector(".secrets-badge").textContent.trim() : null;
@@ -1072,7 +1138,7 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
   const text = (selector) => page.$eval(selector, (e) => e.textContent.trim());
   const shown = (selector) => page.$eval(selector, (e) => !e.hidden && e.offsetParent !== null);
 
-  check("AI providers: the main key keeps the export section", (await shown("#providers-export-block")) && !(await shown("#providers-export-user-note")), "");
+  check("AI providers: the default user keeps the export section", (await shown("#providers-export-block")) && !(await shown("#providers-export-user-note")), "");
   const rowIds = () => page.$$eval("#providers-list [data-providers-pick]", (b) => b.map((x) => x.dataset.providersPick));
   const toggleText = () => page.$eval("#providers-paid-toggle", (b) => b.textContent.trim()).catch(() => null);
   const mainRows = await rowIds();
@@ -1165,9 +1231,10 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
   await pick("pack-builder");
   await page.selectOption("#lang-picker", "pt");
   await page.waitForTimeout(250);
-  const ptWhose = `${await text("#providers-whose-title")} / ${chipText ? await text('#providers-people [data-person=""]') : ""} / ${await text('#providers-people [data-person="pack-builder"]')}`;
-  check("AI providers: Whose keys and its explanation read in Portuguese",
-    ptWhose.includes("De quem são as chaves") && ptWhose.includes("Chave principal") && ptWhose.includes("2 chaves guardadas"), ptWhose);
+  const ptTop = await options();
+  const ptWhose = `${ptTop[0].text} / ${ptTop[ptTop.length - 1].text} / ${await text("#users-detail-name")} / ${await text("#users-detail-sub")}`;
+  check("AI providers: the top-bar user select and the picked user's card read in Portuguese",
+    ptWhose === "(usuário padrão) / + Novo usuário… / Pack builder / Pack builder", ptWhose);
   check("AI providers: the paid-providers button reads in Portuguese", (await toggleText()) === "Mostrar provedores pagos (4)", await toggleText());
   await page.selectOption("#lang-picker", "en");
   await page.waitForTimeout(200);
@@ -1176,7 +1243,7 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
   const usesNotes = await page.$$eval("#ai-uses-list tbody tr", (rows) => rows.map((r) => [r.querySelector("b").textContent, (r.querySelector(".providers-train.yes") || {}).textContent || ""]));
   check("AI uses: a feature whose fallback chain reaches a provider that trains on prompts says which one",
     usesNotes.length === 4 && usesNotes.every(([, note]) => note === "may train on prompts: gemini"), JSON.stringify(usesNotes));
-  await page.evaluate(() => { window.__aiScreen = false; aiShowView("users"); });
+  await page.evaluate(() => { window.__aiScreen = false; aiShowView("providers"); });
 }
 await page.selectOption("#lang-picker", "pt");
 await page.waitForTimeout(200);
@@ -2186,6 +2253,143 @@ await page.screenshot({ path: path.join(OUT, "workspace.png"), fullPage: false }
   await page.evaluate(() => { window.__relayAborts = []; window.__applyAnswer = null; window.__npdevMonitorApps = window.__keepMonitorApps; });
   await page.click("#browserai-again");
   await page.waitForTimeout(250);
+
+  // REG-379: the Prompter's "Include the current model" box. A CHANGE can only be asked for an app whose own saved model is
+  // on this computer; for an app whose model was only read from the running app (app-tree.json) or only named (info.json)
+  // the box used to stay ticked and change nothing (the prompt was a new-app one), the note spoke in file names, and
+  // Generate pressed while the app's context was still being read answered "could not find this app's model".
+  {
+    const D = { model: "D:\\Apps\\model-app\\App", tree: "D:\\Apps\\tree-app\\App", names: "D:\\Apps\\names-app\\App", none: "D:\\Apps\\none-app\\App" };
+    await page.evaluate((D) => {
+      window.NPDevWorkspace.clear();
+      window.__keepAppsForPrompter = window.__npdevMonitorApps;
+      const model = { namespace: "shop", concepts: [{ name: "Product", fields: [{ name: "priceCents" }] }] };
+      window.__ctxAnswers = {
+        [D.model]: { answer: { appName: "shop", source: "model.json", modelPath: "D:\\Apps\\model-app\\Input\\model.json", context: model } },
+        [D.tree]: { answer: { appName: "tree-shop", source: "app-tree.json", context: model } },
+        [D.names]: { answer: { appName: "names-shop", source: "info.json", context: { dbEngine: "h2", concepts: [{ name: "Product" }], flows: [] } } },
+        [D.none]: { answer: { appName: "", source: "none", context: null } },
+      };
+      window.__savedModels = [D.model];   // only this app has a model.json beside it
+      window.__ctxCalls = []; window.__promptCalls = [];
+      window.__npdevMonitorApps = () => Object.entries(D).map(([k, dir]) => ({ name: k + "-app", appDir: dir, isAppRoot: true, health: "stopped" }));
+    }, D);
+    await page.evaluate(() => window.__npdevShowScreen("prompter"));
+    await page.evaluate(() => window.__npdevRefreshPrompter());
+    const settledContext = () => page.waitForFunction(() => !prompterState.contextLoading, null, { timeout: 5000 });
+    const pick = async (dir) => { await page.selectOption("#prompter-app", dir); await settledContext(); await page.waitForTimeout(120); };
+    const view = () => page.evaluate(() => ({
+      picker: document.getElementById("prompter-app").value,
+      note: document.getElementById("prompter-context").textContent,
+      why: document.getElementById("prompter-include-why").hidden ? "" : document.getElementById("prompter-include-why").textContent,
+      boxChecked: document.getElementById("prompter-include-context").checked,
+      boxDisabled: document.getElementById("prompter-include-context").disabled,
+      generateDisabled: document.getElementById("prompter-generate").disabled,
+      copyDisabled: document.getElementById("prompter-copy").disabled,
+      appName: document.getElementById("prompter-appname").value,
+      source: prompterState.context ? prompterState.context.source : null,
+    }));
+    const compose = async () => {
+      await page.evaluate(() => { window.__promptCalls = []; document.getElementById("prompter-ask").value = "add a Priority field"; document.getElementById("prompter-prompt").textContent = ""; });
+      await page.click("#prompter-generate");
+      await page.waitForFunction(() => window.__promptCalls.length >= 1 && document.getElementById("prompter-status").textContent !== "composing…", null, { timeout: 5000 });
+      return page.evaluate(() => ({ calls: window.__promptCalls.map((c) => ({ intent: c.intent, appDir: c.appDir })), status: document.getElementById("prompter-status").textContent,
+        promptChars: document.getElementById("prompter-prompt").textContent.length }));
+    };
+    const MODEL_NOTE = "Using this app's saved model.";
+    const TREE_NOTE = "The full model of this app was read from the running app.";
+    const TREE_WHY = "This computer has no saved copy of this app's model to change, so the prompt will ask for a new app.";
+    const NAMES_NOTE = "Only the names of this app's parts are known, not their fields.";
+    const NAMES_WHY = "Without the fields a change cannot be asked for, so the prompt will ask for a new app.";
+    const NONE_NOTE = "no model context available (start the app for a fuller prompt) — composing still works";
+
+    await pick(D.model);
+    let v = await view(); let c = await compose();
+    const modelView = v;
+    check("Prompter: an app whose own saved model is on this computer -- the box is ticked and on, the note says so in words, and Generate asks for a CHANGE to that app",
+      v.boxChecked && !v.boxDisabled && v.note === MODEL_NOTE && v.why === "" && v.appName === "shop" &&
+      c.calls.length === 1 && c.calls[0].intent === "change" && c.calls[0].appDir === D.model && !/could not/.test(c.status) && c.promptChars > 0, JSON.stringify({ v, c }));
+    await page.evaluate(() => { document.getElementById("prompter-include-context").click(); });
+    c = await compose();
+    check("Prompter: unticking the box keeps the model on this machine -- a NEW app, no app folder sent",
+      c.calls.length === 1 && c.calls[0].intent === "create" && c.calls[0].appDir === null && !/could not/.test(c.status), JSON.stringify(c));
+
+    await pick(D.tree);
+    v = await view(); c = await compose();
+    const treeView = v;
+    check("Prompter: an app whose model was only read from the running app (no saved copy here) -- the box is UNticked and off, the reason is in words, and Generate asks for a NEW app (the ticked box that silently did nothing is gone)",
+      !v.boxChecked && v.boxDisabled && v.note === TREE_NOTE && v.why === TREE_WHY && v.source === "app-tree.json" &&
+      c.calls.length === 1 && c.calls[0].intent === "create" && c.calls[0].appDir === null && !/could not/.test(c.status) && c.promptChars > 0, JSON.stringify({ v, c }));
+
+    await pick(D.names);
+    v = await view(); c = await compose();
+    const namesView = v;
+    check("Prompter: an app of which only the names are known -- the box is UNticked and off, the reason is in words, and Generate asks for a NEW app",
+      !v.boxChecked && v.boxDisabled && v.note === NAMES_NOTE && v.why === NAMES_WHY && v.source === "info.json" &&
+      c.calls.length === 1 && c.calls[0].intent === "create" && c.calls[0].appDir === null && !/could not/.test(c.status), JSON.stringify({ v, c }));
+
+    await pick(D.none);
+    v = await view(); c = await compose();
+    check("Prompter: an app with no model context at all -- the box is unticked and off, and composing still works as a NEW app",
+      !v.boxChecked && v.boxDisabled && v.note === NONE_NOTE && c.calls.length === 1 && c.calls[0].intent === "create" && !/could not/.test(c.status), JSON.stringify({ v, c }));
+
+    check("Prompter: what the person reads about the context never names a file (no .json anywhere in the notes or reasons)",
+      ![modelView, treeView, namesView, v].some((s) => /\.json|app-tree|\binfo\b/i.test(s.note + " " + s.why)), JSON.stringify([modelView.note, treeView.note, treeView.why, namesView.note, namesView.why]));
+
+    // the race: the app is picked, its context is still being read, and Generate is pressed
+    await pick(D.model);
+    await page.evaluate((d) => { window.__ctxAnswers[d].delay = 900; window.__promptCalls = []; }, D.tree);
+    await page.selectOption("#prompter-app", D.tree);
+    await page.waitForTimeout(150);
+    const during = await view();
+    const heldContext = await page.evaluate(() => ({ source: prompterState.context ? prompterState.context.source : null, dir: prompterState.contextDir }));
+    await page.evaluate(() => {
+      document.getElementById("prompter-ask").value = "add a Priority field";
+      document.getElementById("prompter-prompt").textContent = "";
+      document.getElementById("prompter-generate").click();   // a disabled button does nothing
+      window.__earlyCompose = buildPrompterPrompt();            // what Send, the loop and Copy do
+    });
+    await page.waitForTimeout(250);
+    const callsWhileReading = await page.evaluate(() => window.__promptCalls.length);
+    await page.evaluate(() => window.__earlyCompose);
+    await settledContext();
+    const after = await view();
+    const afterCalls = await page.evaluate(() => ({ calls: window.__promptCalls.map((c) => ({ intent: c.intent, appDir: c.appDir })), status: document.getElementById("prompter-status").textContent }));
+    check("Prompter: while an app's context is being read, Generate and Copy are off and the old app's context is gone",
+      during.generateDisabled && during.copyDisabled && heldContext.source === null && heldContext.dir === null && !during.boxChecked && during.boxDisabled, JSON.stringify({ during, heldContext }));
+    check("Prompter: nothing is composed while the context is still being read, and once it is, the prompt is for the app now picked (a NEW app here) -- never 'could not find this app's model'",
+      callsWhileReading === 0 && afterCalls.calls.length === 1 && afterCalls.calls[0].intent === "create" && afterCalls.calls[0].appDir === null &&
+      !/could not/.test(afterCalls.status) && !after.generateDisabled && !after.copyDisabled && after.source === "app-tree.json", JSON.stringify({ callsWhileReading, afterCalls, after }));
+
+    // two picks in a row: the slow answer to the first must not overwrite the second's
+    await pick(D.model);
+    await page.evaluate((d) => { window.__ctxAnswers[d].delay = 900; }, D.tree);
+    await page.selectOption("#prompter-app", D.tree);
+    await page.waitForTimeout(100);
+    await page.selectOption("#prompter-app", D.names);
+    await page.waitForTimeout(1300);
+    v = await view();
+    check("Prompter: a slow answer for an app picked earlier does not overwrite the app picked last (its context, name, note and box stay the last one's)",
+      v.picker === D.names && v.source === "info.json" && v.appName === "names-shop" && v.note === NAMES_NOTE && !v.boxChecked && v.boxDisabled && !v.generateDisabled, JSON.stringify(v));
+    await page.evaluate((d) => { window.__ctxAnswers[d].delay = 0; }, D.tree);
+
+    // the same sentences in Portuguese, with their accents
+    await page.evaluate(() => NPDevI18n.setLang("pt"));
+    await page.waitForTimeout(300);
+    await pick(D.tree); const ptTree = await view();
+    await pick(D.names); const ptNames = await view();
+    await pick(D.model); const ptModel = await view();
+    check("Prompter in Portuguese: the model note and the reasons read in Portuguese, with accents, and name no file",
+      ptModel.note === "Usando o modelo salvo deste app." &&
+      ptTree.note === "O modelo completo deste app foi lido do app em execução." &&
+      ptTree.why === "Este computador não tem uma cópia salva do modelo deste app para alterar, então o prompt vai pedir um app novo." &&
+      ptNames.note === "Só os nomes das partes deste app são conhecidos, não os campos delas." &&
+      ptNames.why === "Sem os campos não dá para pedir uma mudança, então o prompt vai pedir um app novo." &&
+      ![ptModel, ptTree, ptNames].some((s) => /\.json/i.test(s.note + s.why)), JSON.stringify({ ptModel: ptModel.note, ptTree, ptNames }));
+    await page.evaluate(() => NPDevI18n.setLang("en"));
+    await page.waitForTimeout(250);
+    await page.evaluate(() => { window.__npdevMonitorApps = window.__keepAppsForPrompter; window.__ctxAnswers = {}; window.__savedModels = []; });
+  }
 
   // the same walk in Portuguese: every sentence the screen draws is in the catalogue and reads in Portuguese
   await page.evaluate(() => { window.NPDevWorkspace.clear(); return NPDevI18n.setLang("pt"); });

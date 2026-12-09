@@ -169,6 +169,18 @@
     }
 
     const tools = el("div", { class: "nav-tools" });
+    // WHO is using the window, next to the language it is shown in. Like the language it is a choice of this window;
+    // users.js fills the options (the default user, every user, "+ New user...") and reacts to the change, because
+    // the users live in the AI configuration, not in this file.
+    const userLabel = el("label", { class: "user-picker", title: I18n.t(nav.chrome.userHint) });
+    userLabel.append(el("span", { class: "user-picker-icon", "aria-hidden": "true" }, "\u{1F464}"));
+    userLabel.append(el("span", { class: "visually-hidden" }, I18n.t(nav.chrome.user)));
+    const userSelect = el("select", { id: "user-picker", "aria-label": I18n.t(nav.chrome.user) });
+    userSelect.addEventListener("change", () => {
+      if (typeof window.__npdevUserPicked === "function") window.__npdevUserPicked(userSelect.value);
+    });
+    userLabel.append(userSelect);
+    tools.append(userLabel);
     const langLabel = el("label", { class: "lang-picker" });
     langLabel.append(el("span", { class: "visually-hidden" }, I18n.t(nav.chrome.language)));
     const select = el("select", { id: "lang-picker", "aria-label": I18n.t(nav.chrome.language) });
@@ -183,6 +195,8 @@
     if (version) tools.append(version);
     places.append(tools);
     bar.append(places);
+    // The select is in the page now, so it can be filled (a redraw -- a new language -- always empties it).
+    if (typeof window.__npdevFillUserPicker === "function") window.__npdevFillUserPicker();
 
     for (const place of visiblePlaces()) {
       const strip = el("div", { class: "place-strip", "data-place": place.id, hidden: true });

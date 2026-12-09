@@ -176,6 +176,8 @@
   "chrome": {
     "skipToContent": { "en": "Skip to content", "pt": "Pular para o conteúdo" },
     "language": { "en": "Language", "pt": "Idioma" },
+    "user": { "en": "User", "pt": "Usuário" },
+    "userHint": { "en": "Who is using NPDev: the default user, or one of the users you created (AI > + New user).", "pt": "Quem está usando o NPDev: o usuário padrão ou um dos usuários que você criou (IA > + Novo usuário)." },
     "mainNav": { "en": "Main", "pt": "Principal" }
   }
 }

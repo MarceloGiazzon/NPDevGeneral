@@ -68,7 +68,10 @@ body {
   padding-left: 12px;
 }
 .tabs .nav-tools .manager-version { margin-left: 0; }
-.tabs .lang-picker select { font-size: 13px; padding: 3px 6px; }
+.tabs .lang-picker select, .tabs .user-picker select { font-size: 13px; padding: 3px 6px; }
+.tabs .user-picker { display: inline-flex; align-items: center; gap: 4px; }
+.tabs .user-picker-icon { font-size: 14px; line-height: 1; }
+.tabs .user-picker select { max-width: 190px; text-overflow: ellipsis; }
 .tabs .place-strip { padding: 6px 12px 0; }
 .tabs .strip-tabs { display: flex; flex-wrap: wrap; align-items: center; }
 .tabs .strip-group {
