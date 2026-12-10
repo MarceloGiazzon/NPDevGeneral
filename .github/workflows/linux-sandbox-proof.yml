@@ -17,8 +17,17 @@ name: Linux sandbox proof (rung 4 S1)
 # reason).
 #
 # Verdict lines start with `PROBE`; the step summary shows them as a table. The `diagnose` job is
-# informational. The job that FAILS the build when the sandbox is not real is `java-proof`
-# (added once the right mechanism is known -- see rung 4 PLAN S1(c)).
+# informational. `java-proof` is the job that FAILS the build when the sandbox is not real: it runs the
+# Java launcher's own tests with NPDEV_REQUIRE_OS_SANDBOX=1, so a runner that cannot isolate is a red
+# build, never a skipped test.
+#
+# RESULT of the first two runs (819af5db6, 934d381bc), kept here because it is the reason for the design:
+#   systemd-run --scope + PrivateNetwork=...   never launches ("Unknown assignment")
+#   systemd-run service (--pipe --wait)        runs UNSANDBOXED, silently, on the default runner (AppArmor
+#                                              restricts user namespaces); isolates only after a sysctl;
+#                                              leaves an orphan unit when the client is killed
+#   bwrap                                      isolates for real on the default settings, own PID namespace,
+#                                              dies with its parent  -> the mechanism PluginBwrapSandbox uses
 # ---------------------------------------------------------------------------------------------
 
 on:
@@ -241,3 +250,43 @@ jobs:
             pkill -f 'sleep 123' 2>/dev/null
           fi
           exit 0
+
+  java-proof:
+    name: S1 -- the plugin launcher's OS sandbox is real (red when it is not)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI: true
+      NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
+      # A host that cannot isolate must FAIL these tests, not skip them.
+      NPDEV_REQUIRE_OS_SANDBOX: '1'
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # runtimehost-core resolves the kernel/contract jars from the staged libs dir.
+      - name: Stage runtimehost jars
+        run: python NPDevCli/npdev_cli.py setup --build-local
+
+      - name: Sandbox proof (real bubblewrap, real child JVM)
+        working-directory: NPDevRuntimeHost/runtimehost-core
+        run: |
+          ./gradlew --no-daemon --console=plain test             --tests '*PluginLinuxSandboxProofTest'             --tests '*PluginIpcChildProcessLinuxResourceLimitTest.aRealPluginChildCompletesAnInvocationInsideTheOsSandbox'             --tests '*PluginBwrapSandboxTest'             --tests '*PluginLinuxCgroupResourceLimiterWrapTest'             --tests '*PluginSandboxPathsTest'
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-proof-test-reports
+          path: NPDevRuntimeHost/runtimehost-core/build/reports/tests/test
+          if-no-files-found: warn

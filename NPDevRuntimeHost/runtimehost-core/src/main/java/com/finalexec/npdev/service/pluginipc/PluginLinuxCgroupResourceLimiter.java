@@ -33,9 +33,14 @@ import java.util.logging.Logger;
  *   failing the invocation, logged loudly per design section 3's "never a silent downgrade."</li>
  * </ol>
  *
- * <p>Neither mechanism proving out degrades the whole limiter to {@link PluginNoOpResourceLimiter}, handled by
- * {@link PluginProcessResourceLimiter#forCurrentOs()} -- this class reports {@link #isAvailable()} truthfully
- * rather than pretending.</p>
+ * <p>The network/filesystem SANDBOX is a separate axis from the ceilings and is NOT a {@code systemd-run} property
+ * (a scope unit rejects those -- {@code Unknown assignment: PrivateNetwork=yes}, measured on a real runner): it is
+ * bubblewrap, see {@link PluginBwrapSandbox}. The two compose as
+ * {@code systemd-run --scope <ceilings> -- bwrap <isolation> -- <child>}; either half works without the other.</p>
+ *
+ * <p>Neither the ceilings nor the sandbox proving out degrades the whole limiter to {@link PluginNoOpResourceLimiter},
+ * handled by {@link PluginProcessResourceLimiter#forCurrentOs()} -- this class reports {@link #isAvailable()} (ceilings)
+ * and {@link #networkFilesystemSandboxActive} (sandbox) truthfully rather than pretending.</p>
  */
 final class PluginLinuxCgroupResourceLimiter implements PluginProcessResourceLimiter {
 
@@ -44,24 +49,31 @@ final class PluginLinuxCgroupResourceLimiter implements PluginProcessResourceLim
     /** Controllers this limiter needs delegated to it before a ceiling can be applied at all. */
     private static final List<String> REQUIRED_CONTROLLERS = List.of("memory", "cpu");
 
-    private enum Mode { SYSTEMD_RUN, RAW_CGROUP, UNAVAILABLE }
+    enum Mode { SYSTEMD_RUN, RAW_CGROUP, UNAVAILABLE }
 
     private final Mode mode;
-    /** Whether this host's systemd actually accepts the SEC-10 sandbox properties on a --scope unit
-     *  (see {@link #probeSandboxPropertiesSupported()}) -- distinct from {@link #mode}, since a host can
-     *  perfectly well support plain systemd-run scopes (resource limits keep working) while rejecting
-     *  these specific properties on them. */
-    private final boolean sandboxSupported;
+    /** The absolute path of a {@code bwrap} that proved, from inside, that it isolates on this host; {@code null}
+     *  when the sandbox is unavailable (see {@link PluginBwrapSandbox#probeBinary()}). */
+    private final String bwrapBinary;
 
     PluginLinuxCgroupResourceLimiter() {
-        this.mode = probe();
-        this.sandboxSupported = mode == Mode.SYSTEMD_RUN && probeSandboxPropertiesSupported();
+        this(probe(), PluginBwrapSandbox.probeBinary());
     }
 
-    /** Testable seam: force a specific mode without re-probing the real OS each time. */
+    /** Testable seam: force the ceiling mechanism unavailable (which also leaves the sandbox off). */
     PluginLinuxCgroupResourceLimiter(boolean forceUnavailable) {
-        this.mode = forceUnavailable ? Mode.UNAVAILABLE : probe();
-        this.sandboxSupported = mode == Mode.SYSTEMD_RUN && probeSandboxPropertiesSupported();
+        this(forceUnavailable ? Mode.UNAVAILABLE : probe(), forceUnavailable ? null : PluginBwrapSandbox.probeBinary());
+    }
+
+    /** Testable seam: any combination of ceiling mechanism and sandbox, without touching the real OS. */
+    PluginLinuxCgroupResourceLimiter(Mode mode, String bwrapBinary) {
+        this.mode = mode;
+        this.bwrapBinary = bwrapBinary;
+    }
+
+    /** True when the OS sandbox is proven here, whatever the state of the ceilings. */
+    boolean sandboxProven() {
+        return bwrapBinary != null;
     }
 
     private static Mode probe() {
@@ -106,49 +118,6 @@ final class PluginLinuxCgroupResourceLimiter implements PluginProcessResourceLim
             }
             LOG.log(Level.FINE, "systemd-run --user --scope probe failed -- falling back to raw cgroup v2 "
                     + "(this is the normal path on a host without a lingering user session)", probeFailure);
-            return false;
-        }
-    }
-
-    /**
-     * SEC-10 regression (found 2026-09-06 via the E8 "external library at runtime" CI job, which
-     * exercises a real {@code plugin:java-source} sandboxed invocation on an actual GitHub-hosted
-     * Ubuntu runner -- SEC-10's own closing proof never did, having verified only against
-     * {@code plugin:java-controller}/p7-plugin-controller on a different host): a bare
-     * {@code systemd-run --user --scope} succeeds ({@link #probeSystemdRunUser()} passes, so
-     * {@code MemoryMax=}/{@code CPUQuota=} keep working), but ADDING
-     * {@code --property=PrivateNetwork=yes}/{@code ProtectSystem=strict}/{@code ProtectHome=yes} to
-     * that same scope fails outright with {@code Unknown assignment: PrivateNetwork=yes} and exit
-     * code 1 -- every sandboxed plugin invocation died before its child process ever started
-     * (durationMs=1, errorCode=PLUGIN_EXECUTION_PROCESS_KILLED). Some hosts' systemd either predates
-     * full sandboxing-directive support on transient SCOPE units (historically far more limited than
-     * SERVICE units, which have long accepted these) or the user session lacks the namespace
-     * capability to honor them -- probed directly here rather than guessed, so this degrades exactly
-     * where it is genuinely unsupported and nowhere else.
-     */
-    private static boolean probeSandboxPropertiesSupported() {
-        try {
-            Process probe = new ProcessBuilder(
-                    "systemd-run", "--user", "--scope", "--quiet", "--collect",
-                    "--property=PrivateNetwork=yes", "--property=ProtectSystem=strict",
-                    "--property=ProtectHome=yes", "--", "/bin/true"
-            ).redirectErrorStream(true).start();
-            boolean exited = probe.waitFor(5, TimeUnit.SECONDS);
-            boolean supported = exited && probe.exitValue() == 0;
-            if (!supported) {
-                LOG.log(Level.WARNING, "systemd-run --user --scope on this host rejects the SEC-10 OS "
-                        + "sandbox properties (PrivateNetwork=/ProtectSystem=/ProtectHome=) -- plugin "
-                        + "children will run WITHOUT the network/filesystem sandbox. This is one layer "
-                        + "of defense-in-depth degrading, not the whole containment stack: the classpath "
-                        + "restriction and classloader denylist are unaffected and remain fully active.");
-            }
-            return supported;
-        } catch (IOException | InterruptedException probeFailure) {
-            if (probeFailure instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            LOG.log(Level.FINE, "systemd-run sandbox-properties probe failed -- treating the OS sandbox "
-                    + "as unsupported on this host", probeFailure);
             return false;
         }
     }
@@ -225,14 +194,20 @@ final class PluginLinuxCgroupResourceLimiter implements PluginProcessResourceLim
 
     @Override
     public boolean networkFilesystemSandboxActive(PluginProcessResourceLimits limits) {
-        return mode == Mode.SYSTEMD_RUN && limits.sandboxEnabled() && sandboxSupported;
+        return bwrapBinary != null && limits.sandboxEnabled();
     }
 
     @Override
-    public List<String> wrapCommand(List<String> command, PluginProcessResourceLimits limits) {
-        boolean sandbox = mode == Mode.SYSTEMD_RUN && limits.sandboxEnabled() && sandboxSupported;
-        if (mode != Mode.SYSTEMD_RUN || (limits.isEmpty() && !sandbox)) {
-            return command;
+    public List<String> wrapCommand(List<String> command, PluginProcessResourceLimits limits, PluginSandboxPaths sandboxPaths) {
+        // Inside: the isolation. bubblewrap runs the child as a descendant, dies with its parent, and the child sees
+        // only the allowlisted paths -- see PluginBwrapSandbox for why it is not a systemd property.
+        List<String> inner = networkFilesystemSandboxActive(limits)
+                ? PluginBwrapSandbox.wrap(bwrapBinary, sandboxPaths, command)
+                : command;
+        // Outside: the ceilings. `systemd-run --scope` execs into what follows, so the process the host holds is still
+        // the child (or its bwrap), and the cgroup exists before the JVM's first instruction.
+        if (mode != Mode.SYSTEMD_RUN || limits.isEmpty()) {
+            return inner;
         }
         List<String> wrapped = new ArrayList<>(List.of("systemd-run", "--user", "--scope", "--quiet", "--collect"));
         if (limits.memoryLimitMb() != null) {
@@ -248,29 +223,8 @@ final class PluginLinuxCgroupResourceLimiter implements PluginProcessResourceLim
             wrapped.add("-p");
             wrapped.add("CPUQuota=" + limits.cpuRatePercent() + "%");
         }
-        if (sandbox) {
-            // SEC-10 (B30 lift): only systemd-run's transient scope can apply real OS-level network/
-            // filesystem containment -- the raw-cgroup fallback has no equivalent (cgroups alone do
-            // not namespace network or mounts). PrivateNetwork=yes gives the child its own network
-            // namespace with only a loopback interface -- no outbound socket can ever reach anywhere,
-            // regardless of what the classloader denylist or classpath restriction miss.
-            //
-            // Deliberately NOT PrivateTmp=yes, unlike the plan this package was built from: the
-            // non-fat-jar spawn path writes the child's OWN classpath argfile to the HOST's real
-            // /tmp (writeClasspathArgFile, java @argfile) BEFORE this wrapper runs -- PrivateTmp
-            // gives the child an independent, EMPTY tmpfs mount for /tmp, which would hide that
-            // argfile from the very process that needs to read it to start at all, turning every
-            // sandboxed invocation into an immediate "could not open @argfile" boot failure.
-            // ProtectSystem=strict alone (no PrivateTmp) still makes /tmp read-only on the shared
-            // host mount, which is enough: the child only ever READS the argfile, never writes to
-            // /tmp, so read-only containment closes the write vector without breaking the read
-            // startup depends on.
-            wrapped.add("--property=PrivateNetwork=yes");
-            wrapped.add("--property=ProtectSystem=strict");
-            wrapped.add("--property=ProtectHome=yes");
-        }
         wrapped.add("--");
-        wrapped.addAll(command);
+        wrapped.addAll(inner);
         return wrapped;
     }
 

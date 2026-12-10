@@ -24,7 +24,8 @@ final class PluginNoOpResourceLimiter implements PluginProcessResourceLimiter {
     }
 
     @Override
-    public java.util.List<String> wrapCommand(java.util.List<String> command, PluginProcessResourceLimits limits) {
+    public java.util.List<String> wrapCommand(
+            java.util.List<String> command, PluginProcessResourceLimits limits, PluginSandboxPaths sandboxPaths) {
         warnIfLimitsRequested(limits);
         return command;
     }

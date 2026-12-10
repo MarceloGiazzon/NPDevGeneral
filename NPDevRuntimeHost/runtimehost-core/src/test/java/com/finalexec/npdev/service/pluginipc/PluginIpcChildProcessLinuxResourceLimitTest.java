@@ -134,6 +134,27 @@ class PluginIpcChildProcessLinuxResourceLimitTest {
         }
     }
 
+    /**
+     * Rung 4 / S1: the isolation proof in {@link PluginLinuxSandboxProofTest} uses a probe program; this one uses the
+     * REAL child -- {@code PluginIpcChildProcessMain}, the frame protocol over stdio, a handler calling back into the host --
+     * inside the real sandbox. An allowlist that forgets one path the JVM needs shows up here as a child that never starts.
+     */
+    @Test
+    void aRealPluginChildCompletesAnInvocationInsideTheOsSandbox() throws Exception {
+        PluginLinuxSandboxProofTest.requireOsSandbox(PluginProcessResourceLimits.NONE);
+        InMemoryAuditLogStore auditLogStore = new InMemoryAuditLogStore();
+        PluginIpcHostSession hostSession = hostSession(auditLogStore);
+
+        try (PluginIpcChildProcess child = PluginIpcChildProcess.start(
+                AuditLogEchoPluginHandler.class.getName(), System.getProperty("java.class.path"),
+                PluginProcessResourceLimits.NONE)) {
+            CapabilityResult result = child.invoke(hostSession, auditLogContribution(), appendCall(), Map.of());
+
+            assertTrue(result.ok(), () -> "a well-behaved plugin must run to completion inside the sandbox, got: " + result);
+            assertEquals(1, auditLogStore.records.size());
+        }
+    }
+
     private CapabilityResult invokeWithBoundedWait(PluginIpcChildProcess child, PluginIpcHostSession hostSession)
             throws Exception {
         Future<CapabilityResult> future = boundedWait.submit(

@@ -120,7 +120,15 @@ public final class PluginIpcChildProcess implements AutoCloseable {
         }
         command.addAll(List.of(childMainArgs));
         PluginProcessResourceLimiter limiter = PluginProcessResourceLimiter.forCurrentOs();
-        command = limiter.wrapCommand(command, limits);
+        if (limiter.networkFilesystemSandboxActive(limits)) {
+            // The sandbox's root is read-only, so the JVM could not create /tmp/hsperfdata_<user> there anyway; with no
+            // perf-data file there is also nothing for the child to publish or to read of the host's.
+            command.add(1, "-XX:-UsePerfData");
+        }
+        // A sandbox is an allowlist: tell it what the child JVM must be able to READ (its JDK, classpath, @argfile).
+        PluginSandboxPaths sandboxPaths = PluginSandboxPaths.forChildJvm(
+                Path.of(System.getProperty("java.home")), classpath, argFile);
+        command = limiter.wrapCommand(command, limits, sandboxPaths);
         ProcessBuilder builder = newChildProcessBuilder(command, System.getenv());
         builder.redirectError(ProcessBuilder.Redirect.INHERIT);
         Process process = builder.start();

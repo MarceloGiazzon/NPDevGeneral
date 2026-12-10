@@ -27,7 +27,7 @@ public interface PluginProcessResourceLimiter {
      * SEC-10 (B30 lift): true when this limiter is actually applying an OS-level network/filesystem
      * sandbox for the given limits (not merely a memory/CPU ceiling) -- used only for the boot-time
      * containment-tier log line. Default false; {@code LinuxCgroupResourceLimiter} overrides it to
-     * report its own {@code systemd-run}-mode-and-{@code sandboxEnabled} truth. Windows has no
+     * report its own bubblewrap-proven-and-{@code sandboxEnabled} truth. Windows has no
      * network/filesystem sandbox mechanism at all (its own UI-restriction hardening is unconditional
      * and not reported here), so it never overrides this.
      */
@@ -35,8 +35,21 @@ public interface PluginProcessResourceLimiter {
         return false;
     }
 
-    /** Called before {@code ProcessBuilder.start()}; may wrap/prepend the command. Default: unchanged. */
+    /**
+     * Called before {@code ProcessBuilder.start()}; may wrap/prepend the command. Default: unchanged. Equivalent to
+     * the three-argument form with {@link PluginSandboxPaths#NONE} -- fine for a limiter with no sandbox, and for a
+     * fixture that runs {@code /bin/sh}; a real plugin child JVM must use the three-argument form or it cannot read
+     * its own classpath once a sandbox is active.
+     */
     default List<String> wrapCommand(List<String> command, PluginProcessResourceLimits limits) {
+        return wrapCommand(command, limits, PluginSandboxPaths.NONE);
+    }
+
+    /**
+     * Same, telling a sandboxing limiter which host paths the child must be able to READ (rung 4 / S1: a sandbox is an
+     * allowlist, so the child's own JDK, classpath entries and {@code @argfile} have to be named).
+     */
+    default List<String> wrapCommand(List<String> command, PluginProcessResourceLimits limits, PluginSandboxPaths sandboxPaths) {
         return command;
     }
 
@@ -77,7 +90,9 @@ public interface PluginProcessResourceLimiter {
                 }
                 if (osName.contains("linux")) {
                     PluginLinuxCgroupResourceLimiter linux = new PluginLinuxCgroupResourceLimiter();
-                    return linux.isAvailable() ? linux : new PluginNoOpResourceLimiter();
+                    // The ceilings and the sandbox are independent: a host with bubblewrap but no cgroup delegation
+                    // (or the reverse) still gets the half it can prove.
+                    return linux.isAvailable() || linux.sandboxProven() ? linux : new PluginNoOpResourceLimiter();
                 }
             } catch (RuntimeException | LinkageError probeFailure) {
                 // A probe failure (e.g. JNA native library missing/incompatible) must degrade, not crash

@@ -8,9 +8,10 @@ package com.finalexec.npdev.service.pluginipc;
  *
  * <p>{@code sandboxEnabled} (SEC-10, B30 lift) is a SEPARATE axis, not a third resource ceiling: it
  * gates the OS-level network/filesystem sandbox {@link PluginLinuxCgroupResourceLimiter} applies
- * only in its {@code systemd-run} mode ({@code --property=PrivateNetwork=yes} etc.), independent of
- * whether a memory/CPU ceiling is configured at all -- {@code npdev.runtime.plugin-ipc-pool.sandbox}
- * defaults {@code on} regardless of {@link #isEmpty()}.</p>
+ * through bubblewrap ({@link PluginBwrapSandbox}), independent of whether a memory/CPU ceiling is
+ * configured at all -- {@code npdev.runtime.plugin-ipc-pool.sandbox} defaults {@code on} regardless of
+ * {@link #isEmpty()}. {@link #NONE} therefore means "no ceilings, sandbox ON": a test fixture that must
+ * not be sandboxed passes {@code sandboxEnabled=false} explicitly.</p>
  */
 public record PluginProcessResourceLimits(Integer memoryLimitMb, Integer cpuRatePercent, boolean sandboxEnabled) {
 
