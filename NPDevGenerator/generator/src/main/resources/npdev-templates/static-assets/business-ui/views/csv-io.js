@@ -535,6 +535,9 @@
 
       const previewWrap = document.createElement("div");
       previewWrap.className = "import-preview-wrap";
+      previewWrap.setAttribute("tabindex", "0");
+      previewWrap.setAttribute("role", "region");
+      previewWrap.setAttribute("aria-label", NPDevI18n.t("panels.csv.previewRegion", "Import preview table"));
       body.appendChild(previewWrap);
 
       const summary = document.createElement("div");

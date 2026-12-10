@@ -223,7 +223,7 @@ public class BusinessUiEmitterViewAssetsTest {
         String appJs = Files.readString(emit().resolve(STATIC + "app.js"));
         assertTrue(appJs.contains("function viewContext(concept, panel)"));
         assertTrue(appJs.contains("NPDevViews.detailSections()"));
-        assertTrue(appJs.contains("buildViewSwitcher(concept)"));
+        assertTrue(appJs.contains("buildViewSwitcher(concept, section)"), "the switcher takes the panel so its first tab can name the layout on screen");
     }
 
     @Test

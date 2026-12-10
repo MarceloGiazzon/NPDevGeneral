@@ -124,5 +124,7 @@
   "panels.csv.previewSummary": "{count} linha(s) lida(s) — {accepted} será(ão) gravada(s), {invalid} têm erros de validação e serão ignorada(s).",
   "panels.csv.headerRow": "Linha",
   "panels.csv.rowStatus": "{number} ({status})",
-  "panels.csv.importTitle": "Importar {concept}"
+  "panels.csv.importTitle": "Importar {concept}",
+  "panels.csv.previewRegion": "Tabela de pré-visualização da importação",
+  "panels.bulk.resultsRegion": "Tabela de resultados da ação em lote"
 }

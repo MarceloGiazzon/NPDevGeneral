@@ -158,6 +158,15 @@ class StaticPagesFixtureTest(unittest.TestCase):
         self.assertEqual("npdev-verification-panel.v1", doc["schemaVersion"])
         self.assertEqual("myapp", doc["subject"]["name"])
 
+    def test_verification_panel_headings_never_skip_a_level(self):
+        # LOTE 3 sweep (2026-12-09): axe "heading-order" -- the status columns were h3 straight under the page's h1.
+        dest = sp.emit_verification_panel_page(self.static_dir, self.ops_dir, "myapp")
+        html = dest.read_text(encoding="utf-8")
+        levels = [int(n) for n in re.findall(r"<h([1-6])\b", html)]
+        self.assertEqual(1, levels[0], levels)
+        for previous, current in zip(levels, levels[1:]):
+            self.assertLessEqual(current, previous + 1, "heading levels %r skip a level in the verification page" % levels)
+
     def test_verification_json_names_no_folder_of_the_build_machine(self):
         # REG-375: verification.json and verification.html are static files anyone can fetch.
         (self.ops_dir / "Status-App.ps1").write_text("# stub\n", encoding="utf-8")
@@ -292,6 +301,16 @@ class SingleSourceTests(unittest.TestCase):
             if "static_page_templates" in text:
                 readers += 1
         self.assertEqual(6, readers, "the six page builders read NPDevCli/static_page_templates")
+
+    def test_every_page_template_keeps_its_content_in_one_main_landmark(self):
+        # ui-close A11Y item 1 (2026-12-09): axe "region" x3 on app-tree-v2 -- its three-pane workbench was a bare <div>, so the tree,
+        # the detail pane and the inspector sat outside every landmark. One <main> per page (the other six already had it).
+        templates = Path(__file__).resolve().parent.parent / "static_page_templates"
+        pages = sorted(templates.glob("*.html.tpl"))
+        self.assertGreaterEqual(len(pages), 7)
+        for page in pages:
+            mains = re.findall(r"<main\b", page.read_text(encoding="utf-8"))
+            self.assertEqual(1, len(mains), f"{page.name} must have exactly one <main> landmark, has {len(mains)}")
 
 
 _DRIVE = "D"  # spelled apart: the portable-tooling check rejects drive-letter text in this module

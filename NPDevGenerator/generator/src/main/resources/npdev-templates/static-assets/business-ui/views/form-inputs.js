@@ -74,6 +74,7 @@
         textarea.name = field.name;
         textarea.rows = 3;
         textarea.value = value === null || value === undefined ? "" : String(value);
+        applyFieldPlaceholder(textarea, field);
         return textarea;
       }
       if (field.widget === "slider") {
@@ -107,7 +108,17 @@
       } else {
         input.type = "text";
       }
-      input.value = value === null || value === undefined ? "" : String(value);
+      if (input.type === "datetime-local") {
+        input.value = datetimeLocalValue(value);
+        // remember the stored text and what the control showed for it: an untouched control is saved back as the stored text
+        input.dataset.npdevStored = value === null || value === undefined ? "" : String(value);
+        input.dataset.npdevShown = input.value;
+        // a stored value with seconds is shown whole instead of being refused by the control's default one-minute step
+        if (/T\d{2}:\d{2}:\d{2}/.test(input.value)) { input.step = "any"; }
+      } else {
+        input.value = value === null || value === undefined ? "" : String(value);
+      }
+      applyFieldPlaceholder(input, field);
       if (field.widget === "password") {
         return wrapPasswordInput(input);
       }
@@ -115,6 +126,45 @@
         return wrapCurrencyInput(input, field);
       }
       return input;
+    }
+
+    // ui.placeholder: the model's own hint inside an empty text-like input, shown as written (model text, not catalogue text).
+    // Only the input types that draw a placeholder get it (a date, datetime-local or colour control has none to show).
+    const PLACEHOLDER_TYPES = ["text", "email", "tel", "url", "password", "number", "textarea"];
+    function applyFieldPlaceholder(control, field) {
+      const hint = field && typeof field.placeholder === "string" ? field.placeholder.trim() : "";
+      if (hint && PLACEHOLDER_TYPES.indexOf(control.type) !== -1) {
+        control.placeholder = hint;
+      }
+    }
+
+    // A stored datetime is an instant in UTC ("2026-12-01T13:30:00Z", or with an offset); an <input type=datetime-local>
+    // takes only a wall-clock "yyyy-MM-ddTHH:mm[:ss]" and rejects anything ending in "Z" (it would show EMPTY, and a save
+    // would then clear the value). The instant is shown in the person's local time, and submitForm turns the local text
+    // back into the same UTC instant (datetimeLocalToInstant), so open + save without a change keeps the stored value.
+    function pad2(n) { return n < 10 ? "0" + n : String(n); }
+    function datetimeLocalValue(value) {
+      if (value === null || value === undefined || value === "") { return ""; }
+      const raw = String(value).trim();
+      // already a wall-clock text the control accepts: keep it exactly
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(raw)) { return raw; }
+      const when = new Date(raw);
+      if (isNaN(when.getTime())) { return ""; }
+      return when.getFullYear() + "-" + pad2(when.getMonth() + 1) + "-" + pad2(when.getDate())
+        + "T" + pad2(when.getHours()) + ":" + pad2(when.getMinutes())
+        + (when.getSeconds() || when.getMilliseconds() ? ":" + pad2(when.getSeconds()) : "")
+        + (when.getMilliseconds() ? "." + String(when.getMilliseconds() + 1000).slice(1) : "");
+    }
+
+    // The save side of datetimeLocalValue: the control's wall-clock text becomes the UTC instant the person meant (the
+    // server reads a zone-less text in ITS OWN zone, which is not the person's). An untouched control returns the stored
+    // text exactly, so open + save without a change never rewrites the value (not even its precision).
+    function datetimeLocalToInstant(control) {
+      const shown = control.value;
+      if (!shown) { return ""; }
+      if (control.dataset && control.dataset.npdevStored && shown === control.dataset.npdevShown) { return control.dataset.npdevStored; }
+      const when = new Date(shown);
+      return isNaN(when.getTime()) ? shown : when.toISOString();
     }
 
 
@@ -428,6 +478,51 @@
       return params;
     }
 
+    function referenceInvalidSort(error) {
+      try {
+        return JSON.stringify((error && error.payload) || "").indexOf("invalid_sort") >= 0;
+      } catch (ignored) {
+        return false;
+      }
+    }
+
+    // N1 slice 2: ONE search for both ways in, the combobox list and the Browse dialog. The typed text is pushed down
+    // as where=<displayField>:contains:<text>; a refused push-down (400/422/5xx), or an empty one on a target searched
+    // by more than one field, is retried with the free-text filter; a target that refuses the sort is asked unsorted.
+    // Answers { rows, total } with the rows already labelled (REG-336: a satellite by the record it extends).
+    async function loadReferenceChoices(reference, query, declaredWhere, size) {
+      let forceFilter = false;
+      let dropSort = false;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const params = referenceSearchParams(reference, query, declaredWhere, { size: size, forceFilter: forceFilter, dropSort: dropSort });
+        const pushed = Boolean(query) && !forceFilter && referenceCanPushDown(reference, query);
+        let payload;
+        try {
+          payload = await fetchJson(reference.endpointBase + "?" + params.toString(), { method: "GET", headers: headers() });
+        } catch (error) {
+          const code = error && error.status;
+          if (referenceInvalidSort(error) && !dropSort) {
+            dropSort = true;
+            continue;
+          }
+          if (pushed && (code === 400 || code === 422 || code >= 500)) {
+            forceFilter = true;
+            continue;
+          }
+          throw error;
+        }
+        const rows = Array.isArray(payload && payload.content) ? payload.content : [];
+        if (!rows.length && pushed && referenceHasOtherSearchFields(reference)) {
+          forceFilter = true;
+          continue;
+        }
+        await labelRows(reference, rows);
+        const total = payload && typeof payload.totalElements === "number" ? payload.totalElements : rows.length;
+        return { rows: rows, total: total };
+      }
+      return { rows: [], total: 0 };
+    }
+
     // Recents live under the offline-cache prefix the shell wipes at sign-out and on a change of person, so a shared
     // phone never shows one person's labels to the next. The cache key already encodes the display rules.
     function referenceRecentsKey(actorId, reference) {
@@ -522,6 +617,7 @@
       let committed = { id: text(value).trim(), label: "" };
       let clearBtn = null;
       let browseBtn = null;
+      let browseQuery = "";
       let isOpen = false;
       let typed = false;
       let composing = false;
@@ -552,8 +648,14 @@
       if (withBrowse) {
         browseBtn = button(NPDevI18n.t("panels.form.browse", "Browse…"), "lookup-browse", function () {
           closeList();
-          openPickerDialog(field, function (id, label) { setValue(id, label); }, browseBtn);
+          // Slice 2: the dialog starts from what was typed (kept by the focusout below, which settles the box before
+          // this click runs), and a pick hands the focus back to the combobox.
+          const query = browseQuery || currentQuery();
+          browseQuery = "";
+          openPickerDialog(field, function (id, label) { setValue(id, label); input.focus(); }, browseBtn, query);
         });
+        // A pointer press on a button that never takes focus (Safari) settles without a relatedTarget: keep the text first.
+        browseBtn.addEventListener("mousedown", function () { browseQuery = currentQuery(); });
         browseBtn.setAttribute("aria-label", NPDevI18n.t("panels.form.browseAria", "Browse {concept}", { concept: nounOrRecord }));
         wrapper.appendChild(browseBtn);
       }
@@ -871,50 +973,12 @@
         announce(message);
       }
 
-      function isInvalidSort(error) {
-        try {
-          return JSON.stringify((error && error.payload) || "").indexOf("invalid_sort") >= 0;
-        } catch (ignored) {
-          return false;
-        }
-      }
-
-      // One search, with the two fallbacks that keep a failed or empty pushed-down search from being the last word.
+      // One search, shared with the Browse dialog (loadReferenceChoices): pushed down first, with its fallbacks.
       async function loadChoices(query) {
         if (!reference.endpointBase || !reference.targetIdField) {
           throw new Error(NPDevI18n.t("panels.form.referenceIncomplete", "Reference metadata is incomplete."));
         }
-        const declared = whereExpression(reference.defaultFilterExpression, input);
-        let forceFilter = false;
-        let dropSort = false;
-        for (let attempt = 0; attempt < 4; attempt++) {
-          const params = referenceSearchParams(reference, query, declared, { forceFilter: forceFilter, dropSort: dropSort });
-          const pushed = Boolean(query) && !forceFilter && referenceCanPushDown(reference, query);
-          let payload;
-          try {
-            payload = await fetchJson(reference.endpointBase + "?" + params.toString(), { method: "GET", headers: headers() });
-          } catch (error) {
-            const code = error && error.status;
-            if (isInvalidSort(error) && !dropSort) {
-              dropSort = true;
-              continue;
-            }
-            if (pushed && (code === 400 || code === 422 || code >= 500)) {
-              forceFilter = true;
-              continue;
-            }
-            throw error;
-          }
-          const rows = Array.isArray(payload && payload.content) ? payload.content : [];
-          if (!rows.length && pushed && referenceHasOtherSearchFields(reference)) {
-            forceFilter = true;
-            continue;
-          }
-          await labelRows(reference, rows); // REG-336: a satellite is labelled by the record it extends
-          const total = payload && typeof payload.totalElements === "number" ? payload.totalElements : rows.length;
-          return { rows: rows, total: total };
-        }
-        return { rows: [], total: 0 };
+        return loadReferenceChoices(reference, query, whereExpression(reference.defaultFilterExpression, input), REF_PAGE_SIZE);
       }
 
       async function refresh(query, highlight) {
@@ -999,6 +1063,7 @@
 
       input.addEventListener("input", function () {
         typed = true;
+        browseQuery = "";
         expand();
         scheduleSearch();
       });
@@ -1059,6 +1124,7 @@
             }
             break;
           case "Tab":
+            if (typed) { browseQuery = currentQuery(); } // for Browse, if that is where Tab lands (see focusout)
             closeList();
             settle();
             break;
@@ -1069,6 +1135,13 @@
       wrapper.addEventListener("focusout", function (event) {
         const next = event.relatedTarget;
         if (next && wrapper.contains(next) && next === input) { return; }
+        // Tab passes the × button on its way to Browse: the typed text is kept while the focus stays in the field
+        // (settle() below puts the committed label back), and dropped once the focus leaves it.
+        if (next && wrapper.contains(next)) {
+          if (typed) { browseQuery = currentQuery(); }
+        } else if (next) {
+          browseQuery = "";
+        }
         closeList();
         settle();
       });
@@ -1916,8 +1989,10 @@
     }
 
 
-    function openPickerDialog(field, onSelect, contextElement) {
+    function openPickerDialog(field, onSelect, contextElement, initialQuery) {
       const reference = field.reference || {};
+      const PICKER_PAGE_SIZE = 30;
+      let pickerSeq = 0;
       const content = document.createElement("div");
       content.className = "picker-dialog";
 
@@ -1927,6 +2002,7 @@
       searchInput.type = "search";
       searchInput.className = "picker-search";
       searchInput.placeholder = NPDevI18n.t("panels.form.searchConcept", "Search {concept}…", { concept: humanize(reference.targetConcept || NPDevI18n.t("panels.form.recordsFallback", "records")) });
+      searchInput.value = text(initialQuery);
       searchRow.appendChild(searchInput);
       content.appendChild(searchRow);
 
@@ -1945,28 +2021,17 @@
           window.NPDevShell.renderError(tableWrapper, { message: NPDevI18n.t("panels.form.referenceIncomplete", "Reference metadata is incomplete.") });
           return;
         }
+        const mine = ++pickerSeq;
         window.NPDevShell.renderLoading(tableWrapper);
-        const params = new URLSearchParams();
-        params.set("page", "0");
-        params.set("size", "30");
-        // EDIT-18 (REAL_LIFT_PLAN_2026-09-03 package C2): a resolved selectorRef's orderBy, when
-        // present -- the endpoint's sort param is single-field, so the first declared field wins.
-        const sortField = Array.isArray(reference.orderBy) && reference.orderBy.length
-          ? reference.orderBy[0]
-          : (reference.displayField || reference.targetIdField);
-        params.set("sort", sortField);
-        params.set("direction", "asc");
+        // EDIT-18: a resolved selectorRef's orderBy sorts the rows (referenceSearchParams); N1 slice 2: the typed text is
+        // searched exactly as the combobox searches it (where=contains first: the free-text filter reads only the first
+        // 1000 rows of a target), with the declared picker filter ANDed in.
         const normalizedFilter = filter && filter.trim() ? filter.trim() : "";
-        if (normalizedFilter) { params.set("filter", normalizedFilter); }
         const where = whereExpression(reference.defaultFilterExpression, contextElement);
-        if (where) { params.set("where", where); }
         try {
-          const payload = await fetchJson(reference.endpointBase + "?" + params.toString(), {
-            method: "GET",
-            headers: headers()
-          });
-          const rows = Array.isArray(payload.content) ? payload.content : [];
-          await labelRows(reference, rows); // REG-336: a satellite is labelled by the record it extends
+          const result = await loadReferenceChoices(reference, normalizedFilter, where, PICKER_PAGE_SIZE);
+          if (mine !== pickerSeq) { return; }
+          const rows = result.rows;
           tableWrapper.innerHTML = "";
           if (rows.length === 0) {
             window.NPDevShell.renderEmpty(tableWrapper, {
@@ -2017,8 +2082,9 @@
               const id = isViaRef ? text(row[reference.anchorField]) : text(row[reference.targetIdField]);
               const label = lookupLabel(reference, row);
               state.referenceLabels[referenceCacheKey(reference, id)] = { status: "resolved", label: label, row: row };
-              onSelect(id, label);
+              // Close first: closing refocuses the opener (Browse), so the caller's own focus move must come after.
               closeModalIn(el.pickerModalRoot);
+              onSelect(id, label);
             }
             tr.addEventListener("click", pickRow);
             tr.addEventListener("keydown", function (event) {
@@ -2031,7 +2097,15 @@
           });
           table.appendChild(tbody);
           tableWrapper.appendChild(table);
+          if (result.total > rows.length) {
+            const footer = document.createElement("p");
+            footer.className = "picker-footer";
+            footer.setAttribute("role", "status");
+            footer.textContent = NPDevI18n.t("panels.form.refMore", "Showing {shown} of {total}. Keep typing to narrow down.", { shown: rows.length, total: result.total.toLocaleString() });
+            tableWrapper.appendChild(footer);
+          }
         } catch (error) {
+          if (mine !== pickerSeq) { return; }
           renderReadFailure(tableWrapper, error, { retry: function () { loadPickerRows(filter); } });
         }
       }
@@ -2042,12 +2116,12 @@
         searchTimer = setTimeout(function () { loadPickerRows(searchInput.value); }, 250);
       });
 
-      loadPickerRows("");
+      loadPickerRows(searchInput.value);
       openModalInto(el.pickerModalRoot, NPDevI18n.t("panels.form.selectTitle", "Select {concept}", { concept: humanize(reference.targetConcept || NPDevI18n.t("panels.form.recordFallback", "record")) }), content);
       setTimeout(function () { searchInput.focus(); }, 50);
     }
     return {
-      createInput, sanitizeRichText,
+      createInput, sanitizeRichText, datetimeLocalValue, datetimeLocalToInstant,
       referenceSearchParams, referenceCanPushDown, referenceConceptNoun, referenceOptionDetail, referenceRecentsKey, referenceRecentsAdd
     };
   });

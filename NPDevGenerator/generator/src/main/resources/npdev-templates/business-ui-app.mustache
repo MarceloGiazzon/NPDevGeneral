@@ -570,6 +570,12 @@
       // all detect a dropped connection as `error.status === undefined`
       throw new Error(platformString("app.error.offline", "Can't reach the server. Check your connection."));
     }
+    // REG-382: the shell shares each gadget query's result for a few seconds; a write that went through changes what
+    // those queries answer, so the shared results are dropped here, at the one seam every business-UI request passes.
+    if (response.ok && window.NPDevShell && window.NPDevShell.invalidateGadgets) {
+      const verb = String((options && options.method) || "GET").toUpperCase();
+      if (verb !== "GET" && verb !== "HEAD") { window.NPDevShell.invalidateGadgets(); }
+    }
     const contentType = response.headers.get("content-type") || "";
     const payload = contentType.includes("application/json") ? await response.json() : await response.text();
     if (!response.ok) {
@@ -739,6 +745,12 @@
   // files under views/ -- this template only owns the switcher and the dispatch in renderPanel.
   const VIEW_STORAGE_PREFIX = "npdev.businessUi.view.";
   const COLUMNS_STORAGE_PREFIX = "npdev.businessUi.columns.";
+  // N4: the choice between a table and cards for one concept, kept in this browser.
+  const LAYOUT_STORAGE_PREFIX = "npdev.businessUi.layout.";
+  // N4: below this width the grid is always cards (business-ui-style.mustache `@media (max-width: 768px)`, the
+  // shell drawer's MOBILE_BREAKPOINT_PX); above it the person's choice decides.
+  const NARROW_GRID_QUERY = "(max-width: 768px)";
+  let narrowGridListening = false;
   // N5 (UI review 2026-12-08, L8): the rows-per-page this browser chose for a grid, remembered per concept. The server
   // caps a page at 100 (business-concept-crud-controller.mustache MAX_PAGE_SIZE), so no choice goes above that.
   const PAGE_SIZE_STORAGE_PREFIX = "npdev.businessUi.pageSize.";
@@ -789,7 +801,20 @@
     loadPanel(concept);
   }
 
-  function buildViewSwitcher(concept) {
+  // GRID close-out: the first tab is the list, which is a table or cards (N4). Its label names the layout on screen, so a
+  // person looking at cards is not told "Table"; the tab keeps data-view="table" (the view name never changes).
+  function listTabLabel(section) {
+    return section && section.classList.contains("as-cards")
+      ? platformString("app.views.cards", "Cards")
+      : platformString("app.views.table", "Table");
+  }
+
+  function syncListTab(section) {
+    const tab = section.querySelector(".view-switcher button[data-view=\"table\"]");
+    if (tab) { tab.textContent = listTabLabel(section); }
+  }
+
+  function buildViewSwitcher(concept, section) {
     const views = availableViews(concept);
     if (views.length < 2) { return null; }
     const active = activeViewName(concept);
@@ -798,7 +823,7 @@
     wrap.setAttribute("role", "tablist");
     views.forEach(function (name) {
       const impl = name === "table" ? null : window.NPDevViews.get(name);
-      const label = impl && impl.label ? impl.label : (name === "table" ? platformString("app.views.table", "Table") : name.charAt(0).toUpperCase() + name.slice(1));
+      const label = impl && impl.label ? impl.label : (name === "table" ? listTabLabel(section) : name.charAt(0).toUpperCase() + name.slice(1));
       const b = button(label, name === active ? "primary" : "", function () { setActiveView(concept, name); });
       b.dataset.view = name;
       b.setAttribute("role", "tab");
@@ -1682,6 +1707,20 @@
     if (whereParam) applyDrilldownFilter(target, whereParam);
   }
 
+  // Where the app lands when nothing in the URL says otherwise, in the order bootstrap uses: the model's pinned
+  // appShell.defaultRoute, else Home (an account with at least two screens), else the first screen. A screen that is
+  // itself chromeless (ui.frame.mode minimal/none) is passed over for the first full-frame one: it is no way back.
+  // The minimal-frame escape hatch ("Back to app") goes here.
+  function landingTarget() {
+    const chromeless = function (target) { return target.frameMode === "minimal" || target.frameMode === "none"; };
+    const appShell = state.manifest && state.manifest.appShell;
+    const pinned = (appShell && appShell.defaultRoute && resolveNavTarget(appShell.defaultRoute)) || null;
+    if (pinned && !chromeless(pinned)) { return pinned; }
+    if (homeEligible()) { return HOME_SECTION; }
+    const screens = visibleConcepts();
+    return screens.find(function (c) { return !chromeless(c); }) || screens[0] || null;
+  }
+
   // Unsaved-changes guard for hash navigation: `committedHash` is the last hash the user was
   // allowed to land on. A change away from it while a form is dirty is reverted (the revert's own
   // hashchange is skipped), the committed section is re-shown WITHOUT re-rendering (so the form and
@@ -1743,6 +1782,10 @@
     const section = document.createElement("section");
     section.className = "concept-panel";
     section.id = sectionId(concept);
+    // N4: cards below 769 px always, above it the person's choice for this concept.
+    section.setAttribute("data-layout-pref", storedGridLayout(concept));
+    watchNarrowGrid();
+    applyGridLayout(section);
 
     // ui.frame.mode="minimal" hides the header/sidenav chrome, which would otherwise leave no way
     // back to the rest of the app short of a full page reload. "none" is deliberately excluded --
@@ -1755,13 +1798,13 @@
       escapeHatch.textContent = platformString("app.frame.backToApp", "← Back to app");
       escapeHatch.addEventListener("click", function (e) {
         e.preventDefault();
-        const target = visibleConcepts().find(function (c) {
-          return c.frameMode !== "minimal" && c.frameMode !== "none";
-        }) || visibleConcepts()[0];
+        // UI close 2026-12-09: back to where the app LANDS (its pinned default route, else Home, else the first
+        // full-frame screen), not to the first visible concept -- for a super user that was identity--ExternalIdentity.
+        const target = landingTarget();
         if (!target) return;
-        // showConcept() updates window.location.hash to match, and the shell's own hashchange
-        // listener re-highlights its nav from that -- no need to touch any nav DOM directly here.
-        showConcept(target);
+        // activateTarget() reaches Home and declared panels as well as concepts; the hash it publishes is what
+        // the shell's own hashchange listener re-highlights its nav from -- no need to touch any nav DOM here.
+        activateTarget(target, null);
       });
       section.appendChild(escapeHatch);
     }
@@ -1816,7 +1859,11 @@
     if (conceptAllows(concept, "create")) {
       actions.appendChild(button(platformString("app.toolbar.new", "New"), "primary", function () { openForm(concept, "create", null); }));
     }
-    actions.appendChild(button(platformString("app.toolbar.refresh", "Refresh"), "", function () { loadPanel(concept); }));
+    actions.appendChild(button(platformString("app.toolbar.refresh", "Refresh"), "", function () {
+      // REG-382: Refresh means "ask the server again", the right rail's gadgets included (they share results for a few seconds).
+      if (window.NPDevShell && window.NPDevShell.invalidateGadgets) { window.NPDevShell.invalidateGadgets(); }
+      loadPanel(concept);
+    }));
     actions.appendChild(button(platformString("app.toolbar.clear", "Clear"), "", function () {
       panel.filter = "";
       panel.columnFilters = {};
@@ -1873,7 +1920,7 @@
     appendPendingSyncBanner(section, concept);
 
     // UI-0: Table | Board | Calendar switcher; null (nothing rendered) when only "table" is available.
-    const viewSwitcher = buildViewSwitcher(concept);
+    const viewSwitcher = buildViewSwitcher(concept, section);
     if (viewSwitcher) {
       section.appendChild(viewSwitcher);
     }
@@ -1939,6 +1986,15 @@
     // routines); it opens by itself while a column filter has a value.
     if (visibleFields(concept, panel).some(function (field) { return field.filterable; })) {
       filters.appendChild(buildColumnFiltersToggle(panel, section));
+    }
+    // Table or cards, and the sort that cards need in place of their missing headers, belong to the list: a board or
+    // a calendar draws neither, so the toolbar does not offer them there.
+    if (activeViewName(concept) === "table") {
+      filters.appendChild(buildLayoutToggle(concept, section));
+      const cardSort = buildCardSort(concept, panel);
+      if (cardSort) {
+        filters.appendChild(cardSort);
+      }
     }
     section.appendChild(filters);
 
@@ -2450,7 +2506,7 @@
     const selectAllBox = document.createElement("input");
     selectAllBox.type = "checkbox";
     selectAllBox.setAttribute("aria-label", platformString("app.table.selectAllRows", "Select all rows on this page"));
-    // Read by business-ui-style.mustache's mobile card-mode `::after { content: attr(data-select-all-label) }`.
+    // Read by business-ui-style.mustache's card-mode `::after { content: attr(data-select-all-label) }`.
     selectAllTh.setAttribute("data-select-all-label", platformString("app.table.selectAll", "Select all"));
     selectAllBox.disabled = pageIds.length === 0;
     selectAllBox.checked = pageIds.length > 0 && selectedOnPage.length === pageIds.length;
@@ -3047,6 +3103,8 @@
 
     const select = document.createElement("select");
     select.className = "views-select";
+    // axe select-name: the visible "View:" text is a sibling span, not a <label>, so the select carries it as its name.
+    select.setAttribute("aria-label", label.textContent);
     const blank = document.createElement("option");
     blank.value = "";
     blank.textContent = panel.savedViews.loading
@@ -3117,6 +3175,111 @@
 
   function storeHiddenColumns(concept, hidden) {
     try { localStorage.setItem(COLUMNS_STORAGE_PREFIX + concept.conceptName, JSON.stringify(hidden)); } catch (ignored) { /* private mode */ }
+  }
+
+  // N4: a grid is a table or cards. Cards below 769 px always; above it the person's choice for this concept.
+  function storedGridLayout(concept) {
+    try {
+      return localStorage.getItem(LAYOUT_STORAGE_PREFIX + concept.conceptName) === "cards" ? "cards" : "table";
+    } catch (ignored) {
+      return "table";
+    }
+  }
+
+  function storeGridLayout(concept, layout) {
+    try { localStorage.setItem(LAYOUT_STORAGE_PREFIX + concept.conceptName, layout); } catch (ignored) { /* private mode */ }
+  }
+
+  function isNarrowGrid() {
+    return Boolean(window.matchMedia && window.matchMedia(NARROW_GRID_QUERY).matches);
+  }
+
+  // One class carries the whole card layout (business-ui-style.mustache `.concept-panel.as-cards`).
+  function applyGridLayout(section) {
+    section.classList.toggle("as-cards", isNarrowGrid() || section.getAttribute("data-layout-pref") === "cards");
+    syncListTab(section);
+  }
+
+  function watchNarrowGrid() {
+    if (narrowGridListening || !window.matchMedia) {
+      return;
+    }
+    const query = window.matchMedia(NARROW_GRID_QUERY);
+    if (query.addEventListener) {
+      narrowGridListening = true;
+      query.addEventListener("change", function () { render(); });
+    }
+  }
+
+  function buildLayoutToggle(concept, section) {
+    const toggle = iconButton(platformString("app.views.cards", "Cards"), "layout-toggle", "cards", function () {
+      const next = section.getAttribute("data-layout-pref") === "cards" ? "table" : "cards";
+      section.setAttribute("data-layout-pref", next);
+      storeGridLayout(concept, next);
+      toggle.setAttribute("aria-pressed", next === "cards" ? "true" : "false");
+      applyGridLayout(section);
+    });
+    toggle.title = platformString("app.views.cardsHint", "Show the records as cards");
+    toggle.setAttribute("aria-pressed", section.getAttribute("data-layout-pref") === "cards" ? "true" : "false");
+    return toggle;
+  }
+
+  // GRID close-out (C5): cards have no column headers, so there is no header to click to sort. This control carries the SAME
+  // sort (panel.sort / panel.direction, the one the headers set and the CSV export reuses) into the toolbar. Its CSS shows it
+  // only while the panel is cards (`.concept-panel.as-cards .card-sort`); filters and search keep working as before.
+  function buildCardSort(concept, panel) {
+    const fields = visibleFields(concept, panel).filter(function (field) { return field.sortable; });
+    if (fields.length === 0) {
+      return null;
+    }
+    const wrap = document.createElement("div");
+    wrap.className = "card-sort";
+    const select = document.createElement("select");
+    select.className = "card-sort-field";
+    select.id = "cardSort-" + sectionId(concept);
+    select.dataset.filterKey = "__card.sort";
+    select.dataset.filterScope = concept.conceptName || "";
+    if (!fields.some(function (field) { return field.name === panel.sort; })) {
+      const noneYet = document.createElement("option");
+      noneYet.value = "";
+      noneYet.disabled = true;
+      noneYet.selected = true;
+      noneYet.textContent = platformString("app.sort.default", "Default order");
+      select.appendChild(noneYet);
+    }
+    fields.forEach(function (field) {
+      const option = document.createElement("option");
+      option.value = field.name;
+      option.textContent = field.label || field.name;
+      option.selected = field.name === panel.sort;
+      select.appendChild(option);
+    });
+    select.addEventListener("change", function () {
+      panel.sort = select.value;
+      panel.direction = "asc";
+      panel.page = 0;
+      rememberPagerFocus("__card.sort", concept);
+      loadPanel(concept);
+    });
+    const label = document.createElement("label");
+    label.htmlFor = select.id;
+    label.className = "card-sort-label";
+    label.textContent = platformString("app.sort.label", "Sort by");
+    const descending = panel.direction === "desc";
+    const direction = iconButton(descending ? platformString("app.sort.descending", "Descending") : platformString("app.sort.ascending", "Ascending"),
+      "card-sort-direction", descending ? "down" : "up", function () {
+        panel.direction = panel.direction === "desc" ? "asc" : "desc";
+        panel.page = 0;
+        rememberPagerFocus("__card.sortDirection", concept);
+        loadPanel(concept);
+      });
+    direction.title = platformString("app.sort.reverseHint", "Reverse the sort order");
+    direction.dataset.filterKey = "__card.sortDirection";
+    direction.dataset.filterScope = concept.conceptName || "";
+    wrap.appendChild(label);
+    wrap.appendChild(select);
+    wrap.appendChild(direction);
+    return wrap;
   }
 
   function buildColumnsToggle(concept, panel) {
@@ -3528,9 +3691,9 @@
         });
         return;
       }
-      // T4 (UI review 2026-12-08): a list cell shows a date in the visitor's language; the tooltip, the detail view
-      // (includeRawId), print and CSV keep the stored value.
-      if ((field.type === "date" || field.type === "datetime") && !includeRawId && !forPrint) {
+      // T4 (UI review 2026-12-08; the record detail too, owner 2026-12-09): a list cell AND the record detail show a date in
+      // the visitor's language; the tooltip keeps the stored value, and print and CSV keep it as the text.
+      if ((field.type === "date" || field.type === "datetime") && !forPrint) {
         const readable = formatDateValue(field, rawValue);
         if (readable) {
           target.classList.add("cell-date");
@@ -3625,6 +3788,9 @@
 
   function openDetails(concept, record) {
     openModal(concept.displayName, buildDetailsContent(concept, record, { header: true }));
+    // T9: a read-only view opens on Close, not on Edit, so a stray Enter cannot start an edit.
+    const close = el.modalRoot.querySelector(".modal-close");
+    if (close) { close.focus(); }
   }
 
   // T9 (UI review 2026-12-08): the one-record detail leads with the record's own name and the two things a person does
@@ -4005,6 +4171,7 @@
         input.addEventListener("change", function () { clearFieldErrorsIn(wrapper); applyConditionals(concept, form, record); });
         label.appendChild(input);
         wrapper.appendChild(label);
+        appendFieldHelp(wrapper, input, field);
         return wrapper;
       }
       // The required fields go into the grid ahead of the "More fields" block (appended above), the optional ones inside it.
@@ -4235,6 +4402,42 @@
     return out;
   }
 
+  // N3 (owner 2026-12-09, no new DSL keyword): a field the model describes (ui.description ONLY -- the field's own
+  // `description` is a developer note; BusinessUiEmitter.fieldHelpText) shows that text as a short help line under its input, and the control points at it with
+  // aria-describedby, MERGED with any id it already carries (a file picker's status, a rejected save's error note). The text
+  // is the author's content, not catalogue text. Nothing is drawn for a field without one.
+  let fieldHelpSeq = 0;
+
+  function addDescribedBy(control, id) {
+    const ids = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+    if (ids.indexOf(id) < 0) {
+      ids.push(id);
+    }
+    control.setAttribute("aria-describedby", ids.join(" "));
+  }
+
+  function appendFieldHelp(wrapper, input, field) {
+    const description = typeof field.description === "string" ? field.description.trim() : "";
+    if (!description) {
+      return;
+    }
+    const help = document.createElement("p");
+    help.className = "field-help";
+    help.id = "np-field-help-" + (++fieldHelpSeq);
+    help.textContent = description;
+    wrapper.appendChild(help);
+    // The control a person focuses: a combobox's visible stand-in, else the named control, else the first visible one.
+    const named = input.matches && input.matches("[name]") ? input : (input.querySelector ? input.querySelector("[name]") : null);
+    let target = named ? (named._npdevProxy || named) : null;
+    if (!target || target.type === "hidden") {
+      target = input.matches && input.matches("input, select, textarea") ? input
+        : (input.querySelector ? input.querySelector("input:not([type=hidden]), select, textarea") : null);
+    }
+    if (target) {
+      addDescribedBy(target, help.id);
+    }
+  }
+
   function clearFieldErrorsIn(scope) {
     Array.prototype.forEach.call(scope.querySelectorAll(".form-field.has-error"), function (wrapper) {
       wrapper.classList.remove("has-error");
@@ -4247,7 +4450,13 @@
     });
     Array.prototype.forEach.call(scope.querySelectorAll("[aria-invalid]"), function (control) {
       control.removeAttribute("aria-invalid");
-      control.removeAttribute("aria-describedby");
+      // Only the error note goes: the field's help line and a file picker's status stay linked.
+      const kept = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (id) { return id && id.indexOf("np-field-error-") !== 0; });
+      if (kept.length) {
+        control.setAttribute("aria-describedby", kept.join(" "));
+      } else {
+        control.removeAttribute("aria-describedby");
+      }
     });
   }
 
@@ -4273,7 +4482,7 @@
       // N1: a control that stands behind a visible stand-in (the reference combobox) carries the state on the stand-in.
       const ariaTarget = control._npdevProxy || control;
       ariaTarget.setAttribute("aria-invalid", "true");
-      ariaTarget.setAttribute("aria-describedby", note.id);
+      addDescribedBy(ariaTarget, note.id);
       addressed += 1;
       if (!firstWrapper) {
         firstWrapper = wrapper;
@@ -4526,8 +4735,11 @@
         }
         continue;
       }
-      const rawValue = control.type === "checkbox" ? control.checked : text(control.value).trim();
-      if (required && (rawValue === "" || rawValue === null || rawValue === undefined)) {
+      // A datetime-local control holds the person's wall-clock text: it is saved as the UTC instant it names (an untouched
+      // control as the stored text itself), never as a zone-less string the server would read in its own zone.
+      const rawValue = control.type === "checkbox" ? control.checked
+        : control.type === "datetime-local" ? text(datetimeLocalToInstant(control)).trim() : text(control.value).trim();
+      if (required && (rawValue === ""|| rawValue === null || rawValue === undefined)) {
         blocked.push({ field: field.name, message: platformString("app.validation.required", "{field} is required.", { field: field.label || field.name }) });
         continue;
       }
@@ -4895,7 +5107,8 @@
     filter: "M3 5h18l-7 8v6l-4 2v-8L3 5z",
     lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3",
     alert: "M12 3l10 18H2L12 3z M12 10v4 M12 17.5v.5",
-    key: "M15 7a4 4 0 1 1-3.9 4.9L4 19v-3h3v-2h2l1.1-1.1A4 4 0 0 1 15 7z"
+    key: "M15 7a4 4 0 1 1-3.9 4.9L4 19v-3h3v-2h2l1.1-1.1A4 4 0 0 1 15 7z",
+    cards: "M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z"
   };
 
   function npIcon(name) {
@@ -5329,7 +5542,7 @@
   const { loadStore, renderStorePanel, loadBoxView, renderBoxViewPanel, loadPromotion, renderPromotionPanel } = NPDevViews.module("adminPanels", { BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, notify, openModal, render, renderReadFailure, sectionId, setStatus, state, text, textCell, visibleConcepts });
   const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution });
   const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, reloadAfterMutation, setStatus, text, visibleFields });
-  const { createInput, sanitizeRichText } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, renderReadFailure, setStatus, state, text, whereExpression });
+  const { createInput, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, renderReadFailure, setStatus, state, text, whereExpression });
   const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
   const { homeEntry, homeHasDashboard, loadHomeTasks, renderHomeSection, resetDashboard } = NPDevViews.module("home", { HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, panelSectionRef, refreshHome, sectionId, state });
   // CARVE-1 modules: end

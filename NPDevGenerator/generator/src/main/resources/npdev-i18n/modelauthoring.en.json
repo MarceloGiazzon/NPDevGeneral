@@ -39,6 +39,8 @@
   "modelauthoring.common.newType": "new type",
   "modelauthoring.common.field": "Field",
   "modelauthoring.common.state": "State",
+  "modelauthoring.common.referenceTarget": "Reference target",
+  "modelauthoring.common.referenceDisplay": "Display field",
   "modelauthoring.addField.hintEnum": "takes a comma-separated list of values.",
   "modelauthoring.addField.hintReference": "points at another concept of this model; concepts that come from a pack (for example",
   "modelauthoring.addField.hintPack": ") are not listed, so edit them into",

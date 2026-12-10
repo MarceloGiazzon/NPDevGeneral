@@ -2,8 +2,11 @@
    static/npdev-business-ui/views/views.css. Tokens come from shell.css. */
 .view-switcher {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin: 8px 0;
+  /* GRID close-out: the tabs start where the toolbar's Filter box starts (the panel's 16 px inner spacing), not 16 px outside it. */
+  padding: 0 16px;
 }
 
 .view-switcher button {
@@ -223,6 +226,7 @@
   gap: 8px;
   align-items: center;
   margin: 8px 0;
+  padding: 0 16px;
 }
 
 .calendar-grid {
@@ -248,7 +252,13 @@
 }
 
 .calendar-other {
-  opacity: .5;
+  /* Days of the neighbouring months: a faint tint and a muted number. Not `opacity`: halving it took the day number
+     below 4.5:1 (axe color-contrast) and washed out the chips of those days. */
+  background: color-mix(in srgb, var(--np-surface) 96%, var(--np-text));
+}
+
+.calendar-other .calendar-num {
+  color: var(--np-text-muted);
 }
 
 .calendar-today .calendar-num {
@@ -279,13 +289,71 @@
   font-size: 12px;
 }
 
+.calendar-truncated:not(:empty) {
+  padding: 8px 16px;
+}
+
+/* The weekday under a day number is only for the phone agenda below. */
+.calendar-wd {
+  display: none;
+}
+
 @media (max-width: 768px) {
-  .calendar-day {
-    min-height: 56px;
+  /* GRID close-out (C5): a seven-column month leaves about 45 px per day on a phone, so every chip read "Dat...". Below the
+     breakpoint the month is an AGENDA: only the days of the visible month that hold records, one under the other, each with its
+     date and the records' full titles (the same buttons, so a tap still opens the record). */
+  .calendar-grid {
+    display: block;
+    background: transparent;
+    border-width: 1px 0;
   }
 
-  .calendar-chip {
+  .calendar-dow,
+  .calendar-day.calendar-other,
+  .calendar-day:not(:has(.calendar-chip)) {
+    display: none;
+  }
+
+  .calendar-day {
+    display: grid;
+    grid-template-columns: 3.5em minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: start;
+    min-height: 0;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--np-border);
+  }
+
+  .calendar-day .calendar-num {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  .calendar-day .calendar-wd {
+    display: block;
+    grid-column: 1;
+    grid-row: 2;
+    color: var(--np-text-muted);
     font-size: var(--np-text-xs, 11px);
+    text-transform: uppercase;
+  }
+
+  .calendar-day .calendar-chip,
+  .calendar-day .calendar-more {
+    grid-column: 2;
+    margin-top: 0;
+  }
+
+  .calendar-day .calendar-chip {
+    white-space: normal;
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+
+  .calendar-day .calendar-chip + .calendar-chip {
+    margin-top: 4px;
   }
 }
 /* UI-8: language switch in the shell top bar (views/locale.js). */

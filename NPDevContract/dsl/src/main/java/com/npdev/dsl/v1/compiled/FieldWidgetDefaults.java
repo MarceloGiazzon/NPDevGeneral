@@ -282,7 +282,7 @@ public final class FieldWidgetDefaults {
                         "Type-ahead dropdown for an enum or a reference field."),
                 new WidgetCatalogueEntry(LOOKUP,
                         List.of("reference"), List.of("reference"),
-                        "Search-dialog picker for a single reference field."),
+                        "Search-as-you-type picker with a Browse dialog for a single reference field."),
                 new WidgetCatalogueEntry(SEARCH_DIALOG,
                         List.of("reference"), List.of(),
                         "Legacy alias for lookup, kept for samples authored before lookup existed."),

@@ -77,6 +77,31 @@ class WidgetCatalogueEmitterTest {
                 "A widget description is data and must not be part of the text catalogue");
     }
 
+    /**
+     * LOTE 3 sweep (2026-12-09): axe found 16 demo controls with no accessible name (rule "label", critical). Every
+     * native demo control is now created by one helper that names it from the catalogue, so a control added later
+     * cannot forget; a raw createElement of a form control anywhere else in the page script fails here.
+     */
+    @Test
+    void everyDemoControlIsCreatedByTheHelperThatNamesIt() throws Exception {
+        Path generated = temp.resolve("generated-demo-names");
+        emitInto(generated);
+        String html = Files.readString(generated.resolve("src/main/resources/static/widget-catalog.html"));
+        int helper = html.indexOf("function demoInput(");
+        assertTrue(helper >= 0, "Expected the naming helper demoInput(...) in the page script:\n" + html);
+        String helperBody = html.substring(helper, html.indexOf("\n  }", helper));
+        assertTrue(helperBody.contains("aria-label") && helperBody.contains("widgetcatalog.demo.inputLabel"),
+                "The helper must give every control an aria-label from the catalogue:\n" + helperBody);
+        int scriptStart = html.indexOf("function demoOf(");
+        assertTrue(scriptStart >= 0, "Expected the demo script:\n" + html);
+        String script = html.substring(scriptStart);
+        assertFalse(script.contains("createElement(\"input\")") || script.contains("createElement(\"textarea\")"),
+                "A demo control must be created through demoInput(), never by a raw createElement (it would have no "
+                        + "accessible name):\n" + script);
+        int uses = script.split("= demoInput\\(", -1).length - 1;
+        assertTrue(uses >= 7, "Expected every native demo control to go through demoInput(), found " + uses + " use(s)");
+    }
+
     @Test
     void emissionIsByteForByteDeterministicAcrossTwoRuns() throws Exception {
         Path outA = temp.resolve("run-a");

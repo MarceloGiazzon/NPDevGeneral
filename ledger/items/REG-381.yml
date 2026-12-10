@@ -4,9 +4,9 @@ title: >-
   carries a role its element may not have (aria-allowed-role), and the donut svg has no accessible name (svg-img-alt)
 type: BUG
 severity: MEDIUM
-status: OPEN
+status: DONE
 opened: 2026-12-09
-verification: NOT_VERIFIED
+closed: 2026-12-09
 source: >-
   Found by the C4 and N2 browser proofs of 2026-12-09 (axe on the scratch apps fe-c4 and fe-n2, every theme and mode): after
   C4 removed every color-contrast violation, these three structural rules were the only ones left, all on the gadget markup
@@ -15,12 +15,46 @@ surface: generator/shell-gadgets
 files:
   - NPDevGenerator/generator/src/main/resources/npdev-templates/shell.js.mustache
   - NPDevGenerator/generator/src/main/resources/npdev-templates/shell.css.mustache
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/shell.en.json
+  - NPDevGenerator/generator/src/main/resources/npdev-i18n/shell.pt.json
 detail: |
   WHAT. axe serious findings on any page that shows a chart gadget (right rail, or the Home dashboard of N2):
   (1) `list` -- the legend list holds children that are not <li> (or the <ul> carries a role that removes list semantics);
   (2) `aria-allowed-role` -- a legend entry sets a role its element type does not allow;
   (3) `svg-img-alt` -- the donut <svg role="img"> has no title/aria-label, so a screen reader announces an unnamed image.
+  CAUSE. renderDonutGadget (shell.js) drew the legend as <ul><li> and then called makeClickableElement on each <li>, which sets
+  role="button", tabindex, aria-label and the handlers ON the <li>: the <ul> no longer held list items (list), and button is not
+  an allowed role on <li> (aria-allowed-role). The ring was role="img" with no name (svg-img-alt).
   FIX DIRECTION. Build the legend as a plain <ul><li> (no extra roles), and give the donut svg an aria-label that names the
   gadget and its values (a translated catalogue id, REG-349), or mark it aria-hidden with the legend as the accessible text.
   PROOF. axe-check on a page with a chart gadget: zero `list`, `aria-allowed-role`, `svg-img-alt`; then ratchet
   scripts/policy/a11y-baseline.json down for the routines that render gadgets.
+resolution: >-
+  FIXED 2026-12-09. shell.js.mustache renderDonutGadget: the legend <li> stays a plain list item (no role, no tabindex, no
+  handler); when the slice can be drilled into, a <span class="npdev-shell-gadget-legend-link"> holding the swatch and the text
+  sits INSIDE the <li> and carries makeClickableElement (role=button, tabindex=0, aria-label "View {concept}", Enter/Space,
+  click), so the drill-down stays keyboard-operable (proved: Tab/focus ring 2px, Enter lands on #concept-Product?where=category:eq:SUPPLIES).
+  The ring keeps role="img" and gets aria-label from the new catalogue id shell.gadgets.donutName ("Donut chart: {title}" /
+  "Gráfico de rosca: {title}", title = the gadget's title). shell.css.mustache: one new rule, .npdev-shell-gadget-legend-link
+  (inline-flex, same look as the old item). No other CSS touched. A BREAKING.md entry names the markup move for routines.
+  PROOF IN A REAL BROWSER on the scratch app fe-g9 (port 8091, jwt admin, real login), Playwright + axe-core 4.13.0 (the vendored copy)
+  (wcag2a, wcag2aa, wcag21aa, wcag22aa, best-practice), rail open (desktop rail at 1280, drawer opened at 390), data seeded:
+  BEFORE the fix every cell failed the same three rules -- aria-allowed-role 4 nodes (minor), list 1 (serious), svg-img-alt 1
+  (serious) = 6 nodes in light-1280, light-390, dark-1280, dark-390; AFTER the fix 0 violations in all four cells.
+  Evidence: D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\frontend\reg381-382-proof-2026-12-09\ (result-baseline.json, result-after.json,
+  result-donut.json, proof\*.png). a11y-baseline.json NOT changed: none of its 13 routine floors carried these rules (every floor is
+  already 0 serious/minor; the only non-zero floor, i18n-pt-verify-routine moderate 1, is a different page and rule), so there was
+  nothing to ratchet down; the file may only fall and was left as it is.
+  GUARD RED PROVEN by mutation, one mutation per Gradle run, each restored byte-identical (sha256 equal): G1 (li made clickable
+  again), G2 (control not inside the li), G3 (ring aria-label dropped), G4 (name without the gadget title), G5 (pt text left
+  English), G6 (en text without {title}), G7 (legend-link layout rule lost) -- each failed exactly the guard test that names it.
+verification: VERIFIED_LIVE
+guard:
+  kind: test
+  ref: NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/ShellGadgetAccessibilityAndFetchTest.java#donutLegendItemsAreNotButtons
+  asserts: >-
+    the donut legend is a <ul> of <li> and no <li> is passed to makeClickableElement or given a role; the clickable control is a
+    different element appended INSIDE the <li>; (sibling tests in the same class: the ring carries role=img with an aria-label
+    from the catalogue id shell.gadgets.donutName and the gadget title; the id exists in shell.en.json and shell.pt.json with
+    {title} and a translated pt text; shell.css styles .npdev-shell-gadget-legend-link as inline-flex)
+  provenRed: true

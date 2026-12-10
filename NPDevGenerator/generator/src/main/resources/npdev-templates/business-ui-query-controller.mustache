@@ -29,6 +29,8 @@ import com.npdev.kernel.concepts.ConceptRecord;
 import com.npdev.kernel.ports.PermissionEvaluator;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
@@ -86,6 +88,21 @@ public class GeneratedQueryController {
             // never as an unfiltered (or 500) response.
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, predicate.getMessage());
         }
+    }
+
+    /**
+     * UI close 2026-12-09: a bare {@link ResponseStatusException} loses its reason under Spring Boot's default
+     * {@code server.error.include-message=never}, so a dashboard gadget could only say "could not load" for a missing
+     * query parameter, an unknown query or a refused role. The reasons raised in this controller are business-language
+     * text written for the person who reads them; answer with them in a JSON body that has a "message" (the shape
+     * AggregateApiController and the shell's read-failure state already use). Scoped to this controller only.
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> refusal(ResponseStatusException refused) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", refused.getStatusCode().value());
+        body.put("message", refused.getReason() == null ? "" : refused.getReason());
+        return ResponseEntity.status(refused.getStatusCode()).body(body);
     }
 
     /**

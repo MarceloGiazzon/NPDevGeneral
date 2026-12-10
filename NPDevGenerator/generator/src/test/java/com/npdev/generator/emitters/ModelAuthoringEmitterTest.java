@@ -246,6 +246,32 @@ class ModelAuthoringEmitterTest {
                         + " click listener(s) -- at least one control is inert:\n" + script);
     }
 
+    /**
+     * LOTE 3 sweep (2026-12-09): axe flagged the field-row type select (rule "select-name", critical), and the two
+     * selects the "reference" kind adds had the same hole. Every select the script creates must be named for screen
+     * readers through nameControl(), so a select added later cannot ship unnamed.
+     */
+    @Test
+    void everySelectTheScriptCreatesIsNamedForScreenReaders() throws Exception {
+        Path generated = temp.resolve("generated-select-names");
+        new ModelAuthoringEmitter(new TemplateEngine("npdev-templates/"),
+                new GeneratedSourceWriter(generated, new RegenerationPolicy())).emit(compile(writeSimpleModel()));
+        String html = Files.readString(generated.resolve("src/main/resources/static/model-authoring.html"));
+        String script = html.substring(html.indexOf("<script>"));
+
+        Matcher selects = Pattern.compile("var (\\w+) = document\\.createElement\\('select'\\)").matcher(script);
+        int found = 0;
+        while (selects.find()) {
+            found++;
+            String variable = selects.group(1);
+            assertTrue(script.contains("nameControl(" + variable + ","),
+                    "The select \"" + variable + "\" is created without an accessible name -- name it with "
+                            + "nameControl(" + variable + ", id, text):\n" + script);
+        }
+        assertTrue(found >= 3, "Expected the script to create the type select and the two reference selects, found "
+                + found);
+    }
+
     @Test
     void neverCallsBackIntoThisAppsOwnServer() throws Exception {
         Path modelPath = writeSimpleModel();

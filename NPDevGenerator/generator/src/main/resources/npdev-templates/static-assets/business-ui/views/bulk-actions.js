@@ -114,6 +114,9 @@
       body.appendChild(summary);
       const wrap = document.createElement("div");
       wrap.className = "import-preview-wrap";
+      wrap.setAttribute("tabindex", "0");
+      wrap.setAttribute("role", "region");
+      wrap.setAttribute("aria-label", NPDevI18n.t("panels.bulk.resultsRegion", "Bulk action results table"));
       const table = document.createElement("table");
       table.className = "import-preview-table";
       const thead = document.createElement("thead");

@@ -208,6 +208,8 @@
 
     function resetDashboard() {
       dashboardHost = null;
+      // REG-382: the shell now shares each gadget query's result for a few seconds; a new Home visit shows fresh numbers.
+      if (window.NPDevShell && window.NPDevShell.invalidateGadgets) { window.NPDevShell.invalidateGadgets(); }
     }
 
     function renderDashboard() {

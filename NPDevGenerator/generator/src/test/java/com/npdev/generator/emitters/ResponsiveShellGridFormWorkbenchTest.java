@@ -93,6 +93,41 @@ public class ResponsiveShellGridFormWorkbenchTest {
                 "expected .form-tab to be named explicitly in the touch-target override (class beats tag on specificity)");
     }
 
+    /**
+     * N4 (UI review 2026-12-08): the record grid can be shown as cards above the phone breakpoint too. The card
+     * layout is ONE rule set carried by a class ({@code .concept-panel.as-cards}) that the page script switches on
+     * below 769 px and when the person chose cards, so the phone and the wide screen can never drift apart.
+     */
+    @Test
+    @DisplayName("business-ui: one class-driven card layout, a wide-screen choice, no card rules left inside the phone query")
+    void cardLayoutIsOneClassDrivenRuleSetWithAWideScreenChoice() {
+        String css = TEMPLATES.render("business-ui-style.mustache", Map.of());
+        String app = TEMPLATES.render("business-ui-app.mustache", Map.of());
+
+        assertTrue(css.contains(":where(.concept-panel.as-cards) .records tbody td::before"),
+                "expected the card rules to hang off the as-cards class, at zero extra specificity");
+        assertFalse(css.contains("\n  .records tbody td::before"),
+                "a card rule left inside the phone media query would fork the phone layout from the wide one");
+        // Both substrings below also occur elsewhere in the stylesheet (.form-grid--auto, other min-width queries), so
+        // the exact rule text is pinned, not the pieces.
+        String flat = css.replace("\r\n", "\n");
+        assertTrue(flat.contains("@media (min-width: 769px) {\n  :where(.concept-panel.as-cards) .records tbody {\n"
+                        + "    display: grid;\n    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));"),
+                "expected the wide-screen card grid");
+        assertTrue(flat.contains(".filters .layout-toggle {\n    display: none;")
+                        && flat.contains(".layout-toggle[aria-pressed=\"true\"] {"),
+                "expected the toggle's own rules (hidden on a phone, a pressed state)");
+
+        assertTrue(app.contains("const NARROW_GRID_QUERY = \"(max-width: 768px)\";"),
+                "expected the page script to use the same 768 px breakpoint as the CSS");
+        assertTrue(app.contains("classList.toggle(\"as-cards\""), "expected the script to drive the card class");
+        assertTrue(app.contains("LAYOUT_STORAGE_PREFIX") && app.contains("\"data-layout-pref\""),
+                "expected the per-concept choice to be remembered in this browser");
+        assertTrue(app.contains("\"layout-toggle\"") && app.contains("setAttribute(\"aria-pressed\""),
+                "expected a pressed-state toggle button");
+        assertTrue(app.contains("window.matchMedia(NARROW_GRID_QUERY)"), "expected the script to follow the breakpoint");
+    }
+
     @Test
     @DisplayName("business-ui-app.mustache: renderTable() labels each cell for the mobile card view")
     void renderTableEmitsDataLabel() {

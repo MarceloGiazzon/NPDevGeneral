@@ -10,6 +10,7 @@
     { "action": "waitForSelector", "selector": "#sideNav a[href=\"#concept-Project\"]", "state": "visible", "label": "Nav ready" },
     { "action": "click", "selector": "#sideNav a[href=\"#concept-Project\"]", "label": "Open the Project concept" },
     { "action": "waitForSelector", "selector": "#concept-Project table.records", "state": "visible", "label": "Grid rendered" },
+    { "action": "click", "selector": "#concept-Project .panel-actions details.toolbar-more > summary", "label": "Open the toolbar's More menu: Export CSV, Print and the other secondary actions fold there once a concept has five or more" },
     { "action": "assertVisible", "selector": "#concept-Project .panel-actions button:has-text(\"Export CSV\")", "label": "Export CSV button present (toolbar precedent)" },
     { "action": "evaluate", "name": "printRootDisplayBefore", "script": "return getComputedStyle(document.getElementById('printRoot')).display" },
     { "action": "screenshot", "name": "before_print" },

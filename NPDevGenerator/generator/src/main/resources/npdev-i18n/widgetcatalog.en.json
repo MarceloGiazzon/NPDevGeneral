@@ -14,5 +14,6 @@
   "widgetcatalog.demo.show": "Show",
   "widgetcatalog.demo.hide": "Hide",
   "widgetcatalog.demo.copy": "Copy",
-  "widgetcatalog.demo.editMe": "Edit me"
+  "widgetcatalog.demo.editMe": "Edit me",
+  "widgetcatalog.demo.inputLabel": "Demo control for the {widget} widget"
 }

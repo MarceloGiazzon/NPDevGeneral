@@ -124,5 +124,7 @@
   "panels.csv.previewSummary": "{count} row(s) parsed — {accepted} will be committed, {invalid} have validation errors and will be skipped.",
   "panels.csv.headerRow": "Row",
   "panels.csv.rowStatus": "{number} ({status})",
-  "panels.csv.importTitle": "Import {concept}"
+  "panels.csv.importTitle": "Import {concept}",
+  "panels.csv.previewRegion": "Import preview table",
+  "panels.bulk.resultsRegion": "Bulk action results table"
 }

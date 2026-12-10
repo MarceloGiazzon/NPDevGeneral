@@ -13,7 +13,7 @@
     { "action": "waitForSelector", "selector": "#concept-__panel-ProjectsOverviewPanel__ h2", "state": "visible", "label": "Panel section rendered" },
     { "action": "assertTextContains", "selector": "#concept-__panel-ProjectsOverviewPanel__ h2", "text": "Projects Overview", "label": "Panel title from the manifest rendered" },
     { "action": "waitForSelector", "selector": "#concept-__panel-ProjectsOverviewPanel__ .declared-panel-datasource", "state": "visible", "label": "Panel's dataSource block loaded from the real PanelRuntime endpoint" },
-    { "action": "assertTextContains", "selector": "#concept-__panel-ProjectsOverviewPanel__ .declared-panel-datasource h4", "text": "projects", "label": "The Project concept's dataSource is labeled by name" },
+    { "action": "assertTextContains", "selector": "#concept-__panel-ProjectsOverviewPanel__ .declared-panel-datasource h3", "text": "PROJECTS", "label": "The Project concept's dataSource is labeled by name (CSS-uppercased, so innerText is PROJECTS)" },
     { "action": "screenshot", "name": "panel_loaded", "label": "Capture the declared Panel with its live dataSource" },
     { "action": "click", "selector": "#concept-__panel-ProjectsOverviewPanel__ button:has-text(\"Recount Projects\")", "label": "Execute the procedure-bound action" },
     { "action": "waitForSelector", "selector": "#concept-__panel-ProjectsOverviewPanel__ .declared-panel-datasource:has-text(\"Last action result\")", "state": "visible", "label": "Action result rendered after executing the real CountProjects procedure" },

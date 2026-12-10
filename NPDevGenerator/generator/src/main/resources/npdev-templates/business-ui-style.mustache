@@ -181,9 +181,23 @@ button.danger:hover {
   background: color-mix(in srgb, var(--np-negative, #9f1d1d) 8%, var(--np-surface, #ffffff));
 }
 
-button:disabled {
+/* A11-3: a disabled button reads as "off" in light AND dark -- muted text on a sunken token surface, with a dashed border
+   as a second, non-colour cue -- instead of fading the whole button (.55 opacity left the primary button's text
+   unreadable in dark). Listed with :hover and the primary/danger variants so their own colours never win. */
+button:disabled,
+button:disabled:hover,
+button.primary:disabled,
+button.primary:disabled:hover,
+button.danger:disabled,
+button.danger:disabled:hover {
   cursor: not-allowed;
-  opacity: .55;
+  opacity: 1;
+  transform: none;
+  color: var(--np-text-muted, #5b6675);
+  background: color-mix(in srgb, var(--np-text, #18202a) 4%, var(--np-surface, #ffffff));
+  border-color: var(--np-border, #d0d7e2);
+  border-style: dashed;
+  box-shadow: none;
 }
 
 /* LNCH-10 slice 1: the Export CSV control is an <a> (a real navigable link, so the browser's
@@ -274,6 +288,14 @@ textarea:focus-visible {
 textarea {
   font: inherit;
   resize: vertical;
+}
+
+/* ui.placeholder (and the filter boxes' own hints): the muted text colour that holds 4.5:1 on the field surface in light and
+   dark, instead of the browser's own grey (which is not tied to the theme). */
+input::placeholder,
+textarea::placeholder {
+  color: var(--np-text-muted);
+  opacity: 1;
 }
 
 .app-bar {
@@ -646,6 +668,45 @@ body:has(.modal-backdrop) .toast-host {
   width: min(360px, 100%);
 }
 
+/* GRID close-out (C3): the toolbar wraps instead of overflowing (the card sort below may need its own line), and on a wide
+   screen the Filter box takes the room the buttons leave, up to a width that still reads as a search box. */
+.filters {
+  flex-wrap: wrap;
+}
+
+@media (min-width: 1101px) {
+  .filters input[type="search"] {
+    flex: 1 1 360px;
+    width: auto;
+    max-width: 560px;
+  }
+}
+
+/* GRID close-out (C5): in cards there are no column headers to click, so the sort lives here (buildCardSort). Shown only
+   while the panel is cards. */
+.card-sort {
+  display: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.concept-panel.as-cards .card-sort {
+  display: inline-flex;
+}
+
+.card-sort-label {
+  font-size: var(--np-text-sm, 12.5px);
+  font-weight: 600;
+  color: var(--np-text-muted);
+  white-space: nowrap;
+}
+
+.card-sort-field {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 240px;
+}
+
 /* R7.4: the saved-views toolbar and column-visibility toggle, rendered only when a concept opts
    in (savedViewsSupported) -- mirrors .filters' own flex-row rhythm. */
 .views-bar {
@@ -938,6 +999,8 @@ div.details {
 }
 .details-record > .detail-row.detail-row-id {
   grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
   padding: 8px 0 0;
   border-bottom: 0;
 }
@@ -967,7 +1030,7 @@ div.details {
    distinct (its own background, no border-bottom to double up with the header's) so it reads as
    "controls for this column" rather than a second header line. */
 .records tr.filter-row td {
-  padding: 6px var(--np-row-pad-h, 10px);
+  padding: 6px 6px;
   background: var(--np-grid-head-bg, #f9fafc);
   border-bottom: 1px solid var(--np-border, var(--np-border));
   vertical-align: middle;
@@ -988,6 +1051,20 @@ div.details {
   border-color: var(--np-accent);
 }
 
+/* N4: the Cards toggle (pressed = the grid shows cards). */
+.layout-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.layout-toggle[aria-pressed="true"] {
+  border-color: var(--np-accent);
+  background: var(--np-bg);
+  background: color-mix(in srgb, var(--np-accent) 12%, var(--np-surface));
+  font-weight: 600;
+}
+
 .column-filters-count {
   min-width: 18px;
   padding: 0 5px;
@@ -999,21 +1076,26 @@ div.details {
   text-align: center;
 }
 
+/* GRID close-out (C3): a column's filter is the operator and the value side by side while the cell has room for both, and one
+   above the other, each as wide as the cell, when it has not (a grid with many columns used to leave the value box 14 px wide). */
 .column-filter {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   align-items: center;
 }
 
 .column-filter-op {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   min-height: 28px;
   padding: 2px 4px;
   font-size: 12px;
 }
 
 .column-filter-value {
-  flex: 1 1 auto;
+  flex: 1 1 80px;
   min-width: 0;
   min-height: 28px;
   padding: 2px 6px;
@@ -1738,6 +1820,15 @@ button.modal-close:hover {
   overflow-wrap: anywhere;
 }
 
+/* N3: the model's own description of a field, a short muted line under its input (the control's aria-describedby points at it). */
+.field-help {
+  margin: 2px 0 0;
+  color: var(--np-text-muted);
+  font-size: var(--np-text-sm, 12.5px);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* R7.6: the CSV import dialog (openImportDialog, business-ui-app.mustache). Deliberately reuses
    .modal/.modal-backdrop/.modal-actions as-is (no width override) -- the preview table gets its OWN
    horizontal scroll container instead of widening the dialog, so it never fights the 720px modal
@@ -1970,7 +2061,7 @@ button.modal-close:hover {
 }
 
 /* Tablet tier (769-1100px): the toolbar wraps under the title instead of squeezing beside it,
-   filters and column filters stack, cells break between words, and inline multi-column forms
+   filters stack (a column filter wraps by itself, see .column-filter), cells break between words, and inline multi-column forms
    fall back to as many 220px columns as fit. */
 @media (min-width: 769px) and (max-width: 1100px) {
   .workspace {
@@ -1988,11 +2079,6 @@ button.modal-close:hover {
   .filters input {
     flex: 1 1 220px;
     width: auto;
-  }
-
-  .column-filter {
-    flex-direction: column;
-    align-items: stretch;
   }
 
   .records th,
@@ -2097,178 +2183,238 @@ button.modal-close:hover {
   .object-group-grid {
     grid-template-columns: 1fr;
   }
+}
 
-  /* ---- R7.10: grid rows collapse to cards below the breakpoint ------------------------------ */
-  /* Each <tr> becomes its own card; each <td> becomes a labelled row inside it via
-     `data-label` (set by renderTable() in business-ui-app.mustache) rendered through
-     `::before { content: attr(data-label) }` -- the one CSS-only way to recover a column's header
-     text once the header row itself is hidden. The bulk-select checkbox (R7.8) and the row-action
-     buttons keep their own layout since neither reads naturally as a "label: value" pair. */
-  .records,
-  .records tbody,
-  .records tr {
-    display: block;
-    width: 100%;
+/* N4 (UI review 2026-12-08): the record grid is shown as cards below the phone breakpoint (768 px) and, above it,
+   whenever the person picked "Cards" for this concept (the .layout-toggle button; the choice is kept in this
+   browser). The card layout below is ONE rule set carried by the `.concept-panel.as-cards` class, which the page
+   script switches on (business-ui-app.mustache applyGridLayout), so a phone and a wide screen can never drift
+   apart. `:where()` keeps each selector at the specificity it had inside the old phone-only media query. */
+/* ---- R7.10: grid rows collapse to cards below the breakpoint ------------------------------ */
+/* Each <tr> becomes its own card; each <td> becomes a labelled row inside it via
+   `data-label` (set by renderTable() in business-ui-app.mustache) rendered through
+   `::before { content: attr(data-label) }` -- the one CSS-only way to recover a column's header
+   text once the header row itself is hidden. The bulk-select checkbox (R7.8) and the row-action
+   buttons keep their own layout since neither reads naturally as a "label: value" pair. */
+:where(.concept-panel.as-cards) .records,
+:where(.concept-panel.as-cards) .records tbody,
+:where(.concept-panel.as-cards) .records tr {
+  display: block;
+  width: 100%;
+}
+
+/* GRID close-out: the cards sit INSIDE the panel with the same 16 px of inner spacing as the toolbar and the pager, at every
+   width -- on a phone they used to touch the panel's edges and the select-all bar. */
+:where(.concept-panel.as-cards) .records tbody {
+  box-sizing: border-box;
+  padding: 8px 16px 16px;
+}
+
+:where(.concept-panel.as-cards) .records thead tr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The column-header text and the per-column filter row have no home in a card layout (there is
+   no shared header row to hang them off of) -- hidden here rather than half-rendered. The
+   leading bulk-select header cell is the one exception: it stays, so "select all on this page"
+   (R7.8) is still reachable without opening every card. */
+:where(.concept-panel.as-cards) .records thead th:not(.bulk-select-col),
+:where(.concept-panel.as-cards) .records tr.filter-row,
+:where(.concept-panel.as-cards) .filters .column-filters-toggle {
+  display: none;
+}
+
+:where(.concept-panel.as-cards) .records thead th.bulk-select-col {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 44px;
+}
+
+:where(.concept-panel.as-cards) .records thead th.bulk-select-col::after {
+  content: attr(data-select-all-label);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* N4: the select-all row reads as a full-width bar on the panel, not as a grey chip with a stub of underline: the
+   thead is a block so the row spans the panel, and the cell drops the table's bottom border. The THEAD is what sticks
+   (a sticky row cannot leave its own thead, which is only 44 px tall; the block thead lives in the whole list, so it
+   follows the scroll), under the sticky bulk bar when one is shown (B14). */
+:where(.concept-panel.as-cards) .records thead {
+  display: block;
+  position: sticky;
+  top: var(--np-bulk-bar-h, 0px);
+  z-index: 1;
+  background: var(--np-surface);
+}
+
+:where(.concept-panel.as-cards) .records thead tr {
+  background: var(--np-surface);
+}
+
+:where(.concept-panel.as-cards) .records thead th.bulk-select-col {
+  background: transparent;
+  border-bottom: 0;
+}
+
+/* A15: a flex column so the card can reorder cells visually (title first, id last) without touching
+   the DOM order that tab order and screen readers follow; relative so the select checkbox can sit in
+   the card's corner. */
+:where(.concept-panel.as-cards) .records tbody tr {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius-lg, 10px);
+  background: var(--np-surface);
+  box-shadow: var(--np-elev-sm);
+}
+
+:where(.concept-panel.as-cards) .records tbody tr:nth-child(even) {
+  background: var(--np-surface);
+}
+
+:where(.concept-panel.as-cards) .records tbody td {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--np-border);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+:where(.concept-panel.as-cards) .records tbody td:last-child {
+  border-bottom: none;
+}
+
+:where(.concept-panel.as-cards) .records tbody td::before {
+  content: attr(data-label);
+  flex-shrink: 0;
+  margin-right: 10px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--np-grid-head-text, #4c5a69);
+}
+
+/* T4/C1 at card width: a flex item cannot stay a -webkit-box, so the two-line clamp of a long text lost its
+   ellipsis. The cell becomes a plain block (label above, text below, left aligned) and the clamp works again. */
+:where(.concept-panel.as-cards) .records tbody td.cell-long {
+  display: block;
+  text-align: left;
+}
+
+:where(.concept-panel.as-cards) .records tbody td.cell-long::before {
+  display: block;
+  margin: 0 0 2px;
+}
+
+/* The bulk-select checkbox (no natural "label: value" reading) and the row-actions cell (its
+   buttons already say what they do) both opt out of the generic label treatment above. */
+:where(.concept-panel.as-cards) .records tbody td.bulk-select-col,
+:where(.concept-panel.as-cards) .records tbody td.row-actions {
+  justify-content: flex-start;
+}
+
+:where(.concept-panel.as-cards) .records tbody td.bulk-select-col::before,
+:where(.concept-panel.as-cards) .records tbody td.row-actions::before {
+  content: none;
+}
+
+/* A15: the select checkbox is a 44x44 hit area in the card's top-right corner (no lone empty row
+   above the card's content). */
+:where(.concept-panel.as-cards) .records tbody td.bulk-select-col {
+  position: absolute;
+  top: 0;
+  right: 0;
+  order: -3;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  justify-content: center;
+}
+
+:where(.concept-panel.as-cards) .records tbody td.row-actions {
+  flex-wrap: wrap;
+  order: 100;
+  /* From 769 px the table rule gives this cell width 1% (a table column hint): in a card that made it 3 px wide with
+     the buttons spilling out of it. A card's actions use the whole card width, left aligned. */
+  width: auto;
+  white-space: normal;
+  text-align: left;
+}
+
+/* A15: the first non-id field is the card's title (bold, first, no label); the id is demoted to a
+   muted line near the bottom. The title reserves room for the corner checkbox. */
+:where(.concept-panel.as-cards) .records tbody td.cell-primary {
+  order: -2;
+  justify-content: flex-start;
+  text-align: left;
+  padding-right: 48px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:where(.concept-panel.as-cards) .records tbody td.cell-primary::before {
+  content: none;
+}
+
+:where(.concept-panel.as-cards) .records tbody td.cell-id {
+  order: 90;
+  font-size: 12px;
+  color: var(--np-text-muted);
+}
+
+:where(.concept-panel.as-cards) .records .bulk-select-col input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+}
+
+/* R7.2's empty-state colspan cell reads fine as a single unlabelled block -- excluded from the
+   label/value treatment above by virtue of not being inside a card-rendered data row. */
+:where(.concept-panel.as-cards) .records tbody td.empty {
+  display: block;
+  text-align: center;
+}
+
+:where(.concept-panel.as-cards) .records tbody td.empty::before {
+  content: none;
+}
+
+/* N4: above the phone breakpoint the cards sit side by side (a single column of full-width cards would be a
+   table with extra steps); the phone keeps its single column. */
+@media (min-width: 769px) {
+  :where(.concept-panel.as-cards) .records tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
   }
 
-  .records thead tr {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    position: sticky;
-    /* B14: stacks under the sticky bulk bar (the select-all row is the card list's "header"). */
-    top: var(--np-bulk-bar-h, 0px);
-    z-index: 1;
+  :where(.concept-panel.as-cards) .records tbody tr {
+    margin-bottom: 0;
   }
 
-  /* The column-header text and the per-column filter row have no home in a card layout (there is
-     no shared header row to hang them off of) -- hidden here rather than half-rendered. The
-     leading bulk-select header cell is the one exception: it stays, so "select all on this page"
-     (R7.8) is still reachable without opening every card. */
-  .records thead th:not(.bulk-select-col),
-  .records tr.filter-row,
-  .filters .column-filters-toggle {
+  /* Cards in one grid row share a height; the actions stay at the foot of each. */
+  :where(.concept-panel.as-cards) .records tbody td.row-actions {
+    margin-top: auto;
+  }
+}
+
+/* The Cards toggle only makes sense where a table could otherwise be shown. */
+@media (max-width: 768px) {
+  .filters .layout-toggle {
     display: none;
-  }
-
-  .records thead th.bulk-select-col {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: auto;
-    min-height: 44px;
-  }
-
-  .records thead th.bulk-select-col::after {
-    content: attr(data-select-all-label);
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  /* A15: a flex column so the card can reorder cells visually (title first, id last) without touching
-     the DOM order that tab order and screen readers follow; relative so the select checkbox can sit in
-     the card's corner. */
-  .records tbody tr {
-    display: flex;
-    flex-direction: column;
-    position: relative;
-    margin-bottom: 10px;
-    padding: 10px 12px;
-    border: 1px solid var(--np-border);
-    border-radius: var(--np-radius-lg, 10px);
-    background: var(--np-surface);
-    box-shadow: var(--np-elev-sm);
-  }
-
-  .records tbody tr:nth-child(even) {
-    background: var(--np-surface);
-  }
-
-  .records tbody td {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 7px 0;
-    border-bottom: 1px solid var(--np-border);
-    text-align: right;
-    overflow-wrap: anywhere;
-  }
-
-  .records tbody td:last-child {
-    border-bottom: none;
-  }
-
-  .records tbody td::before {
-    content: attr(data-label);
-    flex-shrink: 0;
-    margin-right: 10px;
-    text-align: left;
-    font-weight: 600;
-    font-size: 12px;
-    color: var(--np-grid-head-text, #4c5a69);
-  }
-
-  /* T4/C1 at card width: a flex item cannot stay a -webkit-box, so the two-line clamp of a long text lost its
-     ellipsis. The cell becomes a plain block (label above, text below, left aligned) and the clamp works again. */
-  .records tbody td.cell-long {
-    display: block;
-    text-align: left;
-  }
-
-  .records tbody td.cell-long::before {
-    display: block;
-    margin: 0 0 2px;
-  }
-
-  /* The bulk-select checkbox (no natural "label: value" reading) and the row-actions cell (its
-     buttons already say what they do) both opt out of the generic label treatment above. */
-  .records tbody td.bulk-select-col,
-  .records tbody td.row-actions {
-    justify-content: flex-start;
-  }
-
-  .records tbody td.bulk-select-col::before,
-  .records tbody td.row-actions::before {
-    content: none;
-  }
-
-  /* A15: the select checkbox is a 44x44 hit area in the card's top-right corner (no lone empty row
-     above the card's content). */
-  .records tbody td.bulk-select-col {
-    position: absolute;
-    top: 0;
-    right: 0;
-    order: -3;
-    width: 44px;
-    height: 44px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    justify-content: center;
-  }
-
-  .records tbody td.row-actions {
-    flex-wrap: wrap;
-    order: 100;
-  }
-
-  /* A15: the first non-id field is the card's title (bold, first, no label); the id is demoted to a
-     muted line near the bottom. The title reserves room for the corner checkbox. */
-  .records tbody td.cell-primary {
-    order: -2;
-    justify-content: flex-start;
-    text-align: left;
-    padding-right: 48px;
-    font-size: 15px;
-    font-weight: 600;
-  }
-
-  .records tbody td.cell-primary::before {
-    content: none;
-  }
-
-  .records tbody td.cell-id {
-    order: 90;
-    font-size: 12px;
-    color: var(--np-text-muted);
-  }
-
-  .records .bulk-select-col input[type="checkbox"] {
-    width: 22px;
-    height: 22px;
-  }
-
-  /* R7.2's empty-state colspan cell reads fine as a single unlabelled block -- excluded from the
-     label/value treatment above by virtue of not being inside a card-rendered data row. */
-  .records tbody td.empty {
-    display: block;
-    text-align: center;
-  }
-
-  .records tbody td.empty::before {
-    content: none;
   }
 
   /* B14: the sticky bulk bar is one scrollable row on a phone (a wrapped bar would eat the screen). */
@@ -2721,6 +2867,17 @@ button.modal-close:hover {
   overflow-y: auto;
   border: 1px solid var(--np-border);
   border-radius: var(--np-radius, 6px);
+}
+/* N1 slice 2: "Showing 30 of 5,000" stays visible under a scrolled list. */
+.picker-footer {
+  position: sticky;
+  bottom: 0;
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--np-text-muted);
+  background: var(--np-surface);
+  border-top: 1px solid var(--np-border);
 }
 
 .pack-export-form {

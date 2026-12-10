@@ -249,7 +249,7 @@ mark{background:var(--accent);color:var(--np-on-accent);border-radius:2px;paddin
   </form>
   <p class="gate-note">This page shows the app's source files, so the server gives them only to the Super user. It is the key the Control Panel asks for (on a first start it is in <code>_ops/SUPER_USER_KEY.txt</code>). It is kept in this browser, in the same place the Control Panel keeps it.</p>
 </section>
-<div class="workbench">
+<main class="workbench">
   <div class="pane-left">
     <div class="tree-toolbar">
       <button class="tbtn" id="tExpandAll" data-i18n-attrs="title=apptree.toolbar.expandAll" title="Expand all"><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>
@@ -271,7 +271,7 @@ mark{background:var(--accent);color:var(--np-on-accent);border-radius:2px;paddin
     <div class="insp-empty" id="inspEmpty" data-i18n="apptree.detail.inspectNode">Select a node to inspect</div>
     <div id="inspContent" style="display:none"></div>
   </div>
-</div>
+</main>
 <script>
 document.title = NPDevI18n.t('apptree.page.titleAdvanced', '{app} - definition tree (advanced)', { app: document.getElementById('appNameText').textContent });
 const treeEl = document.getElementById('tree');

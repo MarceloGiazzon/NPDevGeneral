@@ -256,4 +256,17 @@ public class BusinessUiEmitterNaturalSortAndDetailTest {
         assertTrue(css.contains(".details-record > .detail-row.detail-row-id {"));
         assertTrue(css.contains("var(--np-text-muted)"));
     }
+
+    @Test
+    void theDetailOpensOnCloseAndTheIdRowReadsAsOneLine() throws Exception {
+        String js = CarvedUiModules.appJsWithModules(out).replace("\r\n", "\n");
+        assertTrue(js.contains("const close = el.modalRoot.querySelector(\".modal-close\");\n    if (close) { close.focus(); }"),
+                "a read-only detail opens on Close, never on Edit");
+        String css = Files.readString(out.resolve("src/main/resources/static/npdev-business-ui/style.css")).replace("\r\n", "\n");
+        int at = css.indexOf(".details-record > .detail-row.detail-row-id {");
+        assertTrue(at > 0);
+        String rule = css.substring(at, css.indexOf("}", at));
+        assertTrue(rule.contains("grid-template-columns: auto minmax(0, 1fr);"),
+                "the id row is label + value on one line, not the 32% column: " + rule);
+    }
 }

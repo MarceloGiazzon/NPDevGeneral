@@ -73,6 +73,30 @@ class BusinessUiEmitterSelectionToolsTest {
         assertFalse(archive.has("selectionTools"), "a concept that never declared it gets no key at all (tools stay on)");
     }
 
+    /**
+     * Evidence sweep (2026-12-09): axe "scrollable-region-focusable" on {@code .import-preview-wrap} -- the preview
+     * table scrolls sideways but a keyboard user could not reach it. Every place that builds the box must make it a
+     * focusable, named region, so a third one added later cannot ship unreachable.
+     */
+    @Test
+    void everyScrollingPreviewBoxIsKeyboardReachableAndNamed() throws Exception {
+        Path out = emit();
+        String marker = "className = \"import-preview-wrap\"";
+        for (String file : new String[] {"csv-io.js", "bulk-actions.js"}) {
+            String js = Files.readString(find(out, file));
+            int at = js.indexOf(marker);
+            assertTrue(at >= 0, file + " builds the preview box");
+            while (at >= 0) {
+                String near = js.substring(at, Math.min(js.length(), at + 420));
+                assertTrue(near.contains("setAttribute(\"tabindex\", \"0\")")
+                                && near.contains("setAttribute(\"role\", \"region\")")
+                                && near.contains("setAttribute(\"aria-label\", NPDevI18n.t("),
+                        file + ": the scrolling preview box must carry tabindex=0, role=region and a catalogue aria-label:\n" + near);
+                at = js.indexOf(marker, at + 1);
+            }
+        }
+    }
+
     /** Runs the shipped modules against a fake DOM: the bar, the copied text and the merged file. */
     @Test
     void theEmittedBarOffersTheToolsOnlyWhereDeclaredAndCopiesAndDownloadsTheTickedRows() throws Exception {

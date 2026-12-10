@@ -11,6 +11,7 @@
   "views.calendar.more": "+{count} mais",
   "views.calendar.truncated": "Mostrando {shown} de {total} neste período — filtre para restringir.",
   "views.calendar.label": "Calendário",
+  "views.calendar.empty": "Nenhum registro neste mês.",
   "views.comments.downloadFailed": "Não foi possível baixar: {message}",
   "views.comments.errorWord": "erro",
   "views.comments.delete": "Excluir",

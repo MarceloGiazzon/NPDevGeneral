@@ -3,9 +3,9 @@ title: >-
   A concept page with gadgets fetches each gadget's query about ten times on one landing, instead of once
 type: BUG
 severity: MEDIUM
-status: OPEN
+status: DONE
 opened: 2026-12-09
-verification: NOT_VERIFIED
+closed: 2026-12-09
 source: >-
   Seen in the network log of the N2 (Home view) browser matrix on the scratch app fe-n2, 2026-12-09: landing on a concept
   page re-requested each right-rail gadget query about 10 times. Pre-existing (not caused by N2's renderGadgetsInto, which
@@ -14,11 +14,48 @@ surface: generator/shell-gadgets
 files:
   - NPDevGenerator/generator/src/main/resources/npdev-templates/shell.js.mustache
   - NPDevGenerator/generator/src/main/resources/npdev-templates/business-ui-app.mustache
+  - NPDevGenerator/generator/src/main/resources/npdev-templates/static-assets/business-ui/views/home.js
 detail: |
   WHAT. One navigation to a concept page triggers repeated gadget renders (likely one per route/filter/manifest event that
   calls the rail repaint), and each render issues its query again. Cost: N x the server work per page view and visible
   flicker on slow links.
+  CAUSE (measured). business-ui-app render() runs many times on one landing (loading states, permissions, panel loads) and each run
+  calls applyActiveGuidePage, which calls NPDevShell.applyGuidePage AND NPDevShell.setContext, and setContext re-applies the guide
+  page: two rail repaints per render, each clearing the rail and sending every gadget query again. Baseline on fe-g9: 12 requests
+  per gadget query on a landing at a Product screen, 10 at a Supplier screen (Home already asked once: renderGadgetsInto runs once per visit).
   FIX DIRECTION. Count the repaint triggers on one landing; coalesce them (one repaint per animation frame / per route
   change) and cache a gadget's result per (gadget, filter state) for the life of the page.
   PROOF. A browser probe that counts requests per gadget query on one landing: exactly 1 (and 1 more after a filter
   change); a guard that fails when the count is above 1.
+resolution: >-
+  FIXED 2026-12-09. shell.js.mustache: (1) fetchGadgetQuery reads through cachedGadgetJson(url): a result is shared per request
+  URL (query name + filter values) while in flight and for GADGET_CACHE_MS = 10 s after it settled; a FAILED request is never kept
+  (the Try-again button refetches); invalidateGadgetQueries() drops everything. (2) renderGadgets only records what to draw and
+  schedules ONE paint (paintGadgets, a microtask, last call wins), so applyGuidePage + setContext are one repaint. (3)
+  NPDevShell.invalidateGadgets() is public; NPDevShell.api writes call it after a successful write; business-ui-app.mustache calls it
+  at its one request seam (fetchJson) after a successful non-GET and in the toolbar Refresh button; views/home.js calls it in
+  resetDashboard (a new Home visit shows fresh numbers). A BREAKING.md entry names the contract for pages that write with their own fetch.
+  PROOF IN A REAL BROWSER on the scratch app fe-g9 (port 8091, jwt admin, real login, Playwright, requests counted at the network
+  layer): one landing = exactly 1 request per gadget query at #concept-Product, #concept-Supplier and Home (BEFORE: 12, 10 and 1);
+  setting a dashboard filter value sends 1 request for the changed query only (ProductsOfCategory?cat=HARDWARE 1, then ?cat=SOFTWARE 1);
+  a real write through the business UI (New supplier, Create) refetches every gadget query once and the Suppliers KPI shows 6 -> 7
+  at once; switching screens inside the 10 s window asks nothing; the toolbar Refresh asks each query once; the first screen
+  change after the window asks each query once. Evidence: D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\frontend\reg381-382-proof-2026-12-09\
+  (probe.mjs, result-baseline.json, result-after.json).
+  GUARD RED PROVEN by mutation, one mutation per Gradle run, each restored byte-identical (sha256 equal): G8 (query bypasses the cache),
+  G9 (a failed read stays cached; also fails the node run), G10 (no expiry), G11 (invalidate is a no-op), G12 (repaints not coalesced),
+  G13 (api write does not invalidate), G14 (invalidateGadgets not exposed), G15 (business-UI write seam does not invalidate),
+  G16 (Home visit does not invalidate), G17 (Refresh does not invalidate) -- each failed the guard test that names it.
+  OBSERVED, NOT FIXED HERE (separate matter): a gadget whose query has a REQUIRED parameter with an empty filter shows "You're offline.
+  Reconnect to continue." (renderReadFailure treats the "Set {name} above" error, which has no HTTP status, as an offline failure).
+verification: VERIFIED_LIVE
+guard:
+  kind: test
+  ref: NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/ShellGadgetAccessibilityAndFetchTest.java#gadgetQueriesAreSharedPerUrl
+  asserts: >-
+    fetchGadgetQuery goes through cachedGadgetJson (never straight to fetchJson), the cache is keyed by URL, a failed request is
+    deleted from it and the window is the named GADGET_CACHE_MS; (sibling tests in the same class: renderGadgets only schedules a
+    microtask paint and paintGadgets draws; apiRequest, the business-UI fetchJson seam, the Refresh button and Home's resetDashboard
+    call invalidateGadgets; and the cache block is RUN in node: three concurrent reads of one URL are one request, a repeat inside
+    the window sends nothing, invalidate and expiry refetch, a failure is not cached)
+  provenRed: true

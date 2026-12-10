@@ -11,6 +11,7 @@
   "views.calendar.more": "+{count} more",
   "views.calendar.truncated": "Showing {shown} of {total} in this range — filter to narrow.",
   "views.calendar.label": "Calendar",
+  "views.calendar.empty": "No records in this month.",
   "views.comments.downloadFailed": "Could not download: {message}",
   "views.comments.errorWord": "error",
   "views.comments.delete": "Delete",

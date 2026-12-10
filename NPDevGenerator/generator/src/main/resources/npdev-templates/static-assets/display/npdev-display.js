@@ -303,7 +303,7 @@
     // B8: on a phone the identity block scrolls sideways (overflow-x:auto) and clipped the absolute panel; a fixed
     // sheet under the top bar escapes it.
     "@media (max-width:768px){.np-display-panel{position:fixed;top:var(--np-topbar-h,48px);left:8px;right:8px;width:auto;" +
-    "min-width:0;max-height:calc(100vh - var(--np-topbar-h,48px) - 16px);overflow-y:auto}}" +
+    "min-width:0;max-height:calc(100vh - var(--np-topbar-h,48px) - 16px);max-height:calc(100dvh - var(--np-topbar-h,48px) - 16px);overflow-y:auto}}" +
     // T8: signed in, the panel is a section of the shell's account menu (mountMenu opts.trigger), not a popover of its own.
     ".np-display--embedded{display:block;margin-left:0}" +
     ".np-display--embedded .np-display-panel{position:static;top:auto;left:auto;right:auto;width:auto;min-width:0;max-height:none;" +

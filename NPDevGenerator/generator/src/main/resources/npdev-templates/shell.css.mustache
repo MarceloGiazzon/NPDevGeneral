@@ -132,7 +132,7 @@
   --np-row-stripe: rgba(255, 255, 255, .025);
   --np-row-hover: rgba(111, 168, 255, .09);
   --np-positive: #58b96b;
-  --np-negative: #e06c6c;
+  --np-negative: #ea7a7a;
   --np-warning: #d9a13c;
 }
 
@@ -160,7 +160,7 @@
     --np-row-stripe: rgba(255, 255, 255, .025);
     --np-row-hover: rgba(111, 168, 255, .09);
     --np-positive: #58b96b;
-    --np-negative: #e06c6c;
+    --np-negative: #ea7a7a;
     --np-warning: #d9a13c;
   }
 }
@@ -414,6 +414,10 @@ body.npdev-shell-sidebar-collapsed .npdev-shell-sidebar a.active .npdev-shell-na
 
 /* ---- content ---- */
 .npdev-shell-content { flex: 1; min-width: 0; overflow-y: auto; padding: 0; }
+/* The business UI's own box (main#app.workspace, overflow-y:auto in business-ui-style.mustache) scrolls only on a page WITHOUT the
+   shell. Inside the shell this box is the scroller, and an overflow ancestor that does not scroll is where position:sticky anchors
+   (it never moves): the bulk bar and the select-all row of a list never stuck. Visible overflow lets them stick to the real scroller. */
+.npdev-shell-content > .workspace { overflow: visible; }
 
 /* ---- right gadget rail ---- */
 .npdev-shell-rightbar {
@@ -468,6 +472,8 @@ body.npdev-shell-rightbar-collapsed .npdev-shell-rightbar { width: 0; padding: 0
 .npdev-shell-gadget-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 10.5px; color: var(--np-text-muted); }
 .npdev-shell-gadget-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .npdev-shell-gadget-legend-item i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+/* REG-381: the drill-down control of a donut legend entry sits INSIDE the plain <li> (a role on the <li> broke axe list). */
+.npdev-shell-gadget-legend-link { display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---- W1.5 shared states: loading/empty/error/permission-denied (shell.js renderLoading/
    renderEmpty/renderError/renderDenied). One box, four modifier classes, every value from W1.4's
@@ -478,7 +484,7 @@ body.npdev-shell-rightbar-collapsed .npdev-shell-rightbar { width: 0; padding: 0
   color: var(--np-text-muted); font-size: var(--np-row-font-size);
 }
 .npdev-shell-state-message { color: inherit; }
-.npdev-shell-state-reason { font-size: 12px; color: var(--np-text-muted); font-style: italic; }
+.npdev-shell-state-reason { font-size: 12px; color: var(--np-text-muted); font-style: italic; overflow-wrap: anywhere; max-width: 100%; }
 .npdev-shell-state-action {
   background: var(--np-surface); color: var(--np-accent); border: 1px solid var(--np-border);
   border-radius: var(--np-radius); min-height: var(--np-control-h); padding: 0 14px; cursor: pointer;

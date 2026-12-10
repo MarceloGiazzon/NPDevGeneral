@@ -84,7 +84,8 @@ public class BusinessUiHomeViewTest {
     void landingRuleIsHashThenDefaultRouteThenHomeThenFirstConcept() throws Exception {
         String appJs = Files.readString(emit().resolve(STATIC + "app.js"));
         int hash = appJs.indexOf("const hashTarget = resolveHashTarget(window.location.hash);");
-        int route = appJs.indexOf("resolveNavTarget(appShell.defaultRoute)");
+        // searched from the landing block: an earlier pinned-route helper also names defaultRoute
+        int route = appJs.indexOf("resolveNavTarget(appShell.defaultRoute)", Math.max(hash, 0));
         int homeLanding = appJs.indexOf("} else if (homeEligible()) {");
         int firstConcept = appJs.indexOf("state.activeConcept = visibleConcepts()[0] || null;");
         assertTrue(hash > 0 && hash < route, "hash first");

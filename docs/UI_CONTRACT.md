@@ -354,9 +354,9 @@ its own placeholder:
 - `renderEmpty(container, { filtered, message, action: { label, onClick } })` -- `filtered` says
   whether this is "no data matching the current filter" (offer a clear-filter action) or "no data
   yet" (offer a create action); callers that can tell the difference should pass it.
-- `renderError(container, { message, action })` -- `message` is whatever the caller/server composed
+- `renderError(container, { message, detail, action })` -- `message` is whatever the caller/server composed
   and is rendered through `textContent`, never `innerHTML` string concatenation (a caught error or a
-  server-echoed message is not trusted markup).
+  server-echoed message is not trusted markup); `detail` is the real reason, shown under it when there is one.
 - `renderDenied(container, { reason })` -- `reason` is the SERVER's own denial reason; this never
   invents one. Wired to real data today: a concept form/detail field hidden by
   `field.permissionOverlay.visible === false` (the live `ui/bundle` response, not a declared
@@ -367,6 +367,17 @@ its own placeholder:
 - `renderOffline(container, { message, retry: { label, onClick } })` -- S10: the disconnected
   surface. `message` and `retry` are caller-supplied; this only gives the notice a consistent,
   visually-distinct box (dashed border, muted), never guesses the network condition.
+- `renderReadFailure(container, { error, message, retry, reason })` -- B12: the ONE answer to "a read failed" for every
+  surface, chosen from `error.status` and `error.detail`. 403 is `renderDenied` (the caller's `reason`, else the
+  server's own words); 401 offers sign-in; a real network failure is `renderOffline`; anything else is `renderError`
+  with a heading and, under it, the real reason, plus Try again. **"You're offline" is said only for a network
+  failure**: the browser reports it is offline, the fetch rejected, the status is 0, or the error has no status and no
+  explanation of its own (the business UI's "can't reach the server" error). A failure that carries `error.detail`
+  -- a gadget the shell refused to run (its required filter is empty: "Set minStock above"), or the `message` of the
+  server's JSON error body, which the shell's `fetchJson` keeps -- is an error. Heading: a 4xx or a refusal "This could
+  not be loaded." (`shell.state.readRejected`); a fault "Could not load this. Try again in a moment."
+  (`shell.state.readFailed`). The generated query endpoint (`GET /api/queries/{name}`) answers each refusal with a
+  JSON `message` so the gadget can show it (Spring Boot hides a bare `ResponseStatusException`'s reason by default).
 
 All five render through `stateBox`/`appendStateLine` helpers that only ever set `textContent`, and
 are styled purely from the density/theme tokens documented above (`.npdev-shell-state*` in
@@ -645,14 +656,15 @@ first declared); else its display-label field A to Z; else the Id. The opening o
 field order only, so the manifest stays byte-stable. The Id column is not among the opening columns for a UUID key
 (see Columns; the toggle brings it back), and the detail screen shows it last, muted.
 
-**Dates and long text.** In a list cell a `date` or `datetime` value is written in the visitor's language
-(`08/12/2026` in pt, `12/08/2026` in en; a datetime adds hh:mm). A date-only value is built from its parts, never
-parsed as UTC midnight, so it cannot slip a day; a value that is not a valid date shows as stored, and the cell's
-tooltip carries the stored text. A string longer than 60 characters, and a reference cell whose label is longer than
+**Dates and long text.** In a list cell AND in the record detail a `date` or `datetime` value is written in the visitor's
+language (`08/12/2026` in pt, `12/08/2026` in en; a datetime adds hh:mm; one formatter serves both). A date-only value is
+built from its parts, never parsed as UTC midnight, so it cannot slip a day; a value that is not a valid date shows as
+stored, and the cell's (or the detail value's) tooltip carries the stored text. A string longer than 60 characters, and a reference cell whose label is longer than
 60, is cut to two lines (a CSS line clamp on an inner `.cell-clamp` span; the whole text stays in the DOM, and for a
 string also in the tooltip). On a phone-width screen, where each row is a card of "label: value" lines, such a cell
 (`td.cell-long`) becomes a plain block, label above and text below, so the clamp still shows its ellipsis instead of
-being flattened by the card's flex row. The detail screen, print and CSV keep the stored values.
+being flattened by the card's flex row. The detail screen keeps the whole text; print and CSV keep the stored values
+(dates included).
 
 **Status badges.** An enum option's `badgeHint` folds into one of five tones: `success`, `ok` or `positive` is
 positive; `warning` or `warn`, warning; `danger`, `error` or `negative`, negative; `info` or `progress`, info;
@@ -673,27 +685,58 @@ create or edit form an enum field's select opens on an empty entry labelled "—
 **Detail screen.** Opening one record shows a header: the record's name on the left, **Edit** and **Delete** on
 the right. The name is the first non-empty field called `displayName`, `name`, `title`, `label`, `fullName`,
 `subject`, `code`, `number` or `reference` (in declared order), else the first non-empty text field, shortened to
-60 characters; a record with neither shows the concept's singular name, never its UUID. The two buttons are the grid's
-own row actions: they appear only when the caller's permission allows `update` or `delete`, Delete is hidden when the
-server's delete hint for that row is false, and the dialog closes after Delete only when the row is really gone. From
-900 px up the dialog widens (to 920 px at most) and lays the field rows out in two columns. "Open selected" (several
-records in one dialog) keeps the plain single-column rows, without the header.
+60 characters; a record with neither shows the concept's singular name, never its UUID. The two buttons do what the
+grid's row buttons do; unlike the grid (which always offers Edit, and Delete unless the server's delete hint refuses
+the row), the dialog offers them only when the caller's permission allows `update` or `delete`, hides Delete when the
+server's delete hint for that row is false, and closes after Delete only when the row is really gone. The dialog opens
+with the focus on Close, so a stray Enter never starts an edit. The Id row sits last, small and muted, label and value
+on one line. From 900 px up the dialog widens (to 920 px at most) and lays the field rows out in two columns.
+"Open selected" (several records in one dialog) keeps the plain single-column rows, without the header.
 
 **Menu.** The platform's own entries (the admin concepts, Store, Box Inspector, Promotion and Executions for the
 super user; Model map for ADMIN or SUPERUSER) sit in ONE sidebar group named **Administration** (id
 `shell.nav.administration`), which replaces the always-open "NPDev" header. The group starts shut. Opening it is
 remembered in this browser (`localStorage["npdev.shell.openedGroups"]`), and it opens by itself, without being
-remembered, when it holds the current page. Entry labels and `href`s are unchanged. The groups of the app's own
+remembered, when it holds the current page: on the first paint AND after every hash change (a typed or bookmarked
+URL, back/forward, a drill-down, the escape hatch below), so the page the person is on is never highlighted inside a
+shut group. A drill-down hash (`#concept-X?where=...`) keeps its link highlighted. Entry labels and `href`s are
+unchanged. The groups of the app's own
 entries (the derived Data and Panels groups and any `appShell.navigation` group) are collapsible too: they start open
 and remember being shut (`localStorage["npdev.shell.collapsedGroups"]`). A shut group's links stay in the DOM but are
 not displayed, so a browser routine that clicks an entry by its label must open the group first (or navigate by
 `href`).
+
+**Escape hatch.** A concept with `ui.frame.mode` `minimal` hides the sidebar and shows a "Back to app" link. It leads to
+where the app lands: the model's pinned `appShell.defaultRoute`, else Home (when the account has Home), else the first
+full-frame screen. A screen that is itself `minimal` or `none` is passed over (it is no way back); for a super user the
+target is never an alphabetically-first platform table.
 
 **Column filters.** The per-column filter row of a list is shut by default: a **Filters** button in the toolbar (a funnel
 icon, `app.filter.columnFilters`) opens it and moves the focus into its first box. The row opens by itself, and the
 button shows the number of active filters (tooltip `app.filter.columnFiltersActive`), whenever a column filter already
 holds a value, so a filtered list never looks unfiltered. The choice is kept per panel while the page stays open. On a
 phone-width screen the list is cards and the button is not offered.
+
+**Table or cards.** A list is a table, or cards: each row a card of "label: value" lines, its first field as the bold
+title, the Id muted at the bottom, the row actions last. Up to 768 px wide the list is always cards. Above that it is a
+table until the person presses **Cards** (a four-squares icon, `app.views.cards`, in the toolbar beside Filters; it is
+a toggle button, `aria-pressed`, and is not offered on a phone). Then the cards sit side by side, as many columns as
+fit 260 px, and the choice is kept in this browser per concept (`localStorage` key `npdev.businessUi.layout.<Concept>`,
+`cards` or `table`; anything else is a table). One CSS rule set draws the cards (`.concept-panel.as-cards`) and the
+page script switches the class on, below 769 px and for the stored choice, so a phone and a wide screen cannot drift
+apart. The first tab of the view switcher names the layout on screen (**Table** while the list is a table, **Cards**
+while it is cards) and follows both the toggle and the breakpoint. Cards sit inside the panel with 16 px of inner
+spacing on every side, so the first card never touches the Select all bar, and a card's action buttons use the whole
+card width. In cards the column headers and the per-column filter row have no home, so the Filters button is hidden and
+a **Sort by** select with a direction button (`app.sort.label`, `app.sort.default`, `app.sort.ascending`,
+`app.sort.descending`) stands in for header sorting: it offers the sortable columns, sets the same sort a header click
+sets (a new column starts ascending; the button reverses it), and the toolbar search keeps working with it. The toggle
+and the sort belong to the list: a board or calendar view shows neither. The toolbar wraps instead of overflowing; above
+1100 px the Filter box grows with the screen (up to 560 px), the view tabs start where it starts, and a column filter
+wraps its operator and value inside a narrow column. A calendar month on a phone is an agenda: only the days that hold
+records, each with its weekday and the full titles, and an empty month says so (`views.calendar.empty`). Inside the
+shell the Select all bar sticks to the top of the page while a long list scrolls, because the business UI's workspace
+box is not an overflow ancestor there (a standalone page without the shell still scrolls the workspace itself).
 
 **Menu with many packs.** When the app's own entries number more than 15 and come from more than one pack, the derived
 Data group is split into one collapsible group per pack, titled with the pack id read as a name (`professional-registry` becomes
@@ -709,6 +752,25 @@ required fields (`required` or `requiredWhen`) come first and the optional ones 
 is refused on one (`revealFieldTab` opens the block as it opens the tab). A field whose write access the server
 restricts shows a lock next to its label instead of the word "restricted"; the word stays for a screen reader and in the
 tooltip.
+
+**Field help.** A field's own text under its input, from what the model already says and no new key: `ui.description`
+and nothing else (the field's top-level `description` is a developer note and is never shown to the person filling the
+form). It is one short muted line (`.field-help`, `--np-text-muted`, which
+holds 4.5:1 in light and dark) in plain text, never markup, and `aria-describedby` on the control a person focuses links
+to it: the visible box of a reference picker rather than its hidden id, the checkbox of a yes/no. The link is merged
+with what is already there (a file field's status, a refused save's error note), and clearing an error keeps the help.
+A field with no text draws nothing and adds no `aria-describedby`; the manifest field carries `description` only when
+there is one. The text is the author's own words in the author's language, not a platform catalogue string.
+
+**Placeholder.** `ui.placeholder` is the hint inside an empty text-like input (text, email, tel, url, password, number,
+textarea), shown exactly as the model wrote it (model text, not catalogue text). The manifest field carries `placeholder`
+only when there is one. A date, datetime-local or colour control, a select and a reference combobox keep their own
+wording (the browser draws no placeholder there, or the platform's catalogue text is the hint).
+
+**Datetime fields.** A stored datetime is an instant (UTC, `...Z`). The form's `datetime-local` control shows it in the
+person's local time (`yyyy-MM-ddTHH:mm[:ss[.fff]]`; a value ending in `Z` would be refused by the control and show
+empty) and saves the control's text back as the UTC instant it names. A control the person did not touch is saved as
+the stored text itself, so open and save without a change never rewrites the value.
 
 ## Mobile layout (768 px breakpoint)
 
@@ -745,7 +807,9 @@ gadgets with one input per distinct parameter name (date picker for `date`, numb
 month for names starting with `from` / `start` / `since` and to today otherwise. The value is
 remembered in `localStorage` (`npdev.dashboard.<guidePage>.<param>`), sent as an ISO `?name=value`
 query string, and changing it re-runs every gadget. A required parameter left empty shows
-"Set <name> above" in the gadget instead of the endpoint's 400. A page with no parameterized gadgets
+"Set <name> above" in the gadget instead of the endpoint's 400, as an error state (heading "This could not be
+loaded.", that reason, Try again) -- never as "You're offline", which is said only for a network failure
+(`renderReadFailure`, see "Shared global states"). A page with no parameterized gadgets
 is unchanged.
 
 ## Language switch (UI-8)

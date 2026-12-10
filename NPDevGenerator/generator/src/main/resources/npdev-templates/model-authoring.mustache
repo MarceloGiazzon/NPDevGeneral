@@ -466,6 +466,12 @@
   }
 
   // Renders the type-specific inputs into `holder` (a <span> next to the type <select>).
+  // Name a control the script creates (LOTE 3 sweep: axe "select-name"). The static controls above carry
+  // data-i18n-attrs instead; a control born later is named from the catalogue at its call site.
+  function nameControl(control, label) {
+    control.setAttribute('aria-label', label);
+    return control;
+  }
   function fieldKindExtras(holder, type) {
     holder.innerHTML = '';
     if (type === 'enum') {
@@ -477,9 +483,11 @@
     } else if (type === 'reference') {
       var target = document.createElement('select');
       target.className = 'np-ref-target';
+      nameControl(target, NPDevI18n.t('modelauthoring.common.referenceTarget', 'Reference target'));
       fillSelect(target, conceptNames(), false);
       var display = document.createElement('select');
       display.className = 'np-ref-display';
+      nameControl(display, NPDevI18n.t('modelauthoring.common.referenceDisplay', 'Display field'));
       var refreshDisplay = function () {
         var names = textFieldsOf(target.value);
         fillSelect(display, [''].concat(names), false);
@@ -746,6 +754,7 @@
 
     var typeSelect = document.createElement('select');
     typeSelect.className = 'np-field-type';
+    nameControl(typeSelect, NPDevI18n.t('modelauthoring.common.fieldType', 'Field type'));
     FIELD_TYPES.forEach(function (t) {
       var opt = document.createElement('option');
       opt.value = t;

@@ -399,9 +399,11 @@ public final class GeneratorFacade {
         if (settingResolver.value(NpdevSettings.CHECKS_GPU_ARTIFACTS, SettingTarget.app())) {
             new GpuCheckEmitter(templates, writer).emit(model);
         }
+        // THM-6: the app's themes -- validated here (an invalid theme fails generation), then shipped. NOT gated on the business UI:
+        // npdev-display.js / npdev-theme.js / themes/index.json are loaded by every peripheral page (info, model surface, ...), which
+        // are emitted unconditionally, so a ui.generateBusinessUi=false app must serve them too (LOTE 3 O8: a 404 on every page).
+        new ThemeEmitter(templates, writer).emit(settingResolver, modelSourcePath);
         if (generateBusinessUi) {
-            // THM-6: the app's themes -- validated here (an invalid theme fails generation), then shipped.
-            new ThemeEmitter(templates, writer).emit(settingResolver, modelSourcePath);
             new BusinessUiEmitter(templates, writer).emit(
                     appOwnedSourceModel, superUserRole, settingResolver, extensionFieldOrigins);
             // SEC-11 (Session 3b): the jwt-mode login/signup screen, emitted only when the app

@@ -467,7 +467,8 @@
           "required": false,
           "sensitive": true,
           "ui": {
-            "label": "Keeper email"
+            "label": "Keeper email",
+            "placeholder": "keeper@example.com"
           }
         },
         {

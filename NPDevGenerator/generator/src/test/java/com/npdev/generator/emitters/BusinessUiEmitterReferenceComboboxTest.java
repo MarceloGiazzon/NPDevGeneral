@@ -150,7 +150,39 @@ class BusinessUiEmitterReferenceComboboxTest {
         String js = combobox();
         assertTrue(js.contains("const mine = ++seq;") && js.contains("if (mine !== seq) { return; }"));
         assertTrue(js.contains("REF_DEBOUNCE_MS"));
-        assertTrue(js.contains("isInvalidSort(error)"), "an unsortable display field is retried without sort");
+        String shared = between(formInputs(), "async function loadReferenceChoices(", "function referenceRecentsKey(");
+        assertTrue(shared.contains("referenceInvalidSort(error)"), "an unsortable display field is retried without sort");
+    }
+
+    @Test
+    void browseSharesTheComboboxSearchStartsFromTheTypedTextShowsTheTotalAndHandsTheFocusBack() throws Exception {
+        String all = formInputs().replace("\r\n", "\n");
+        String shared = between(all, "async function loadReferenceChoices(", "function referenceRecentsKey(");
+        assertTrue(shared.contains("referenceSearchParams(reference, query, declaredWhere,"),
+                "one search rule (where=contains, then the filter fallback) for the list and the dialog");
+        String js = between(all, "function createReferenceCombobox(", "function createLookupInput(");
+        assertTrue(js.contains("return loadReferenceChoices(reference, query,"), "the combobox list uses the shared search");
+        assertTrue(js.contains("openPickerDialog(field, function (id, label) { setValue(id, label); input.focus(); }, browseBtn, query);"),
+                "Browse opens on the text already typed, and a pick hands the focus back to the combobox");
+        assertTrue(js.contains("if (next && wrapper.contains(next)) {\n          if (typed) { browseQuery = currentQuery(); }")
+                        && between(js, "case \"Tab\":", "default:").contains("if (typed) { browseQuery = currentQuery(); }")
+                        && js.contains("browseBtn.addEventListener(\"mousedown\", function () { browseQuery = currentQuery(); });"),
+                "leaving the box for Browse settles it back to the committed label: the typed text is kept before that");
+        String picker = between(all, "function openPickerDialog(", "    return {\n");
+        assertTrue(picker.contains("function openPickerDialog(field, onSelect, contextElement, initialQuery)"));
+        assertTrue(picker.contains("searchInput.value = text(initialQuery);"), "the dialog's search box starts with the typed text");
+        assertTrue(picker.contains("await loadReferenceChoices(reference, normalizedFilter, where, PICKER_PAGE_SIZE);"),
+                "the dialog no longer sends the free-text filter first (it reads only the first 1000 rows of a target)");
+        assertFalse(picker.contains("params.set(\"filter\", normalizedFilter);"));
+        assertEquals(2, picker.split("if \\(mine !== pickerSeq\\) \\{ return; \\}", -1).length - 1,
+                "a stale dialog answer, rows or failure, is dropped and never drawn over a newer one");
+        assertTrue(picker.contains("footer.className = \"picker-footer\";")
+                && picker.contains("NPDevI18n.t(\"panels.form.refMore\", \"Showing {shown} of {total}. Keep typing to narrow down.\""),
+                "a truncated dialog says how many rows exist, with the combobox's own sentence");
+        String pick = between(picker, "function pickRow() {", "tr.addEventListener(\"click\", pickRow);");
+        assertTrue(pick.indexOf("closeModalIn(el.pickerModalRoot);") >= 0
+                && pick.indexOf("closeModalIn(el.pickerModalRoot);") < pick.indexOf("onSelect(id, label);"),
+                "the dialog closes (and refocuses its opener) BEFORE onSelect, so the caller's focus wins");
     }
 
     @Test

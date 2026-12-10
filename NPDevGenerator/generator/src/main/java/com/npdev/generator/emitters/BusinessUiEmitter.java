@@ -806,6 +806,17 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                 node.put("currency", field.getUi().getCurrency());
             }
             node.put("required", field.isRequired());
+            // N3 (owner 2026-12-09, no new DSL keyword): the model's own ui.description is the field's help line under the
+            // form input (the field's top-level `description` is a developer note and never shown). Present only when written.
+            String help = fieldHelpText(field);
+            if (!help.isEmpty()) {
+                node.put("description", help);
+            }
+            // ui.placeholder: the model's hint inside an empty text-like input. Present only when the model wrote one.
+            String placeholder = fieldPlaceholderText(field);
+            if (!placeholder.isEmpty()) {
+                node.put("placeholder", placeholder);
+            }
             node.put("id", field.isId());
             node.put("readOnly", isReadOnlyInForms(concept, field));
             node.put("sortable", isSortable(field));
@@ -2023,6 +2034,21 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             propNode.put("itemsSchema", buildItemsSchemaNode(propertySchema.getItems(), depth + 1));
         }
         return propNode;
+    }
+
+    /**
+     * The author's help text for a field: {@code ui.description} ONLY; "" when none. The field's own top-level
+     * {@code description} is a developer note (owner 2026-12-09) and is never shown to the person filling the form.
+     */
+    static String fieldHelpText(CompiledField field) {
+        String fromUi = field.getUi() == null ? null : field.getUi().getDescription();
+        return firstNonBlank(fromUi, "");
+    }
+
+    /** The author's placeholder for a form input: {@code ui.placeholder}; "" when none. Model text, shown as written. */
+    static String fieldPlaceholderText(CompiledField field) {
+        String fromUi = field.getUi() == null ? null : field.getUi().getPlaceholder();
+        return firstNonBlank(fromUi, "");
     }
 
     private static String firstNonBlank(String first, String fallback) {

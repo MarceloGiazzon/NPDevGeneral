@@ -116,6 +116,15 @@ public class BusinessUiEmitterBadgeToneTest {
         }
         assertTrue(style.contains("background: color-mix(in srgb, var(--badge-tone) 14%, var(--np-surface, #fff));"));
         assertTrue(style.contains("color: color-mix(in srgb, var(--badge-tone) 70%, var(--np-text, #1c2333));"));
+        // One colour per tone, the same token and fallback as the back office. `contains(".badge--<tone>")` alone is met by the
+        // grouped selector above, so a tone rule that lost or changed its own colour would read as a plain chip unseen.
+        assertTrue(style.contains(".badge--positive { --badge-tone: var(--np-positive, #1e7a34); }"), "experience: the positive tone colour");
+        assertTrue(style.contains(".badge--warning { --badge-tone: var(--np-warning, #95620a); }"), "experience: the warning tone colour");
+        assertTrue(style.contains(".badge--negative { --badge-tone: var(--np-negative, #b42323); }"), "experience: the negative tone colour");
+        assertTrue(style.contains(".badge--info { --badge-tone: var(--np-accent, #0b5fff); }"), "experience: the info tone colour");
+        assertTrue(style.contains(".badge--neutral { --badge-tone: var(--np-text-muted, #5f6673); }"), "experience: the neutral tone colour");
+        assertTrue(core.contains("return tone ? { text: enumText(value), kind: \"badge\", tone } : { text: enumText(value), kind: \"badge\" };"),
+                "a hinted badge carries its tone; an option with no hint stays the plain chip (no tone)");
 
         assertEquals(tonesLiteral(app, "business-ui-app.mustache"), tonesLiteral(core, "experience/core.js"),
                 "the two clients must fold badge hints into tones identically");

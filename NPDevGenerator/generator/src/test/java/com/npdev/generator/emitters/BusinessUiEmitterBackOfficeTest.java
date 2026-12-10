@@ -140,6 +140,9 @@ public class BusinessUiEmitterBackOfficeTest {
         String js = CarvedUiModules.appJsWithModules(out).replace("\r\n", "\n");
         int gate = js.indexOf("if (savedViewsSupported(concept)) {\n      section.appendChild(buildViewsBar(concept, panel));\n    }");
         assertTrue(gate >= 0, "the views bar alone stays behind the views__<Concept> gate");
+        assertTrue(js.contains("select.className = \"views-select\";")
+                        && js.contains("select.setAttribute(\"aria-label\", label.textContent);"),
+                "the saved-view select is named by its visible \"View:\" text (axe select-name, critical)");
         int toggle = js.indexOf("const columnsToggle = buildColumnsToggle(concept, panel);");
         assertTrue(toggle > gate, "the Columns toggle is built after, and outside, the saved-views gate");
         assertTrue(js.contains("hiddenColumns: storedHiddenColumns(concept) || defaultHiddenColumns(concept)"),
@@ -149,12 +152,14 @@ public class BusinessUiEmitterBackOfficeTest {
     }
 
     @Test
-    void listCellsShowReadableDatesAndClampLongTextButPrintAndDetailKeepTheStoredValue() throws Exception {
-        // T4 + C1 (UI review 2026-12-08).
+    void listCellsAndTheDetailShowReadableDatesAndOnlyTheListClampsLongText() throws Exception {
+        // T4 + C1 (UI review 2026-12-08); T4 extended to the record detail by the owner, 2026-12-09.
         String js = CarvedUiModules.appJsWithModules(out);
         assertTrue(js.contains("function formatDateValue(field, rawValue)"));
-        assertTrue(js.contains("(field.type === \"date\" || field.type === \"datetime\") && !includeRawId && !forPrint"),
-                "print and the detail view keep the stored date");
+        assertTrue(js.contains("(field.type === \"date\" || field.type === \"datetime\") && !forPrint"),
+                "the list cell AND the detail view show a localized date; only print keeps the stored one");
+        assertFalse(js.contains("(field.type === \"date\" || field.type === \"datetime\") && !includeRawId"),
+                "the detail view must not keep the ISO text any more");
         assertTrue(js.contains("rawValue.length > LONG_TEXT_CHARS && !includeRawId && !forPrint"),
                 "print and the detail view keep the whole text");
         assertTrue(js.contains("new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))"),
@@ -213,10 +218,36 @@ public class BusinessUiEmitterBackOfficeTest {
                 "a required-when field is never folded away");
         assertTrue(js.contains("columnFilterRow.hidden = !columnFiltersVisible(panel);"),
                 "the column filter row is shut unless asked or a filter is active");
+        // T3 (passo 0): the button that opens the row and what it promises, one assertion per piece (a failing message names it).
+        assertTrue(js.replace("\r\n", "\n").contains("function columnFiltersVisible(panel) {\n    return panel.columnFiltersOpen === true || (panel.columnFiltersOpen !== false && columnFiltersActive(panel));"),
+                "the row is open when asked, or by itself while a column filter has a value, until the user shuts it on purpose");
+        assertTrue(js.contains("iconButton(platformString(\"app.filter.columnFilters\", \"Filters\"), \"column-filters-toggle\", \"filter\", function () {"),
+                "the Filters button itself: an icon button labelled from the catalogue, class column-filters-toggle");
+        assertTrue(js.contains("filters.appendChild(buildColumnFiltersToggle(panel, section));"),
+                "the Filters button sits in the filter bar next to Search");
+        assertTrue(js.contains("panel.columnFiltersOpen = !columnFiltersVisible(panel);")
+                        && js.contains("row.hidden = !panel.columnFiltersOpen;"),
+                "a click flips what is shown now (not what was stored) and shows or hides tr.filter-row");
+        assertTrue(js.contains("toggle.setAttribute(\"aria-expanded\", columnFiltersVisible(panel) ? \"true\" : \"false\");"),
+                "aria-expanded follows the row when the grid is drawn");
+        assertTrue(js.contains("toggle.setAttribute(\"aria-expanded\", panel.columnFiltersOpen ? \"true\" : \"false\");"),
+                "aria-expanded follows the row when the button is clicked");
+        assertTrue(js.contains("const first = panel.columnFiltersOpen ? row.querySelector(\".column-filter-value\") : null;")
+                        && js.contains("first.focus();"),
+                "opening the row puts the focus in its first value box");
+        assertTrue(js.contains("badge.className = \"column-filters-count\";") && js.contains("toggle.appendChild(badge);"),
+                "the active-filter counter is a .column-filters-count inside the button");
+        assertTrue(js.contains("toggle.title = platformString(\"app.filter.columnFiltersActive\", \"{count} column filters are active\", { count: active });"),
+                "the button's title says how many column filters are active");
+        assertTrue(js.contains("wrap.dataset.field = field.name;"),
+                ".column-filter[data-field] is the hook browser routines use while the row is shut: it stays in the DOM");
         String css = Files.readString(out.resolve("src/main/resources/static/npdev-business-ui/style.css")).replace("\r\n", "\n");
         assertTrue(css.contains(".form-grid--auto {\n  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));"));
         assertTrue(css.contains(".form-more {") && css.contains(".column-filters-toggle {"));
-        assertTrue(css.contains(".records tbody td.cell-long {\n    display: block;"),
+        assertTrue(css.contains(".records tr.filter-row[hidden] {\n  display: none !important;\n}"),
+                "a display rule on the filter row must not reopen it while it is hidden");
+        assertTrue(css.contains(".column-filters-count {"), "the counter has its own style");
+        assertTrue(css.contains(":where(.concept-panel.as-cards) .records tbody td.cell-long {\n  display: block;"),
                 "a long-text cell is a block in card mode so its clamp still ellipsizes");
     }
 

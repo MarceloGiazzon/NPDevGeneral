@@ -14,7 +14,7 @@
 <style>
   .vf-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: var(--np-space-3); margin-bottom: var(--np-space-5); }
   .vf-col { border: 1px solid var(--np-border); background: var(--np-surface); border-radius: var(--np-radius-lg); padding: var(--np-space-3); }
-  .vf-col h3 { margin: 0; font-size: var(--np-text-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--np-text-muted); font-weight: 600; }
+  .npp .vf-col h2 { margin: 0; font-size: var(--np-text-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--np-text-muted); font-weight: 600; }
   .vf-col b { float: right; color: var(--np-text); }
   .vf-id { color: var(--np-text-muted); }
   .vf-never { color: var(--np-text-muted); }
@@ -137,7 +137,7 @@ function render(){
   var effective = doc.items.map(effectiveItem);
   effective.forEach(function(i){ counts[col(i)]++; });
   var cols='';
-  COL_KEYS.forEach(function(k){ cols+='<div class="vf-col"><h3>'+esc(colLabel(k))+' <b>'+counts[k]+'</b></h3></div>'; });
+  COL_KEYS.forEach(function(k){ cols+='<div class="vf-col"><h2>'+esc(colLabel(k))+' <b>'+counts[k]+'</b></h2></div>'; });
   document.getElementById('cols').innerHTML=cols;
   var s=doc.subject||{};
   document.getElementById('subject').textContent = NPDevI18n.t('verification.page.subjectGenerated', "Inventory of '{name}' — generated {at}", { name: s.name||'', at: doc.generatedAt||'' });

@@ -140,13 +140,19 @@
         h.textContent = weekdayFormat.format(new Date(2024, 0, 1 + wd)); grid.appendChild(h);
       }
       var today = isoDate(new Date());
+      var inMonth = 0; // records that fall on a day of the visible month itself (the grid also shows the neighbours' days)
       days.forEach(function (day) {
         var key = isoDate(day);
         var cell = document.createElement("div");
         cell.className = "calendar-day" + (day.getMonth() !== month.getMonth() ? " calendar-other" : "") + (key === today ? " calendar-today" : "");
         var num = document.createElement("div"); num.className = "calendar-num"; num.textContent = String(day.getDate());
         cell.appendChild(num);
+        // The weekday under the day number: drawn only where the month is an agenda (phone width, views.css), where there is
+        // no column header to say which day of the week a date is.
+        var dayName = document.createElement("div"); dayName.className = "calendar-wd"; dayName.setAttribute("aria-hidden", "true"); dayName.textContent = weekdayFormat.format(day);
+        cell.appendChild(dayName);
         var items = byDay[key] || [];
+        if (day.getMonth() === month.getMonth()) { inMonth += items.length; }
         items.slice(0, 3).forEach(function (r) {
           var chip = document.createElement("button");
           chip.type = "button"; chip.className = "calendar-chip"; chip.textContent = ctx.helpers.recordTitle(r);
@@ -162,7 +168,7 @@
       var total = Number(payload.totalElements || 0);
       note.textContent = total > (payload.content || []).length
         ? NPDevI18n.t("views.calendar.truncated", "Showing {shown} of {total} in this range — filter to narrow.", { shown: payload.content.length, total: total })
-        : "";
+        : (inMonth === 0 ? NPDevI18n.t("views.calendar.empty", "No records in this month.") : "");
     }
 
     load();

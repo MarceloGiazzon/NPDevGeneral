@@ -23,7 +23,7 @@
     .toggle-slider::before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; top: 3px; background: var(--np-on-accent); border-radius: 50%; transition: 0.15s; }
     input:checked + .toggle-slider { background: var(--np-accent); }
     input:checked + .toggle-slider::before { transform: translateX(18px); }
-    .toggle-switch input:focus-visible + .toggle-slider { box-shadow: var(--np-focus-ring); }
+    .toggle-switch input:focus-visible + .toggle-slider { outline: 2px solid var(--np-focus, var(--np-accent)); outline-offset: 2px; }
     .richtext-editor { border: 1px solid var(--np-border); border-radius: var(--np-radius); padding: 6px 8px; min-height: 2.4em; background: var(--np-surface); }
     .richtext-toolbar { margin-bottom: 4px; }
     .richtext-toolbar button { margin-right: 4px; }
@@ -85,6 +85,12 @@
   function valueText(value) {
     return NPDevI18n.t("widgetcatalog.demo.value", "value: {value}", { value: value });
   }
+  // Every native demo control is born here so it always carries an accessible name (LOTE 3 sweep: axe "label").
+  function demoInput(tag, widget) {
+    var field = document.createElement(tag);
+    field.setAttribute("aria-label", NPDevI18n.t("widgetcatalog.demo.inputLabel", "Demo control for the {widget} widget", { widget: widget }));
+    return field;
+  }
   function smallButton(text) {
     var button = document.createElement("button");
     button.type = "button";
@@ -102,7 +108,7 @@
     var name = pair[0], type = pair[1];
     var demo = demoOf(name);
     if (!demo) { return; }
-    var input = type === null ? document.createElement("textarea") : document.createElement("input");
+    var input = demoInput(type === null ? "textarea" : "input", name);
     if (type && type !== "checkbox") { input.type = type; }
     if (type === "checkbox") { input.type = "checkbox"; }
     if (type === "textarea" || type === null) { input.rows = 2; }
@@ -120,7 +126,7 @@
     if (!demo) { return; }
     var row = document.createElement("div");
     row.className = "slider-row";
-    var input = document.createElement("input");
+    var input = demoInput("input", "slider");
     input.type = "range"; input.min = "0"; input.max = "100"; input.value = "50";
     var out = document.createElement("span");
     out.textContent = input.value;
@@ -135,7 +141,7 @@
     if (!demo) { return; }
     var wrap = document.createElement("label");
     wrap.className = "toggle-switch";
-    var input = document.createElement("input");
+    var input = demoInput("input", "toggle");
     input.type = "checkbox";
     var slider = document.createElement("span");
     slider.className = "toggle-slider";
@@ -179,7 +185,7 @@
     row.className = "currency-row";
     var symbol = document.createElement("span");
     symbol.textContent = "USD";
-    var input = document.createElement("input");
+    var input = demoInput("input", "currency");
     input.type = "number"; input.step = "0.01";
     row.appendChild(symbol); row.appendChild(input);
     demo.appendChild(row);
@@ -192,7 +198,7 @@
   (function () {
     var demo = demoOf("password");
     if (!demo) { return; }
-    var input = document.createElement("input");
+    var input = demoInput("input", "password");
     input.type = "password";
     var toggle = smallButton(NPDevI18n.t("widgetcatalog.demo.show", "Show"));
     toggle.addEventListener("click", function () {
@@ -207,7 +213,7 @@
   (function () {
     var demo = demoOf("file");
     if (!demo) { return; }
-    var input = document.createElement("input");
+    var input = demoInput("input", "file");
     input.type = "file";
     var label = valueLabel(demo);
     label.textContent = NPDevI18n.t("widgetcatalog.demo.noFile", "(no file)");
@@ -223,7 +229,7 @@
     if (!demo) { return; }
     var row = document.createElement("div");
     row.className = "uuid-box";
-    var input = document.createElement("input");
+    var input = demoInput("input", "uuid");
     input.type = "text"; input.readOnly = true;
     input.value = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
     var copy = smallButton(NPDevI18n.t("widgetcatalog.demo.copy", "Copy"));

@@ -183,9 +183,8 @@ class DefaultThemeRefreshTest {
         assertEquals("var(--np-surface-raised, var(--np-surface))", declared(rule(css, ".modal .modal-actions"), "background"));
         assertEquals("var(--np-elev-lg)", declared(rule(css, ".toolbar-more-menu"), "box-shadow"));
 
-        // the 390px row-as-card: same card language as the panel
-        String phone = css.substring(css.indexOf("  .records tbody tr {\n    display: flex;"));
-        String card = block(phone, "  .records tbody tr {\n");
+        // the row-as-card (as-cards panels): same card language as the panel
+        String card = block(css, ":where(.concept-panel.as-cards) .records tbody tr {\n  display: flex;");
         assertEquals("var(--np-radius-lg, 10px)", declared(card, "border-radius"));
         assertEquals("var(--np-elev-sm)", declared(card, "box-shadow"));
     }

@@ -80,6 +80,11 @@ class AuthPagesSharedStyleTest {
         assertTrue(Pattern.compile("@media \\(prefers-color-scheme: dark\\)\\s*\\{\\s*:root:not\\(\\[data-np-theme=\"light\"\\]\\)\\s*\\{")
                         .matcher(css).find(),
                 "an OS in dark mode flips the --np-* tokens unless the visitor chose Light");
+        // np-page.css also carries a bare `color-scheme: dark` rule under the same query, which meets the check above on its
+        // own: the block under the query must be the one that holds the dark palette (the first token is --np-bg).
+        assertTrue(Pattern.compile("@media \\(prefers-color-scheme: dark\\)\\s*\\{\\s*:root:not\\(\\[data-np-theme=\"light\"\\]\\)\\s*\\{\\s*--np-bg:")
+                        .matcher(css).find(),
+                "with Appearance Auto an OS in dark mode must flip the --np-* palette itself, not only color-scheme");
         assertTrue(css.contains(":root[data-np-theme=\"dark\"]"), "an explicit Dark choice flips them too");
         int block = css.indexOf(".npa, .npa * {");
         assertTrue(block > css.indexOf("np-tokens:end"), "the auth block sits after the token block it reads");
@@ -92,6 +97,12 @@ class AuthPagesSharedStyleTest {
         assertFalse(HEX_COLOUR.matcher(auth).find(), "the auth block holds no colour of its own, only var(--np-*)");
         assertFalse(auth.contains("rgba(") || auth.contains("rgb("), "nor an rgb()/rgba() colour");
         assertTrue(auth.contains(".npa .hidden { display: none; }"), "the .hidden toggle the pages' scripts use is kept");
+        // The pure --np-negative text on its own 12% tint measured 4.45:1 in dark (axe color-contrast serious, 2026-12-09):
+        // the banner text is pulled 30% toward --np-text, the recipe of the status badges (C2).
+        assertTrue(auth.contains(".npa .banner.error { background: color-mix(in srgb, var(--np-negative) 12%, var(--np-surface)); "
+                        + "color: color-mix(in srgb, var(--np-negative) 70%, var(--np-text)); }"),
+                "the error banner text reaches 4.5:1 in dark");
+        assertTrue(auth.contains("color: color-mix(in srgb, var(--np-positive) 70%, var(--np-text)); }"), "and so does the ok banner");
     }
 
     @Test

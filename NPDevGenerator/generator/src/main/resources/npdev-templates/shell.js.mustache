@@ -379,13 +379,29 @@
   function fetchJson(path, token) {
     return fetch(path, { headers: authHeaders(token) }).then(function (res) {
       if (!res.ok) {
-        // The message is internal (console only); the HTTP status is what the read-failure state branches on.
-        var failure = new Error(path + " -> HTTP " + res.status);
-        failure.status = res.status;
-        throw failure;
+        // The message is internal (console only); the HTTP status is what the read-failure state branches on, and
+        // .detail is the server's own words (the "message" of its JSON body, when it sent one) for the state to show.
+        return res.text().then(function (raw) { return raw; }, function () { return ""; }).then(function (raw) {
+          var failure = new Error(path + " -> HTTP " + res.status);
+          failure.status = res.status;
+          failure.detail = serverDetail(raw);
+          throw failure;
+        });
       }
       return res.json();
     });
+  }
+
+  // UI close 2026-12-09: only a JSON body's "message" is the server's own explanation (a bare status page, an HTML error
+  // page or the framework's "Bad Request" is not), capped so a stack trace echoed by a proxy cannot flood a gadget card.
+  function serverDetail(raw) {
+    try {
+      var body = raw ? JSON.parse(raw) : null;
+      var text = body && typeof body.message === "string" ? body.message.trim() : "";
+      return text.length > 300 ? text.slice(0, 299) + "…" : text;
+    } catch (ignored) {
+      return "";
+    }
   }
 
   // ------------------------------------------------------------ storage ----
@@ -1211,6 +1227,7 @@
     var caret = document.createElement("span");
     caret.className = "npdev-shell-nav-caret";
     caret.textContent = "▼";
+    caret.setAttribute("aria-hidden", "true");
     header.appendChild(caret);
     header.appendChild(buildNavIcon("folder"));
     var labelSpan = document.createElement("span");
@@ -1328,10 +1345,10 @@
     a.appendChild(labelSpan);
     var isHash = href.indexOf("#") === 0;
     if (isHash) {
-      if (window.location.hash && window.location.hash === href) a.className = "active";
+      if (activeRouteOf(window.location.hash) === href) { a.className = "active"; a.setAttribute("aria-current", "page"); }
     } else {
       var linkPath = href.indexOf("/") === 0 ? href.split("/").pop() : null;
-      if (linkPath && linkPath === path) a.className = "active";
+      if (linkPath && linkPath === path) { a.className = "active"; a.setAttribute("aria-current", "page"); }
     }
     a.addEventListener("click", function () {
       // A bare same-page hash only makes sense as a "recent item" from within the SPA itself --
@@ -1347,18 +1364,38 @@
     return a;
   }
 
+  // The route of a location hash: a drill-down hash carries "?where=..." after the section id
+  // (#concept-Product?where=category:eq:X) and still belongs to that section's nav link.
+  function activeRouteOf(hash) {
+    var text = hash || "";
+    var query = text.indexOf("?");
+    return query === -1 ? text : text.slice(0, query);
+  }
+
   // Re-toggles .active on every hash-style sidebar link after a same-page section switch (host
   // mode) -- cheap, no data refetch, since the switch itself is instant (app.js's own hashchange
-  // listener already did the actual work; this only keeps the nav's own highlight in sync).
+  // listener already did the actual work; this only keeps the nav's own highlight in sync). The
+  // group holding the newly active link is opened too: a click can only reach a link in an open group,
+  // but a hash change (a typed or bookmarked URL, back/forward, a drill-down, the escape hatch) can land
+  // on one in a shut group such as Administration, which left the current page highlighted but invisible.
   function refreshActiveLinks() {
     if (!el.sidebar) return;
-    var hash = window.location.hash;
+    var route = activeRouteOf(window.location.hash);
     el.sidebar.querySelectorAll("a").forEach(function (a) {
       var href = a.getAttribute("href") || "";
       if (href.indexOf("#") === 0) {
-        a.classList.toggle("active", hash === href);
+        var current = route === href;
+        a.classList.toggle("active", current);
+        // the highlight is also said to assistive technology (a colour or a class alone is not)
+        if (current) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); }
       }
     });
+    openActiveGroups();
+  }
+
+  // Opens (without remembering it: the stored choice stays) every shut group that holds the active link.
+  function openActiveGroups() {
+    el.sidebar.querySelectorAll(".npdev-shell-nav-children").forEach(function (children) { openIfActive(children); });
   }
 
   // Renders one workspace::Menu node (and, recursively, its children via parentMenuId) as either a
@@ -1382,6 +1419,7 @@
     var caret = document.createElement("span");
     caret.className = "npdev-shell-nav-caret";
     caret.textContent = "▼";
+    caret.setAttribute("aria-hidden", "true");
     header.appendChild(caret);
     header.appendChild(buildNavIcon("folder"));
     var labelSpan = document.createElement("span");
@@ -1686,8 +1724,46 @@
   // come from GET /api/queries/{name} already grouped/aggregated) and no charting library from a
   // CDN (bar/line are hand-rolled inline SVG, self-contained like the rest of this generated file).
 
+  // gadget-query-cache:begin
+  // REG-382: a landing on a concept page repainted the rail about ten times (the business UI renders, and so repaints it,
+  // again and again, twice per render) and every paint sent each gadget's query again. A query result is now shared per
+  // request URL (the query name plus the filter values): while it is in flight, and for GADGET_CACHE_MS after it settled.
+  // A write (invalidateGadgetQueries, called by NPDevShell.api and the business UI's request seam) and each Home visit drop
+  // every shared result, so changed data and a fresh visit still refetch; a FAILED request is never kept, so retry asks again.
+  var GADGET_CACHE_MS = 10000;
+  var gadgetQueryCache = {};
+
+  function cachedGadgetJson(url) {
+    var hit = gadgetQueryCache[url];
+    if (hit && (hit.settledAt === 0 || Date.now() - hit.settledAt < GADGET_CACHE_MS)) return hit.promise;
+    var entry = { settledAt: 0, promise: null };
+    entry.promise = fetchJson(url, state.token).then(function (result) {
+      entry.settledAt = Date.now();
+      return result;
+    }, function (error) {
+      if (gadgetQueryCache[url] === entry) delete gadgetQueryCache[url];
+      throw error;
+    });
+    gadgetQueryCache[url] = entry;
+    return entry.promise;
+  }
+
+  function invalidateGadgetQueries() {
+    gadgetQueryCache = {};
+  }
+  // gadget-query-cache:end
+
+  // UI close 2026-12-09: a gadget the shell itself refuses to run (no query bound, a required filter not set) used to reject
+  // with a bare Error -- no HTTP status, so the read-failure state took it for a dropped connection and said "You're
+  // offline". .detail is the words the person should read; its presence is what keeps the error out of the offline branch.
+  function gadgetRefusal(text) {
+    var refusal = new Error(text);
+    refusal.detail = text;
+    return refusal;
+  }
+
   function fetchGadgetQuery(gadget) {
-    if (!gadget || !gadget.query) return Promise.reject(new Error(shellString("shell.gadgets.noQuery", "This gadget has no query binding")));
+    if (!gadget || !gadget.query) return Promise.reject(gadgetRefusal(shellString("shell.gadgets.noQuery", "This gadget has no query binding")));
     // UI-9: a query that declares parameters needs them on the call (the endpoint answers 400
     // "Query parameter X is required" otherwise); values come from the dashboard filter bar.
     var params = new URLSearchParams();
@@ -1700,9 +1776,9 @@
       }
       params.append(p.name, String(value));
     });
-    if (missing) return Promise.reject(new Error(shellString("shell.gadgets.setParam", "Set {name} above", { name: missing })));
+    if (missing) return Promise.reject(gadgetRefusal(shellString("shell.gadgets.setParam", "Set {name} above", { name: missing })));
     var qs = params.toString();
-    return fetchJson("/api/queries/" + encodeURIComponent(gadget.query) + (qs ? "?" + qs : ""), state.token);
+    return cachedGadgetJson("/api/queries/" + encodeURIComponent(gadget.query) + (qs ? "?" + qs : ""));
   }
 
   // UI-9 dashboard filter bar: one input per distinct query parameter across the page's gadgets.
@@ -2081,8 +2157,10 @@
       wrap.className = "npdev-shell-gadget-donut";
       wrap.style.cssText = "display:flex;align-items:center;gap:16px;flex-wrap:wrap";
       var radius = 54, circumference = 2 * Math.PI * radius, offset = 0;
+      // REG-381 (axe svg-img-alt): an image needs a name; the legend beside it carries every label and value as text.
       var svg = svgEl("svg", {
         viewBox: "0 0 140 140", width: "140", height: "140", role: "img",
+        "aria-label": shellString("shell.gadgets.donutName", "Donut chart: {title}", { title: gadget.title || gadget.name || "" }),
         "data-chart": "donut", "class": "npdev-shell-gadget-chart"
       });
       points.forEach(function (point, i) {
@@ -2111,11 +2189,19 @@
         item.setAttribute("data-value", String(point.value));
         var swatch = document.createElement("i");
         swatch.style.background = chartColor(i);
-        item.appendChild(swatch);
-        item.appendChild(document.createTextNode(
-          point.label + " — " + formatNumber(point.value) + " (" + Math.round(point.value / total * 100) + "%)"));
+        var text = document.createTextNode(
+          point.label + " — " + formatNumber(point.value) + " (" + Math.round(point.value / total * 100) + "%)");
         if (drillConcept) {
-          makeClickableElement(item, shellString("shell.gadgets.view", "View {concept}", { concept: drillConcept }),function () { navigateToDrilldown(drillConcept, drillKeys, point.row); });
+          // REG-381 (axe list, aria-allowed-role): the <li> stays a plain list item; the drill-down button is INSIDE it.
+          var link = document.createElement("span");
+          link.className = "npdev-shell-gadget-legend-link";
+          link.appendChild(swatch);
+          link.appendChild(text);
+          makeClickableElement(link, shellString("shell.gadgets.view", "View {concept}", { concept: drillConcept }),function () { navigateToDrilldown(drillConcept, drillKeys, point.row); });
+          item.appendChild(link);
+        } else {
+          item.appendChild(swatch);
+          item.appendChild(text);
         }
         legend.appendChild(item);
       });
@@ -2134,7 +2220,23 @@
   // (suppressRail) so the same gadgets are not shown twice; every re-application of a guide page honours it.
   var railSuppressed = false;
 
+  // REG-382: applyGuidePage runs several times in one synchronous turn (twice per business-UI render: applyGuidePage, then
+  // setContext), and each run used to clear and redraw the rail. The calls only record what to draw; ONE paint follows at the
+  // end of the turn, drawing the last request (so a synchronous burst is one repaint, and the rail never flashes empty between).
+  var pendingGadgetPaint = null;
+
   function renderGadgets(gadgets, pageName) {
+    var scheduled = pendingGadgetPaint !== null;
+    pendingGadgetPaint = { gadgets: gadgets, pageName: pageName };
+    if (scheduled) return;
+    Promise.resolve().then(function () {
+      var next = pendingGadgetPaint;
+      pendingGadgetPaint = null;
+      if (next) paintGadgets(next.gadgets, next.pageName);
+    });
+  }
+
+  function paintGadgets(gadgets, pageName) {
     el.rightbar.innerHTML = "";
     // A right region with nothing to show was a blank sheet that squeezed the table (the Id column
     // wrapped per character) and, on a phone, a blank 340px drawer: no gadget, no rail and no toggle.
@@ -2308,6 +2410,7 @@
   // below) so business-ui-app.mustache/workbench-page.html.mustache (loaded after this script) can
   // call them without reimplementing.
 
+  // read-failure-states:begin
   function stateBox(kind) {
     var box = document.createElement("div");
     box.className = "npdev-shell-state npdev-shell-state-" + kind;
@@ -2361,13 +2464,15 @@
     container.appendChild(box);
   }
 
-  // context: { message, action } -- message is whatever the caller/server composed; this never
-  // invents or rewrites it, only gives it a consistent, visually-distinct box to land in.
+  // context: { message, detail, action } -- message is whatever the caller/server composed; this never
+  // invents or rewrites it, only gives it a consistent, visually-distinct box to land in. detail is the real
+  // reason, shown under the heading when there is one (the server's own words, or the shell's refusal).
   function renderError(container, context) {
     var ctx = context || {};
     container.innerHTML = "";
     var box = stateBox("error");
     appendStateLine(box, "npdev-shell-state-message", ctx.message || shellString("shell.state.error", "Something went wrong."));
+    appendStateLine(box, "npdev-shell-state-reason", ctx.detail);
     appendStateAction(box, ctx.action);
     container.appendChild(box);
   }
@@ -2399,22 +2504,44 @@
     container.appendChild(box);
   }
 
+  // "You're offline" is a claim about the network, so it is made ONLY for one: the browser says it is offline, the
+  // request never got an answer (fetch rejects with a TypeError, a status of 0, or the business UI's own status-less
+  // "can't reach the server" error), and the error carries no explanation of its own. A failure that has words of its
+  // own (.detail: a gadget the shell refused to run, a message the server sent) is an error the person can act on.
+  function isNetworkFailure(error) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+    if (!error) return false;
+    if (error.detail) return false;
+    return error.status === undefined || error.status === null || error.status === 0;
+  }
+
   // B12 (beta 2026-12-08): ONE answer to "a read failed" for every surface. context: { error, message, retry, reason }
-  // -- error may carry .status (HTTP); retry is a function that re-runs the failed read. A 403 is the role's refusal:
-  // say so and offer no retry that would be refused again. A 401 is a session problem: offer sign-in. No status at
-  // all is a network failure. Anything else gets a readable message and Try again -- never the raw "path -> HTTP n".
+  // -- error may carry .status (HTTP) and .detail (the reason in words); retry is a function that re-runs the failed
+  // read. A 403 is the role's refusal: say so and offer no retry that would be refused again. A 401 is a session
+  // problem: offer sign-in. A network failure (isNetworkFailure) is offline. Anything else is an error with a heading
+  // (a 4xx or a refusal of THIS request: "could not be loaded"; a fault: "try again in a moment") and, under it, the
+  // real reason when there is one, plus Try again -- never the raw "path -> HTTP n".
   function renderReadFailure(container, context) {
     var ctx = context || {};
-    var status = ctx.error && ctx.error.status;
+    var error = ctx.error;
+    var status = error && error.status;
+    var detail = error && typeof error.detail === "string" ? error.detail : "";
     var retryAction = typeof ctx.retry === "function"
       ? { label: shellString("shell.state.retry", "Try again"), onClick: ctx.retry } : null;
-    if (status === 403) { renderDenied(container, { reason: ctx.reason }); return; }
+    if (status === 403) { renderDenied(container, { reason: ctx.reason || detail }); return; }
     if (status === 401) {
       renderError(container, { message: shellString("shell.api.sessionExpired", "Your session expired. Sign in again."), action: signInAction() });
       return;
     }
-    if (status === undefined || status === null || status === 0) { renderOffline(container, { retry: retryAction }); return; }
-    renderError(container, { message: ctx.message || shellString("shell.state.readFailed", "Could not load this. Try again in a moment."), action: retryAction });
+    if (isNetworkFailure(error)) { renderOffline(container, { retry: retryAction }); return; }
+    var refused = typeof status !== "number" || (status >= 400 && status < 500);
+    renderError(container, {
+      message: ctx.message || (refused
+        ? shellString("shell.state.readRejected", "This could not be loaded.")
+        : shellString("shell.state.readFailed", "Could not load this. Try again in a moment.")),
+      detail: detail,
+      action: retryAction
+    });
   }
 
   function signInAction() {
@@ -2427,6 +2554,7 @@
       }
     };
   }
+  // read-failure-states:end
 
   function applyGuidePage(manifest, name) {
     var page = findGuidePage(manifest, name || (manifest && manifest.defaultGuidePage));
@@ -2545,7 +2673,11 @@
       headers["Content-Type"] = "application/json";
       init.body = typeof body === "string" ? body : JSON.stringify(body);
     }
+    var verb = String(method || "GET").toUpperCase();
+    var isWrite = verb !== "GET" && verb !== "HEAD";
     return fetch(path, init).then(function (res) {
+      // REG-382: a write changes what the gadgets' queries answer, so their shared results are dropped.
+      if (isWrite && res.ok) invalidateGadgetQueries();
       return res.text().then(function (raw) {
         var parsed = null;
         try { parsed = raw ? JSON.parse(raw) : null; } catch (ignored) { parsed = raw; }
@@ -3198,6 +3330,8 @@
     recentItems: recentItems,
     // N2 slice 2: the Home screen draws the default page's gadgets in its own column and switches the rail off while it is on show.
     renderGadgetsInto: renderGadgetsInto,
+    // REG-382: drops the shared gadget query results (a write, a new Home visit); the next paint asks the server again.
+    invalidateGadgets: invalidateGadgetQueries,
     suppressRail: function (on) { railSuppressed = Boolean(on); },
     // A13/B7: the top bar's icon set (menu, star, clock, panel, search, bell) for the scripts that add a
     // control of their own to it (the search trigger, the notification bell).

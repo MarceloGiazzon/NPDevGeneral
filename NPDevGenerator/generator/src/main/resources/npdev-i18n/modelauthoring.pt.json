@@ -39,6 +39,8 @@
   "modelauthoring.common.newType": "novo tipo",
   "modelauthoring.common.field": "Campo",
   "modelauthoring.common.state": "Estado",
+  "modelauthoring.common.referenceTarget": "Alvo da referência",
+  "modelauthoring.common.referenceDisplay": "Campo exibido",
   "modelauthoring.addField.hintEnum": "aceita uma lista de valores separados por vírgula.",
   "modelauthoring.addField.hintReference": "aponta para outro conceito deste modelo; conceitos que vêm de um pack (por exemplo",
   "modelauthoring.addField.hintPack": ") não são listados, então edite-os em",

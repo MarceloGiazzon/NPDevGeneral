@@ -8,6 +8,8 @@
     { "action": "waitForSelector", "selector": "#apiKey", "state": "visible" },
     { "action": "fill", "selector": "#apiKey", "valueFromCredential": "apiKey" },
     { "action": "reload" },
+    { "action": "waitForSelector", "selector": "#sideNav [data-group-id=\"npdev-administration\"] > .npdev-shell-nav-group-header", "state": "visible", "label": "The Administration group (the platform's own surfaces) is in the sidebar -- shut by default" },
+    { "action": "click", "selector": "#sideNav [data-group-id=\"npdev-administration\"] > .npdev-shell-nav-group-header", "label": "Open the Administration group: the composed identity concepts sit inside it" },
     { "action": "waitForSelector", "selector": "#sideNav a[href=\"#concept-identity--UserRole\"]", "state": "visible" },
 
     { "action": "click", "selector": "#sideNav a[href=\"#concept-identity--UserRole\"]", "label": "Open the composed Identity UserRole bond concept (requires 05 to have run first with the same variables)" },
