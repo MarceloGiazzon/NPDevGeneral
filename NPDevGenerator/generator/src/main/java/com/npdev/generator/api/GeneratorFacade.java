@@ -508,6 +508,9 @@ public final class GeneratorFacade {
         // would fail check-deterministic-generation.ps1 exactly like any other non-deterministic
         // artifact).
         new ProvenanceIndexEmitter().emit(model, outRoot);
+        // "What a concept becomes" (Front 2): joins the index just written with the semantic graph, for the model map's
+        // view; before the folder signature, so the signature covers it too.
+        new com.npdev.generator.provenance.ConceptTraceEmitter().emit(model, outRoot);
 
         new GeneratedFolderSignatureEmitter().emit(outRoot);
 

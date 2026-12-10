@@ -14,7 +14,7 @@
   The four marker lines are a contract with model-map.js (share) and NPDevCli/npdev_model_map.py (bake):
   twin-pair rule model-map-standalone-markers. Keep each on ONE line. COMPARE_GRAPH (the other model a shared comparison
   was made against) is the only optional one: pages generated before it existed have three.
-  The extra views (access-matrix.js, event-map.js, version-diff.js) are separate scripts that use window.NPDevModelMap,
+  The extra views (access-matrix.js, event-map.js, version-diff.js, concept-trace.js) are separate scripts that use window.NPDevModelMap,
   which model-map.js defines; each adds its own button to #moreViews.
 -->
 <style>
@@ -129,5 +129,6 @@ const COMPARE_GRAPH = null; //COMPARE_END
 <script src="/npdev-model-map/access-matrix.js"></script>
 <script src="/npdev-model-map/event-map.js"></script>
 <script src="/npdev-model-map/version-diff.js"></script>
+<script src="/npdev-model-map/concept-trace.js"></script>
 </body>
 </html>

@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-10 — generated apps: `npdev/concept-trace.json` and the model map's "What it becomes" view
+
+Every generated app gains `src/main/resources/npdev/concept-trace.json` (`npdev-concept-trace.v1`, `ConceptTraceEmitter`, written after the provenance index and before the folder signature): per concept, its routes, the files generated for it with the generator step that wrote each, and its users from the semantic graph. `GET /api/admin/model-map/concept-trace` serves it (ADMIN/SUPERUSER only), and `/model-map` gains a "What it becomes" view (`static/npdev-model-map/concept-trace.js`) plus that button on each concept's panel. `window.NPDevModelMap` gains `addPanelAction(spec)` and `api`. A determinism snapshot or file list of a generated app now has one more file.
+
 ## 2026-12-10 — business UI list (F3): a single reference column has its own filter, the reference combobox
 
 A single (N:1/1:1) reference column now shows a filter under "Filters" even though its manifest `filterable` flag stays false (that flag also feeds the server's free-text and global search, where an id has no place): the control is the form's reference combobox without Browse, its operators are `=` / `≠`, and picking a record sends `where=<field>:eq:<id>`; the active-filter summary shows the record's label. A routine that counted filter controls per row now finds one more per reference column.

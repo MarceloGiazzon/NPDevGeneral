@@ -189,7 +189,7 @@ sections:
     Views shipped with the app go in `definition/model-map/<id>.view.json` (save one from the page
     with **Save view file**); the page opens one named `default` automatically.
 
-    Three more views open from the same toolbar. **Access matrix**: every role against every
+    Four more views open from the same toolbar. **Access matrix**: every role against every
     concept, with what the access rules let it read, write and delete (on every row, or only on
     some), ordered so that roles and concepts with the same rights sit together; a rule that names
     no role (owner-only, for example) is marked, never shown as "nobody". Click a role to highlight
@@ -204,6 +204,13 @@ sections:
     ```sh
     ./npdev model-map bake --app <generated app> --out diff.html --pack <pack id> --compare <older page or model-graph.json>
     ```
+
+    **What it becomes** (also a button on every concept's panel): for one concept, what the
+    platform made of it -- the routes it is served on (the records API, its own API, its screen),
+    every file generated for it with the generator step that wrote it, and who in the model uses
+    it (queries, screens, processes, the concepts that point to it). It reads the app's own
+    `npdev/concept-trace.json` through the ADMIN-only route, so a shared page says to open the map
+    inside the app instead.
 
     **Real app:** `invoice-bonds-demo`.
 

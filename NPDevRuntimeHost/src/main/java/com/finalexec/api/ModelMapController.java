@@ -57,6 +57,8 @@ public class ModelMapController {
     static final String VIEW_SCHEMA = "npdev-diagram-view.v1";
     static final int MAX_VIEW_BYTES = 2 * 1024 * 1024;
     static final String GRAPH_RESOURCE = "npdev/model-graph.json";
+    /** "What a concept becomes" (ConceptTraceEmitter): the files, routes and users of each concept. */
+    static final String CONCEPT_TRACE_RESOURCE = "npdev/concept-trace.json";
     static final String SHIPPED_PREFIX = "npdev/model-map/views/";
     private static final String SUFFIX = ".view.json";
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -87,6 +89,17 @@ public class ModelMapController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "this app was generated without a model map");
         }
         return json(graph);
+    }
+
+    /** The data of the model map's "What it becomes" view; ADMIN like the graph, since it lists the app's code paths. */
+    @GetMapping(value = "/concept-trace", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<byte[]> conceptTrace(HttpServletRequest request) {
+        requireAdmin(request);
+        byte[] trace = resource(CONCEPT_TRACE_RESOURCE);
+        if (trace == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "this app was generated without the concept trace");
+        }
+        return json(trace);
     }
 
     @GetMapping(value = "/views", produces = MediaType.APPLICATION_JSON_VALUE)

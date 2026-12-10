@@ -55,7 +55,7 @@ public final class ModelMapEmitter extends AbstractEmitter {
     static final String DEFINITION_FOLDER = "model-map";
     static final Pattern VIEW_ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,63}");
     /** The page's own scripts, in the order model-map.html loads them: the map, then each extra view. */
-    static final List<String> PAGE_SCRIPTS = List.of("model-map.js", "access-matrix.js", "event-map.js", "version-diff.js");
+    static final List<String> PAGE_SCRIPTS = List.of("model-map.js", "access-matrix.js", "event-map.js", "version-diff.js", "concept-trace.js");
     /** The loader of a packed standalone page (bake / Share as page inline it); the app's own page never loads it. */
     static final String PACKED_LOADER = "packed-loader.js";
     private static final String ID_PREFIX = "modelmap.";

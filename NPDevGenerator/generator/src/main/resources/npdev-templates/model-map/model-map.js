@@ -6,7 +6,7 @@
  *
  * Standalone markers (twin-pair model-map-standalone-markers): //GRAPH_END //BAKED_END //FOCUS_END //COMPARE_END
  * Every visible text goes through NPDevI18n.t (scripts/quality/check-ui-i18n.py).
- * The extra views (access-matrix.js, event-map.js, version-diff.js) use window.NPDevModelMap, defined at the end.
+ * The extra views (access-matrix.js, event-map.js, version-diff.js, concept-trace.js) use window.NPDevModelMap, defined at the end.
  */
 (function () {
   'use strict';
@@ -530,11 +530,14 @@
     if (!entries.length) return `<i>${esc(NPDevI18n.t('modelmap.panel.noRule', 'no rule'))}</i>`;
     return entries.map(([r, v]) => `<span class="chip">${esc(r)}${v === 'all' ? '' : ' (' + esc(NPDevI18n.t('modelmap.panel.ownRows', 'some rows')) + ')'}</span>`).join('');
   }
+  // Buttons other views add to a concept's details panel (addPanelAction): [{id, label, run(conceptId)}].
+  const panelActions = [];
   function showPanel(id) {
     const d = C[id], raw = d.raw;
     let h = `<div style="font-weight:700;color:${shade(PACK[d.pack].color)}">${esc(packName(d.pack))}${PACK[d.pack].dep ? ' (' + esc(NPDevI18n.t('modelmap.pack.dependency', 'dependency')) + ')' : ''}</div>`
       + `<h2>${esc(d.label)}</h2><div class="row"><button id="pHide">${esc(NPDevI18n.t('modelmap.panel.hide', 'Hide'))}</button>`
-      + `<button id="pNear">${esc(NPDevI18n.t('modelmap.panel.onlyNear', 'Only this and its neighbours'))}</button></div>`
+      + `<button id="pNear">${esc(NPDevI18n.t('modelmap.panel.onlyNear', 'Only this and its neighbours'))}</button>`
+      + panelActions.map((a, i) => `<button data-pa="${i}">${esc(a.label)}</button>`).join('') + '</div>'
       + `<h3>${esc(NPDevI18n.t('modelmap.panel.fields', 'Fields'))}</h3><table>`
       + raw.fields.map(f => `<tr><td>${f.id ? '🔑 ' : ''}${f.required ? '<b>' : ''}${esc(f.name)}${f.required ? ' *</b>' : ''}${f.sensitive ? ' 🔒' : ''}</td>`
         + `<td class="t">${esc(f.ref ? '→ ' + short(f.ref) : f.enumValues.length ? f.enumValues.join(' | ') : f.type || '')}</td></tr>`).join('') + '</table>';
@@ -552,6 +555,7 @@
     panel.innerHTML = h;
     $('pHide').onclick = () => { pushUndo(); view.hidden.push(id); selected = null; syncTree(); render(); };
     $('pNear').onclick = () => { view.q = 'near:' + short(id); view.mode = 'only'; $('q').value = view.q; document.querySelector('input[name=mode][value=only]').checked = true; autoLayout(); };
+    panel.querySelectorAll('button[data-pa]').forEach(b => { b.onclick = () => panelActions[Number(b.dataset.pa)].run(id); });
     if ($('pLife')) $('pLife').onclick = () => openOverlay(NPDevI18n.t('modelmap.overlay.lifecycleTitle', 'Lifecycle of {name}', { name: d.label }), () => lifecycleSvg(id));
     panel.querySelectorAll('button[data-flow]').forEach(b => { b.onclick = () => openOverlay(NPDevI18n.t('modelmap.overlay.flowTitle', 'Process {name}', { name: short(b.dataset.flow) }), () => processSvg(b.dataset.flow)); });
   }
@@ -1063,6 +1067,10 @@
       return b;
     },
     onReady(fn) { if (ready) fn(); else readyHooks.push(fn); },
+    // A button on every concept's details panel. spec: {id, label, run(conceptId)}; label already translated.
+    addPanelAction(spec) { panelActions.push(spec); if (selected && C[selected]) showPanel(selected); },
+    // GET/PUT/DELETE against the app (app mode only: a shared standalone page has no server; check `standalone` first).
+    api,
   };
   start();
 })();

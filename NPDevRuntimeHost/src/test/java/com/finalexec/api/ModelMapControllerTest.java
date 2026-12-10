@@ -63,6 +63,8 @@ class ModelMapControllerTest {
         if (withGraph) {
             Files.createDirectories(res.resolve("npdev/model-map/views"));
             Files.writeString(res.resolve("npdev/model-graph.json"), GRAPH);
+            Files.writeString(res.resolve("npdev/concept-trace.json"),
+                    "{\"schemaVersion\":\"npdev-concept-trace.v1\",\"concepts\":[{\"name\":\"Order\",\"routes\":[],\"artifacts\":[],\"usedBy\":[]}]}");
             Files.writeString(res.resolve("npdev/model-map/views/overview.view.json"), VIEW);
             Files.writeString(res.resolve("npdev/model-map/views/index.json"),
                     "{\"views\":[{\"id\":\"overview\",\"name\":\"Overview\",\"modelDigest\":\"0123456789abcdef\"}]}");
@@ -86,6 +88,22 @@ class ModelMapControllerTest {
         mvc.perform(put("/api/admin/model-map/views/saved/x").content(VIEW)).andExpect(status().isForbidden());
         when(contexts.currentContext(any())).thenReturn(null);
         mvc.perform(get("/api/admin/model-map/graph")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void theConceptTraceIsForAdministratorsOnlyAnd404WhenAbsent() throws Exception {
+        MockMvc mvc = mvc(true);
+        mvc.perform(get("/api/admin/model-map/concept-trace")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.schemaVersion").value("npdev-concept-trace.v1"))
+                .andExpect(jsonPath("$.concepts[0].name").value("Order"));
+        as("SUPERUSER");
+        mvc.perform(get("/api/admin/model-map/concept-trace")).andExpect(status().isOk());
+        as("USER");
+        mvc.perform(get("/api/admin/model-map/concept-trace")).andExpect(status().isForbidden());
+        when(contexts.currentContext(any())).thenReturn(null);
+        mvc.perform(get("/api/admin/model-map/concept-trace")).andExpect(status().isUnauthorized());
+        as("ADMIN");
+        mvc(false).perform(get("/api/admin/model-map/concept-trace")).andExpect(status().isNotFound());
     }
 
     @Test
