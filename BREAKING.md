@@ -6,6 +6,14 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-10 — the plugin pool enforces a hard deadline, an acquire timeout and a 16 MiB frame cap (rung 4 S3.0)
+
+An invocation that runs past `npdev.runtime.plugin-ipc-pool.invoke-timeout-ms` (default 30000) now has its worker process killed and fails with `PLUGIN_EXECUTION_TIMEOUT` (before, it ran until the host gave up waiting and kept the worker); a call that finds no idle worker within `npdev.runtime.plugin-ipc-pool.acquire-timeout-ms` (default 5000) fails with `PLUGIN_POOL_EXHAUSTED` instead of waiting without bound; an IPC frame over 16 MiB is refused (`PLUGIN_IPC_FRAME_TOO_LARGE`). Java migration hooks run on the same pool, one batch of 500 rows per call, so a batch must finish within the invoke timeout. See `docs/reference/PLUGIN_SANDBOX.md`.
+
+## 2026-12-10 — `plugin-ipc-pool.sandbox` is `off|auto|required`; `on` is gone (rung 4 S2)
+
+`npdev.runtime.plugin-ipc-pool.sandbox` accepts only `off`, `auto` or `required`; the old `on` (and any other value) now refuses the boot (`B30:plugin_sandbox_mode_invalid`) instead of silently meaning on. Unset is `auto` (degrade with a WARNING) and `required` in the `prod` profile, where `off`/`auto` are refused and a host without bubblewrap, a ceiling mechanism and configured ceilings refuses to boot an app that mounts plugin code (`B30:plugin_sandbox_required_unavailable`) -- so a `prod` Docker app with plugin code does not boot until a container sandbox exists. See `docs/reference/PLUGIN_SANDBOX.md`.
+
 ## 2026-12-10 — Linux plugin sandbox is bubblewrap (rung 4 S1)
 
 The plugin child's OS network/filesystem sandbox on Linux now needs the `bubblewrap` package and unprivileged user namespaces (`apt install bubblewrap`); the old `systemd-run --scope --property=PrivateNetwork` form never launched, so no host had a working sandbox before. Without bubblewrap the app still starts and logs a WARNING. Memory/CPU ceilings are unchanged. See `docs/reference/PLUGIN_SANDBOX.md`.

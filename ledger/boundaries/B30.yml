@@ -200,6 +200,22 @@ codeLinkedNote: >-
   Proven by the `java-proof` CI job (probe program with an unwrapped positive control; a real plugin child
   completing a real invocation inside the sandbox). Requirement: the `bubblewrap` package and unprivileged user
   namespaces on the Linux host; without them the limiter logs a WARNING and runs without the sandbox, exactly the
-  residue named above. Docker was not measured. `sandbox=required` (refuse to boot instead of degrading) is rung 4 S2.
+  residue named above. Docker was not measured.
+
+  2026-12-10 (rung 4 S2, `sandbox=required` fails closed): `npdev.runtime.plugin-ipc-pool.sandbox` is now `off|auto|required`
+  (`PluginSandboxMode`); the old `on` is gone and any unknown value refuses the boot. Unset = `auto` (degrade with a
+  WARNING, as before), and `required` in the `prod` profile, where `off`/`auto` are refused
+  (`B30:plugin_sandbox_not_required_in_prod`). `required` = bubblewrap proven + a ceiling mechanism + both ceilings
+  configured, else the app refuses to boot (`B30:plugin_sandbox_required_unavailable`, `PluginSandboxBootGate`, exit code 4),
+  and `PluginIpcChildProcess.spawn` refuses to start an unwrapped child as a second line. The gate runs only when the app
+  mounts plugin code. A `prod` Docker app with plugin code therefore REFUSES to boot (it is not degraded) until a container
+  sandbox exists (S7). Still open: the in-process flow classes (S3-S6) and the rest of the relay default-ON conditions.
+
+  2026-12-10 (rung 4 S3.0, the pool bounds its own time and frames): the engine's wall-clock timeout only abandoned the caller's wait -- a
+  blocked pipe read cannot be interrupted -- so plugin code that never returned held a pooled worker and a host thread indefinitely, an
+  unbounded `take()` queued every later caller behind it, the controller proxy had no bound at all, and a child could announce a 2 GiB frame.
+  Now the pool kills a worker at `invoke-timeout-ms` (default 30000; PLUGIN_EXECUTION_TIMEOUT), callers fail fast at `acquire-timeout-ms`
+  (default 5000; PLUGIN_POOL_EXHAUSTED), frames over 16 MiB are refused unread (PLUGIN_IPC_FRAME_TOO_LARGE), and a worker that timed out, broke
+  its channel or died is replaced, never reused. Residue: a runaway still occupies its worker until the hard deadline.
 ref: "docs/ACCEPTED_BOUNDARIES.md#B30"
 classification: LIFTED

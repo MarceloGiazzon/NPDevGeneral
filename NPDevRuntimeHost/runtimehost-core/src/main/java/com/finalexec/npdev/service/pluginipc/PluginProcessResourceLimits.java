@@ -1,25 +1,37 @@
 package com.finalexec.npdev.service.pluginipc;
 
+import java.util.Objects;
+
 /**
  * Config-driven ceilings for one plugin child process (SEC-3 Model B step 4, design doc section 3).
  * Either numeric field may be {@code null}, meaning that dimension is unbounded -- there is no
  * principled platform-wide default without real usage data (design section 3), so callers must opt
  * in explicitly.
  *
- * <p>{@code sandboxEnabled} (SEC-10, B30 lift) is a SEPARATE axis, not a third resource ceiling: it
- * gates the OS-level network/filesystem sandbox {@link PluginLinuxCgroupResourceLimiter} applies
+ * <p>{@code sandboxMode} (SEC-10, B30 lift; rung 4 / S2) is a SEPARATE axis, not a third resource ceiling: it
+ * says what to do about the OS-level network/filesystem sandbox {@link PluginLinuxCgroupResourceLimiter} applies
  * through bubblewrap ({@link PluginBwrapSandbox}), independent of whether a memory/CPU ceiling is
- * configured at all -- {@code npdev.runtime.plugin-ipc-pool.sandbox} defaults {@code on} regardless of
- * {@link #isEmpty()}. {@link #NONE} therefore means "no ceilings, sandbox ON": a test fixture that must
- * not be sandboxed passes {@code sandboxEnabled=false} explicitly.</p>
+ * configured at all. {@link PluginSandboxMode#OFF} applies none, {@link PluginSandboxMode#AUTO} applies it where it
+ * can be proven and degrades loudly where it cannot, {@link PluginSandboxMode#REQUIRED} refuses to boot (and refuses
+ * to spawn) without it. {@link #NONE} and the two-argument constructor therefore mean "sandbox AUTO": a test fixture
+ * that must not be sandboxed passes {@link PluginSandboxMode#OFF} explicitly.</p>
  */
-public record PluginProcessResourceLimits(Integer memoryLimitMb, Integer cpuRatePercent, boolean sandboxEnabled) {
+public record PluginProcessResourceLimits(Integer memoryLimitMb, Integer cpuRatePercent, PluginSandboxMode sandboxMode) {
 
-    public static final PluginProcessResourceLimits NONE = new PluginProcessResourceLimits(null, null, true);
+    public static final PluginProcessResourceLimits NONE = new PluginProcessResourceLimits(null, null, PluginSandboxMode.AUTO);
 
-    /** Convenience for existing 2-arg call sites -- sandbox stays enabled (the new default). */
+    public PluginProcessResourceLimits {
+        Objects.requireNonNull(sandboxMode, "sandboxMode");
+    }
+
+    /** Convenience for existing 2-arg call sites -- sandbox mode {@link PluginSandboxMode#AUTO}. */
     public PluginProcessResourceLimits(Integer memoryLimitMb, Integer cpuRatePercent) {
-        this(memoryLimitMb, cpuRatePercent, true);
+        this(memoryLimitMb, cpuRatePercent, PluginSandboxMode.AUTO);
+    }
+
+    /** True unless the mode is {@link PluginSandboxMode#OFF}: the sandbox is to be applied where it can be. */
+    public boolean sandboxEnabled() {
+        return sandboxMode != PluginSandboxMode.OFF;
     }
 
     public boolean isEmpty() {

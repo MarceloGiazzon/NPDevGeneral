@@ -177,8 +177,10 @@ public final class PluginControllerProxyHandler implements Controller {
      *  define them are private to their own classes). */
     private static int statusFor(String errorCode) {
         return switch (errorCode) {
-            case "PLUGIN_EXECUTION_PROCESS_KILLED", "PLUGIN_IPC_CHANNEL_CLOSED", "PLUGIN_EXECUTION_INTERRUPTED" ->
-                    HttpServletResponse.SC_GATEWAY_TIMEOUT;
+            case "PLUGIN_EXECUTION_PROCESS_KILLED", "PLUGIN_IPC_CHANNEL_CLOSED", "PLUGIN_EXECUTION_INTERRUPTED",
+                    PluginIpcChildProcess.TIMEOUT_CODE -> HttpServletResponse.SC_GATEWAY_TIMEOUT;
+            case PluginIpcChildProcessPool.POOL_EXHAUSTED_CODE -> HttpServletResponse.SC_SERVICE_UNAVAILABLE;
+            case PluginIpcFrameTooLargeException.CODE -> HttpServletResponse.SC_BAD_GATEWAY;
             case "PLUGIN_CONTROLLER_ROUTE_NOT_FOUND", "PLUGIN_CONTROLLER_METHOD_NOT_FOUND" ->
                     HttpServletResponse.SC_NOT_FOUND;
             default -> HttpServletResponse.SC_INTERNAL_SERVER_ERROR;

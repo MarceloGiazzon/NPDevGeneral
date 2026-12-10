@@ -281,7 +281,17 @@ jobs:
       - name: Sandbox proof (real bubblewrap, real child JVM)
         working-directory: NPDevRuntimeHost/runtimehost-core
         run: |
-          ./gradlew --no-daemon --console=plain test             --tests '*PluginLinuxSandboxProofTest'             --tests '*PluginIpcChildProcessLinuxResourceLimitTest.aRealPluginChildCompletesAnInvocationInsideTheOsSandbox'             --tests '*PluginBwrapSandboxTest'             --tests '*PluginLinuxCgroupResourceLimiterWrapTest'             --tests '*PluginSandboxPathsTest'
+          ./gradlew --no-daemon --console=plain test \
+            --tests '*PluginLinuxSandboxProofTest' \
+            --tests '*PluginIpcChildProcessLinuxResourceLimitTest.aRealPluginChildCompletesAnInvocationInsideTheOsSandbox' \
+            --tests '*PluginBwrapSandboxTest' \
+            --tests '*PluginLinuxCgroupResourceLimiterWrapTest' \
+            --tests '*PluginSandboxPathsTest' \
+            --tests '*PluginSandboxModeTest' \
+            --tests '*PluginSandboxBootGateTest' \
+            --tests '*PluginIpcChildProcessSandboxRequiredTest' \
+            --tests '*PluginIpcDeadlineTest' \
+            --tests '*PluginIpcFrameCodecLimitTest'
 
       # Gradle fails a multi-filter run only when NO filter matches, so a proof test that was renamed, moved or
       # silently skipped would leave this job green having proved nothing. Count what really executed.
@@ -293,11 +303,16 @@ jobs:
           import xml.etree.ElementTree as ET
           root = os.environ["NPDEV_BUILD_ROOT"]
           minimum = {
-              "PluginLinuxSandboxProofTest": 2,
+              "PluginLinuxSandboxProofTest": 4,
               "PluginIpcChildProcessLinuxResourceLimitTest": 1,
               "PluginBwrapSandboxTest": 7,
               "PluginLinuxCgroupResourceLimiterWrapTest": 9,
               "PluginSandboxPathsTest": 5,
+              "PluginSandboxModeTest": 4,
+              "PluginSandboxBootGateTest": 9,
+              "PluginIpcChildProcessSandboxRequiredTest": 6,
+              "PluginIpcDeadlineTest": 5,
+              "PluginIpcFrameCodecLimitTest": 5,
           }
           seen = {}
           for path in glob.glob(root + "/**/TEST-*.xml", recursive=True):

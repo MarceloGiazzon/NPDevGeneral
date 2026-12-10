@@ -17,7 +17,11 @@ import com.finalexec.npdev.service.pluginipc.PluginContainmentTierLog;
 import com.finalexec.npdev.service.pluginipc.PluginControllerRouteManifest;
 import com.finalexec.npdev.service.pluginipc.PluginControllerRouteManifestLoader;
 import com.finalexec.npdev.service.pluginipc.PluginIpcChildProcessPool;
+import com.finalexec.npdev.service.pluginipc.PluginIpcPoolTimeouts;
+import com.finalexec.npdev.service.pluginipc.PluginProcessResourceLimiter;
 import com.finalexec.npdev.service.pluginipc.PluginProcessResourceLimits;
+import com.finalexec.npdev.service.pluginipc.PluginSandboxBootGate;
+import com.finalexec.npdev.service.pluginipc.PluginSandboxMode;
 import com.finalexec.npdev.service.PluginPackageSchemaValidator;
 import com.finalexec.npdev.service.RuntimePluginAdapterRegistry;
 import com.finalexec.npdev.service.RuntimePluginArtifactRealizationProvider;
@@ -58,6 +62,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 
 import javax.sql.DataSource;
@@ -263,17 +268,27 @@ public class NpdevPluginConfig {
             @Value("${npdev.runtime.plugin-ipc-pool.idle-timeout-ms:600000}") long idleTimeoutMs,
             @Value("${npdev.runtime.plugin-ipc-pool.memory-limit-mb:0}") int memoryLimitMb,
             @Value("${npdev.runtime.plugin-ipc-pool.cpu-rate-percent:0}") int cpuRatePercent,
-            @Value("${npdev.runtime.plugin-ipc-pool.sandbox:on}") String sandbox
+            @Value("${npdev.runtime.plugin-ipc-pool.sandbox:}") String sandbox,
+            @Value("${npdev.runtime.plugin-ipc-pool.invoke-timeout-ms:30000}") long invokeTimeoutMs,
+            @Value("${npdev.runtime.plugin-ipc-pool.acquire-timeout-ms:5000}") long acquireTimeoutMs,
+            Environment environment
     ) throws java.io.IOException {
         JavaSourceRuntimeRefManifest javaSourceManifest = new JavaSourceRuntimeRefManifestLoader(objectMapper).load();
         PluginControllerRouteManifest controllerRouteManifest = new PluginControllerRouteManifestLoader(objectMapper).load();
         if (javaSourceManifest.byRuntimeRef().isEmpty() && controllerRouteManifest.isEmpty()) {
             return null;
         }
+        // Rung 4 / S2: off|auto|required, unset = required in the prod profile and auto elsewhere; anything else
+        // (including the old 'on') refuses the boot rather than being read as something it is not.
+        boolean prodProfile = environment.acceptsProfiles(Profiles.of("prod"));
+        PluginSandboxMode sandboxMode = PluginSandboxBootGate.parseMode(sandbox, prodProfile);
         PluginProcessResourceLimits limits = new PluginProcessResourceLimits(
                 memoryLimitMb > 0 ? memoryLimitMb : null,
                 cpuRatePercent > 0 ? cpuRatePercent : null,
-                !"off".equalsIgnoreCase(sandbox));
+                sandboxMode);
+        // The gate runs only here -- after the "no plugin mounted" null return above -- so an app with no plugin
+        // code is never blocked by a sandbox it does not need.
+        PluginSandboxBootGate.check(limits, PluginProcessResourceLimiter.forCurrentOs(), prodProfile);
         // SEC-10 (B30 lift): a pooled worker no longer runs on the host's own full classpath -- only
         // the entries containing something the child genuinely needs (PluginIpcChildProcessMain,
         // kernel, Jackson, the app's own compiled output, Spring's web-annotation classes when a
@@ -292,7 +307,8 @@ public class NpdevPluginConfig {
                 maxInvocationsPerWorker,
                 Duration.ofMillis(idleTimeoutMs),
                 restrictedClasspath,
-                limits
+                limits,
+                PluginIpcPoolTimeouts.ofMillis(invokeTimeoutMs, acquireTimeoutMs)
         );
     }
 

@@ -2,6 +2,7 @@ package com.finalexec.npdev.service.pluginipc;
 
 import com.finalexec.npdev.service.RuntimePluginAdapterRegistry;
 import com.npdev.kernel.CapabilityCall;
+import com.npdev.kernel.CapabilityErrorKind;
 import com.npdev.kernel.CapabilityResult;
 
 import java.io.IOException;
@@ -13,6 +14,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -44,11 +46,14 @@ public final class PluginIpcChildProcessPool implements AutoCloseable {
 
     private static final Logger LOG = Logger.getLogger(PluginIpcChildProcessPool.class.getName());
     private static final String PROCESS_KILLED_CODE = "PLUGIN_EXECUTION_PROCESS_KILLED";
+    /** Rung 4 / S3.0: no idle worker became available within the acquire timeout. */
+    public static final String POOL_EXHAUSTED_CODE = "PLUGIN_POOL_EXHAUSTED";
 
     private final int maxInvocationsPerWorker;
     private final Duration idleTimeout;
     private final String classpath;
     private final PluginProcessResourceLimits resourceLimits;
+    private final PluginIpcPoolTimeouts timeouts;
     private final BlockingQueue<PooledWorker> idleWorkers = new LinkedBlockingQueue<>();
     private final ExecutorService replacementExecutor = Executors.newSingleThreadExecutor(PluginIpcChildProcessPool::newDaemonThread);
     private final AtomicBoolean closed = new AtomicBoolean(false);
@@ -68,6 +73,14 @@ public final class PluginIpcChildProcessPool implements AutoCloseable {
     public PluginIpcChildProcessPool(
             int poolSize, int maxInvocationsPerWorker, Duration idleTimeout, String classpath, PluginProcessResourceLimits resourceLimits
     ) throws IOException {
+        this(poolSize, maxInvocationsPerWorker, idleTimeout, classpath, resourceLimits, PluginIpcPoolTimeouts.DEFAULT);
+    }
+
+    /** Same, with explicit hard bounds on one invocation and on the wait for an idle worker (rung 4 / S3.0). */
+    public PluginIpcChildProcessPool(
+            int poolSize, int maxInvocationsPerWorker, Duration idleTimeout, String classpath,
+            PluginProcessResourceLimits resourceLimits, PluginIpcPoolTimeouts timeouts
+    ) throws IOException {
         if (poolSize < 1) {
             throw new IllegalArgumentException("poolSize must be >= 1, got " + poolSize);
         }
@@ -78,6 +91,7 @@ public final class PluginIpcChildProcessPool implements AutoCloseable {
         this.idleTimeout = Objects.requireNonNull(idleTimeout, "idleTimeout");
         this.classpath = Objects.requireNonNull(classpath, "classpath");
         this.resourceLimits = Objects.requireNonNull(resourceLimits, "resourceLimits");
+        this.timeouts = Objects.requireNonNull(timeouts, "timeouts");
         for (int i = 0; i < poolSize; i++) {
             idleWorkers.add(new PooledWorker(PluginIpcChildProcess.startPooled(classpath, resourceLimits)));
         }
@@ -99,18 +113,24 @@ public final class PluginIpcChildProcessPool implements AutoCloseable {
             throw new IllegalStateException("Plugin IPC child process pool is closed");
         }
         PooledWorker worker = checkout();
+        if (worker == null) {
+            return CapabilityResult.failure(
+                    POOL_EXHAUSTED_CODE,
+                    "No plugin worker became available within " + timeouts.acquireTimeout().toMillis() + " ms",
+                    CapabilityErrorKind.TRANSIENT,
+                    Map.of("capability", call.capability(), "operation", call.operation(),
+                            "acquireTimeoutMs", timeouts.acquireTimeout().toMillis())
+            );
+        }
         CapabilityResult result;
         try {
-            result = worker.process.invoke(hostSession, contribution, call, contextState, handlerClassName);
+            result = worker.process.invoke(hostSession, contribution, call, contextState, handlerClassName, timeouts.invokeTimeout());
         } catch (RuntimeException exception) {
             retireAndReplaceAsync(worker);
             throw exception;
         }
         worker.invocationCount++;
-        boolean workerDied = !result.ok()
-                && result.error() != null
-                && PROCESS_KILLED_CODE.equals(result.error().code());
-        if (workerDied || worker.invocationCount >= maxInvocationsPerWorker) {
+        if (workerUnusable(worker, result) || worker.invocationCount >= maxInvocationsPerWorker) {
             retireAndReplaceAsync(worker);
         } else {
             returnToPool(worker);
@@ -118,8 +138,31 @@ public final class PluginIpcChildProcessPool implements AutoCloseable {
         return result;
     }
 
+    /**
+     * A worker is never handed to another call after: its process died, it was killed at its deadline, its channel broke
+     * or went out of step (a frame too large leaves unread bytes on the pipe), or it is simply no longer alive. An error
+     * the plugin itself reported inside a well-formed response leaves the worker healthy and reusable.
+     */
+    private static boolean workerUnusable(PooledWorker worker, CapabilityResult result) {
+        if (!worker.process.isAlive()) {
+            return true;
+        }
+        if (result.ok() || result.error() == null) {
+            return false;
+        }
+        String code = result.error().code();
+        return PROCESS_KILLED_CODE.equals(code)
+                || PluginIpcChildProcess.TIMEOUT_CODE.equals(code)
+                || PluginIpcFrameTooLargeException.CODE.equals(code)
+                || (code != null && code.startsWith("PLUGIN_IPC_"));
+    }
+
+    /** @return an idle worker, or {@code null} when none became available within the acquire timeout */
     private PooledWorker checkout() throws InterruptedException {
-        PooledWorker worker = idleWorkers.take();
+        PooledWorker worker = idleWorkers.poll(timeouts.acquireTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        if (worker == null) {
+            return null;
+        }
         if (!isIdleTooLong(worker)) {
             return worker;
         }

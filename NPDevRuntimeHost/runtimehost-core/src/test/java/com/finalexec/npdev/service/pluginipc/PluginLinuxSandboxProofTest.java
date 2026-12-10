@@ -11,11 +11,14 @@ import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -113,6 +116,62 @@ class PluginLinuxSandboxProofTest {
         } finally {
             host.destroyForcibly();
             new ProcessBuilder("/usr/bin/pkill", "-f", marker).start().waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    /**
+     * Rung 4 / S2: {@code sandbox=required} on a host that really can sandbox starts a real child -- through the very
+     * spawn-time checks that refuse an unwrapped child -- and the child answers a real IPC ping. Skip becomes fail in CI,
+     * like the isolation proof above; the refusing half of the contract is host-independent
+     * ({@code PluginIpcChildProcessSandboxRequiredTest}, {@code PluginSandboxBootGateTest}).
+     */
+    @Test
+    void sandboxRequiredOnARealSandboxStartsAWorkingChild() throws Exception {
+        PluginProcessResourceLimits required = new PluginProcessResourceLimits(256, 50, PluginSandboxMode.REQUIRED);
+        requireOsSandbox(required);
+
+        try (PluginIpcChildProcess child = PluginIpcChildProcess.startPooled(System.getProperty("java.class.path"), required)) {
+            assertNotNull(child);
+        }
+    }
+
+    /**
+     * Rung 4 / S3.0, on the REAL sandbox: the hard deadline kills the worker AND everything under it. The worker the host
+     * holds is the {@code systemd-run}/{@code bwrap} wrapper; the plugin's JVM is a descendant in another PID namespace, so
+     * killing only the wrapper would leave it running if {@code --die-with-parent} did not take effect. We snapshot the
+     * descendants while the runaway is in flight, then require every one of them to be gone.
+     */
+    @Test
+    void aRunawayChildInsideTheSandboxIsKilledAtItsDeadlineTogetherWithItsWholeProcessTree() throws Exception {
+        requireOsSandbox(PluginProcessResourceLimits.NONE);
+        java.util.concurrent.ExecutorService background = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (PluginIpcChildProcess child = PluginIpcChildProcess.start(
+                SleepForeverPluginHandler.class.getName(), System.getProperty("java.class.path"), PluginProcessResourceLimits.NONE)) {
+            java.util.concurrent.Future<com.npdev.kernel.CapabilityResult> call = background.submit(() -> child.invoke(
+                    PluginIpcDeadlineTest.hostSession(new PluginIpcDeadlineTest.InMemoryAuditLogStore()),
+                    PluginIpcDeadlineTest.contribution(), PluginIpcDeadlineTest.appendCall(), Map.of(), null, Duration.ofSeconds(6)));
+            ProcessHandle wrapper = child.processHandle();
+            Set<ProcessHandle> tree = Set.of();
+            long giveUpAt = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (tree.isEmpty() && System.nanoTime() < giveUpAt) {
+                tree = wrapper.descendants().collect(Collectors.toSet());
+                Thread.sleep(100);
+            }
+            assertTrue(!tree.isEmpty(), "the sandboxed child JVM never appeared under the wrapper");
+
+            com.npdev.kernel.CapabilityResult result = call.get(30, TimeUnit.SECONDS);
+
+            assertEquals(PluginIpcChildProcess.TIMEOUT_CODE, result.error().code(), String.valueOf(result));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            for (ProcessHandle member : tree) {
+                while (member.isAlive() && System.nanoTime() < deadline) {
+                    Thread.sleep(50);
+                }
+                assertTrue(!member.isAlive(), "pid " + member.pid() + " outlived the hard deadline: the kill did not reach the sandboxed JVM");
+            }
+            assertTrue(!wrapper.isAlive(), "the wrapper itself must be dead");
+        } finally {
+            background.shutdownNow();
         }
     }
 

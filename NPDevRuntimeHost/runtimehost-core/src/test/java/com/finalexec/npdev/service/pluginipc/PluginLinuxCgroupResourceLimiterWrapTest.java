@@ -83,7 +83,7 @@ class PluginLinuxCgroupResourceLimiterWrapTest {
     @Test
     void theOwnersOffSwitchIsHonouredEvenWhenBubblewrapIsProven() {
         PluginLinuxCgroupResourceLimiter limiter = new PluginLinuxCgroupResourceLimiter(Mode.SYSTEMD_RUN, BWRAP);
-        PluginProcessResourceLimits off = new PluginProcessResourceLimits(256, 50, false);
+        PluginProcessResourceLimits off = new PluginProcessResourceLimits(256, 50, PluginSandboxMode.OFF);
 
         assertFalse(limiter.networkFilesystemSandboxActive(off));
         assertFalse(limiter.wrapCommand(CHILD, off, PluginSandboxPaths.NONE).contains(BWRAP));

@@ -32,7 +32,8 @@ public final class PluginContainmentTierLog {
             osTier = "os-sandbox(unavailable on this platform)";
         }
         LOG.log(Level.INFO, "plugin containment: classpath-restricted (" + entryCount + " entries) "
-                + "+ classloader-denylist + " + osTier);
+                + "+ classloader-denylist + " + osTier + " [sandbox="
+                + limits.sandboxMode().name().toLowerCase(Locale.ROOT) + "]");
     }
 
     private static boolean isWindows() {

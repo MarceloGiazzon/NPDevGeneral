@@ -27,8 +27,8 @@ detail: |
   ctx methods; D-R4-6 no new keyword slot; D-R4-7 flows[].metadata phase 2 postponed; D-R4-8 no owner switch to run unsandboxed code in
   prod; D-R4-9 relay default per platform+probe; D-R4-10 page JS stays `never`.
   SLICES. S0 DONE (a4952fb80: reflective-chain policy, bytecode gate on trusted.*, plugin child env allowlist, CSP on relay web files).
-  S1 prove the Linux sandbox -- see PROGRESS. S2 sandbox=required fails closed at boot (NpdevPluginConfig.java:273-289; today any value
-  but "off" is silently "on"). S3 flow code through the pool (the core, L). S4 harden the context + the write-rule test T7/F8. S5 corpus,
+  S1 prove the Linux sandbox -- see PROGRESS (DONE, proven in CI). S2 sandbox=required fails closed at boot -- see PROGRESS S2 (code + tests
+  done 2026-12-10, CI proof pending). S3 flow code through the pool (the core, L). S4 harden the context + the write-rule test T7/F8. S5 corpus,
   relay defaults, docs. S6 delete the in-process path. S7 (optional) a sandbox backend that works inside Docker.
   PROGRESS 2026-12-10 S1. MEASURED, not assumed (workflow runs on a GitHub-hosted Ubuntu runner, probe with an unwrapped positive control
   and per-action exception reporting): (1) the SEC-10 mechanism `systemd-run --scope --property=PrivateNetwork=...` never launches
@@ -44,8 +44,30 @@ detail: |
   NPDEV_REQUIRE_OS_SANDBOX=1 (skip becomes fail) and asserts that none was skipped or missing. Docs: docs/reference/PLUGIN_SANDBOX.md,
   B30 (ledger + ACCEPTED_BOUNDARIES.md), SEC-10 correction, BREAKING.md. New host requirement: the `bubblewrap` package + unprivileged user
   namespaces on Linux (without them: WARNING, no sandbox, as before). NOT measured: Docker.
+  PROGRESS 2026-12-10 S2 (owner: off|auto|required, `on` removed without alias, prod refuses off/auto, default auto, one push with S3.0). DONE:
+  PluginSandboxMode (off|auto|required, unknown value refused), PluginSandboxBootGate (B30:plugin_sandbox_required_unavailable /
+  _not_required_in_prod / _mode_invalid; required = bwrap proven + ceiling mechanism + both ceilings configured, every missing piece named
+  with its remedy), NpdevPluginConfig reads the mode (unset = required under profile prod, else auto) and runs the gate AFTER the
+  "no plugin mounted" null return, PluginProcessResourceLimits carries the mode (NONE = AUTO), spawn refuses an unwrapped child under
+  required (requireSandboxBeforeWrap + requireBubblewrapInCommand), boot line shows [sandbox=<mode>], application-prod.properties sets
+  required. Tests: PluginSandboxModeTest 4, PluginSandboxBootGateTest 9 (every refusal paired with a positive control),
+  PluginIpcChildProcessSandboxRequiredTest 6 (host-independent), PluginLinuxSandboxProofTest +1 (required on a real sandbox starts a working
+  child; skip=fail in CI); the java-proof job runs and counts them. Docs: PLUGIN_SANDBOX.md, B30, ACCEPTED_BOUNDARIES, accepted-boundaries.json
+  (`npdev why B30`), BREAKING.md. CONSEQUENCE (D-R4-3): a prod Docker app that mounts plugin code now REFUSES to boot until S7.
+  PROGRESS 2026-12-10 S3.0 (owner: lands with S2 in one push; a B30 availability gap that exists today for plugins, found by the S2/S3 plan,
+  not caused by moving flow code). BEFORE: no kill-on-deadline (TimeBoundedPluginExecutionEngine only abandons the waiting thread; a pipe read
+  is not interruptible, so a plugin's `while (true)` held a pooled worker and a host thread forever), PluginIpcChildProcessPool.checkout used an
+  unbounded take(), PluginControllerProxyHandler had no bound at all, and PluginIpcFrameCodec.readFrame had no frame cap. NOW: a hard deadline
+  in the pool (npdev.runtime.plugin-ipc-pool.invoke-timeout-ms, default 30000) kills the worker process and fails the call
+  PLUGIN_EXECUTION_TIMEOUT (kind TIMEOUT); acquire-timeout-ms (default 5000) fails fast with PLUGIN_POOL_EXHAUSTED (kind TRANSIENT: nothing ran);
+  frames over 16 MiB are refused before any payload is read, both directions (PLUGIN_IPC_FRAME_TOO_LARGE; the worker is killed at once); a
+  worker whose channel broke, timed out or is no longer alive is never reused (it used to be reused after a PLUGIN_IPC_* failure); the
+  controller proxy maps the new codes to 504/503/502. Tests (real child JVMs, runtimehost-core only, no twin): PluginIpcDeadlineTest 5,
+  PluginIpcFrameCodecLimitTest 5, and in the java-proof CI job PluginLinuxSandboxProofTest +1 (the deadline kills the whole process tree
+  inside the real bwrap sandbox). NOT done: the engine's soft timeout still only abandons the caller's wait, so a runaway keeps its worker
+  until the hard deadline (<= 30 s); S3.1+ stay uncommitted per the owner's rule.
   KNOWN LIMIT. A fixture that runs the REAL child through PluginProcessResourceLimits.NONE now gets the sandbox (NONE = sandbox ON); a test
-  that needs it off must pass sandboxEnabled=false. The PR gate's pluginipc suite (npdev-pr-gate.yml, classpath under /home/runner/.gradle)
+  that needs it off must pass PluginSandboxMode.OFF. The PR gate's pluginipc suite (npdev-pr-gate.yml, classpath under /home/runner/.gradle)
   is covered by the allowlist (each classpath entry is bound) but was not re-run by this change.
   DONE WHEN. S1-S6 land (S7 optional): a flow's class with an infinite loop, a huge allocation, deep recursion or System.exit fails that
   call without taking the app down, a reflective escape is refused, `sandbox=required` refuses to boot where the sandbox is not real, and

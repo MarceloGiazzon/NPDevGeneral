@@ -10,12 +10,17 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.jar.JarFile;
 
 /**
@@ -34,6 +39,18 @@ import java.util.jar.JarFile;
 public final class PluginIpcChildProcess implements AutoCloseable {
 
     private static final String CHANNEL_CLOSED_CODE = "PLUGIN_IPC_CHANNEL_CLOSED";
+    /** Rung 4 / S3.0: the hard wall-clock cap expired and the worker was killed. */
+    public static final String TIMEOUT_CODE = "PLUGIN_EXECUTION_TIMEOUT";
+
+    /**
+     * One shared daemon thread kills any worker whose deadline passes. Killing the process is the only thing that ends a
+     * host thread blocked reading the child's pipe -- Thread.interrupt does not wake a pipe read.
+     */
+    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "plugin-ipc-deadline-watchdog");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private final Process process;
     private final Path classpathArgFile;
@@ -120,6 +137,7 @@ public final class PluginIpcChildProcess implements AutoCloseable {
         }
         command.addAll(List.of(childMainArgs));
         PluginProcessResourceLimiter limiter = PluginProcessResourceLimiter.forCurrentOs();
+        requireSandboxBeforeWrap(limits, limiter);
         if (limiter.networkFilesystemSandboxActive(limits)) {
             // The sandbox's root is read-only, so the JVM could not create /tmp/hsperfdata_<user> there anyway; with no
             // perf-data file there is also nothing for the child to publish or to read of the host's.
@@ -129,11 +147,39 @@ public final class PluginIpcChildProcess implements AutoCloseable {
         PluginSandboxPaths sandboxPaths = PluginSandboxPaths.forChildJvm(
                 Path.of(System.getProperty("java.home")), classpath, argFile);
         command = limiter.wrapCommand(command, limits, sandboxPaths);
+        requireBubblewrapInCommand(limits, command);
         ProcessBuilder builder = newChildProcessBuilder(command, System.getenv());
         builder.redirectError(ProcessBuilder.Redirect.INHERIT);
         Process process = builder.start();
         PluginProcessResourceLimiter.ResourceLimitAttachment attachment = limiter.attachAfterStart(process, limits);
         return new PluginIpcChildProcess(process, argFile, attachment);
+    }
+
+    /**
+     * Rung 4 / S2, defence in depth (first half): the boot gate already refuses {@code required} on a host that cannot
+     * sandbox, so reaching a spawn that would run unsandboxed means something between the gate and here changed. Never
+     * run plugin code outside a sandbox that was REQUIRED.
+     */
+    static void requireSandboxBeforeWrap(PluginProcessResourceLimits limits, PluginProcessResourceLimiter limiter)
+            throws PluginSandboxUnavailableException {
+        if (limits.sandboxMode() == PluginSandboxMode.REQUIRED && !limiter.networkFilesystemSandboxActive(limits)) {
+            throw new PluginSandboxUnavailableException(
+                    "B30:plugin_sandbox_required_unavailable: refusing to spawn a plugin child outside the OS sandbox "
+                            + "(" + PluginSandboxMode.PROPERTY + "=required, but this host's limiter is not sandboxing)");
+        }
+    }
+
+    /**
+     * Second half: the limiter said it sandboxes, yet the command it returned does not run bubblewrap -- a regression in
+     * {@code wrapCommand}. Fail the spawn rather than start an unwrapped child.
+     */
+    static void requireBubblewrapInCommand(PluginProcessResourceLimits limits, List<String> wrappedCommand)
+            throws PluginSandboxUnavailableException {
+        if (limits.sandboxMode() == PluginSandboxMode.REQUIRED
+                && wrappedCommand.stream().noneMatch(argument -> argument.equals("bwrap") || argument.endsWith("/bwrap"))) {
+            throw new PluginSandboxUnavailableException(
+                    "B30:plugin_sandbox_required_unavailable: the wrapped child command does not run bubblewrap");
+        }
     }
 
     /**
@@ -258,12 +304,68 @@ public final class PluginIpcChildProcess implements AutoCloseable {
             Map<String, Object> contextState,
             String handlerClassName
     ) {
+        return invoke(hostSession, contribution, call, contextState, handlerClassName, null);
+    }
+
+    /**
+     * Same, with a HARD wall-clock {@code deadline} ({@code null} = none, the one-shot test behaviour). When it passes the
+     * child process is killed -- which ends the blocked pipe read -- and the call fails with {@link #TIMEOUT_CODE}
+     * ({@link CapabilityErrorKind#TIMEOUT}). The worker is dead afterwards; {@link PluginIpcChildProcessPool} replaces it.
+     */
+    public CapabilityResult invoke(
+            PluginIpcHostSession hostSession,
+            RuntimePluginAdapterRegistry.RegisteredAdapterContribution contribution,
+            CapabilityCall call,
+            Map<String, Object> contextState,
+            String handlerClassName,
+            Duration deadline
+    ) {
+        AtomicBoolean deadlineExpired = new AtomicBoolean(false);
+        ScheduledFuture<?> guard = deadline == null ? null : WATCHDOG.schedule(() -> {
+            deadlineExpired.set(true);
+            process.destroyForcibly();
+        }, deadline.toMillis(), TimeUnit.MILLISECONDS);
+        try {
+            CapabilityResult result = invokeWithoutDeadline(hostSession, contribution, call, contextState, handlerClassName);
+            if (deadlineExpired.get() && !result.ok()) {
+                return CapabilityResult.failure(
+                        TIMEOUT_CODE,
+                        "Plugin invocation exceeded its " + deadline.toMillis() + " ms hard deadline; the worker process was killed",
+                        CapabilityErrorKind.TIMEOUT,
+                        Map.of("capability", call.capability(), "operation", call.operation(), "deadlineMs", deadline.toMillis())
+                );
+            }
+            return result;
+        } finally {
+            if (guard != null) {
+                guard.cancel(false);
+            }
+        }
+    }
+
+    private CapabilityResult invokeWithoutDeadline(
+            PluginIpcHostSession hostSession,
+            RuntimePluginAdapterRegistry.RegisteredAdapterContribution contribution,
+            CapabilityCall call,
+            Map<String, Object> contextState,
+            String handlerClassName
+    ) {
         CapabilityResult result;
         try {
             result = hostSession.invoke(
                     contribution, call, contextState, handlerClassName, process.getInputStream(), process.getOutputStream()
             );
         } catch (UncheckedIOException pipeFailure) {
+            if (pipeFailure.getCause() instanceof PluginIpcFrameTooLargeException tooLarge) {
+                // The payload was not consumed, so the channel is out of step for good: kill the worker now (no 2 s wait).
+                process.destroyForcibly();
+                return CapabilityResult.failure(
+                        PluginIpcFrameTooLargeException.CODE,
+                        tooLarge.getMessage(),
+                        CapabilityErrorKind.PERMANENT,
+                        Map.of("capability", call.capability(), "operation", call.operation())
+                );
+            }
             // Design section 4 names both directions ("the host's pipe read/write to a worker fails"): a
             // process killed (e.g. by an OS resource-limit ceiling, SEC-3 step 4) fast enough can fail the
             // very WRITE of the invoke frame, not just a subsequent read -- PluginIpcHostSession.invoke
@@ -302,6 +404,11 @@ public final class PluginIpcChildProcess implements AutoCloseable {
 
     public boolean isAlive() {
         return process.isAlive();
+    }
+
+    /** Test seam: the OS handle of the process this worker launched (its descendants are the sandboxed JVM and friends). */
+    ProcessHandle processHandle() {
+        return process.toHandle();
     }
 
     /**
