@@ -253,6 +253,10 @@ public final class InProcSignatureCapabilityAdapter implements CapabilityAdapter
                     .generatePublic(new X509EncodedKeySpec(readPem(retired)));
             return keyIdOf(key).equals(keyId) ? key : null;
         } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
+            // Fail closed (the caller answers UNKNOWN_KEY, valid:false), but say why: a corrupt or unreadable key file
+            // must not look the same as "this key was never ours" to the operator.
+            LOG.warning("signature-inproc: public key '" + keyId + "' could not be read -- verifying as UNKNOWN_KEY ("
+                    + e.getClass().getSimpleName() + ")");
             return null;
         }
     }
