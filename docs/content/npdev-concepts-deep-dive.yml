@@ -20,10 +20,10 @@ preamble: |
   | Data | **Query** | A named, permission-aware read over one concept. |
   | Behaviour | **Flow** | Something the app *does*: steps started by a trigger. |
   | Behaviour | **Event** | A named fact that happened; flows emit it, flows react to it. |
-  | Behaviour | **Function** | A pure, typed computation callable from any expression. *(New; not in the DSL yet.)* |
+  | Behaviour | **Function** | A pure, typed computation callable from any expression. *(`functions[]`: the body reads only its parameters and is inlined at compile time, so it costs nothing at runtime; a pack's functions are called as `pack::name`.)* |
   | Integration | **Capability** | A door to the outside world: outbound operations or inbound webhooks. |
   | Identity | **Role** | A kind of user, and what it may do. |
-  | Presentation | **Experience** | What one or more roles see: home, navigation, device. *(New; an `experiences[]` entry with an `admin` block already configures the back-office menu.)* |
+  | Presentation | **Experience** | What one or more roles see: home, navigation, device. *(`experiences[]`: a signed-in user lands in the first experience whose `for` contains one of their roles; an entry with an `admin` block configures the back-office menu.)* |
   | Presentation | **Screen** | One page of an experience, of a closed archetype. *(Today `screens[]`; a hand-written page is a `kind: custom` screen with a `panel` block; a reusable picker is a `screens[]` entry of kind `picker`, a printable document one of kind `document`.)* |
   | Composition | **Pack** | A versioned library of the nouns above, installed from elsewhere. |
   | Composition | **Module** | A boundary inside one project. *(`modules[]`.)* |

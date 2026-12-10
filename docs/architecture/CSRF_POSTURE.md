@@ -61,7 +61,9 @@ work, which exists precisely to bound the blast radius of a stolen token).
 - **Guarded by `scripts/hygiene/check-csrf-posture.ps1`.** A structural regression check: it fails
   if a future change introduces `HttpSession`/`addCookie`/`spring-boot-starter-security` into
   `NPDevRuntimeHost`, or if `JwtBearerAuthFilter` reads cookies (`getCookies(`) without
-  `CSRF_HEADER`, so this document's claim cannot silently go stale.
+  `CSRF_HEADER`, so this document's claim cannot silently go stale. It runs on every
+  `run-ai-knowledge-gate.ps1` run (and `select_checks.py` picks it for any `NPDevRuntimeHost/**` change); patterns
+  match whole identifiers, so a longer name such as `forgetSession(` is not a hit.
 
 ## What this claim does *not* cover
 

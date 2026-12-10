@@ -1,0 +1,330 @@
+{
+  "title": "NPDev: from an idea to the running generated app",
+  "subtitle": "Six stages, from a model.json to a running Spring Boot app. Click a stage for its entry class, methods, scripts and what to do when it fails.",
+  "stages": [
+    {
+      "id": "1-authoring",
+      "label": "1 · Authoring",
+      "subtitle": "a human or AI writes a model",
+      "entryClass": "com.npdev.generator.emitters.ModelAuthoringEmitter",
+      "entryFile": "NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelAuthoringEmitter.java",
+      "inputArtifact": "An idea, written as AppGen/apps/<app>/definition/{model.json, config.json, db.definition.json} (plus optional packs, capabilities, web, smoke-plan.json)",
+      "outputArtifact": "model.json (authoring DSL v3.0.0, validated against model.schema.json)",
+      "whenItFails": "Nothing runs yet, so nothing breaks; mistakes surface in the next stage. Before changing an existing field, run `npdev inspect usage` to see every place that references it.",
+      "methods": [
+        {
+          "name": "npdev init (run_init)",
+          "kind": "script",
+          "file": "NPDevCli/npdev_cli.py",
+          "symbol": "run_init",
+          "role": "Scaffolds a new app dir from the NPDevSamples/npdev-init-seed fixture"
+        },
+        {
+          "name": "ModelAuthoringEmitter.emit",
+          "kind": "java",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelAuthoringEmitter.java",
+          "symbol": "emit",
+          "role": "Renders model-authoring.html into the app; client-side only, never POSTs a model back"
+        },
+        {
+          "name": "model-authoring.mustache",
+          "kind": "template",
+          "file": "NPDevGenerator/generator/src/main/resources/npdev-templates/model-authoring.mustache",
+          "role": "Browser authoring workspace: import, scaffold, export of model.json"
+        },
+        {
+          "name": "model.schema.json",
+          "kind": "artifact",
+          "file": "NPDevContract/schemas/model.schema.json",
+          "role": "Single source of the model.json JSON Schema; mirrors are generated"
+        },
+        {
+          "name": "ModelValidatorMain.main",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/cli/ModelValidatorMain.java",
+          "symbol": "main",
+          "role": "Authoring-time validator (npdev validate); runs the same parser + SemanticValidator the generator runs"
+        }
+      ]
+    },
+    {
+      "id": "2-parse",
+      "label": "2 · Parse",
+      "subtitle": "JSON model → AST",
+      "entryClass": "com.npdev.dsl.v1.parser.JsonModelParser",
+      "entryFile": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/JsonModelParser.java",
+      "inputArtifact": "model.json (+ fragments, packs, imports)",
+      "outputArtifact": "ModelAst + a ResolvedModelSource carrying resolved JSON and provenance",
+      "whenItFails": "The model is rejected with the exact path of the offending element: an unknown key (the schema is strict), an unresolved reference, a missing role, an untyped expression. Run `npdev validate model <model.json>` alone to iterate fast; `--structural-only` is a schema-only check and says plainly that the semantic checks did not run.",
+      "methods": [
+        {
+          "name": "ModelSourceResolver.resolve",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/ModelSourceResolver.java",
+          "symbol": "resolve",
+          "role": "Merges context fragments, imports and packs; declares MODEL_ARRAY_KEYS; rejects unknown top-level keys"
+        },
+        {
+          "name": "JsonModelParser.parse(Path)",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/JsonModelParser.java",
+          "symbol": "parse",
+          "role": "File entry: reads root, checks deprecated authoring shape, resolves then parses"
+        },
+        {
+          "name": "JsonModelParser.parse(ResolvedModelSource)",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/parser/JsonModelParser.java",
+          "symbol": "parse",
+          "role": "The path GeneratorMain uses; prepends resolver INFO notes"
+        },
+        {
+          "name": "JsonModelSchemaValidator.validate",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/JsonModelSchemaValidator.java",
+          "symbol": "validate",
+          "role": "Validates the raw JSON against the schema before AST build"
+        }
+      ]
+    },
+    {
+      "id": "3-compile",
+      "label": "3 · Compile",
+      "subtitle": "AST → CompiledModel (deterministic)",
+      "entryClass": "com.npdev.dsl.v1.compiler.ModelCompiler",
+      "entryFile": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiler/ModelCompiler.java",
+      "inputArtifact": "ModelAst",
+      "outputArtifact": "CompiledModel, serialized as npdev/compiled-model.json",
+      "whenItFails": "A model can pass validation and still stop here: the chosen database engine cannot honour something the model asks for, or the change would be destructive for an existing database (a migration plan is written and an explicit acknowledgment is demanded). Both refusals happen before any file is written.",
+      "methods": [
+        {
+          "name": "SemanticValidator.validateWithWarnings",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/validation/SemanticValidator.java",
+          "symbol": "validateWithWarnings",
+          "role": "Runs the sibling validators in order; errors exit with code 2"
+        },
+        {
+          "name": "ModelResolver.resolve",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/resolution/ModelResolver.java",
+          "symbol": "resolve",
+          "role": "Expands extends/specializes for concepts, capabilities, events and flows"
+        },
+        {
+          "name": "ModelCompiler.compile",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiler/ModelCompiler.java",
+          "symbol": "compile",
+          "role": "Public entry; resolves then compiles; adapterOverrides come from config.json"
+        },
+        {
+          "name": "ModelCompiler.compileResolved",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiler/ModelCompiler.java",
+          "symbol": "compileResolved",
+          "role": "AST → CompiledModel: concepts, fields, bindings, flows, panels, documents, aggregates; sorted for determinism"
+        },
+        {
+          "name": "CompiledModelCanonicalJson.toJson",
+          "kind": "java",
+          "file": "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/CompiledModelCanonicalJson.java",
+          "symbol": "toJson",
+          "role": "Canonical deterministic JSON writer; the generated app loads it back through the Reader twin"
+        }
+      ]
+    },
+    {
+      "id": "4-codegen",
+      "label": "4 · Codegen",
+      "subtitle": "CompiledModel → Spring Boot source tree",
+      "entryClass": "com.npdev.generator.GeneratorMain",
+      "entryFile": "NPDevGenerator/generator/src/main/java/com/npdev/generator/GeneratorMain.java",
+      "inputArtifact": "CompiledModel + config.json + db.definition.json + NPDevRuntimeHost template + npdev-templates/*.mustache",
+      "outputArtifact": "<Build>/generated-finalapps/<name>/App: a Spring Boot FinalApp (RuntimeHost copy + npdev-generated/ + _ops/ + build.gradle)",
+      "whenItFails": "Generation is deterministic, so a surprising output means a surprising model or a stale generator. If generator Java was edited and the build still behaves the old way, the generator runtime was not restaged (see the seams below).",
+      "methods": [
+        {
+          "name": "GeneratorMain.main",
+          "kind": "java",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/GeneratorMain.java",
+          "symbol": "main",
+          "role": "Whole pipeline driver: config verify, resolve, parse, validate, compile, pack composition, TemplateEngine+Writer, GeneratorFacade.generate, FinalAppAssembler.assemble, then _ops emitters"
+        },
+        {
+          "name": "GeneratorFacade.generate",
+          "kind": "java",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/api/GeneratorFacade.java",
+          "symbol": "generate",
+          "role": "Runs the emitters in fixed order: Entity, Dto, Service, Controller, RuntimeApi, SeedFiles, ModelSurface, ModelAuthoring, ModelMap, Experience, BusinessUi, then the index/guard emitters"
+        },
+        {
+          "name": "RuntimeApiEmitter.emit",
+          "kind": "java",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/RuntimeApiEmitter.java",
+          "symbol": "emit",
+          "role": "Writes npdev/model.json, compiled-model.json, compiled-metadata.json and the binding manifests — how the compiled model reaches the runtime"
+        },
+        {
+          "name": "TemplateEngine.render",
+          "kind": "java",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/templates/TemplateEngine.java",
+          "symbol": "render",
+          "role": "Mustache render of npdev-templates/<name>.mustache; context keys sorted for determinism"
+        },
+        {
+          "name": "GeneratedSourceWriter.writeRelative",
+          "kind": "java",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/output/GeneratedSourceWriter.java",
+          "symbol": "writeRelative",
+          "role": "Single write seam for emitters; RegenerationPolicy decides overwrite vs keep"
+        },
+        {
+          "name": "FinalAppAssembler.assemble",
+          "kind": "java",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/assembly/FinalAppAssembler.java",
+          "symbol": "assemble",
+          "role": "Wipes the FinalApp root sparing data/logs/secrets, copies the RuntimeHost template, materializes build.gradle, copies generated artifacts, stages runtimehost libs, links sealed packs"
+        },
+        {
+          "name": "OperationalRunbookEmitter.emit",
+          "kind": "java",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/OperationalRunbookEmitter.java",
+          "symbol": "emit",
+          "role": "Writes the <app>/_ops toolbox: resolved-db-plan.json, Build-FinalApp.ps1, Start-App.ps1, Stop-App.ps1, Run-FinalApp.ps1"
+        }
+      ]
+    },
+    {
+      "id": "5-build",
+      "label": "5 · Build",
+      "subtitle": "source tree → runnable jar (the _ops scripts it uses are emitted by OperationalRunbookEmitter)",
+      "entryClass": "com.npdev.generator.dbconfig.OperationalRunbookEmitter",
+      "entryFile": "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/OperationalRunbookEmitter.java",
+      "inputArtifact": "The generated FinalApp source tree + staged jars in <Build>/runtimehost-libs + generator jars in AppGen/generator-runtime/current",
+      "outputArtifact": "Runnable build/libs/FinalExec-*.jar + the _ops toolbox; a process on the configured port",
+      "whenItFails": "A stale library or a mismatched constructor usually means the runtime libraries were not restaged after the NPDev engine changed: run `npdev setup` (CLI path) or `scripts/runtimehost/sync-runtimehost-libs.ps1 -BuildLocalJars` (PowerShell path).",
+      "methods": [
+        {
+          "name": "Build-AppGenApp.ps1",
+          "kind": "script",
+          "file": "scripts/appgen/Build-AppGenApp.ps1",
+          "role": "Dispatcher: Claude app → Build-ClaudeApp.ps1, everything else → Build-NpdevApp.ps1"
+        },
+        {
+          "name": "Build-NpdevApp.ps1",
+          "kind": "script",
+          "file": "scripts/appgen/Build-NpdevApp.ps1",
+          "role": "Generic builder: stages the definition, wipes old output sparing data/logs/secrets, runs GeneratorMain, writes the _ops wrappers"
+        },
+        {
+          "name": "Build-FinalApp.ps1",
+          "kind": "script",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/OperationalRunbookEmitter.java",
+          "symbol": "Build-FinalApp.ps1",
+          "role": "The one build recipe: gradlew enforceSingleSchemaRealizationSource bootJar → build/libs/FinalExec-*.jar"
+        },
+        {
+          "name": "Start-App.ps1",
+          "kind": "script",
+          "file": "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/OperationalRunbookEmitter.java",
+          "symbol": "Start-App.ps1",
+          "role": "Guarded background start: Start-Environment, PID/port guards, java -jar; writes app.pid and logs/app-*.log"
+        },
+        {
+          "name": "Rebuild-And-Restage.ps1",
+          "kind": "script",
+          "file": "scripts/appgen/Rebuild-And-Restage.ps1",
+          "role": "Full recipe after a platform edit: restage libs, prepare generator runtime, rebuild, start, run the provenance gate"
+        }
+      ]
+    },
+    {
+      "id": "6-run",
+      "label": "6 · Run",
+      "subtitle": "the generated app serves the business",
+      "entryClass": "com.npdev.kernel.KernelRunner",
+      "entryFile": "NPDevKernel/kernel/src/main/java/com/npdev/kernel/KernelRunner.java",
+      "inputArtifact": "FinalExec-*.jar + npdev/compiled-model.json + config, DB and secrets (<app>/data, logs, secrets)",
+      "outputArtifact": "A running Spring Boot app: HTTP CRUD, flow and event APIs, business UI; durable state in the EventStore, FlowInstanceStore and app DB",
+      "whenItFails": "Read the boot log first: \"Process exited before health check passed\" is the real crash, and a later \"connection refused\" is only its echo. `npdev doctor` checks the machine; the app's own logs directory survives regeneration.",
+      "methods": [
+        {
+          "name": "FinalExecApplication.main",
+          "kind": "java",
+          "file": "NPDevRuntimeHost/src/main/java/com/finalexec/FinalExecApplication.java",
+          "symbol": "main",
+          "role": "Spring Boot entry in the generated app; boundary boot refusals exit with code 4"
+        },
+        {
+          "name": "NPDevModelProvider / ModelHolder",
+          "kind": "template",
+          "file": "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/config/ModelHolder.java",
+          "symbol": "ModelHolder",
+          "role": "Loads compiled-model.json through the canonical Reader; holds it, supports live reload"
+        },
+        {
+          "name": "NpdevCapabilityBindingConfig.kernelRunner",
+          "kind": "java",
+          "file": "NPDevRuntimeHost/src/main/java/com/finalexec/config/NpdevCapabilityBindingConfig.java",
+          "symbol": "kernelRunner",
+          "role": "Spring @Bean wiring: dispatcher, KernelRunner, flow definition provider, EventStore, stores, gateways"
+        },
+        {
+          "name": "KernelRunner.execute",
+          "kind": "java",
+          "file": "NPDevKernel/kernel/src/main/java/com/npdev/kernel/KernelRunner.java",
+          "symbol": "execute",
+          "role": "Starts a flow; generated services call kernelRunner.execute(createFlowName, ...)"
+        },
+        {
+          "name": "KernelRunner.executeFlowInstance",
+          "kind": "java",
+          "file": "NPDevKernel/kernel/src/main/java/com/npdev/kernel/KernelRunner.java",
+          "symbol": "executeFlowInstance",
+          "role": "Durable step interpreter: state map, step loop, WAITING_EVENT persistence, compensation"
+        },
+        {
+          "name": "CapabilityInvoker.invokeCapabilityWithPolicy",
+          "kind": "java",
+          "file": "NPDevKernel/kernel/src/main/java/com/npdev/kernel/CapabilityInvoker.java",
+          "symbol": "invokeCapabilityWithPolicy",
+          "role": "Applies retry, circuit-breaker, bulkhead, timeout and idempotency, then calls the dispatcher"
+        },
+        {
+          "name": "RegistryCapabilityDispatcher.invoke",
+          "kind": "java",
+          "file": "NPDevKernel/kernel/src/main/java/com/npdev/kernel/RegistryCapabilityDispatcher.java",
+          "symbol": "invoke",
+          "role": "Resolves the adapter via CapabilityRegistry and reflectively invokes the operation"
+        }
+      ]
+    }
+  ],
+  "seams": [
+    {
+      "name": "Restage runtimehost libs",
+      "detail": "Kernel/adapter jars the app compiles against live in <Build>/runtimehost-libs; refreshed by scripts/runtimehost/sync-runtimehost-libs.ps1 -BuildLocalJars. Twin-pair rule runtimehost-libs-default-three-place.",
+      "between": [
+        "4-codegen",
+        "5-build"
+      ]
+    },
+    {
+      "name": "Restage generator runtime",
+      "detail": "The generator runs from AppGen/generator-runtime/current, refreshed only by prepare-npdev-generator-runtime.ps1. Edit generator Java without re-running it and builds silently use the old generator.",
+      "between": [
+        "4-codegen",
+        "5-build"
+      ]
+    },
+    {
+      "name": "Spare data / logs / secrets",
+      "detail": "Regeneration spares exactly these three dirs in three seams that must agree (Build-NpdevApp.ps1, Build-ClaudeApp.ps1, FinalAppAssembler.PRESERVED_APP_DIRECTORIES). The Java layer runs last, so a dir added to only a PowerShell list is spared then deleted again.",
+      "between": [
+        "4-codegen",
+        "6-run"
+      ]
+    }
+  ]
+}

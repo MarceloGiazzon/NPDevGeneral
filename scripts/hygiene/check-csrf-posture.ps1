@@ -46,7 +46,11 @@ $javaFiles = @(Get-ChildItem -LiteralPath $runtimeHostMainRoot -Recurse -Filter 
 foreach ($file in $javaFiles) {
     $content = Get-Content -LiteralPath $file.FullName -Raw
     foreach ($pattern in $forbiddenPatterns) {
-        if ($content.Contains($pattern)) {
+        # Match the pattern as a whole identifier: a longer name that merely ends with it (for example
+        # IdentityRoleLookup.forgetSession( against getSession() is not a server-side session. A real use
+        # (request.getSession(, new HttpSession, response.addCookie() is still preceded by a non-identifier character.
+        $identifierPattern = '(?<![A-Za-z0-9_$])' + [regex]::Escape($pattern)
+        if ([regex]::IsMatch($content, $identifierPattern)) {
             $violations += [pscustomobject]@{
                 file = Get-NPDevWorkspaceRelativePath $WorkspaceRoot $file.FullName
                 pattern = $pattern

@@ -198,6 +198,10 @@
       "invocation": "manual-runbook",
       "documentedIn": "docs/DSL_CAPABILITIES.html"
     },
+    "scripts/docs/generate_platform_graphs.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "docs/maintainers/INSIDE_NPDEV.md"
+    },
     "scripts/docs/generate_dsl_keyword_reference.py": {
       "invocation": "manual-runbook",
       "documentedIn": "docs/DSL_KEYWORD_REFERENCE.md"
@@ -258,8 +262,7 @@
       "documentedIn": "docs/WORKSPACE_CLEANUP_POLICY.md"
     },
     "scripts/hygiene/check-csrf-posture.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/architecture/CSRF_POSTURE.md"
+      "invocation": "ci-gate"
     },
     "scripts/hygiene/check-deterministic-generation.ps1": {
       "invocation": "ci-gate"
@@ -367,6 +370,9 @@
       "invocation": "ci-gate"
     },
     "scripts/quality/check-dsl-keyword-budget.py": {
+      "invocation": "ci-gate"
+    },
+    "scripts/quality/check-graph-sources.py": {
       "invocation": "ci-gate"
     },
     "scripts/quality/check-dsl-keyword-reference.py": {

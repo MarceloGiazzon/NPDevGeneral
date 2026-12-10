@@ -143,8 +143,8 @@ copy keeps its `canonicalSchema`/`deprecated` provenance lines; compare semantic
   `npdev verify --level L`). Run the selection and the touched module's own tests, not a bare gate.
 - **"All gates green" is ONE command and never one gate:** `pwsh -NoProfile -File scripts/quality/run-all-gates.ps1`
   (T2: generator → runtimehost → kernel → aiKnowledge, ~17 min; keeps going past a failure). Deferred by flag:
-  `-IncludeReleaseGate`, `-IncludePaperwork`. Twelve checkers are NOT in it (doc-inventory, no-markdown-reads,
-  record-surfaces, cadence-coverage, … see the recipe) — run them by hand when you touch docs, policy JSON or this
+  `-IncludeReleaseGate`, `-IncludePaperwork`. Some checkers are NOT in it (doc-inventory, no-markdown-reads,
+  record-surfaces, cadence-coverage, … the recipe lists them) — run them by hand when you touch docs, policy JSON or this
   file. A new `scripts/quality/check-*.py` MUST be invoked by some `run-*.ps1`.
 - **Wrap long/noisy runs in the digest runner** (see Session economics). Patterns live in
   `scripts/policy/output-digest-policy.json`.

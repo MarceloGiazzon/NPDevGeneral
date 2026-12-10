@@ -1,0 +1,214 @@
+{
+  "_comment": "Hand-curated edges of the durable-flow state machine. Cites METHOD NAMES, never line numbers (FLOWS.md line citations drifted again: see FINDINGS.md). The extractor fails if the state set here differs from FlowInstanceStatus, the step kinds differ from FlowStepDefinition.Type, or a cited method no longer exists in NPDevKernel/kernel/src/main/java. Verified against 9501ab656 on 2026-12-08.",
+  "terminal": [
+    "COMPLETED",
+    "FAILED_PERMANENT"
+  ],
+  "statusNotes": {
+    "RUNNING": "Executing steps; checkpointed after every successful step. A crash mid-compensation also leaves RUNNING.",
+    "WAITING_EVENT": "Parked on an AWAIT_EVENT step. A quiet wait never becomes STUCK (no attempt cap on missing_event).",
+    "COMPLETED": "All steps done. True dead end.",
+    "FAILED": "Transient-class failure (CAPABILITY_FAILED transient/rate-limit/timeout, EVENT_PERSIST_FAILED). Recoverable only by operator retry.",
+    "FAILED_PERMANENT": "Contract/validation failure, or cancelled by operator (lastErrorCode = CANCELLED_BY_OPERATOR; there is no CANCELLED status). True dead end.",
+    "STUCK": "Resume exhausted on real exceptions, or flow shape changed under a parked instance. Never self-heals; operator unstick or cancel."
+  },
+  "transitions": [
+    {
+      "from": "(start)",
+      "to": "RUNNING",
+      "trigger": "flow started",
+      "methods": [
+        "start"
+      ],
+      "actor": "runtime"
+    },
+    {
+      "from": "RUNNING",
+      "to": "RUNNING",
+      "trigger": "step succeeded (checkpoint)",
+      "methods": [
+        "markRunning"
+      ],
+      "actor": "runtime"
+    },
+    {
+      "from": "RUNNING",
+      "to": "WAITING_EVENT",
+      "trigger": "AWAIT_EVENT finds no event yet",
+      "methods": [
+        "markWaiting"
+      ],
+      "actor": "runtime"
+    },
+    {
+      "from": "RUNNING",
+      "to": "COMPLETED",
+      "trigger": "all steps done / resume past the end",
+      "methods": [
+        "markCompleted"
+      ],
+      "actor": "runtime"
+    },
+    {
+      "from": "RUNNING",
+      "to": "FAILED",
+      "trigger": "step fails, transient class (compensation runs first if declared)",
+      "methods": [
+        "resolveFailureTerminalStatus",
+        "markFailed",
+        "beginCompensation"
+      ],
+      "actor": "runtime"
+    },
+    {
+      "from": "RUNNING",
+      "to": "FAILED_PERMANENT",
+      "trigger": "step fails, contract/validation class",
+      "methods": [
+        "resolveFailureTerminalStatus",
+        "markFailedPermanent"
+      ],
+      "actor": "runtime"
+    },
+    {
+      "from": "RUNNING",
+      "to": "STUCK",
+      "trigger": "step fails into the stuck class",
+      "methods": [
+        "resolveFailureTerminalStatus",
+        "markStuck"
+      ],
+      "actor": "runtime"
+    },
+    {
+      "from": "WAITING_EVENT",
+      "to": "RUNNING",
+      "trigger": "resume finds the awaited event",
+      "methods": [
+        "resumeExecution"
+      ],
+      "actor": "runtime (sweep)"
+    },
+    {
+      "from": "WAITING_EVENT",
+      "to": "WAITING_EVENT",
+      "trigger": "resume, nothing yet: backoff, no attempt cap",
+      "methods": [
+        "applyResumeBackoff"
+      ],
+      "actor": "runtime (sweep)"
+    },
+    {
+      "from": "WAITING_EVENT",
+      "to": "STUCK",
+      "trigger": "flow shape changed since checkpoint (REG-238) or 20 real resume exceptions",
+      "methods": [
+        "refuseIfFlowShapeChanged",
+        "markResumeFailure"
+      ],
+      "actor": "runtime (sweep)"
+    },
+    {
+      "from": "STUCK",
+      "to": "WAITING_EVENT",
+      "trigger": "operator unstick: POST /api/executions/{id}/unstick (SUPERUSER)",
+      "methods": [
+        "unstickExecution",
+        "withUnstuck"
+      ],
+      "actor": "operator"
+    },
+    {
+      "from": "FAILED",
+      "to": "RUNNING",
+      "trigger": "operator retry at the same step: POST /api/executions/{id}/retry (SUPERUSER; refused if onFailure compensation)",
+      "methods": [
+        "retryFailedExecution",
+        "withRetry"
+      ],
+      "actor": "operator"
+    },
+    {
+      "from": "WAITING_EVENT",
+      "to": "FAILED_PERMANENT",
+      "trigger": "operator cancel: POST /api/executions/{id}/cancel (SUPERUSER)",
+      "methods": [
+        "cancelExecution",
+        "markCancelled"
+      ],
+      "actor": "operator"
+    },
+    {
+      "from": "STUCK",
+      "to": "FAILED_PERMANENT",
+      "trigger": "operator cancel (SUPERUSER)",
+      "methods": [
+        "cancelExecution",
+        "markCancelled"
+      ],
+      "actor": "operator"
+    }
+  ],
+  "stepKinds": [
+    "INVARIANT_CHECK",
+    "CAPABILITY_CALL",
+    "EMIT_EVENT",
+    "SCHEDULE_EVENT",
+    "BRANCH",
+    "AWAIT_EVENT",
+    "MAP",
+    "RETURN",
+    "FOR_EACH",
+    "PROCEDURE_STEP",
+    "CALL_FLOW"
+  ],
+  "stepKindNotes": {
+    "INVARIANT_CHECK": {
+      "dsl": "invariant",
+      "what": "Evaluate named invariants at a PRE or POST checkpoint (checkpoint is a field, not a kind)."
+    },
+    "CAPABILITY_CALL": {
+      "dsl": "capability, generatedaction, createconcept/updateconcept (+ entity aliases)",
+      "what": "Dispatch to a capability adapter (generated CRUD or a platform capability)."
+    },
+    "EMIT_EVENT": {
+      "dsl": "event, emitevent",
+      "what": "Publish an event now."
+    },
+    "SCHEDULE_EVENT": {
+      "dsl": "scheduleevent",
+      "what": "delay 0 = emit now; delay > 0 = PENDING row drained after due_at."
+    },
+    "BRANCH": {
+      "dsl": "branch",
+      "what": "Evaluate an expression, run one nested step list."
+    },
+    "AWAIT_EVENT": {
+      "dsl": "await",
+      "what": "Suspend (WAITING_EVENT) until a matching event arrives.",
+      "moves": "RUNNING -> WAITING_EVENT"
+    },
+    "MAP": {
+      "dsl": "map",
+      "what": "Copy a value between flow-state references."
+    },
+    "RETURN": {
+      "dsl": "return",
+      "what": "End the flow with a value.",
+      "moves": "RUNNING -> COMPLETED"
+    },
+    "FOR_EACH": {
+      "dsl": "foreach",
+      "what": "Bounded iteration, durable per-iteration checkpoint; parallelAwait opt-in."
+    },
+    "PROCEDURE_STEP": {
+      "dsl": "set, readconcept, listconcepts, runquery, deleteconcept",
+      "what": "A concept step of the merged vocabulary, run by the procedure executor."
+    },
+    "CALL_FLOW": {
+      "dsl": "callflow",
+      "what": "Start another flow synchronously as a separate execution."
+    }
+  },
+  "stepKindBridge": "NPDevKernel/adapters/flow-compiled/src/main/java/com/npdev/adapters/flowcompiled/CompiledModelFlowDefinitionProvider.java (switch on the lower-cased compiled step type)"
+}

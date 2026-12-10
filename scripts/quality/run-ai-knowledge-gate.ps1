@@ -424,6 +424,24 @@ try {
         $failures += "the DSL keyword reference is incomplete or stale: see scripts/quality/check-dsl-keyword-reference.py output above, then run python scripts/docs/generate_dsl_keyword_reference.py (new keywords need a meaning in scripts/policy/dsl-keyword-meanings/)"
     }
 
+    # The contributor graphs' curated data (flow transition edges, the "idea to running app" stages) cite code symbols, never
+    # line numbers; this fails when a cited method, file or symbol is gone or the state/step-kind sets disagree with their
+    # Java enums. Reads JSON and Java only -- no markdown.
+    Write-Host "Checking the contributor graphs' curated data against the code (flow edges, pipeline stages)..."
+    & $py "scripts/quality/check-graph-sources.py"
+    if ($LASTEXITCODE -ne 0) {
+        $failures += "the graph source data has drifted from the code: see scripts/quality/check-graph-sources.py output above, then fix scripts/policy/flow-lifecycle-edges.json or scripts/policy/pipeline-stages.json (cite symbols, not lines)"
+    }
+
+    # SEC-1 / LNCH-4: docs/architecture/CSRF_POSTURE.md claims RuntimeHost holds no server-side session, no Spring
+    # Security CSRF and that the cookie-reading JWT filter gates unsafe methods on the CSRF header. The check was
+    # manual-runbook only and rotted unnoticed (a false positive on forgetSession), so it now runs here, every run.
+    Write-Host "Checking the CSRF posture of the RuntimeHost template (no session, no cookie auth without the CSRF header)..."
+    pwsh -NoProfile -File "scripts/hygiene/check-csrf-posture.ps1"
+    if ($LASTEXITCODE -ne 0) {
+        $failures += "the RuntimeHost CSRF posture claim no longer holds: see scripts/hygiene/check-csrf-posture.ps1 output above and docs/architecture/CSRF_POSTURE.md before shipping"
+    }
+
     # ENGM-1: an engine support claim may only stand on a CI job that exists. The matrix lists engines x capabilities,
     # each cell naming its witness workflow#job; this parses the workflow YAML so a claim cannot outlive its witness.
     Write-Host "Checking every engine support claim names a real CI witness job..."

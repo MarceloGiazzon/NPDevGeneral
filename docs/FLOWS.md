@@ -87,26 +87,27 @@ able to revive the instance. The two tallies share one `resumeAttemptCount` fiel
 reset at the quiet→real changeover (`FlowInstance.withResumeStreakReset`); otherwise the first real
 fault after a long wait would be an instant STUCK.
 
-Every arrow above is a real call site in `KernelRunner.java`:
+Every arrow above is a real call site, named here by method (the same edges, with the actor and trigger of each, are
+curated in `scripts/policy/flow-lifecycle-edges.json`, which `scripts/quality/check-graph-sources.py` re-verifies against
+the Java; `python scripts/docs/generate_platform_graphs.py` draws them):
 
 | Transition | Where | Condition |
 |---|---|---|
-| *(start)* → RUNNING | `KernelRunner.java:886-895` | `FlowInstance.start(...)`, then persisted |
-| RUNNING → RUNNING | `KernelRunner.java:1164` | every successful step checkpoint (`markRunning`) |
-| RUNNING → WAITING_EVENT | `KernelRunner.java:1233` | an `AWAIT_EVENT` step's event isn't found yet (`markWaiting`) |
-| RUNNING → COMPLETED | `KernelRunner.java:1196` | all steps done, or resume past the end |
-| RUNNING → FAILED / FAILED_PERMANENT / STUCK | `KernelRunner.java:1264-1277` | a step fails; `resolveFailureTerminalStatus` (`:1500`) picks the terminal status — compensation (if declared) runs first, then the same status applies either way |
-| WAITING_EVENT → RUNNING | guard at `KernelRunner.java:963-971` | `resumeExecution` finds the awaited event |
+| *(start)* → RUNNING | `KernelRunner.execute` → `FlowInstance.start(...)` | the instance is created, then persisted |
+| RUNNING → RUNNING | `KernelRunner.executeFlowInstance` (`FlowInstance.markRunning`) | every successful step checkpoint |
+| RUNNING → WAITING_EVENT | `KernelRunner.executeFlowInstance` (`FlowInstance.markWaiting`) | an `AWAIT_EVENT` step's event isn't found yet |
+| RUNNING → COMPLETED | `KernelRunner.executeFlowInstance` (`FlowInstance.markCompleted`) | all steps done, or resume past the end |
+| RUNNING → FAILED / FAILED_PERMANENT / STUCK | `KernelRunner.executeFlowInstance`; `FlowRunOutcomes.resolveFailureTerminalStatus` | a step fails; `resolveFailureTerminalStatus` picks the terminal status — compensation (if declared) runs first, then the same status applies either way |
+| WAITING_EVENT → RUNNING | `KernelRunner.resumeExecution` (its status guard) | `resumeExecution` finds the awaited event |
 | WAITING_EVENT → WAITING_EVENT | `ResumeCoordinator.java` (`applyResumeBackoff`) | resume attempted, nothing found yet — backoff, **no attempt cap** (R2.1) |
-| WAITING_EVENT → STUCK (shape guard) | `KernelRunner.refuseIfFlowShapeChanged` | REG-238: the flow's step shape changed since this instance was checkpointed — see "Resuming across a reshaped flow" below |
-| WAITING_EVENT → STUCK (attempt cap) | `FlowInstance.java:276` (`markResumeFailure`) | `resumeAttemptCount + 1 >= RESUME_MAX_ATTEMPTS` (constant `20`) — reached **only** on real `exception:*` resume failures; `missing_event` passes `RESUME_NO_ATTEMPT_CAP = 0`, which `markResumeFailure` treats as never-exhausted (`ResumeCoordinator.applyResumeBackoff`) |
+| WAITING_EVENT → STUCK (shape guard) | `FlowRunOutcomes.refuseIfFlowShapeChanged` | REG-238: the flow's step shape changed since this instance was checkpointed — see "Resuming across a reshaped flow" below |
+| WAITING_EVENT → STUCK (attempt cap) | `FlowInstance.markResumeFailure` | `resumeAttemptCount + 1 >= RESUME_MAX_ATTEMPTS` (constant `20`) — reached **only** on real `exception:*` resume failures; `missing_event` passes `RESUME_NO_ATTEMPT_CAP = 0`, which `markResumeFailure` treats as never-exhausted (`ResumeCoordinator.applyResumeBackoff`) |
 
-> Line numbers in this table drifted badly once before (one citation was ~1,200 lines off, and another
-> pointed into a class that had since been extracted into `ResumeCoordinator`). If you are reading
-> this and a number does not land where it claims, trust the method name and re-grep — then fix the
-> number here.
+> This table cites methods, not line numbers: line citations drifted badly twice (one was ~1,200 lines off, and
+> others pointed into classes since extracted into `ResumeCoordinator` and `FlowRunOutcomes`). If a method named here
+> has moved, `scripts/quality/check-graph-sources.py` fails on the curated copy of this table — fix both.
 
-**Terminal-status selection** (`resolveFailureTerminalStatus`, `KernelRunner.java:1500`):
+**Terminal-status selection** (`FlowRunOutcomes.resolveFailureTerminalStatus`):
 
 ```
 INPUT_VALIDATION_FAILED, INVARIANT_FAILED, EVENT_PAYLOAD_INVALID   → FAILED_PERMANENT
@@ -118,7 +119,7 @@ EVENT_PERSIST_FAILED, FAILED                                        → FAILED
 **`COMPLETED` and `FAILED_PERMANENT` are true dead ends**, and `FAILED` is only recoverable by the
 operator action below (PROC-7) — nothing in the automatic paths of `KernelRunner.java` ever
 transitions an instance back out of them. **`STUCK` does not self-heal**: `resumeExecution`'s
-status guard (`KernelRunner.java:963-971`, the table above) accepts `RUNNING` and `WAITING_EVENT` but not `STUCK`, so no
+status guard (see the table above) accepts `RUNNING` and `WAITING_EVENT` but not `STUCK`, so no
 sweep will ever pick a stuck instance back up on its own.
 
 **But `STUCK` is no longer a dead end (R2.2).** `KernelRunner.unstickExecution(executionId)` returns

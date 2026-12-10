@@ -66,6 +66,7 @@ One file per built-in feature.
 
 ## Understand it
 
+[FROM_IDEA_TO_RUNNING_APP.md](FROM_IDEA_TO_RUNNING_APP.md) (what NPDev is, the six stages from a model to a running app, and what to do when one fails) ·
 [NPDEV_FEATURE_GUIDE.md](NPDEV_FEATURE_GUIDE.md) ·
 [NPDEV_CONCEPTS_DEEP_DIVE.md](NPDEV_CONCEPTS_DEEP_DIVE.md) ·
 [NPDEV_USER_MANUAL.md](NPDEV_USER_MANUAL.md) ·
@@ -80,6 +81,7 @@ One file per built-in feature.
 [AI_CUSTOM_PANEL_CONTRACT.md](AI_CUSTOM_PANEL_CONTRACT.md) ·
 [AI_CUSTOM_PROCEDURE_CONTRACT.md](AI_CUSTOM_PROCEDURE_CONTRACT.md) ·
 [AI_SCENARIO_DIRECTORY_CONTRACT.md](AI_SCENARIO_DIRECTORY_CONTRACT.md) ·
+[maintainers/INSIDE_NPDEV.md](maintainers/INSIDE_NPDEV.md) (who owns what, the pipeline at class altitude, the rules and their checks; `python scripts/docs/generate_platform_graphs.py` renders its interactive maps into the Build root) ·
 [ai/](ai/) ·
 [ACCEPTED_BOUNDARIES.md](ACCEPTED_BOUNDARIES.md) ·
 `OPEN_ITEMS.md` (generated, see below) ·

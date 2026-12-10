@@ -139,6 +139,41 @@
       "costSeconds": 2
     },
     {
+      "id": "check-csrf-posture",
+      "tier": "T0",
+      "maxStaleness": "every-run",
+      "invokedBy": "scripts/quality/run-ai-knowledge-gate.ps1",
+      "run": ["pwsh", "-NoProfile", "-File", "scripts/hygiene/check-csrf-posture.ps1"],
+      "description": "The CSRF posture of docs/architecture/CSRF_POSTURE.md still holds in the RuntimeHost template every FinalApp is assembled from: no server-side session (getSession(, HttpSession), no addCookie(, no Spring Security CSRF or starter, and JwtBearerAuthFilter reads cookies only together with the CSRF header. Patterns match whole identifiers.",
+      "level": "core",
+      "protects": "security",
+      "triggers": [
+        "NPDevRuntimeHost/**",
+        "scripts/hygiene/check-csrf-posture.ps1"
+      ],
+      "costSeconds": 3
+    },
+    {
+      "id": "check-graph-sources",
+      "tier": "T0",
+      "maxStaleness": "every-run",
+      "invokedBy": "scripts/quality/run-ai-knowledge-gate.ps1",
+      "run": [
+        "{python}",
+        "scripts/quality/check-graph-sources.py"
+      ],
+      "description": "The curated data behind the contributor graphs has not drifted from the code: scripts/policy/flow-lifecycle-edges.json names exactly the FlowInstanceStatus values and FlowStepDefinition.Type kinds and every method it cites still exists; every file and symbol in scripts/policy/pipeline-stages.json is still written in its file. Fix the curated JSON (cite symbols, never lines); render the pages with python scripts/docs/generate_platform_graphs.py.",
+      "level": "core",
+      "protects": "docs",
+      "triggers": [
+        "scripts/policy/flow-lifecycle-edges.json",
+        "scripts/policy/pipeline-stages.json",
+        "scripts/docs/generate_platform_graphs.py",
+        "NPDevKernel/kernel/src/main/java/**"
+      ],
+      "costSeconds": 2
+    },
+    {
       "id": "model-validate-touched",
       "tier": "T0",
       "maxStaleness": "every-run",

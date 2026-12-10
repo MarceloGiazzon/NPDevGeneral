@@ -245,15 +245,16 @@ CLAUDE.md in one line each. The text below is verbatim from CLAUDE.md as it stoo
   in this order, and keeps going past a failure so you see every red in one run:
   `run-generator-gate.ps1` (codegen engine; also checks the dsl/generator coverage ratchet)
   → `run-runtimehost-gate.ps1` (assembled sample app + its suite; + RuntimeHost coverage ratchet)
-  → `run-kernel-quality-gate.ps1` (`kernelQualityGate`: `:kernel:test` + all 36+ `:adapters:*:test`,
+  → `run-kernel-quality-gate.ps1` (`kernelQualityGate`: `:kernel:test` + every `:adapters:*:test`,
   then the kernel aggregate ratchet) → `run-ai-knowledge-gate.ps1` (mostly static,
   but some checks generate and boot probe apps and it runs the NPDevCli suite -- never run a build
-  alongside it; hosts 49 of the 63 `scripts/quality/check-*.py` across 57 numbered checks, the last
-  being `check-ui-i18n.py`, and step 56 `run-portable-tooling-check.ps1`, the scan the Linux CI maturity job runs, so a drive-letter
-  string in `NPDevCli` is red in T2 and not only in CI).
-  **Twelve checkers are not in it:** `check-dsl-reference-output-floor.py` runs in
+  alongside it; hosts most of the `scripts/quality/check-*.py` checkers -- read the script, or
+  `python scripts/docs/generate_platform_graphs.py` for the live list, rather than a number here, which
+  drifts -- and ends with `run-portable-tooling-check.ps1`, the scan the Linux CI maturity job runs, so a
+  drive-letter string in `NPDevCli` is red in T2 and not only in CI).
+  **Some checkers are not in it:** `check-dsl-reference-output-floor.py` runs in
   `run-generator-gate.ps1` (needs a build), `check-a11y-baseline.py` runs only in
-  `run-shell-scenarios.ps1`, and ten run only in `run-weekly-paperwork-checks.ps1`
+  `run-shell-scenarios.ps1`, and the rest run only in `run-weekly-paperwork-checks.ps1`
   (`-IncludePaperwork`): `check-adr-decision-implementation`, `check-allowlist-citations`,
   `check-cadence-coverage`, `check-doc-inventory`, `check-external-ai-mission-coverage`,
   `check-markdown-links`, `check-no-markdown-reads`, `check-pinned-download-links`,
@@ -262,7 +263,7 @@ CLAUDE.md in one line each. The text below is verbatim from CLAUDE.md as it stoo
   (or with `-IncludePaperwork`) when you touch docs, policy JSON or `CLAUDE.md`.
   **Budget ~13.5 min for the first three gates, plus ~3 min for kernel.**
   Two more gates are **deferred by default**: `-IncludeReleaseGate` (or `-Only betaRelease`) for
-  release posture, and `-IncludePaperwork` (or `-Only weeklyPaperwork`) for the 11 checkers
+  release posture, and `-IncludePaperwork` (or `-Only weeklyPaperwork`) for the checkers
   `run-weekly-paperwork-checks.ps1` hosts. Run one gate with `-Only aiKnowledge`.
   **The bare no-args command covers the four T2 gates only** — the other two are each one flag away,
   never silently included. Every gate it knows about is declared in
