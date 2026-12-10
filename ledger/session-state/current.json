@@ -1,19 +1,18 @@
 {
-  "closedAt": "2026-12-10T03:46:20.5310383Z",
+  "closedAt": "2026-12-10T04:31:22.3189334Z",
   "branch": "main",
-  "head": "98f8647af",
-  "headSubject": "feat(ui): close the generated-app frontend front (F1-F13)",
-  "summary": "NEXT da sessão anterior feito: sweep 319b4873a93a corrigido por reestruturação (0e2591fd6), CI 8/8 verde. Dono mudou prioridade: packs/seeds/NPR fora, frontend das apps geradas primeiro, tudo de N2 slice 3 + linkWithoutRead na UI + triagem 4/5 dentro. Plano F1-F13 100% feito em 98f8647af (paginação de referências, filtro de coluna de referência, referência no form de experiência, recentes por conta + registros recentes no Home, não lidas no Home, colar id p/ linkWithoutRead, página de erro própria p/ /%00, 400 p/ parâmetro de query mal tipado, Store em runtime isolado, rotina golden do combobox, BREAKING). Provas: generator 981, probes 171/171, T1, ride-hailing, Playwright ao vivo 32/32.",
-  "nextStep": "Confirmar CI verde em 98f8647af (monitor por headSha). Depois perguntar ao dono a próxima frente da plataforma (seção 7 da análise sem packs/seeds: relay com as 7 IAs, página 'o que um conceito vira', sessão D14 do sandbox, decisões menores).",
-  "plan": "",
-  "blocked": "",
-  "verified": "none",
+  "head": "4dce099e5",
+  "headSubject": "feat(model-map): \"What it becomes\" view + fix RuntimeHost coverage",
+  "summary": "Fixed the sweep finding 319b4873a93a (0e2591fd6, CI 8/8 green). Owner reprioritized (packs/seeds/NPR out, generated-app frontend first): frontend close-out F1-F13 in 98f8647af. Then the owner-chosen 'what a concept becomes' page (ConceptTraceEmitter + ADMIN route + /model-map view, EN/PT) plus the fix for the RuntimeHost coverage that 98f8647af/8f7adfee0 broke in CI Validation (BrandedErrorPageConfigTest), in 4dce099e5.",
+  "nextStep": "Confirm CI green on 4dce099e5 (gh run list --branch main, filter headSha 4dce099e5; NPDev CI Validation was the one that failed before, on RuntimeHost coverage). If red, read gh run view <id> --log-failed and fix. Then ask the owner for the next platform front from section 7 of D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\analise-pendencias-2026-12-10\\ANALISE_PENDENCIAS_2026-12-10.md without packs/seeds: relay calibration with the 7 AIs, D14 sandbox review session, minor decisions (signature briefing, master user, seeder email).",
+  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\concept-trace-2026-12-10\\PLAN.md",
+  "blocked": "Owner: OK to clean 2 local tags (beta1.20, manager-v0.3.0) holding the revoked DeepSeek key; NPR publish/Pages (REG-370) parked by owner priority.",
+  "verified": "Generator full suite green (981+, after fixing one stale assertion); ConceptTraceEmitterTest 3/3; ModelMapControllerTest 5/5 + BrandedErrorPageConfigTest 4/4 in an assembled app; RuntimeHost gate local PASS (coverage 35.4933 > floor 35.2961); runtimehost-core NamedQueryBinding 10/10; experience client 65; NPDevCli model map 18; i18n/csrf/twin-pair/doc checks OK; behaviour probes 171/171 (twice); T1 fast gate PASS (twice); ride-hailing PASS once (8m29s); combobox golden routine green (20 steps, axe 0); live Playwright 32/32 (frontend) and 11/11 (trace view). CI: 0e2591fd6 all 8 green; 8f7adfee0 NPDev CI Validation RED (RuntimeHost coverage, fixed in 4dce099e5); 4dce099e5 CI in progress at close.",
   "dirtyCount": 0,
   "dirtyFiles": [],
   "unpushed": 0,
   "landedCommits": [
-    "98f8647af feat(ui): close the generated-app frontend front (F1-F13)",
-    "0e2591fd6 fix(signature-inproc): unreadable public key is its own exception, not null",
-    "e2252062d docs(ledger): session close handoff -- REG-383 done, CI fixes, pending-items analysis"
+    "4dce099e5 feat(model-map): \"What it becomes\" view + fix RuntimeHost coverage",
+    "8f7adfee0 docs(ledger): session close handoff -- frontend close-out F1-F13 done (98f8647af)"
   ]
 }
