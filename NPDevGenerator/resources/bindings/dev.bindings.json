@@ -58,6 +58,14 @@
       "tenantId": ""
     },
     {
+      "capability": "signature",
+      "capabilityType": "SignatureCapability",
+      "adapterId": "signature-inproc",
+      "adapterClass": "com.npdev.adapters.signature.inproc.InProcSignatureCapabilityAdapter",
+      "environment": "",
+      "tenantId": ""
+    },
+    {
       "capability": "mail",
       "capabilityType": "EmailCapability",
       "adapterId": "mail-inproc",

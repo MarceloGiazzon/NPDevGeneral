@@ -55,13 +55,12 @@ public final class CapabilityContractCatalog {
                 "EmailCapability",
                 List.of(new CapabilityOperationContract("send", List.of("email"), List.of("status")))
         ));
-        // RESERVED: SignatureCapability is a contract with no implementation yet (no adapter, no caller).
-        // Kept on purpose (owner, 2026-12-09); the implementation is ledger item REG-383.
+        // REG-383: sign a document / verify a signature (typed port: ports/SignatureCapability; dev adapter signature-inproc).
         catalog.register(new CapabilityContract(
                 "SignatureCapability",
                 List.of(
-                        new CapabilityOperationContract("sign", List.of("document"), List.of("signedDocument")),
-                        new CapabilityOperationContract("verify", List.of("signedDocument"), List.of("verificationResult"))
+                        new CapabilityOperationContract("sign", List.of("document", "signer"), List.of("signature")),
+                        new CapabilityOperationContract("verify", List.of("document", "signature"), List.of("verdict"))
                 )
         ));
         // ADR-0009: external AI delegation -- sibling of PersistenceCapability. The port's own

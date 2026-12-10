@@ -46,6 +46,7 @@ import com.npdev.adapters.notification.inproc.InProcNotificationCapabilityAdapte
 import com.npdev.adapters.notification.inproc.InProcWarningNotificationCapabilityAdapter;
 import com.npdev.adapters.persistence.inproc.InMemoryPersistenceCapabilityAdapter;
 import com.npdev.adapters.persistence.postgres.PostgresPersistenceCapabilityAdapter;
+import com.npdev.adapters.signature.inproc.InProcSignatureCapabilityAdapter;
 import com.npdev.adapters.webhook.inproc.InProcWebhookCapabilityAdapter;
 import com.npdev.dsl.v1.compiled.CompiledCapability;
 import com.npdev.dsl.v1.compiled.CompiledCapabilityBinding;
@@ -330,6 +331,19 @@ public class NpdevPluginConfig {
         return namedRuntimePluginRealizationProvider(
                 "geoInProcCapabilityAdapter",
                 InProcGeoCapabilityAdapter::new
+        );
+    }
+
+    // REG-383: the built-in `signature` capability (sign / verify a document with an Ed25519 key kept in the app's
+    // secrets directory). The key pair is created on the first sign, never at boot, so an app that does not bind it
+    // pays nothing; <app>/secrets is one of the directories regeneration never deletes.
+    @Bean
+    public RuntimePluginRealizationProvider signatureInProcRuntimePluginRealizationProvider(
+            @Value("${npdev.signature.key-dir:${user.dir}/secrets/signature}") String keyDir
+    ) {
+        return namedRuntimePluginRealizationProvider(
+                "signatureInProcCapabilityAdapter",
+                () -> new InProcSignatureCapabilityAdapter(java.nio.file.Path.of(keyDir))
         );
     }
 

@@ -1,0 +1,106 @@
+{
+  "probes": [
+    {
+      "id": "sig-sign-and-verify-a-record-then-detect-a-change",
+      "keywords": ["capability.adapter", "flowStep.capability", "flowStep.operation"],
+      "description": "REG-383, the built-in signature capability (adapter signature-inproc, an Ed25519 key kept in the app's secrets directory). SignShelfLayoutFlow signs a shelf layout (name, rows, cols) and returns the detached signature; VerifyShelfLayoutFlow checks it against the layout as it is now. Untouched layout: valid true / reason OK (the positive control). After the layout's columns change: valid false / reason DIGEST_MISMATCH, a verdict and not a failure. A signature whose signer was edited is BAD_SIGNATURE (the signer label is covered by the signature). Verifying a layout's signature against ANOTHER layout is DIGEST_MISMATCH too. SignTextDocumentFlow without a document is refused SIGNATURE_DOCUMENT_REQUIRED (422 CAPABILITY_FAILED), and with one it signs for the named signer (positive control for the refusal).",
+      "steps": [
+        {
+          "name": "make a layout",
+          "method": "POST",
+          "path": "/api/shelf_layouts",
+          "body": { "name": "sig-${rand}", "rows": 2, "cols": 3 },
+          "expect": { "status": 201 },
+          "save": { "layoutId": "$.id" }
+        },
+        {
+          "name": "sign it",
+          "method": "POST",
+          "path": "/api/flows/SignShelfLayoutFlow/execute",
+          "body": { "layoutId": "${layoutId}" },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "OK",
+              "$.output.algorithm": "Ed25519",
+              "$.output.kind": "json"
+            }
+          },
+          "save": { "sig": "$.output", "sigKeyId": "$.output.keyId", "sigDigest": "$.output.digest", "sigActor": "$.output.actor", "sigTenant": "$.output.tenant", "sigSignedAt": "$.output.signedAt", "sigValue": "$.output.signature" }
+        },
+        {
+          "name": "the same layout verifies (positive control)",
+          "method": "POST",
+          "path": "/api/flows/VerifyShelfLayoutFlow/execute",
+          "body": { "layoutId": "${layoutId}", "signature": "${sig}" },
+          "expect": {
+            "status": 200,
+            "json": { "$.status": "OK", "$.output.valid": true, "$.output.reason": "OK" }
+          }
+        },
+        {
+          "name": "a signature with an edited signer is rejected",
+          "method": "POST",
+          "path": "/api/flows/VerifyShelfLayoutFlow/execute",
+          "body": {
+            "layoutId": "${layoutId}",
+            "signature": { "algorithm": "Ed25519", "keyId": "${sigKeyId}", "kind": "json", "digest": "${sigDigest}", "signer": "mallory", "actor": "${sigActor}", "tenant": "${sigTenant}", "signedAt": "${sigSignedAt}", "signature": "${sigValue}" }
+          },
+          "expect": {
+            "status": 200,
+            "json": { "$.output.valid": false, "$.output.reason": "BAD_SIGNATURE" }
+          }
+        },
+        {
+          "name": "change the layout after signing",
+          "method": "PUT",
+          "path": "/api/shelf_layouts/${layoutId}",
+          "body": { "cols": 9 },
+          "expect": { "status": 200 }
+        },
+        {
+          "name": "the changed layout no longer verifies",
+          "method": "POST",
+          "path": "/api/flows/VerifyShelfLayoutFlow/execute",
+          "body": { "layoutId": "${layoutId}", "signature": "${sig}" },
+          "expect": {
+            "status": 200,
+            "json": { "$.status": "OK", "$.output.valid": false, "$.output.reason": "DIGEST_MISMATCH" }
+          }
+        },
+        {
+          "name": "no document is refused",
+          "method": "POST",
+          "path": "/api/flows/SignTextDocumentFlow/execute",
+          "body": { "signer": "someone" },
+          "expect": {
+            "status": 422,
+            "json": {
+              "$.status": "CAPABILITY_FAILED",
+              "$.capabilityName": "signature",
+              "$.capabilityOperation": "sign",
+              "$.capabilityAdapterId": "signature-inproc",
+              "$.capabilityError.code": "SIGNATURE_DOCUMENT_REQUIRED"
+            }
+          }
+        },
+        {
+          "name": "with a document it signs for the named signer (positive control)",
+          "method": "POST",
+          "path": "/api/flows/SignTextDocumentFlow/execute",
+          "body": { "document": "contract v1", "signer": "Legal Department" },
+          "expect": {
+            "status": 200,
+            "json": { "$.status": "OK", "$.output.signer": "Legal Department", "$.output.kind": "text" }
+          }
+        },
+        {
+          "name": "cleanup",
+          "method": "DELETE",
+          "path": "/api/shelf_layouts/${layoutId}",
+          "stopOnFail": false
+        }
+      ]
+    }
+  ]
+}

@@ -103,7 +103,7 @@ capability whose SQL goes through `SqlDialect`. Flows run in `KernelRunner`, whi
 `NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports`. Adapters implement them under
 `NPDevKernel/adapters/*`, many as an in-process / PostgreSQL pair. Some ports are implemented by an
 anonymous class or a factory instead of a named class, and the read ports (`EventReadStore`,
-`ExecutionReadStore`) are implemented only through their write sub-ports. `SignatureCapability` is a **reserved** contract with no implementation yet (no adapter, no caller; ledger item REG-383): an app signs through a capability plugin or a pack until it lands. Dialect-bound SQL lives in
+`ExecutionReadStore`) are implemented only through their write sub-ports. `SignatureCapability` (REG-383) is a typed port (`sign`, `verify`) with one adapter, `signature-inproc` (capability `signature`): an Ed25519 key kept in `<app>/secrets/signature`, created on the first sign. A model declares `{"name":"signature","type":"SignatureCapability","adapter":"signature-inproc","operations":["sign","verify"]}` and calls it from a flow step. It is **NOT a legally qualified e-signature**: the key is local to the app and the timestamp is the app clock; a provider adapter (KMS, PKCS#11, a certificate) would implement the same port. The e-signature pack is a different layer (requests to a third-party provider) and does not call it. Dialect-bound SQL lives in
 exactly one package (`NPDevKernel/kernel/.../storage/sql/`). The page rendered by
 `scripts/docs/generate_platform_graphs.py` lists every port with its implementers; adding an adapter is
 [../ADAPTER_REGISTRATION_CHECKLIST.md](../ADAPTER_REGISTRATION_CHECKLIST.md).

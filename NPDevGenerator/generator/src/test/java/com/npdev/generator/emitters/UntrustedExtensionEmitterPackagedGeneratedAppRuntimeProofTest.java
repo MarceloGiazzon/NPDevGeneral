@@ -1009,6 +1009,7 @@ final class UntrustedExtensionEmitterPackagedGeneratedAppRuntimeProofTest {
                         ":adapters:resume-bootstrap-spring:jar",
                         ":adapters:runtime-validation:jar",
                         ":adapters:schema-validator-default:jar",
+                        ":adapters:signature-inproc:jar",
                         ":adapters:tracing-redaction-default:jar",
                         ":adapters:webhook-http:jar",
                         ":adapters:webhook-inproc:jar",

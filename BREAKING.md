@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-09 — kernel: `SignatureCapability` is implemented and its Java signature is typed
+
+`com.npdev.kernel.ports.SignatureCapability` (`Object sign(Object)` / `Object verify(Object)`, a reserved placeholder with no implementer) is now `SignedDocument sign(SignatureRequest)` / `SignatureVerdict verify(Object, SignedDocument, String)`, and the catalogue contract's argument/result names are `sign(document, signer) -> signature`, `verify(document, signature) -> verdict` (were `document -> signedDocument`, `signedDocument -> verificationResult`). Nothing implemented or called the old shape. The new adapter `signature-inproc` (capability `signature`) is registered in both plugin manifests and both binding files (REG-383).
+
 ## 2026-12-09 — business UI: a datetime field is shown in the person's local time and saved as a UTC instant
 
 The create/edit form's `datetime-local` box now receives the stored instant converted to the browser's local time (`datetimeLocalValue` in `views/form-inputs.js`; before, the raw `...Z` value was rejected by the browser and the box showed EMPTY, so saving the form could lose or change the date). On submit a changed value is sent as a UTC instant (`toISOString()`, `...Z`); an untouched box resends the stored text exactly. A NEW value typed in the browser is therefore stored as the person's instant; before, the zone-less text was read in the SERVER's zone by `JdbcBusinessConceptStore.parseDateTime`. A script or test that posted or compared zone-less datetime text from the business UI must expect a `Z` instant. Guard: `BusinessUiEmitterPlaceholderDatetimeTest.aStoredDatetimeRoundTrips`.

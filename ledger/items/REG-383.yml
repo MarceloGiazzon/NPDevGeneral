@@ -4,8 +4,9 @@ title: >-
   and no caller, kept on purpose as the future platform port for document signing
 type: FEATURE
 severity: MEDIUM
-status: OPEN
+status: DONE
 opened: 2026-12-09
+closed: 2026-12-10
 source: >-
   Front 2 (understanding graphs, 2026-12-09) found two kernel ports with no implementation anywhere: FiscalCapability and
   SignatureCapability. Owner decision 2026-12-09: delete FiscalCapability (done, BREAKING.md), keep SignatureCapability as a
@@ -27,3 +28,37 @@ detail: |
   onto the port. (5) Tests + a live proof in a generated app; remove the RESERVED marks; a dsl-conformance-max example if a DSL
   keyword is added.
   DONE WHEN. An app built from a model signs a document and verifies it through this port, proven live, with a guard test.
+resolution: >-
+  DONE 2026-12-10. (1) Typed contract: ports/SignatureCapability is now sign(SignatureRequest) -> SignedDocument and
+  verify(document, SignedDocument, tenant) -> SignatureVerdict, with SignatureDocuments (canonical bytes: text, a bytes map shaped
+  like documentRender output, or canonical JSON; sha-256; length-prefixed signing message), SignaturePayload (positional or named
+  args) and SignatureException; catalogue names are sign(document, signer) -> signature, verify(document, signature) -> verdict.
+  (2) Adapter NPDevKernel/adapters/signature-inproc (capability signature, type SignatureCapability): Ed25519 over kind, digest,
+  signer, actor, tenant, signedAt and keyId; the key pair lives in <app>/secrets/signature (a regeneration-spared directory), is
+  created on the first sign only, a half-present or corrupt pair is refused (SIGNATURE_KEY_UNAVAILABLE), rotation keeps old public
+  keys in retired/<keyId>.pub.pem. actor and tenant come from the flow state, never from args. A changed document or altered
+  signature is a verdict (valid:false: DIGEST_MISMATCH, BAD_SIGNATURE, UNKNOWN_KEY, ALGORITHM_UNSUPPORTED, TENANT_MISMATCH), not
+  an error; refusals are SIGNATURE_DOCUMENT_REQUIRED, SIGNATURE_SIGNER_REQUIRED, SIGNATURE_DOCUMENT_TOO_LARGE, SIGNATURE_ARGS_INVALID.
+  A document or signer that is an unresolved $ref (the platform hands a missing flow ref to an adapter as its own text) is treated
+  as absent. (3) A model reaches it with a capabilityCall step on a capability declared {"type":"SignatureCapability","adapter":
+  "signature-inproc"}; no DSL keyword or schema change. Wired like geo-inproc: settings.gradle, NpdevPluginConfig bean, default and
+  dev plugin manifests, dev and alt bindings, the four proof-test jar lists, both CI test lists. (4) The e-signature pack stays
+  separate: it records requests to a third-party provider (eSignProvider) and never calls the port. (5) Example in
+  dsl-conformance-max (capability signature, SignShelfLayoutFlow, VerifyShelfLayoutFlow, SignTextDocumentFlow) and the behaviour
+  probe 106-signature-capability.json. RESERVED marks removed (port, catalogue, INSIDE_NPDEV.md).
+  NOT A LEGALLY QUALIFIED E-SIGNATURE: the key is local to the app and signedAt is the app clock. No production adapter (PKCS#11,
+  cloud KMS, ICP-Brasil A1 certificate, CAdES/PAdES, RFC-3161 timestamp) was built; the typed port is the seam. On Windows the key
+  file keeps the app directory's ACL (owner-only 600 is set only on POSIX file systems).
+verification: VERIFIED_LIVE
+guard:
+  kind: test
+  ref: NPDevKernel/adapters/signature-inproc/src/test/java/com/npdev/adapters/signature/inproc/InProcSignatureCapabilityAdapterTest.java#aChangedDocumentIsDigestMismatchNotAnError
+  asserts: >-
+    sign then verify round-trips for text, JSON and bytes; a changed document is valid:false/DIGEST_MISMATCH, an altered signer,
+    actor, signedAt or signature is BAD_SIGNATURE, an unknown or path-like keyId is UNKNOWN_KEY, another tenant is TENANT_MISMATCH;
+    no document, an unresolved $ref, no signer, an oversized document and malformed args are CONTRACT refusals with stable codes;
+    the key pair is created once and never half-replaced. Live: behaviour probe 106-signature-capability.json on the booted
+    dsl-conformance-max app (sign, verify OK as the positive control, edited signer rejected, changed row rejected, missing
+    document refused 422 SIGNATURE_DOCUMENT_REQUIRED, named signer signs as the positive control for the refusal). Evidence:
+    D:\WorkSpace\NPDev\NPDev_General__OutsideRepo\signature-capability\live-proof\
+  provenRed: true

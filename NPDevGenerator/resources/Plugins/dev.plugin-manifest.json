@@ -112,6 +112,34 @@
       ]
     },
     {
+      "pluginId": "signature-inproc-plugin",
+      "displayName": "In-process document signature plugin",
+      "version": "1.0.0",
+      "enabled": true,
+      "adapters": [
+        {
+          "capability": "signature",
+          "operation": "sign",
+          "adapterId": "signature-inproc",
+          "bindingKey": "signature.sign",
+          "implementation": {
+            "kind": "runtimeRef",
+            "ref": "signatureInProcCapabilityAdapter"
+          }
+        },
+        {
+          "capability": "signature",
+          "operation": "verify",
+          "adapterId": "signature-inproc",
+          "bindingKey": "signature.verify",
+          "implementation": {
+            "kind": "runtimeRef",
+            "ref": "signatureInProcCapabilityAdapter"
+          }
+        }
+      ]
+    },
+    {
       "pluginId": "mail-inproc-plugin",
       "displayName": "In-process mail plugin",
       "version": "1.0.0",

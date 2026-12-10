@@ -28,14 +28,17 @@ class CapabilityContractCatalogTest {
     }
 
     @Test
-    void fiscalPortIsGoneAndSignaturePortStaysReserved() {
-        // Owner 2026-12-09: FiscalCapability deleted (no implementation, implied a feature the platform lacks);
-        // SignatureCapability kept as a RESERVED contract until REG-383 implements it.
+    void fiscalPortIsGoneAndSignaturePortIsImplemented() {
+        // Owner 2026-12-09: FiscalCapability deleted (no implementation, implied a feature the platform lacks).
+        // REG-383: SignatureCapability is implemented (adapter signature-inproc); its contract names the arguments.
         CapabilityContractCatalog catalog = CapabilityContractCatalog.withBuiltIns();
         assertFalse(catalog.has("FiscalCapability"));
         CapabilityContract signature = catalog.resolve("SignatureCapability");
         assertTrue(signature.supportsOperation("sign"));
         assertTrue(signature.supportsOperation("verify"));
+        assertFalse(signature.supportsOperation("countersign"));
+        assertEquals(List.of("document", "signer"), signature.resolveOperation("sign").getInput());
+        assertEquals(List.of("document", "signature"), signature.resolveOperation("verify").getInput());
     }
 
     @Test

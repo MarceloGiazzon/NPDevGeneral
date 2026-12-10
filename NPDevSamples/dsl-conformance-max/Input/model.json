@@ -2873,6 +2873,15 @@
       ]
     },
     {
+      "name": "signature",
+      "type": "SignatureCapability",
+      "adapter": "signature-inproc",
+      "operations": [
+        "sign",
+        "verify"
+      ]
+    },
+    {
       "name": "notificationAudit",
       "specializes": "notification"
     },
@@ -3849,6 +3858,111 @@
           "name": "return-result",
           "type": "return",
           "value": "$result"
+        }
+      ]
+    },
+    {
+      "name": "SignShelfLayoutFlow",
+      "description": "REG-383: signs a shelf layout with the built-in signature capability. A map step narrows the row to the fields that matter (name, rows, cols), so a change to any of them later breaks the signature; the signer defaults to the authenticated actor and the returned map is the detached signature to keep.",
+      "input": {
+        "concept": "ShelfLayout",
+        "mode": "query"
+      },
+      "steps": [
+        {
+          "name": "read",
+          "type": "readConcept",
+          "id": "$input.layoutId",
+          "output": "$layout"
+        },
+        {
+          "name": "pick-fields",
+          "type": "map",
+          "select": {
+            "name": "$layout.data.name",
+            "rows": "$layout.data.rows",
+            "cols": "$layout.data.cols"
+          },
+          "output": "$document"
+        },
+        {
+          "name": "sign",
+          "type": "capabilityCall",
+          "capability": "signature",
+          "operation": "sign",
+          "args": [
+            "$document"
+          ],
+          "output": "$signature"
+        },
+        {
+          "name": "return-signature",
+          "type": "return",
+          "value": "$signature"
+        }
+      ]
+    },
+    {
+      "name": "VerifyShelfLayoutFlow",
+      "description": "REG-383: checks a signature made by SignShelfLayoutFlow against the shelf layout as it is NOW. A layout changed since signing is valid:false with reason DIGEST_MISMATCH (a verdict, not a failure); the same layout is valid:true.",
+      "input": {
+        "concept": "ShelfLayout",
+        "mode": "query"
+      },
+      "steps": [
+        {
+          "name": "read",
+          "type": "readConcept",
+          "id": "$input.layoutId",
+          "output": "$layout"
+        },
+        {
+          "name": "pick-fields",
+          "type": "map",
+          "select": {
+            "name": "$layout.data.name",
+            "rows": "$layout.data.rows",
+            "cols": "$layout.data.cols"
+          },
+          "output": "$document"
+        },
+        {
+          "name": "verify",
+          "type": "capabilityCall",
+          "capability": "signature",
+          "operation": "verify",
+          "args": [
+            "$document",
+            "$input.signature"
+          ],
+          "output": "$verdict"
+        },
+        {
+          "name": "return-verdict",
+          "type": "return",
+          "value": "$verdict"
+        }
+      ]
+    },
+    {
+      "name": "SignTextDocumentFlow",
+      "description": "REG-383: signs free text (input.document) on behalf of a named signer (input.signer); a missing document is refused with SIGNATURE_DOCUMENT_REQUIRED, which fails the flow as CAPABILITY_FAILED.",
+      "steps": [
+        {
+          "name": "sign",
+          "type": "capabilityCall",
+          "capability": "signature",
+          "operation": "sign",
+          "args": [
+            "$input.document",
+            "$input.signer"
+          ],
+          "output": "$signature"
+        },
+        {
+          "name": "return-signature",
+          "type": "return",
+          "value": "$signature"
         }
       ]
     },
