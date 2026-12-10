@@ -1,0 +1,29 @@
+id: REG-383
+title: >-
+  Implement the reserved SignatureCapability kernel port (sign / verify a document): today it is a contract with no adapter
+  and no caller, kept on purpose as the future platform port for document signing
+type: FEATURE
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-09
+source: >-
+  Front 2 (understanding graphs, 2026-12-09) found two kernel ports with no implementation anywhere: FiscalCapability and
+  SignatureCapability. Owner decision 2026-12-09: delete FiscalCapability (done, BREAKING.md), keep SignatureCapability as a
+  RESERVED placeholder (marked in the port Javadoc, the catalogue and docs/maintainers/INSIDE_NPDEV.md) and implement it in a
+  later session.
+surface: kernel/ports, adapters
+files:
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports/SignatureCapability.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/CapabilityContractCatalog.java
+  - docs/maintainers/INSIDE_NPDEV.md
+detail: |
+  WHAT. SignatureCapability declares sign(document) and verify(signedDocument) (Object in, Object out) and is registered in
+  CapabilityContractCatalog.withBuiltIns(), but no adapter implements it and no generated code, flow step or pack calls it.
+  Apps sign today through a capability plugin (NPDevSamples/probes/lib-probe LibrarySignatureCapability) or the e-signature pack.
+  TO DO (design first, then build). (1) Decide the typed contract (document bytes/hash + key reference in, signature + signer +
+  timestamp out; verify returns a typed verdict) instead of Object. (2) An in-process dev adapter (signature-inproc, a local test
+  key from the app's secrets dir) and decide the production adapter (PKCS#11 / cloud KMS / ICP-Brasil A1 certificate). (3) How a
+  model reaches it (a capability call from a flow step or command, like EmailCapability). (4) Whether the e-signature pack moves
+  onto the port. (5) Tests + a live proof in a generated app; remove the RESERVED marks; a dsl-conformance-max example if a DSL
+  keyword is added.
+  DONE WHEN. An app built from a model signs a document and verifies it through this port, proven live, with a guard test.

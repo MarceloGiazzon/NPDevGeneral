@@ -21,7 +21,7 @@ import java.util.Map;
  * re-run forward (LNCH-17), and a {@code forEach} loop resumes at the first not-yet-completed
  * iteration (LIFT-LOOP-P2).
  *
- * <p><b>Full documentation:</b> {@code docs/FLOWS.md} -- the 9 step kinds, the 6-status state
+ * <p><b>Full documentation:</b> {@code docs/FLOWS.md} -- the step kinds, the status state
  * machine, event correlation, compensation, scheduling, hooks, and the documented limits.
  */
 public interface FlowEngine {

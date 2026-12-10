@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CapabilityContractCatalogTest {
@@ -24,6 +25,17 @@ class CapabilityContractCatalogTest {
         CapabilityContract externalAi = catalog.resolve("ExternalAiCapability");
         assertTrue(externalAi.supportsOperation("submitPack"));
         assertTrue(externalAi.supportsOperation("ingestVerdict"));
+    }
+
+    @Test
+    void fiscalPortIsGoneAndSignaturePortStaysReserved() {
+        // Owner 2026-12-09: FiscalCapability deleted (no implementation, implied a feature the platform lacks);
+        // SignatureCapability kept as a RESERVED contract until REG-383 implements it.
+        CapabilityContractCatalog catalog = CapabilityContractCatalog.withBuiltIns();
+        assertFalse(catalog.has("FiscalCapability"));
+        CapabilityContract signature = catalog.resolve("SignatureCapability");
+        assertTrue(signature.supportsOperation("sign"));
+        assertTrue(signature.supportsOperation("verify"));
     }
 
     @Test

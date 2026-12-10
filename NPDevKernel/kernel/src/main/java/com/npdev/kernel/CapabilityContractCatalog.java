@@ -55,15 +55,8 @@ public final class CapabilityContractCatalog {
                 "EmailCapability",
                 List.of(new CapabilityOperationContract("send", List.of("email"), List.of("status")))
         ));
-        catalog.register(new CapabilityContract(
-                "FiscalCapability",
-                List.of(
-                        new CapabilityOperationContract("generateXml", List.of("document"), List.of("xml")),
-                        new CapabilityOperationContract("sign", List.of("xml"), List.of("signed")),
-                        new CapabilityOperationContract("transmit", List.of("signed"), List.of("receipt")),
-                        new CapabilityOperationContract("queryStatus", List.of("receiptRef"), List.of("status"))
-                )
-        ));
+        // RESERVED: SignatureCapability is a contract with no implementation yet (no adapter, no caller).
+        // Kept on purpose (owner, 2026-12-09); the implementation is ledger item REG-383.
         catalog.register(new CapabilityContract(
                 "SignatureCapability",
                 List.of(
