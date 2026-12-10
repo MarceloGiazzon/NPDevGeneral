@@ -357,8 +357,21 @@ public final class PluginIpcChildProcess implements AutoCloseable {
             );
         } catch (UncheckedIOException pipeFailure) {
             if (pipeFailure.getCause() instanceof PluginIpcFrameTooLargeException tooLarge) {
-                // The payload was not consumed, so the channel is out of step for good: kill the worker now (no 2 s wait).
+                // The payload was not consumed, so the channel is out of step for good: kill the worker now.
                 process.destroyForcibly();
+                if (tooLarge.looksLikeText()) {
+                    // Not an oversized frame: a worker whose JVM died (an OS memory ceiling it could not commit under, a starved
+                    // host) prints its fatal-error banner to stdout -- the wire -- and "#\n# " reads as a length of ~588 MB.
+                    // Describe it as the death it is, with its exit code, like every other death (found by CI: the Windows
+                    // job-object memory-ceiling test expects PLUGIN_EXECUTION_PROCESS_KILLED).
+                    return awaitDeathAndDescribe(call, CapabilityResult.failure(
+                            CHANNEL_CLOSED_CODE,
+                            "Plugin worker wrote text instead of a frame (a crashed JVM prints its fatal-error banner to stdout): "
+                                    + tooLarge.getMessage(),
+                            CapabilityErrorKind.PERMANENT,
+                            Map.of("capability", call.capability(), "operation", call.operation())
+                    ));
+                }
                 return CapabilityResult.failure(
                         PluginIpcFrameTooLargeException.CODE,
                         tooLarge.getMessage(),
