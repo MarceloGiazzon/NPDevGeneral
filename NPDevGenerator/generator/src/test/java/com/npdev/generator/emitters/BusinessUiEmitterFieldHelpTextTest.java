@@ -81,7 +81,7 @@ class BusinessUiEmitterFieldHelpTextTest {
     @DisplayName("the form draws the text as a help line under the input, linked by a MERGED aria-describedby, in the muted colour")
     void theFormDrawsAHelpLineLinkedByDescribedBy() throws Exception {
         Path out = emit();
-        String app = Files.readString(find(out, "app.js"));
+        String app = Files.readString(find(out, "app.js")).replace("\r\n", "\n");
         String css = Files.readString(find(out, "style.css")).replace("\r\n", "\n");
         int at = app.indexOf("function appendFieldHelp(wrapper, input, field)");
         assertTrue(at > 0, "expected the help-line builder");

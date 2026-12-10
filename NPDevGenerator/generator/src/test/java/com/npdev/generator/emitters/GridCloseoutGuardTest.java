@@ -29,7 +29,7 @@ class GridCloseoutGuardTest {
     }
 
     private static String app() {
-        return TEMPLATES.render("business-ui-app.mustache", Map.of());
+        return TEMPLATES.render("business-ui-app.mustache", Map.of()).replace("\r\n", "\n");
     }
 
     private static String raw(String path) {
