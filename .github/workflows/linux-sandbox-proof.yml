@@ -64,7 +64,12 @@ jobs:
           PORT=18555
           SECRET="$HOME/npdev-sbx-secret.txt"
           echo secret > "$SECRET"
+          PDIR=/tmp/npdev-probe
+          mkdir -p "$PDIR"
           rm -f /tmp/npdev-sbx-write.txt
+          HOSTPID=$$
+          HOST_NETNS="$(readlink /proc/$$/ns/net)"
+          HOST_PIDNS="$(readlink /proc/$$/ns/pid)"
 
           # A listener that REALLY exists on the host loopback: a sandboxed child that cannot reach
           # it is refused by the sandbox, not by an empty port.
@@ -72,64 +77,91 @@ jobs:
           LISTENER=$!
           sleep 1
 
-          cat > /tmp/npdev-probe-net.py <<'PY'
-          import socket, sys
-          s = socket.socket(); s.settimeout(3)
+          # ONE probe that always exits 0 once it runs and REPORTS what it saw. An exit code alone
+          # cannot tell "the sandbox refused" from "the launcher failed before the program ran" (the
+          # first version of this probe called `Unknown assignment: PrivateNetwork=yes` a successful
+          # sandbox). No `ran` line = the wrapper failed to launch it.
+          cat > "$PDIR/probe.py" <<'PY'
+          import os, socket, sys
+          host_pid, port, secret = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+          def attempt(fn):
+              try:
+                  fn(); return "ok"
+              except Exception as e:
+                  return "refused:" + type(e).__name__
+          def net():
+              s = socket.socket(); s.settimeout(3); s.connect(("127.0.0.1", port))
+          def write():
+              open("/tmp/npdev-sbx-write.txt", "w").write("x")
+          def read():
+              open(secret).read()
+          def hostenv():
+              open("/proc/%s/environ" % host_pid, "rb").read(1)
+          def link(p):
+              try: return os.readlink(p)
+              except Exception: return "?"
+          def memmax():
+              try:
+                  rel = open("/proc/self/cgroup").read().strip().split("::")[-1]
+                  return open("/sys/fs/cgroup" + rel + "/memory.max").read().strip()
+              except Exception: return "?"
           try:
-              s.connect(("127.0.0.1", int(sys.argv[1]))); sys.exit(0)
+              ifaces = ",".join(l.split(":")[0].strip() for l in open("/proc/net/dev").read().splitlines()[2:])
           except Exception:
-              sys.exit(1)
-          PY
-          cat > /tmp/npdev-probe-write.py <<'PY'
-          import sys
-          try:
-              open("/tmp/npdev-sbx-write.txt", "w").write("x"); sys.exit(0)
-          except Exception:
-              sys.exit(1)
-          PY
-          cat > /tmp/npdev-probe-read.py <<'PY'
-          import os, sys
-          try:
-              open(os.environ.get("SECRET_FILE") or sys.argv[1]).read(); sys.exit(0)
-          except Exception:
-              sys.exit(1)
+              ifaces = "?"
+          print("ran net=%s write=%s read=%s hostenv=%s netns=%s pidns=%s ifaces=%s memmax=%s" % (
+              attempt(net), attempt(write), attempt(read), attempt(hostenv),
+              link("/proc/self/ns/net"), link("/proc/self/ns/pid"), ifaces, memmax()))
           PY
 
-          # Runs the three probes behind a wrapper (words of $@ after the label) and prints one
-          # verdict line. exit 0 = the action SUCCEEDED (the sandbox did NOT stop it).
           suite() {
             local label="$1"; shift
-            "$@" python3 /tmp/npdev-probe-net.py "$PORT" >/tmp/npdev-out-net.txt 2>&1;   local n=$?
             rm -f /tmp/npdev-sbx-write.txt
-            "$@" python3 /tmp/npdev-probe-write.py >/tmp/npdev-out-write.txt 2>&1;       local w=$?
+            "$@" python3 "$PDIR/probe.py" "$HOSTPID" "$PORT" "$SECRET" >/tmp/npdev-out.txt 2>&1
+            local ec=$?
             rm -f /tmp/npdev-sbx-write.txt
-            "$@" python3 /tmp/npdev-probe-read.py "$SECRET" >/tmp/npdev-out-read.txt 2>&1; local r=$?
+            local line; line="$(grep -m1 '^ran ' /tmp/npdev-out.txt)"
             local verdict
-            if [ $n -ne 0 ] && [ $w -ne 0 ] && [ $r -ne 0 ]; then verdict="SANDBOXED (net+write+read all refused)"
-            elif [ $n -eq 0 ] && [ $w -eq 0 ] && [ $r -eq 0 ]; then verdict="NOT sandboxed (all three succeeded)"
-            else verdict="PARTIAL (net=$n write=$w read=$r; 0 = succeeded)"; fi
-            echo "PROBE [$label] net=$n write=$w read=$r -> $verdict"
-            echo "| $label | $n | $w | $r | $verdict |" >> "$SUMMARY"
-            for f in net write read; do
-              if [ -s /tmp/npdev-out-$f.txt ]; then echo "    ($f stderr) $(head -c 300 /tmp/npdev-out-$f.txt | tr '\n' ' ')"; fi
-            done
+            if [ -z "$line" ]; then
+              verdict="LAUNCH FAILED (exit $ec): $(head -c 220 /tmp/npdev-out.txt | tr -s '[:space:]' ' ')"
+            else
+              local net write read
+              net="$(echo "$line" | sed -E 's/.* net=([^ ]*).*/\1/')"
+              write="$(echo "$line" | sed -E 's/.* write=([^ ]*).*/\1/')"
+              read="$(echo "$line" | sed -E 's/.* read=([^ ]*).*/\1/')"
+              local netns pidns
+              netns="$(echo "$line" | sed -E 's/.* netns=([^ ]*).*/\1/')"
+              pidns="$(echo "$line" | sed -E 's/.* pidns=([^ ]*).*/\1/')"
+              local ns=""
+              [ "$netns" != "$HOST_NETNS" ] && ns="$ns own-netns" || ns="$ns SAME-netns"
+              [ "$pidns" != "$HOST_PIDNS" ] && ns="$ns own-pidns" || ns="$ns SAME-pidns"
+              case "$net$write$read" in
+                refused*refused*refused*) verdict="SANDBOXED (all three refused;$ns)" ;;
+                ok*ok*ok*)                verdict="NOT sandboxed -- ran, nothing refused;$ns" ;;
+                *)                        verdict="PARTIAL;$ns" ;;
+              esac
+            fi
+            echo "PROBE [$label] ${line:-<no ran line>} -> $verdict"
+            echo "| $label | ${line:-<none>} | $verdict |" >> "$SUMMARY"
           }
+
+          BWRAP_ROOT="bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /home --unshare-net --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --cap-drop ALL --new-session --"
+          BWRAP_ALLOW="bwrap --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --ro-bind /etc /etc --dev /dev --proc /proc --ro-bind $PDIR $PDIR --unshare-all --die-with-parent --cap-drop ALL --new-session --"
+          SVC="systemd-run --user --pipe --wait --collect --quiet -p WorkingDirectory=/ -p PrivateNetwork=yes -p ProtectSystem=strict -p ProtectHome=yes"
 
           run_matrix() {
             local phase="$1"
             echo "=============== matrix: $phase ==============="
-            { echo; echo "### $phase"; echo; echo "| mechanism | net | write | read | verdict |"; echo "|---|---|---|---|---|"; } >> "$SUMMARY"
+            { echo; echo "### $phase"; echo; echo "| mechanism | what the probe saw | verdict |"; echo "|---|---|---|"; } >> "$SUMMARY"
             suite "control (no wrapper)" env
-            suite "scope + resource only" systemd-run --user --scope --quiet --collect -p MemoryMax=256M -p CPUQuota=50% --
-            suite "scope + exec props (the SEC-10 mechanism)" systemd-run --user --scope --quiet --collect \
-              --property=PrivateNetwork=yes --property=ProtectSystem=strict --property=ProtectHome=yes --
-            suite "service --pipe --wait + exec props" systemd-run --user --pipe --wait --collect --quiet \
-              -p PrivateNetwork=yes -p ProtectSystem=strict -p ProtectHome=yes --
-            suite "service --pipe --wait + exec props + limits" systemd-run --user --pipe --wait --collect --quiet \
-              -p PrivateNetwork=yes -p ProtectSystem=strict -p ProtectHome=yes -p MemoryMax=256M -p MemorySwapMax=0 -p CPUQuota=50% --
-            suite "unshare --user --map-root-user --net" unshare --user --map-root-user --net --
+            suite "scope + resource limits only (what runs today for MemoryMax)" systemd-run --user --scope --quiet --collect -p MemoryMax=256M -p MemorySwapMax=0 -p CPUQuota=50% --
+            suite "scope + exec props (the SEC-10 mechanism)" systemd-run --user --scope --quiet --collect               --property=PrivateNetwork=yes --property=ProtectSystem=strict --property=ProtectHome=yes --
+            suite "service: pipe+wait + exec props" $SVC --
+            suite "service: + MemoryMax/CPUQuota" $SVC -p MemoryMax=256M -p MemorySwapMax=0 -p CPUQuota=50% --
             if command -v bwrap >/dev/null 2>&1; then
-              suite "bwrap net+ro-root+tmpfs-home" bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /home --unshare-net --
+              suite "bwrap: ro root + tmpfs home + unshare net/pid/ipc/uts" $BWRAP_ROOT
+              suite "bwrap: ALLOWLIST (only /usr /etc + probe dir) + unshare-all" $BWRAP_ALLOW
+              suite "scope(limits) + bwrap(root)" systemd-run --user --scope --quiet --collect -p MemoryMax=256M -p MemorySwapMax=0 -p CPUQuota=50% -- $BWRAP_ROOT
             else
               echo "PROBE [bwrap] not installed"
             fi
@@ -140,7 +172,6 @@ jobs:
           echo "=============== now relax the AppArmor user-namespace restriction (if present) ==============="
           if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            sudo apt-get install -y -qq bubblewrap >/dev/null 2>&1
             run_matrix "kernel.apparmor_restrict_unprivileged_userns=0"
           else
             echo "PROBE sysctl kernel.apparmor_restrict_unprivileged_userns not present on this kernel"
@@ -198,4 +229,15 @@ jobs:
           U3="npdev-probe-max-$$"
           systemd-run --user --unit="$U3" --pipe --wait --collect --quiet -p RuntimeMaxSec=3 -- /bin/sh -c 'sleep 120' < /dev/null
           echo "PROBE runtimemaxsec client-exit=$? (non-zero = the service was killed by its own deadline)"
+
+          echo "--- bwrap --die-with-parent: kill the HOST process, does the sandboxed child die with it?"
+          if command -v bwrap >/dev/null 2>&1; then
+            sh -c 'bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid --die-with-parent --cap-drop ALL --new-session -- sleep 123; true' &
+            HPID=$!
+            sleep 3
+            echo "PROBE bwrap-before-kill sleepers=$(pgrep -fc 'sleep 123')"
+            kill -9 "$HPID"; sleep 3
+            echo "PROBE bwrap-after-SIGKILL-of-host sleepers=$(pgrep -fc 'sleep 123') (0 = the child died with its parent)"
+            pkill -f 'sleep 123' 2>/dev/null
+          fi
           exit 0
