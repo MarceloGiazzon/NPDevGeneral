@@ -591,6 +591,40 @@
     return payload;
   }
 
+  // Every option a reference widget lists (select, multiselect, image-select, the multiselect read view). The CRUD
+  // controller caps a page at 100 (business-concept-crud-controller.mustache MAX_PAGE_SIZE), so asking once for 200
+  // silently cut the list at 100. This walks pages of 100 until totalElements is reached, up to REFERENCE_OPTION_CAP
+  // rows; past that, `truncated` is true and the widget says so (a list that size belongs in the combobox anyway).
+  const REFERENCE_OPTION_PAGE = 100;
+  const REFERENCE_OPTION_CAP = 1000;
+  async function fetchReferenceOptionRows(reference, sorted) {
+    const rows = [];
+    let total = 0;
+    for (let page = 0; rows.length < REFERENCE_OPTION_CAP; page++) {
+      const params = new URLSearchParams();
+      params.set("page", String(page));
+      params.set("size", String(REFERENCE_OPTION_PAGE));
+      if (sorted) {
+        params.set("sort", reference.displayField || reference.targetIdField);
+        params.set("direction", "asc");
+      }
+      const payload = await fetchJson(reference.endpointBase + "?" + params.toString(), { method: "GET", headers: headers() });
+      const content = payload && Array.isArray(payload.content) ? payload.content : [];
+      total = payload && typeof payload.totalElements === "number" ? payload.totalElements : rows.length + content.length;
+      content.forEach(function (row) { if (rows.length < REFERENCE_OPTION_CAP) { rows.push(row); } });
+      if (content.length < REFERENCE_OPTION_PAGE || rows.length >= total) {
+        break;
+      }
+    }
+    return { rows: rows, total: Math.max(total, rows.length), truncated: total > rows.length };
+  }
+
+  // The sentence a reference widget shows when fetchReferenceOptionRows stopped at its cap.
+  function referenceOptionsTruncatedText(result) {
+    return platformString("app.reference.optionsTruncated", "Showing the first {shown} of {total}. Use search to find the rest.",
+      { shown: String(result.rows.length), total: String(result.total) });
+  }
+
   // Human text for a failed response. 401/403/404/5xx get a fixed friendly sentence; a 4xx keeps the
   // server's own `message` when it reads as prose (not a bare code like "VALIDATION_FAILED").
   // The raw detail goes to the console so nothing is lost for support.
@@ -907,7 +941,16 @@
     return op;
   }
 
+  // F3 (N1 I3): a single reference column is filtered by WHICH record it points at (= / ≠ an id picked in the same
+  // combobox the form uses), not by a substring of an id nobody can read. A many-to-many field has no column value.
+  function isFilterableReference(field) {
+    return Boolean(field.reference && !field.reference.multiple && field.reference.endpointBase && field.reference.targetIdField);
+  }
+
   function filterOperatorsFor(field) {
+    if (isFilterableReference(field)) {
+      return ["eq", "ne"];
+    }
     if (field.type === "boolean") {
       return ["eq"];
     }
@@ -926,8 +969,15 @@
   // the free-text substring box server-side, so a field that box can't reach can't be filtered here
   // either. R7.4: `panel` is optional so pre-existing callers keep working unchanged; passing it
   // additionally excludes columns the user has hidden (see visibleFields).
+  // F3: a single reference column is filterable too (= / ≠ a picked record), WITHOUT the manifest's `filterable` flag --
+  // that flag also feeds the server's free-text substring search and global search, where an id has no place. The
+  // server validates a where field by name, so `<reference>:eq:<id>` is accepted there as it is for any other field.
+  function columnFilterable(field) {
+    return Boolean(field.filterable) || isFilterableReference(field);
+  }
+
   function filterableVisibleFields(concept, panel) {
-    return visibleFields(concept, panel).filter(function (field) { return Boolean(field.filterable); });
+    return visibleFields(concept, panel).filter(columnFilterable);
   }
 
   // Lazily materializes a panel's per-field filter entry so a control always has somewhere to keep
@@ -1008,8 +1058,12 @@
   }
 
   // The value a person reads, not the stored code: Yes/No for a boolean, the option label for an
-  // enum. (A reference field still shows its raw id: no label is available client-side.)
+  // enum, and for a reference the label the combobox resolved (the raw id only until it is known).
   function filterValueLabel(field, raw) {
+    if (isFilterableReference(field)) {
+      const known = state.referenceLabels[referenceCacheKey(field.reference, raw)];
+      return known && known.status === "resolved" && known.label ? known.label : raw;
+    }
     if (field.type === "boolean") {
       if (raw === "true") { return platformString("app.value.yes", "Yes"); }
       if (raw === "false") { return platformString("app.value.no", "No"); }
@@ -1680,7 +1734,7 @@
   function applyDrilldownFilter(concept, whereParam) {
     const panel = panelState(concept);
     const filterableByName = {};
-    concept.fields.forEach(function (field) { if (field.filterable) filterableByName[field.name] = field; });
+    concept.fields.forEach(function (field) { if (columnFilterable(field)) filterableByName[field.name] = field; });
     whereParam.split(",").forEach(function (clause) {
       const parts = clause.split(":");
       if (parts.length < 3) return;
@@ -1984,7 +2038,7 @@
     // T3 (UI review 2026-12-08): the per-column filter row is folded behind this button instead of doubling the
     // header's height on every list. The row stays in the DOM (`.column-filter[data-field]` is a hook for browser
     // routines); it opens by itself while a column filter has a value.
-    if (visibleFields(concept, panel).some(function (field) { return field.filterable; })) {
+    if (visibleFields(concept, panel).some(columnFilterable)) {
       filters.appendChild(buildColumnFiltersToggle(panel, section));
     }
     // Table or cards, and the sort that cards need in place of their missing headers, belong to the list: a board or
@@ -2077,7 +2131,7 @@
     row.appendChild(document.createElement("td"));
     fields.forEach(function (field) {
       const td = document.createElement("td");
-      if (field.filterable) {
+      if (columnFilterable(field)) {
         td.appendChild(buildColumnFilterControl(concept, panel, field));
       }
       row.appendChild(td);
@@ -2177,6 +2231,26 @@
         apply();
       });
       return select;
+    }
+    if (isFilterableReference(field)) {
+      // The form's own combobox (search-as-you-type, recents, keyboard map) without Browse: picking a record sets the
+      // filter to its id at once; clearing it drops the filter. Its visible box carries .column-filter-value so the
+      // Filters toggle focuses it like every other column control.
+      const combo = createReferenceCombobox(
+        { name: "column-filter-" + field.name, label: field.label || field.name, reference: field.reference },
+        entry.value || "", { browse: false });
+      combo.classList.add("column-filter-reference");
+      const visible = combo.querySelector("input.lookup-display");
+      if (visible) { visible.classList.add("column-filter-value"); }
+      const picked = combo.querySelector("input[type=\"hidden\"]");
+      if (picked) {
+        picked.addEventListener("change", function () {
+          if ((entry.value || "") === picked.value) { return; }
+          entry.value = picked.value;
+          apply(0);
+        });
+      }
+      return combo;
     }
     const input = document.createElement("input");
     input.className = "column-filter-value";
@@ -3791,6 +3865,27 @@
     // T9: a read-only view opens on Close, not on Edit, so a stray Enter cannot start an edit.
     const close = el.modalRoot.querySelector(".modal-close");
     if (close) { close.focus(); }
+    // F10: Home's "recently opened records" (kept by the shell per account; no shell, no list).
+    if (window.NPDevShell && typeof window.NPDevShell.recordRecentRecord === "function" && record && concept.idField) {
+      window.NPDevShell.recordRecentRecord({
+        concept: concept.conceptName, id: record[concept.idField], label: recordDisplayLabel(concept, record)
+      });
+    }
+  }
+
+  // F10: reopen a record from Home's recent list. It is read again from the server, so the detail shows current
+  // values and the server's own permission check decides (a refusal or a deleted record is a plain message).
+  async function openRecordById(conceptName, id) {
+    const concept = findConcept(conceptName);
+    if (!concept || !concept.endpointBase) { return; }
+    try {
+      const record = await fetchJson(concept.endpointBase + "/" + encodeURIComponent(id), { method: "GET", headers: headers() });
+      openDetails(concept, record);
+    } catch (error) {
+      notify(error.status === 404
+        ? platformString("app.recentRecords.gone", "That record no longer exists.")
+        : error.message, true);
+    }
   }
 
   // T9 (UI review 2026-12-08): the one-record detail leads with the record's own name and the two things a person does
@@ -3916,11 +4011,7 @@
         targetSpan.textContent = platformString("app.multiselect.none", "(none linked)");
         return;
       }
-      const params = new URLSearchParams();
-      params.set("page", "0");
-      params.set("size", "200");
-      const payload = await fetchJson(reference.endpointBase + "?" + params.toString(), { method: "GET", headers: headers() });
-      const rows = Array.isArray(payload.content) ? payload.content : [];
+      const rows = (await fetchReferenceOptionRows(reference, false)).rows;
       const byAnchor = {};
       rows.forEach(function (row) { byAnchor[text(row[reference.anchorField])] = row; });
       const labels = anchorList.map(function (anchor) {
@@ -5059,7 +5150,44 @@
     // downloads added, the buttons wrapped into two rows and squeezed the panel title (beta review 2026-12-08).
     let secondaryCount = 0;
     for (let n = firstSecondary; n; n = n.nextSibling) { if (n.nodeType === 1) { secondaryCount += 1; } }
-    if (!query.matches && secondaryCount < MANY_SECONDARY_ACTIONS) { return; }
+    if (!query.matches && secondaryCount < MANY_SECONDARY_ACTIONS) {
+      // F5f: a wide viewport is not a wide toolbar -- a docked side panel or a narrow workspace column can still make
+      // the four standard actions wrap onto a second row. Measure the real container once it is laid out, and fold
+      // if its children no longer share one row; watch the container too, so a later squeeze folds it as well.
+      foldWhenToolbarWraps(actions, firstSecondary);
+      return;
+    }
+    foldSecondaryActions(actions, firstSecondary);
+  }
+
+  function toolbarWraps(actions) {
+    const items = Array.prototype.filter.call(actions.children, function (n) { return n.offsetParent !== null; });
+    if (items.length < 2) { return false; }
+    return items[items.length - 1].offsetTop > items[0].offsetTop + items[0].offsetHeight / 2;
+  }
+
+  let toolbarWrapObserver = null;
+  function foldWhenToolbarWraps(actions, firstSecondary) {
+    // One toolbar is watched at a time: a re-render drops the previous observer with the toolbar it watched.
+    if (toolbarWrapObserver) { toolbarWrapObserver.disconnect(); toolbarWrapObserver = null; }
+    function check() {
+      if (!actions.isConnected || firstSecondary.parentNode !== actions || actions.querySelector(":scope > details.toolbar-more")) {
+        return true;
+      }
+      if (toolbarWraps(actions)) { foldSecondaryActions(actions, firstSecondary); return true; }
+      return false;
+    }
+    window.requestAnimationFrame(function () {
+      if (check() || typeof ResizeObserver !== "function") { return; }
+      const observer = new ResizeObserver(function () {
+        if (check()) { observer.disconnect(); if (toolbarWrapObserver === observer) { toolbarWrapObserver = null; } }
+      });
+      toolbarWrapObserver = observer;
+      observer.observe(actions);
+    });
+  }
+
+  function foldSecondaryActions(actions, firstSecondary) {
     listenToDismissToolbarMenus();
     const more = document.createElement("details");
     more.className = "toolbar-more";
@@ -5542,9 +5670,9 @@
   const { loadStore, renderStorePanel, loadBoxView, renderBoxViewPanel, loadPromotion, renderPromotionPanel } = NPDevViews.module("adminPanels", { BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, notify, openModal, render, renderReadFailure, sectionId, setStatus, state, text, textCell, visibleConcepts });
   const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution });
   const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, reloadAfterMutation, setStatus, text, visibleFields });
-  const { createInput, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, renderReadFailure, setStatus, state, text, whereExpression });
+  const { createInput, createReferenceCombobox, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fetchReferenceOptionRows, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, referenceOptionsTruncatedText, renderReadFailure, setStatus, state, text, whereExpression });
   const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
-  const { homeEntry, homeHasDashboard, loadHomeTasks, renderHomeSection, resetDashboard } = NPDevViews.module("home", { HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, panelSectionRef, refreshHome, sectionId, state });
+  const { homeEntry, homeHasDashboard, loadHomeTasks, renderHomeSection, resetDashboard } = NPDevViews.module("home", { HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, openRecordById, panelSectionRef, refreshHome, sectionId, state });
   // CARVE-1 modules: end
   bootstrap().catch(function (error) {
     if (state.manifest) {

@@ -156,18 +156,18 @@ public final class ExperienceEmitter extends AbstractEmitter {
         screen.put("idField", idFieldName(fieldSource));
         ObjectNode fieldMeta = screen.putObject("fieldMeta");
         if (fieldSource != null) {
-            addMeta(fieldMeta, fieldSource, screen.get("columns"));
-            addMeta(fieldMeta, fieldSource, screen.get("fields"));
-            addMeta(fieldMeta, fieldSource, screen.get("groupBy"));
+            addMeta(fieldMeta, model, fieldSource, screen.get("columns"));
+            addMeta(fieldMeta, model, fieldSource, screen.get("fields"));
+            addMeta(fieldMeta, model, fieldSource, screen.get("groupBy"));
             JsonNode map = screen.get("map");
             if (map != null && map.isObject()) {
-                addMeta(fieldMeta, fieldSource, map.get("lat"));
-                addMeta(fieldMeta, fieldSource, map.get("lng"));
+                addMeta(fieldMeta, model, fieldSource, map.get("lat"));
+                addMeta(fieldMeta, model, fieldSource, map.get("lng"));
                 JsonNode pickPoints = map.get("pickPoints");
                 if (pickPoints != null && pickPoints.isArray()) {
                     for (JsonNode point : pickPoints) {
-                        addMeta(fieldMeta, fieldSource, point.get("lat"));
-                        addMeta(fieldMeta, fieldSource, point.get("lng"));
+                        addMeta(fieldMeta, model, fieldSource, point.get("lat"));
+                        addMeta(fieldMeta, model, fieldSource, point.get("lng"));
                     }
                 }
             }
@@ -193,13 +193,13 @@ public final class ExperienceEmitter extends AbstractEmitter {
     }
 
     /** Adds meta for a field name, or for every entry of a {@code columns}/{@code fields} array. */
-    private static void addMeta(ObjectNode into, CompiledConcept concept, JsonNode reference) {
+    private static void addMeta(ObjectNode into, CompiledModel model, CompiledConcept concept, JsonNode reference) {
         if (reference == null) {
             return;
         }
         if (reference.isArray()) {
             for (JsonNode entry : reference) {
-                addMeta(into, concept, entry);
+                addMeta(into, model, concept, entry);
             }
             return;
         }
@@ -232,8 +232,37 @@ public final class ExperienceEmitter extends AbstractEmitter {
                         badges.put(option.getValue(), option.getBadgeHint().trim());
                     }
                 }
+                addReferenceMeta(meta, model, field);
                 return;
             }
+        }
+    }
+
+    /**
+     * F4 (N1 I4): a single reference input on an experience form becomes a choice of the target's records instead of
+     * a box for a raw id. {@code reference = {endpoint, valueField, displayField}}: the target's REST list, the field
+     * whose value the reference stores (its anchor, normally the id) and the one shown. Nothing for a many-to-many or a
+     * target that is not a persisted concept.
+     */
+    private static void addReferenceMeta(ObjectNode meta, CompiledModel model, CompiledField field) {
+        if (model == null || !"reference".equalsIgnoreCase(field.getDslType())) {
+            return;
+        }
+        if (field.getReferenceSemantics() != null && field.getReferenceSemantics().isMultiple()) {
+            return;
+        }
+        java.util.Map<String, CompiledConcept> byName = com.npdev.dsl.v1.compiled.ReferenceLabelSpec.persistedConceptsByName(model);
+        String targetName = com.npdev.dsl.v1.compiled.ReferenceLabelSpec.referenceTarget(field, byName);
+        CompiledConcept target = targetName == null ? null : byName.get(targetName);
+        if (target == null) {
+            return;
+        }
+        ObjectNode reference = meta.putObject("reference");
+        reference.put("endpoint", SqlIdentifierSupport.conceptEndpointBase(target, model.getContexts()));
+        reference.put("valueField", com.npdev.dsl.v1.compiled.ReferenceLabelSpec.anchorField(field, target));
+        reference.put("displayField", com.npdev.dsl.v1.compiled.ReferenceLabelSpec.displayField(field, target));
+        if (field.getReferenceSemantics() != null && field.getReferenceSemantics().isLinkWithoutRead()) {
+            reference.put("linkWithoutRead", true);
         }
     }
 

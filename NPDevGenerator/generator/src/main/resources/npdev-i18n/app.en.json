@@ -142,6 +142,8 @@
   "app.state.loadingEllipsis": "Loading…",
   "app.multiselect.none": "(none linked)",
   "app.multiselect.loadFailed": "(could not load: {reason})",
+  "app.reference.optionsTruncated": "Showing the first {shown} of {total}. Use search to find the rest.",
+  "app.recentRecords.gone": "That record no longer exists.",
   "app.guard.unsaved": "You have unsaved changes. Discard them?",
   "app.guard.keepEditing": "Keep editing",
   "app.guard.discard": "Discard",

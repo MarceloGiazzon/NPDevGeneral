@@ -667,6 +667,17 @@ textarea.declared-panel-edit-input {
   gap: var(--np-space-2, 8px) var(--np-space-3, 12px);
 }
 
+/* F9: "N unread notifications" opens the bell, so it is a button; it reads like the tasks link beside it. */
+button.np-home-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--np-accent, #0b5fff);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .np-home-flag {
   padding: 1px var(--np-space-2, 8px);
   border: 1px solid var(--np-negative, #b42323);

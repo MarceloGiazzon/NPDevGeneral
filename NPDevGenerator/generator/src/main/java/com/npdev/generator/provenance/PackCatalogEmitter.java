@@ -40,13 +40,26 @@ public final class PackCatalogEmitter {
      *  a pack named there is "included" exactly like a built-in pack, even though it composes as an
      *  ordinary (non-admin-gated) business concept rather than an internal table. */
     public void emit(GeneratedSourceWriter writer, boolean internalTablesEnabled, List<String> installedPackAliases) {
-        writer.writeRelative(RELATIVE_PATH, toJson(internalTablesEnabled, installedPackAliases));
+        emit(writer, internalTablesEnabled, installedPackAliases, null);
     }
 
-    private static String toJson(boolean internalTablesEnabled, List<String> installedPackAliases) {
+    /**
+     * F12 (UI triage item 4): {@code packsDirHint} is the platform packs directory the caller already resolved. The
+     * CWD walk below only works when the generator runs inside a checkout; AppGen's isolated generator-runtime runs
+     * outside one, so the Store came out empty there ({@code discoverable:false}) while the same run composed the very
+     * packs it should list. GeneratorMain resolves them the way it does for internal.tables (CWD, then
+     * --runtimeHostTemplate) and hands the result here; null keeps the CWD walk.
+     */
+    public void emit(GeneratedSourceWriter writer, boolean internalTablesEnabled, List<String> installedPackAliases, Path packsDirHint) {
+        writer.writeRelative(RELATIVE_PATH, toJson(internalTablesEnabled, installedPackAliases, packsDirHint));
+    }
+
+    private static String toJson(boolean internalTablesEnabled, List<String> installedPackAliases, Path packsDirHint) {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("schemaVersion", "npdev-pack-catalog.v1");
-        Path packsDir = locatePlatformPacksDir(Path.of("").toAbsolutePath().normalize());
+        Path packsDir = packsDirHint != null && Files.isDirectory(packsDirHint)
+                ? packsDirHint
+                : locatePlatformPacksDir(Path.of("").toAbsolutePath().normalize());
         root.put("discoverable", packsDir != null);
         root.put("packs", packsDir == null ? List.of() : readCatalog(packsDir, internalTablesEnabled, installedPackAliases));
         try {

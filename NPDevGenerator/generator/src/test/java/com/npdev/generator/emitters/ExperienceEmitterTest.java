@@ -310,4 +310,36 @@ class ExperienceEmitterTest {
         }
         throw new AssertionError("no screen " + name);
     }
+    @Test
+    void aSingleReferenceFieldCarriesWhereItsChoicesComeFrom() throws Exception {
+        // F4 (N1 I4): the experience form offers the target's records instead of a raw-id box.
+        String model = """
+                {
+                  "namespace": "experience.reference",
+                  "dslVersion": "3.0.0",
+                  "version": "1.0",
+                  "concepts": [
+                    { "name": "Category", "fields": [
+                      { "name": "id", "type": "uuid", "id": true, "required": true },
+                      { "name": "name", "type": "string", "required": true } ] },
+                    { "name": "Ticket", "fields": [
+                      { "name": "id", "type": "uuid", "id": true, "required": true },
+                      { "name": "title", "type": "string" },
+                      { "name": "categoryId", "type": "reference", "reference": { "target": "Category", "displayField": "name" } } ] }
+                  ],
+                  "roles": [ { "name": "Agent", "concepts": { "Ticket": ["read"], "Category": ["read"] } } ],
+                  "experiences": [ { "name": "desk", "for": ["Agent"], "home": "tickets" } ],
+                  "screens": [ { "name": "tickets", "kind": "list", "concept": "Ticket", "columns": ["title", "categoryId"] } ]
+                }
+                """;
+        Path out = tempDir.resolve("out-ref");
+        emitter(out, "experience-emitter-test/").emit(compile(model));
+        JsonNode meta = screen(MAPPER.readTree(Files.readString(out.resolve(OUT))), "tickets").path("fieldMeta");
+        JsonNode reference = meta.path("categoryId").path("reference");
+        assertEquals("/api/concepts/categories", reference.path("endpoint").asText());
+        assertEquals("id", reference.path("valueField").asText());
+        assertEquals("name", reference.path("displayField").asText());
+        assertFalse(reference.has("linkWithoutRead"), "only when declared");
+        assertFalse(meta.path("title").has("reference"), "a plain field carries no reference");
+    }
 }

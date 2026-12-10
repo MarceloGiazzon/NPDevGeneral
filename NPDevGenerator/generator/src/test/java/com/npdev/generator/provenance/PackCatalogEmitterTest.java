@@ -41,6 +41,30 @@ final class PackCatalogEmitterTest {
     }
 
     @Test
+    void aResolvedPacksDirectoryWinsOverTheWorkingDirectoryWalk() throws Exception {
+        // F12: AppGen's isolated generator-runtime runs outside any checkout, so GeneratorMain hands the packs
+        // directory it resolved from --runtimeHostTemplate. Here the CWD walk WOULD find the repo's packs; the hint
+        // must still win, so the catalogue lists only the one pack in it.
+        Path packs = tempDir.resolve("hint-packs");
+        java.nio.file.Files.createDirectories(packs.resolve("zzhint"));
+        java.nio.file.Files.writeString(packs.resolve("zzhint").resolve("pack.json"),
+                "{ \"name\": \"zzhint\", \"version\": \"0.0.1\", \"description\": \"hint\", \"concepts\": [] }");
+        Path out = tempDir.resolve("out-hint");
+        new PackCatalogEmitter().emit(new GeneratedSourceWriter(out, new RegenerationPolicy()), false, List.of(), packs);
+        JsonNode root = new ObjectMapper().readTree(out.resolve(PackCatalogEmitter.RELATIVE_PATH).toFile());
+        assertTrue(root.path("discoverable").asBoolean());
+        assertEquals(1, root.path("packs").size());
+        assertEquals("0.0.1", findPack(root.path("packs"), "zzhint").path("version").asText());
+
+        // a hint that is not a directory falls back to the walk (the repo's own packs)
+        Path out2 = tempDir.resolve("out-nohint");
+        new PackCatalogEmitter().emit(new GeneratedSourceWriter(out2, new RegenerationPolicy()), false, List.of(),
+                tempDir.resolve("missing"));
+        JsonNode walked = new ObjectMapper().readTree(out2.resolve(PackCatalogEmitter.RELATIVE_PATH).toFile());
+        findPack(walked.path("packs"), "identity");
+    }
+
+    @Test
     void marksPacksNotIncludedWhenInternalTablesDisabled() throws Exception {
         GeneratedSourceWriter writer = new GeneratedSourceWriter(tempDir, new RegenerationPolicy());
         new PackCatalogEmitter().emit(writer, false);

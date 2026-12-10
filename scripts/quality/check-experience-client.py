@@ -44,7 +44,10 @@ TABLE_MARKER = "/*@stdlib-table*/[]/*@end*/"
 # keyword had a validator and no renderer) plus the `params` query-string hook in core.js/api.js (a query screen's params were
 # validated and never sent). The budget rises by 4 KB, about what was added.
 # REG-349: every platform text now carries its id and English text (NPDevI18n.t(id, english)), ~80 ids, about +5 KB.
-MAX_TOTAL_BYTES = 120 * 1024
+# 120 KB -> 122 KB (frontend close-out F4, 2026-12-10): a single reference on a `form` screen is a choice of the target's
+# records instead of a raw-id box (referenceControl in form.js, ~1.7 KB with its four catalogue texts, plus .field-note in
+# style.css). Nothing else grew; the budget rises by 2 KB, about what was added.
+MAX_TOTAL_BYTES = 122 * 1024
 # Vendored third-party code (Leaflet, FORM P5-T6, owner decision D12) is pinned and hash-verified, not reviewed line by
 # line, so it has its OWN budget and the budget above keeps meaning "our code". Leaflet 1.9.4 needs 170,256 bytes
 # (leaflet.js 147,552 + leaflet.css 14,806 + 5 marker/layer PNGs 6,503 + LICENSE 1,395) plus VENDOR.json (< 1 KB): 172 KB.

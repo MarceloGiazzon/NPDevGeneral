@@ -1617,15 +1617,49 @@
 
   // -------------------------------------------------------------- gadgets ----
 
+  // F8 (N2 slice 3): recents belong to the ACCOUNT, not the browser. With a signed-in actor they live under the
+  // offline prefix, scoped to tenant|actor, so offlineClearAll -- run at sign-out and when a different principal
+  // signs in -- drops them with the rest of that person's cached data, and account B on a shared computer never sees
+  // the screens account A opened. Only an app with no account at all (anonymous public) keeps the browser-wide key.
+  function recentItemsKey() {
+    if (!state.actorId) { return RECENT_ITEMS_KEY; }
+    // Same "tenant|actor" shape as offlineScopeOf, built from the shell's own /api/me answer (the business UI sets
+    // offlineScope later, so it cannot be relied on when the shell records its first recent).
+    return OFFLINE_PREFIX + "recent:" + (state.tenantId || "") + "|" + state.actorId;
+  }
+
   function recentItems() {
-    return readJsonStorage(localStorage, RECENT_ITEMS_KEY, []);
+    return readJsonStorage(localStorage, recentItemsKey(), []);
   }
 
   function recordRecentItem(label, href) {
     if (!label || !href) return;
     var items = recentItems().filter(function (item) { return item.href !== href; });
     items.unshift({ label: label, href: href });
-    writeJsonStorage(localStorage, RECENT_ITEMS_KEY, items.slice(0, 10));
+    writeJsonStorage(localStorage, recentItemsKey(), items.slice(0, 10));
+    // A browser-wide list from before F8 is account-less history: drop it once an account starts its own.
+    if (state.actorId) { try { localStorage.removeItem(RECENT_ITEMS_KEY); } catch (ignored) { /* storage off */ } }
+  }
+
+  // F10 (N2 slice 3): the records this account opened lately -- concept, id and the label the detail showed, kept on
+  // this device (owner decision 2026-12-09) under the same account-scoped offline prefix as the recents above, so
+  // sign-out and a change of account wipe them. Without an account there is no list at all.
+  function recentRecordsKey() {
+    return state.actorId ? OFFLINE_PREFIX + "recentRecords:" + (state.tenantId || "") + "|" + state.actorId : null;
+  }
+
+  function recentRecords() {
+    var key = recentRecordsKey();
+    return key ? readJsonStorage(localStorage, key, []) : [];
+  }
+
+  function recordRecentRecord(entry) {
+    var key = recentRecordsKey();
+    if (!key || !entry || !entry.concept || entry.id === undefined || entry.id === null || entry.id === "") return;
+    var id = String(entry.id);
+    var items = recentRecords().filter(function (item) { return !(item.concept === entry.concept && item.id === id); });
+    items.unshift({ concept: String(entry.concept), id: id, label: String(entry.label || id).slice(0, 120) });
+    writeJsonStorage(localStorage, key, items.slice(0, 10));
   }
 
   // WMS-9 N5: same data as renderRecentItemsGadget below, rendered into the always-present topbar
@@ -2032,7 +2066,7 @@
     var drillConcept = result && result.concept;
     var drillKeys = drillableKeys(result);
 
-    var width = 480, height = 220, padTop = 16, padRight = 12, padBottom = 30, padLeft = 46;
+    var width = 480, height = 220, padTop = 16, padRight = 12, padBottom = 32, padLeft = 52;
     var innerW = width - padLeft - padRight, innerH = height - padTop - padBottom;
     var maxValue = 0;
     categories.forEach(function (c) {
@@ -2044,14 +2078,15 @@
       viewBox: "0 0 " + width + " " + height, width: "100%", height: String(height),
       "class": "npdev-shell-gadget-chart"
     });
-    // Axis / tick / label colours are classes (shell.css), so they follow light and dark.
+    // Axis / tick / label colours are classes (shell.css), so they follow light and dark. Text is 11 viewBox units
+    // (F5b): the SVG shrinks below 480 units wide in a narrow gadget, and the old 9 rendered under 9 px there.
     svg.appendChild(svgEl("line", { x1: padLeft, y1: padTop, x2: padLeft, y2: padTop + innerH, "class": "npdev-shell-chart-axis" }));
     svg.appendChild(svgEl("line", {
       x1: padLeft, y1: padTop + innerH, x2: padLeft + innerW, y2: padTop + innerH, "class": "npdev-shell-chart-axis"
     }));
     [0, 0.5, 1].forEach(function (t) {
       var y = padTop + innerH - t * innerH;
-      var tick = svgEl("text", { x: padLeft - 6, y: y + 3, "text-anchor": "end", "font-size": "9", "class": "npdev-shell-chart-tick" });
+      var tick = svgEl("text", { x: padLeft - 6, y: y + 4, "text-anchor": "end", "font-size": "11", "class": "npdev-shell-chart-tick" });
       tick.textContent = String(Math.round(maxValue * t));
       svg.appendChild(tick);
     });
@@ -2110,7 +2145,7 @@
 
     categories.forEach(function (c, ci) {
       var x = padLeft + catBand * (ci + 0.5);
-      var label = svgEl("text", { x: x, y: padTop + innerH + 13, "text-anchor": "middle", "font-size": "9", "class": "npdev-shell-chart-label" });
+      var label = svgEl("text", { x: x, y: padTop + innerH + 15, "text-anchor": "middle", "font-size": "11", "class": "npdev-shell-chart-label" });
       label.textContent = c.length > 10 ? c.slice(0, 9) + "…" : c;
       svg.appendChild(label);
     });
@@ -2727,6 +2762,7 @@
     state.token = token;
     state.roles = Array.isArray(me.roles) ? me.roles : [];
     state.actorId = me.actorId || "";
+    state.tenantId = me.tenantId || "";
     state.manifest = manifest;
     if (window.NPDevI18n) { window.NPDevI18n.use(manifest); }
     applyStaticTranslations();
@@ -3328,6 +3364,8 @@
     registerGadget: function (type, renderFn) { gadgetRenderers[type] = renderFn; },
     // N2: the screens opened lately in this browser (device-local, [{ label, href }]), for the Home screen's "Recent".
     recentItems: recentItems,
+    recentRecords: recentRecords,
+    recordRecentRecord: recordRecentRecord,
     // N2 slice 2: the Home screen draws the default page's gadgets in its own column and switches the rail off while it is on show.
     renderGadgetsInto: renderGadgetsInto,
     // REG-382: drops the shared gadget query results (a write, a new Home visit); the next paint asks the server again.

@@ -23,12 +23,13 @@ class El {
   removeAttribute(k) { delete this.attrs[k]; }
   // like a real DOM: only nodes can be children (an array or a plain value throws the browser's TypeError -- a defect the
   // inbox shipped with: its cells were appended as ONE array, so the page kept the empty card forever)
-  appendChild(c) { if (!(c instanceof El || c instanceof Text)) throw new TypeError("Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'."); this.children.push(c); return c; }
+  appendChild(c) { if (!(c instanceof El || c instanceof Text)) throw new TypeError("Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'."); this.children.push(c); c.parent = this; return c; }
   replaceChildren(...cs) { cs.forEach((c) => { if (!(c instanceof El || c instanceof Text)) throw new TypeError("replaceChildren: parameter is not of type 'Node'."); }); this.children = cs; }
   get textContent() { return this.children.map((c) => c.textContent).join(""); }
   set textContent(v) { this.children = v === "" || v == null ? [] : [new Text(v)]; }
   addEventListener(t, f) { (this.on[t] = this.on[t] || []).push(f); }
   focus() {}
+  replaceWith(n) { if (this.parent) { const i = this.parent.children.indexOf(this); if (i >= 0) { this.parent.children[i] = n; n.parent = this.parent; } } this.replacedBy = n; }
   fire(type) { return Promise.all((this.on[type] || []).map((f) => f({ preventDefault() {} }))); }
   click() { return this.fire("click"); }
 }
@@ -1363,6 +1364,42 @@ await test("document: an aggregate-bound document prints one record: the id in t
   const none = makeCtx(AGG, { "GET /api/concepts/orders": { body: [] } }, {});
   await documentMod.render(none);
   assert.equal(withText(none.root, "No records to print yet.").length, 1);
+});
+
+// ---- F4 (N1 I4): a single reference on an experience form is a choice of the target's records -------------------
+await test("form: a reference field offers the target's records by label, pages past 100 and sends the stored value", async () => {
+  const cats = Array.from({ length: 130 }, (_, i) => ({ id: "c" + i, name: "Cat " + i }));
+  const calls = [];
+  const api = { get: async (url) => {
+    calls.push(url);
+    const page = Number(/[?&]page=(\d+)/.exec(url)[1]);
+    return { content: cats.slice(page * 100, page * 100 + 100), totalElements: cats.length };
+  } };
+  const screen = { name: "new-ticket", kind: "form", fields: ["categoryId"], actions: [],
+    fieldMeta: { categoryId: { type: "reference", required: true, reference: { endpoint: "/api/concepts/categories", valueField: "id", displayField: "name" } } } };
+  const root = new El("div");
+  await formMod.render({ screen, root, api, user: { id: "u1" }, experience: {} });
+  await settle();
+  const select = byTag(root, "select")[0];
+  assert.ok(select, "a select, not a text box");
+  const options = byTag(select, "option");
+  assert.equal(options.length, 131, "the placeholder plus all 130 records, read over two pages");
+  assert.deepEqual([options[1].attrs.value, options[1].textContent], ["c0", "Cat 0"]);
+  assert.ok(calls[0].includes("sort=name") && calls[0].includes("size=100"), "sorted by the display field, controller-sized pages");
+  assert.equal(byClass(root, "field-note")[0].textContent, "", "nothing was cut");
+});
+
+await test("form: a refused reference list falls back to a paste-the-id box and says why", async () => {
+  const api = { get: async () => { const e = new Error("Forbidden"); e.status = 403; throw e; } };
+  const screen = { name: "slip", kind: "form", fields: ["boxId"], actions: [],
+    fieldMeta: { boxId: { type: "reference", reference: { endpoint: "/api/concepts/boxes", valueField: "id", displayField: "label", linkWithoutRead: true } } } };
+  const root = new El("div");
+  await formMod.render({ screen, root, api, user: { id: "u1" }, experience: {} });
+  await settle();
+  assert.equal(byTag(root, "select").length, 0, "the select is gone");
+  const box = byTag(root, "input").find((e) => e.attrs.name === "boxId");
+  assert.ok(box && box.attrs.type === "text", "an id box under the same name");
+  assert.ok(/paste the id/i.test(byClass(root, "field-note")[0].textContent));
 });
 
 console.log(failures.length ? failures.join("\n") : "");

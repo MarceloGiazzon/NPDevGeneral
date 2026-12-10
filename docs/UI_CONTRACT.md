@@ -715,7 +715,10 @@ target is never an alphabetically-first platform table.
 icon, `app.filter.columnFilters`) opens it and moves the focus into its first box. The row opens by itself, and the
 button shows the number of active filters (tooltip `app.filter.columnFiltersActive`), whenever a column filter already
 holds a value, so a filtered list never looks unfiltered. The choice is kept per panel while the page stays open. On a
-phone-width screen the list is cards and the button is not offered.
+phone-width screen the list is cards and the button is not offered. A `filterable` text or enum column gets a box or a
+list; a single reference column gets the form's reference combobox (no Browse) with `=` / `≠`, filters by the picked
+record's id, and the summary names the record by its label -- without the manifest's `filterable` flag, which also feeds
+the server's free-text and global search where an id does not belong.
 
 **Table or cards.** A list is a table, or cards: each row a card of "label: value" lines, its first field as the bold
 title, the Id muted at the bottom, the row actions last. Up to 768 px wide the list is always cards. Above that it is a
@@ -850,17 +853,23 @@ Untrusted Extension page could) still get the same single-segment breadcrumb the
 Cold entry (`bootstrap()`, no URL hash present) already honours `admin.defaultRoute` ahead of the
 positional `concepts[0]` fallback — built and validated in W1.1, unchanged here.
 
-Recents stay a per-viewer `localStorage` convenience (`RECENT_ITEMS_KEY`, capped at 10) — deliberately
-NOT promoted to a model-owned concept for this task. A model-owned "recent" belongs to the workspace
+Recents stay a per-viewer `localStorage` convenience (capped at 10) — deliberately
+NOT promoted to a model-owned concept for this task. With an account signed in they belong to that account (F8):
+`npdev.offline.v1:recent:<tenant>|<actor>` for screens and `npdev.offline.v1:recentRecords:<tenant>|<actor>` for the
+records opened in the detail view (concept, id, the label shown), both wiped with the offline cache at sign-out and when
+another account signs in; only an app with no account keeps the browser-wide `RECENT_ITEMS_KEY`. A model-owned "recent" belongs to the workspace
 pack, not the shell, and is out of scope here (see W1.6's own ledger item for the tradeoff).
 
 Home (N2): when the account can open at least two screens, the landing is the Home screen (`views/home.js`, route
 `#concept-__home__`, the first link of the menu), in the order URL hash, then `admin.defaultRoute`, then Home, then the
 first concept -- so a model that pins `admin.defaultRoute` keeps its first screen exactly as before. Home reads only what
-the browser already holds and adds no request except `GET /api/tasks` while it is on show: one tile per screen the account
+the browser already holds and adds no request except `GET /api/tasks` and, when the model binds the notify capability,
+`GET /api/notifications/unread-count` while it is on show: one tile per screen the account
 can open with the total of the list `bootstrap()` already fetched (a hidden or platform/admin concept is never a tile, so
 its count is never drawn; a row-scoped concept's count is the person's own rows; a filtered list shows a dash), "Needs your
-attention" (open human tasks, overdue ones flagged, and screens that failed to load, with Try again) and "Recent" (the
-device-local list above, restricted to screens this account can open now). One screen, or none, keeps today's landing and
+attention" (open human tasks, overdue ones flagged, unread notifications -- a button that opens the top bar's bell -- and
+screens that failed to load, with Try again) and "Recent" (the account's list above, restricted to screens this account
+can open now, plus "Records you opened": up to 5, dropped when their concept is no longer listable; a click reads the
+record again, so the server decides). One screen, or none, keeps today's landing and
 the zero-access message has no Home. It is not model-owned and adds no keyword: an author's own dashboard remains
 `admin.pages[].gadgets`.

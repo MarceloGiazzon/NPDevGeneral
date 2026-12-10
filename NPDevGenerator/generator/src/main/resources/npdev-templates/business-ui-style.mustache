@@ -134,7 +134,7 @@ textarea {
   input,
   select,
   textarea {
-    font-size: 16px;
+    font-size: var(--np-text-lg, 16px);
   }
 }
 
@@ -2472,6 +2472,26 @@ button.modal-close:hover {
   display: block;
 }
 
+/* F11: "Paste an id instead" under a linkWithoutRead reference reads as a link, not a second primary button. */
+.reference-paste-id-toggle {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--np-accent);
+  font: inherit;
+  font-size: var(--np-text-sm, 12.5px);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* A reference option list cut at fetchReferenceOptionRows' cap says so (F2). */
+.reference-options-truncated {
+  margin: 6px 0 0;
+  color: var(--np-text-muted);
+  font-size: var(--np-text-sm, 12.5px);
+}
+
 .image-select-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
@@ -2874,7 +2894,7 @@ button.modal-close:hover {
   bottom: 0;
   margin: 0;
   padding: 6px 10px;
-  font-size: 12.5px;
+  font-size: var(--np-text-sm, 12.5px);
   color: var(--np-text-muted);
   background: var(--np-surface);
   border-top: 1px solid var(--np-border);
@@ -3321,7 +3341,7 @@ table.records td .file-image {
 
 .print-header h1 {
   margin: 0 0 4px 0;
-  font-size: 20px;
+  font-size: var(--np-text-xl, 20px);
 }
 
 .print-meta {

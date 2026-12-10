@@ -38,9 +38,34 @@ public final class NamedQueryBinding {
         Map<String, Object> bound = new LinkedHashMap<>();
         for (CompiledQueryParameter parameter : parameters) {
             String raw = lookup.apply(parameter.name());
-            bound.put(parameter.name(), raw == null ? defaultValue(parameter) : coerceLiteral(raw));
+            bound.put(parameter.name(), raw == null ? defaultValue(parameter) : checkedAgainstType(parameter, coerceLiteral(raw)));
         }
         return bound;
+    }
+
+    /**
+     * F5d (UI close-out leftover 1): coercion is by shape, so "abc" for an integer parameter stayed a string and only
+     * failed later, in the store, as a 500 the gadget could not explain. A value that does not fit the parameter's
+     * declared numeric or boolean type is refused here, as the 400 every caller already maps IllegalArgumentException to.
+     * Other declared types (string, date, uuid, ...) keep the shape rule unchanged.
+     */
+    private static Object checkedAgainstType(CompiledQueryParameter parameter, Object value) {
+        String type = parameter.type() == null ? "" : parameter.type().trim().toLowerCase(java.util.Locale.ROOT);
+        boolean fits = switch (type) {
+            case "integer", "int", "long" -> value instanceof Long;
+            case "decimal", "number", "double", "float" -> value instanceof Long || value instanceof Double;
+            case "boolean" -> value instanceof Boolean;
+            default -> true;
+        };
+        if (!fits) {
+            String expected = switch (type) {
+                case "integer", "int", "long" -> "a whole number";
+                case "boolean" -> "true or false";
+                default -> "a number";
+            };
+            throw new IllegalArgumentException("Query parameter '" + parameter.name() + "' must be " + expected + ".");
+        }
+        return value;
     }
 
     /**

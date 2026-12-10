@@ -201,7 +201,9 @@ public final class GeneratorMain {
                 ? resolveConfiguredPath(null, a.webAssetsRoot)
                 : null;
 
-        new GeneratorFacade(templates, writer, settingResolver, installedPackAliases).generate(
+        new GeneratorFacade(templates, writer, settingResolver, installedPackAliases)
+                .withPlatformPacksDir(platformPacksDirOrNull(a.runtimeHostRoot))
+                .generate(
                 compiled,
                 outRoot,
                 schemaRealizationDir,
@@ -502,6 +504,16 @@ public final class GeneratorMain {
             }
         }
         return List.copyOf(aliases);
+    }
+
+    /** F12: the same lookup as {@link #locatePlatformPacksDir}, for the Store catalogue: null instead of an error, since
+     *  an app that composes no pack still generates with an empty Store. */
+    static Path platformPacksDirOrNull(String runtimeHostRoot) {
+        try {
+            return locatePlatformPacksDir("the Store catalogue lists the platform packs", runtimeHostRoot);
+        } catch (IllegalStateException notFound) {
+            return null;
+        }
     }
 
     private static Path locatePlatformPacksDir(String reason, String runtimeHostRoot) {

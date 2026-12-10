@@ -17,6 +17,8 @@
   .npa button.danger { color: var(--np-negative); border-color: var(--np-negative); }
   .npa button:disabled { opacity: .55; cursor: not-allowed; }
   .row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .4rem; }
+  /* F5a: the Sessions card follows a section that ends in a button row; keep it from sitting on those buttons. */
+  #sessionsCard { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--np-border); }
   .devices { list-style: none; padding: 0; margin: .4rem 0; }
   .devices li { display: flex; gap: .75rem; align-items: center; justify-content: space-between; flex-wrap: wrap;
     padding: .5rem 0; border-top: 1px solid var(--np-border); }
@@ -217,6 +219,17 @@
       : /iPhone|iPad/.test(agent) ? "iOS" : /Mac OS X/.test(agent) ? "macOS" : /Linux/.test(agent) ? "Linux" : "";
     return os ? NPDevI18n.t("pages.security.browserOnOs", "{browser} on {os}", { browser: browser, os: os }) : browser;
   }
+  // F5a: "last active" in the person's language and time zone, never the raw ISO instant the API returns.
+  function formatWhen(iso) {
+    if (!iso) { return NPDevI18n.t("pages.security.unknownTime", "unknown"); }
+    var parsed = new Date(iso);
+    if (isNaN(parsed.getTime())) { return String(iso); }
+    try {
+      return new Intl.DateTimeFormat(NPDevI18n.language(), { dateStyle: "medium", timeStyle: "short" }).format(parsed);
+    } catch (e) {
+      return parsed.toLocaleString();
+    }
+  }
   function renderDevices(sessions) {
     var list = $("deviceList");
     while (list.firstChild) { list.removeChild(list.firstChild); }
@@ -233,7 +246,7 @@
       meta.className = "meta";
       meta.textContent = NPDevI18n.t("pages.security.deviceMeta", "{address} \u00b7 last active {when}", {
         address: s.ipAddress || NPDevI18n.t("pages.security.unknownAddress", "unknown address"),
-        when: s.lastSeenAt || s.createdAt || NPDevI18n.t("pages.security.unknownTime", "unknown")
+        when: formatWhen(s.lastSeenAt || s.createdAt)
       });
       info.appendChild(what);
       info.appendChild(meta);

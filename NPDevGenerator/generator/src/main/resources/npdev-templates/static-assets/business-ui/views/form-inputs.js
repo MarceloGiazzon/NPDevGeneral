@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("formInputs", function (host) {
     const {
-      button, closeModalIn, createCustomWidgetInput, el, fetchJson, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, renderReadFailure, setStatus, state, text, whereExpression
+      button, closeModalIn, createCustomWidgetInput, el, fetchJson, fetchReferenceOptionRows, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, referenceOptionsTruncatedText, renderReadFailure, setStatus, state, text, whereExpression
     } = host;
 
     function createInput(field, value, recordId) {
@@ -28,6 +28,13 @@
       }
       if (field.type === "object" && field.objectSchema) {
         return createObjectInput(field, value && typeof value === "object" ? value : {});
+      }
+      const linkMode = linksWithoutRead(field);
+      if (linkMode === "refused") {
+        return createLinkByIdInput(field, value);
+      }
+      if (linkMode === "offer") {
+        return withPasteIdOption(field, value, recordId);
       }
       if (field.widget === "multiselect" && field.reference) {
         return createMultiSelectInput(field, recordId);
@@ -1532,6 +1539,79 @@
     }
 
 
+    // F11 (REG-372 in the UI): a single reference declared referenceSemantics.linkWithoutRead lets a writer link a row
+    // it cannot read; the server checks the id exists when the record is saved. Two cases:
+    //   "refused" -- /api/me/permissions said list:false for the target (never guessed): a list or a search would be
+    //                refused, so the field IS the "paste the id" box;
+    //   "offer"   -- the list is allowed but row-level read rules (conceptAccess.read) may leave it empty for this
+    //                person, so the normal picker stays and a "Paste an id instead" button switches to the box.
+    function linksWithoutRead(field) {
+      const reference = field.reference;
+      if (!reference || !reference.linkWithoutRead || reference.multiple) { return false; }
+      const known = state.permissions && state.permissions.concepts && state.permissions.concepts[reference.targetConcept];
+      return known && known.list === false ? "refused" : "offer";
+    }
+
+    function withPasteIdOption(field, value, recordId) {
+      const plain = Object.assign({}, field, { reference: Object.assign({}, field.reference, { linkWithoutRead: false }) });
+      const wrapper = document.createElement("div");
+      wrapper.className = "reference-link-choice";
+      let control = createInput(plain, value, recordId);
+      wrapper.appendChild(control);
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "link-button reference-paste-id-toggle";
+      toggle.textContent = NPDevI18n.t("panels.form.linkByIdToggle", "Paste an id instead");
+      toggle.addEventListener("click", function () {
+        const current = control.querySelector ? control.querySelector("input[type=\"hidden\"][name=\"" + field.name + "\"]") : null;
+        const box = createLinkByIdInput(field, current ? current.value : value);
+        wrapper.replaceChild(box, control);
+        control = box;
+        toggle.remove();
+        const input = box.querySelector("input");
+        if (input) { input.focus(); }
+      });
+      wrapper.appendChild(toggle);
+      return wrapper;
+    }
+
+    function createLinkByIdInput(field, value) {
+      const reference = field.reference || {};
+      const wrapper = document.createElement("div");
+      wrapper.className = "reference-link-by-id";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.name = field.name;
+      input.value = text(value);
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.className = "reference-link-by-id-input";
+      const concept = humanize(reference.targetConcept || NPDevI18n.t("panels.form.recordFallback", "record"));
+      input.placeholder = NPDevI18n.t("panels.form.linkByIdPlaceholder", "Paste the {concept} id", { concept: concept });
+      const hint = document.createElement("p");
+      hint.className = "reference-options-truncated hint";
+      hint.id = "link-by-id-hint-" + field.name;
+      hint.textContent = NPDevI18n.t("panels.form.linkByIdHint",
+        "You can link a {concept} without seeing the list: paste its id, given to you by someone who can see it.", { concept: concept });
+      input.setAttribute("aria-describedby", hint.id);
+      wrapper.appendChild(input);
+      wrapper.appendChild(hint);
+      return wrapper;
+    }
+
+    // A reference list that stopped at fetchReferenceOptionRows' cap says so under the list (one note per control,
+    // replaced on reload), so a missing option is never a silent truncation.
+    function showReferenceOptionsTruncated(container, result) {
+      const old = container.querySelector(":scope > .reference-options-truncated");
+      if (old) { old.remove(); }
+      if (!result || !result.truncated) { return; }
+      const note = document.createElement("p");
+      note.className = "reference-options-truncated hint";
+      note.textContent = referenceOptionsTruncatedText(result);
+      container.appendChild(note);
+    }
+
+
     // field.widget="select" alternative to the lookup picker dialog for a single (N:1/1:1)
     // reference field: a plain <select> populated from the same reference.endpointBase rows,
     // labelled via the same lookupLabel() the picker uses. Falls back to an empty placeholder
@@ -1552,17 +1632,9 @@
         if (!reference.endpointBase || !reference.targetIdField) {
           return;
         }
-        const params = new URLSearchParams();
-        params.set("page", "0");
-        params.set("size", "200");
-        params.set("sort", reference.displayField || reference.targetIdField);
-        params.set("direction", "asc");
         try {
-          const payload = await fetchJson(reference.endpointBase + "?" + params.toString(), {
-            method: "GET",
-            headers: headers()
-          });
-          const rows = Array.isArray(payload.content) ? payload.content : [];
+          const result = await fetchReferenceOptionRows(reference, true);
+          const rows = result.rows;
           await labelRows(reference, rows); // REG-336: a satellite is labelled by the record it extends
           rows.forEach(function (row) {
             const isViaRef = reference.via && reference.via !== "" && reference.anchorField && reference.anchorField !== reference.targetIdField;
@@ -1573,6 +1645,15 @@
             select.appendChild(option);
             state.referenceLabels[referenceCacheKey(reference, id)] = { status: "resolved", label: option.textContent, row: row };
           });
+          if (result.truncated) {
+            // Never cut the list in silence: a disabled last option says how many were left out.
+            const more = document.createElement("option");
+            more.disabled = true;
+            more.value = "";
+            more.className = "reference-options-truncated";
+            more.textContent = referenceOptionsTruncatedText(result);
+            select.appendChild(more);
+          }
           if (currentValue) {
             select.value = currentValue;
           }
@@ -1631,18 +1712,12 @@
           window.NPDevShell.renderError(list, { message: NPDevI18n.t("panels.form.referenceIncomplete", "Reference metadata is incomplete.") });
           return;
         }
-        const params = new URLSearchParams();
-        params.set("page", "0");
-        params.set("size", "200");
-        params.set("sort", reference.displayField || reference.targetIdField);
-        params.set("direction", "asc");
         let rows;
+        let truncatedResult = null;
         try {
-          const payload = await fetchJson(reference.endpointBase + "?" + params.toString(), {
-            method: "GET",
-            headers: headers()
-          });
-          rows = Array.isArray(payload.content) ? payload.content : [];
+          const result = await fetchReferenceOptionRows(reference, true);
+          rows = result.rows;
+          truncatedResult = result.truncated ? result : null;
           await labelRows(reference, rows);
         } catch (error) {
           // B12: the shared read-failure state with Try again (403 = no retry, never the raw "HTTP n" text).
@@ -1662,6 +1737,7 @@
         }
         syncHidden();
         list.innerHTML = "";
+        showReferenceOptionsTruncated(wrapper, truncatedResult || { truncated: false });
         if (rows.length === 0) {
           window.NPDevShell.renderEmpty(list, { message: NPDevI18n.t("panels.form.noCandidates", "No candidates available to link.") });
           return;
@@ -1948,16 +2024,12 @@
           window.NPDevShell.renderError(grid, { message: NPDevI18n.t("panels.form.referenceIncomplete", "Reference metadata is incomplete.") });
           return;
         }
-        const params = new URLSearchParams();
-        params.set("page", "0");
-        params.set("size", "200");
-        params.set("sort", reference.displayField || reference.targetIdField);
-        params.set("direction", "asc");
         try {
-          const payload = await fetchJson(reference.endpointBase + "?" + params.toString(), { method: "GET", headers: headers() });
-          const rows = Array.isArray(payload.content) ? payload.content : [];
+          const result = await fetchReferenceOptionRows(reference, true);
+          const rows = result.rows;
           await labelRows(reference, rows); // REG-336: a satellite is labelled by the record it extends
           grid.innerHTML = "";
+          showReferenceOptionsTruncated(wrapper, result);
           if (rows.length === 0) {
             window.NPDevShell.renderEmpty(grid, { message: NPDevI18n.t("panels.form.noOptions", "No options available.") });
             return;
@@ -2121,7 +2193,7 @@
       setTimeout(function () { searchInput.focus(); }, 50);
     }
     return {
-      createInput, sanitizeRichText, datetimeLocalValue, datetimeLocalToInstant,
+      createInput, createReferenceCombobox, sanitizeRichText, datetimeLocalValue, datetimeLocalToInstant,
       referenceSearchParams, referenceCanPushDown, referenceConceptNoun, referenceOptionDetail, referenceRecentsKey, referenceRecentsAdd
     };
   });

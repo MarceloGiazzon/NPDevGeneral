@@ -49,6 +49,7 @@
   "views.home.attentionNone": "Nada precisa da sua atenção agora.",
   "views.home.attentionTasks": "{count} tarefa(s) esperando por você",
   "views.home.attentionOverdue": "{count} atrasada(s)",
+  "views.home.attentionNotifications": "{count} notificação(ões) não lida(s)",
   "views.home.attentionLoadFailed": "Não foi possível carregar {name}.",
   "views.home.dataTitle": "Seus dados",
   "views.home.dataRowScoped": "seus",
@@ -57,5 +58,7 @@
   "views.home.dataEmpty": "Ainda não há dados. Comece por {name}.",
   "views.home.recentTitle": "Recentes",
   "views.home.recentNone": "Nada aberto ainda. Escolha uma tela no menu.",
+  "views.home.recentRecordsTitle": "Registros que você abriu",
+  "views.home.recentRecordOpen": "Abrir {record} ({concept})",
   "views.home.dashboardTitle": "Seu painel"
 }

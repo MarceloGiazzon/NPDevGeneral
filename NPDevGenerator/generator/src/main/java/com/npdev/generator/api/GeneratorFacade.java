@@ -66,6 +66,14 @@ public final class GeneratorFacade {
     private final GeneratedSourceWriter writer;
     private final SettingResolver settingResolver;
     private final List<String> installedPackAliases;
+    /** F12: the platform packs directory GeneratorMain resolved (null = let the Store catalogue find it from the CWD). */
+    private java.nio.file.Path platformPacksDir;
+
+    /** F12: hand over the platform packs directory the caller already resolved (see PackCatalogEmitter). */
+    public GeneratorFacade withPlatformPacksDir(java.nio.file.Path packsDir) {
+        this.platformPacksDir = packsDir;
+        return this;
+    }
 
     public GeneratorFacade(TemplateEngine templates, GeneratedSourceWriter writer) {
         this(templates, writer, new SettingResolver(SettingStore.empty()));
@@ -439,7 +447,7 @@ public final class GeneratorFacade {
             // the compiled model, since specialization provenance is already flattened away by
             // the time CompiledModel exists.
             new BoxManifestEmitter().emit(model, writer, resolvedModelSource, modelSourcePath);
-            new PackCatalogEmitter().emit(writer, internalTablesEnabled, installedPackAliases);
+            new PackCatalogEmitter().emit(writer, internalTablesEnabled, installedPackAliases, platformPacksDir);
         }
         Map<String, List<String>> untrustedExtensionGeneratedPaths =
                 new UntrustedExtensionEmitter(writer).emit(model, modelSourcePath);

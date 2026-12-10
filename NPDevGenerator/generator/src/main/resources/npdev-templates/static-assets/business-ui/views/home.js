@@ -8,10 +8,13 @@
  *     that is hidden from the account (list permission, admin/platform concepts) is never a tile, so its count is
  *     never drawn; a row-scoped concept's count is the person's own rows (tile note "yours").
  *   - Needs your attention: open human tasks and how many are overdue (GET /api/tasks, only when the model declares
- *     human tasks, only while Home is shown) and screens whose list failed to load (with Try again). Nothing is
- *     guessed from status or date fields.
- *   - Recent: screens opened lately in this browser (NPDevShell.recentItems), dropped when the account cannot open
- *     them any more. Screens only, never a record label.
+ *     human tasks, only while Home is shown), unread notifications (GET /api/notifications/unread-count, only when the
+ *     model binds the notify capability; the line opens the top bar's bell) and screens whose list failed to load
+ *     (with Try again). Nothing is guessed from status or date fields.
+ *   - Recent: screens this account opened lately (NPDevShell.recentItems), dropped when the account cannot open
+ *     them any more; and the records it opened (NPDevShell.recentRecords: concept, id and the label the detail showed,
+ *     kept on this device per account and wiped at sign-out -- F10, owner decision 2026-12-09). A record whose concept
+ *     the account can no longer list is dropped; opening one reads it again, so the server decides.
  *   - Your dashboard: the gadgets (kpi, donut, bar, line, table) the author already declares on the default guide page
  *     (experiences[admin].admin.pages[].gadgets), drawn in this column by NPDevShell.renderGadgetsInto while the right
  *     rail is switched off, so they are not shown twice. Server-fed numbers, nothing computed here.
@@ -26,7 +29,8 @@
   "use strict";
   NPDevViews.registerModule("home", function (host) {
     const {
-      HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, panelSectionRef, refreshHome, sectionId, state
+      HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, openRecordById, panelSectionRef, refreshHome,
+      sectionId, state
     } = host;
 
     var MAX_TILES = 8;
@@ -35,6 +39,7 @@
     // "Show all N" is a per-visit choice: it survives re-renders while Home stays open, nothing is stored.
     var expanded = false;
     var tasks = { loaded: false, loading: false, count: 0, overdue: 0 };
+    var notices = { loaded: false, loading: false, unread: 0 };
     // The dashboard's card host survives re-renders of Home (render() rebuilds the page often), so the gadgets' queries
     // run once per visit; showHome() calls resetDashboard() so each visit shows fresh numbers.
     var dashboardHost = null;
@@ -75,10 +80,13 @@
      *   permissions,               /api/me/permissions answer or null (unknown: never hide on a guess)
      *   panelStates,               { <conceptName>: { loading, loadError, offlineEmpty, countKnown, totalElements, ... } }
      *   tasks,                     { count, overdue } or null (not loaded / none declared)
+     *   notifications,             { unread } or null (not loaded / the model binds no notify capability)
      *   recents,                   NPDevShell.recentItems(): [{ label, href }]
+     *   recentRecords,             NPDevShell.recentRecords(): [{ concept, id, label }]
+     *   conceptByName,             { <conceptName>: manifest concept } (to drop records of concepts the account cannot list)
      *   expanded                   show every tile instead of the first MAX_TILES
      * }
-     * -> { title, total, tiles[], overflow, expanded, attention[], recents[], emptyAll, firstTile }
+     * -> { title, total, tiles[], overflow, expanded, attention[], recents[], recentRecords[], emptyAll, firstTile }
      * Defence in depth: a screen whose concept is an admin/platform one, or whose list the permissions refuse, is
      * dropped here even if the caller listed it. */
     function buildHomeModel(input) {
@@ -112,6 +120,10 @@
       if (taskInfo && taskInfo.count > 0) {
         attention.push({ kind: "tasks", count: taskInfo.count, overdue: taskInfo.overdue || 0, href: TASKS_PAGE });
       }
+      var noticeInfo = input.notifications;
+      if (noticeInfo && noticeInfo.unread > 0) {
+        attention.push({ kind: "notifications", count: noticeInfo.unread });
+      }
       all.forEach(function (tile) {
         if (tile.state === "failed") {
           attention.push({ kind: "loadFailed", name: tile.label, conceptName: tile.conceptName, key: tile.key });
@@ -134,6 +146,21 @@
         recents.push({ label: tile.label, href: tile.href });
       });
 
+      var recentRecords = [];
+      var conceptByName = input.conceptByName || {};
+      (input.recentRecords || []).forEach(function (entry) {
+        if (recentRecords.length >= MAX_RECENTS || !entry || !entry.concept || !entry.id) { return; }
+        var concept = conceptByName[entry.concept];
+        if (!concept || concept.admin || !allowsList(input.permissions, concept)) { return; }
+        recentRecords.push({
+          key: entry.concept + ":" + entry.id,
+          conceptName: entry.concept,
+          conceptLabel: concept.displayName || entry.concept,
+          id: String(entry.id),
+          label: String(entry.label || entry.id)
+        });
+      });
+
       var conceptTiles = all.filter(function (tile) { return tile.kind === "concept"; });
       var isExpanded = Boolean(input.expanded);
       return {
@@ -144,6 +171,7 @@
         expanded: isExpanded,
         attention: attention,
         recents: recents,
+        recentRecords: recentRecords,
         emptyAll: conceptTiles.length > 0 && conceptTiles.every(function (tile) { return tile.state === "ready" && tile.count === 0; }),
         firstTile: all.length ? all[0] : null
       };
@@ -152,7 +180,11 @@
     function collectInput(groups, withRecents) {
       var manifest = state.manifest || {};
       var conceptByHash = {};
-      (manifest.concepts || []).forEach(function (concept) { conceptByHash[sectionId(concept)] = concept; });
+      var conceptByName = {};
+      (manifest.concepts || []).forEach(function (concept) {
+        conceptByHash[sectionId(concept)] = concept;
+        conceptByName[concept.conceptName] = concept;
+      });
       // An aggregate's Workbench entry is the screen for its root concept: the tile counts that concept.
       (manifest.panels || []).forEach(function (panelMeta) {
         if (panelMeta.navEntry === true && panelMeta.workbenchUrl && panelMeta.concept) {
@@ -164,6 +196,10 @@
       if (withRecents && window.NPDevShell && typeof window.NPDevShell.recentItems === "function") {
         try { recents = window.NPDevShell.recentItems() || []; } catch (ignored) { recents = []; }
       }
+      var recentRecords = [];
+      if (withRecents && window.NPDevShell && typeof window.NPDevShell.recentRecords === "function") {
+        try { recentRecords = window.NPDevShell.recentRecords() || []; } catch (ignored) { recentRecords = []; }
+      }
       return {
         title: NPDevI18n.t("app.nav.home", "Home"),
         groups: groups,
@@ -171,7 +207,10 @@
         permissions: state.permissions,
         panelStates: state.panels,
         tasks: tasks.loaded ? { count: tasks.count, overdue: tasks.overdue } : null,
+        notifications: notices.loaded ? { unread: notices.unread } : null,
         recents: recents,
+        recentRecords: recentRecords,
+        conceptByName: conceptByName,
         expanded: expanded
       };
     }
@@ -225,7 +264,35 @@
       return section;
     }
 
+    // F9 (N2 slice 3): the unread count the bell shows, read once per Home visit (best effort, like the bell itself).
+    function loadHomeNotifications() {
+      var collab = state.manifest && state.manifest.collaboration;
+      if (!collab || !collab.notifications || notices.loading) { return; }
+      notices.loading = true;
+      fetchJson("/api/notifications/unread-count", { method: "GET", headers: headers() }).then(function (body) {
+        notices.unread = body && typeof body.count === "number" ? body.count : 0;
+      }).catch(function () {
+        notices.unread = 0;
+      }).then(function () {
+        notices.loaded = true;
+        notices.loading = false;
+        refreshHome();
+      });
+    }
+
+    // Opens the top bar's bell panel (collab/bell.js). The click must not reach the document listener that closes
+    // the panel on an outside click, or the panel would open and close in the same click.
+    function openBell(event) {
+      var bell = document.querySelector(".npdev-shell-topbar .npdev-shell-bell");
+      if (!bell) { return; }
+      if (event) { event.stopPropagation(); event.preventDefault(); }
+      var panel = document.querySelector(".npdev-shell-bell-panel");
+      if (!panel || panel.hidden) { bell.click(); }
+      bell.focus();
+    }
+
     function loadHomeTasks() {
+      loadHomeNotifications();
       var collab = state.manifest && state.manifest.collaboration;
       if (!collab || !collab.humanTasks || tasks.loading) { return; }
       tasks.loading = true;
@@ -329,6 +396,13 @@
           if (item.overdue > 0) {
             row.appendChild(element("span", "np-home-flag", NPDevI18n.t("views.home.attentionOverdue", "{count} overdue", { count: item.overdue })));
           }
+        } else if (item.kind === "notifications") {
+          var open = element("button", "np-home-link np-home-link-button",
+            NPDevI18n.t("views.home.attentionNotifications", "{count} unread notification(s)", { count: item.count }));
+          open.type = "button";
+          open.dataset.homeKey = "notifications";
+          open.addEventListener("click", openBell);
+          row.appendChild(open);
         } else {
           row.appendChild(element("span", "np-home-attention-text", NPDevI18n.t("views.home.attentionLoadFailed", "{name} could not be loaded.", { name: item.name })));
           var retry = element("button", "np-home-retry", NPDevI18n.t("app.list.retry", "Try again"));
@@ -371,19 +445,38 @@
 
     function renderRecent(model) {
       var section = block("np-home-recent-title", NPDevI18n.t("views.home.recentTitle", "Recent"), "np-home-recent");
-      if (!model.recents.length) {
+      if (!model.recents.length && !model.recentRecords.length) {
         section.appendChild(element("p", "np-home-calm", NPDevI18n.t("views.home.recentNone", "Nothing opened yet. Pick a screen from the menu.")));
         return section;
       }
-      var list = element("ul", "np-home-list np-home-recent-list");
-      model.recents.forEach(function (recent) {
-        var row = element("li");
-        var link = element("a", "np-home-link", recent.label);
-        link.href = recent.href;
-        row.appendChild(link);
-        list.appendChild(row);
-      });
-      section.appendChild(list);
+      if (model.recents.length) {
+        var list = element("ul", "np-home-list np-home-recent-list");
+        model.recents.forEach(function (recent) {
+          var row = element("li");
+          var link = element("a", "np-home-link", recent.label);
+          link.href = recent.href;
+          row.appendChild(link);
+          list.appendChild(row);
+        });
+        section.appendChild(list);
+      }
+      if (model.recentRecords.length) {
+        section.appendChild(element("h4", "np-home-group-title", NPDevI18n.t("views.home.recentRecordsTitle", "Records you opened")));
+        var records = element("ul", "np-home-list np-home-recent-records");
+        model.recentRecords.forEach(function (entry) {
+          var row = element("li");
+          var open = element("button", "np-home-link np-home-link-button", entry.label);
+          open.type = "button";
+          open.dataset.homeKey = "record-" + entry.key;
+          open.setAttribute("aria-label", NPDevI18n.t("views.home.recentRecordOpen", "Open {record} ({concept})",
+            { record: entry.label, concept: entry.conceptLabel }));
+          open.addEventListener("click", function () { openRecordById(entry.conceptName, entry.id); });
+          row.appendChild(open);
+          row.appendChild(element("span", "np-home-tile-note np-home-record-concept", entry.conceptLabel));
+          records.appendChild(row);
+        });
+        section.appendChild(records);
+      }
       return section;
     }
 

@@ -1,0 +1,27 @@
+{
+  "scenarioName": "reference-combobox-golden-scenario",
+  "targetPath": "/npdev-business-ui/",
+  "options": { "headless": true, "screenshots": "always", "collectDomOnFailure": true, "viewport": { "width": 1400, "height": 900 } },
+  "variables": {},
+  "steps": [
+    { "action": "goto", "url": "$targetUrl" },
+    { "action": "waitForSelector", "selector": "#apiKey", "state": "visible" },
+    { "action": "fill", "selector": "#apiKey", "valueFromCredential": "apiKey" },
+    { "action": "reload" },
+    { "action": "waitForSelector", "selector": "#concept-WidgetOrder", "state": "visible", "label": "Signed in (the sample lands on its admin.defaultRoute)" },
+    { "action": "evaluate", "name": "seed_entry", "script": "var key = localStorage.getItem('npdev.businessUi.apiKey') || localStorage.getItem('npdev.ui.apiKey'); return fetch('/api/concepts/widget_catalog_entries', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': key, 'X-NPDev-Request': '1' }, body: JSON.stringify({ sku: '$entryLabel', displayName: '$entryLabel', discontinued: false, unitPrice: 1 }) }).then(function (r) { if (r.status >= 300) { throw new Error('seed catalog entry: HTTP ' + r.status); } return r.status; });", "label": "Seed the record the combobox will find (N1 golden routine)" },
+    { "action": "evaluate", "name": "open_price_list", "script": "window.location.hash = '#concept-WidgetPriceListEntry'; return window.location.hash;", "label": "Open the price-list screen by hash" },
+    { "action": "waitForSelector", "selector": "#concept-WidgetPriceListEntry", "state": "visible", "label": "The price-list screen is shown" },
+    { "action": "click", "selector": "#concept-WidgetPriceListEntry .panel-actions button.primary", "label": "New price-list entry" },
+    { "action": "waitForSelector", "selector": ".ref-combobox:has(input[type=\"hidden\"][name=\"catalogEntryId\"]) input[role=\"combobox\"]", "state": "visible", "label": "A single reference is a WAI-ARIA combobox, not a read-only box with Browse" },
+    { "action": "fill", "selector": ".ref-combobox:has(input[type=\"hidden\"][name=\"catalogEntryId\"]) input[role=\"combobox\"]", "value": "$entryLabel", "label": "Type to search the catalog entries" },
+    { "action": "waitForSelector", "selector": ".ref-combobox:has(input[type=\"hidden\"][name=\"catalogEntryId\"]) [role=\"option\"]", "state": "visible", "label": "The typed text lists matching catalog entries as options" },
+    { "action": "assertTextContains", "selector": ".ref-combobox:has(input[type=\"hidden\"][name=\"catalogEntryId\"]) [role=\"listbox\"]", "text": "$entryLabel", "label": "The seeded entry is found by its label (a pushed-down where clause, not a page of 20)" },
+    { "action": "evaluate", "name": "aria_contract", "script": "var input = document.querySelector('.ref-combobox:has(input[type=\"hidden\"][name=\"catalogEntryId\"]) input[role=\"combobox\"]'); if (input.getAttribute('aria-expanded') !== 'true') { throw new Error('aria-expanded should be true while the list is open'); } var list = document.getElementById(input.getAttribute('aria-controls')); if (!list || list.getAttribute('role') !== 'listbox') { throw new Error('aria-controls must name the listbox'); } return true;", "label": "Open list: aria-expanded=true and aria-controls names the listbox" },
+    { "action": "press", "selector": ".ref-combobox:has(input[type=\"hidden\"][name=\"catalogEntryId\"]) input[role=\"combobox\"]", "key": "ArrowDown", "label": "Arrow onto the first option" },
+    { "action": "press", "selector": ".ref-combobox:has(input[type=\"hidden\"][name=\"catalogEntryId\"]) input[role=\"combobox\"]", "key": "Enter", "label": "Enter picks it (and does not submit the form)" },
+    { "action": "evaluate", "name": "picked", "script": "var wrap = document.querySelector('.ref-combobox:has(input[type=\"hidden\"][name=\"catalogEntryId\"])'); var hidden = wrap.querySelector('input[type=\"hidden\"]'); var input = wrap.querySelector('input[role=\"combobox\"]'); if (!hidden.value) { throw new Error('no id was committed'); } if (input.value.indexOf('$entryLabel') < 0) { throw new Error('the box shows ' + input.value + ', not the picked label'); } if (input.getAttribute('aria-expanded') !== 'false') { throw new Error('the list should close on pick'); } if (!document.querySelector('.modal-root form, form')) { throw new Error('the form was submitted by Enter'); } return true;", "label": "The id is committed, the label is shown and the list is closed" },
+    { "action": "screenshot", "name": "reference_combobox_picked" },
+    { "action": "collect", "what": ["console", "pageErrors"] }
+  ]
+}

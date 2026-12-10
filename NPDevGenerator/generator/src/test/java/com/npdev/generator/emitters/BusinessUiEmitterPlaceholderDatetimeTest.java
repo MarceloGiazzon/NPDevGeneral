@@ -121,7 +121,7 @@ class BusinessUiEmitterPlaceholderDatetimeTest {
         assertTrue(js.contains("datetimeLocalValue, datetimeLocalToInstant,"), "app.js needs the save-side helper");
 
         String app = Files.readString(find(out, "app.js")).replace("\r\n", "\n");
-        assertTrue(app.contains("const { createInput, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module(\"formInputs\""));
+        assertTrue(app.contains("const { createInput, createReferenceCombobox, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module(\"formInputs\""));
         assertTrue(app.contains("control.type === \"datetime-local\" ? text(datetimeLocalToInstant(control)).trim()"),
                 "submitForm must read a datetime-local control through the converter, not control.value");
     }

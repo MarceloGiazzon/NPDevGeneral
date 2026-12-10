@@ -6,6 +6,62 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-10 — business UI list (F3): a single reference column has its own filter, the reference combobox
+
+A single (N:1/1:1) reference column now shows a filter under "Filters" even though its manifest `filterable` flag stays false (that flag also feeds the server's free-text and global search, where an id has no place): the control is the form's reference combobox without Browse, its operators are `=` / `≠`, and picking a record sends `where=<field>:eq:<id>`; the active-filter summary shows the record's label. A routine that counted filter controls per row now finds one more per reference column.
+
+## 2026-12-10 — business UI (F8, F10): recents belong to the signed-in account, and Home lists the records you opened
+
+With an account signed in, the shell's recent screens move from the browser-wide `localStorage` key `npdev.shell.recentItems` (now removed on first use) to `npdev.offline.v1:recent:<tenant>|<actor>`, and the records opened in the detail view are kept under `npdev.offline.v1:recentRecords:<tenant>|<actor>` (concept, id and the label the detail showed, at most 10). Both are wiped at sign-out and when a different account signs in, like the offline cache. Home shows the records under "Records you opened"; clicking one reads it again from the server. An app with no account keeps the old browser-wide key and has no record list.
+
+## 2026-12-10 — business UI form (F11, REG-372): a `linkWithoutRead` reference can take a pasted id
+
+A single reference declaring `reference.linkWithoutRead` now carries `linkWithoutRead: true` in the generated UI manifest (only that field: other manifests are byte-identical). The form keeps the picker and adds "Paste an id instead" (`panels.form.linkByIdToggle`), which swaps it for a text box under the same field name; when `/api/me/permissions` says the account may not list the target at all, the field is that box from the start.
+
+## 2026-12-10 — business UI (F2): reference select / multiselect / image-select list every option up to 1,000
+
+These widgets asked for `size=200` and the CRUD controller serves at most 100, so every list past 100 options was cut in silence. They now page through `fetchReferenceOptionRows` (pages of 100, up to 1,000 rows) and say "Showing the first N of T" when the list is longer.
+
+## 2026-12-10 — experiences (F4): a reference field on a `form` screen is a choice of the target's records
+
+`screens[].fieldMeta.<field>.reference = {endpoint, valueField, displayField}` (plus `linkWithoutRead` when declared) is emitted for a single reference; the experience form renders a `<select>` of the target's records (up to 500, sorted by the display field) and falls back to an id box with a note when the list is refused. The experience client budget in `check-experience-client.py` rises from 120 to 122 KB.
+
+## 2026-12-10 — generated apps (F5e): an error Tomcat answers by itself shows the app's own error page
+
+`com.finalexec.config.BrandedErrorPageConfig` installs `BrandedErrorReportValve` as the embedded Tomcat host's error report valve: a request refused before Spring sees it (e.g. `/%00`) now gets `static/error/4xx.html` (or `404.html` / `5xx.html`) instead of Tomcat's "HTTP Status 400 – Bad Request" page, with no server name and no exception report.
+
+## 2026-12-10 — Store catalogue (F12): built from the packs the generator found, also in isolated runtimes
+
+`PackCatalogEmitter.emit` takes the platform packs directory `GeneratorMain` already resolved (CWD, then `--runtimeHostTemplate`), so an app generated from AppGen's isolated generator-runtime lists the built-in packs in its Store instead of `discoverable: false` and an empty list.
+
+## 2026-12-09 — named queries: a value that does not fit a declared `integer`/`decimal`/`boolean` parameter is a 400
+
+`NamedQueryBinding.bind` (the `/api/queries/{name}` endpoint and list-report documents) now refuses `?top=abc` for an `integer` parameter (also `decimal`/`number` for non-numbers and `boolean` for anything but true/false) with `400 "Query parameter 'top' must be a whole number."`; before, coercion was by shape only, the text stayed a string and the request failed later in the store as a 500. `string`, `date`, `uuid` and other declared types keep the shape rule.
+
+## 2026-12-09 — workbench page: a refused read (other 4xx) says "This could not be loaded", like the shell
+
+The workbench page's own `renderReadFailure` answered every non-403/401 failure with `shell.state.readFailed` ("Try again in a moment"); a 4xx other than 401/403 now shows `shell.state.readRejected`, as the shell's state helper does. The two copies are pinned by twin-pair rule `workbench-read-failure-twin`.
+
+## 2026-12-09 — business UI list (T3): column filters sit behind a "Filters" button
+
+The per-column filter row of a record list is `hidden` until the toolbar's `.column-filters-toggle` button (catalogue id `app.filter.columnFilters`, "Filters"/"Filtros") is pressed. A browser routine or test that types into a column filter must click that button first.
+
+## 2026-12-09 — business UI (T4): dates in the list and the detail follow the person's language
+
+Date and date-time values in a record list and in the detail view are formatted with `Intl.DateTimeFormat` in the language in force (`NPDevI18n.language()`), no longer as the stored ISO text. A routine that matched the raw `2026-12-09` text in a cell must match the formatted value or read the cell's data attribute instead.
+
+## 2026-12-09 — business UI (C2): enum status badges use one class set chosen by `badgeHint`
+
+An enum option with a `badgeHint` renders as `span.enum-badge.enum-badge--<tone>` (`positive`, `negative`, `warning`, `info`, `neutral`, chosen by `badgeTone`) plus `badge-<hint-slug>`; the earlier ad-hoc colour classes are gone. Custom CSS that styled a badge by its old class must target `.enum-badge--<tone>`.
+
+## 2026-12-09 — auth pages (C5): sign-in, change-password, reset-password, invite-user and security share one themed style
+
+Those five pages no longer carry their own colours: they use the shared `body.npa` block of `/np-page.css` and the theme tokens, so they follow the app theme and "Auto" follows the operating system's dark mode. Per-page `<style>` colour overrides written against the old markup no longer apply.
+
+## 2026-12-09 — peripheral pages (LOTE 3): the app-tree page follows the app theme, and the verification and widget-catalogue pages are translated
+
+The app-tree page lost its own dark default and the `npdev-tree-theme` `localStorage` key: it uses the app's theme and Display choice like every other page. The verification and widget-catalogue pages now read their texts from the i18n catalogue (`verification.*`, `widgetcatalog.*`) and show in Portuguese when that is the language in force; a routine that matched their English labels on a Portuguese app must match the translated text. The tools in `englishOnlyDeveloperTools` (`scripts/policy/ui-i18n-policy.json`, e.g. model authoring and the app tree) stay English.
+
 ## 2026-12-09 — kernel: `SignatureCapability` is implemented and its Java signature is typed
 
 `com.npdev.kernel.ports.SignatureCapability` (`Object sign(Object)` / `Object verify(Object)`, a reserved placeholder with no implementer) is now `SignedDocument sign(SignatureRequest)` / `SignatureVerdict verify(Object, SignedDocument, String)`, and the catalogue contract's argument/result names are `sign(document, signer) -> signature`, `verify(document, signature) -> verdict` (were `document -> signedDocument`, `signedDocument -> verificationResult`). Nothing implemented or called the old shape. The new adapter `signature-inproc` (capability `signature`) is registered in both plugin manifests and both binding files (REG-383).

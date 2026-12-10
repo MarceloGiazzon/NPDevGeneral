@@ -49,6 +49,7 @@
   "views.home.attentionNone": "Nothing needs your attention right now.",
   "views.home.attentionTasks": "{count} task(s) waiting for you",
   "views.home.attentionOverdue": "{count} overdue",
+  "views.home.attentionNotifications": "{count} unread notification(s)",
   "views.home.attentionLoadFailed": "{name} could not be loaded.",
   "views.home.dataTitle": "Your data",
   "views.home.dataRowScoped": "yours",
@@ -57,5 +58,7 @@
   "views.home.dataEmpty": "There is no data yet. Start with {name}.",
   "views.home.recentTitle": "Recent",
   "views.home.recentNone": "Nothing opened yet. Pick a screen from the menu.",
+  "views.home.recentRecordsTitle": "Records you opened",
+  "views.home.recentRecordOpen": "Open {record} ({concept})",
   "views.home.dashboardTitle": "Your dashboard"
 }

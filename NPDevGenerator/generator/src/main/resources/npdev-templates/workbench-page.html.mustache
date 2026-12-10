@@ -374,7 +374,8 @@
   // B12 (beta 2026-12-08): the same read-failure state the shell gives every other page (this page does not load
   // shell.js, so it is built here with the shell's own classes from shell.css). A 403 is the role's refusal (no retry),
   // a 401 offers sign-in, no HTTP status is a network failure, anything else says so and offers Try again. Text goes
-  // through textContent only.
+  // through textContent only. It is a deliberate twin of shell.js.mustache's renderReadFailure (same i18n ids, same
+  // 4xx/5xx split); twin-pair rule workbench-read-failure-twin keeps the two from drifting (F5c).
   function readJson(r) {
     if (r.ok) { return r.json(); }
     var failure = new Error("HTTP " + r.status);
@@ -393,6 +394,7 @@
     message.textContent = status === 403 ? NPDevI18n.t("shell.state.denied", "You don't have permission to view this.")
       : status === 401 ? NPDevI18n.t("shell.api.sessionExpired", "Your session expired. Sign in again.")
       : status === undefined ? NPDevI18n.t("shell.state.offline", "You're offline. Reconnect to continue.")
+      : status >= 400 && status < 500 ? NPDevI18n.t("shell.state.readRejected", "This could not be loaded.")
       : NPDevI18n.t("shell.state.readFailed", "Could not load this. Try again in a moment.");
     box.appendChild(message);
     if (status === 401) {

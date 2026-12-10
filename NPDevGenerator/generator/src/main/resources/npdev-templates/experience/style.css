@@ -98,6 +98,9 @@ a.row:active, a.row:hover { background: var(--np-row-hover, rgba(11, 95, 255, .0
 input[type="checkbox"].control { width: 28px; min-height: 28px; }
 .field-error { color: var(--np-negative, #b42323); font-size: .85rem; min-height: 0; }
 .field-error:empty { display: none; }
+/* F4: a reference choice that was cut, or that fell back to an id box, says so under the control. */
+.field-note { color: var(--np-text-muted, #5b6470); font-size: .85rem; }
+.field-note:empty { display: none; }
 
 /* buttons */
 .actions { display: grid; gap: 8px; margin-top: 16px; }

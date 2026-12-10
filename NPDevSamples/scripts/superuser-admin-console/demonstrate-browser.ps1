@@ -2,7 +2,13 @@ param(
     [string]$BaseUrl = "http://localhost:8094",
     [string]$ScrapForAIRoot = "",
     [int]$ScraperPort = 3010,
-    [string]$OutputPath = ""
+    [string]$OutputPath = "",
+    # F13 (UI triage item 5): ScrapForAI refuses `evaluate` steps unless the runner is started with them allowed. Turned
+    # on automatically when any routine in browser-routines/ uses one (axe scans, DOM probes); the switch forces it.
+    [switch]$AllowEvaluate,
+    # F13: a routine that visits a missing page on purpose (a 404 proof) logs "status of 404" to the console; with this
+    # switch that line is accepted like the expected 401 burst below. Off by default: a stray 404 stays a failure.
+    [switch]$TolerateNotFound
 )
 
 Set-StrictMode -Version Latest
@@ -64,9 +70,17 @@ $sharedVars = @{
     shippingProjectName = "UITEST-SHIP-$runStamp"
 }
 
+$usesEvaluate = @($routines | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '"action"\s*:\s*"evaluate"' }).Count -gt 0
+if ($usesEvaluate -and -not $AllowEvaluate) {
+    Info "A routine uses an evaluate step: starting ScrapForAI with evaluate allowed."
+}
+$allowedConsole = @("responded with a status of 401")
+if ($TolerateNotFound) { $allowedConsole += "responded with a status of 404" }
+
 Initialize-ScrapForAI -Root $ScrapForAIRoot | Out-Null
 $ctx = Start-ScrapForAI -AppBaseUrl $BaseUrl -Root $ScrapForAIRoot -Port $ScraperPort `
-    -ArtifactDir (Join-Path (Join-Path $buildRoot "scrapforai-artifacts") "superuser-admin-console")
+    -ArtifactDir (Join-Path (Join-Path $buildRoot "scrapforai-artifacts") "superuser-admin-console") `
+    -AllowEvaluate:($AllowEvaluate -or $usesEvaluate)
 
 $results = @()
 try {
@@ -82,7 +96,7 @@ try {
         # takes effect; the routine's own later assertions (nav/data actually rendering) are what
         # prove authentication genuinely succeeded, exactly like the promotion routines already
         # tolerate their own deliberate 400s below.
-        Assert-RoutineGreen -Result $result -Label $name -AllowConsoleErrorSubstrings @("responded with a status of 401") | Out-Null
+        Assert-RoutineGreen -Result $result -Label $name -AllowConsoleErrorSubstrings $allowedConsole | Out-Null
         Save-RoutineEvidence -Result $result -OutDir $evidenceDir -Name $name | Out-Null
         $results += [ordered]@{
             routine     = $name

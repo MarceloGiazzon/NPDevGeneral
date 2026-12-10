@@ -267,6 +267,29 @@ public class BusinessUiHomeViewTest {
                 assert.strictEqual(build(input({ tasks: { count: 0, overdue: 0 } })).attention.length, 0);
                 assert.strictEqual(build(input({ tasks: null })).attention.length, 0);
 
+                // (viii) F9: unread notifications are an attention line after the tasks; nothing at 0 or when not loaded
+                const withNotices = build(input({ tasks: { count: 2, overdue: 0 }, notifications: { unread: 4 } })).attention;
+                assert.deepStrictEqual(withNotices.map(function (a) { return [a.kind, a.count]; }), [["tasks", 2], ["notifications", 4]]);
+                assert.strictEqual(build(input({ notifications: { unread: 0 } })).attention.length, 0);
+                assert.strictEqual(build(input({ notifications: null })).attention.length, 0);
+
+                // (ix) F10: opened records are listed by their stored label, at most 5, and dropped when their concept is
+                // unknown, an admin concept or no longer listable by this account
+                const recIn = input({
+                  recentRecords: [{ concept: "Order", id: "o1", label: "Order 1" }, { concept: "Ghost", id: "g1", label: "x" },
+                    { concept: "Order", id: "o2", label: "Order 2" }],
+                  conceptByName: { Order: mk("Order") }
+                });
+                assert.deepStrictEqual(build(recIn).recentRecords.map(function (r) { return [r.conceptName, r.id, r.label]; }),
+                  [["Order", "o1", "Order 1"], ["Order", "o2", "Order 2"]]);
+                const refused = Object.assign({}, recIn, { permissions: { concepts: { Order: { list: false } } } });
+                assert.strictEqual(build(refused).recentRecords.length, 0);
+                const adminOnly = Object.assign({}, recIn, { conceptByName: { Order: Object.assign(mk("Order"), { admin: true }) } });
+                assert.strictEqual(build(adminOnly).recentRecords.length, 0);
+                const manyRecs = input({ conceptByName: { Order: mk("Order") }, recentRecords: [1, 2, 3, 4, 5, 6, 7].map(function (n) {
+                  return { concept: "Order", id: "o" + n, label: "O" + n }; }) });
+                assert.strictEqual(build(manyRecs).recentRecords.length, 5);
+
                 // an aggregate's Workbench entry counts its root concept and keeps its own href; a panel is a tile without a count
                 const wb = input();
                 wb.groups = [{ label: "Data", items: [{ label: "Orders", hash: "concept-__panel-OrderWorkbench__", href: "/npdev-workbench/OrderWorkbench.html" }, { label: "Dashboard", hash: "concept-__panel-Dash__" }] }];

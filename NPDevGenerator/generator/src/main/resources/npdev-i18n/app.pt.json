@@ -142,6 +142,8 @@
   "app.state.loadingEllipsis": "Carregando…",
   "app.multiselect.none": "(nenhum vinculado)",
   "app.multiselect.loadFailed": "(não foi possível carregar: {reason})",
+  "app.reference.optionsTruncated": "Mostrando os primeiros {shown} de {total}. Use a busca para encontrar os demais.",
+  "app.recentRecords.gone": "Esse registro não existe mais.",
   "app.guard.unsaved": "Você tem alterações não salvas. Descartá-las?",
   "app.guard.keepEditing": "Continuar editando",
   "app.guard.discard": "Descartar",

@@ -1194,6 +1194,24 @@
         "scripts/quality/check-themes.py",
         "NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/DefaultThemeRefreshTest.java"
       ]
+    },
+    {
+      "id": "workbench-read-failure-twin",
+      "citedBy": "F5c",
+      "description": "The workbench page does not load shell.js, so it keeps its own renderReadFailure built with the shell's state classes. Both must answer a failed read the same way (403 denied, 401 sign in, network offline, other 4xx readRejected, 5xx readFailed with Try again): change the ids in only one and the workbench and the rest of the app tell the person different things about the same failure.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "shell.state.readRejected",
+        "shell.state.readFailed",
+        "shell.api.sessionExpired",
+        "shell.state.retry",
+        "shell.state.signIn"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevGenerator/generator/src/main/resources/npdev-templates/shell.js.mustache",
+        "NPDevGenerator/generator/src/main/resources/npdev-templates/workbench-page.html.mustache"
+      ]
     }
   ]
 }

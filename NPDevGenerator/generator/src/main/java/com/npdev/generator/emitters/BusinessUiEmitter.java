@@ -1700,6 +1700,12 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             reference.put("defaultFilterExpression", filterClauses);
         }
         reference.put("filterMode", "bounded-lookup-v1.1");
+        // F11 (REG-372 in the UI): the server lets a writer link a target row it cannot read; the form then offers a
+        // "paste the id" box instead of a list the account is refused. Written only when declared, so every other
+        // manifest is byte-identical.
+        if (field.getReferenceSemantics() != null && field.getReferenceSemantics().isLinkWithoutRead()) {
+            reference.put("linkWithoutRead", true);
+        }
         boolean multiple = (field.getReferenceSemantics() != null && field.getReferenceSemantics().isMultiple())
                 || (field.getPicker() != null && field.getPicker().multiSelect());
         reference.put("multiple", multiple);

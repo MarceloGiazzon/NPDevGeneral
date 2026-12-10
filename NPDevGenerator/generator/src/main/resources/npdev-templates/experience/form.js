@@ -3,6 +3,29 @@
 import { enumText, h, humanize, inputKind, selectFields, validateForm } from "./core.js";
 import { renderActions } from "./actions.js";
 import { pickMap } from "./map.js";
+import { loadRows } from "./api.js";
+
+const REFERENCE_CHOICES = 500;
+
+// F4: a reference is a choice of the target's records (REST list: row access applies); refused -> an id box, said so.
+function referenceControl(ctx, field, meta, props, swap) {
+  const ref = meta.reference;
+  const select = h("select", props, h("option", { value: "", text: NPDevI18n.t("experience.form.choose", "Choose...") }));
+  const note = h("span", { class: "field-note", "aria-live": "polite" });
+  loadRows(ctx.api, { dataUrl: ref.endpoint, orderBy: ref.displayField }, { want: REFERENCE_CHOICES, user: ctx.user }).then(({ rows, truncated }) => {
+    for (const row of rows) {
+      const v = row[ref.valueField], shown = row[ref.displayField];
+      if (v != null && v !== "") select.appendChild(h("option", { value: String(v), text: String(shown == null || shown === "" ? v : shown) }));
+    }
+    if (truncated) note.textContent = NPDevI18n.t("experience.form.choicesTruncated", "Showing the first {count} choices.", { count: rows.length });
+  }).catch(() => {
+    const box = h("input", Object.assign({}, props, { type: "text", autocomplete: "off", placeholder: NPDevI18n.t("experience.form.pasteId", "Paste the id") }));
+    select.replaceWith(box);
+    swap(box);
+    note.textContent = NPDevI18n.t("experience.form.choicesUnavailable", "The list of choices is not available to you: paste the id instead.");
+  });
+  return { el: select, note };
+}
 
 function control(field, meta) {
   const kind = inputKind(meta);
@@ -25,10 +48,18 @@ export function render(ctx) {
   const form = h("form", { class: "form panel", novalidate: true, onsubmit: (e) => e.preventDefault() });
   for (const field of fields) {
     const meta = (screen.fieldMeta || {})[field.value] || {};
-    controls[field.value] = control(field, meta);
+    let hint = null;
+    if (meta.reference && meta.reference.endpoint) {
+      const props = { id: "f-" + field.value, name: field.value, class: "control", required: Boolean(meta.required) };
+      const built = referenceControl(ctx, field, meta, props, (el) => { controls[field.value] = el; });
+      controls[field.value] = built.el;
+      hint = built.note;
+    } else {
+      controls[field.value] = control(field, meta);
+    }
     notes[field.value] = h("span", { class: "field-error", role: "alert" });
     const label = h("label", { class: meta.type === "boolean" ? "form-field inline" : "form-field", for: "f-" + field.value },
-      h("span", { class: "k", text: (field.label || humanize(field.value)) + (meta.required ? " *" : "") }), controls[field.value], notes[field.value]);
+      h("span", { class: "k", text: (field.label || humanize(field.value)) + (meta.required ? " *" : "") }), controls[field.value], hint, notes[field.value]);
     form.appendChild(label);
   }
   // map.pickPoints: tap/drag on a map fills the lat/lng fields above (they stay editable inputs); Leaflet loads only now

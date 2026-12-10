@@ -205,6 +205,7 @@ try {
         "theme-a11y-high-contrast-verify-routine.json" = @{}
         "i18n-pt-verify-routine.json"                  = @{}  # REG-349: leaves the profile as found
         "home-verify-routine.json"                     = @{}  # N2: the Home screen (read-only)
+        "reference-combobox-verify-routine.json"       = @{ entryLabel = "COMBO-ENTRY-$runStamp" }  # N1/F1: the reference combobox
     }
     $routineOrder = @(
         "list-verify-routine.json",
@@ -219,7 +220,8 @@ try {
         "theme-a11y-dark-verify-routine.json",
         "theme-a11y-high-contrast-verify-routine.json",
         "i18n-pt-verify-routine.json",
-        "home-verify-routine.json"
+        "home-verify-routine.json",
+        "reference-combobox-verify-routine.json"
     )
     $routineDir = Join-Path $repoRoot "NPDevSamples\scripts\browser\browser-routines"
     $evidenceDir = Join-Path (Join-Path $outputRoot "RunOutput") "browser"
