@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-10 — Linux plugin sandbox is bubblewrap (rung 4 S1)
+
+The plugin child's OS network/filesystem sandbox on Linux now needs the `bubblewrap` package and unprivileged user namespaces (`apt install bubblewrap`); the old `systemd-run --scope --property=PrivateNetwork` form never launched, so no host had a working sandbox before. Without bubblewrap the app still starts and logs a WARNING. Memory/CPU ceilings are unchanged. See `docs/reference/PLUGIN_SANDBOX.md`.
+
 ## 2026-12-10 — sandbox review D14 (F1, F1b, F3, F6): trusted flow classes, plugin child environment, browser-AI web files
 
 A flow's trusted Java class (`untrustedExtensionEntrypoint`) is now refused at generation when it calls any of `getClass`, `getClassLoader`, `loadClass`, `forName`, `getMethod(s)`, `getDeclaredMethod(s)`, `getField(s)`, `getDeclaredField(s)`, `getConstructor(s)`, `setAccessible`, `invoke*`, `getRuntime`, `getCallerClass`, names a class literal (`X.class`), `StackWalker`, `Module`, `MethodHandle`, `Proxy` and similar (a bare `getClass()` used to slip through), and the generator writes `npdev/plugin-bytecode/trusted-owned-classes.txt` so `PluginBytecodeBootGate` refuses to boot an app whose trusted class bytecode references a forbidden owner (`B30:plugin_bytecode_violation:`). A plugin child process no longer inherits the host environment (allowlist: `PATH`, `SystemRoot`, temp dirs, locale, ...). A web file the browser-AI relay wrote (`browser-ai-code.json`: js/mjs/html/svg) is served with a Content-Security-Policy (`BrowserAiWebCspFilter`, listing `npdev/browser-ai-web-files.txt`): no inline script, same-origin connections only; hand-written pages are untouched. Needs `scripts/runtimehost/sync-runtimehost-libs.ps1 -BuildLocalJars` before regenerating an app.

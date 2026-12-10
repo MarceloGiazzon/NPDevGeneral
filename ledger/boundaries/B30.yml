@@ -190,5 +190,16 @@ codeLinkedNote: >-
   of: Linux, a REQUIRED OS sandbox (a `sandbox=required` mode that refuses boot instead of
   degrading -- not built), and rung 4 (`implementation: code` running on the plugin pool, P4-T5 --
   not built). Until then the relay stays default `never`.
+
+  2026-12-10 (rung 4 S1, sandbox proven for real): the Linux OS sandbox described above (`systemd-run --scope`
+  + `PrivateNetwork=`) NEVER launched on any host -- a scope unit takes resource properties only -- and the
+  service-unit alternative runs but ignores the properties SILENTLY where unprivileged user namespaces are
+  restricted (measured on a GitHub-hosted runner, `.github/workflows/linux-sandbox-proof.yml`). The mechanism is
+  now bubblewrap (`PluginBwrapSandbox`): own network and PID namespaces, a read-only root holding only an
+  allowlist (`PluginSandboxPaths`), `--die-with-parent`; memory/CPU ceilings stay on `systemd-run --scope`.
+  Proven by the `java-proof` CI job (probe program with an unwrapped positive control; a real plugin child
+  completing a real invocation inside the sandbox). Requirement: the `bubblewrap` package and unprivileged user
+  namespaces on the Linux host; without them the limiter logs a WARNING and runs without the sandbox, exactly the
+  residue named above. Docker was not measured. `sandbox=required` (refuse to boot instead of degrading) is rung 4 S2.
 ref: "docs/ACCEPTED_BOUNDARIES.md#B30"
 classification: LIFTED

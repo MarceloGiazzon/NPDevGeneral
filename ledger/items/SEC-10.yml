@@ -169,6 +169,15 @@ detail: |
   instead); verification is the E8 CI job itself going green again on the real GitHub-hosted runner
   that caught this, not a new mock-based unit test.
 
+  2026-12-10 CORRECTION (rung 4 S1; supersedes the 2026-09-06 note above that the sandbox 'degrades where
+  genuinely unsupported and nowhere else'): the mechanism never worked ANYWHERE. A scope unit rejects the
+  execution properties at launch (`Unknown assignment: PrivateNetwork=yes`, reproduced on a hosted runner in both
+  AppArmor settings), so the sandbox was off on every Linux host and the 'real end-to-end proof' this item cites
+  never exercised it. A service unit ignores the properties SILENTLY under the runner's default settings. Replaced by
+  bubblewrap (PluginBwrapSandbox, PluginSandboxPaths) and proven by CI job `java-proof`
+  (.github/workflows/linux-sandbox-proof.yml, red when the sandbox is not real). Lesson: the 2026-09-06 probe ran
+  `/bin/true` under the properties and trusted exit 0 -- a probe must ask the sandboxed process what it SEES.
+
   2026-09-06 SECOND REGRESSION, SAME E8 JOB (a real, pre-existing gap this item's own classpath
   reduction shipped with, unmasked only once the sandbox-crash fix above let the plugin child
   actually start): the child now ran, but died with `NoClassDefFoundError: com/google/common/hash/

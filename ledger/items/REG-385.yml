@@ -1,0 +1,52 @@
+id: REG-385
+title: >-
+  Rung 4: a flow's AI-written Java class runs in the isolated plugin pool, and the in-process path is deleted
+type: FEATURE
+severity: HIGH
+status: OPEN
+opened: 2026-12-10
+source: >-
+  D14 sandbox review (owner-closed as reviewed 2026-12-10): a flow's trusted class (untrustedExtensionEntrypoint,
+  com.npdev.generated.trusted.*) runs IN the app JVM -- no process isolation, no time/memory ceiling, no OS network or
+  filesystem block (review item F2; ledger/boundaries/B30.yml). Owner approved the plan 2026-12-10 (decisions D-R4-1..10, all
+  as recommended). Plan (working state, Portuguese): NPDev_General__OutsideRepo/rung4-isolation-2026-12-10/PLAN.md;
+  S1/S2 impact analysis: same folder, S1-S2-IMPACT.md.
+surface: runtimehost, generator, relay
+files:
+  - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/pluginipc/PluginBwrapSandbox.java
+  - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/pluginipc/PluginSandboxPaths.java
+  - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/pluginipc/PluginLinuxCgroupResourceLimiter.java
+  - .github/workflows/linux-sandbox-proof.yml
+detail: |
+  WHAT. Move the Java class a flow binds (flows[].metadata.untrustedExtensionEntrypoint, what the browser-AI relay writes in
+  `relay.codeFromBrowserAi = all` and what WmsOffice's procedures use) onto the pooled plugin child process, then delete the
+  in-process path. Default-ON for the relay stays blocked until: Linux, a REQUIRED OS sandbox (S2) and this item.
+  OWNER DECISIONS 2026-12-10 (all as recommended): D-R4-1 code flow runs on the pool, in-process deleted; D-R4-2 sandbox=required is the
+  default in prod when code exists and `off` in prod with code is refused; D-R4-3 required in Docker = Linux host/VM only until S7 (docs
+  must say a Docker prod with code REFUSES to boot, not degrades); D-R4-4 saveMany synchronous now (atomic batch later); D-R4-5 keep the 3
+  ctx methods; D-R4-6 no new keyword slot; D-R4-7 flows[].metadata phase 2 postponed; D-R4-8 no owner switch to run unsandboxed code in
+  prod; D-R4-9 relay default per platform+probe; D-R4-10 page JS stays `never`.
+  SLICES. S0 DONE (a4952fb80: reflective-chain policy, bytecode gate on trusted.*, plugin child env allowlist, CSP on relay web files).
+  S1 prove the Linux sandbox -- see PROGRESS. S2 sandbox=required fails closed at boot (NpdevPluginConfig.java:273-289; today any value
+  but "off" is silently "on"). S3 flow code through the pool (the core, L). S4 harden the context + the write-rule test T7/F8. S5 corpus,
+  relay defaults, docs. S6 delete the in-process path. S7 (optional) a sandbox backend that works inside Docker.
+  PROGRESS 2026-12-10 S1. MEASURED, not assumed (workflow runs on a GitHub-hosted Ubuntu runner, probe with an unwrapped positive control
+  and per-action exception reporting): (1) the SEC-10 mechanism `systemd-run --scope --property=PrivateNetwork=...` never launches
+  ("Unknown assignment") in either AppArmor setting, so the sandbox was never on anywhere; (2) a systemd SERVICE unit runs but ignores
+  the properties SILENTLY under the runner's default settings, shares the PID namespace and leaves an orphan unit when its client is
+  killed; (3) bubblewrap isolates for real on the default settings (own net+PID namespaces, only lo, read-only root, host
+  /proc/<pid>/environ not listed) and --die-with-parent kills the child with its parent; it composes with `systemd-run --scope` for the
+  ceilings (memory.max read back inside = 268435456). DONE: PluginBwrapSandbox (argv + a probe that runs INSIDE the sandbox),
+  PluginSandboxPaths (allowlist: JDK + where its symlinks point, each classpath entry, the argfile), the composition and a test seam in
+  PluginLinuxCgroupResourceLimiter, PluginIpcChildProcess passes the allowlist; tests PluginBwrapSandboxTest, PluginLinuxCgroupResourceLimiterWrapTest,
+  PluginSandboxPathsTest, PluginLinuxSandboxProofTest (probe program, listener/secret/pid on the host, die-with-parent) and a real child
+  JVM doing a real IPC invocation inside the sandbox; CI job `java-proof` in .github/workflows/linux-sandbox-proof.yml runs them with
+  NPDEV_REQUIRE_OS_SANDBOX=1 (skip becomes fail) and asserts that none was skipped or missing. Docs: docs/reference/PLUGIN_SANDBOX.md,
+  B30 (ledger + ACCEPTED_BOUNDARIES.md), SEC-10 correction, BREAKING.md. New host requirement: the `bubblewrap` package + unprivileged user
+  namespaces on Linux (without them: WARNING, no sandbox, as before). NOT measured: Docker.
+  KNOWN LIMIT. A fixture that runs the REAL child through PluginProcessResourceLimits.NONE now gets the sandbox (NONE = sandbox ON); a test
+  that needs it off must pass sandboxEnabled=false. The PR gate's pluginipc suite (npdev-pr-gate.yml, classpath under /home/runner/.gradle)
+  is covered by the allowlist (each classpath entry is bound) but was not re-run by this change.
+  DONE WHEN. S1-S6 land (S7 optional): a flow's class with an infinite loop, a huge allocation, deep recursion or System.exit fails that
+  call without taking the app down, a reflective escape is refused, `sandbox=required` refuses to boot where the sandbox is not real, and
+  the in-process path is gone; proven on a real app by run-shell-scenarios + the packaged-app runtime proof.

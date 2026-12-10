@@ -283,10 +283,53 @@ jobs:
         run: |
           ./gradlew --no-daemon --console=plain test             --tests '*PluginLinuxSandboxProofTest'             --tests '*PluginIpcChildProcessLinuxResourceLimitTest.aRealPluginChildCompletesAnInvocationInsideTheOsSandbox'             --tests '*PluginBwrapSandboxTest'             --tests '*PluginLinuxCgroupResourceLimiterWrapTest'             --tests '*PluginSandboxPathsTest'
 
+      # Gradle fails a multi-filter run only when NO filter matches, so a proof test that was renamed, moved or
+      # silently skipped would leave this job green having proved nothing. Count what really executed.
+      - name: Assert the proof tests really executed (none skipped, none missing)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, os, sys
+          import xml.etree.ElementTree as ET
+          root = os.environ["NPDEV_BUILD_ROOT"]
+          minimum = {
+              "PluginLinuxSandboxProofTest": 2,
+              "PluginIpcChildProcessLinuxResourceLimitTest": 1,
+              "PluginBwrapSandboxTest": 7,
+              "PluginLinuxCgroupResourceLimiterWrapTest": 9,
+              "PluginSandboxPathsTest": 5,
+          }
+          seen = {}
+          for path in glob.glob(root + "/**/TEST-*.xml", recursive=True):
+              suite = ET.parse(path).getroot()
+              name = suite.get("name").rsplit(".", 1)[-1]
+              seen[name] = (int(suite.get("tests")), int(suite.get("skipped")),
+                            int(suite.get("failures")) + int(suite.get("errors")))
+          problems = []
+          lines = ["| test class | executed | skipped | failed |", "|---|---|---|---|"]
+          for name, floor in minimum.items():
+              tests, skipped, failed = seen.get(name, (0, 0, 0))
+              lines.append("| %s | %d | %d | %d |" % (name, tests, skipped, failed))
+              if tests < floor:
+                  problems.append("%s executed %d test(s), expected at least %d" % (name, tests, floor))
+              if skipped:
+                  problems.append("%s skipped %d test(s) -- a skipped proof proves nothing" % (name, skipped))
+              if failed:
+                  problems.append("%s has %d failing test(s)" % (name, failed))
+          print("\n".join(lines))
+          with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as summary:
+              summary.write("\n### Proof tests that really executed\n\n" + "\n".join(lines) + "\n")
+          if problems:
+              print("PROOF NOT ESTABLISHED:\n  " + "\n  ".join(problems))
+              sys.exit(1)
+          PY
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sandbox-proof-test-reports
-          path: NPDevRuntimeHost/runtimehost-core/build/reports/tests/test
+          path: |
+            Build/gradle/runtimehost-core/root/test-results/test
+            Build/gradle/runtimehost-core/root/reports/tests
           if-no-files-found: warn
