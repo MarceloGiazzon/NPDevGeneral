@@ -158,7 +158,16 @@ public final class InProcSignatureCapabilityAdapter implements CapabilityAdapter
         if (!SignedDocument.ED25519.equals(signed.algorithm())) {
             return SignatureVerdict.of(SignatureVerdict.ALGORITHM_UNSUPPORTED, signed);
         }
-        PublicKey publicKey = publicKeyFor(signed.keyId());
+        PublicKey publicKey;
+        try {
+            publicKey = publicKeyFor(signed.keyId());
+        } catch (UnreadableKeyException e) {
+            // Fail closed (valid:false), but say why: a corrupt or unreadable key file must not look the same as
+            // "this key was never ours" to the operator.
+            LOG.warning("signature-inproc: public key '" + signed.keyId() + "' could not be read -- verifying as"
+                    + " UNKNOWN_KEY (" + e.getCause().getClass().getSimpleName() + ")");
+            return SignatureVerdict.of(SignatureVerdict.UNKNOWN_KEY, signed);
+        }
         if (publicKey == null) {
             return SignatureVerdict.of(SignatureVerdict.UNKNOWN_KEY, signed);
         }
@@ -236,6 +245,11 @@ public final class InProcSignatureCapabilityAdapter implements CapabilityAdapter
         }
     }
 
+    /**
+     * The public key for {@code keyId}, or {@code null} when the key was never ours (no such file, or a file whose
+     * content is a different key). A key file that exists but cannot be read throws {@link UnreadableKeyException}
+     * instead, so the caller can tell the two apart.
+     */
     private PublicKey publicKeyFor(String keyId) {
         try {
             Keys current = currentKeysIfPresent();
@@ -253,11 +267,16 @@ public final class InProcSignatureCapabilityAdapter implements CapabilityAdapter
                     .generatePublic(new X509EncodedKeySpec(readPem(retired)));
             return keyIdOf(key).equals(keyId) ? key : null;
         } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
-            // Fail closed (the caller answers UNKNOWN_KEY, valid:false), but say why: a corrupt or unreadable key file
-            // must not look the same as "this key was never ours" to the operator.
-            LOG.warning("signature-inproc: public key '" + keyId + "' could not be read -- verifying as UNKNOWN_KEY ("
-                    + e.getClass().getSimpleName() + ")");
-            return null;
+            throw new UnreadableKeyException(e);
+        }
+    }
+
+    /** A key file exists but cannot be read or parsed: distinct from "this key was never ours". */
+    private static final class UnreadableKeyException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        UnreadableKeyException(Exception cause) {
+            super(cause);
         }
     }
 
