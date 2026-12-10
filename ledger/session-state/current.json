@@ -1,18 +1,18 @@
 {
-  "closedAt": "2026-12-10T04:31:22.3189334Z",
+  "closedAt": "2026-12-10T05:47:19.2975185Z",
   "branch": "main",
-  "head": "4dce099e5",
-  "headSubject": "feat(model-map): \"What it becomes\" view + fix RuntimeHost coverage",
-  "summary": "Fixed the sweep finding 319b4873a93a (0e2591fd6, CI 8/8 green). Owner reprioritized (packs/seeds/NPR out, generated-app frontend first): frontend close-out F1-F13 in 98f8647af. Then the owner-chosen 'what a concept becomes' page (ConceptTraceEmitter + ADMIN route + /model-map view, EN/PT) plus the fix for the RuntimeHost coverage that 98f8647af/8f7adfee0 broke in CI Validation (BrandedErrorPageConfigTest), in 4dce099e5.",
-  "nextStep": "Confirm CI green on 4dce099e5 (gh run list --branch main, filter headSha 4dce099e5; NPDev CI Validation was the one that failed before, on RuntimeHost coverage). If red, read gh run view <id> --log-failed and fix. Then ask the owner for the next platform front from section 7 of D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\analise-pendencias-2026-12-10\\ANALISE_PENDENCIAS_2026-12-10.md without packs/seeds: relay calibration with the 7 AIs, D14 sandbox review session, minor decisions (signature briefing, master user, seeder email).",
-  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\concept-trace-2026-12-10\\PLAN.md",
-  "blocked": "Owner: OK to clean 2 local tags (beta1.20, manager-v0.3.0) holding the revoked DeepSeek key; NPR publish/Pages (REG-370) parked by owner priority.",
-  "verified": "Generator full suite green (981+, after fixing one stale assertion); ConceptTraceEmitterTest 3/3; ModelMapControllerTest 5/5 + BrandedErrorPageConfigTest 4/4 in an assembled app; RuntimeHost gate local PASS (coverage 35.4933 > floor 35.2961); runtimehost-core NamedQueryBinding 10/10; experience client 65; NPDevCli model map 18; i18n/csrf/twin-pair/doc checks OK; behaviour probes 171/171 (twice); T1 fast gate PASS (twice); ride-hailing PASS once (8m29s); combobox golden routine green (20 steps, axe 0); live Playwright 32/32 (frontend) and 11/11 (trace view). CI: 0e2591fd6 all 8 green; 8f7adfee0 NPDev CI Validation RED (RuntimeHost coverage, fixed in 4dce099e5); 4dce099e5 CI in progress at close.",
+  "head": "a4952fb80",
+  "headSubject": "feat(security,relay): D14 sandbox fixes, relay calibrate command, signature briefing",
+  "summary": "Session 2026-12-10b. CI green on b17a11c43 (6/6, carries 4dce099e5 coverage fix). Cleaned the 2 local tags with the revoked DeepSeek key (re-fetched clean origin versions, gc; a72721f18 gone). Owner decisions recorded (memory owner-decisions-2026-12-10-minor): signature briefing yes, legal-validity adapter PLAN NOW (REG-384 + OutsideRepo signature-legal-adapter-2026-12-10/PLAN.md), master user = app-builder (set in users.json), seeder stays without e-mail, D14 CLOSED as reviewed (default never; ON only Linux + required sandbox after rung 4). Landed a4952fb80: D14 small fixes (source policy blocks reflective chain PoC, bytecode gate on trusted.* fail-closed, plugin child env allowlist, CSP on relay web/*.js), relay calibration (npdev ai relay calibrate, chars-based measurement, cut-off evidence, Manager 0.13.56 'estimated' label, unbuilt exe), signature briefing + DEPLOYMENT key-rotation paragraph, feature-guide doc-reference fix. Verified: run_selected low 7/7 green (behavior probes, canary+conformance generate, exposure-matrix/ride-hailing, csrf, twin-pair, manager version, panel provenance) after restaging runtimehost jars; overdue adr/concept-map/doc-references OK; module tests per agents. Plans written: OutsideRepo rung4-isolation-2026-12-10/PLAN.md (S1-S6, 13-16 agent-days), relay-calibration-2026-12-10/KIT.md (owner runs), sandbox-review-d14-2026-12-10/DOSSIE.md.",
+  "nextStep": "Confirm CI green on a4952fb80 (gh run list --branch main; NPDev CI Validation + AI Knowledge Gate most at risk: new runtimehost-core tests, twin-pair rules, Manager version bump). If red: gh run view <id> --log-failed and fix. Then ask the owner the rung-4 decisions D-R4-1..10 from D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\rung4-isolation-2026-12-10\\PLAN.md (recommended: approve pool path; start S1 = prove the Linux sandbox in CI) and the REG-384 owner decisions (A1 certificate, TSA, LGPL DSS). Owner runs the relay kit D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\relay-calibration-2026-12-10\\KIT.md, then: python NPDevCli/npdev_cli.py ai relay calibrate --from <kit>. Unverified: slow NPDevCli test_relay_apply tests; Manager exe not rebuilt (0.13.56).",
+  "plan": "",
+  "blocked": "",
+  "verified": "none",
   "dirtyCount": 0,
   "dirtyFiles": [],
   "unpushed": 0,
   "landedCommits": [
-    "4dce099e5 feat(model-map): \"What it becomes\" view + fix RuntimeHost coverage",
-    "8f7adfee0 docs(ledger): session close handoff -- frontend close-out F1-F13 done (98f8647af)"
+    "a4952fb80 feat(security,relay): D14 sandbox fixes, relay calibrate command, signature briefing",
+    "b17a11c43 docs(ledger): session close handoff -- frontend close-out + concept trace page (4dce099e5)"
   ]
 }
