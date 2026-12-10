@@ -1,0 +1,45 @@
+id: REG-384
+title: >-
+  Legally valid signature adapter (ICP-Brasil/eIDAS) for SignatureCapability
+type: FEATURE
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-10
+source: >-
+  Owner decision 2026-12-10, following REG-383 (DONE): the typed SignatureCapability port and the dev adapter
+  signature-inproc (Ed25519, app-local key) exist, but the signature is NOT legally qualified. The production adapter
+  (A1 .pfx / PKCS#11 / remote certificate, CAdES/PAdES, RFC-3161 timestamp) was left as an open owner decision. Plan
+  written 2026-12-10.
+surface: kernel/ports, adapters
+files:
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports/SignatureCapability.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports/SignedDocument.java
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports/SignatureVerdict.java
+  - NPDevKernel/adapters/signature-inproc/src/main/java/com/npdev/adapters/signature/inproc/InProcSignatureCapabilityAdapter.java
+detail: |
+  PLAN (Portuguese, with sources marked web/knowledge/repo): NPDev_General__OutsideRepo/signature-legal-adapter-2026-12-10/PLAN.md
+  (working state, outside the repo).
+  WHAT. A new adapter module NPDevKernel/adapters/signature-x509 (adapterId signature-x509, same port, same operation names, no
+  DSL/schema change) that signs with an X.509 certificate and verifies chain, validity, revocation and timestamp. Generic on
+  purpose: the trust-anchor directory decides the jurisdiction (ICP-Brasil, EU trusted list, Uruguay Ley 18.600 providers).
+  RECOMMENDED STACK. Bouncy Castle (MIT-style licence) for CMS/CAdES, RFC-3161 and OCSP + the JDK KeyStore (PKCS#12) / SunPKCS11
+  + Apache PDFBox (already in the repo via document-render-inproc) for PAdES. EU DSS (LGPL-2.1) only as an optional later
+  dependency after a classpath spike (PDFBox version clash, jakarta). NEVER iText (AGPL-3). Cloud KMS cannot hold an ICP-Brasil
+  qualified key (advanced level only).
+  KEY FINDING. A .pfx in <app>/secrets/signature is ONE certificate per app: an organisation seal (e-CNPJ A1), not a per-person
+  qualified signature (e.g. a doctor's prescription). Per-person qualified signing needs the person's own A3/cloud certificate, so
+  the plan has two paths: (A) the app signs with the organisation certificate; (B) the app VERIFIES a CAdES/PAdES made outside
+  with the person's certificate (cost: zero).
+  SLICES. 0 spike (S); 1 pkcs12 + CAdES-B-B + chain verify + wiring (M); 2 OCSP/CRL (M); 3 RFC-3161 CAdES-B-T (M); 4 verify an
+  external signature + level classification (M); 5 PAdES with PDFBox (M); 6 PKCS#11 (M); 7 ICP-Brasil policy + real-certificate
+  cross-check + docs (M); 8 remote per-person signing / QES (L, out of the first cycle); 9 LT/LTA (L). Separate future item:
+  XML-DSig/XAdES for NF-e.
+  CONTRACT. Prefer no change; additive only: optional SignedDocument.artifact (signed PDF for PAdES), new SignatureVerdict reasons
+  (CERT_UNTRUSTED, CERT_EXPIRED, CERT_REVOKED, REVOCATION_UNKNOWN, TIMESTAMP_INVALID, ...) and an optional level
+  (SIMPLE|ADVANCED|QUALIFIED_ICP|QUALIFIED_EU). Secrets (pfx, password/PIN) only under secrets/ or the environment, never model.json.
+  OWNER DECISIONS. (1) buy or lend one A1 certificate for the final proof (slice 7); (2) which TSA (free for dev, an accredited
+  ICP-Brasil ACT for production); (3) accept LGPL DSS or not after the spike; (4) a lawyer reviews any public "legally valid"
+  wording; (5) priority of remote/QES and NF-e.
+  DONE WHEN. An app built from a model signs a PDF with a test-PKI certificate and verifies chain, revocation and timestamp
+  through the port, proven live with a mutation-red guard; the verdict reports the signature level; slice 7 cross-checked once with
+  a real certificate by the owner.

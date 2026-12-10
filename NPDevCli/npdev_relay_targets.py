@@ -2,8 +2,10 @@
 
 A target profile is a few numbers and one address -- never a separate prompt. It says where to open the chat, how much
 text that chat takes when pasted (`maxPasteChars`: over that, the prompt is offered as a file to attach instead), how
-long its answer may be, and whether it can make files. The numbers are placeholders until the owner's calibration run
-flips `calibrated` for a target, so a caller must treat them as "probably", never as a promise.
+long its answer may be, and whether it can make files. The numbers are estimates until a calibration run measured them:
+`npdev ai relay calibrate --from <kit>` (npdev_relay_calibrate.py) writes `outputBudgetChars`, `maxPasteChars` and
+`calibrated: true` for each target whose run was conclusive. A target with `calibrated: false` is an estimate -- a caller
+must treat its numbers as "probably", never as a promise, and the Manager says "estimated" next to them.
 
 Only https addresses are accepted, and only from this file: the Manager opens a target's `url` and never an address
 that came out of an AI's answer.

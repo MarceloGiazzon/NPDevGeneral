@@ -197,7 +197,7 @@ the comparison, and a pack's comparison can be baked:
 platform made of it -- the routes it is served on (the records API, its own API, its screen),
 every file generated for it with the generator step that wrote it, and who in the model uses
 it (queries, screens, processes, the concepts that point to it). It reads the app's own
-`npdev/concept-trace.json` through the ADMIN-only route, so a shared page says to open the map
+concept trace (written into the app at generation) through the ADMIN-only route, so a shared page says to open the map
 inside the app instead.
 
 **Real app:** `invoice-bonds-demo`.

@@ -510,7 +510,7 @@ def list_sessions() -> dict:
     return {"ok": True, "sessions": [session_summary(s) for s in rs.list_open()]}
 
 
-CSV_COLUMNS = ("date", "target", "plan", "prompt_id", "intent", "round", "prompt_bytes", "paste_ok", "answer_chars", "copy_method",
+CSV_COLUMNS = ("date", "target", "plan", "prompt_id", "intent", "round", "prompt_chars", "paste_ok", "answer_chars", "model_chars", "copy_method",
                "outcome", "findings", "final", "rounds_to_pass", "minutes", "notes")
 # How the answer reached the Manager, in the words the calibration log uses. The clipboard watcher cannot tell the AI's Copy
 # button from a hand-made selection, so it says "clipboard" and the person corrects the row if it matters.
@@ -527,6 +527,36 @@ def _minutes(session: dict):
         return None
 
 
+MAIN_FILES = ("model.json", "pack.json", "npdev-elements.json")
+OUTPUT_BUDGET_MARGIN = 0.8   # the share of a measured size that is promised to a prompt (the cut-off sits above it)
+
+
+def _read_text(path: Path):
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _model_chars(directory: Path, outcome):
+    """The characters of the model the chat WROTE -- what `outputBudgetChars` is a limit on -- not the raw answer, whose markers,
+    fences and prose are not model.json: the biggest block of the answer as it came back (so a pretty-printing done here
+    on the way in never inflates what the chat is credited with). Only an answer that was a model counts: a cut-off one (the
+    block is as far as the chat got: an upper bound) or one whose files were read (written whole: a lower bound); prose, a
+    refusal or a program written instead of the model measure nothing. None when nothing could be measured."""
+    raw = _read_text(directory / "answer-raw.txt")
+    if raw is None:
+        return None
+    if outcome not in CUT_OFF_OUTCOMES:
+        try:
+            stored = json.loads((directory / "result.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not any(f.get("path") in MAIN_FILES for f in stored.get("files") or []):
+            return None
+    return ri.largest_block_chars(raw) or None
+
+
 def _round_rows(session: dict) -> list:
     """One calibration-log row per round of a session. Columns this program cannot know (plan, prompt_id, notes) are left blank
     for the person; `paste_ok` is `yes` when an answer came back for a round that was pasted, `attachment` when it went as a file."""
@@ -538,11 +568,11 @@ def _round_rows(session: dict) -> list:
     for entry in rounds:
         number = entry["round"]
         directory = rs.round_dir(session, number)
-        answer_chars = None
-        try:
-            answer_chars = len((directory / "answer-raw.txt").read_text(encoding="utf-8"))
-        except OSError:
-            pass
+        raw = _read_text(directory / "answer-raw.txt")
+        answer_chars = len(raw) if raw is not None else None
+        # CHARACTERS, like `fits()` (a paste limit is a count of characters; a UTF-8 byte count over-reports every accent).
+        prompt = _read_text(directory / "prompt.txt")
+        prompt_chars = len(prompt) if prompt is not None else None
         codes = []
         try:
             stored = json.loads((directory / "result.json").read_text(encoding="utf-8"))
@@ -552,9 +582,10 @@ def _round_rows(session: dict) -> list:
         delivery = entry.get("delivery")
         rows.append({
             "date": str(session.get("createdAt") or "")[:10], "target": session.get("target"), "plan": "", "prompt_id": "",
-            "intent": session.get("intent"), "round": number, "prompt_bytes": entry.get("promptBytes"),
+            "intent": session.get("intent"), "round": number, "prompt_chars": prompt_chars,
             "paste_ok": "attachment" if delivery == "attachment" else ("yes" if entry.get("outcome") else ""),
-            "answer_chars": answer_chars, "copy_method": COPY_METHOD.get(entry.get("answerSource"), ""),
+            "answer_chars": answer_chars,
+            "model_chars": _model_chars(directory, entry.get("outcome")) if entry.get("outcome") else None, "copy_method": COPY_METHOD.get(entry.get("answerSource"), ""),
             "outcome": entry.get("outcome") or "", "findings": " ".join(codes), "final": final,
             "rounds_to_pass": passed_at if passed_at else "", "minutes": _minutes(session), "notes": "",
         })
@@ -563,14 +594,23 @@ def _round_rows(session: dict) -> list:
 
 def stats() -> dict:
     """What the conversations on this computer say about each chat AI: the log rows for the calibration run (ACCEPTANCE section C),
-    and, per target, how many conversations passed, how many rounds they took, the largest prompt that got an answer and the
-    largest complete answer. Read-only, from the stored sessions; nothing here is sent anywhere."""
+    and, per target, how many conversations passed, how many rounds they took, the largest prompt that got an answer (in
+    characters) and what the answers say about the output limit. Read-only, from the stored sessions; nothing here is sent anywhere.
+
+    The output evidence is in characters of the MODEL (what `outputBudgetChars` means), not of the raw answer:
+      largestCompleteModelChars  the biggest model any complete answer carried (READY or not: it was written whole) -- a floor
+      smallestCutOffModelChars   the smallest a TRUNCATED/ELIDED answer was before it stopped -- a ceiling (`cutOffAnswers` of them)
+      outputEvidence             the number the suggestion rests on: the ceiling when there is one, else the floor; `unstable`
+                                 when a complete answer was bigger than a cut-off one (the chat is not consistent)
+      suggestedOutputBudgetChars OUTPUT_BUDGET_MARGIN x that number
+    `largestReadyAnswer` (the whole raw answer of a READY round) stays for the reader who wants it; it is no longer the base."""
     rows, by_target = [], {}
     for session in rs.list_all():
         session_rows = _round_rows(session)
         rows.extend(session_rows)
         t = by_target.setdefault(session.get("target"), {"target": session.get("target"), "conversations": 0, "passed": 0, "roundsToPass": [],
-                                                           "outcomes": {}, "largestPromptWithAnAnswer": 0, "largestReadyAnswer": 0})
+                                                           "outcomes": {}, "largestPromptWithAnAnswer": 0, "largestReadyAnswer": 0,
+                                                           "largestCompleteModelChars": 0, "cutOffAnswers": 0, "cutOffSizes": []})
         if not session["rounds"]:
             continue
         t["conversations"] += 1
@@ -580,16 +620,33 @@ def stats() -> dict:
         for row in session_rows:
             if row["outcome"]:
                 t["outcomes"][row["outcome"]] = t["outcomes"].get(row["outcome"], 0) + 1
-                if row["paste_ok"] == "yes" and row["prompt_bytes"]:
-                    t["largestPromptWithAnAnswer"] = max(t["largestPromptWithAnAnswer"], row["prompt_bytes"])
+                if row["paste_ok"] == "yes" and row["prompt_chars"]:
+                    t["largestPromptWithAnAnswer"] = max(t["largestPromptWithAnAnswer"], row["prompt_chars"])
                 if row["outcome"] == rs.READY_OUTCOME and row["answer_chars"]:
                     t["largestReadyAnswer"] = max(t["largestReadyAnswer"], row["answer_chars"])
+                if row["outcome"] in CUT_OFF_OUTCOMES:
+                    t["cutOffAnswers"] += 1
+                    if row["model_chars"]:
+                        t["cutOffSizes"].append(row["model_chars"])
+                elif row["model_chars"]:
+                    t["largestCompleteModelChars"] = max(t["largestCompleteModelChars"], row["model_chars"])
     summary = []
     for t in by_target.values():
         rounds = t.pop("roundsToPass")
+        cut_sizes = t.pop("cutOffSizes")
         t["averageRoundsToPass"] = round(sum(rounds) / len(rounds), 2) if rounds else None
         t["passedInTwoRoundsOrFewer"] = sum(1 for r in rounds if r <= 2)
-        t["suggestedOutputBudgetChars"] = int(t["largestReadyAnswer"] * 0.8) if t["largestReadyAnswer"] else None
+        t["smallestCutOffModelChars"] = min(cut_sizes) if cut_sizes else None
+        complete = t["largestCompleteModelChars"] or None
+        if t["smallestCutOffModelChars"]:
+            evidence = {"basis": "cut-off", "chars": t["smallestCutOffModelChars"],
+                        "unstable": bool(complete and complete >= t["smallestCutOffModelChars"])}
+        elif complete:
+            evidence = {"basis": "largest-complete", "chars": complete, "unstable": False}
+        else:
+            evidence = None
+        t["outputEvidence"] = evidence
+        t["suggestedOutputBudgetChars"] = int(evidence["chars"] * OUTPUT_BUDGET_MARGIN) if evidence else None
         summary.append(t)
     summary.sort(key=lambda t: str(t["target"]))
     rows.sort(key=lambda r: (r["date"], str(r["target"]), r["round"]))

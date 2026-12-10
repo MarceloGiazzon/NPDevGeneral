@@ -202,6 +202,14 @@ sections:
     (`limit`, `maxKm`, `speedKmh`, `excludeIds` optional; `excludeIds` = ids already tried) returns `{found, id, distanceKm, etaMinutes, withinCount, ranked:[{id,distanceKm,etaMinutes}]}`,
     nearest first; with no candidate `found` is false (never an error). Straight-line distance, not road distance.
 
+    **Sign and verify a document (built in, no code): the `signature` capability.** Declare
+    `{"name":"signature","type":"SignatureCapability","adapter":"signature-inproc","operations":["sign","verify"]}`.
+    The document is text, a JSON object/row, or a `documentRender` result. `sign` takes `{"document":..,"signer":..}` (`signer` optional, defaults to the logged-in user)
+    and returns the signature map to store: `{"type":"capabilityCall","capability":"signature","operation":"sign","args":{"document":"$row","signer":"$input.signer"},"target":"sig"}`.
+    `verify` takes the document and that map and returns `{valid, reason}`; a changed document is `valid:false` (`DIGEST_MISMATCH`, `BAD_SIGNATURE`, `UNKNOWN_KEY`, ...), never an error:
+    `{"type":"capabilityCall","capability":"signature","operation":"verify","args":{"document":"$row","signature":"$row.sig"},"target":"verdict"}`, then `{"type":"if","condition":"$verdict.valid","then":[...],"else":[...]}`.
+    It proves this app's own key signed exactly this content; it is not a legally qualified e-signature, and `signedAt` is the app's clock.
+
     **Your own code (a custom capability).** For logic no built-in has (surge pricing, scoring):
     `"capabilities":[{"name":"surge","type":"SurgeCapability","adapter":"plugin:java-source","operations":["multiplier"]}]`, and two files:
     `<app>/capabilities/surge/src/main/java/<pkg>/SurgeCapability.java` (a plain class with a public no-arg constructor;

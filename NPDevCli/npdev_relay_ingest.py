@@ -186,6 +186,17 @@ def split_unfenced(text: str) -> list[Block]:
     return blocks
 
 
+def largest_block_chars(raw: str) -> int:
+    """Characters in the biggest block (fenced, else bare JSON object) of an answer, 0 when it has none.
+
+    This is what a cut-off answer can still tell us about the chat's output limit: `ingest_text` returns no files for a
+    TRUNCATED/ELIDED answer, but the text the AI managed to write before it stopped is right here. Fences, NPDEV markers
+    and prose around the block are not counted -- they are not model.json."""
+    text, _ = normalize_text(raw)
+    blocks = split_fenced(text.split("\n")) or split_unfenced(text)
+    return max((len(b.body) for b in blocks), default=0)
+
+
 def resolve_labels(blocks: list[Block], lines: list[str]) -> None:
     file_marks = [(idx, m.group(1)) for idx, line in enumerate(lines) for m in [FILE_RE.match(line)] if m]
     prev_end = -1

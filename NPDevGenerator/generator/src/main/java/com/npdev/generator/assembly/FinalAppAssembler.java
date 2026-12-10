@@ -209,7 +209,48 @@ public final class FinalAppAssembler {
                 .resolve("resources")
                 .resolve("static");
         CopyStats stats = copyTree(options.webAssetsRoot(), staticDir, CopyMode.WEB_ASSETS, options);
+        writeBrowserAiWebListing(options, staticDir.getParent());
         return stats.filesCopied();
+    }
+
+    /** Provenance file the relay writes beside the model (twin: npdev_relay_codepolicy.PROVENANCE_FILE). */
+    private static final String BROWSER_AI_PROVENANCE_FILE = "browser-ai-code.json";
+    /** Twin of BrowserAiWebCspFilter.LISTING_RESOURCE (runtimehost-core): the files that get a Content-Security-Policy. */
+    private static final String BROWSER_AI_WEB_LISTING_RESOURCE = "npdev/browser-ai-web-files.txt";
+
+    /**
+     * D14 F6: the static URL paths of the web files a browser AI wrote and the owner accepted
+     * ({@code browser-ai-code.json}, beside the author's {@code web/} directory): script-bearing kinds only
+     * (html/htm/js/mjs/svg). A hand-written page is never listed. Empty when there is no provenance file.
+     */
+    static List<String> browserAiWebPaths(Path webAssetsRoot) throws IOException {
+        Path provenance = webAssetsRoot.toAbsolutePath().normalize().resolveSibling(BROWSER_AI_PROVENANCE_FILE);
+        if (!Files.isRegularFile(provenance)) {
+            return List.of();
+        }
+        JsonNode files = OBJECT_MAPPER.readTree(Files.readString(provenance, StandardCharsets.UTF_8)).path("files");
+        Set<String> paths = new java.util.TreeSet<>();
+        for (JsonNode entry : files) {
+            String path = entry.path("path").asText("").replace('\\', '/');
+            String lower = path.toLowerCase(Locale.ROOT);
+            if (path.startsWith("web/") && path.length() > 4 && !path.contains("..")
+                    && (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".html")
+                    || lower.endsWith(".htm") || lower.endsWith(".svg"))) {
+                paths.add("/" + path.substring(4));
+            }
+        }
+        return List.copyOf(paths);
+    }
+
+    private static void writeBrowserAiWebListing(Options options, Path resourcesDir) throws IOException {
+        Path listing = resourcesDir.resolve(BROWSER_AI_WEB_LISTING_RESOURCE);
+        List<String> paths = browserAiWebPaths(options.webAssetsRoot());
+        if (paths.isEmpty()) {
+            Files.deleteIfExists(listing); // a regeneration after "remove-code" must not keep a stale listing
+            return;
+        }
+        Files.createDirectories(listing.getParent());
+        Files.writeString(listing, String.join("\n", paths) + "\n", StandardCharsets.UTF_8);
     }
 
     /**

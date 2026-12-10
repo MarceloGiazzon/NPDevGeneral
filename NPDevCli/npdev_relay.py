@@ -18,9 +18,12 @@ npdev_relay_engine.py.
   npdev ai relay status  --code C       one conversation, with the last answer's result
   npdev ai relay list                   the open conversations
   npdev ai relay abort   --code C       close a conversation
+  npdev ai relay stats   [--csv|--json]  what the conversations say about each chat AI (sizes in characters)
+  npdev ai relay calibrate --from KIT [--dry-run]
+                         write the limits a calibration run measured into relay-targets.json
 
 Every outcome is a RESULT (exit 0); only a broken invocation (unreadable file, unknown conversation, bad flags)
-is an error (exit 2). Text always travels in files, never on argv (a prompt on a command line shows in process
+is an error (exit 2). The one exception: `calibrate` exits 1 when no target could be written (all refused). Text always travels in files, never on argv (a prompt on a command line shows in process
 listings). Stdlib only.
 """
 from __future__ import annotations
@@ -34,6 +37,7 @@ import npdev_relay_ingest as ingest_mod
 import npdev_relay_prompts as prompts_mod
 import npdev_relay_scrub as scrub_mod
 import npdev_relay_session as sessions
+import npdev_relay_targets as rt
 from npdev_ai_config import AiConfigError
 
 INTENTS = sessions.INTENTS
@@ -125,6 +129,15 @@ def add_arguments(ai_sub) -> None:
     stats.add_argument("--csv", action="store_true", help="One row per round, in the calibration log's column order.")
     json_flag(stats)
 
+    calibrate = rsub.add_parser("calibrate", help="Write the limits a calibration run measured into relay-targets.json (output budget, paste size, calibrated).")
+    calibrate.add_argument("--from", dest="source", required=True, metavar="KIT",
+                           help="The run's folder (answers/ and results.json inside) or its results.json (answers/ beside it).")
+    calibrate.add_argument("--answers", help="The answers folder, when it is not <KIT>/answers.")
+    calibrate.add_argument("--results", help="The results file, when it is not <KIT>/results.json.")
+    calibrate.add_argument("--targets", help="Another relay-targets.json to edit (default: the one next to this program).")
+    calibrate.add_argument("--dry-run", action="store_true", help="Show what would change; write nothing.")
+    json_flag(calibrate)
+
     targets = rsub.add_parser("targets", help="The chat AIs this NPDev knows: where to open each and how much text it takes.")
     json_flag(targets)
 
@@ -148,10 +161,10 @@ def run(args) -> int:
     try:
         handler = {"start": _run_start, "prompt": _run_prompt, "ingest": _run_ingest, "status": _run_status,
                    "list": _run_list, "abort": _run_abort, "apply": _run_apply, "undo": _run_undo,
-                   "targets": _run_targets, "target": _run_target, "stats": _run_stats,
+                   "targets": _run_targets, "target": _run_target, "stats": _run_stats, "calibrate": _run_calibrate,
                    "code-mode": _run_code_mode, "remove-code": _run_remove_code}.get(action)
         if handler is None:
-            raise AiConfigError("npdev ai relay needs a verb: start, prompt, ingest, apply, undo, status, list, abort, targets, target, stats, code-mode or remove-code (see --help)")
+            raise AiConfigError("npdev ai relay needs a verb: start, prompt, ingest, apply, undo, status, list, abort, targets, target, stats, calibrate, code-mode or remove-code (see --help)")
         return handler(args)
     except sessions.SessionNotFound as exc:
         return _fail(args, str(exc))
@@ -421,6 +434,31 @@ def _run_target(args) -> int:
     return 0
 
 
+def _run_calibrate(args) -> int:
+    import npdev_relay_calibrate as calibration
+    try:
+        report = calibration.calibrate(args.source, answers=args.answers, results=args.results, targets=args.targets, dry_run=args.dry_run)
+    except (calibration.CalibrationError, rt.RelayTargetsError) as exc:
+        raise AiConfigError(str(exc)) from None
+    if args.json:
+        _print_json(report)
+        return 0 if report["ok"] else 1
+    for item in report["accepted"]:
+        numbers = ", ".join(f"{k}={v}" for k, v in item["patch"].items() if k != "calibrated")
+        print(f"{item['target']:<15} calibrated  {numbers}")
+    for item in report["refused"]:
+        print(f"{item['target']:<15} REFUSED     " + "; ".join(item["missing"]))
+    for name in report["ignoredFiles"]:
+        print(f"(ignored: {name} is not <target>-<o06|o12|o30|o60|p40|p80>[-n].txt)")
+    if report["diff"]:
+        emit_text(report["diff"])
+    if report["dryRun"]:
+        print("(dry run: nothing written)")
+    for path in report["written"]:
+        print(f"written {path}")
+    return 0 if report["ok"] else 1
+
+
 def _run_stats(args) -> int:
     payload = engine.stats()
     if args.json:
@@ -440,5 +478,7 @@ def _run_stats(args) -> int:
         average = "-" if t["averageRoundsToPass"] is None else t["averageRoundsToPass"]
         print(f"{str(t['target']):<15} {t['passed']}/{t['conversations']} passed  {average} rounds on average  "
               f"{t['passedInTwoRoundsOrFewer']} in two or fewer  largest prompt answered {t['largestPromptWithAnAnswer']}  "
-              f"largest ready answer {t['largestReadyAnswer']}")
+              f"largest complete model {t['largestCompleteModelChars']} chars  cut off {t['cutOffAnswers']}"
+              + (f"  suggested output budget {t['suggestedOutputBudgetChars']}" if t["suggestedOutputBudgetChars"] else "")
+              + ("  (UNSTABLE: a bigger answer got through than one that was cut)" if (t["outputEvidence"] or {}).get("unstable") else ""))
     return 0

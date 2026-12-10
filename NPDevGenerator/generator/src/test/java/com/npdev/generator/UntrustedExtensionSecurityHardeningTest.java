@@ -90,6 +90,179 @@ class UntrustedExtensionSecurityHardeningTest {
                 """);
     }
 
+    /**
+     * D14 F1 (sandbox review 2026-12-10): the policy used to refuse only a QUALIFIED {@code x.getClass()}, so the bare
+     * {@code getClass()} (implicit {@code this}) walked straight to {@code Runtime.exec} through {@code var}-typed
+     * reflection. Every reflective root is now refused by method name, whatever the receiver.
+     */
+    @Test
+    void astPolicyBlocksBareGetClassAndTheReflectiveChainFromTheDossierPoc() throws Exception {
+        assertProcedureRejected("poc-bare-getclass-chain-to-runtime-exec", """
+                import java.util.Map;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) throws Exception {
+                        var cl = getClass().getClassLoader();
+                        var rt = cl.loadClass("java.lang.Runtime");
+                        var r = rt.getMethod("getRuntime").invoke(null);
+                        rt.getMethod("exec", String.class).invoke(r, "id");
+                        return Map.of();
+                    }
+                }
+                """);
+        assertProcedureRejected("bare-getclass-alone", """
+                import java.util.Map;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        var k = getClass();
+                        return Map.of();
+                    }
+                }
+                """);
+        assertProcedureRejected("this-getclass", """
+                import java.util.Map;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        Object k = this.getClass();
+                        return Map.of();
+                    }
+                }
+                """);
+        assertProcedureRejected("class-literal-getclassloader", """
+                import java.util.Map;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        var cl = String.class.getClassLoader();
+                        return Map.of();
+                    }
+                }
+                """);
+        assertProcedureRejected("method-reference-getclass", """
+                import java.util.Map;
+                import java.util.Optional;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        var k = Optional.of("x").map(Object::getClass);
+                        return Map.of();
+                    }
+                }
+                """);
+        assertProcedureRejected("stackwalker-class-reference", """
+                import java.util.Map;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        var k = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE).getCallerClass();
+                        return Map.of();
+                    }
+                }
+                """);
+        assertProcedureRejected("method-handles", """
+                import java.util.Map;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        var l = MethodHandles.lookup();
+                        return Map.of();
+                    }
+                }
+                """);
+    }
+
+    /** Positive control for D14 F1: the narrowing must not refuse the classes real apps ship. */
+    @Test
+    void astPolicyStillAcceptsLegitimateTrustedClasses() throws Exception {
+        assertProcedureAccepted("wmsoffice-style-saveMany", """
+                import java.util.List;
+                import java.util.Map;
+                import java.util.UUID;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        String id = UUID.randomUUID().toString();
+                        Map<String, Object> produto = Map.of("id", id, "nome", "Produto " + id.substring(0, 8), "ativo", true);
+                        List<Map<String, Object>> saved = ctx.saveMany("Produto", List.of(produto));
+                        return Map.of("createdCount", saved.size(), "actorId", ctx.actorId(), "produtos", saved);
+                    }
+                }
+                """);
+        assertProcedureAccepted("hello-flow-console-and-var", """
+                import java.util.Map;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        System.out.println("hello");
+                        var who = ctx.actorId();
+                        return Map.of("message", "hello", "actorId", who, "tenantId", ctx.tenantId());
+                    }
+                }
+                """);
+    }
+
+    /**
+     * D14 F1b: a flow's trusted classes run in the app JVM, so the generator lists them for the boot-time bytecode gate
+     * ({@code PluginBytecodeBootGate} reads the same path). The class files must also actually pass the inspector --
+     * proven here over the sources real apps use (WmsOffice's procedure, the hello flow).
+     */
+    @Test
+    void generatorListsTrustedClassesForTheBootGateAndRealAppClassesPassTheInspector() throws Exception {
+        String wmsOffice = """
+                import java.util.List;
+                import java.util.Map;
+                import java.util.UUID;
+
+                public final class CreateUsersProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        String id = UUID.randomUUID().toString();
+                        Map<String, Object> produto = Map.of("id", id, "nome", "Produto Trusted-Source " + id.substring(0, 8), "qtdCaixasPorPallet", 12, "ativo", true);
+                        List<Map<String, Object>> saved = ctx.saveMany("Produto", List.of(produto));
+                        return Map.of("createdCount", saved.size(), "actorId", ctx.actorId(), "produtos", saved);
+                    }
+                }
+                """;
+        String hello = """
+                import java.util.Map;
+
+                public final class CreateUsersProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        System.out.println("Estou aqui");
+                        return Map.of("message", "hi", "actorId", ctx.actorId(), "tenantId", ctx.tenantId());
+                    }
+                }
+                """;
+        for (String source : List.of(wmsOffice, hello)) {
+            Path out = emitGeneratedProcedure(source);
+            Path listing = out.resolve("src/main/resources/npdev/plugin-bytecode/trusted-owned-classes.txt");
+            assertTrue(Files.isRegularFile(listing), "the boot gate's trusted-class listing must be written");
+            assertTrue(Files.readString(listing).trim().equals("com/npdev/generated/trusted/CreateUsersProcedure.class"), Files.readString(listing));
+
+            Path classes = Files.createTempDirectory("npdev-trusted-gate-classes-");
+            compileJava(classes,
+                    out.resolve("src/main/java/com/npdev/generated/trusted/NPDevProcedureContext.java"),
+                    out.resolve("src/main/java/com/npdev/generated/trusted/CreateUsersProcedure.java"));
+            UntrustedExtensionBytecodeInspector.BytecodeInspectionResult result = new UntrustedExtensionBytecodeInspector()
+                    .inspect(classes.resolve("com/npdev/generated/trusted/CreateUsersProcedure.class"));
+            assertTrue(result.passed(), result.violations().toString());
+        }
+    }
+
+    private static Path emitGeneratedProcedure(String source) throws Exception {
+        Path modelRoot = Files.createTempDirectory("npdev-trusted-listing-model-");
+        Path modelPath = modelRoot.resolve("model.json");
+        Files.writeString(modelPath, "{}");
+        Path procedure = modelRoot.resolve("procedure/CreateUsersProcedure.java");
+        Files.createDirectories(procedure.getParent());
+        Files.writeString(procedure, source);
+        Files.writeString(modelRoot.resolve("untrusted-extension-manifest.json"), generatedProcedureManifest(sha256(procedure)));
+        Path out = Files.createTempDirectory("npdev-trusted-listing-out-");
+        new UntrustedExtensionEmitter(new GeneratedSourceWriter(out, new RegenerationPolicy())).emit(generatedProcedureModel(), modelPath);
+        return out;
+    }
+
     @Test
     void dependencyAndClasspathPolicyRejectsNonAllowlistedImports() throws Exception {
         assertProcedureRejected("third-party-import", """
@@ -315,6 +488,19 @@ class UntrustedExtensionSecurityHardeningTest {
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> new UntrustedExtensionEmitter(new GeneratedSourceWriter(out, new RegenerationPolicy())).emit(procedureModel(), modelPath));
         assertTrue(error.getMessage().contains("Forbidden Java source use"), error.getMessage());
+    }
+
+    private static void assertProcedureAccepted(String caseName, String source) throws Exception {
+        Path modelRoot = Files.createTempDirectory("npdev-trusted-source-" + caseName + "-");
+        Path modelPath = modelRoot.resolve("model.json");
+        Files.writeString(modelPath, "{}");
+        Path procedure = modelRoot.resolve("procedure/EscapeProcedure.java");
+        Files.createDirectories(procedure.getParent());
+        Files.writeString(procedure, source);
+        Files.writeString(modelRoot.resolve("untrusted-extension-manifest.json"), procedureManifest(sha256(procedure)));
+
+        Path out = Files.createTempDirectory("npdev-trusted-source-out-" + caseName + "-");
+        new UntrustedExtensionEmitter(new GeneratedSourceWriter(out, new RegenerationPolicy())).emit(procedureModel(), modelPath);
     }
 
     private static void assertPanelRejected(String caseName, String source) throws Exception {

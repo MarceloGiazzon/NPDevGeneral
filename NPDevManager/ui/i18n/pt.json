@@ -1254,6 +1254,8 @@
   "This text is long for the AI you chose. Save it as a file and attach it to the chat instead.": "Este texto é longo para a IA que você escolheu. Salve-o como arquivo e anexe-o à conversa.",
   "Save as a file to attach": "Salvar como arquivo para anexar",
   "Your AI is opening in your browser. Press COPY here, start a new conversation there and paste the text.": "A sua IA está abrindo no navegador. Aperte COPIAR aqui, comece uma conversa nova lá e cole o texto.",
+  "Takes about {paste} characters pasted; answers up to about {answer} characters.": "Aceita cerca de {paste} caracteres colados; as respostas chegam a cerca de {answer} caracteres.",
+  "Takes about {paste} characters pasted; answers up to about {answer} characters (estimated).": "Aceita cerca de {paste} caracteres colados; as respostas chegam a cerca de {answer} caracteres (estimado).",
   "Open your AI's website yourself, start a new conversation and paste the text there.": "Abra você mesmo o site da sua IA, comece uma conversa nova e cole o texto lá.",
   "NPDev could not open your browser. Open your AI's website yourself.": "O NPDev não conseguiu abrir o navegador. Abra você mesmo o site da sua IA.",
   "Saving the file…": "Salvando o arquivo…",

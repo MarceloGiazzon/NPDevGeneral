@@ -121,11 +121,48 @@ public final class PluginIpcChildProcess implements AutoCloseable {
         command.addAll(List.of(childMainArgs));
         PluginProcessResourceLimiter limiter = PluginProcessResourceLimiter.forCurrentOs();
         command = limiter.wrapCommand(command, limits);
-        ProcessBuilder builder = new ProcessBuilder(command);
+        ProcessBuilder builder = newChildProcessBuilder(command, System.getenv());
         builder.redirectError(ProcessBuilder.Redirect.INHERIT);
         Process process = builder.start();
         PluginProcessResourceLimiter.ResourceLimitAttachment attachment = limiter.attachAfterStart(process, limits);
         return new PluginIpcChildProcess(process, argFile, attachment);
+    }
+
+    /**
+     * D14 F3: the only host environment variables a plugin child may see. A pooled child gets NO secret by
+     * design (callbacks are refused, there is no DB or Spring context), so the host's environment -- database
+     * password, JWT key, API keys passed that way -- must not leak into it; the source and bytecode gates that
+     * forbid {@code System.getenv} were the sole barrier. What the child JVM (and, on Linux, the {@code systemd-run}
+     * wrapper that execs into it) really needs: {@code PATH} (to find {@code systemd-run}), the Windows
+     * system-directory variables the JVM and Winsock initialisation read ({@code SystemRoot}, {@code windir}, ...),
+     * the temp-directory variables behind {@code java.io.tmpdir}, locale/time-zone, and the user-bus variables
+     * {@code systemd-run --user} uses to reach the user manager. Names compare case-insensitively (Windows).
+     */
+    static final java.util.Set<String> CHILD_ENVIRONMENT_ALLOWLIST = java.util.Set.of(
+            "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "JAVA_HOME",
+            "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TZ",
+            "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+            "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE");
+
+    /** The host environment reduced to {@link #CHILD_ENVIRONMENT_ALLOWLIST}. */
+    static Map<String, String> childEnvironment(Map<String, String> hostEnvironment) {
+        Map<String, String> filtered = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : hostEnvironment.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null
+                    && CHILD_ENVIRONMENT_ALLOWLIST.contains(entry.getKey().toUpperCase(Locale.ROOT))) {
+                filtered.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return filtered;
+    }
+
+    /** A {@link ProcessBuilder} whose inherited environment is cleared and replaced by the allowlisted subset. */
+    static ProcessBuilder newChildProcessBuilder(List<String> command, Map<String, String> hostEnvironment) {
+        ProcessBuilder builder = new ProcessBuilder(command);
+        Map<String, String> environment = builder.environment();
+        environment.clear();
+        environment.putAll(childEnvironment(hostEnvironment));
+        return builder;
     }
 
     /**

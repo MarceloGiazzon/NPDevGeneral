@@ -183,6 +183,83 @@ class PluginBytecodeBootGateTest {
         }
     }
 
+    private void writeTrustedManifest(List<String> classResourcePaths) throws Exception {
+        Path manifestDir = tempRoot.resolve("npdev/plugin-bytecode");
+        Files.createDirectories(manifestDir);
+        Files.writeString(
+                manifestDir.resolve("trusted-owned-classes.txt"),
+                String.join("\n", classResourcePaths) + "\n",
+                StandardCharsets.UTF_8
+        );
+    }
+
+    /**
+     * D14 F1b: a flow's trusted class (generated into the app, run in its JVM) is listed in
+     * {@code trusted-owned-classes.txt} and must be inspected at boot like a plugin class -- the source policy
+     * alone was bypassable with a bare {@code getClass()} reflective chain.
+     */
+    @Test
+    void trustedClassWithReflectiveRuntimeExecIsRefusedAtBoot() throws Exception {
+        String classPath = FIXTURE_PACKAGE + "/trusted/EscapeProcedure.class";
+        compile(
+                classPath,
+                """
+                package %s.trusted;
+
+                import java.util.Map;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute() throws Exception {
+                        var cl = getClass().getClassLoader();
+                        var rt = cl.loadClass("java.lang.Runtime");
+                        var r = rt.getMethod("getRuntime").invoke(null);
+                        rt.getMethod("exec", String.class).invoke(r, "id");
+                        return Map.of();
+                    }
+                }
+                """.formatted(FIXTURE_PACKAGE_DOT)
+        );
+        writeTrustedManifest(List.of(classPath));
+        try (URLClassLoader loader = classLoader()) {
+            PluginBytecodeBootGate gate = new PluginBytecodeBootGate(loader);
+            List<String> violations = gate.scan();
+            assertTrue(violations.stream().anyMatch(v -> v.contains("java/lang/Class") || v.contains("java/lang/ClassLoader")),
+                    "must name the Class/ClassLoader reference: " + violations);
+            BoundaryBootException exception = assertThrows(BoundaryBootException.class, gate::afterPropertiesSet);
+            assertEquals("B30", exception.getViolation().boundaryId());
+        }
+    }
+
+    /** Positive control for D14 F1b: the shape of a real trusted procedure (saveMany-style, string concat, println) boots. */
+    @Test
+    void cleanTrustedClassPassesBoot() throws Exception {
+        String classPath = FIXTURE_PACKAGE + "/trusted/RegistrarProcedure.class";
+        compile(
+                classPath,
+                """
+                package %s.trusted;
+
+                import java.util.List;
+                import java.util.Map;
+                import java.util.UUID;
+
+                public final class RegistrarProcedure {
+                    public Map<String, Object> execute() {
+                        String id = UUID.randomUUID().toString();
+                        System.out.println("registering " + id.substring(0, 8));
+                        return Map.of("id", id, "rows", List.of(Map.of("nome", "Produto " + id)));
+                    }
+                }
+                """.formatted(FIXTURE_PACKAGE_DOT)
+        );
+        writeTrustedManifest(List.of(classPath));
+        try (URLClassLoader loader = classLoader()) {
+            PluginBytecodeBootGate gate = new PluginBytecodeBootGate(loader);
+            assertTrue(gate.scan().isEmpty(), "clean trusted class must pass: " + gate.scan());
+            assertDoesNotThrow(gate::afterPropertiesSet);
+        }
+    }
+
     private void compile(String relativeClassPath, String source) throws Exception {
         String relativeSource = relativeClassPath.substring(0, relativeClassPath.length() - ".class".length()) + ".java";
         Path sourceFile = tempRoot.resolve(relativeSource);

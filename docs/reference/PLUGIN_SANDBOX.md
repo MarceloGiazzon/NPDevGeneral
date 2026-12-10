@@ -9,6 +9,27 @@ and the code disagree, the code wins and this page is a bug.
 with an OS-level network and filesystem sandbox. On Windows and macOS the containment is weaker; see the
 table below.
 
+## Not everything that runs author code is a plugin
+
+Everything below describes `plugin:java-source` and `plugin:java-controller` only. A **flow's trusted
+class** (`untrustedExtensionEntrypoint` on a flow: the Java class the browser-AI relay writes in
+`relay.codeFromBrowserAi = all`, and the procedures of WmsOffice) is **not** a plugin. It is compiled
+into the app and runs **in the app's own JVM**:
+
+- **No process isolation.** No child process, no restricted classpath or class loader, no timeout, no
+  memory or CPU ceiling, and no OS network or filesystem block, on any operating system. A loop that never
+  ends or a huge allocation in such a class hangs the request thread or the whole app (review item F2,
+  left to the rung-4 plan).
+- **Two admission checks only:** the generation-time source policy (`TrustedJavaSourcePolicy`,
+  `TrustedJavaSourcePolicyVisitor`; a name-based denylist) and the same constant-pool bytecode gate plugins
+  get, run at boot over `npdev/plugin-bytecode/trusted-owned-classes.txt` (`PluginBytecodeBootGate`). A class
+  the gate refuses stops the app from starting (`B30:plugin_bytecode_violation:`).
+- **Default-ON is not available.** Turning the browser-AI code relay on by default needs all three of:
+  Linux, a *required* OS sandbox (a mode that refuses to boot instead of degrading; not built), and rung 4
+  (`implementation: code` running on the plugin pool above, P4-T5; not built). Until then the setting stays
+  `never` unless a person turns it on for their own machine (owner decision D14, closed as reviewed
+  2026-12-10; `ledger/boundaries/B30.yml`).
+
 ## Threat model
 
 The design defends against **a trusted author's mistake or a hostile input to that author's plugin**:

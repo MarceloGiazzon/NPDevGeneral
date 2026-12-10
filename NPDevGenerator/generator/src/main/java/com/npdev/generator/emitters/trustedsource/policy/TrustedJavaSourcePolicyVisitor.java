@@ -2,6 +2,7 @@ package com.npdev.generator.emitters.trustedsource.policy;
 
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -68,7 +69,20 @@ public final class TrustedJavaSourcePolicyVisitor extends TreeScanner<Void, Void
         if (FORBIDDEN_JAVA_IDENTIFIERS.contains(node.getIdentifier().toString())) {
             violations.add("forbidden member " + node.getIdentifier());
         }
+        if (node.getIdentifier().contentEquals("class")) {
+            // A class literal (Foo.class) is a Class object: the root of every reflective chain.
+            violations.add("forbidden class literal " + selected);
+        }
         return super.visitMemberSelect(node, unused);
+    }
+
+    @Override
+    public Void visitMemberReference(MemberReferenceTree node, Void unused) {
+        String name = node.getName().toString();
+        if (FORBIDDEN_JAVA_METHOD_NAMES.contains(name)) {
+            violations.add("forbidden method reference " + node.getQualifierExpression() + "::" + name);
+        }
+        return super.visitMemberReference(node, unused);
     }
 
     @Override
@@ -86,7 +100,17 @@ public final class TrustedJavaSourcePolicyVisitor extends TreeScanner<Void, Void
         if (forbiddenMethodSelect(select) || forbiddenQualifiedUse(select) || select.endsWith(".getClass")) {
             violations.add("forbidden method call " + select);
         }
+        else if (FORBIDDEN_JAVA_METHOD_NAMES.contains(simpleMethodName(select))) {
+            // Name-based, qualifier-independent: catches the bare getClass() (implicit this), a chain
+            // such as getClass().getClassLoader().loadClass(..) and var-hidden receivers (D14 F1).
+            violations.add("forbidden method call " + select);
+        }
         return super.visitMethodInvocation(node, unused);
+    }
+
+    private static String simpleMethodName(String select) {
+        int dot = select.lastIndexOf('.');
+        return dot < 0 ? select : select.substring(dot + 1);
     }
 
     private static boolean forbiddenQualifiedUse(String value) {
@@ -135,7 +159,16 @@ public final class TrustedJavaSourcePolicyVisitor extends TreeScanner<Void, Void
             "ScriptEngineManager",
             "Executor",
             "Executors",
-            "CompletableFuture"
+            "CompletableFuture",
+            "StackWalker",
+            "Module",
+            "ModuleLayer",
+            "ProcessHandle",
+            "MethodHandle",
+            "VarHandle",
+            "Proxy",
+            "InvocationHandler",
+            "SecurityManager"
     );
     private static final Set<String> FORBIDDEN_JAVA_QUALIFIED_PREFIXES = Set.of(
             "java.io.",
@@ -157,6 +190,42 @@ public final class TrustedJavaSourcePolicyVisitor extends TreeScanner<Void, Void
             "System.setProperties",
             "Runtime.getRuntime",
             "Class.forName",
-            "Thread.sleep"
+            "Thread.sleep",
+            "System.load",
+            "System.loadLibrary"
+    );
+    /**
+     * Method names that obtain a {@code Class}/{@code ClassLoader} or reflectively reach a member, banned
+     * whatever the receiver: the source policy only sees names, so {@code var cl = getClass().getClassLoader()}
+     * must be refused at the root (D14 F1).
+     */
+    private static final Set<String> FORBIDDEN_JAVA_METHOD_NAMES = Set.of(
+            "getClass",
+            "getClassLoader",
+            "getContextClassLoader",
+            "getSystemClassLoader",
+            "getCallerClass",
+            "loadClass",
+            "findClass",
+            "defineClass",
+            "forName",
+            "getRuntime",
+            "getMethod",
+            "getMethods",
+            "getDeclaredMethod",
+            "getDeclaredMethods",
+            "getField",
+            "getFields",
+            "getDeclaredField",
+            "getDeclaredFields",
+            "getConstructor",
+            "getConstructors",
+            "getDeclaredConstructor",
+            "getDeclaredConstructors",
+            "setAccessible",
+            "trySetAccessible",
+            "invoke",
+            "invokeExact",
+            "invokeWithArguments"
     );
 }

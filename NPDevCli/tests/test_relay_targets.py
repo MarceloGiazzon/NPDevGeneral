@@ -21,7 +21,7 @@ import npdev_relay_engine as engine  # noqa: E402
 import npdev_relay_prompts as rp  # noqa: E402
 import npdev_relay_session as sessions  # noqa: E402
 import npdev_relay_targets as rt  # noqa: E402
-from test_relay_engine import EngineCase, answer  # noqa: E402
+from test_relay_engine import SEED_MODEL, EngineCase, answer  # noqa: E402
 
 
 class TargetsFileTests(unittest.TestCase):
@@ -36,7 +36,20 @@ class TargetsFileTests(unittest.TestCase):
             self.assertIsInstance(p["outputBudgetChars"], int, p["id"])
             self.assertIn(p["delivery"], rt.DELIVERY_KINDS, p["id"])
             self.assertTrue(p["url"] is None or p["url"].startswith("https://"), p["id"])
-            self.assertFalse(p["calibrated"], f"{p['id']}: calibrated only with a row in the calibration log behind it")
+            self.assertIsInstance(p["calibrated"], bool, p["id"])
+
+    def test_a_calibrated_target_carries_its_own_numbers_not_the_defaults(self):
+        """`calibrated: true` says the numbers were MEASURED for this chat: they must be written on the target itself."""
+        for item in rt.load_targets()["targets"]:
+            if item.get("calibrated"):
+                self.assertIn("maxPasteChars", item, item["id"])
+                self.assertIn("outputBudgetChars", item, item["id"])
+
+    def test_the_managers_fixture_is_what_relay_targets_prints(self):
+        """NPDevManager/fixtures/relay-targets.json is the Manager's offline copy of `relay targets --json`: it must not drift."""
+        fixture = rt.DEFAULT_TARGETS_PATH.parent.parent / "NPDevManager" / "fixtures" / "relay-targets.json"
+        self.assertEqual(json.loads(fixture.read_text(encoding="utf-8")), json.loads(json.dumps(engine.targets_list())),
+                         "run `npdev ai relay calibrate` (it rewrites the fixture) or regenerate it from `relay targets --json`")
 
     def test_defaults_fill_in_and_a_target_can_override_them(self):
         by_id = {p["id"]: p for p in rt.profiles()}
@@ -211,9 +224,59 @@ class StatsTests(EngineCase):
         self.assertEqual((chat["conversations"], chat["passed"], chat["averageRoundsToPass"], chat["passedInTwoRoundsOrFewer"]), (1, 1, 2.0, 1))
         self.assertEqual(chat["outcomes"], {"NO_FILES": 1, "READY": 1})
         self.assertGreater(chat["largestPromptWithAnAnswer"], 0)
-        self.assertEqual(chat["suggestedOutputBudgetChars"], int(chat["largestReadyAnswer"] * 0.8))
+        # the budget rests on the MODEL's characters, not on the whole raw answer (markers, fences and prose are not model.json)
+        self.assertGreater(chat["largestCompleteModelChars"], 0)
+        self.assertLess(chat["largestCompleteModelChars"], chat["largestReadyAnswer"])
+        self.assertEqual(chat["largestCompleteModelChars"], len(SEED_MODEL.strip()))
+        self.assertEqual(chat["outputEvidence"], {"basis": "largest-complete", "chars": chat["largestCompleteModelChars"], "unstable": False})
+        self.assertEqual(chat["suggestedOutputBudgetChars"], int(chat["largestCompleteModelChars"] * 0.8))
         generic = summary["generic"]
         self.assertEqual((generic["conversations"], generic["passed"], generic["averageRoundsToPass"]), (1, 0, None))
+
+    def test_the_model_size_is_what_the_chat_wrote_in_the_model_block_not_the_raw_answer(self):
+        self.conversation_that_took_two_rounds()
+        ready = [r for r in engine.stats()["rows"] if r["outcome"] == "READY"][0]
+        self.assertEqual(ready["model_chars"], len(SEED_MODEL.strip()), "the model.json block between the fences, as written")
+        self.assertLess(ready["model_chars"], ready["answer_chars"], "the markers, the fences, the manifest and the prose are not model.json")
+        prose_only = [r for r in engine.stats()["rows"] if r["outcome"] == "NO_FILES"][0]
+        self.assertIsNone(prose_only["model_chars"], "an answer that was not a model measures nothing")
+
+    def test_the_prompt_is_counted_in_characters_like_fits_does_not_in_bytes(self):
+        code = self.start(ask="Uma loja com clientes, pedidos e cobranças: ação, emissão, negociação, coração")["code"]
+        engine.ingest(code, "Sure.", source="paste")
+        row = engine.stats()["rows"][0]
+        entry = sessions.load(code)["rounds"][0]
+        prompt = (sessions.round_dir(sessions.load(code), 1) / "prompt.txt").read_text(encoding="utf-8")
+        self.assertEqual(row["prompt_chars"], len(prompt))
+        self.assertLess(row["prompt_chars"], entry["promptBytes"], "accents are one character and two bytes")
+
+    def cut_off_answer(self, code, model_chars):
+        body = '{"app": {"name": "Shop"}, "padding": "' + "x" * model_chars
+        return "\n".join([f"NPDEV-BEGIN {code}-1", "NPDEV-FILE model.json", "`" * 3 + "json", body])
+
+    def test_a_cut_off_answer_is_kept_as_an_upper_bound_not_dropped(self):
+        code = self.start()["code"]
+        engine.choose_target(code, "gemini")
+        cut = engine.ingest(code, self.cut_off_answer(code, 3000), source="paste")
+        self.assertEqual(cut["outcome"], "TRUNCATED")
+        row = [r for r in engine.stats()["rows"] if r["target"] == "gemini"][0]
+        self.assertTrue(3000 <= row["model_chars"] < 3100, row["model_chars"])
+        gemini = {t["target"]: t for t in engine.stats()["byTarget"]}["gemini"]
+        self.assertEqual(gemini["cutOffAnswers"], 1)
+        self.assertEqual(gemini["smallestCutOffModelChars"], row["model_chars"])
+        self.assertEqual(gemini["outputEvidence"], {"basis": "cut-off", "chars": row["model_chars"], "unstable": False})
+        self.assertEqual(gemini["suggestedOutputBudgetChars"], int(row["model_chars"] * 0.8))
+        self.assertEqual(gemini["largestCompleteModelChars"], 0)
+
+    def test_a_complete_answer_bigger_than_a_cut_one_is_reported_unstable(self):
+        small = self.start()["code"]
+        engine.choose_target(small, "kimi")
+        engine.ingest(small, self.cut_off_answer(small, 600), source="paste")
+        big = self.start()["code"]
+        engine.choose_target(big, "kimi")
+        engine.ingest(big, answer(big, 1), source="paste")
+        kimi = {t["target"]: t for t in engine.stats()["byTarget"]}["kimi"]
+        self.assertTrue(kimi["outputEvidence"]["unstable"], kimi)
 
     def test_a_prompt_sent_as_a_file_is_marked_attachment_and_an_unanswered_round_is_not_called_pasted(self):
         code = self.start()["code"]

@@ -29,9 +29,10 @@ import java.util.jar.JarFile;
  * ({@code PluginJavaSourcePolicy}, NPDevGenerator), sharing the same kernel denylist
  * ({@link UntrustedExtensionBytecodeInspector}).
  *
- * <p><b>What it reads.</b> The per-app manifest the generator writes,
+ * <p><b>What it reads.</b> The per-app manifests the generator writes,
  * {@code npdev/plugin-bytecode/plugin-owned-classes.txt} (one classpath resource path per mounted
- * plugin class). Absent manifest = no mounted plugins = gate is a no-op. For each listed class it
+ * plugin class) and {@code npdev/plugin-bytecode/trusted-owned-classes.txt} (one per flow
+ * trusted-source class compiled into the app, D14 F1b). Both absent = nothing to gate = no-op. For each listed class it
  * also scans the class's {@code $}-siblings ({@code Foo$1.class}, {@code Foo$Inner.class}), because
  * inner/anonymous classes compile to SEPARATE class files whose bytecode is invisible to a
  * top-level-only listing -- the source-level gate still blocks those at generation time by walking
@@ -58,6 +59,15 @@ public final class PluginBytecodeBootGate implements InitializingBean {
      */
     static final String PLUGIN_OWNED_CLASSES_RESOURCE = "npdev/plugin-bytecode/plugin-owned-classes.txt";
 
+    /**
+     * D14 F1b: classes the generator compiles into the app from a flow's trusted source
+     * ({@code untrustedExtensionEntrypoint}, package {@code com.npdev.generated.trusted}) run IN the app
+     * process, so they get the same constant-pool admission as plugin classes. Must equal
+     * {@code UntrustedExtensionEmitter}'s destination (NPDevGenerator) -- pinned by the
+     * npdev-trusted-bytecode-gate twin-pair rule.
+     */
+    static final String TRUSTED_OWNED_CLASSES_RESOURCE = "npdev/plugin-bytecode/trusted-owned-classes.txt";
+
     static final String BOUNDARY_CODE = "B30:plugin_bytecode_violation:";
 
     private final ClassLoader classLoader;
@@ -82,7 +92,8 @@ public final class PluginBytecodeBootGate implements InitializingBean {
     }
 
     List<String> scan() {
-        List<String> listedClasses = readPluginOwnedClasses();
+        List<String> listedClasses = new ArrayList<>(readOwnedClasses(PLUGIN_OWNED_CLASSES_RESOURCE));
+        listedClasses.addAll(readOwnedClasses(TRUSTED_OWNED_CLASSES_RESOURCE));
         if (listedClasses.isEmpty()) {
             return List.of();
         }
@@ -92,7 +103,7 @@ public final class PluginBytecodeBootGate implements InitializingBean {
             for (String resourcePath : resolveCompiledClassResources(listedClass)) {
                 try (InputStream in = classLoader.getResourceAsStream(resourcePath)) {
                     if (in == null) {
-                        LOG.warning("Plugin-owned class listed in " + PLUGIN_OWNED_CLASSES_RESOURCE + " is not on the classpath: " + resourcePath);
+                        LOG.warning("Owned class listed in " + PLUGIN_OWNED_CLASSES_RESOURCE + " / " + TRUSTED_OWNED_CLASSES_RESOURCE + " is not on the classpath: " + resourcePath);
                         continue;
                     }
                     UntrustedExtensionBytecodeInspector.BytecodeInspectionResult result = inspector.inspect(in, resourcePath);
@@ -109,8 +120,8 @@ public final class PluginBytecodeBootGate implements InitializingBean {
         return List.copyOf(violations);
     }
 
-    private List<String> readPluginOwnedClasses() {
-        try (InputStream in = classLoader.getResourceAsStream(PLUGIN_OWNED_CLASSES_RESOURCE)) {
+    private List<String> readOwnedClasses(String resource) {
+        try (InputStream in = classLoader.getResourceAsStream(resource)) {
             if (in == null) {
                 return List.of();
             }
@@ -119,7 +130,7 @@ public final class PluginBytecodeBootGate implements InitializingBean {
                     .filter(line -> !line.isEmpty() && !line.startsWith("#"))
                     .toList();
         } catch (IOException ex) {
-            throw new IllegalStateException("Unable to read " + PLUGIN_OWNED_CLASSES_RESOURCE, ex);
+            throw new IllegalStateException("Unable to read " + resource, ex);
         }
     }
 

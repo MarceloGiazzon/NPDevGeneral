@@ -171,5 +171,24 @@ codeLinkedNote: >-
   this row used the pre-W0.2-extension vocabulary (see git blame for the literal spelling used at
   authoring time) at the times these entries were written; renamed to
   UntrustedExtensionBytecodeInspector by this session's W0.2 continuation.
+
+  2026-12-10 (D14 sandbox review, owner-closed as reviewed; F1/F1b/F3/F6 fixed the same day): THIS
+  BOUNDARY'S ISOLATION COVERS `plugin:java-source` / `plugin:java-controller` ONLY. A flow's
+  trusted class (`untrustedExtensionEntrypoint`, package `com.npdev.generated.trusted.*` -- what
+  the browser-AI relay writes in mode `all`, and what WmsOffice's procedures use) is compiled INTO
+  the app and runs IN the app JVM: it is NOT process-isolated, has no memory/CPU/time ceiling and
+  no OS network or filesystem block on any platform. Its only barriers are the generation-time
+  source policy (`TrustedJavaSourcePolicy`, which now also refuses
+  `getClass()`/`getClassLoader()`/`loadClass`/`forName`/`getMethod`/`invoke`/class
+  literals/`StackWalker`/method handles by name) and, since 2026-12-10, the same constant-pool
+  bytecode gate at boot (`PluginBytecodeBootGate` reads `npdev/plugin-bytecode/trusted-owned-
+  classes.txt`, twin-pair `npdev-trusted-bytecode-gate`). Also fixed: a plugin child no longer
+  inherits the host environment (`PluginIpcChildProcess` passes an allowlist), and a browser-AI-
+  written `web/*.js|html|svg` file is served with a Content-Security-Policy
+  (`BrowserAiWebCspFilter`). STILL OPEN, by decision: a trusted class has no time/memory bound
+  (D14 F2 belongs to the rung-4 plan). Making the browser-AI code relay default-ON requires ALL
+  of: Linux, a REQUIRED OS sandbox (a `sandbox=required` mode that refuses boot instead of
+  degrading -- not built), and rung 4 (`implementation: code` running on the plugin pool, P4-T5 --
+  not built). Until then the relay stays default `never`.
 ref: "docs/ACCEPTED_BOUNDARIES.md#B30"
 classification: LIFTED

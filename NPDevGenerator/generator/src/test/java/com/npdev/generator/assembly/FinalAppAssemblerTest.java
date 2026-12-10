@@ -277,6 +277,45 @@ class FinalAppAssemblerTest {
     }
 
     /**
+     * D14 F6: the web files a browser AI wrote (browser-ai-code.json beside web/) are listed in
+     * npdev/browser-ai-web-files.txt so the runtime puts a Content-Security-Policy on exactly those; a hand-written
+     * page, a css file and a Java extension are not listed, and without the provenance file nothing is written.
+     */
+    @Test
+    void listsBrowserAiWebFilesForTheContentSecurityPolicy() throws Exception {
+        Path workspace = Files.createTempDirectory("npdev-final-app-assembly-browserai-");
+        Path host = workspace.resolve("RuntimeHost");
+        Path artifact = workspace.resolve("ArtifactNP");
+        Path webAssets = workspace.resolve("web");
+        write(host.resolve("build.gradle.template"), "plugins { id 'java' }\n");
+        write(artifact.resolve("src/main/resources/npdev/compiled-model.json"),
+                "{\"namespace\":\"demo.sample\",\"version\":\"1.0\",\"dslVersion\":\"3.0.0\"}\n");
+        write(webAssets.resolve("ai-widget.js"), "// accepted\n");
+        write(webAssets.resolve("pages/ai-report.html"), "<html></html>\n");
+        write(webAssets.resolve("by-hand.html"), "<html><script>1</script></html>\n");
+        write(webAssets.resolve("ai.css"), "a{}\n");
+        write(workspace.resolve("browser-ai-code.json"), "{\"schema\":\"npdev-browser-ai-code.v1\",\"files\":["
+                + "{\"path\":\"web/ai-widget.js\",\"kind\":\"js\"},"
+                + "{\"path\":\"web/pages/ai-report.html\",\"kind\":\"html\"},"
+                + "{\"path\":\"web/ai.css\",\"kind\":\"css\"},"
+                + "{\"path\":\"web/../escape.js\",\"kind\":\"js\"},"
+                + "{\"path\":\"extensions/Greeter.java\",\"kind\":\"java-extension\"}]}\n");
+
+        Path finalApp = workspace.resolve("FinalExec");
+        new FinalAppAssembler().assemble(new FinalAppAssembler.Options(
+                host, artifact, finalApp, null, "npdev-generated", "npdev-meta", true, 17, webAssets));
+
+        Path listing = finalApp.resolve("src/main/resources/npdev/browser-ai-web-files.txt");
+        assertEquals("/ai-widget.js\n/pages/ai-report.html\n", Files.readString(listing));
+
+        // remove-code deletes the record: a regeneration must not keep the stale listing.
+        Files.delete(workspace.resolve("browser-ai-code.json"));
+        new FinalAppAssembler().assemble(new FinalAppAssembler.Options(
+                host, artifact, finalApp, null, "npdev-generated", "npdev-meta", true, 17, webAssets));
+        assertFalse(Files.exists(listing), "no provenance record = no listing");
+    }
+
+    /**
      * REG-167: an author's web/ directory containing a file at the same relative path as a
      * platform-reserved static/ name (shell.js, or anything under npdev-business-ui/) must refuse
      * assembly with a named error, rather than silently mounting a file that would collide

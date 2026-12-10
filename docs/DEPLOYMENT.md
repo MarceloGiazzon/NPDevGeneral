@@ -100,6 +100,16 @@ if `jwt` mode is active and the public key path (always) or a *set* private key 
 file that isn't readable — rather than the old failure modes (an opaque per-request
 `jwt_public_key_not_found`, or a raw `NoSuchFileException` deep in `LoginController` bean creation).
 
+## The signing key of the `signature` capability
+
+An app that uses the built-in `signature` capability keeps its Ed25519 key pair in `secrets/signature/`
+(`/app/secrets/signature` in the generated compose; override with `npdev.signature.key-dir`), created on the first
+`sign`. Deleting that directory makes every signature made before it unverifiable (`UNKNOWN_KEY`), so back it up with
+the rest of `secrets/` and never commit it. To rotate, move the current public key `signing-key.pub.pem` to
+`secrets/signature/retired/<keyId>.pub.pem` (the `keyId` is in every signature), delete the private key
+`signing-key.pem` (a lone half of the pair is refused, not replaced) and restart the app; the next `sign` mints a new
+pair, and old signatures keep verifying against the retired public key.
+
 ## A stable database identity across redeploys
 
 If `db.definition.json`'s `database.databaseName` is left unset, the generator appends a fresh

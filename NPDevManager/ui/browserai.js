@@ -520,11 +520,24 @@
     return (t.labels && t.labels[lang]) || t.label;
   }
 
+  // What the picked AI takes and answers, in the CLI's own numbers. A target nobody has measured yet (`calibrated` false in
+  // relay-targets.json) is an estimate, and the sentence says so: the numbers are "probably", never a promise.
+  function limitsSentence(t) {
+    const lang = (window.NPDevI18n && window.NPDevI18n.lang) || "en";
+    const show = (n) => (Number.isFinite(n) ? n.toLocaleString(lang === "pt" ? "pt-BR" : "en-US") : "?");
+    const vars = { paste: show(t.maxPasteChars), answer: show(t.outputBudgetChars) };
+    return t.calibrated === true
+      ? tr("Takes about {paste} characters pasted; answers up to about {answer} characters.", vars)
+      : tr("Takes about {paste} characters pasted; answers up to about {answer} characters (estimated).", vars);
+  }
+
   function drawTargets() {
     const row = $("browserai-targets-row");
     row.replaceChildren();
     const list = S.targets || [];
     $("browserai-targets").hidden = !list.length;
+    const picked = list.find((t) => t.id === S.target);
+    $("browserai-target-limits").textContent = picked ? limitsSentence(picked) : "";
     for (const t of list) {
       const b = document.createElement("button");
       b.type = "button";

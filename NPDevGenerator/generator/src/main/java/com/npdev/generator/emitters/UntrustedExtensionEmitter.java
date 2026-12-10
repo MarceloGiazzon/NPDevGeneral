@@ -46,6 +46,7 @@ import static com.npdev.generator.emitters.UntrustedExtensionManifest.validateHa
 
 public final class UntrustedExtensionEmitter {
     private static final String PACKAGE_PATH = "com/npdev/generated/trusted";
+    private static final String TRUSTED_OWNED_CLASSES_RESOURCE_PATH = "src/main/resources/npdev/plugin-bytecode/trusted-owned-classes.txt";
 
     private final GeneratedSourceWriter writer;
 
@@ -196,6 +197,17 @@ public final class UntrustedExtensionEmitter {
             writer.writeRelative(
                     "src/main/java/" + PACKAGE_PATH + "/" + procedure.className() + ".java",
                     packagedProcedureSource(procedure)
+            );
+        }
+        if (!procedures.isEmpty()) {
+            // D14 F1b: flow trusted classes run IN the app process, so the boot gate must inspect their
+            // bytecode like it does a plugin's. Twin of PluginBytecodeBootGate.TRUSTED_OWNED_CLASSES_RESOURCE.
+            writer.writeRelative(
+                    TRUSTED_OWNED_CLASSES_RESOURCE_PATH,
+                    procedures.stream()
+                            .map(procedure -> PACKAGE_PATH + "/" + procedure.className() + ".class")
+                            .sorted()
+                            .collect(java.util.stream.Collectors.joining("\n")) + "\n"
             );
         }
         for (TrustedPanel panel : panels) {
