@@ -1,23 +1,19 @@
 {
-  "closedAt": "2026-12-10T02:37:50.6717256Z",
+  "closedAt": "2026-12-10T03:46:20.5310383Z",
   "branch": "main",
-  "head": "a8b5f50ea",
-  "headSubject": "fix(ci): aiKnowledge gate after REG-383 -- probe 106 cites only tracked keywords; signature-inproc logs an unreadable public key instead of swallowing it",
-  "summary": "Full gate 4z7488 red -> fixed (2 stale generator tests, coverage floors re-pinned with notes, CRLF-normalized new tests for the Windows CI runner); UI close-out committed in 4 groups + pushed. SignatureCapability implemented by a Sonnet agent (typed port + signature-inproc Ed25519 adapter, probe 106 live, REG-383 DONE, commit 405c83ed6); aiKnowledge fixes in a8b5f50ea. Full pending-items analysis written: D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\analise-pendencias-2026-12-10\\ANALISE_PENDENCIAS_2026-12-10.md (+ frontend-pendencias.md, seed-packs-pendencias.md).",
-  "nextStep": "Fix the AI Knowledge Gate on a8b5f50ea: security-pattern-sweep still flags NPDevKernel/adapters/signature-inproc/.../InProcSignatureCapabilityAdapter.java publicKeyFor() catch -> return null (fingerprint 319b4873a93a, swallowed-security-exception); the added LOG.warning did not satisfy the pattern. Either restructure (e.g. rethrow a SignatureException mapped to UNKNOWN_KEY by the caller) or allowlist it with fingerprint+REASON in scripts/quality/security-pattern-sweep-allowlist.json AND the rule in docs/SECURITY_PATTERN_SWEEP_2026-07.md; note the local sweep exits 0 even with the hit, so judge by its printed list. Then rerun failed jobs of Engine support (Maven Central 429, infra) and confirm all CI green; git branch -a = main only. After that, walk the owner through section 7 of the analysis (first decision: NPR publish scope = 5 packs + 21 deps).",
-  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\analise-pendencias-2026-12-10\\ANALISE_PENDENCIAS_2026-12-10.md",
-  "blocked": "Owner: OK to clean 2 local tags (beta1.20, manager-v0.3.0) still holding the revoked DeepSeek key (git fetch origin --tags --force + git gc --prune=now); decision on 2-3 authoring-for-ai briefing lines for the signature capability (deferred by owner); NPR Pages/publish (REG-370 steps 4 and 6).",
-  "verified": "run-all-gates 4z7488 RED (generator 2 tests, kernel+runtimehost coverage, aiKnowledge Group E stale) -> fixed tests rerun green, coverage ratchet OK locally; CI 8a951272c: all green except Validation (CRLF, fixed 461cf03e6); CI 405c83ed6: Validation/Kernel/F6/journeys/storage/security green, Engine support green on rerun, AI Knowledge RED (probe keyword + sweep); CI a8b5f50ea: Kernel/F6/journeys/storage/security green, AI Knowledge RED (sweep 319b4873a93a), Engine support RED (Maven 429), Validation in progress. Agent: signature-inproc 18/18, kernel catalogue tests, run_selected green 744s incl. 177/177 behavior probes, probe 106 live.",
+  "head": "98f8647af",
+  "headSubject": "feat(ui): close the generated-app frontend front (F1-F13)",
+  "summary": "NEXT da sessão anterior feito: sweep 319b4873a93a corrigido por reestruturação (0e2591fd6), CI 8/8 verde. Dono mudou prioridade: packs/seeds/NPR fora, frontend das apps geradas primeiro, tudo de N2 slice 3 + linkWithoutRead na UI + triagem 4/5 dentro. Plano F1-F13 100% feito em 98f8647af (paginação de referências, filtro de coluna de referência, referência no form de experiência, recentes por conta + registros recentes no Home, não lidas no Home, colar id p/ linkWithoutRead, página de erro própria p/ /%00, 400 p/ parâmetro de query mal tipado, Store em runtime isolado, rotina golden do combobox, BREAKING). Provas: generator 981, probes 171/171, T1, ride-hailing, Playwright ao vivo 32/32.",
+  "nextStep": "Confirmar CI verde em 98f8647af (monitor por headSha). Depois perguntar ao dono a próxima frente da plataforma (seção 7 da análise sem packs/seeds: relay com as 7 IAs, página 'o que um conceito vira', sessão D14 do sandbox, decisões menores).",
+  "plan": "",
+  "blocked": "",
+  "verified": "none",
   "dirtyCount": 0,
   "dirtyFiles": [],
   "unpushed": 0,
   "landedCommits": [
-    "a8b5f50ea fix(ci): aiKnowledge gate after REG-383 -- probe 106 cites only tracked keywords; signature-inproc logs an unreadable public key instead of swallowing it",
-    "405c83ed6 feat(kernel): SignatureCapability implemented -- typed port + signature-inproc Ed25519 adapter (REG-383 DONE)",
-    "461cf03e6 fix(ci): generator tests normalize CRLF in the rendered app (Windows runner checks templates out as CRLF)",
-    "8a951272c docs(ledger): session state after UI close-out",
-    "637c6f551 docs: front 2 contributor docs + graph-source check; csrf posture check in the aiKnowledge gate",
-    "7d0f231e7 refactor(kernel): delete the unimplemented FiscalCapability port; SignatureCapability marked RESERVED (REG-383 OPEN)",
-    "d7271152f feat(ui): generated-app UI close-out -- GRID round 2, A11Y, field help, placeholder, datetime instants"
+    "98f8647af feat(ui): close the generated-app frontend front (F1-F13)",
+    "0e2591fd6 fix(signature-inproc): unreadable public key is its own exception, not null",
+    "e2252062d docs(ledger): session close handoff -- REG-383 done, CI fixes, pending-items analysis"
   ]
 }
