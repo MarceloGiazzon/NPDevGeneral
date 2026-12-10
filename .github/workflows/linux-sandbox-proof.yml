@@ -1,0 +1,201 @@
+name: Linux sandbox proof (rung 4 S1)
+
+# ---------------------------------------------------------------------------------------------
+# WHY THIS EXISTS (rung 4 / S1, owner approval 2026-12-10)
+#
+# SEC-10 added `systemd-run --user --scope --property=PrivateNetwork=yes ...` as the OS sandbox of
+# the plugin child JVM, and it has NEVER been proven on a real host by an automated check: the one
+# CI job that exercised it (E8) found the properties REJECTED on a transient SCOPE unit and the
+# code was changed to degrade silently instead. A scope unit only takes resource-control
+# properties; the execution-environment ones (PrivateNetwork, ProtectSystem, ProtectHome) belong to
+# SERVICE units. So "sandbox on" has probably never been true on any Linux host.
+#
+# This workflow measures it. Every candidate mechanism is run against the same three probes -- a TCP
+# connect to a listener that really exists on the host's loopback, a write under /tmp, a read of a
+# file under $HOME -- and each probe is paired with an UNWRAPPED positive control, because a refusal
+# that also happens without the sandbox proves nothing (a green refusal can pass for the wrong
+# reason).
+#
+# Verdict lines start with `PROBE`; the step summary shows them as a table. The `diagnose` job is
+# informational. The job that FAILS the build when the sandbox is not real is `java-proof`
+# (added once the right mechanism is known -- see rung 4 PLAN S1(c)).
+# ---------------------------------------------------------------------------------------------
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: S1 -- which OS sandbox mechanism really works on a hosted runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Host facts
+        run: |
+          set +e
+          . /etc/os-release; echo "os: $PRETTY_NAME"
+          uname -r
+          systemctl --version | head -1
+          echo "user: $(id)"
+          echo "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>}"
+          for k in kernel.unprivileged_userns_clone kernel.apparmor_restrict_unprivileged_userns user.max_user_namespaces; do
+            printf '%s = ' "$k"; sysctl -n "$k" 2>&1 | head -1
+          done
+          echo "--- user manager"
+          systemctl --user is-system-running 2>&1 | head -3
+          loginctl show-user "$USER" 2>&1 | head -8
+          echo "--- tools"
+          for t in systemd-run unshare bwrap python3; do printf '%s: ' "$t"; command -v "$t" || echo missing; done
+
+      - name: Probe every candidate mechanism
+        run: |
+          set +e
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+          SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          PORT=18555
+          SECRET="$HOME/npdev-sbx-secret.txt"
+          echo secret > "$SECRET"
+          rm -f /tmp/npdev-sbx-write.txt
+
+          # A listener that REALLY exists on the host loopback: a sandboxed child that cannot reach
+          # it is refused by the sandbox, not by an empty port.
+          python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1 &
+          LISTENER=$!
+          sleep 1
+
+          cat > /tmp/npdev-probe-net.py <<'PY'
+          import socket, sys
+          s = socket.socket(); s.settimeout(3)
+          try:
+              s.connect(("127.0.0.1", int(sys.argv[1]))); sys.exit(0)
+          except Exception:
+              sys.exit(1)
+          PY
+          cat > /tmp/npdev-probe-write.py <<'PY'
+          import sys
+          try:
+              open("/tmp/npdev-sbx-write.txt", "w").write("x"); sys.exit(0)
+          except Exception:
+              sys.exit(1)
+          PY
+          cat > /tmp/npdev-probe-read.py <<'PY'
+          import os, sys
+          try:
+              open(os.environ.get("SECRET_FILE") or sys.argv[1]).read(); sys.exit(0)
+          except Exception:
+              sys.exit(1)
+          PY
+
+          # Runs the three probes behind a wrapper (words of $@ after the label) and prints one
+          # verdict line. exit 0 = the action SUCCEEDED (the sandbox did NOT stop it).
+          suite() {
+            local label="$1"; shift
+            "$@" python3 /tmp/npdev-probe-net.py "$PORT" >/tmp/npdev-out-net.txt 2>&1;   local n=$?
+            rm -f /tmp/npdev-sbx-write.txt
+            "$@" python3 /tmp/npdev-probe-write.py >/tmp/npdev-out-write.txt 2>&1;       local w=$?
+            rm -f /tmp/npdev-sbx-write.txt
+            "$@" python3 /tmp/npdev-probe-read.py "$SECRET" >/tmp/npdev-out-read.txt 2>&1; local r=$?
+            local verdict
+            if [ $n -ne 0 ] && [ $w -ne 0 ] && [ $r -ne 0 ]; then verdict="SANDBOXED (net+write+read all refused)"
+            elif [ $n -eq 0 ] && [ $w -eq 0 ] && [ $r -eq 0 ]; then verdict="NOT sandboxed (all three succeeded)"
+            else verdict="PARTIAL (net=$n write=$w read=$r; 0 = succeeded)"; fi
+            echo "PROBE [$label] net=$n write=$w read=$r -> $verdict"
+            echo "| $label | $n | $w | $r | $verdict |" >> "$SUMMARY"
+            for f in net write read; do
+              if [ -s /tmp/npdev-out-$f.txt ]; then echo "    ($f stderr) $(head -c 300 /tmp/npdev-out-$f.txt | tr '\n' ' ')"; fi
+            done
+          }
+
+          run_matrix() {
+            local phase="$1"
+            echo "=============== matrix: $phase ==============="
+            { echo; echo "### $phase"; echo; echo "| mechanism | net | write | read | verdict |"; echo "|---|---|---|---|---|"; } >> "$SUMMARY"
+            suite "control (no wrapper)" env
+            suite "scope + resource only" systemd-run --user --scope --quiet --collect -p MemoryMax=256M -p CPUQuota=50% --
+            suite "scope + exec props (the SEC-10 mechanism)" systemd-run --user --scope --quiet --collect \
+              --property=PrivateNetwork=yes --property=ProtectSystem=strict --property=ProtectHome=yes --
+            suite "service --pipe --wait + exec props" systemd-run --user --pipe --wait --collect --quiet \
+              -p PrivateNetwork=yes -p ProtectSystem=strict -p ProtectHome=yes --
+            suite "service --pipe --wait + exec props + limits" systemd-run --user --pipe --wait --collect --quiet \
+              -p PrivateNetwork=yes -p ProtectSystem=strict -p ProtectHome=yes -p MemoryMax=256M -p MemorySwapMax=0 -p CPUQuota=50% --
+            suite "unshare --user --map-root-user --net" unshare --user --map-root-user --net --
+            if command -v bwrap >/dev/null 2>&1; then
+              suite "bwrap net+ro-root+tmpfs-home" bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /home --unshare-net --
+            else
+              echo "PROBE [bwrap] not installed"
+            fi
+          }
+
+          run_matrix "default host settings"
+
+          echo "=============== now relax the AppArmor user-namespace restriction (if present) ==============="
+          if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            sudo apt-get install -y -qq bubblewrap >/dev/null 2>&1
+            run_matrix "kernel.apparmor_restrict_unprivileged_userns=0"
+          else
+            echo "PROBE sysctl kernel.apparmor_restrict_unprivileged_userns not present on this kernel"
+          fi
+
+          kill "$LISTENER" 2>/dev/null
+          rm -f "$SECRET"
+          exit 0
+
+      - name: Service-mode behaviour that the Java launcher depends on
+        run: |
+          set +e
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+          SD="systemd-run --user --pipe --wait --collect --quiet -p PrivateNetwork=yes -p ProtectSystem=strict -p ProtectHome=yes"
+
+          echo "--- 1 MiB through --pipe both ways (the IPC protocol rides on stdio)"
+          head -c 1048576 /dev/urandom > /tmp/npdev-rt-in.bin
+          $SD -- cat < /tmp/npdev-rt-in.bin > /tmp/npdev-rt-out.bin
+          echo "PROBE stdio-roundtrip exit=$? same=$(cmp -s /tmp/npdev-rt-in.bin /tmp/npdev-rt-out.bin && echo yes || echo NO)"
+
+          echo "--- exit status propagation"
+          $SD -- /bin/sh -c 'exit 42'; echo "PROBE exit-propagation got=$? expected=42"
+
+          echo "--- environment: a variable passed with --setenv=NAME (value taken from the caller) reaches the service"
+          NPDEV_PROBE_VAR=visible $SD --setenv=NPDEV_PROBE_VAR -- /bin/sh -c 'echo "PROBE setenv-from-caller=[$NPDEV_PROBE_VAR]"'
+          echo "--- environment: a caller variable NOT passed is invisible to the service"
+          NPDEV_PROBE_SECRET=leak $SD -- /bin/sh -c 'echo "PROBE caller-env-leak=[$NPDEV_PROBE_SECRET] (empty = good)"'
+
+          echo "--- working directory the service starts in (and whether --same-dir keeps the caller's)"
+          $SD -- /bin/sh -c 'echo "PROBE default-cwd=$(pwd)"'
+          (cd /tmp && $SD --same-dir -- /bin/sh -c 'echo "PROBE same-dir-cwd=$(pwd)"')
+
+          echo "--- killing the CLIENT: does the service survive? (SIGKILL cannot be trapped)"
+          U="npdev-probe-kill-$$"
+          systemd-run --user --unit="$U" --pipe --wait --collect --quiet -p PrivateNetwork=yes -p RuntimeMaxSec=60 -- /bin/sh -c 'sleep 120' < /dev/null &
+          CPID=$!
+          sleep 3
+          echo "PROBE before-kill unit=$(systemctl --user is-active "$U.service" 2>&1)"
+          kill -9 "$CPID"; sleep 3
+          echo "PROBE after-SIGKILL-of-client unit=$(systemctl --user is-active "$U.service" 2>&1) (active = ORPHANED)"
+          systemctl --user stop "$U.service" 2>&1
+          echo "PROBE after-explicit-stop unit=$(systemctl --user is-active "$U.service" 2>&1)"
+
+          echo "--- killing the client with SIGTERM"
+          U2="npdev-probe-term-$$"
+          systemd-run --user --unit="$U2" --pipe --wait --collect --quiet -p PrivateNetwork=yes -p RuntimeMaxSec=60 -- /bin/sh -c 'sleep 120' < /dev/null &
+          CPID=$!
+          sleep 3
+          kill -TERM "$CPID"; sleep 3
+          echo "PROBE after-SIGTERM-of-client unit=$(systemctl --user is-active "$U2.service" 2>&1) (active = ORPHANED)"
+          systemctl --user stop "$U2.service" 2>&1
+
+          echo "--- RuntimeMaxSec is a self-contained wall-clock backstop"
+          U3="npdev-probe-max-$$"
+          systemd-run --user --unit="$U3" --pipe --wait --collect --quiet -p RuntimeMaxSec=3 -- /bin/sh -c 'sleep 120' < /dev/null
+          echo "PROBE runtimemaxsec client-exit=$? (non-zero = the service was killed by its own deadline)"
+          exit 0
