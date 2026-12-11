@@ -1,0 +1,88 @@
+{
+  "flowCode": [
+    {
+      "capability": "generated.action.fixtureEchoSnapshot",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$EchoSnapshot",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureWireTypes",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$WireTypes",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureThrows",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$Throws",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureSaveProduct",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$SaveProduct",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureExitBeforeSave",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$ExitBeforeSave",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureSaveThenExit",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$SaveThenExit",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureLoopBeforeSave",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$LoopBeforeSave",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureSaveThenLoop",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$SaveThenLoop",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureSaveThenThrow",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$SaveThenThrow",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureReadsEnvironment",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$ReadsEnvironment",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureSaveLabel",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$SaveLabel",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    },
+    {
+      "capability": "generated.action.fixtureTriesToLeave",
+      "className": "com.npdev.generated.trusted.FlowCodeFixtures$TriesToLeave",
+      "method": "execute",
+      "contextInterface": "com.npdev.generated.trusted.NPDevProcedureContext",
+      "allowedClasses": []
+    }
+  ]
+}

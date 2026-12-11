@@ -240,6 +240,27 @@ final class UntrustedExtensionEmitterGeneratedActionJdbcEvidenceTest {
                     void afterSingletonsInstantiated();
                 }
                 """);
+        // Rung 4 / S3.4: the emitted adapter/runner refer to the RuntimeHost's flow-code isolation types, which the generator
+        // module (rightly) cannot depend on; the harness compiles against these minimal stand-ins.
+        write(outputRoot, "src/main/java/com/finalexec/npdev/service/pluginipc/FlowContextBridge.java", """
+                package com.finalexec.npdev.service.pluginipc;
+                import java.util.List;
+                import java.util.Map;
+                public interface FlowContextBridge {
+                    String tenantId();
+                    String actorId();
+                    List<Map<String, Object>> saveMany(String concept, List<Map<String, Object>> records);
+                }
+                """);
+        write(outputRoot, "src/main/java/com/finalexec/npdev/service/pluginipc/FlowCodeOutcome.java", """
+                package com.finalexec.npdev.service.pluginipc;
+                import com.npdev.kernel.CapabilityResult;
+                import java.util.Map;
+                public record FlowCodeOutcome(Map<String, Object> output, String authorError, CapabilityResult isolationFailure) {}
+                """);
+        // Rung 4 / S6: the product has no in-process path; this stand-in plays the sandboxed worker (see FlowCodeHarnessStubs).
+        write(outputRoot, "src/main/java/com/finalexec/npdev/service/pluginipc/FlowCodeHost.java",
+                FlowCodeHarnessStubs.flowCodeHostSource());
         write(outputRoot, "src/main/java/org/springframework/web/bind/annotation/RestController.java", annotation("org.springframework.web.bind.annotation", "RestController"));
         write(outputRoot, "src/main/java/org/springframework/web/bind/annotation/PathVariable.java", annotation("org.springframework.web.bind.annotation", "PathVariable"));
         write(outputRoot, "src/main/java/org/springframework/web/bind/annotation/RequestBody.java", """
@@ -529,7 +550,8 @@ final class UntrustedExtensionEmitterGeneratedActionJdbcEvidenceTest {
 
                         JdbcConceptGateway gateway = new JdbcConceptGateway(dataSource);
                         KernelFacade facade = new KernelFacade(dataSource);
-                        GeneratedActionKernelRunner runner = new GeneratedActionKernelRunner(gateway, facade);
+                        com.finalexec.npdev.service.pluginipc.FlowCodeHost.CLASSES.put("generated.action.CreateUser", context -> new CreateUserProcedure().execute(context));
+                        GeneratedActionKernelRunner runner = new GeneratedActionKernelRunner(gateway, facade, java.util.Optional.of(new com.finalexec.npdev.service.pluginipc.FlowCodeHost()));
                         GeneratedFlowCodaRunner flowRunner = new GeneratedFlowCodaRunner(facade, gateway);
                         GeneratedTrustedSourceRuntimeController controller = new GeneratedTrustedSourceRuntimeController(
                                 new RuntimeContextService(),

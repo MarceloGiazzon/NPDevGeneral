@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import static com.npdev.generator.emitters.TrustedJavaSourcePolicy.validateJavaSource;
+import static com.npdev.generator.emitters.PluginJavaSourcePolicy.validatePluginJavaSource;
 import static com.npdev.generator.emitters.TrustedPanelSourcePolicy.externalizePanelAssets;
 import static com.npdev.generator.emitters.TrustedPanelSourcePolicy.validatePanelJavaScript;
 import static com.npdev.generator.emitters.TrustedPanelSourcePolicy.validatePanelSource;
@@ -230,7 +230,8 @@ final class UntrustedExtensionManifest {
     static TrustedProcedure toProcedure(TrustedReference reference, ManifestEntry entry, Path sourceRoot) throws IOException {
         Path sourcePath = resolveWithinSourceRoot(sourceRoot, entry.relativePath());
         String source = Files.readString(sourcePath, StandardCharsets.UTF_8);
-        validateJavaSource(source, entry.relativePath());
+        // Rung 4 / S6b: a flow class is admitted by the same source policy as plugin code (one policy); no package line of its own.
+        validatePluginJavaSource(source, entry.relativePath(), true);
         return new TrustedProcedure(
                 reference.id(),
                 entry.relativePath(),

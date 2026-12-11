@@ -103,20 +103,14 @@ class ContractUnitTests(unittest.TestCase):
 
 
 class ImportRuleTests(unittest.TestCase):
-    """The generator's TrustedJavaSourcePolicy refuses a flow class at generation; its import rule is mirrored so the AI hears it first."""
+    """The relay's own import rule for the Java an AI wrote (rung 4 / S6b: the generator has no import list any more, this one is the relay's alone)."""
 
-    POLICY = (Path(__file__).resolve().parents[2] / "NPDevGenerator" / "generator" / "src" / "main" / "java" / "com" / "npdev" / "generator"
-              / "emitters" / "TrustedJavaSourcePolicy.java")
-
-    def strings_of(self, name: str) -> tuple:
-        import re
-
-        body = re.search(name + r"\s*=\s*Set\.of\((.*?)\);", self.POLICY.read_text(encoding="utf-8"), re.S).group(1)
-        return tuple(re.findall(r'"([^"]+)"', body))
-
-    def test_the_mirrored_sets_are_exactly_the_generators(self):
-        self.assertEqual(sorted(ext.ALLOWED_IMPORTS), sorted(self.strings_of("ALLOWED_JAVA_IMPORTS")))
-        self.assertEqual(sorted(ext.FORBIDDEN_IMPORT_PREFIXES), sorted(self.strings_of("FORBIDDEN_JAVA_IMPORT_PREFIXES")))
+    def test_the_relay_list_is_the_seven_classes_and_nothing_else(self):
+        # was pinned to TrustedJavaSourcePolicy.java until S6b deleted that class; now the list itself is what the relay promises the AI
+        self.assertEqual(sorted(ext.ALLOWED_IMPORTS), sorted([
+            "java.util.List", "java.util.Map", "java.util.Set", "java.util.Optional", "java.math.BigDecimal", "java.util.UUID", "java.time.Instant"]))
+        self.assertEqual(ext.import_problems("import java.util.Map;"), [])
+        self.assertEqual(ext.import_problems("import java.util.HashMap;"), ["import java.util.HashMap"])
 
     def test_an_import_outside_the_list_is_said_to_the_ai_with_the_list(self):
         code = GOOD.replace("import java.util.Map;", "import java.util.ArrayList;\nimport java.util.Map;")
@@ -162,6 +156,9 @@ class JavaAnswerTests(SplitAnswerCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop(codepolicy.ENV_VAR, None)
+        probe = mock.patch.object(codepolicy, "sandbox_probe", return_value=(False, "not-linux"))   # the same answer on every host
+        probe.start()
+        self.addCleanup(probe.stop)
 
     def mode(self, mode: str):
         return mock.patch.dict(os.environ, {codepolicy.ENV_VAR: mode})
@@ -183,7 +180,7 @@ class JavaAnswerTests(SplitAnswerCase):
             self.assertEqual(self.by_path(result, PATH)["code"]["kind"], "java-extension")
             ticks = [w for w in result["preview"]["warnings"] if w["code"].startswith("code")]
             self.assertEqual([w["code"] for w in ticks], codepolicy.confirmations(PATH, "java-extension"))
-            self.assertIn("runs on the app's server", ticks[0]["text"])
+            self.assertIn("runs in a process separate from the app", ticks[0]["text"])
             self.assertEqual(snapshot(app), before)
             refused = apply_mod.apply_round(sessions.load(code), None, [])
             self.assertEqual((refused["ok"], refused["error"]), (False, "confirmation-required"))

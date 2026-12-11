@@ -17,6 +17,8 @@ final class TrustedActionKernelRunnerTemplate {
         return """
                 package com.npdev.generated.trusted;
 
+                import com.finalexec.npdev.service.pluginipc.FlowCodeHost;
+                import com.finalexec.npdev.service.pluginipc.FlowContextBridge;
                 import com.npdev.generated.runtime.service.KernelFacade;
                 import com.npdev.kernel.CapabilityCall;
                 import com.npdev.kernel.CapabilityResult;
@@ -47,11 +49,12 @@ final class TrustedActionKernelRunnerTemplate {
 
                     public GeneratedActionKernelRunner(
                             ConceptGateway conceptGateway,
-                            KernelFacade kernelFacade
+                            KernelFacade kernelFacade,
+                            Optional<FlowCodeHost> flowCodeHost
                     ) {
                         this.conceptGateway = conceptGateway;
                         this.kernelFacade = kernelFacade;
-                        this.capabilityDispatcher = GeneratedActionCapabilityDispatcherFactory.create();
+                        this.capabilityDispatcher = GeneratedActionCapabilityDispatcherFactory.create(flowCodeHost.orElse(null));
                     }
 
                     public GeneratedActionExecutionResponse run(
@@ -325,22 +328,30 @@ final class TrustedActionKernelRunnerTemplate {
                         payload.put("procedureName", descriptor.procedureName());
                         payload.put("executionId", executionId);
                         payload.put("correlationId", correlationId);
+                        // REG-386: the envelope's actor is now the platform, so the payload says who ran the action.
+                        payload.put("actorId", context.actorId());
                         payload.put("status", status);
                         payload.put("createdCount", createdCount);
                         payload.put("input", request.input());
+                        // REG-386: the success event of an action is the PLATFORM's own act, not the caller's. The caller was already
+                        // judged when the action was allowed to run; publishing as the caller asked a second, unrelated question
+                        // (may this person publish ANY event?), and a caller with a plain role answered no, so a successful action
+                        // reported a 403 in eventStatus while its row was stored. Same principal as a runAs system procedure, in the
+                        // caller's own tenant (the instance is the platform's, so $user.isSystem is true for it and no one else).
+                        ExecutionContext platform = ExecutionContext.system(context.tenantId());
                         try {
                             EventEnvelope envelope = kernelFacade.publishExternalEvent(
                                     descriptor.eventNameOnSuccess(),
                                     correlationId,
                                     executionId,
                                     payload,
-                                    context
+                                    platform
                             );
                             return kernelFacade.verifyGeneratedActionEvent(
                                     descriptor.eventNameOnSuccess(),
                                     correlationId,
                                     envelope.eventId(),
-                                    context
+                                    platform
                             );
                         } catch (RuntimeException exception) {
                             return "failed: " + exception.getClass().getSimpleName() + ": " + clean(exception.getMessage());
@@ -578,7 +589,7 @@ final class TrustedActionKernelRunnerTemplate {
                         return value == null ? "" : value.trim();
                     }
 
-                    private final class GeneratedTrustedProcedureContext implements NPDevProcedureContext {
+                    private final class GeneratedTrustedProcedureContext implements NPDevProcedureContext, FlowContextBridge {
                         private final ExecutionContext context;
 
                         private GeneratedTrustedProcedureContext(ExecutionContext context) {

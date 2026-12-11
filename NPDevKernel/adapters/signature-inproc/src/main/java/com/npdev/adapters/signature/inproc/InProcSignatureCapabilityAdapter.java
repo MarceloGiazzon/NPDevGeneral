@@ -51,8 +51,8 @@ import java.util.regex.Pattern;
  * current key. The actor and tenant come from the authenticated flow state, never from the call's arguments.
  *
  * <p>What this proves: the key holder (this app) signed exactly this content for this signer label at the
- * app clock's time. It is NOT a legally qualified e-signature and the timestamp is not a trusted one; a
- * provider adapter (KMS, PKCS#11, a certificate) implements the same {@link SignatureCapability} port.</p>
+ * app clock's time. It carries no certificate and its time is the app clock's, not a trusted time; it says nothing about
+ * legal standing. Other adapters (for example {@code signature-x509}, with a certificate) implement the same {@link SignatureCapability} port.</p>
  */
 public final class InProcSignatureCapabilityAdapter implements CapabilityAdapter, SignatureCapability {
 

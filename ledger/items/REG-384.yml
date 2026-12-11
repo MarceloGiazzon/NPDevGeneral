@@ -1,13 +1,15 @@
 id: REG-384
 title: >-
-  Legally valid signature adapter (ICP-Brasil/eIDAS) for SignatureCapability
+  Certificate-backed (X.509, CAdES/PAdES, RFC 3161) signature adapter for SignatureCapability
 type: FEATURE
 severity: MEDIUM
-status: OPEN
+status: DONE
 opened: 2026-12-10
+closed: 2026-12-11
+verification: VERIFIED_LIVE
 source: >-
   Owner decision 2026-12-10, following REG-383 (DONE): the typed SignatureCapability port and the dev adapter
-  signature-inproc (Ed25519, app-local key) exist, but the signature is NOT legally qualified. The production adapter
+  signature-inproc (Ed25519, app-local key) exist, but that signature carries no certificate and no trusted time. The production adapter
   (A1 .pfx / PKCS#11 / remote certificate, CAdES/PAdES, RFC-3161 timestamp) was left as an open owner decision. Plan
   written 2026-12-10.
 surface: kernel/ports, adapters
@@ -16,6 +18,24 @@ files:
   - NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports/SignedDocument.java
   - NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports/SignatureVerdict.java
   - NPDevKernel/adapters/signature-inproc/src/main/java/com/npdev/adapters/signature/inproc/InProcSignatureCapabilityAdapter.java
+  - NPDevKernel/adapters/signature-x509/build.gradle
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/X509SignatureCapabilityAdapter.java
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/Cades.java
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/Pades.java
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/PdfFormat.java
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/RevocationChecker.java
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/RevocationFetcher.java
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/SignatureLevels.java
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/TrustStore.java
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/Timestamps.java
+  - NPDevKernel/adapters/signature-x509/src/main/java/com/npdev/adapters/signature/x509/TimestampSettings.java
+  - NPDevKernel/adapters/signature-x509/src/test/java/com/npdev/adapters/signature/x509/X509ExternalSignatureTest.java
+  - NPDevKernel/adapters/signature-x509/src/test/java/com/npdev/adapters/signature/x509/X509PadesTest.java
+  - NPDevKernel/adapters/signature-x509/src/test/java/com/npdev/adapters/signature/x509/X509PadesRenderedPdfTest.java
+  - NPDevKernel/adapters/signature-x509/src/test/java/com/npdev/adapters/signature/x509/X509RevocationTest.java
+  - NPDevKernel/adapters/signature-x509/src/test/java/com/npdev/adapters/signature/x509/X509SignatureCapabilityAdapterTest.java
+  - NPDevKernel/adapters/signature-x509/src/test/java/com/npdev/adapters/signature/x509/X509TimestampTest.java
+  - NPDevKernel/adapters/signature-x509/src/test/java/com/npdev/adapters/signature/x509/FakeTsaServer.java
 detail: |
   PLAN (Portuguese, with sources marked web/knowledge/repo): NPDev_General__OutsideRepo/signature-legal-adapter-2026-12-10/PLAN.md
   (working state, outside the repo).
@@ -36,10 +56,302 @@ detail: |
   XML-DSig/XAdES for NF-e.
   CONTRACT. Prefer no change; additive only: optional SignedDocument.artifact (signed PDF for PAdES), new SignatureVerdict reasons
   (CERT_UNTRUSTED, CERT_EXPIRED, CERT_REVOKED, REVOCATION_UNKNOWN, TIMESTAMP_INVALID, ...) and an optional level
-  (SIMPLE|ADVANCED|QUALIFIED_ICP|QUALIFIED_EU). Secrets (pfx, password/PIN) only under secrets/ or the environment, never model.json.
-  OWNER DECISIONS. (1) buy or lend one A1 certificate for the final proof (slice 7); (2) which TSA (free for dev, an accredited
-  ICP-Brasil ACT for production); (3) accept LGPL DSS or not after the spike; (4) a lawyer reviews any public "legally valid"
-  wording; (5) priority of remote/QES and NF-e.
+  (SIMPLE|ADVANCED|ICP_BRASIL_CHAIN|EU_QUALIFIED_CHAIN). Secrets (pfx, password/PIN) only under secrets/ or the environment, never model.json.
+  OWNER DECISIONS (all answered 2026-12-10). (1) NO real A1: REG-384 closes on the throw-away test PKI and a CHILD item carries the
+  real-certificate proof (the ICP-Brasil policy OID 2.16.76.1.2 and the ITI validator); (2) ONE real call to FreeTSA is allowed as proof,
+  the production time stamp authority stays the operator's choice (a free open authority documented, an accredited ICP-Brasil ACT only
+  when a client needs it); (3) DSS: re-evaluated by a spike (see DSS SPIKE below), NOT adopted, revisit only for LT/LTA; (4) NO lawyer
+  review: the project is open source and claims nothing official, so no public text claims legal validity or ICP-Brasil / eIDAS
+  compatibility (public-text sweep below); (5) remote per-person signing / QES and XML-DSig for NF-e stay out of the first cycle;
+  slice 6 (PKCS#11, SoftHSM2) is out of this cycle.
   DONE WHEN. An app built from a model signs a PDF with a test-PKI certificate and verifies chain, revocation and timestamp
-  through the port, proven live with a mutation-red guard; the verdict reports the signature level; slice 7 cross-checked once with
-  a real certificate by the owner.
+  through the port, proven live with a mutation-red guard; the verdict reports the signature level; the real-certificate cross-check
+  (slice 7) is a child item, not a condition of closing.
+  SLICE 0 DONE 2026-12-10 (spike, read-only; repo recon + Maven Central POMs/sizes; nothing built or run). DECISION NOTE.
+  MEASURED. (a) EU DSS 6.5.1 (latest) manages pdfbox 3.0.8 and bcprov/bcpkix-jdk18on 1.86 in its parent POM; its modules cades/pades/
+  validation/spi/service are ~2.3 MB of jars before transitive dependencies (not measured). Licence tag: LGPL-2.1. (b) The renderer the
+  generated apps ship, com.openhtmltopdf:openhtmltopdf-pdfbox 1.0.10 (the last release under that group), pulls pdfbox/fontbox/xmpbox
+  2.0.24 transitively. So DSS and the current renderer need different PDFBox majors on one classpath. A maintained fork
+  io.github.openhtmltopdf:openhtmltopdf-pdfbox 1.2.4 (LGPL-2.1 or later) depends on pdfbox 3.0.8, the same major as DSS: the clash is
+  solvable only by moving document-render-inproc to the fork (API/package compatibility NOT checked). (c) Bouncy Castle: bcprov-jdk18on
+  1.87 is 7.3 MB, bcpkix 1.4 MB, bcutil 0.8 MB (~9.5 MB added to every generated app that mounts the adapter); POM licence tag "Bouncy
+  Castle Licence" (MIT-style). (d) PDFBox 2.0.37 (latest 2.0.x, 2.8 MB) marks bcpkix/bcprov-jdk15to18 as optional, so they are not pulled
+  transitively: with only the jdk18on family declared there is no duplicate org.bouncycastle.* on the classpath. 2.0.24 marks the old
+  jdk15on pair optional too. (e) Config keys already live at npdev.signature.* (NpdevPluginConfig bean, key-dir), no new place needed.
+  RECOMMENDATION (needs the owner's yes, decision 3). Slices 1-4 and 6: Bouncy Castle jdk18on + JDK KeyStore/SunPKCS11, no DSS. Slice 5
+  (PAdES): hand-written on PDFBox 2.0.x with the version forced to 2.0.37 (to be proven by the document-render tests, NOT run yet); revisit
+  PDFBox 3 together with the renderer fork only if DSS is wanted. DSS stays out of the first cycle: it costs a renderer migration plus
+  a second PDF stack, and LGPL itself is not the blocker (openhtmltopdf, LGPL, already ships in every app). iText (AGPL-3) stays forbidden;
+  no checker enforces it, this note and the PLAN are the record.
+  NOT VERIFIED. DSS 6.5's jakarta/Spring Boot 3.5 fit; openhtmltopdf 1.2.4's API against document-render-inproc; PDFBox 2.0.37 under
+  openhtmltopdf 1.0.10 at runtime; the envelope-OID choice (2.25.<uuid> arc needs no registration, from knowledge). NEXT: slice 1
+  (module signature-x509 + PKCS#12 + CAdES-B-B detached + chain verify + wiring), the file list is in SLICE0-RECON.md beside the PLAN.
+  SLICE 1 DONE 2026-12-10 (UNCOMMITTED by the owner rule). Module NPDevKernel/adapters/signature-x509 (adapterId signature-x509, same
+  port, same operation names; the model changes only "adapter"). SIGN: PKCS#12 from secrets/signature/certificate.pfx (password from
+  certificate.pass or NPDEV_SIGNATURE_PASSWORD, env wins; one key per file; reloaded when the file changes) -> a DETACHED CAdES-B-B CMS
+  (Bouncy Castle 1.87 jdk18on) over the real bytes, signed attributes: content type, message digest, signing time (the app clock, NOT a
+  trusted time), signing-certificate-v2, and the NPDev envelope (the same length-prefixed message signature-inproc signs: kind, digest,
+  signer, actor, tenant, time, key id) under OID 2.25.121265920805687206527069451990642248801. Refuses to sign with a certificate that is
+  expired, not yet valid, not for signing (key usage / EKU / a CA certificate) or weak (RSA < 2048, EC < 256, MD5/SHA-1): SIGNATURE_CERT_UNUSABLE.
+  VERIFY: algorithm, digest, CMS (detached only; one signer; carries the signer's certificate; signing-certificate-v2 names it; envelope equals
+  the record), tenant, certificate validity/key usage/strength at the app clock's "now", then the chain through the JDK PKIX builder to the
+  anchors in secrets/signature/trust/ (a pinned certificate is trusted directly; an expired ANCHOR is checked explicitly because the JDK
+  does not). With an EMPTY trust directory only the app's own certificate is trusted, nobody else's. New reasons CERT_UNTRUSTED, CERT_EXPIRED,
+  CERT_NOT_YET_VALID, KEY_USAGE_INVALID (additive, kernel SignatureVerdict). A trust file named .crt/.cer/.pem/.der that holds no
+  certificate is SIGNATURE_KEY_UNAVAILABLE, not skipped (found by security-pattern-sweep: a swallowed parse error). An expired INTERMEDIATE
+  is CERT_UNTRUSTED, not CERT_EXPIRED: the JDK path builder drops the lapsed CA before it can say why (pinned by a test).
+  WIRED: kernel settings.gradle, NpdevPluginConfig bean (npdev.signature.provider|pkcs12.file|pkcs12.password-file|trust-dir), default and dev
+  plugin manifests (bindingKey signature.sign.x509 / signature.verify.x509, like mail-smtp), dev/alt bindings, the four packaged-proof jar
+  lists, both CI test lists, Bouncy Castle in NPDevRuntimeHost/build.gradle AND build.gradle.template, .gitignore (*.pfx *.p12 *.pass),
+  CHANGELOG, authoring-for-ai.yml (+ regenerated group D/E docs), INSIDE_NPDEV.md. No DSL keyword, no schema change.
+  PROVEN. 32 adapter tests (every refusal paired with the same call succeeding; a throw-away PKI built in memory, no real certificate);
+  `openssl cms -verify` accepts the detached CMS against the real PDF bytes and refuses a one-byte change; plain Bouncy Castle accepts it too;
+  an independently built CMS (no Cades.sign) verifies and the same one naming another certificate does not. RED GUARD: 9 mutants (verify
+  always OK, embedded content accepted, every chain trusted, envelope / signed certificate reference / tenant / digest not compared, key usage
+  never checked, expiry never checked) each turn the suite red (1 to 20 of 32 tests) and the restored sources are 32/32 green. signature-inproc
+  (18) and the kernel Signature* tests stay green. runtimehost-core compiles with the new bean (the compiled class names it).
+  NOT DONE / NOT RUN. A generated app has not booted with the adapter and no live probe 107 exists (needs dsl-conformance-max + the shell
+  scenarios, over the 5-minute rule: a separate session step); the packaged-proof tests were not run; revocation (slice 2), RFC-3161
+  (slice 3), verifying someone else's signature + a level (slice 4), PAdES (slice 5) are open; PKCS#12 only, no PKCS#11. The coverage floor and
+  the full RuntimeHost gate were not run.
+  SLICE 2 DONE 2026-12-10 (UNCOMMITTED by the owner rule). REVOCATION in signature-x509. After the chain is trusted, every certificate of
+  the path except the trust anchor is checked against its issuer: OCSP first (the AIA address), then the CRL (CRL Distribution Points); the
+  first usable answer wins. A response counts only when SIGNED by the issuer (or by a responder certificate the issuer signed with the OCSP
+  signing purpose), names exactly this certificate, and is inside its own thisUpdate/nextUpdate window at the app clock; a CRL must also be
+  complete (no delta, no indirect or partitioned list, no unknown critical extension). Anything else -- server down, timeout, garbage, an
+  oversized body, a redirect, a stranger's signature, a stale answer, "unknown to the responder" -- is NO ANSWER, never good and never
+  revoked: a forged "revoked" cannot revoke either. POLICY npdev.signature.revocation = off | soft (default) | hard, parsed at boot (a typo
+  of hard refuses the boot): REVOKED -> CERT_REVOKED in soft and hard; no answer -> soft: valid stays OK and the verdict carries
+  revocation:"unknown"; hard: REVOCATION_UNKNOWN, invalid. good -> revocation:"good"; a signer that is the anchor itself -> "not-applicable";
+  off -> nothing asked, no member. SignatureVerdict gained an optional 7th component `revocation` (absent from toMap when empty; the 6-argument
+  constructor stays) and the reasons CERT_REVOKED, REVOCATION_UNKNOWN. CACHE: validated answers are kept under data/signature/revocation-cache/
+  (data is spared by regeneration) with the fetch time from the app clock; a kept answer is re-validated like a fresh one (signature, issuer,
+  window) and is used for at most 24 h, so an edited file is no answer. NETWORK: one class (RevocationFetcher): http/https only (file, ldap,
+  ftp never opened), no redirects, timeout on connect/read/whole call (default 5 s), 16 MiB ceiling. The addresses come out of certificates whose
+  chain was ALREADY validated to an anchor, so a signature cannot point the adapter at an address of its author's choosing; a private CA may point
+  at an internal responder on purpose. Properties: npdev.signature.revocation, .revocation-cache-dir (default <app>/data/signature/revocation-cache),
+  .revocation-timeout-ms; wired in NpdevPluginConfig.
+  LIMITS. Revocation is asked at VERIFY time with the app clock and there is still no trusted signing time, so a revocation AFTER the signature was
+  made also refuses it (slice 3 adds RFC 3161 and can compare the revocation time with genTime). No sign-time check of the app's own certificate.
+  Large real CRLs (ICP-Brasil) were not tried; OCSP nonces are not sent (answers are bounded by nextUpdate); no AIA caIssuers fetching.
+  PROVEN. 24 revocation tests against a real HTTP fake on the loopback (good, revoked leaf, revoked intermediate, off, down soft/hard,
+  unknown to the responder, stranger-signed, other certificate, stale, delegated responder accepted and the two refused kinds, CRL good /
+  revoked / stranger / stale / delta, OCSP failing over to CRL, cache hit / nextUpdate / 24 h age limit / kept revocation / tampered file,
+  hang, huge body, redirect, non-http addresses, anchor not checked, strict mode parsing) + 4 direct fetcher tests; each refusal is paired with
+  the same call coming back good. See the red-guard line below for the mutants.
+  RED GUARD (slice 2). 22 mutants of the revocation code, each turning the revocation tests red (1 to 11 of 28): a revoked certificate not
+  reported, OCSP signature not required, OCSP answer not matched to the certificate, OCSP freshness ignored, a delegated responder not
+  required to be issued by the CA / to hold the OCSP purpose, "unknown to the responder" read as good, CRL signature not verified, CRL freshness
+  ignored, delta/unknown critical CRL extensions accepted, a CRL that never revokes, no cache age limit, kept answers believed unchecked,
+  intermediates not checked, an anchor-only path reported good, redirects followed, size ceiling removed, any scheme callable, no read timeout,
+  hard behaving like soft, off still asking, a revoked certificate staying valid. Restored sources: 60/60 adapter tests green (32 slice 1,
+  24 revocation, 4 fetcher), signature-inproc 18/18, kernel Signature* green; runtimehost-core compiles with the new bean properties.
+  Two tests were too weak the first time and were reinforced BEFORE the guard (the redirect pointed at a 404, the size ceiling hid behind a
+  garbage body): the redirect now points at a genuine answer and the fetcher has direct tests.
+  NOT DONE / NOT RUN. No generated app has booted with the adapter; no live probe; packaged-proof tests, coverage floor and the full RuntimeHost
+  gate not run; real ICP-Brasil responders and CRL sizes not tried (only a fake on the loopback); the staged runtimehost-libs kernel jar must be
+  restaged (scripts/runtimehost/sync-runtimehost-libs.ps1 -BuildLocalJars) before an app uses the new verdict member.
+  SLICE 4 DONE 2026-12-10 (UNCOMMITTED by the owner rule). VERIFY A SIGNATURE MADE OUTSIDE + LEVEL. A flow passes
+  `verify({document:{contentBase64}, signature:{algorithm:"CMS-DETACHED", signature:<Base64 or PEM of the .p7s>}})`: SignedDocument gained
+  EXTERNAL_CMS and fromMap relaxes ONLY for that algorithm (every other member optional, a CLAIM the CMS does not cover; every other
+  algorithm still needs all nine). The adapter checks the CMS against the REAL bytes: detached only (an attached .p7m is BAD_SIGNATURE), exactly
+  one signer whose certificate it carries (UNKNOWN_KEY otherwise), digest SHA-256 or stronger (ALGORITHM_UNSUPPORTED), SIGNED ATTRIBUTES and a
+  signed signing-certificate reference naming that certificate (v2, or v1 whose SHA-1 only NAMES it; none = BAD_SIGNATURE), a changed document
+  = DIGEST_MISMATCH (BC's message-digest mismatch), a claimed digest/kind/tenant must agree with the document / calling tenant. Then the same
+  validity, key-usage, chain and revocation rules as the app's own signatures. The verdict's keyId comes from the certificate and signedAt from the
+  CMS signing-time (the signer's word, never a trusted time), not from the caller. A VALID verdict of either kind now carries optional
+  `certSubject` (RFC 2253) and `level` (SignatureVerdict, 8th and 9th components, absent from toMap when empty, never set on an invalid verdict).
+  LEVEL = the operator's FOLDER plus what the certificate says: TrustStore reads `trust/` (GENERAL), `trust/icp-brasil/` and `trust/eu/`; a
+  certificate in two folders is SIGNATURE_KEY_UNAVAILABLE; ICP_BRASIL_CHAIN needs an anchor in icp-brasil/ AND a certificate policy under
+  2.16.76.1.2 (from the author's knowledge of DOC-ICP-04, NOT confirmed against any real ICP-Brasil certificate); EU_QUALIFIED_CHAIN needs an
+  anchor in eu/ AND QcCompliance + QcSSCD + a QcType that is esign when stated; everything else trusted is ADVANCED (including the app's own
+  pinned certificate); an unreadable statement gives the LOWER level. SIMPLE exists as a constant, nothing reports it (signature-inproc untouched).
+  A level classifies the certificate and chain, it is not a legal opinion; no lawyer reviews it (decision 4), so no public text claims legal validity.
+  PROVEN. 36 slice-4 tests (every refusal beside the same call accepted) with signatures NOT built by Cades: plain Bouncy Castle and, from
+  openssl 3.5.9, `openssl cms -sign -cades` (accepted, and DIGEST_MISMATCH once the file changes), plain openssl without the signing-certificate
+  attribute and `-noattr` (both refused). RED GUARD: 30 mutants in three batches (plus the unreadable-extension mutant re-run alone as batch d after that answer moved into a WARNING-logging helper the security-pattern-sweep asked for; script D:/WorkSpace/NPDev/NPDev_General__OutsideRepo/
+  signature-legal-adapter-2026-12-10/mutate_slice4.py), all killed after two tests were strengthened because the first pass SURVIVED two mutants
+  (the two-signer test passed for the wrong reason: its signers had no signed reference; the v1 reference had no negative case) and one mutant did
+  not compile (the harness now reports that as INVALID, not killed). Restored sources: signature-x509 96/96 (36 + 32 + 24 + 4), signature-inproc
+  18/18, kernel SignatureDocumentsTest green. One bound is NOT mutation-proven: the 12 MiB cap on the external signature text (a larger string
+  fails to parse as a CMS anyway, so the mutant is behaviourally equivalent).
+  LIMITS. One signer only (a co-signed file is BAD_SIGNATURE); attached .p7m and PAdES-embedded PDF signatures are not read (slice 5); no trusted
+  signing time yet, so a person's A1 that expired after signing is CERT_EXPIRED (slice 3); SHA-1 certificate chains are ALGORITHM_UNSUPPORTED;
+  the ICP-Brasil and EU folders must be filled by the operator (the official chains from the ITI / a trusted-list certificate); no flow or doc
+  names the Manager screen for it. NOT RUN, same list as slice 2 plus: a live probe feeding a real .p7s through a generated app.
+  SLICE 3 DONE 2026-12-10 (UNCOMMITTED by the owner rule). RFC 3161 TIME STAMPS (CAdES-B-T) AND A TRUSTED SIGNING TIME. SIGN: with
+  npdev.signature.timestamp.url set (blank = none; http/https only, a typo refuses the boot; .timeout-ms, default 10 s), the adapter asks
+  that authority for a token over the SHA-256 of the SIGNATURE VALUE (nonce, certReq) and attaches it as the unsigned
+  id-aa-signatureTimeStampToken attribute; algorithm = CAdES-B-T/RSA|ECDSA-SHA256. Fail closed: no answer / a refusal / a reply to
+  another request (nonce or imprint) / a redirect / an oversized body (1 MiB) / a hang / a token nobody here trusts is
+  SIGNATURE_TIMESTAMP_UNAVAILABLE (TRANSIENT), never a quiet B-B. The token is checked at sign time EXACTLY as verify will check it.
+  DEVIATION FROM THE PLAN: the record's signedAt stays the app clock, not genTime -- the NPDev envelope that carries signedAt is covered by
+  the signature the token is issued over, so the token cannot exist before it. The trusted time is the verdict's `timestamp` member.
+  VERIFY reads the token of ANY signature (own or a .p7s): it must hash THIS signature (SHA-256+ only), parse, appear once, not be dated
+  more than 5 minutes ahead, come from a unit certificate with a CRITICAL timeStamping-only EKU valid AT genTime (Bouncy Castle's
+  TimeStampToken.validate), with a strong key, chaining AT genTime to a time-stamp anchor. TIMESTAMP_INVALID = a token that cannot be what it
+  claims; UNTRUSTED = well-formed but nobody here vouches for its authority: ignored (the app clock decides), reported as
+  timestamp:"untrusted". TRUSTED: the certificate, its validity/key usage and the chain are judged AT genTime (an A1 that expired after
+  signing stays valid; a token older than the certificate is CERT_NOT_YET_VALID), the verdict carries timestamp=<genTime>. A stripped token
+  only makes a verdict stricter. TRUST: new folder trust/tsa/ = anchors that vouch for TOKENS ONLY, never as the root of a signer's chain
+  (TrustStore.anchors() vs timestampAnchors()); every other trust folder vouches for tokens too (an ICP-Brasil root issues the ACTs); a
+  certificate in tsa/ AND another folder is SIGNATURE_KEY_UNAVAILABLE; a unit pinned in tsa/ works even when the token carries no
+  certificate. REVOCATION vs TIME: RevocationChecker answers now carry the revocation date and whether the reason was key/CA/AA
+  compromise; with a trusted time a certificate revoked STRICTLY AFTER genTime is Status.REVOKED_LATER -> valid, revocation:
+  "revoked-after-signing"; at or before genTime, or any compromise reason, or no trusted time = CERT_REVOKED. Precedence over a path:
+  REVOKED > UNKNOWN > REVOKED_LATER > GOOD. Kernel SignatureVerdict: reason TIMESTAMP_INVALID, 10th component `timestamp`, withTimestamp(),
+  both absent from toMap() when empty. Wiring: TimestampSettings (6th component of X509Settings, 5/4-argument constructors kept),
+  NpdevPluginConfig (npdev.signature.timestamp.url / .timeout-ms), RevocationFetcher.postTimestamp, CHANGELOG, INSIDE_NPDEV.md,
+  authoring-for-ai.yml (+ regenerated group D/E). No DSL keyword, no schema change.
+  PROVEN. 36 slice-3 tests (X509TimestampTest, a real HTTP time stamp authority on the loopback via FakeTsaServer with Bouncy Castle tokens;
+  tokens an honest authority would never issue are built by hand and spliced into a signature the adapter made); signature-x509 now
+  132/132 (36 + 36 + 32 + 24 + 4), 0 skipped (openssl accepts the B-T CMS and refuses a changed file). Every refusal is paired with the
+  same call accepted, and the sign-side refusals assert the CAUSE (503, 302, "larger than", "timed out", "refused the request", "not a
+  valid reply", "valid time stamp unit", "tsa/"), not just the error code. RED GUARD (D:/WorkSpace/NPDev/NPDev_General__OutsideRepo/
+  signature-legal-adapter-2026-12-10/mutate_slice3.py, batches a-g): 49 mutants, every one KILLED (1 to 23 of 132 red), sources restored
+  byte for byte after each batch. Two weaknesses were found BEFORE the guard and fixed: a sign test passed for the wrong reason (the fake
+  authority itself failed building a token for a bad unit, so the client saw a 500) and the first hand-made token disagreed with its own
+  signing-time attribute; plus two gaps closed by new tests (a fresh nonce per request; "no answer possible" outranks "revoked after
+  signing"). NOT mutation-proven: the 1 MiB TSA size ceiling constant itself and the 10 s default timeout (only the wiring is guarded).
+  LIMITS. The time stamp authority's own certificate is NOT checked for revocation; no credential for an accredited ICP-Brasil authority
+  (open authorities only: FreeTSA and the like, anonymous http/https); revocation answers are asked NOW, and a CA often stops answering for an
+  expired certificate (revocation:"unknown" in soft, REVOCATION_UNKNOWN in hard) -- embedding the revocation values at signing time is
+  LT, not done; CAdES-A (archive timestamps) not done; the plan's generic "TIMESTAMP_INVALID for untrusted" was split into INVALID vs
+  UNTRUSTED on purpose (an unknown authority must not turn a signature that is good without the token into a refusal). The owner still
+  chooses the production authority (decision 2): FreeTSA for development, an accredited ICP-Brasil ACT (paid, needs a credential) later.
+  NOT RUN. Everything on the slice-2/4 NOT-RUN list (generator tests, boot of a generated app with the adapter, live probe 107 feeding
+  a real stamped .p7s, packaged-proof tests, canary, enf-behavior-probes, exposure-matrix, run-shell-scenarios, WmsOffice regeneration,
+  coverage floor, full gates); a real authority (FreeTSA or an ACT) was never called, only the loopback fake.
+  SLICE 5 DONE 2026-12-10 (UNCOMMITTED by the owner rule). PAdES-B-B / PAdES-B-T ON PDFBOX 2.0.37 (no iText: AGPL; no DSS). SIGN: a
+  document map whose contentType is application/pdf (npdev.signature.pdf at its default pades) is signed INTO the file. Pades.seal adds
+  ONE invisible signature field as an incremental update (every original byte stays), reserves room (4096 + the chain, plus 24 KiB when a
+  token is expected; ONE retry with needed + 1024 when the CMS is larger), hands the two signed byte ranges to Cades.signForPdf (the same
+  detached CMS and signed attributes, minus the CMS signing-time: a PDF carries it in /M, the app clock), writes the CMS in and reads
+  the result back before returning it. Sub-filter ETSI.CAdES.detached. algorithm = PAdES-B-B/RSA|ECDSA-SHA256, or PAdES-B-T/... with a
+  time stamp authority (the token is over the signature value, exactly as slice 3); the signed PDF is the record's `artifact`
+  (SignedDocument, 10th component, absent from toMap when null); `digest` = SHA-256 of the bytes the signature covers. An encrypted PDF,
+  or one that already carries a signature, is SIGNATURE_ARGS_INVALID. SETTING: X509Settings.pdf (7th component, the shorter constructors
+  stay and default to PAdES; NpdevPluginConfig reads npdev.signature.pdf = pades|detached, blank = pades, a typo refuses the boot);
+  detached gives the slice 1-4 form back (a detached CMS over the PDF's bytes). A non-PDF document is never PAdES.
+  VERIFY. verify takes the SIGNED PDF as its document. Pades.extract finds the single signature and refuses what it cannot judge:
+  more than one signature, an encrypted file, a sub-filter other than ETSI.CAdES.detached / adbe.pkcs7.detached. Two checks matter for
+  security: the signed ranges must reach the END of the file (an incremental update appended after signing is a different document), and
+  the bytes the ranges leave out must be exactly the /Contents string PDFBox parses (a signature-wrapping attack points the ranges at one
+  hex string and the reader at another). Then the CMS is judged as in slices 1-4 (same trust, validity, revocation, time stamp and level
+  rules); for the app's own record the verdict's signedAt is the record's (covered by the signature), and the record must name the very
+  CMS the PDF holds (BAD_SIGNATURE otherwise), a PDF with no readable signature is DIGEST_MISMATCH. A PDF somebody else signed is verified
+  with {algorithm:"PAdES-EMBEDDED"} (SignedDocument.EXTERNAL_PADES; a signature the caller also names must be that one); its signedAt is
+  the CMS signing-time, or when the CMS has none the PDF's /M: a claim, never a trusted time.
+  DEPENDENCY. PDFBox is forced to 2.0.37 (the last 2.0.x; document-render-inproc asked for 2.0.24) in document-render-inproc, signature-x509,
+  NPDevRuntimeHost/build.gradle and its build.gradle.template, because the renderer and the signer run in ONE generated app; the renderer's
+  19 tests pass on 2.0.37. Wiring: CHANGELOG, BREAKING.md (SignedDocument 10th component), INSIDE_NPDEV.md, authoring-for-ai.yml (+ regenerated
+  group D/E). No DSL keyword, no schema change.
+  PROVEN. 29 slice-5 tests (28 in X509PadesTest, plus X509PadesRenderedPdfTest, which signs the real documentRender output); signature-x509
+  now 161/161, 0 skipped (132 + 29); openssl accepts the embedded CMS and refuses a changed file; document-render-inproc 19/19 on 2.0.37;
+  signature-inproc 18/18 and kernel *Signature* 6/6 (those two replayed from the Gradle cache, inputs unchanged since an earlier green run).
+  The staged runtimehost-core jar was rebuilt by sync-runtimehost-libs -BuildLocalJars and its NpdevPluginConfig references PdfFormat.
+  RED GUARD (D:/WorkSpace/NPDev/NPDev_General__OutsideRepo/signature-legal-adapter-2026-12-10/mutate_slice5.py, batches a-i): 55 mutants,
+  every one KILLED except three EXPLAINED: P11 and P13 are redundant with P14 (a gap without its < > or with a dangling nibble decodes to
+  other bytes than the /Contents PDFBox parses, so the equality refuses it), and R1, the read-back after sealing, only fires if PDFBox
+  wrote a PDF that does not read back as signed (unreachable). Two weaknesses were found by the guard and FIXED: P18 survived because
+  the reserve test only asserted reserve > sum(chain), which the 4096-byte base satisfied with the chain not counted (it now asserts the
+  exact growth over an empty chain); S2 survived because nothing tested the PAdES default of a settings object that says nothing about
+  the format (now covered for null and for every shorter constructor). TRAP: a guard run killed with SIGKILL (exit 137) skips the
+  restore and left mutant P23 in Pades.java; the file is untracked, so git could not show it. It was found by scanning every mutant's
+  original text against the sources (55 of 55 present afterwards) and then a green baseline; the harness now also takes half-batches
+  (c1, c2) because 8 mutants are 9 test runs, over the 5-minute rule. check-csrf-posture, check-graph-sources and
+  security-pattern-sweep --fail-on-new (0 new) were run green after the last source change.
+  LIMITS. The field is INVISIBLE (no stamp on a page); ONE signature per PDF (no second signer, no counter-signature, no document time
+  stamp, and an already signed PDF is refused); no PAdES-B-LT / B-LTA (revocation values and a document time stamp are not embedded);
+  a PDF changed after signing is refused, not described; SHA-256 or stronger only, as in slice 4. No PDF viewer and not the ITI validator
+  ever opened a file this adapter made: openssl and PDFBox are the only readers so far (slice 7).
+  NOT RUN. Everything on the slice-3 NOT-RUN list (generator tests, boot of a generated app with the adapter, live probe 107 feeding a
+  real signed PDF, packaged-proof tests, canary, enf-behavior-probes, exposure-matrix, run-shell-scenarios, WmsOffice regeneration, coverage
+  floor, test_relay_apply, full gates); a real authority or a real ICP-Brasil certificate was never called.
+  DSS SPIKE 2026-12-10 (the owner chose to re-evaluate before closing; scratch project D:/WorkSpace/NPDev/NPDev_General__OutsideRepo/
+  signature-legal-adapter-2026-12-10/dss-spike with DSS-SPIKE.md beside it; nothing in the repo was touched). MEASURED. EU DSS 6.5.1 + the
+  openhtmltopdf fork 1.2.4 + the Spring Boot 3.5 BOM resolve to ONE pdfbox major (3.0.8), one bcprov/bcpkix family (1.86) and one
+  jakarta.xml.bind-api, with no javax.xml.bind left. document-render-inproc compiles against the fork unchanged and its 19 tests pass after
+  ONE test line changed (PDDocument.load became Loader.loadPDF). A 102-line DSS program signed PAdES-BASELINE-B and read it back (DSS's own
+  simple report said INDETERMINATE: the test PKI has no revocation data and DSS's default policy asks for it). Resolved runtime classpath:
+  44 jars / 34.67 MB today -> 90 jars / 44.75 MB with DSS (+46 jars, +10.08 MB: DSS 3.9, JAXB 1.3, HttpClient 5 2.2, commons 2.5); DSS also
+  needs dss-token, dss-cms-object and dss-policy-jaxb. NOT MEASURED: DSS accepting the NPDev envelope as a custom signed attribute, DSS
+  revocation logic against the 24 revocation tests, DSS's own HTTP-loader hardening, LT/LTA, EU trusted lists, two signatures per PDF, a
+  Spring Boot fat jar, signature-x509 ported to PDFBox 3 (it breaks on a PDFBox 3 classpath). DECISION (decision 3): DSS is NOT adopted
+  in this cycle. Nothing in the delivered scope (B-B / B-T, one signature, trust folders) needs it, and adopting it forces a PDFBox 3 +
+  renderer-fork move, a port of Pades.java, +10 MB and a re-wrap of the NPDev-specific guarantees (the envelope attribute, the two anti-wrapping
+  refusals, the trust-folder levels, the fail-closed rules). Revisit only if LT/LTA becomes a requirement; the 161 tests are behaviour
+  tests and would be the acceptance suite of a DSS-backed adapter.
+  PUBLIC-TEXT SWEEP 2026-12-10 (decision 4: no lawyer, nothing official). A read-only scan of docs, the docs/content yml sources,
+  INSIDE_NPDEV.md, CHANGELOG, DEPLOYMENT, the signature Javadoc, the kernel ports, the i18n catalogues (no signature text there), the MCP
+  knowledge cards (none), the sample models and probes, the pack catalogue and the ledger found NO text claiming legal validity or
+  ICP-Brasil / eIDAS compatibility or certification. It found: negations that implied the contrast ("not a legally qualified e-signature"),
+  two statute citations (MP 2.200-2 art. 10 par. 2; Lei 14.063/2020 art. 4), the ICP-Brasil OID presented without saying it is unconfirmed,
+  PAdES labels without a caveat, and a pack text "Digitally signed prescription". ALL reworded: the OID is said everywhere to come from the
+  author's knowledge and NOT to be confirmed against a real ICP-Brasil certificate; the PAdES labels name the format the code writes and no
+  PDF viewer or external validator has opened a file; a level classifies the certificate and chain and is never a legal opinion;
+  authoring-for-ai.yml says what a level means and that a .pfx is ONE organisation seal per app; docs/DEPLOYMENT.md gained a section for the
+  secrets/signature files and npdev.signature.* settings of signature-x509. The pack roadmap text was changed in its three committed
+  copies (pack-roadmap.json, pack-catalog.json, pack-tree.html); the real pack.json of e-signature and prescriptions live outside this repo
+  and were not scanned. Edited in the yml sources and regenerated with scripts/docs/generate_group_e_docs.py.
+  LEVEL RENAME (owner, 2026-12-10): QUALIFIED_ICP -> ICP_BRASIL_CHAIN and QUALIFIED_EU -> EU_QUALIFIED_CHAIN (the constants too), so the value
+  states a technical fact (the chain ends at a root the operator filed in trust/icp-brasil/ or trust/eu/ AND the certificate carries the
+  matching statement), not a legal one; BREAKING.md has the line; no codemod (no users). signature-x509 161/161, signature-inproc 18/18,
+  kernel *Signature* green after the rename.
+  CLOSING DECISIONS (all 2026-12-10): no real A1, so slice 7 splits: the documentation, the wording and the level names are DONE; the proof
+  against a real ICP-Brasil A1 (does the OID 2.16.76.1.2 really appear in a real certificate's policies, and does the ITI validator accept a
+  PAdES file this adapter made) is the child item REG-388 and is NOT a condition of closing this one; slice 6 (PKCS#11) is out of the cycle.
+  LIVE PROOF 2026-12-10 (slice 7, reduced; UNCOMMITTED). NPDevSamples/signature-x509-proof is a new fixture (one placeholder concept
+  Contract, a capability `signature` bound to adapter signature-x509, flows SignDocumentFlow and VerifyDocumentFlow; corpus role repro-case;
+  cadence id signature-x509-live-probe) booted by scripts/quality/run-behavior-probes.ps1 -SampleId signature-x509-proof (127 s cold, about
+  85 s with -ReuseBuild). The runner gained -SeedSecretsFrom (a directory whose contents are copied into <App>/secrets before the boot; only
+  file NAMES are printed; refused outside the sample's Output) and, for this sample when none is given, makes its own throw-away test PKI with
+  .NET only (New-SignatureTestPki: root RSA 4096 -> intermediate RSA 3072 -> leaf RSA 2048, SHA-256, leaf valid one year, EKU emailProtection +
+  documentSigning, random password never printed, NO ICP-Brasil policy OID); the generator was checked with keytool and openssl verify.
+  Probe behavior-probes/10-signature-x509.json: sign a 310-byte PDF -> PAdES-B-B with the signed file as `artifact`; the signed PDF verifies
+  against its record (valid, OK, level ADVANCED, certSubject); the UNSIGNED PDF is DIGEST_MISMATCH; a record whose signer was edited is
+  BAD_SIGNATURE; the app's own signed PDF verifies as PAdES-EMBEDDED; signing the signed PDF again is 422 SIGNATURE_ARGS_INVALID; a text signs
+  as CAdES-B-B, verifies, and the changed text is DIGEST_MISMATCH; no document is 422 SIGNATURE_DOCUMENT_REQUIRED (each refusal beside the same
+  call accepted). GREEN three times (first run, after the restage with the renamed levels, and the final one). RED CHECK: with no certificate
+  staged the same probe is 0/1 at step 1. Also against the booted app, one-off (evidence live-extra-check-evidence.txt outside the repo): a
+  .p7s made by `openssl cms -sign -cades` with the test leaf verified valid:true, level ADVANCED, and the same .p7s against a changed file
+  was DIGEST_MISMATCH, so a signature made OUTSIDE the app is accepted through the real runtime.
+  THE ONE REAL TIME STAMP CALL (the owner allowed one): https://freetsa.org/tsr (its root, downloaded from the same site, in trust/tsa/)
+  answered HTTP 500 after 950 ms and the adapter reported SIGNATURE_TIMESTAMP_UNAVAILABLE (fail closed, as designed). It is NOT KNOWN whether
+  the service was unwell or our request is something FreeTSA refuses; no second call was made. The RFC 3161 path is therefore proven against
+  a fake authority only, never against a real one. (The log's `timeoutMs=1000` is not a limit here: adapters wired in NpdevPluginConfig
+  run as runtime-ref-direct on the caller's thread, without the plugin pool's timeout.)
+  RUNNER DEFECT FOUND AND FIXED: run-behavior-probes.ps1 recorded the cadence id `enf-behavior-probes` as passed after a run of ANY
+  -SampleId, so a run of flow-class-write-proof marked the default corpus green without one of its probes running; it now records the id of
+  the sample that ran (enf-behavior-probes, flow-class-write-child-probe, signature-x509-live-probe) and nothing for an unknown sample.
+  CLOSE-OUT 2026-12-10 (UNCOMMITTED, the owner's rule; the item closes on the owner's terms: no real A1, no lawyer; the real-certificate and
+  real-authority proof is REG-388). WHAT IS PROVEN. (a) On a BOOTED generated app (signature-x509-proof, cadence signature-x509-live-probe),
+  with a throw-away test PKI the runner makes itself: a PDF is signed as PAdES-B-B and the signed file verifies (chain OK, level ADVANCED,
+  certSubject); an unsigned or edited PDF and an edited record are refused (DIGEST_MISMATCH, BAD_SIGNATURE); re-signing a signed PDF and
+  signing nothing are refused with their codes; a text signs as CAdES-B-B; a .p7s made OUTSIDE the app by openssl verifies, and the same
+  .p7s against a changed file does not; the probe is RED with no certificate staged. (b) Through the adapter's real code and real HTTP
+  client against LOCAL fake OCSP, CRL and RFC 3161 servers (X509RevocationTest, RevocationFetcherTest, X509TimestampTest; the red guard of
+  slices 3-5 killed every mutant except the three explained): revocation off/soft/hard, time stamps B-T for CAdES and PAdES, a stamp whose
+  token does not match is refused. (c) 161/161 adapter tests, 0 skipped. WHAT IS NOT PROVEN, said plainly: revocation and time stamps were
+  never run on a booted app, and an RFC 3161 request has never succeeded against a REAL authority (the one allowed call, FreeTSA, answered
+  HTTP 500 and the adapter failed closed); no real ICP-Brasil certificate, no PDF viewer and not the ITI validator has opened a file; the
+  OID 2.16.76.1.2 is unconfirmed. All of that is REG-388; every public text says so. VERIFIED ON THE FINAL TREE (after the last code edit of
+  the session, which also carried REG-385 S6b and REG-386/REG-387): generator selection *UntrustedExtension* *PluginJavaSourcePolicyTest*
+  *GeneratedProjectionGuardTest* *TrustedAction* *AdapterRegistration* *ConversionHook* *PluginMount* *RuntimeApi* 104 tests 0 failures
+  (AdapterRegistrationConsistencyTest is in it); run-shell-scenarios (8 min 9 s, owner-approved over the 5-minute rule) all five golden
+  browser scenarios green and the accessibility baseline held; enf-behavior-probes 171/171 (6 skipped, 0 known failures);
+  signature-x509-live-probe and flow-class-write-child-probe green (the second with the REG-386/387 steps, each red once on the real app
+  first); WmsOffice regenerated with the restaged generator (the new source policy admits it; WmsOfficePackTest could not be regenerated:
+  the user pack cache entry sha256/7cde90f5... under ~/.npdev/packs is missing, the old generator failed the same way, unrelated). Earlier
+  the same day, before the generator edits of the last hours: exposure-matrix (run-ride-hailing.ps1, 142/142 and the matrix OK; it took 8
+  min 52 s, not the ~120 s of its cadence entry), coverage ratchet OK (only NPDevContract/dsl was measured fresh; the other floors were not
+  re-measured), test_relay_apply 11/11, check-csrf-posture, check-doc-inventory, check-no-markdown-reads, check-markdown-links, check-twin-
+  pair-consistency, check-cadence-coverage, check-dsl-coverage, check-dsl-behavior-witness, security-pattern-sweep (0 new), check-done-item-
+  guards (--no-baseline-ok), check-ledger-status-reverse-freshness. NOT RUN: the packaged-proof tests (they skip locally and take up to 12
+  min each; CI only), the full RuntimeHost root test tree, run-all-gates (the owner said no 57-minute gate), WmsOfficePackTest, any Linux-
+  only proof.
+guard:
+  kind: script
+  ref: "scripts/quality/run-behavior-probes.ps1 -SampleId signature-x509-proof (NPDevSamples/signature-x509-proof/behavior-probes/10-signature-x509.json; adapter tests: :NPDevKernel:adapters:signature-x509:test)"
+  asserts: a booted app signs a PDF as PAdES-B-B and a text as CAdES-B-B with a test-PKI certificate, verifies the signed file against chain and level, and refuses an unsigned, edited or re-signed file; the probe is red with no certificate staged
+  provenRed: true

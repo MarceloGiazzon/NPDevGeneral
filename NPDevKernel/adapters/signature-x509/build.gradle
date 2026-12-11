@@ -1,0 +1,17 @@
+dependencies {
+    implementation project(':kernel')
+    implementation project(':core')
+    // REG-384: Bouncy Castle (MIT-style licence) for CMS/CAdES; the -jdk18on family only, never the -jdk15on one (a second
+    // copy of org.bouncycastle.* on the classpath). Third-party jars are NOT staged with an adapter jar: both are declared
+    // again in NPDevRuntimeHost/build.gradle AND build.gradle.template.
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.87'
+    // REG-384 slice 5 (PAdES): PDFBox 2.0.x, hand-written signing on its external-signing API (no iText: AGPL). 2.0.37 is the last
+    // 2.0.x release and the one document-render-inproc is proven with (openhtmltopdf 1.0.10 asks for 2.0.24; the higher one wins).
+    // PDFBox marks its own Bouncy Castle artifacts optional, so the -jdk18on pair above stays the only copy on the classpath.
+    // Declared again in NPDevRuntimeHost/build.gradle AND build.gradle.template, like Bouncy Castle.
+    implementation 'org.apache.pdfbox:pdfbox:2.0.37'
+
+    // The end-to-end proof renders a PDF with the real renderer and signs it, both on the PDFBox 2.0.37 that Gradle resolves.
+    testImplementation project(':adapters:document-render-inproc')
+}

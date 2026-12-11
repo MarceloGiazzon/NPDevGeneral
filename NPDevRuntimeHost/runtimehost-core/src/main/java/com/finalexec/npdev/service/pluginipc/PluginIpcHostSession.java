@@ -35,15 +35,41 @@ public final class PluginIpcHostSession {
     private final RuntimePluginAdapterRegistry registry;
     private final PluginExecutionPolicyEvaluator policyEvaluator;
     private final PluginIpcCallbackDispatcher callbackDispatcher;
+    /**
+     * Rung 4 / S3.3: non-null only for a sandboxed FLOW's session. Such a session serves exactly this one callback capability
+     * (the flow context, {@code flow-ctx}) straight to its dispatcher -- which authorizes by the flow's own rules, not by a
+     * plugin's -- and refuses every other callback without consulting any plugin policy. A plugin's session leaves it null
+     * and is unchanged.
+     */
+    private final String exclusiveCallbackCapability;
 
     public PluginIpcHostSession(
             RuntimePluginAdapterRegistry registry,
             PluginExecutionPolicyEvaluator policyEvaluator,
             PluginIpcCallbackDispatcher callbackDispatcher
     ) {
-        this.registry = Objects.requireNonNull(registry, "registry");
-        this.policyEvaluator = Objects.requireNonNull(policyEvaluator, "policyEvaluator");
+        this(Objects.requireNonNull(registry, "registry"), Objects.requireNonNull(policyEvaluator, "policyEvaluator"),
+                callbackDispatcher, null);
+    }
+
+    private PluginIpcHostSession(
+            RuntimePluginAdapterRegistry registry,
+            PluginExecutionPolicyEvaluator policyEvaluator,
+            PluginIpcCallbackDispatcher callbackDispatcher,
+            String exclusiveCallbackCapability
+    ) {
+        this.registry = registry;
+        this.policyEvaluator = policyEvaluator;
         this.callbackDispatcher = Objects.requireNonNull(callbackDispatcher, "callbackDispatcher");
+        this.exclusiveCallbackCapability = exclusiveCallbackCapability;
+    }
+
+    /** Rung 4 / S3.3: the session of one sandboxed flow invocation; see {@link #exclusiveCallbackCapability}. */
+    public static PluginIpcHostSession forFlowCode(String callbackCapability, PluginIpcCallbackDispatcher flowDispatcher) {
+        if (callbackCapability == null || callbackCapability.isBlank()) {
+            throw new IllegalArgumentException("a flow session needs the one callback capability it serves");
+        }
+        return new PluginIpcHostSession(null, null, flowDispatcher, callbackCapability);
     }
 
     /**
@@ -131,11 +157,21 @@ public final class PluginIpcHostSession {
             PluginIpcFrame.CallbackFrame callback,
             OutputStream childIn
     ) throws IOException {
-        PluginExecutionPolicyDecision decision = policyEvaluator.evaluateCallback(
-                contribution, registry, callback.capability(), callback.operation()
-        );
         PluginIpcFrame.ResponseFrame response;
-        if (!decision.allowed()) {
+        PluginExecutionPolicyDecision decision = exclusiveCallbackCapability != null ? null
+                : policyEvaluator.evaluateCallback(contribution, registry, callback.capability(), callback.operation());
+        if (exclusiveCallbackCapability != null && !exclusiveCallbackCapability.equals(callback.capability())) {
+            LOG.log(Level.WARNING, "Denied flow IPC callback outside {0}: {1}.{2}",
+                    new Object[] {exclusiveCallbackCapability, callback.capability(), callback.operation()});
+            response = PluginIpcFrame.ResponseFrame.failure(
+                    callback.callbackId(),
+                    "PLUGIN_IPC_CALLBACK_NOT_ALLOWED",
+                    "A sandboxed flow may only call " + exclusiveCallbackCapability + ", not "
+                            + callback.capability() + "." + callback.operation(),
+                    CapabilityErrorKind.AUTH.name(),
+                    Map.of("capability", callback.capability(), "operation", callback.operation())
+            );
+        } else if (decision != null && !decision.allowed()) {
             LOG.log(Level.WARNING, "Denied plugin IPC callback: {0}", decision.toSummary());
             response = PluginIpcFrame.ResponseFrame.failure(
                     callback.callbackId(),

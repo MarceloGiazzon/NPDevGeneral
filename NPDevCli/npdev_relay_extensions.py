@@ -29,10 +29,11 @@ PATH_RE = re.compile(r"^extensions/([A-Za-z_][A-Za-z0-9_]*)\.java$")
 MAX_CHARS = 30000
 CONTRACT = "public final class <Name> { public Map<String, Object> execute(NPDevProcedureContext ctx) { ... } }"
 
-# The generator runs every flow class through TrustedJavaSourcePolicy BEFORE it is emitted. Its import rules are mirrored here so the AI
-# is told at paste time, in words, instead of the person meeting "Forbidden Java source use ..." after Apply. The two sets are pinned to
-# the Java source by tests/test_relay_extensions.py (a change on either side fails it). Identifier and call rules (Thread, File, System.exit
-# ...) are NOT mirrored: the generator still refuses those, at generation.
+# The browser-AI relay's OWN import rule for the Java it receives: seven classes, no static or wildcard import. Since rung 4 / S6b (owner,
+# 2026-12-10) the generator no longer has an import list -- a flow class is admitted by the plugin source policy, which refuses escapes, not
+# names -- so this list is the relay's alone, a deliberately narrow door for code an AI wrote, and it says so at paste time instead of the
+# person meeting a refusal after Apply. A class written by hand is not held to it. Identifier and call rules (Thread, File, System.exit,
+# getClass ...) are NOT here: the generator refuses those, at generation.
 ALLOWED_IMPORTS = ("java.util.List", "java.util.Map", "java.util.Set", "java.util.Optional", "java.math.BigDecimal", "java.util.UUID",
                    "java.time.Instant")
 FORBIDDEN_IMPORT_PREFIXES = ("java.io.", "java.nio.file.", "java.net.", "java.lang.reflect.", "java.lang.invoke.", "java.util.concurrent.",

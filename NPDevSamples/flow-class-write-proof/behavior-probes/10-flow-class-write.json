@@ -1,0 +1,110 @@
+{
+  "probes": [
+    {
+      "id": "flow-class-write-is-judged-as-the-caller",
+      "keywords": [],
+      "description": "Rung 4 / S5. A flow whose body is a hash-pinned Java class (always run in the sandboxed worker JVM) saves a Label through the context. Label.access.write is CURATOR only, so the answer must come from the concept gateway judging the CALLER's roles, not from anything the class says: a USER-only caller is refused and nothing is stored (the refusal is paired with a positive control: the same class, run by a USER+CURATOR caller, is served and the row is really there). A refused caller then cannot overwrite the stored row. The class is reachable only through /generated/procedures/<Flow>; /api/flows/<Flow>/execute runs the flow's placeholder step.",
+      "steps": [
+        {
+          "name": "a USER-only caller runs the flow: the class's write is refused by the gateway",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/generated/procedures/SaveLabelFromJava",
+          "body": {},
+          "expect": {
+            "status": 500,
+            "json": {
+              "$.status": "error",
+              "$.error": { "contains": "ConceptGatewayAccessDeniedException" }
+            }
+          }
+        },
+        {
+          "name": "nothing was stored by the refused call",
+          "apiKey": "${key_curator}",
+          "method": "GET",
+          "path": "/api/concepts/labels/00000000-0000-0000-0000-0000000000a1",
+          "expect": { "status": 404 }
+        },
+        {
+          "name": "control: a USER+CURATOR caller runs the SAME flow and is served",
+          "apiKey": "${key_curator}",
+          "method": "POST",
+          "path": "/generated/procedures/SaveLabelFromJava",
+          "body": {},
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "ok",
+              "$.result.savedCount": 1,
+              "$.result.actorId": "rep1probe-curator",
+              "$.eventStatus": { "contains": "written:" }
+            }
+          }
+        },
+        {
+          "name": "the row is really there, written under the curator's identity",
+          "apiKey": "${key_curator}",
+          "method": "GET",
+          "path": "/api/concepts/labels/00000000-0000-0000-0000-0000000000a1",
+          "expect": {
+            "status": 200,
+            "json": { "$.text": { "contains": "rep1probe-curator" } }
+          }
+        },
+        {
+          "name": "the USER-only caller is refused again, now that the row exists",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/generated/procedures/SaveLabelFromJava",
+          "body": {},
+          "expect": {
+            "status": 500,
+            "json": { "$.error": { "contains": "ConceptGatewayAccessDeniedException" } }
+          }
+        },
+        {
+          "name": "and the refused call did not overwrite the stored row",
+          "apiKey": "${key_curator}",
+          "method": "GET",
+          "path": "/api/concepts/labels/00000000-0000-0000-0000-0000000000a1",
+          "expect": {
+            "status": 200,
+            "json": { "$.text": { "contains": "rep1probe-curator" } }
+          }
+        },
+        {
+          "name": "REG-387 control: the flow API still runs an ordinary flow (admin)",
+          "method": "POST",
+          "path": "/api/flows/EchoFlow/execute",
+          "body": { "probe": "x" },
+          "expect": {
+            "status": 200,
+            "json": { "$.status": "OK" }
+          }
+        },
+        {
+          "name": "REG-387: the flow API refuses the class-bound flow (admin), it would only run the placeholder",
+          "method": "POST",
+          "path": "/api/flows/SaveLabelFromJava/execute",
+          "body": { "probe": "x" },
+          "expect": { "status": 404 }
+        },
+        {
+          "name": "REG-387: the same refusal on the versioned route",
+          "method": "POST",
+          "path": "/api/v1/flows/SaveLabelFromJava/execute",
+          "body": { "probe": "x" },
+          "expect": { "status": 404 }
+        },
+        {
+          "name": "cleanup",
+          "apiKey": "${key_curator}",
+          "method": "DELETE",
+          "path": "/api/concepts/labels/00000000-0000-0000-0000-0000000000a1",
+          "stopOnFail": false
+        }
+      ]
+    }
+  ]
+}

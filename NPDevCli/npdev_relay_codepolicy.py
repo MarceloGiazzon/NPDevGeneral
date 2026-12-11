@@ -1,14 +1,23 @@
-"""REG-354: what CODE a browser AI may add to an app -- one machine setting, three answers.
+"""REG-354: what CODE a browser AI may add to an app -- one machine setting, four answers.
 
 `relay.codeFromBrowserAi` (a per-machine setting, never part of an app or a pack):
 
-  never  (default)  every piece of code in an answer is quarantined: not accepted, not written, the person is told why.
+  never             every piece of code in an answer is quarantined: not accepted, not written, the person is told why.
   pages             JavaScript pages (web/*.js|mjs) and html/svg/css that carry a script are accepted.
-  all               also Java capabilities (capabilities/*) and conversion hooks (conversion-hooks/*) are accepted by the relay.
+  java              only Java: a class bound to a flow (extensions/*.java), plus capabilities and conversion hooks (which the relay
+                    sends back, see NOT_WRITTEN_YET). No page script. Rung 4: the class runs in a sandboxed worker, never in the app's JVM.
+  all               pages and Java.
+
+When NOTHING is set the machine default decides (`default_mode`, rung 4 / D-R4-9): `all` on a Linux machine where a REAL probe has just
+proved that bubblewrap isolates (the same probe the app runs, `PluginBwrapSandbox.probeBinary`), `never` on every other machine --
+Windows, macOS, a Linux without bubblewrap or with user namespaces restricted, or a probe that could not run. The owner chose `all`
+(2026-12-10), which supersedes D-R4-10 (page scripts stay out of the default): the probe proves the Java worker is contained, NOT a page
+script, which runs in the visitor's browser; a page script is still described in words and still needs its two explicit confirmations.
 
 Where the setting is read from, first match wins: the environment variable NPDEV_RELAY_CODE_MODE, then
-`<NPDev home>/settings.json` {"relay": {"codeFromBrowserAi": "<mode>"}}. Anything else (a typo, a missing file) is `never`:
-a setting that cannot be read can only ever make the relay stricter.
+`<NPDev home>/settings.json` {"relay": {"codeFromBrowserAi": "<mode>"}}. A value that is SET but is a typo, and a settings file that
+exists but cannot be read, are `never`: a setting that cannot be read can only ever make the relay stricter. Only "nothing set at all"
+(no variable, no file or no such key) falls back to the machine default.
 
 Accepting is never silent. For every accepted file the answer's preview carries a REQUIRED confirmation (`code:<path>`, and for
 a web file a second one, `code-public:<path>`, because a file under web/ is served to anyone who has its address), apply refuses
@@ -23,14 +32,18 @@ answer carrying them is sent back with that sentence instead of being half appli
 from __future__ import annotations
 
 import fnmatch
+import functools
 import hashlib
 import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
-MODES = ("never", "pages", "all")
-DEFAULT = "never"
+MODES = ("never", "pages", "java", "all")
+DEFAULT = "never"            # the floor: what an unknown or unreadable setting means, and the default off Linux
+MACHINE_DEFAULT_PROVEN = "all"   # the default on a machine whose sandbox the probe proved (owner 2026-12-10; supersedes D-R4-10)
 ENV_VAR = "NPDEV_RELAY_CODE_MODE"
 SETTING = ("relay", "codeFromBrowserAi")
 PROVENANCE_FILE = "browser-ai-code.json"
@@ -74,26 +87,44 @@ def _read_settings() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _file_setting():
+    """(state, value): `unset` (no file, or no such key -- the machine default decides), `unreadable` (the file exists but cannot be
+    read, parsed or is not an object -- stricter: never), or `set` with the raw value of the key."""
+    try:
+        data = json.loads(settings_path().read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return "unset", None
+    except (OSError, ValueError):
+        return "unreadable", None
+    if not isinstance(data, dict):
+        return "unreadable", None
+    node = data
+    for key in SETTING:
+        node = node.get(key) if isinstance(node, dict) else None
+    return ("unset", None) if node is None else ("set", node)
+
+
 def code_mode() -> str:
-    """never | pages | all. The environment variable wins over the file; anything unreadable or unknown is `never`."""
+    """never | pages | java | all. The environment variable wins over the file. A value that is set but unknown, and a settings file
+    that cannot be read, are `never`; only nothing-set-at-all falls back to the machine default (`default_mode`)."""
     env = (os.environ.get(ENV_VAR) or "").strip().lower()
     if env:
         return env if env in MODES else DEFAULT
-    node = _read_settings()
-    for key in SETTING:
-        node = node.get(key) if isinstance(node, dict) else None
-    value = str(node).strip().lower() if node is not None else ""
+    state, node = _file_setting()
+    if state == "unreadable":
+        return DEFAULT
+    if state == "unset":
+        return default_mode()
+    value = str(node).strip().lower()
     return value if value in MODES else DEFAULT
 
 
 def where_set() -> str:
-    """Which source decided the mode: env | file | default (for `npdev ai relay code-mode`)."""
+    """Which source decided the mode: env | file | default | unreadable (for `npdev ai relay code-mode`)."""
     if (os.environ.get(ENV_VAR) or "").strip():
         return "env"
-    node = _read_settings()
-    for key in SETTING:
-        node = node.get(key) if isinstance(node, dict) else None
-    return "file" if node is not None else "default"
+    state, _ = _file_setting()
+    return {"set": "file", "unset": "default"}.get(state, state)
 
 
 def set_code_mode(mode: str) -> Path:
@@ -115,6 +146,83 @@ def set_code_mode(mode: str) -> Path:
     return path
 
 
+# --------------------------------------------------------------------------- the machine default (rung 4 / D-R4-9)
+
+# Twin of PluginBwrapSandbox (NPDevRuntimeHost: PROBE_SCRIPT, wrap, locateBinary; twin-pair rule relay-bwrap-probe-twin). The relay
+# asks the SAME question the app asks at boot, inside the same bubblewrap arguments: is the root read-only, is /home absent, is the
+# only network interface loopback? It never trusts an exit code alone to mean "isolated": only a probe that RAN and said yes counts.
+_PROBE_SCRIPT = ("touch /npdev-sandbox-probe 2>/dev/null && exit 11; "
+                 "[ ! -e /home ] || exit 12; "
+                 "[ \"$(wc -l < /proc/net/dev)\" -le 3 ] || exit 13; "
+                 "exit 0")
+_SYSTEM_DIRECTORIES = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32")
+_SYSTEM_FILES = ("/etc/ld.so.cache", "/etc/localtime")
+_PROBE_TIMEOUT_SECONDS = 10
+
+
+def _bwrap_binary() -> str | None:
+    candidates = [os.path.join(d, "bwrap") for d in (os.environ.get("PATH") or "").split(os.pathsep) if d.strip()]
+    candidates += ["/usr/bin/bwrap", "/bin/bwrap"]
+    for candidate in candidates:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return os.path.abspath(candidate)
+    return None
+
+
+def _probe_argv(binary: str) -> list[str]:
+    argv = [binary, "--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts",
+            "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--dev", "/dev", "--proc", "/proc"]
+    for directory in _SYSTEM_DIRECTORIES:
+        if os.path.islink(directory):
+            argv += ["--symlink", os.readlink(directory), directory]
+        elif os.path.isdir(directory):
+            argv += ["--ro-bind", directory, directory]
+    for file in _SYSTEM_FILES:
+        argv += ["--ro-bind-try", file, file]
+    argv += ["--ro-bind-try", "/sys/fs/cgroup", "/sys/fs/cgroup", "--remount-ro", "/", "--chdir", "/", "--",
+             "/bin/sh", "-c", _PROBE_SCRIPT]
+    return argv
+
+
+@functools.lru_cache(maxsize=1)
+def sandbox_probe() -> tuple[bool, str]:
+    """(proven, why): did bubblewrap isolate for real on THIS machine, just now? Linux only; run once per process.
+    why is one of: proven | not-linux | no-bubblewrap | probe-timeout | probe-could-not-run | probe-failed-exit-<n>.
+    Nothing here is a bypass: there is no switch that makes it say yes."""
+    if not sys.platform.startswith("linux"):
+        return False, "not-linux"
+    binary = _bwrap_binary()
+    if binary is None:
+        return False, "no-bubblewrap"
+    try:
+        done = subprocess.run(_probe_argv(binary), capture_output=True, text=True, timeout=_PROBE_TIMEOUT_SECONDS,
+                              stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return False, "probe-timeout"
+    except (OSError, ValueError):
+        return False, "probe-could-not-run"
+    return (True, "proven") if done.returncode == 0 else (False, f"probe-failed-exit-{done.returncode}")
+
+
+def default_mode() -> str:
+    """What this machine does when NOTHING is set: `all` where the probe proved the sandbox, `never` everywhere else (including a
+    probe that could not run or timed out). The owner chose `all` on 2026-12-10, superseding D-R4-10."""
+    return MACHINE_DEFAULT_PROVEN if sandbox_probe()[0] else DEFAULT
+
+
+_WHY = {
+    "not-linux": ("this computer is not Linux", "este computador não é Linux"),
+    "no-bubblewrap": ("bubblewrap is not installed", "o bubblewrap não está instalado"),
+    "probe-timeout": ("the isolation check timed out", "a verificação de isolamento demorou demais"),
+    "probe-could-not-run": ("the isolation check could not run", "a verificação de isolamento não pôde rodar"),
+}
+
+
+def why_text(why: str, portuguese: bool = False) -> str:
+    en, pt = _WHY.get(why, ("the isolation check did not pass", "a verificação de isolamento não passou"))
+    return pt if portuguese else en
+
+
 # --------------------------------------------------------------------------- what kind of code a path is
 
 def kind_of(path: str, reason: str | None = None) -> str | None:
@@ -132,6 +240,8 @@ def accepts(mode: str, kind: str | None) -> bool:
         return False
     if mode == "all":
         return True
+    if mode == "java":
+        return kind in JAVA_KINDS
     return mode == "pages" and kind in WEB_KINDS
 
 
@@ -168,8 +278,12 @@ def warning_lines(path: str, kind: str, found: list[dict], portuguese: bool) -> 
     if portuguese:
         doing = f" Ela {what}." if what else " O que ela faz não foi reconhecido pela verificação."
         if kind == "java-extension":
-            doing += (" Ela roda no servidor do app, com acesso aos dados dele; ao gerar o app a plataforma ainda a confere com a sua"
-                      " própria política de código e pode recusá-la.")
+            doing += (" Ela roda em um processo separado do app, com limite de tempo, e só altera dados pelo contexto que o app oferece;"
+                      " ao gerar o app a plataforma ainda a confere com a sua própria política de código e pode recusá-la.")
+            proven, why = sandbox_probe()
+            if not proven:
+                doing += (f" Atenção: esta máquina não comprovou um isolamento de rede e de arquivos para esse processo ({why_text(why, True)});"
+                          " use só em apps de teste.")
         lines.append({"code": ask[0], "needsConfirmation": True, "params": {"family": "CODE", "path": path, "kind": kind},
                       "text": (f"A IA escreveu código: {path} ({kind_pt}).{doing} Nenhuma verificação prova que um código é seguro: "
                                f"só aceite se você confia nele. Marque para aceitar este arquivo.")})
@@ -181,8 +295,12 @@ def warning_lines(path: str, kind: str, found: list[dict], portuguese: bool) -> 
     else:
         doing = f" It {what}." if what else " What it does was not recognised by the check."
         if kind == "java-extension":
-            doing += (" It runs on the app's server with access to its data; when the app is generated the platform checks it again"
-                      " against its own code policy and may refuse it.")
+            doing += (" It runs in a process separate from the app, with a time limit, and changes data only through the context the app"
+                      " offers; when the app is generated the platform checks it again against its own code policy and may refuse it.")
+            proven, why = sandbox_probe()
+            if not proven:
+                doing += (f" Warning: this machine has not proven a network and file isolation for that process ({why_text(why)});"
+                          " use it only in test apps.")
         lines.append({"code": ask[0], "needsConfirmation": True, "params": {"family": "CODE", "path": path, "kind": kind},
                       "text": (f"The AI wrote code: {path} ({kind_en}).{doing} No check can prove code safe: accept it only if you "
                                f"trust it. Tick to accept this file.")})
@@ -194,22 +312,31 @@ def warning_lines(path: str, kind: str, found: list[dict], portuguese: bool) -> 
     return lines
 
 
+_BRIEFING_PAGES_HALF = (
+    "This computer accepts code. If a request truly needs behaviour that data cannot express, you may send a JavaScript "
+    "page (web/<name>.js, or a web page with a script); keep it small and plain and explain in one sentence what it does. "
+    "The person must confirm each file before it is added. ")
+_BRIEFING_JAVA_HALF = (
+    "Server-side logic that a flow's steps cannot express may be "
+    "sent as ONE Java class, extensions/<Name>.java, declared exactly as "
+    "`public final class <Name> { public Map<String, Object> execute(NPDevProcedureContext ctx) { ... } }` (the context "
+    "offers tenantId(), actorId() and saveMany(concept, records); import only java.util.List, Map, Set, Optional, UUID, java.math.BigDecimal and java.time.Instant - no other import, no static or wildcard import, no threads, files, network, reflection or System calls), with a flow in model.json that "
+    "names it: {\"untrustedExtensionEntrypoint\": \"extensions/<Name>.java\"} in the flow's metadata and one placeholder "
+    "step. The app must declare a role (the class is bound to it). Do not send other Java (capabilities/*) or "
+    "conversion hooks: they cannot be added to an app from here.")
+
+
 def briefing(mode: str) -> str:
     """The sentence a phase-f4 prompt adds when code is accepted on this machine (nothing for `never`: prompts stay byte-identical)."""
     if mode == "pages":
         return ("This computer accepts JavaScript pages. If a request truly needs behaviour a page cannot have without code, you may "
                 "send it as web/<name>.js (or a web page with a script), keep it small and plain, and explain in one sentence what it "
                 "does. The person must confirm each file before it is added.")
+    if mode == "java":
+        return ("This computer accepts Java for flows, not JavaScript pages: do not send web/*.js or a page with a script. "
+                "The person must confirm each file before it is added. " + _BRIEFING_JAVA_HALF)
     if mode == "all":
-        return ("This computer accepts code. If a request truly needs behaviour that data cannot express, you may send a JavaScript "
-                "page (web/<name>.js, or a web page with a script); keep it small and plain and explain in one sentence what it does. "
-                "The person must confirm each file before it is added. Server-side logic that a flow's steps cannot express may be "
-                "sent as ONE Java class, extensions/<Name>.java, declared exactly as "
-                "`public final class <Name> { public Map<String, Object> execute(NPDevProcedureContext ctx) { ... } }` (the context "
-                "offers tenantId(), actorId() and saveMany(concept, records); import only java.util.List, Map, Set, Optional, UUID, java.math.BigDecimal and java.time.Instant - no other import, no static or wildcard import, no threads, files, network, reflection or System calls), with a flow in model.json that "
-                "names it: {\"untrustedExtensionEntrypoint\": \"extensions/<Name>.java\"} in the flow's metadata and one placeholder "
-                "step. The app must declare a role (the class is bound to it). Do not send other Java (capabilities/*) or "
-                "conversion hooks: they cannot be added to an app from here.")
+        return _BRIEFING_PAGES_HALF + _BRIEFING_JAVA_HALF
     return ""
 
 

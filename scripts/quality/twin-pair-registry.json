@@ -387,7 +387,7 @@
     {
       "id": "npdev-trusted-bytecode-gate",
       "citedBy": "D14 F1b (sandbox review 2026-12-10), B30 boundary",
-      "description": "Flow trusted-source classes (untrustedExtensionEntrypoint, com.npdev.generated.trusted.*) run IN the app process, so the boot gate that inspects plugin bytecode must also inspect them: UntrustedExtensionEmitter writes the class listing to npdev/plugin-bytecode/trusted-owned-classes.txt and PluginBytecodeBootGate reads that same path. If the two literals drift the boot gate silently no-ops (absent resource = nothing to gate) while the generator keeps emitting listings -- UNSAFE TRUSTED CLASSES RUN UNCHECKED.",
+      "description": "Flow trusted-source classes (untrustedExtensionEntrypoint, com.npdev.generated.trusted.*) ship in the app's jar and are loaded by a sandboxed worker (rung 4 S6: never run in the app's own JVM), so the boot gate that inspects plugin bytecode must also inspect them: UntrustedExtensionEmitter writes the class listing to npdev/plugin-bytecode/trusted-owned-classes.txt and PluginBytecodeBootGate reads that same path. If the two literals drift the boot gate silently no-ops (absent resource = nothing to gate) while the generator keeps emitting listings -- UNSAFE TRUSTED CLASSES RUN UNCHECKED.",
       "kind": "field-in-all-files",
       "trackedFields": [
         "npdev/plugin-bytecode/trusted-owned-classes.txt"
@@ -410,6 +410,23 @@
       "files": [
         "NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/RuntimeApiEmitter.java",
         "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/pluginipc/JavaSourceRuntimeRefManifestLoader.java"
+      ]
+    },
+    {
+      "id": "npdev-flow-code-refs-manifest",
+      "citedBy": "REG-385 (rung 4 S3.4, ledger/items/REG-385.yml)",
+      "description": "A flow's trusted-source class runs only in a sandboxed pooled worker (rung 4 S6: no in-process mode). FlowCodeRefsManifestTemplate (generator) writes npdev/plugin-runtime/flow-code-refs.json -- one {capability, className, method, contextInterface, allowedClasses} entry per flow under the key `flowCode` -- and FlowCodeRefManifestLoader (RuntimeHost) reads that same path and those same keys. If the path drifts the loader returns an empty manifest (resource absent = 'no flow code', the convention the two sibling manifests use) so a flow that was meant to be sandboxed has no worker entry; if a key drifts the entry is dropped or refused. Either way the generator keeps emitting a manifest the runtime never reads: the REG-104 'parses/compiles clean, never reaches the runtime on the skipped side' shape.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "npdev/plugin-runtime/flow-code-refs.json",
+        "flowCode",
+        "contextInterface",
+        "allowedClasses"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/FlowCodeRefsManifestTemplate.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/pluginipc/FlowCodeRefManifestLoader.java"
       ]
     },
     {
@@ -1239,6 +1256,30 @@
       "files": [
         "NPDevGenerator/generator/src/main/resources/npdev-templates/shell.js.mustache",
         "NPDevGenerator/generator/src/main/resources/npdev-templates/workbench-page.html.mustache"
+      ]
+    },
+    {
+      "id": "relay-bwrap-probe-twin",
+      "citedBy": "REG-385 (rung 4 S5 last part, D-R4-9)",
+      "description": "The browser-AI relay turns Java classes ON by default only on a Linux machine where a real bubblewrap probe passes. That probe must ask the question the app asks at boot, with the same isolation flags and the same in-sandbox script (PluginBwrapSandbox.PROBE_SCRIPT / wrap): change the flags or the checks in only one and the relay turns code on by default for a machine whose sandbox the app would then refuse (or the reverse: the relay never turns it on where the app isolates fine).",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "--unshare-user",
+        "--unshare-ipc",
+        "--unshare-pid",
+        "--unshare-net",
+        "--unshare-uts",
+        "--die-with-parent",
+        "--new-session",
+        "--cap-drop",
+        "--remount-ro",
+        "/npdev-sandbox-probe",
+        "wc -l < /proc/net/dev"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/pluginipc/PluginBwrapSandbox.java",
+        "NPDevCli/npdev_relay_codepolicy.py"
       ]
     }
   ]

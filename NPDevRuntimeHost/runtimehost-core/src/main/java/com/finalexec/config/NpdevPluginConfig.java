@@ -10,6 +10,11 @@ import com.finalexec.npdev.service.GenericMountedCapabilityHandler;
 import com.finalexec.npdev.service.JavaSourceArtifactRealizationProvider;
 import com.finalexec.npdev.service.PluginExecutionPolicyEvaluator;
 import com.finalexec.npdev.service.PluginManifestSchemaValidator;
+import com.finalexec.npdev.service.pluginipc.FlowCodeBootGate;
+import com.finalexec.npdev.service.pluginipc.FlowCodeHost;
+import com.finalexec.npdev.service.pluginipc.FlowCodeHostSettings;
+import com.finalexec.npdev.service.pluginipc.FlowCodeRefManifest;
+import com.finalexec.npdev.service.pluginipc.FlowCodeRefManifestLoader;
 import com.finalexec.npdev.service.pluginipc.JavaSourceRuntimeRefManifest;
 import com.finalexec.npdev.service.pluginipc.JavaSourceRuntimeRefManifestLoader;
 import com.finalexec.npdev.service.pluginipc.PluginChildClasspath;
@@ -51,6 +56,11 @@ import com.npdev.adapters.notification.inproc.InProcWarningNotificationCapabilit
 import com.npdev.adapters.persistence.inproc.InMemoryPersistenceCapabilityAdapter;
 import com.npdev.adapters.persistence.postgres.PostgresPersistenceCapabilityAdapter;
 import com.npdev.adapters.signature.inproc.InProcSignatureCapabilityAdapter;
+import com.npdev.adapters.signature.x509.PdfFormat;
+import com.npdev.adapters.signature.x509.RevocationSettings;
+import com.npdev.adapters.signature.x509.TimestampSettings;
+import com.npdev.adapters.signature.x509.X509SignatureCapabilityAdapter;
+import com.npdev.adapters.signature.x509.X509Settings;
 import com.npdev.adapters.webhook.inproc.InProcWebhookCapabilityAdapter;
 import com.npdev.dsl.v1.compiled.CompiledCapability;
 import com.npdev.dsl.v1.compiled.CompiledCapabilityBinding;
@@ -258,7 +268,8 @@ public class NpdevPluginConfig {
      * {@code java-source-runtime-refs.json} and {@code plugin-controller-routes.json} are absent/empty
      * -- the SAME graceful-absence signal {@link JavaSourceRuntimeRefManifestLoader} and
      * {@link PluginControllerRouteManifestLoader} already use -- so an app with no isolated mount of
-     * either kind never spawns a single idle child JVM.
+     * either kind never spawns a single idle child JVM. Rung 4 / S3.4 + S6: flow code counts as a third kind, always -- there
+     * is no in-process mode any more, so a {@code flow-code-refs.json} with entries gets the pool.
      */
     @Bean(destroyMethod = "close")
     public PluginIpcChildProcessPool pluginIpcChildProcessPool(
@@ -271,16 +282,22 @@ public class NpdevPluginConfig {
             @Value("${npdev.runtime.plugin-ipc-pool.sandbox:}") String sandbox,
             @Value("${npdev.runtime.plugin-ipc-pool.invoke-timeout-ms:30000}") long invokeTimeoutMs,
             @Value("${npdev.runtime.plugin-ipc-pool.acquire-timeout-ms:5000}") long acquireTimeoutMs,
+            @Value("${npdev.runtime.flow-code.isolation:}") String flowCodeIsolation,
             Environment environment
     ) throws java.io.IOException {
         JavaSourceRuntimeRefManifest javaSourceManifest = new JavaSourceRuntimeRefManifestLoader(objectMapper).load();
         PluginControllerRouteManifest controllerRouteManifest = new PluginControllerRouteManifestLoader(objectMapper).load();
-        if (javaSourceManifest.byRuntimeRef().isEmpty() && controllerRouteManifest.isEmpty()) {
+        // Rung 4 / S3.4 + S6: a flow's trusted-source code is a third kind of isolated mount, and the only way it runs. A stale
+        // 'off' (or any other value) of the retired selector refuses the boot here, before any worker is spawned.
+        boolean prodProfile = environment.acceptsProfiles(Profiles.of("prod"));
+        FlowCodeBootGate.check(flowCodeIsolation);
+        FlowCodeRefManifest flowCodeManifest = new FlowCodeRefManifestLoader(objectMapper).load();
+        if (javaSourceManifest.byRuntimeRef().isEmpty() && controllerRouteManifest.isEmpty()
+                && flowCodeManifest.byCapability().isEmpty()) {
             return null;
         }
         // Rung 4 / S2: off|auto|required, unset = required in the prod profile and auto elsewhere; anything else
         // (including the old 'on') refuses the boot rather than being read as something it is not.
-        boolean prodProfile = environment.acceptsProfiles(Profiles.of("prod"));
         PluginSandboxMode sandboxMode = PluginSandboxBootGate.parseMode(sandbox, prodProfile);
         PluginProcessResourceLimits limits = new PluginProcessResourceLimits(
                 memoryLimitMb > 0 ? memoryLimitMb : null,
@@ -297,7 +314,9 @@ public class NpdevPluginConfig {
         // javadoc.
         List<String> pluginOwnedClassNames = Stream.concat(
                 javaSourceManifest.byRuntimeRef().values().stream().map(JavaSourceRuntimeRefManifest.Entry::mainClass),
-                controllerRouteManifest.byCapability().values().stream().map(PluginControllerRouteManifest.Entry::controllerClassName)
+                Stream.concat(
+                        controllerRouteManifest.byCapability().values().stream().map(PluginControllerRouteManifest.Entry::controllerClassName),
+                        flowCodeManifest.byCapability().values().stream().map(FlowCodeRefManifest.Entry::className))
         ).toList();
         String restrictedClasspath = PluginChildClasspath.compute(
                 System.getProperty("java.class.path"), !controllerRouteManifest.isEmpty(), pluginOwnedClassNames);
@@ -310,6 +329,48 @@ public class NpdevPluginConfig {
                 limits,
                 PluginIpcPoolTimeouts.ofMillis(invokeTimeoutMs, acquireTimeoutMs)
         );
+    }
+
+    /**
+     * Rung 4 / S3.4 + S6: the host side of a sandboxed flow run. Returns {@code null} (no bean, so the generated adapter's
+     * {@code Optional<FlowCodeHost>} is empty) only when the app declares no flow code at all ({@code flow-code-refs.json}
+     * absent or empty) -- then there is nothing to run. An app WITH flow code and no worker pool refuses the boot: the author's
+     * class never falls back to running in the host JVM.
+     */
+    @Bean
+    public FlowCodeHost flowCodeHost(
+            ObjectMapper objectMapper,
+            ObjectProvider<PluginIpcChildProcessPool> pool,
+            @Value("${npdev.runtime.flow-code.isolation:}") String isolation,
+            @Value("${npdev.runtime.flow-code.max-callbacks-per-invocation:" + FlowCodeHostSettings.DEFAULT_MAX_CALLBACKS + "}") int maxCallbacks,
+            @Value("${npdev.runtime.flow-code.max-records-per-invocation:" + FlowCodeHostSettings.DEFAULT_MAX_RECORDS + "}") int maxRecords,
+            @Value("${npdev.runtime.flow-code.concept-allowlist:warn}") String conceptAllowlist
+    ) {
+        // Same gate as the pool bean, on purpose: Spring creates the two in no fixed order and either one must refuse a stale
+        // 'off' by itself, never rely on the other having run first.
+        FlowCodeBootGate.check(isolation);
+        FlowCodeRefManifest declared = new FlowCodeRefManifestLoader(objectMapper).load();
+        // Read before anything is spawned: a typo of 'enforce' must not boot as 'warn'.
+        FlowCodeHostSettings.ConceptAllowlistMode allowlistMode = parseConceptAllowlist(conceptAllowlist);
+        if (declared.byCapability().isEmpty()) {
+            return null;
+        }
+        PluginIpcChildProcessPool workerPool = pool.getIfAvailable();
+        if (workerPool == null) {
+            throw new IllegalStateException("B30:flow_code_pool_missing: the app declares flow code but no worker pool exists "
+                    + "for it, and flow code never runs in the host JVM");
+        }
+        return new FlowCodeHost(workerPool, new FlowCodeHostSettings(maxCallbacks, maxRecords, allowlistMode));
+    }
+
+    private static FlowCodeHostSettings.ConceptAllowlistMode parseConceptAllowlist(String raw) {
+        String text = raw == null ? "" : raw.trim().toLowerCase(java.util.Locale.ROOT);
+        return switch (text) {
+            case "", "warn" -> FlowCodeHostSettings.ConceptAllowlistMode.WARN;
+            case "enforce" -> FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE;
+            default -> throw new IllegalStateException("npdev.runtime.flow-code.concept-allowlist='" + raw.trim()
+                    + "' is not one of warn|enforce");
+        };
     }
 
     @Bean
@@ -360,6 +421,52 @@ public class NpdevPluginConfig {
         return namedRuntimePluginRealizationProvider(
                 "signatureInProcCapabilityAdapter",
                 () -> new InProcSignatureCapabilityAdapter(java.nio.file.Path.of(keyDir))
+        );
+    }
+
+    // REG-384: the certificate-based `signature` adapter (signature-x509). The PKCS#12 certificate, its password and the trust
+    // anchors live under <app>/secrets/signature (never in the model); the password may instead come from the environment
+    // variable NPDEV_SIGNATURE_PASSWORD. Nothing is read until the first call, so an app that does not bind it pays nothing.
+    @Bean
+    public RuntimePluginRealizationProvider signatureX509RuntimePluginRealizationProvider(
+            @Value("${npdev.signature.provider:pkcs12}") String provider,
+            @Value("${npdev.signature.pkcs12.file:${user.dir}/secrets/signature/certificate.pfx}") String pkcs12File,
+            @Value("${npdev.signature.pkcs12.password-file:${user.dir}/secrets/signature/certificate.pass}") String passwordFile,
+            @Value("${npdev.signature.trust-dir:${user.dir}/secrets/signature/trust}") String trustDir,
+            @Value("${npdev.signature.revocation:soft}") String revocationMode,
+            @Value("${npdev.signature.revocation-cache-dir:${user.dir}/data/signature/revocation-cache}") String revocationCacheDir,
+            @Value("${npdev.signature.revocation-timeout-ms:5000}") long revocationTimeoutMs,
+            @Value("${npdev.signature.timestamp.url:}") String timestampUrl,
+            @Value("${npdev.signature.timestamp.timeout-ms:10000}") long timestampTimeoutMs,
+            @Value("${npdev.signature.pdf:pades}") String pdfFormat
+    ) {
+        // Parsed now, not on first use: a typo of `hard` must refuse the boot, never quietly become `soft`.
+        RevocationSettings revocation = RevocationSettings.defaults()
+                .withMode(RevocationSettings.Mode.parse(revocationMode))
+                .withCacheDir(java.nio.file.Path.of(revocationCacheDir))
+                .withTimeout(java.time.Duration.ofMillis(revocationTimeoutMs));
+        // Same rule for the time stamp authority (RFC 3161): blank = none; anything that is not an http(s) address refuses the boot.
+        // Its certificate goes in <trust-dir>/tsa/ (or in any trust folder); sign then fails, never silently skips the time stamp.
+        TimestampSettings timestamp = TimestampSettings.of(timestampUrl, java.time.Duration.ofMillis(timestampTimeoutMs));
+        // What sign does with a PDF: pades (default, the signature is written into the PDF) or detached (a CMS beside the file).
+        // Parsed now like the others: a typo refuses the boot instead of silently choosing a format.
+        PdfFormat pdf = PdfFormat.parse(pdfFormat);
+        return namedRuntimePluginRealizationProvider(
+                "signatureX509CapabilityAdapter",
+                () -> {
+                    if (!"pkcs12".equalsIgnoreCase(provider == null ? "" : provider.trim())) {
+                        throw new IllegalStateException("npdev.signature.provider='" + provider
+                                + "' is not supported by signature-x509 (only 'pkcs12')");
+                    }
+                    return new X509SignatureCapabilityAdapter(new X509Settings(
+                            java.nio.file.Path.of(pkcs12File),
+                            java.nio.file.Path.of(passwordFile),
+                            System.getenv(X509Settings.PASSWORD_ENVIRONMENT_VARIABLE),
+                            java.nio.file.Path.of(trustDir),
+                            revocation,
+                            timestamp,
+                            pdf));
+                }
         );
     }
 

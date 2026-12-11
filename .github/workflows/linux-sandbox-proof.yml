@@ -291,7 +291,13 @@ jobs:
             --tests '*PluginSandboxBootGateTest' \
             --tests '*PluginIpcChildProcessSandboxRequiredTest' \
             --tests '*PluginIpcDeadlineTest' \
-            --tests '*PluginIpcFrameCodecLimitTest'
+            --tests '*PluginIpcFrameCodecLimitTest' \
+            --tests '*PluginLinuxFlowCodeSandboxProofTest' \
+            --tests '*FlowCodeHostTest' \
+            --tests '*FlowCodeBootGateTest' \
+            --tests '*NpdevPluginConfigFlowCodeTest' \
+            --tests '*FlowCodeWriteRulesTest' \
+            --tests '*FlowCodeChildEnvironmentTest'
 
       # Gradle fails a multi-filter run only when NO filter matches, so a proof test that was renamed, moved or
       # silently skipped would leave this job green having proved nothing. Count what really executed.
@@ -313,6 +319,16 @@ jobs:
               "PluginIpcChildProcessSandboxRequiredTest": 6,
               "PluginIpcDeadlineTest": 5,
               "PluginIpcFrameCodecLimitTest": 5,
+              # Rung 4 / S3.5: a flow's author class in the real sandbox (with its unsandboxed positive control), the host
+              # serving real pooled workers, and the prod boot rule.
+              "PluginLinuxFlowCodeSandboxProofTest": 1,
+              "FlowCodeHostTest": 6,
+              "FlowCodeBootGateTest": 6,
+              "NpdevPluginConfigFlowCodeTest": 8,
+              # Rung 4 / S4: a flow class's write judged as the caller's roles (real worker, real gateway) and a worker that
+              # does not see the host's environment.
+              "FlowCodeWriteRulesTest": 2,
+              "FlowCodeChildEnvironmentTest": 1,
           }
           seen = {}
           for path in glob.glob(root + "/**/TEST-*.xml", recursive=True):

@@ -27,6 +27,12 @@ import java.util.Set;
 final class PluginRestrictedClassLoader extends ClassLoader {
 
     static final String ALLOWED_GENERATED_PREFIX = "com/npdev/generated/plugin/";
+    /**
+     * Rung 4 / S3.2: the one package a flow's trusted-source author class (and the generated context interface it is
+     * written against) is emitted into. A flow-code class is let through ONLY by exact name, see
+     * {@link #PluginRestrictedClassLoader(ClassLoader, Set)}, and only a name under this prefix may even be listed.
+     */
+    static final String TRUSTED_FLOW_CODE_PACKAGE_PREFIX = "com.npdev.generated.trusted.";
     private static final String GENERATED_PREFIX = "com/npdev/generated/";
     private static final String RUNTIME_HOST_PREFIX = "com/finalexec/";
 
@@ -34,8 +40,39 @@ final class PluginRestrictedClassLoader extends ClassLoader {
         ClassLoader.registerAsParallelCapable();
     }
 
+    private final Set<String> allowedFlowCodeClassNames;
+
     PluginRestrictedClassLoader(ClassLoader parent) {
+        this(parent, Set.of());
+    }
+
+    /**
+     * Rung 4 / S3.2: a loader for a flow's author class. Everything {@link #isDenied} refuses stays refused, with ONE
+     * exception: the exact class names in {@code allowedFlowCodeClassNames} (the author's class, the context interface it
+     * implements against, its own helper classes -- all listed by the generated {@code flow-code-refs.json}). Never by
+     * prefix, so a sibling generated class that is not listed (the registry, the kernel adapters, anything under
+     * {@code com.finalexec}) is still denied, and a name outside {@link #TRUSTED_FLOW_CODE_PACKAGE_PREFIX} cannot be
+     * listed at all: a corrupted manifest must not be able to open {@code java.io.File} or {@code com.finalexec.*}.
+     */
+    PluginRestrictedClassLoader(ClassLoader parent, Set<String> allowedFlowCodeClassNames) {
         super(parent);
+        for (String name : allowedFlowCodeClassNames) {
+            if (!isTrustedFlowCodeClassName(name)) {
+                throw new IllegalArgumentException(
+                        "B30: a flow-code class may only be listed under " + TRUSTED_FLOW_CODE_PACKAGE_PREFIX + " : " + name);
+            }
+        }
+        this.allowedFlowCodeClassNames = Set.copyOf(allowedFlowCodeClassNames);
+    }
+
+    /** A binary class name the generator could have emitted a flow's author source under -- nothing else may be listed. */
+    static boolean isTrustedFlowCodeClassName(String name) {
+        return name != null
+                && name.length() > TRUSTED_FLOW_CODE_PACKAGE_PREFIX.length()
+                && name.startsWith(TRUSTED_FLOW_CODE_PACKAGE_PREFIX)
+                && name.matches("[A-Za-z0-9_$.]+")
+                && !name.contains("..")
+                && !name.endsWith(".");
     }
 
     @Override
@@ -48,7 +85,7 @@ final class PluginRestrictedClassLoader extends ClassLoader {
                 }
                 return alreadyLoaded;
             }
-            if (isDenied(name.replace('.', '/'))) {
+            if (!allowedFlowCodeClassNames.contains(name) && isDenied(name.replace('.', '/'))) {
                 throw new ClassNotFoundException("B30: plugin class access denied: " + name);
             }
             return super.loadClass(name, resolve);

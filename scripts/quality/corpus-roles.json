@@ -71,6 +71,8 @@
     "NPDevSamples/notification-pack-proof": "repro-case",
     "NPDevSamples/npdev-canary": "canary",
     "NPDevSamples/f6-showcase": "showcase",
+    "NPDevSamples/flow-class-write-proof": "repro-case",
+    "NPDevSamples/signature-x509-proof": "repro-case",
     "NPDevSamples/journeys": "probe",
     "NPDevSamples/ride-hailing": "showcase",
     "AppGen/apps/ride-hailing-s1": "showcase",

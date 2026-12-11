@@ -242,6 +242,15 @@ ACCEPTED_R2: dict[str, str] = {
         "conclusion is 'still open': themes/pages/seed/translations and code quarantine are untouched, the f4 prompt text is not "
         "bench-measured, and the Manager never passes phase f4. Same shape as PACK-9/REG-170/REG-176/REG-180/SEC-3/REG-317 above."
     ),
+    "REG-385": (
+        "REG-385 is the umbrella for rung 4 (a flow's AI-written Java class runs in the isolated plugin pool, then the in-process path is "
+        "deleted), worked ONE SLICE PER COMMIT by owner order. Each slice's commit genuinely MODIFIES REG-385.yml -- its PROGRESS entry "
+        "records what that slice landed, what was measured and what is still missing -- and also touches that slice's production source "
+        "(S1 the bubblewrap sandbox, S2 sandbox=required fail-closed, S3.0 the pool's hard deadline, S3.2-S3.5 flow code through the pool "
+        "and the prod default). All are legitimate partial-progress edits whose reconciliation is written in the item's own text and "
+        "whose conclusion is 'still open': S4 (harden the context), S5 (corpus and relay defaults), S6 (delete the in-process path) are "
+        "not built and the item's own DONE WHEN names them. Same shape as REG-323 above."
+    ),
 }
 
 # R2: same "checkers describe gaps for a living" exemption R1's PRODUCTION_ROOTS encodes, spelled as

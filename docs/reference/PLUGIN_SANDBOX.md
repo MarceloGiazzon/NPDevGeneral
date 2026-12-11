@@ -9,26 +9,91 @@ and the code disagree, the code wins and this page is a bug.
 with an OS-level network and filesystem sandbox. On Windows and macOS the containment is weaker; see the
 table below.
 
-## Not everything that runs author code is a plugin
+## A flow's trusted class is not a plugin, but it can use the same sandbox
 
-Everything below describes `plugin:java-source` and `plugin:java-controller` only. A **flow's trusted
-class** (`untrustedExtensionEntrypoint` on a flow: the Java class the browser-AI relay writes in
-`relay.codeFromBrowserAi = all`, and the procedures of WmsOffice) is **not** a plugin. It is compiled
-into the app and runs **in the app's own JVM**:
+Everything in the layer table below describes `plugin:java-source` and `plugin:java-controller` mounts. A
+**flow's trusted class** (`untrustedExtensionEntrypoint` on a flow: the Java class the browser-AI relay writes in
+`relay.codeFromBrowserAi = java` or `all`, and the procedures of WmsOffice) is a different mount: it is compiled into the app
+and, since rung 4 (`ledger/items/REG-385.yml`), runs ONLY in a worker of the same pool: a pooled worker process, where
+layers 3, 4, 6, 7 and 8 below apply to it exactly as to a plugin (separate process, restricted classpath, memory and CPU
+ceilings, OS sandbox where the pool has one, hard deadline). **There is no in-process mode.** Nothing in the app's own JVM
+references the class (the generated registry holds its name as data in `flow-code-refs.json`), so the host never links,
+loads or runs it; with no worker host an action call fails closed (`GENERATED_ACTION_FLOW_CODE_HOST_MISSING`) and an app
+that declares flow code but has no worker pool does not boot (`B30:flow_code_pool_missing`).
 
-- **No process isolation.** No child process, no restricted classpath or class loader, no timeout, no
-  memory or CPU ceiling, and no OS network or filesystem block, on any operating system. A loop that never
-  ends or a huge allocation in such a class hangs the request thread or the whole app (review item F2,
-  left to the rung-4 plan).
-- **Two admission checks only:** the generation-time source policy (`TrustedJavaSourcePolicy`,
-  `TrustedJavaSourcePolicyVisitor`; a name-based denylist) and the same constant-pool bytecode gate plugins
-  get, run at boot over `npdev/plugin-bytecode/trusted-owned-classes.txt` (`PluginBytecodeBootGate`). A class
-  the gate refuses stops the app from starting (`B30:plugin_bytecode_violation:`).
-- **Default-ON is not available.** Turning the browser-AI code relay on by default needs all three of:
-  Linux, a *required* OS sandbox (a mode that refuses to boot instead of degrading; not built), and rung 4
-  (`implementation: code` running on the plugin pool above, P4-T5; not built). Until then the setting stays
-  `never` unless a person turns it on for their own machine (owner decision D14, closed as reviewed
-  2026-12-10; `ledger/boundaries/B30.yml`).
+- **The old selector is retired.** `npdev.runtime.flow-code.isolation` used to choose `off|child`. Unset and `child` still
+  boot (and mean the same thing); a stale `off` refuses the boot by name (`B30:flow_code_in_process_removed`) rather than
+  being ignored, and any other value refuses it too (`B30:flow_code_isolation_mode_invalid`).
+- **The worker inherits the pool's sandbox rule.** The flow classes use the same pool, so under `prod` the pool's own
+  gate (`required`, see below) decides whether the host can boot at all: a `prod` app with flow code on a host
+  without bubblewrap and the ceilings refuses with `B30:plugin_sandbox_required_unavailable`, it does not degrade.
+  On Windows the worker has no OS sandbox: the class is contained by the process boundary, the restricted classpath and
+  the Job Object ceilings only.
+- **The class can change data only through the host.** The author's context is a proxy: `tenantId()` and
+  `actorId()` are a snapshot sent with the call, and `saveMany(concept, records)` is a callback the host serves
+  (`FlowContextCallbackHandler`). The host counts the callbacks of one run
+  (`npdev.runtime.flow-code.max-callbacks-per-invocation`, default 1000), the records they carry
+  (`npdev.runtime.flow-code.max-records-per-invocation`, default 10000, summed over the run; a call that would pass it is
+  refused whole, before the store, as `FLOW_CTX_RECORD_LIMIT`) and checks the concept against the flow's
+  `affectedConcepts` (`npdev.runtime.flow-code.concept-allowlist=warn|enforce`, default `warn`: a save outside the list is
+  logged and served, `enforce` refuses it before it reaches the store). Anything else the class tries on the context
+  is refused. A concept the model does not declare is refused by the JDBC store a real app runs on (read in the code, not
+  covered by a test of its own), not created.
+- **The write is judged as the caller, not as a generic user.** The tenant is the bridge's own; the class cannot choose
+  it. The roles are the ones the kernel recorded for the caller (`actorRoles` in the flow state): a write rule such as
+  `$user.roles.contains('CURATOR')` refuses a caller without the role and serves one with it, and an actor rule refuses a
+  stranger. Before S4 the generated adapter gave every flow-class write the role `USER`, so such a rule refused everyone
+  (`FlowCodeWriteRulesTest`, a real worker over a real concept gateway; the generator test
+  `UntrustedExtensionEmitterGeneratedActionTest` pins the roles reaching the gateway).
+- **The worker does not see the host's secrets.** Its environment is the pool's allowlist (`PluginIpcChildProcess`), not
+  the host's: a flow class that dumps `System.getenv()` returns no variable outside it (`FlowCodeChildEnvironmentTest`).
+- **A failure after a save is never retried.** A worker that dies or runs away before the flow wrote anything fails
+  as TRANSIENT (`details.retrySafe`), so the kernel may retry it. After one save the same failure is reported PERMANENT
+  with `partialEffects` set, because a retry could write twice (`FlowCodeHost`; test `FlowCodeHostTest`).
+- **Layer 5 is weaker for flow code than it looks.** `PluginRestrictedClassLoader` refuses a denylisted class only
+  when it is asked for that name, and then lets its parent define the class; what the author's class references
+  afterwards resolves in the app loader, unrestricted (verified, REG-385 S3.2). For flow code the OS sandbox (layer 7)
+  and the two admission checks are the real walls, not the loader. S4 tried the alternative -- a loader that defines the class
+  itself, so every reference resolves through the denylist (JDK 17: `new File(..)` then fails with
+  `NoClassDefFoundError: java/io/File`; string concatenation, anonymous classes, enum and string switches kept working with no
+  exemption for the invokedynamic descriptor types) -- and did not wire it: it only re-checks what the two admission checks
+  already refuse (every reflective route -- `Class`, `ClassLoader`, `java.lang.reflect`, `MethodHandle*`, `ServiceLoader` --
+  is on the same denylist), libraries resolve in the app loader anyway, and it turns the manifest's class list into a
+  link-time contract (a nested record asked for its enclosing class, which was refused as unlisted). The limit is pinned by
+  `PluginRestrictedClassLoaderFlowCodeTest`, which fails on purpose if someone hardens the loader.
+- **Two admission checks apply:** the generation-time source policy (`PluginJavaSourcePolicy` in its flow-class mode, the
+  same name-based denylist plugins get plus the reflective roots -- `getClass()` and every method that obtains a Class or
+  ClassLoader, class literals, the `Class` type, handles and proxies -- and no `package` line; there is no import list
+  and no ban on static initializers since S6b) and the same constant-pool bytecode gate plugins get, run
+  at boot over `npdev/plugin-bytecode/trusted-owned-classes.txt` (`PluginBytecodeBootGate`). A class the gate refuses
+  stops the app from starting (`B30:plugin_bytecode_violation:`).
+- **Tested on a real Linux sandbox, in CI.** `PluginLinuxFlowCodeSandboxProofTest` runs a real flow class that tries
+  the network, a host secret and three writes: it must succeed at all of them with the sandbox off (the positive
+  control) and be refused at all of them under `required`. CI job `java-proof` runs it with the S1 proof tests, and
+  its final step fails the job if the test was skipped or did not execute.
+- **Tested on a booted app, as the caller.** `NPDevSamples/flow-class-write-proof` boots a real app with the flow class in the
+  worker (`pwsh scripts/quality/run-behavior-probes.ps1 -SampleId flow-class-write-proof`, cadence
+  entry `flow-class-write-child-probe`, about 2 minutes) and checks over REST that a caller without the concept's write role
+  is refused and nothing is stored, that a caller with it is served, and that the refused caller cannot overwrite the stored
+  row. It runs under `gradlew bootRun`, which found what the unit tests could not: in an exploded classpath (`bootRun`, an
+  IDE) the app's resources are a directory of their own, the worker's classpath filter dropped it, and the worker answered
+  `FLOW_CODE_REF_NOT_FOUND`. `PluginChildClasspath` now keeps the directory that holds `flow-code-refs.json`
+  (`PluginChildClasspathTest`); a packaged jar never had the problem. A flow bound to a class is reached only through
+  `/generated/procedures/<Flow>`: `/api/flows/<Flow>/execute` runs the flow's placeholder step instead (`ledger/items/REG-387.yml`).
+- **The browser-AI code relay's default is decided per machine, by a real probe (owner decision D-R4-9; D-R4-10 superseded 2026-12-10).** The
+  per-machine setting `relay.codeFromBrowserAi` (`npdev ai relay code-mode`) has four values: `never`, `pages` (page
+  scripts), `java` (a Java class for a flow, no page script) and `all`. When NOTHING is set, the relay asks bubblewrap
+  the same question the app asks at boot (`PluginBwrapSandbox.probeBinary`: inside the sandbox is the root read-only, is
+  `/home` absent, is loopback the only network interface; twin-pair rule `relay-bwrap-probe-twin`) and the default is
+  `all` only if the probe ran and passed, `never` on Windows, macOS, a Linux without bubblewrap or with unprivileged user
+  namespaces restricted, and whenever the probe times out or cannot run. The owner chose `all` (2026-12-10) over `java`, which
+  supersedes D-R4-10: the probe proves the Java worker is contained, NOT a page script (it runs in the visitor's browser), and a
+  page script is still described in words and needs its two confirmations; `java` stays available as an explicit setting. A value
+  that is set but wrong, and a settings file that exists but cannot be read, are `never`. What the probe does NOT prove: that the memory/CPU ceilings exist (`systemd-run --scope` is not probed) -- a
+  dev app runs with `sandbox=auto`, which degrades with a WARNING, while `prod` requires all of it and refuses to boot
+  otherwise. The class's confirmation text says so on a machine where the probe did not pass ("use it only in test apps").
+  Not run on a real Linux machine yet: the probe's logic is unit-tested with a stubbed process, and the Java side it mirrors
+  is proven by CI job `java-proof` (owner decision D14, closed as reviewed 2026-12-10; `ledger/boundaries/B30.yml`).
 
 ## Threat model
 
@@ -125,6 +190,10 @@ limiter logs a loud warning at boot and falls back to the timeout alone (`Plugin
 | `npdev.runtime.plugin-ipc-pool.idle-timeout-ms` | 600000 | not set | Idle worker is recycled |
 | `npdev.runtime.plugin-ipc-pool.invoke-timeout-ms` | 30000 | not set | HARD cap on one invocation: the worker is killed, the call fails `PLUGIN_EXECUTION_TIMEOUT`, the pool replaces the worker. Must be above 0 |
 | `npdev.runtime.plugin-ipc-pool.acquire-timeout-ms` | 5000 | not set | How long a call waits for an idle worker before failing fast with `PLUGIN_POOL_EXHAUSTED` (kind TRANSIENT: nothing ran). Must be above 0 |
+| `npdev.runtime.flow-code.isolation` | retired (no choice: always the worker) | not set | Unset or `child` boot; a stale `off` refuses the boot (`B30:flow_code_in_process_removed`), any other value too (`B30:flow_code_isolation_mode_invalid`) |
+| `npdev.runtime.flow-code.max-callbacks-per-invocation` | 1000 | not set | Saves one flow run may make through the host |
+| `npdev.runtime.flow-code.max-records-per-invocation` | 10000 | not set | Records one flow run may save in all (summed over its callbacks); a call that would pass it is refused whole |
+| `npdev.runtime.flow-code.concept-allowlist` | `warn` | not set | `warn` logs and serves a save outside the flow's `affectedConcepts`; `enforce` refuses it. Anything else refuses the boot in `child` mode |
 
 Source: `NpdevPluginConfig` (defaults) and `NPDevRuntimeHost/src/main/resources/application.properties`
 (shipped values). A generated app therefore gets 512 MB and 50 percent unless you override them; a bare

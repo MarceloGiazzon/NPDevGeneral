@@ -440,6 +440,7 @@ final class SealedPackAppLinkingPackagedGeneratedAppRuntimeProofTest {
                         ":adapters:runtime-validation:jar",
                         ":adapters:schema-validator-default:jar",
                         ":adapters:signature-inproc:jar",
+                        ":adapters:signature-x509:jar",
                         ":adapters:tracing-redaction-default:jar",
                         ":adapters:webhook-http:jar",
                         ":adapters:webhook-inproc:jar",

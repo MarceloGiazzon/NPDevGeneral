@@ -861,6 +861,8 @@ See §11 for the review that found this.
   deliberately SUPERUSER-gated (§9).
 - Resume authorization did not originally consider the originating actor (only the tenant) — found and
   dispositioned as `REG-45` (§11).
+- A flow bound to a Java class (`untrustedExtensionEntrypoint`) has ONE route: `POST /generated/procedures/{flow}`, behind the required role of its manifest entry. `POST /api/flows/{flow}/execute` (and `/api/v1/flows/{flow}/execute`) answers 404 for it, because that route would run the flow's placeholder steps (the schema needs one) behind the `flow.execute` permission and report them as the flow's answer (REG-387). What the other ways to start a flow (a `callFlow` step, an event or schedule trigger, a UI action) do with a class-bound flow has not been measured. `NPDevSamples/flow-class-write-proof` pins both routes with a booted probe.
+- A flow's trusted-source Java class (`untrustedExtensionEntrypoint`) runs only in a sandboxed worker process, in every profile (there is no in-process mode; the retired `npdev.runtime.flow-code.isolation=off` refuses to boot). The class changes data only through the host's `saveMany` callback (capped in calls and records per run), judged against the roles the kernel recorded for the caller, and a failure after a save is reported PERMANENT and not retried. See `docs/reference/PLUGIN_SANDBOX.md`.
 
 ## 11. Evidence
 

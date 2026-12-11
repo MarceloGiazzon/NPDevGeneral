@@ -110,6 +110,32 @@ the rest of `secrets/` and never commit it. To rotate, move the current public k
 `signing-key.pem` (a lone half of the pair is refused, not replaced) and restart the app; the next `sign` mints a new
 pair, and old signatures keep verifying against the retired public key.
 
+## The certificate of the `signature-x509` adapter
+
+A model that says `"adapter": "signature-x509"` for its `signature` capability signs with an X.509 certificate instead of the
+app-local key above. Everything lives in `secrets/signature/` (`/app/secrets/signature` in the generated compose), never in
+`model.json`, and `secrets` is spared by regeneration:
+
+- `certificate.pfx`: ONE PKCS#12 file with the signing key, its certificate and, ideally, the chain (an A1 file from your
+  certificate authority, or a test one). One certificate per app: an organisation seal, not a signature per person.
+- `certificate.pass`: its password (a trailing line break is ignored), or the environment variable `NPDEV_SIGNATURE_PASSWORD`
+  (the variable wins). Never in an `application.properties`.
+- `trust/`: the roots and intermediates this app trusts (`.crt`, `.cer`, `.pem`, `.der`); empty means only the app's own
+  certificate. A root in `trust/icp-brasil/` or `trust/eu/` lets a verdict report the level `ICP_BRASIL_CHAIN` / `EU_QUALIFIED_CHAIN` when
+  the certificate also carries the matching statement; `trust/tsa/` holds roots trusted only to vouch for time stamps. NPDev ships
+  no roots: download the ones you need from whoever publishes them, and keep them current, because they change over time.
+
+The settings are `npdev.signature.provider` (`pkcs12`), `pkcs12.file`, `pkcs12.password-file`, `trust-dir`, `revocation`
+(`off`, `soft` by default, or `hard`), `revocation-cache-dir`, `revocation-timeout-ms`, `timestamp.url` (an RFC 3161 time
+stamp authority; blank means none), `timestamp.timeout-ms` and `pdf` (`pades`, the default, or `detached`). A typo in
+`revocation`, `timestamp.url` or `pdf` refuses the boot.
+
+What a verdict says: the content is intact, the signer's certificate chains to a root you filed, it was valid and (with the
+policy you chose) not revoked, and, when a time stamp authority is configured, when the signature was made. The `level` classifies
+the certificate and chain; it is not a legal opinion, and NPDev claims nothing about legal standing or about ICP-Brasil or eIDAS
+recognition. Back `secrets/` up with the rest; the `.pfx` expires, and a time stamp is what keeps an older signature checkable.
+Do not put a test certificate in production.
+
 ## A stable database identity across redeploys
 
 If `db.definition.json`'s `database.databaseName` is left unset, the generator appends a fresh

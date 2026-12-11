@@ -194,6 +194,7 @@ jobs:
             :adapters:runtime-validation:test \
             :adapters:schema-validator-default:test \
             :adapters:signature-inproc:test \
+            :adapters:signature-x509:test \
             :adapters:tracing-redaction-default:test \
             :adapters:webhook-http:test \
             --no-daemon --console=plain

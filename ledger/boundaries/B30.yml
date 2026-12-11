@@ -217,5 +217,64 @@ codeLinkedNote: >-
   Now the pool kills a worker at `invoke-timeout-ms` (default 30000; PLUGIN_EXECUTION_TIMEOUT), callers fail fast at `acquire-timeout-ms`
   (default 5000; PLUGIN_POOL_EXHAUSTED), frames over 16 MiB are refused unread (PLUGIN_IPC_FRAME_TOO_LARGE), and a worker that timed out, broke
   its channel or died is replaced, never reused. Residue: a runaway still occupies its worker until the hard deadline.
+
+  2026-12-10 (rung 4 S3.4-S3.5, a flow's trusted class can run in the pool; `prod` refuses it in-process): the D14 paragraph
+  above holds for `npdev.runtime.flow-code.isolation=off` only. In `child` (unset in the `prod` profile, where
+  `application-prod.properties` also sets it) the class runs in a sandboxed pooled worker -- separate process, restricted
+  classpath, memory/CPU ceilings, the OS sandbox under the pool's own `sandbox=required` gate in prod, and the hard deadline --
+  and changes data only through a `flow-ctx` `saveMany` callback the host serves, counts (`max-callbacks-per-invocation`,
+  default 1000) and checks against the flow's `affectedConcepts` (`concept-allowlist=warn|enforce`, default `warn`). `off` with
+  flow code under `prod` refuses the boot (`B30:flow_code_in_process_in_prod`, `FlowCodeBootGate`, exit code 4); an unreadable
+  mode refuses it in every profile (`B30:flow_code_isolation_mode_invalid`). A run whose worker dies or is killed AFTER a save
+  is PERMANENT and never retried (a retry could write twice). Tested by `PluginLinuxFlowCodeSandboxProofTest` (a real flow
+  class denied the network, a host file and three writes inside bubblewrap, with an unsandboxed positive control), run by CI
+  job `java-proof`. Residue (the `off` mode named in this paragraph, which ran the class in the app JVM, was deleted in S6 --
+  see the S6 paragraph below):
+  `PluginRestrictedClassLoader` vets only the class names it is asked for and lets its parent define the class, so a flow class's own references are not restricted by it -- the OS sandbox and the two admission gates are the walls, not the loader (a defining loader was tried in S4 and not wired: it re-checks what the gates already refuse and makes the manifest's class list a link-time contract; pinned by `PluginRestrictedClassLoaderFlowCodeTest`); the concept allowlist only warns until a
+  flow can declare `affectedConcepts`; on Windows `child` has no OS sandbox.
+
+  2026-12-10 (rung 4 S4, the flow context is hardened): a `child` run now also has a ceiling on the RECORDS it may save
+  (`npdev.runtime.flow-code.max-records-per-invocation`, default 10000, summed over the run's callbacks and refused whole before the
+  store is touched -- `FLOW_CTX_RECORD_LIMIT`). A flow class's write is judged against the ROLES the kernel recorded for the caller
+  (`actorRoles` in the flow state, REG-338), not a fixed `USER` as before: a write rule such as `$user.roles.contains('CURATOR')` now
+  refuses a caller without that role and serves one with it, and an actor rule refuses a stranger (`FlowCodeWriteRulesTest`, a real
+  worker over a real concept gateway, each refusal paired with the accepted control). A worker's environment holds only the pool's
+  allowlist, never the host's secrets (`FlowCodeChildEnvironmentTest`, positive control: the allowlisted variables are there). Residue:
+  the tenant is the bridge's own and cannot be chosen by the class; the concept allowlist still only warns.
+
+  2026-12-10 (rung 4 S6, the in-process path is deleted): a flow's trusted class now runs ONLY in the sandboxed pooled worker, in every
+  profile and on every host. The generated registry no longer holds a call to the class (`GeneratedActionDescriptor` carries no
+  handler; the class's name is data in `flow-code-refs.json`), the generated adapter has no in-process branch (with no worker host a
+  call fails closed, `GENERATED_ACTION_FLOW_CODE_HOST_MISSING`), and `FlowCodeIsolationMode` is gone. The old selector
+  `npdev.runtime.flow-code.isolation` is retired: unset and `child` boot, a stale `off` refuses the boot by name
+  (`B30:flow_code_in_process_removed`, `FlowCodeBootGate`), any other value refuses it too (`B30:flow_code_isolation_mode_invalid`), and an
+  app that declares flow code with no worker pool refuses (`B30:flow_code_pool_missing`). This supersedes the D14 statement above that
+  a flow's trusted class runs IN the app JVM: the class is still compiled into the app's jar (the worker loads it from there, and the
+  boot bytecode gate still inspects it), but the app's own JVM never links or runs it -- the packaged-proof test asserts the class's
+  static counter stays 0 in the app JVM while its row is stored. Residue unchanged: the worker runs as the host's OS user, on Windows and
+  macOS with no OS network or filesystem block (a dev host contains the class by the process boundary, the restricted classpath and the
+  ceilings only); the generation-time source policy is `PluginJavaSourcePolicy` in its flow-class mode (S6b, below).
+
+  2026-12-10 (rung 4 S5 last part, the browser-AI relay's default is decided per machine; owner decision D-R4-9, D-R4-10 superseded the same day by
+  the owner choosing `all`): with
+  nothing set the relay's `relay.codeFromBrowserAi` is `all` (a flow's class and page scripts; the probe proves the Java worker, not a page script) only on a Linux machine where a
+  real bubblewrap probe -- the same question the app asks at boot, `PluginBwrapSandbox.probeBinary`, twin-pair rule
+  `relay-bwrap-probe-twin` -- ran and passed, and `never` on Windows, macOS, a Linux without bubblewrap or with unprivileged user
+  namespaces restricted, and whenever the probe times out or cannot run. An explicit setting always wins; a wrong value or an
+  unreadable settings file is `never`. Residue: the probe does not check the memory/CPU ceilings (a dev app degrades with a WARNING,
+  `prod` refuses to boot), and it has run only against a stubbed process in unit tests, not on a real Linux machine yet.
+
+  2026-12-10 (rung 4 S6b, owner decision: the flow class's own source policy is replaced by the plugin one): `TrustedJavaSourcePolicy` and
+  `TrustedJavaSourcePolicyVisitor` are deleted. A flow's trusted-source class is now admitted by `PluginJavaSourcePolicy` in its flow-class
+  mode, which refuses the escapes the plugin list names (files, network, processes, threads, `System.exit`/`getenv`, `ClassLoader`,
+  `MethodHandles` ...) and, in this mode only, the reflective roots the old policy had gained after the D14 review (`getClass()` and every
+  method that obtains a Class or ClassLoader, class literals, the `Class` type, `StackWalker`, `Module`, `MethodHandle`, `VarHandle`,
+  `Proxy`) and a package declaration (the emitter writes the package line). GIVEN UP, on the owner's decision: the list of seven allowed
+  imports (a third-party or wildcard import is no longer refused at generation; a class that is not on the worker's reduced classpath fails
+  when the app compiles), the ban on static initializers and on `native`/`synchronized` methods. The browser-AI relay keeps its own seven-
+  import list as a paste-time check for the code an AI wrote; a class written by hand is not held to it. Pinned by
+  `UntrustedExtensionSecurityHardeningTest` (the D14 vectors, `importsAreNotAListAnyMoreOnlyEscapesAreRefused`,
+  `aFlowClassMayNotDeclareItsOwnPackage`). On a host with no OS sandbox (Windows, macOS) the layers between a flow class and the machine are
+  now: the relay's import list for relay code, this source policy, the bytecode gate, the restricted classpath and the process boundary.
 ref: "docs/ACCEPTED_BOUNDARIES.md#B30"
 classification: LIFTED

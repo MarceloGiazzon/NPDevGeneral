@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "npdev-untrusted-extension-manifest.v1",
+  "entries": [
+    {
+      "entryId": "flow-save-label",
+      "kind": "flow",
+      "relativePath": "trusted-source/flow/SaveLabelFlow.java",
+      "language": "java",
+      "sha256": "00547d14c30f5b8d34a52837c64cc0275475f9ac93bba8d5d658c592552f7567",
+      "runtimeBinding": "flow:SaveLabelFromJava",
+      "className": "SaveLabelFlow",
+      "method": "execute",
+      "requiredRole": "USER",
+      "tenantScoped": true
+    }
+  ]
+}

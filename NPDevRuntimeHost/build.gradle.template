@@ -232,6 +232,18 @@ dependencies {
     // threw NoClassDefFoundError on the first real request.
     implementation 'com.openhtmltopdf:openhtmltopdf-pdfbox:1.0.10'
 
+    // REG-384: the signature-x509 adapter (staged via npdevRuntimeHostLibsDir like the other kernel adapters) needs
+    // Bouncy Castle for CMS/CAdES on the runtime classpath -- same reason as the libraries above: jar-staging only copies
+    // this workspace's own project jars, not their third-party deps. The -jdk18on family ONLY: PDFBox 2.x lists the old
+    // -jdk15on/-jdk15to18 artifacts as optional, and a second copy of org.bouncycastle.* must never reach the classpath.
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.87'
+
+    // REG-384 slice 5: the same adapter writes PAdES signatures with PDFBox. openhtmltopdf-pdfbox 1.0.10 above asks for pdfbox 2.0.24;
+    // this line makes 2.0.37 (the last 2.0.x) the version that runs, for the renderer and the signer alike. It is a runtime
+    // dependency for the same reason as the libraries above (jar-staging copies no third-party jar).
+    implementation 'org.apache.pdfbox:pdfbox:2.0.37'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     // ROUND2_PLAN.md R1c: 1.3.0 fails every ArchUnit rule with "failed to check any classes" under
     // Java 25 (class file major version 69) -- its bytecode importer can't read it. 1.4.1 added

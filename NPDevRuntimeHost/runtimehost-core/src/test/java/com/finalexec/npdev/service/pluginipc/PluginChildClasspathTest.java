@@ -42,6 +42,37 @@ class PluginChildClasspathTest {
         assertFalse(kept.contains(unrelatedJar.toString()), "an unrelated dependency jar must be dropped");
     }
 
+    /**
+     * Rung 4 / S5, found on a real app: {@code gradlew bootRun} puts the app's classes and its resources on the classpath as two
+     * DIRECTORIES. The classes one carries the marker class; the resources one carries {@code flow-code-refs.json}, which the
+     * flow-code child reads, and was dropped -- so a flow's class answered FLOW_CODE_REF_NOT_FOUND under isolation=child. The control
+     * is a resources directory of an app WITHOUT flow code: it must still be dropped.
+     */
+    @Test
+    void keepsTheResourcesDirectoryThatHoldsTheFlowCodeManifestInAnExplodedLayout(@TempDir Path tempDir) throws IOException {
+        Path classesDir = tempDir.resolve("build/classes/java/main");
+        Files.createDirectories(classesDir.resolve("com/finalexec"));
+        Files.createFile(classesDir.resolve("com/finalexec/FinalExecApplication.class"));
+        Path resourcesWithFlowCode = tempDir.resolve("build/resources/main");
+        Files.createDirectories(resourcesWithFlowCode.resolve("npdev/plugin-runtime"));
+        Files.writeString(resourcesWithFlowCode.resolve("npdev/plugin-runtime/flow-code-refs.json"), "{\"flowCode\":[]}");
+        Path resourcesWithoutFlowCode = tempDir.resolve("other/resources/main");
+        Files.createDirectories(resourcesWithoutFlowCode.resolve("static"));
+        Files.writeString(resourcesWithoutFlowCode.resolve("static/index.html"), "<html></html>");
+
+        String hostClasspath = String.join(File.pathSeparator,
+                classesDir.toString(), resourcesWithFlowCode.toString(), resourcesWithoutFlowCode.toString());
+
+        List<String> kept = List.of(PluginChildClasspath.compute(hostClasspath, false, List.of())
+                .split(java.util.regex.Pattern.quote(File.pathSeparator)));
+
+        assertTrue(kept.contains(classesDir.toString()), "the app's compiled-classes directory is kept");
+        assertTrue(kept.contains(resourcesWithFlowCode.toString()),
+                "the resources directory holding flow-code-refs.json must be kept, or the child cannot find the flow's class");
+        assertFalse(kept.contains(resourcesWithoutFlowCode.toString()),
+                "control: a resources directory with no flow-code manifest is still dropped");
+    }
+
     @Test
     void keepsTheSpringWebAnnotationsJarOnlyWhenAControllerMountExists(@TempDir Path tempDir) throws IOException {
         Path springWebJar = writeJarWithEntry(tempDir.resolve("spring-web.jar"),

@@ -1,5 +1,7 @@
 package com.npdev.generator;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledPanel;
 import com.npdev.dsl.v1.compiled.CompiledFlow;
@@ -21,6 +23,8 @@ import javax.tools.JavaCompiler;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -250,6 +254,74 @@ class UntrustedExtensionSecurityHardeningTest {
         }
     }
 
+    /**
+     * Rung 4 / S3.4: the same trusted classes as DATA for the runtime host's sandboxed runner. The capability string must be the
+     * one the generated registry uses (the runner looks the entry up by it), the entry must parse the way
+     * {@code FlowCodeRefManifestLoader} reads it, and two emissions must be byte-identical.
+     */
+    @Test
+    void generatorWritesTheFlowCodeManifestTheSandboxedRunnerReadsAndItIsDeterministic() throws Exception {
+        String source = """
+                import java.util.Map;
+
+                public final class CreateUsersProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        return Map.of("actorId", ctx.actorId());
+                    }
+                }
+                """;
+        Path out = emitGeneratedProcedure(source);
+        Path manifest = out.resolve("src/main/resources/npdev/plugin-runtime/flow-code-refs.json");
+        assertTrue(Files.isRegularFile(manifest), "the sandboxed runner's manifest must be written");
+
+        JsonNode entries = new ObjectMapper().readTree(Files.readString(manifest)).path("flowCode");
+        assertEquals(1, entries.size());
+        JsonNode entry = entries.get(0);
+        String capability = entry.path("capability").asText();
+        assertTrue(capability.startsWith("generated.action."), capability);
+        assertEquals("com.npdev.generated.trusted.CreateUsersProcedure", entry.path("className").asText());
+        assertEquals("execute", entry.path("method").asText());
+        assertEquals("com.npdev.generated.trusted.NPDevProcedureContext", entry.path("contextInterface").asText());
+        assertEquals(0, entry.path("allowedClasses").size());
+        assertTrue(entry.path("allowedClasses").isArray(), "the loader iterates it: an absent key is not the same as an empty list");
+
+        String registry = Files.readString(out.resolve("src/main/java/com/npdev/generated/trusted/GeneratedActionRegistry.java"));
+        assertTrue(registry.contains("\"" + capability + "\""),
+                "the manifest key must be the capability id the generated registry declares: " + capability);
+
+        // Its classes are exactly the ones the boot gate's bytecode listing names.
+        Path listing = out.resolve("src/main/resources/npdev/plugin-bytecode/trusted-owned-classes.txt");
+        assertEquals(
+                entry.path("className").asText().replace('.', '/') + ".class",
+                Files.readString(listing).trim());
+
+        // Same model, same source, a second emission: identical bytes, and no platform line separator in them.
+        Path again = emitGeneratedProcedure(source);
+        String first = Files.readString(manifest);
+        assertEquals(first, Files.readString(again.resolve("src/main/resources/npdev/plugin-runtime/flow-code-refs.json")));
+        assertFalse(first.contains("\r"), "the manifest uses a fixed line separator");
+        assertTrue(first.endsWith("\n"));
+    }
+
+    @Test
+    void anAppWithNoFlowCodeGetsNoFlowCodeManifest() throws Exception {
+        Path modelRoot = Files.createTempDirectory("npdev-trusted-no-flow-model-");
+        Path modelPath = modelRoot.resolve("model.json");
+        Files.writeString(modelPath, "{}");
+        Path panel = modelRoot.resolve("panel/user-admin-panel.html");
+        Files.createDirectories(panel.getParent());
+        Files.writeString(panel, "<!doctype html><html><body>hi</body></html>\n");
+        Files.writeString(modelRoot.resolve("untrusted-extension-manifest.json"), panelManifest(sha256(panel)));
+        Path out = Files.createTempDirectory("npdev-trusted-no-flow-out-");
+
+        new UntrustedExtensionEmitter(new GeneratedSourceWriter(out, new RegenerationPolicy())).emit(panelModel(), modelPath);
+
+        assertTrue(Files.isRegularFile(out.resolve("src/main/resources/trusted-source/panel/user-admin-panel.html")),
+                "control: the panel was emitted, so the missing manifest is the flow rule's doing");
+        assertFalse(Files.exists(out.resolve("src/main/resources/npdev/plugin-runtime/flow-code-refs.json")),
+                "absence means 'no flow code' to the loader");
+    }
+
     private static Path emitGeneratedProcedure(String source) throws Exception {
         Path modelRoot = Files.createTempDirectory("npdev-trusted-listing-model-");
         Path modelPath = modelRoot.resolve("model.json");
@@ -263,11 +335,17 @@ class UntrustedExtensionSecurityHardeningTest {
         return out;
     }
 
+    /**
+     * Rung 4 / S6b (owner, 2026-12-10): a flow class is admitted by the plugin source policy, which looks for ESCAPES, not for names. The
+     * old policy refused every import outside a list of seven; that list is gone (the browser-AI relay keeps its own as a paste-time check).
+     * So a wildcard and a third-party import are no longer refused AT GENERATION -- a third-party class that is not on the worker's reduced
+     * classpath fails when the app compiles, and what the class does is held by the bytecode gate and the sandbox. Pinned here so the change
+     * is visible, each acceptance beside a refusal that differs in exactly the escape.
+     */
     @Test
-    void dependencyAndClasspathPolicyRejectsNonAllowlistedImports() throws Exception {
-        assertProcedureRejected("third-party-import", """
-                import java.util.Map;
-                import org.example.UnsafeHelper;
+    void importsAreNotAListAnyMoreOnlyEscapesAreRefused() throws Exception {
+        assertProcedureAccepted("wildcard-import-now-accepted", """
+                import java.util.*;
 
                 public final class EscapeProcedure {
                     public Map<String, Object> execute(NPDevProcedureContext ctx) {
@@ -275,8 +353,55 @@ class UntrustedExtensionSecurityHardeningTest {
                     }
                 }
                 """);
-        assertProcedureRejected("wildcard-import", """
-                import java.util.*;
+        assertProcedureAccepted("third-party-import-now-accepted", """
+                import java.util.Map;
+                import org.example.NotAnEscape;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        return Map.of();
+                    }
+                }
+                """);
+        // controls: the same shape with an escape import is still refused, and the message names that import
+        assertProcedureRejectedNaming("network-import-still-refused", """
+                import java.util.Map;
+                import java.net.URL;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        return Map.of();
+                    }
+                }
+                """, "forbidden import java.net.URL");
+        assertProcedureRejectedNaming("file-wildcard-import-still-refused", """
+                import java.util.Map;
+                import java.nio.file.*;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        return Map.of();
+                    }
+                }
+                """, "java.nio.file");
+    }
+
+    /** The emitter writes the package line itself, so a flow class that declares one is refused at generation, with a control that has none. */
+    @Test
+    void aFlowClassMayNotDeclareItsOwnPackage() throws Exception {
+        assertProcedureRejectedNaming("own-package", """
+                package com.example.mine;
+
+                import java.util.Map;
+
+                public final class EscapeProcedure {
+                    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+                        return Map.of();
+                    }
+                }
+                """, "package declaration");
+        assertProcedureAccepted("no-package", """
+                import java.util.Map;
 
                 public final class EscapeProcedure {
                     public Map<String, Object> execute(NPDevProcedureContext ctx) {
@@ -487,7 +612,23 @@ class UntrustedExtensionSecurityHardeningTest {
         Path out = Files.createTempDirectory("npdev-trusted-source-out-" + caseName + "-");
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> new UntrustedExtensionEmitter(new GeneratedSourceWriter(out, new RegenerationPolicy())).emit(procedureModel(), modelPath));
-        assertTrue(error.getMessage().contains("Forbidden Java source use"), error.getMessage());
+        assertTrue(error.getMessage().contains("Forbidden plugin Java source use"), error.getMessage());
+    }
+
+    private static void assertProcedureRejectedNaming(String caseName, String source, String expectedViolation) throws Exception {
+        // a refusal whose message must name exactly this violation (so a control cannot pass for an unrelated reason)
+        Path modelRoot = Files.createTempDirectory("npdev-trusted-source-" + caseName + "-");
+        Path modelPath = modelRoot.resolve("model.json");
+        Files.writeString(modelPath, "{}");
+        Path procedure = modelRoot.resolve("procedure/EscapeProcedure.java");
+        Files.createDirectories(procedure.getParent());
+        Files.writeString(procedure, source);
+        Files.writeString(modelRoot.resolve("untrusted-extension-manifest.json"), procedureManifest(sha256(procedure)));
+
+        Path out = Files.createTempDirectory("npdev-trusted-source-out-" + caseName + "-");
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> new UntrustedExtensionEmitter(new GeneratedSourceWriter(out, new RegenerationPolicy())).emit(procedureModel(), modelPath));
+        assertTrue(error.getMessage().contains(expectedViolation), error.getMessage());
     }
 
     private static void assertProcedureAccepted(String caseName, String source) throws Exception {

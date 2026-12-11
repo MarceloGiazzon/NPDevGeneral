@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0.0",
+  "namespace": "samples.flowclasswriteproof",
+  "dslVersion": "3.0.0",
+  "version": "1.0",
+  "concepts": [
+    {
+      "name": "Label",
+      "access": {
+        "read": "$user.roles.contains('USER')",
+        "write": "$user.roles.contains('CURATOR')"
+      },
+      "ui": { "label": { "default": "Label", "en": "Label" } },
+      "fields": [
+        { "name": "id", "type": "uuid", "id": true, "required": true },
+        { "name": "text", "type": "string", "required": true, "ui": { "label": { "default": "Text", "en": "Text" } } }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "name": "SaveLabelFromJava",
+      "description": "Runs the hash-pinned Java class SaveLabelFlow instead of the steps below. The class writes one Label through the context; the concept's write rule judges the CALLER's roles, not the class's.",
+      "steps": [ { "name": "placeholder", "type": "return", "value": "$input" } ],
+      "metadata": { "untrustedExtensionEntrypoint": "trusted-source/flow/SaveLabelFlow.java" }
+    },
+    {
+      "name": "EchoFlow",
+      "description": "An ordinary flow with no Java class: its steps ARE its behaviour. It is the control of REG-387: the flow API still runs it, and refuses SaveLabelFromJava.",
+      "steps": [ { "name": "echo", "type": "return", "value": "$input" } ]
+    }
+  ]
+}

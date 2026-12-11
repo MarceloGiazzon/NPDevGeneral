@@ -92,6 +92,10 @@ ai-times-workbench/
 # API key. Only the emitted agent-proxy.env.example is ever meant to be readable, and it carries
 # placeholders.
 secrets/
+# A PKCS#12 certificate or its password file kept outside a secrets/ folder (signature-x509, REG-384).
+*.pfx
+*.p12
+*.pass
 *.env
 !*.env.example
 gh_token.txt

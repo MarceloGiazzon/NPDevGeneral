@@ -7,8 +7,8 @@ package com.npdev.kernel.ports;
  * capability call ({@code signature.sign}, {@code signature.verify}). REG-383.
  *
  * <p>What a signature proves depends on the adapter: the dev adapter signs with an app-local key, so
- * it proves "this app's key holder signed exactly this content for this signer label" -- not a legally
- * qualified e-signature. A provider adapter (KMS, PKCS#11, a certificate) would implement the same port.</p>
+ * it proves "this app's key holder signed exactly this content for this signer label" and nothing about legal
+ * standing. Other adapters implement the same port ({@code signature-x509} signs with a certificate).</p>
  */
 public interface SignatureCapability {
 

@@ -54,6 +54,13 @@ public class FlowExecutionController {
             // FORM P3-T5b: expose: ui / internal flows have no public POST -- indistinguishable from a missing flow.
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Flow not found: " + flowName);
         }
+        if (kernelFacade.isBoundToJavaClass(flowName)) {
+            // REG-387: a flow bound to a Java class (metadata.untrustedExtensionEntrypoint) has ONE route, POST /generated/procedures/<flow>.
+            // This route would run the flow's placeholder steps instead, behind the flow.execute permission, and answer them as if they were
+            // the flow's behaviour. A 404 like an internal flow, with the reason, since the name is not a secret.
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                    "Flow '" + flowName + "' runs a Java class: start it with POST /generated/procedures/" + flowName);
+        }
         ExecutionContext ctx = runtimeContextService.currentContext(request);
         ExecutionResult result = kernelFacade.executeFlow(
                 flowName,

@@ -25,10 +25,10 @@ detail: |
   default in prod when code exists and `off` in prod with code is refused; D-R4-3 required in Docker = Linux host/VM only until S7 (docs
   must say a Docker prod with code REFUSES to boot, not degrades); D-R4-4 saveMany synchronous now (atomic batch later); D-R4-5 keep the 3
   ctx methods; D-R4-6 no new keyword slot; D-R4-7 flows[].metadata phase 2 postponed; D-R4-8 no owner switch to run unsandboxed code in
-  prod; D-R4-9 relay default per platform+probe; D-R4-10 page JS stays `never`.
+  prod; D-R4-9 relay default per platform+probe; D-R4-10 page JS stays `never` (SUPERSEDED 2026-12-10: owner chose default `all`).
   SLICES. S0 DONE (a4952fb80: reflective-chain policy, bytecode gate on trusted.*, plugin child env allowlist, CSP on relay web files).
   S1 prove the Linux sandbox -- see PROGRESS (DONE, proven in CI). S2 sandbox=required fails closed at boot -- see PROGRESS S2 (code + tests
-  done 2026-12-10, CI proof pending). S3 flow code through the pool (the core, L). S4 harden the context + the write-rule test T7/F8. S5 corpus,
+  done 2026-12-10, proven in CI run 48497390556 at fe07f4c82). S3 flow code through the pool (the core, L). S4 harden the context + the write-rule test T7/F8. S5 corpus,
   relay defaults, docs. S6 delete the in-process path. S7 (optional) a sandbox backend that works inside Docker.
   PROGRESS 2026-12-10 S1. MEASURED, not assumed (workflow runs on a GitHub-hosted Ubuntu runner, probe with an unwrapped positive control
   and per-action exception reporting): (1) the SEC-10 mechanism `systemd-run --scope --property=PrivateNetwork=...` never launches
@@ -66,9 +66,275 @@ detail: |
   PluginIpcFrameCodecLimitTest 5, and in the java-proof CI job PluginLinuxSandboxProofTest +1 (the deadline kills the whole process tree
   inside the real bwrap sandbox). NOT done: the engine's soft timeout still only abandons the caller's wait, so a runaway keeps its worker
   until the hard deadline (<= 30 s); S3.1+ stay uncommitted per the owner's rule.
+  CI PROOF S2 + S3.0 (2026-12-10): workflow "Linux sandbox proof" run 48497390556 at fe07f4c82, job java-proof green INCLUDING the assert step
+  (every class at or above its floor, none skipped: PluginLinuxSandboxProofTest 4, PluginSandboxModeTest 4, PluginSandboxBootGateTest 9,
+  PluginIpcChildProcessSandboxRequiredTest 6, PluginIpcDeadlineTest 5, PluginIpcFrameCodecLimitTest 5), so the deadline kill of the whole
+  process tree inside real bwrap and `required` starting a working child are measured on Linux, not assumed.
+  CI REGRESSION of fe07f4c82 (found 2026-12-10 by the workflow "NPDev CI Validation", fixed LOCALLY in 4d3354810, NOT pushed -- the owner's push
+  exception covered S1 and S2+S3.0 only, so the push of the fix awaits a yes): the Windows RuntimeHost gate failed on
+  PluginIpcChildProcessWindowsResourceLimitTest (expects PLUGIN_EXECUTION_PROCESS_KILLED for a worker killed by its memory ceiling, got
+  PLUGIN_IPC_FRAME_TOO_LARGE), deterministically on the re-run too. The Linux job's failure (LocalStack container start in
+  HardenObjstoreFileUploadPackagedGeneratedAppRuntimeProofTest, before any app exists) passed on re-run: infrastructure. MECHANISM (reproduced on
+  Windows 3/3 with a throwaway probe): a worker JVM that cannot commit memory dies after printing HotSpot's fatal-error banner to STDOUT = the
+  wire; S3.0's 16 MiB cap read its first 4 bytes ("#", LF, "#", space = 587866912) as a length. Before S3.0 the banner was read to EOF, failed to
+  parse and was described as PROCESS_KILLED. FIX: PluginIpcFrameTooLargeException.looksLikeText() + the host describes such a worker as the
+  death it is; a numeric oversize is unchanged. Tests: PluginIpcCrashBannerTest 3. LESSON (the S3.0 note above said the PR gate's pluginipc suite
+  "was not re-run by this change" -- that is exactly where this hid): after touching the plugin wire/limits, run the Windows resource-limit test
+  (root tree, assembled app) or its core probe before pushing, not only the core pluginipc selection.
+  PROGRESS 2026-12-10 S3.2 (child side; UNCOMMITTED with S3.3-S3.5 by the owner's rule). DONE: ManifestDrivenFlowCodeHandler (child-side
+  CapabilityAdapter, the handlerClassName of a pooled worker; call.capability selects the flow-code-refs.json entry, args[0] =
+  {tenantId, actorId}); FlowCodeRefManifest + Loader (resource npdev/plugin-runtime/flow-code-refs.json; every class name must sit under
+  com.npdev.generated.trusted., className + contextInterface are always allowed, a duplicate capability or malformed entry FAILS the load);
+  PluginRestrictedClassLoader(parent, allowedNames): exception by EXACT listed name only, a name outside the trusted package is refused at
+  construction. The author's ctx is a java.lang.reflect.Proxy of the generated NPDevProcedureContext: tenantId/actorId = the snapshot,
+  saveMany = callback capability "flow-ctx" operation "saveMany", any other method = UnsupportedOperationException (never guessed). Every
+  failure is a RESULT so the worker survives it: FLOW_CODE_REF_NOT_FOUND / _MANIFEST_INVALID / _SNAPSHOT_INVALID / _DISPATCH_ERROR / _FAILED /
+  _RESULT_INVALID / _VALUE_NOT_WIRE_SAFE (all PERMANENT; the host classifies retry vs permanent in S3.3 from whether a side effect already
+  ran). G5: PluginIpcJsonSafeValues.sanitizeForWire now turns any java.time value into its ISO-8601 string, a Set/Collection into a list and
+  an Optional into its content or null (applies to plugin traffic too; the strict isJsonSafe predicate is unchanged). Tests, runtimehost-core
+  only (no twin), 31 new: ManifestDrivenFlowCodeHandlerTest 13 (fake host on the REAL frame codec), FlowCodeRefManifestLoaderTest 7,
+  PluginRestrictedClassLoaderFlowCodeTest 6, PluginIpcJsonSafeValuesFlowCodeTypesTest 4, PluginIpcFlowCodeChildProcessTest 1 (a REAL pooled
+  worker JVM: manifest read from the classpath, class loaded by listed name, Proxy, Jackson wire, and the same worker serves again after a
+  refusal and after an author exception). Whole *pluginipc* selection of the module: 130 tests, 0 failures (9 Linux-only skipped);
+  check-twin-pair-consistency and check-csrf-posture green. NOT run yet: enf-behavior-probes, canary-build-boot-smoke, exposure-matrix (real
+  apps; nothing in an app calls the handler until S3.3/S3.4 wires it).
+  FINDING (pre-existing, for S4): PluginRestrictedClassLoader only vetoes the NAME it is asked to load and then delegates to its parent, so
+  the class is DEFINED by the app loader and everything that class references afterwards resolves there, unrestricted (VERIFIED: the
+  listed class that loads is identical to the app loader's own Class object). The runtime denylist is therefore a check on the entry class,
+  not on what plugin/flow code touches afterwards; the real boundary is the admission bytecode gate + the reduced child classpath +
+  bubblewrap. Having the loader define the classes itself was analysed and NOT done in S3.2: the JVM resolves an invokedynamic bootstrap's
+  descriptor types (MethodHandles$Lookup, MethodType) through the defining loader and those are on the denylist, so author code with string
+  concatenation (the WmsOffice sample has it) would fail. UNVERIFIED by experiment -- S4 must try it and decide an enforcement that exempts
+  the bootstrap-descriptor types.
+  PROGRESS 2026-12-10 S3.3 (host side; UNCOMMITTED with S3.4-S3.5). DONE, all in runtimehost-core: FlowContextBridge (neutral host-side twin of
+  the generated NPDevProcedureContext: tenantId/actorId/saveMany; S3.4 makes the generated AdapterProcedureContext implement it so there is no
+  third copy of the save logic); PluginIpcHostSession.forFlowCode(capability, dispatcher) = a session that serves exactly ONE callback
+  capability ("flow-ctx") straight to the flow's dispatcher and refuses every other callback with PLUGIN_IPC_CALLBACK_NOT_ALLOWED without
+  consulting any plugin policy (a plugin's session is unchanged); FlowContextCallbackHandler (per invocation: per-run callback ceiling,
+  default 1000 -> FLOW_CTX_CALLBACK_LIMIT; unknown op/args refused; concept allowlist; saveMany served from the host's own bridge; the stored
+  rows go back wire-safe, dates as ISO text); FlowCodeHostSettings (maxCallbacksPerInvocation, conceptAllowlistMode WARN|ENFORCE, default WARN);
+  FlowCodeHost.run(capability, bridge, affectedConcepts) = the one entry the generated flow adapter will call. THE RETRY RULE (FlowCodeHost.classify,
+  the reason the class exists): an ISOLATION failure (worker died, deadline, broken protocol, frame too large, pool) counted on the HOST by
+  effect callbacks (a callback that reached the bridge, even one that threw, because saveMany is not atomic): 0 effects -> a PERMANENT cause
+  becomes TRANSIENT with details.retrySafe (TIMEOUT/TRANSIENT kept); >=1 effect -> PERMANENT, details.partialEffects=true + effectCallbacks, the
+  cause code kept, message says it is NOT retried; an author failure (FLOW_CODE_*) stays PERMANENT and only gains partialEffects when saves
+  happened. DECISION APPLIED WITHOUT THE OWNER (G8 still open): conceptAllowlistMode defaults to WARN, the plan's recommendation; ENFORCE is one
+  setting away and is what to turn on once models declare affectedConcepts. Tests (runtimehost-core only, no twin), 23 new in S3.3:
+  FlowCodeHostTest 6 (REAL pooled workers that exit/loop before and after a save: asserts what the host reports AND how many saves reached its
+  bridge), FlowCodeHostRetryRuleTest 5 (the rule as a table), FlowContextCallbackHandlerTest 9, PluginIpcHostSessionFlowOnlyTest 3 (flow session
+  refuses the audit-log callback; the same worker under a plugin session is served). *pluginipc* of the module: 153 tests, 0 failures (9 Linux-only
+  skipped, none of the new). NOT done: nothing calls FlowCodeHost yet (S3.4), so no app behaves differently; enf-behavior-probes /
+  canary-build-boot-smoke / exposure-matrix are due at the end of S3.4.
   KNOWN LIMIT. A fixture that runs the REAL child through PluginProcessResourceLimits.NONE now gets the sandbox (NONE = sandbox ON); a test
   that needs it off must pass PluginSandboxMode.OFF. The PR gate's pluginipc suite (npdev-pr-gate.yml, classpath under /home/runner/.gradle)
   is covered by the allowlist (each classpath entry is bound) but was not re-run by this change.
+  PROGRESS 2026-12-10 S3.4 (wiring; UNCOMMITTED with S3.5). DONE. HOST (runtimehost-core): FlowCodeIsolationMode off|child + FlowCodeBootGate
+  (unset = off; any other text refuses the boot, B30:flow_code_isolation_mode_invalid); FlowCodeOutcome + FlowCodeHost.runAction = the three
+  shapes the generated adapter already returns in-process (ok map / author error text "SimpleName: message" rebuilt from details.exceptionType /
+  isolation failure returned as the real CapabilityResult so the kernel can retry TRANSIENT); NpdevPluginConfig: flowCodeHost bean (null unless
+  child + a non-empty flow-code-refs.json; child without a pool refuses to boot instead of falling back in-process), the pool bean now also
+  exists for a flow-only app in child mode and lists the flow classes for the classpath scan; properties npdev.runtime.flow-code.isolation /
+  max-callbacks-per-invocation / concept-allowlist, documented (not set) in application.properties. GENERATOR: FlowCodeRefsManifestTemplate writes
+  npdev/plugin-runtime/flow-code-refs.json (one entry per trusted flow, model order, fixed "\n", byte-identical on a second emission, absent when
+  the app has no flow code); the ADAPTER (the one place the author's class is invoked) takes the sandboxed path BEFORE the in-process call when a
+  host is present and FAILS CLOSED (GENERATED_ACTION_CONTEXT_NOT_ISOLABLE) if the context is not a FlowContextBridge; BOTH contexts
+  (AdapterProcedureContext, GeneratedTrustedProcedureContext) implement FlowContextBridge, and BOTH adapter construction sites (the kernel flow
+  engine's contributor and the HTTP KernelRunner via DispatcherFactory.create(FlowCodeHost)) receive Optional<FlowCodeHost>; the 0- and 1-arg
+  adapter constructors stay (the in-process path is the default). Twin-pair rule npdev-flow-code-refs-manifest (75 rules OK).
+  BUG FOUND BY THE NEW TESTS, FIXED: ManifestDrivenFlowCodeHandler.authorFailure threw IllegalArgumentException INSIDE the worker when the
+  author's exception had a null/empty/blank message (CapabilityError refuses a blank message); it now sends the class name and FlowCodeOutcome
+  turns that back into the empty message the in-process path reports (ManifestDrivenFlowCodeHandlerTest + FlowCodeOutcomeTest cover it).
+  VERIFIED. runtimehost-core *pluginipc* + *NpdevPluginConfig* + *FlowCode*: BUILD SUCCESSFUL (new: FlowCodeOutcomeTest 9, FlowCodeBootGateTest 3,
+  NpdevPluginConfigFlowCodeTest 5, one new handler case). Generator :generator:test *UntrustedExtension* + GeneratedProjectionGuardTest +
+  *TrustedAction*: 41 tests, 0 failures, including the two harness tests that COMPILE the emitted adapter/runner against stubs and the thin-
+  projection guard. REAL APPS, jars restaged (sync-runtimehost-libs -BuildLocalJars, generator-runtime refreshed, staged jar has FlowCodeHost):
+  java-hello-flow and WmsOffice, each `off` then `child`. java-hello-flow: identical response; off logs "Estou aqui" in the host log, child logs it
+  0 times and has 2 PluginIpcChildProcessMain JVMs whose parent is the app. WmsOffice (RegistrarProdutoTrustedProcedure and
+  RegistrarEntidadeTrustedProcedure): child answers status ok, createdCount 1, actorId developer, the same result keys and the same row keys
+  and types as off; the host logs FlowContextCallbackHandler's "Concept 'Produto' is not one of this flow's affectedConcepts [...] (served:
+  allowlist mode is WARN)" on every run (G8: the metadata has no affectedConcepts key, so the allowlist is the flow's own name); 2 workers under
+  the app pid; after Stop-App no worker and no listener remain. run-fast-gate.ps1 (canary build+boot+acceptance, dsl-conformance-max generate,
+  panel provenance): T1 FAST GATE PASSED, 154 s. check-csrf-posture OK. The CI of the pushed 4d3354810 is green on all 7 workflows.
+  NOT DONE / NOT VERIFIED. enf-behavior-probes (~300 s) and exposure-matrix (~120 s) were NOT run (the owner's 5-minute rule); check-deterministic-generation
+  was not run (its sample has no trusted flow, so it cannot see the new file; determinism is the double-emit unit test). The saved rows were not
+  read back through the API (the concept route answers unknown_concept for the api-key principal); persistence rests on the host's own
+  ConceptGateway returning them to the flow. The packaged-proof test (packaged-proof tag) was not run. Windows only: no OS sandbox, so child mode
+  on Windows isolates by process, classpath and the job-object ceilings only; the sandboxed proof stays S3.5's CI job.
+  TRAPS MET (not bugs of the feature). (1) The Bash tool strips backslashes from Windows paths in arguments: a restage run with
+  -RuntimeHostLibsDir D:\\WorkSpace\\... staged 54 jars into a stray directory INSIDE the repo and left the real libs stale while the script
+  reported success; pass forward slashes in quotes and read the script's own "Path:" line. (2) WmsOffice's September dev database refuses to boot
+  with the current model (usuarios.senha_hash, a destructive column drop with 3 rows needs an explicit acknowledgement); it was renamed to
+  App/data.pre-s34-20261210 under Build, not acknowledged. (3) WmsOffice runs jwt auth; the real-app calls used NPDEV_AUTH_MODE=apikey in the
+  process environment only.
+  PROGRESS 2026-12-10 S3.5 (prod default, CI proof, docs; UNCOMMITTED, the owner's rule). DONE. HOST: FlowCodeBootGate.parseMode(raw, prodProfile)
+  -- unset = child in the prod profile, off elsewhere; a typo refuses (B30:flow_code_isolation_mode_invalid) -- and FlowCodeBootGate.check(mode,
+  flowCodePresent, prodProfile): `off` + flow code under prod refuses the boot (B30:flow_code_in_process_in_prod). BOTH beans run the same gate
+  (flowCodeHost gained an Environment parameter; the pool bean now loads the manifest in every mode so `off` + flow code under prod is seen),
+  because Spring creates them in no fixed order. The S2 gate (PluginSandboxBootGate) then enforces sandbox=required for the pool that flow code
+  forces to exist, so a prod app with flow code on a host without bubblewrap and ceilings refuses to boot. application-prod.properties sets
+  npdev.runtime.flow-code.isolation=child next to the sandbox line; the application.properties comment is updated.
+  TESTS (runtimehost-core). FlowCodeBootGateTest 6: every refusal is paired with the control that differs in exactly one condition (child/prod,
+  off/not-prod, off/no flow code). NpdevPluginConfigFlowCodeTest 8: under prod `off` refuses in both beans; unset means child (the host bean then
+  looks for its pool, outside prod it returns null); `child` passes the flow gate and the NEXT gate, the sandbox one, speaks (no ceilings
+  configured = refuses on every host). New PluginLinuxFlowCodeSandboxProofTest 1: a REAL flow fixture (FlowCodeFixtures$TriesToLeave, manifest
+  entry generated.action.fixtureTriesToLeave) through a one-worker pool -- sandbox OFF is the positive control and must reach a real listener,
+  read a real secret and write; sandbox REQUIRED must be refused at all three; skipped off Linux, FAILS under NPDEV_REQUIRE_OS_SANDBOX=1.
+  CI: linux-sandbox-proof.yml job java-proof now also runs PluginLinuxFlowCodeSandboxProofTest, FlowCodeHostTest, FlowCodeBootGateTest and
+  NpdevPluginConfigFlowCodeTest, with floors 1/6/6/8 in the executed-and-not-skipped assertion (the counts are the ones this run's XML shows).
+  DOCS: docs/reference/PLUGIN_SANDBOX.md (the section that said flow classes are NOT isolated is rewritten; three config rows),
+  docs/FLOWS.md section 10, docs/ACCEPTED_BOUNDARIES.md + ledger/boundaries/B30.yml (dated S3.5 paragraph, together),
+  NPDevContract/schemas/accepted-boundaries.json (workaround, userFacingText, enforcingDiagnosticCodes += B30:flow_code_in_process_in_prod),
+  BREAKING.md. docs/content/readme.yml needed no change (it does not say where the class runs).
+  VERIFIED. runtimehost-core *pluginipc* + *NpdevPluginConfig* + *FlowCode*: BUILD SUCCESSFUL (digest, ptrack job hfqgxa, 79 s); the XML shows
+  FlowCodeBootGateTest 6, NpdevPluginConfigFlowCodeTest 8, FlowCodeHostTest 6, all 0 failed and 0 skipped. check-doc-inventory 0 blocking;
+  check-no-markdown-reads OK; check-twin-pair-consistency 75 rules OK; NPDevCli test_why_from_ledger (unittest) 6 OK (it reads the edited
+  accepted-boundaries.json + B30.yml); check-ledger-status-reverse-freshness had FAILED R2 for REG-385 itself (an umbrella item whose slice commits
+  each touch it and production source) and now passes with REG-385 in ACCEPTED_R2 plus a reason, same shape as REG-323.
+  NOT VERIFIED. run-boundary-lock-check.ps1 fails on this tree, but not for a reason this change introduced: no run-*.ps1 invokes it, and it lists
+  24 RuntimeHost controllers that NPDevRuntimeHost/src/main/resources/npdev/runtime-supported-controllers.json (last changed 2026-12-02) never
+  classified, plus two missing prerequisite reports; this change adds no controller. It was not re-run at the previous commit to prove that.
+  PluginLinuxFlowCodeSandboxProofTest has NEVER run (1 test, SKIPPED on this Windows host): it needs bubblewrap and only the CI
+  runner has it. Until the push, nobody knows that the fixture is really refused inside the sandbox and that the unsandboxed control really
+  succeeds there; the workflow floor turns a skip into a red job. Not run either: enf-behavior-probes, exposure-matrix, a real app under
+  prod+child (Windows has no sandbox, so prod would refuse to boot by design), run-all-gates.
+  OWNER DECISIONS STILL OPEN (defaults applied, not blocking): dev default off vs child (recommended: off); concept allowlist warn vs enforce
+  (G8; recommended: warn now, enforce once flows[].metadata can declare affectedConcepts). After S3.5 in this item: S4, S5, S6, optional S7.
+  PROGRESS 2026-12-10 S4 (harden the flow context; UNCOMMITTED, the owner's rule). DONE. (1) A REAL DEFECT, found by the plan's new test T7/F8:
+  a flow class's write through the generated GeneratedActionCapabilityAdapter was judged as role USER whatever the caller was, because
+  requestFromKernelFlow built ExecutionContext.of(tenant, actor) and ignored the roles the kernel had recorded (actorRoles in the flow state,
+  REG-338). A write rule such as $user.roles.contains('CURATOR') therefore refused every flow-class write, in off and in child. Fixed in
+  TrustedActionSupportTemplates (the context now carries the recorded roles; a state without actorRoles keeps USER; helper recordedActorRoles).
+  Red first (UntrustedExtensionEmitterGeneratedActionTest: "saw [USER]"), then green. BREAKING.md records the behaviour change.
+  (2) RECORD CEILING: FlowCodeHostSettings(maxCallbacksPerInvocation, maxRecordsPerInvocation, conceptAllowlistMode), property
+  npdev.runtime.flow-code.max-records-per-invocation (default 10000, wired in NpdevPluginConfig.flowCodeHost); FlowContextCallbackHandler sums the
+  records over the run's callbacks and refuses a call that would pass the ceiling WHOLE (FLOW_CTX_RECORD_LIMIT), before the bridge, never truncated.
+  (3) T7/F8, FlowCodeWriteRulesTest 2: a real worker + FlowCodeHost + a bridge over ConceptGateways.inMemory with a real write rule; the role rule
+  refuses a USER caller (AccessDenied, nothing stored) and serves a CURATOR, the actor rule refuses a stranger and serves the owner -- each refusal
+  paired with its accepted control. (4) FlowCodeChildEnvironmentTest 1: a flow class that dumps System.getenv() in a real worker sees no host
+  variable outside PluginIpcChildProcess.CHILD_ENVIRONMENT_ALLOWLIST; positive control: PATH/SystemRoot is there. (5) TENANT: already the bridge's
+  own (the class cannot choose it); response size was already bounded by the 16 MiB frame limit (S3.0). (6) LOADER DECISION (the S3.2 finding):
+  tried a loader that defines the class itself; NOT wired. On JDK 17.0.20.1 it does catch a direct reference (new File(..) -> NoClassDefFoundError:
+  java/io/File) where PluginRestrictedClassLoader lets it run, and string concatenation, anonymous classes, enum and string switches work with NO
+  exemption for the invokedynamic descriptor types (the S3.2 worry did not materialise). But a nested record asked the loader for its enclosing
+  class (Class.getSimpleName -> getDeclaringClass0) and was refused as unlisted -- the manifest's class list would become a link-time contract that
+  fails lazily, at the first execution of an instruction; and it only re-checks what the source policy and the bytecode inspector already refuse
+  (Class, ClassLoader, reflect, MethodHandle*, ServiceLoader, java.io, java.net are all on that denylist), while libraries resolve in the app loader
+  anyway. The limit is now PINNED by PluginRestrictedClassLoaderFlowCodeTest.aListedClassIsDefinedByTheParent... (fails on purpose if the loader is
+  hardened). The throw-away experiment test and its fixtures were deleted. Not tested: whether a nested record whose enclosing class IS the listed
+  author class would work under a defining loader (the likely production shape) -- the decision does not depend on it.
+  (7) FlowCodeHostTest runaway test was flaky under load (a cold replacement worker made the after-save scenario time out before the save): now one
+  pool per scenario with a 4 s invoke timeout. (8) A DEFECT OF MY OWN S3.5 EDIT, found by parsing: ledger/boundaries/B30.yml had the S3.5 paragraph
+  unindented inside a folded scalar, so it was not valid YAML (test_why_from_ledger, check-ledger-status-reverse-freshness and build_open_state
+  read it leniently and stayed green). Re-indented; PyYAML now parses it. DOCS: docs/reference/PLUGIN_SANDBOX.md (record ceiling, caller roles,
+  worker environment, the loader decision, one config row), docs/FLOWS.md section 10, docs/ACCEPTED_BOUNDARIES.md + ledger/boundaries/B30.yml (dated
+  S4 paragraph and the corrected loader residue, together), application.properties comment, BREAKING.md. CI: linux-sandbox-proof.yml java-proof now
+  also runs FlowCodeWriteRulesTest (floor 2) and FlowCodeChildEnvironmentTest (floor 1).
+  VERIFIED. runtimehost-core *pluginipc* + *NpdevPluginConfig* + *FlowCode* + *FlowContext* (digest, ptrack job 3qm8gm, 88 s): 187 tests, 0 failed,
+  10 skipped (all Linux-only proofs, among them PluginLinuxFlowCodeSandboxProofTest); FlowCodeWriteRulesTest 2, FlowCodeChildEnvironmentTest 1,
+  FlowContextCallbackHandlerTest 11 (2 new for the record ceiling), PluginRestrictedClassLoaderFlowCodeTest 7 (1 new), FlowCodeHostTest 6, all 0
+  failed. Generator :generator:test *UntrustedExtension* + GeneratedProjectionGuardTest + *TrustedAction* (ptrack txbn90): BUILD SUCCESSFUL after the
+  adapter fix; it was red before. check-doc-inventory 0 blocking, check-no-markdown-reads OK, check-twin-pair-consistency 75 rules OK,
+  check-markdown-links 0 broken, check-ledger-status-reverse-freshness OK, test_why_from_ledger 6 OK, build_open_state OK, PyYAML parses B30.yml,
+  REG-385.yml and the workflow.
+  NOT VERIFIED. The adapter change was not exercised on a real generated app (java-hello-flow / WmsOffice, child, with a role-scoped write rule):
+  only the compile-the-emitted-adapter harness and the real-worker tests ran. PluginLinuxFlowCodeSandboxProofTest still has NEVER run, and the two
+  new CI floors (2 and 1) were counted on Windows, never on Linux -- the first push may turn java-proof red for a Linux-only reason. "A concept must
+  exist" rests on reading JdbcBusinessConceptStore.shape() (it refuses an unknown concept), with no test of its own; the in-memory store used by
+  FlowCodeWriteRulesTest does not model it. The record ceiling was proved on the handler with a fake bridge, not through a real app. Not run:
+  enf-behavior-probes, exposure-matrix, check-deterministic-generation, run-all-gates, the packaged-proof test.
+  NEXT AFTER S4: S5 (corpus: a model with a flow class under child in run-shell-scenarios, relay defaults, docs), S6 (delete the in-process path),
+  optional S7. Rung 4 about 75 percent.
+  PROGRESS 2026-12-10 S5 (partly done). DONE: the real-app proof of S4 that was missing. (1) Manual, packaged jar, a flow class saving a Label whose write
+  rule is $user.roles.contains('CURATOR'): isolation=child and then isolation=off as the control gave the same answers -- a USER-only api key is
+  refused by the gateway (ConceptGatewayAccessDeniedException, nothing stored), a USER|CURATOR key is served (savedCount 1), a later refused call
+  leaves the stored row unchanged; two pre-warmed worker JVMs were children of the app. (2) Permanent: NPDevSamples/flow-class-write-proof +
+  behavior-probes/10-flow-class-write.json (6 steps, the refusal paired with a positive control), run by
+  `run-behavior-probes.ps1 -SampleId flow-class-write-proof -FlowCodeIsolation child` (new parameter, new CURATOR probe identity), cadence entry
+  flow-class-write-child-probe (T1, 127 s), corpus role repro-case, and a .gitattributes eol=lf rule for
+  NPDevSamples/*/Input/trusted-source/**/*.java (the class is pinned by sha256; a Windows autocrlf checkout would have broken the build).
+  DEFECT FOUND AND FIXED. The first probe run, under gradlew bootRun, was RED: FLOW_CODE_REF_NOT_FOUND. In an exploded classpath the app's resources
+  are a directory of their own and PluginChildClasspath dropped it, so the worker could not read flow-code-refs.json; a packaged jar is extracted
+  whole, which is why the earlier jar run never saw it. The manifest resource is now a marker; test
+  PluginChildClasspathTest.keepsTheResourcesDirectoryThatHoldsTheFlowCodeManifestInAnExplodedLayout (never seen red on its own: the real-app red to
+  green, same flags, is the evidence). FILED, not rung 4: REG-386 (a successful trusted action's success event is refused 403 for a non-admin
+  caller, same in off and child) and REG-387 (/api/flows/<Flow>/execute runs the placeholder step; only /generated/procedures/<Flow> runs the bound
+  class, behind different gates).
+  NOT DONE IN S5, on purpose. (a) The relay default per platform+probe: outside prod an unset isolation means off, so a class the relay accepts
+  would run in the app JVM on the author's machine; the default waits for S6 or for child to become the default outside prod (PLUGIN_SANDBOX.md says so).
+  (b) The dsl-behavior-witness.json generation-only exception for untrustedExtensionEntrypoint stays: dsl-conformance-max probes reach flows through
+  /api/flows, which runs the placeholder (REG-387). (c) run-shell-scenarios (about 9 min) and WmsOffice / WmsOfficePackTest regeneration: over the
+  owner's 5-minute rule; the new probe (2 min) takes the shell-scenarios slot.
+  VERIFIED. Probe green on the booted sample (ptrack j4xn3s, 126 s); PluginChildClasspathTest 5 tests, 0 failed; T0 fast gate on the new model;
+  check-cadence-coverage, check-twin-pair-consistency, check-csrf-posture, check-markdown-links, check-doc-inventory, check-no-markdown-reads;
+  every one of the 83 corpus models has a role (validator's own find_models). NOT RUN: the full validate-corpus parse after the corpus change (a
+  rerun passed 5 min and was stopped; the earlier full run, 83/83 parse, was before the sample existed), enf-behavior-probes on the default
+  sample (the runner change is additive), canary, exposure-matrix, run-all-gates, the packaged-proof test; PluginLinuxFlowCodeSandboxProofTest has
+  still never run on Linux.
+  PROGRESS 2026-12-10 S6 (the in-process path is deleted; UNCOMMITTED, owner rule). DONE for the execution path, NOT DONE for the source policy
+  (S6b, see below). GENERATOR: GeneratedActionDescriptor loses its Handler (the registry names the capability as data; flow-code-refs.json names the
+  class), the registry template no longer writes `context -> new X().execute(context)`, GeneratedActionCapabilityAdapter has ONE constructor
+  (ConceptGateway, FlowCodeHost) and a null host fails closed (GENERATED_ACTION_FLOW_CODE_HOST_MISSING, never a run in this JVM), the no-argument
+  GeneratedActionCapabilityDispatcherFactory.create() is gone. HOST: FlowCodeIsolationMode is deleted; FlowCodeBootGate.check(String) accepts unset or
+  `child`, refuses a stale `off` by name (B30:flow_code_in_process_removed, replacing flow_code_in_process_in_prod) and any other text
+  (B30:flow_code_isolation_mode_invalid); NpdevPluginConfig always puts flow code on the pool and always builds the FlowCodeHost when flow code is
+  declared (a missing pool still refuses, B30:flow_code_pool_missing); application-prod.properties no longer sets the property;
+  run-behavior-probes.ps1 loses -FlowCodeIsolation. TESTS: the two generator harnesses that ran the class in-process now register it with a test-only
+  FlowCodeHost stand-in (FlowCodeHarnessStubs, test sources only), and GeneratedActionTest gained a paired control (an adapter with no host refuses and
+  the class does not run, while the call with a host runs it); the packaged-proof test now asserts the class's static counter stays 0 in the app JVM
+  while its row is stored (written, NOT run: CI only, it takes up to 12 min). FlowCodeBootGateTest and NpdevPluginConfigFlowCodeTest rewritten
+  (refusals paired with accepted controls). DOCS: PLUGIN_SANDBOX.md, B30.yml + ACCEPTED_BOUNDARIES.md + accepted-boundaries.json (enforcing code
+  renamed), FLOWS.md, BREAKING.md, cadence run line, twin-pair description, the sample's texts.
+  S6b NOT DONE ON PURPOSE (deviation from plan section 5.2, needs the owner): TrustedJavaSourcePolicy and its visitor are KEPT. PluginJavaSourcePolicy,
+  which the plan names as the replacement, allows any import and any package ("only the escape references are refused"); TrustedJavaSourcePolicy allows
+  seven imports and no package, wildcard or static import. Layer 5 is weak for flow code (PLUGIN_SANDBOX.md) and Windows/macOS hosts have no OS sandbox,
+  so on a dev host the import allowlist is one of only two walls; deleting it would weaken exactly the host where the relay will run first. Also NOT done:
+  the move of the class to com.npdev.generated.plugin.flowcode (cosmetic, large churn) and the merge of trusted-owned-classes.txt into
+  plugin-owned-classes.txt (the boot gate still reads both; harmless). UNBLOCKED by S6: the S5 item (a) above (the relay default per platform+probe) no
+  longer waits for the in-process path -- no host can run the class in the app JVM any more; what is left is the relay default itself
+  (NPDevCli/npdev_relay_codepolicy.py DEFAULT, tests in NPDevCli/tests/test_relay_codepolicy.py, 18 today).
+  VERIFIED (S6): generator `:generator:test --tests *UntrustedExtension*` 36 tests 0 failed (ptrack bfv4cg; the 4 packaged-proof tests are skipped locally);
+  runtimehost-core `--tests *FlowCode*` 66 tests 0 failed, 1 skipped (the Linux sandbox proof, on Windows) (ptrack 83tktt); restage of the jars then
+  `run-behavior-probes.ps1 -SampleId flow-class-write-proof` PASS on a real booted app with NO isolation switch (ptrack vs91k9, 138 s) -- the app's
+  generated adapter/descriptor contain no handler and the fail-closed code; check-twin-pair-consistency (changed-from origin/main), check-doc-inventory,
+  check-no-markdown-reads, check-markdown-links, check-ledger-status-reverse-freshness, check-cadence-coverage; B30.yml and REG-385.yml re-parse with
+  PyYAML, accepted-boundaries.json parses. NOT RUN: the packaged-proof test with its new `procedureInvocations == 0` assertions (CI only, up to 12 min),
+  PluginLinuxFlowCodeSandboxProofTest and the java-proof floors on Linux, WmsOffice / WmsOfficePackTest regeneration, canary, enf-behavior-probes,
+  exposure-matrix, run-shell-scenarios, run-all-gates, check-csrf-posture / check-dsl-coverage / check-schema-mirror-consistency (nothing they guard was
+  touched). Note: a first digest run of the generator tests was wrapped in `| tail` and ptrack reported "passed" for a failed command; that run is not
+  evidence of anything.
+  PROGRESS 2026-12-10 S5 last part (the relay default per machine; UNCOMMITTED). NPDevCli/npdev_relay_codepolicy.py: a fourth mode `java`
+  (the Java kinds, no page script) and `default_mode()` replacing the fixed default: with nothing set it is `all` (owner 2026-12-10, see below) where `sandbox_probe()` -- a
+  Python twin of PluginBwrapSandbox.probeBinary (same flags and in-sandbox script, twin-pair rule relay-bwrap-probe-twin; only a probe that RAN
+  and exited 0 counts; cached per process; no switch can force it to yes) -- passes, `never` otherwise. D-R4-9 and D-R4-10 conflicted if the default
+  is `all` (it also accepts page scripts); the first cut was `java`, flagged for the owner, who answered 2026-12-10: `all` (plan 2.2's literal
+  text), superseding D-R4-10 -- MACHINE_DEFAULT_PROVEN is now "all"; the probe proves the Java worker, not a page script. An
+  explicit setting wins; set-but-wrong and an unreadable settings file are `never` (the old behaviour for a missing file, `never`, is now the
+  machine default). `npdev ai relay code-mode` prints the default and the probe, `--set java` works, the ingest-result schema enum gains `java`, the
+  class's confirmation text no longer says "runs on the app's server" and warns when the probe did not pass. Prompts for never, pages and all are
+  byte-identical to HEAD (compared against `git show HEAD:`). NOT DONE: the probe has never run against a real bubblewrap (stubbed process in the
+  unit tests; this machine is Windows); it does not check the memory/CPU ceilings.
+  PROGRESS 2026-12-10 S6b (the flow class's own source policy is replaced by the plugin one; UNCOMMITTED, the owner's rule). DONE, on the
+  OWNER'S DECISION (asked 2026-12-10; the recommendation was to keep the seven-import list, the owner chose to replace it).
+  TrustedJavaSourcePolicy and TrustedJavaSourcePolicyVisitor are deleted; UntrustedExtensionManifest.toProcedure calls
+  PluginJavaSourcePolicy.validatePluginJavaSource(source, path, true), the flow-class mode: a package line is refused (the emitter writes
+  it) and PluginJavaSourcePolicyVisitor ALSO refuses the reflective roots (FLOW_CLASS_REFLECTIVE_METHOD_NAMES, FLOW_CLASS_EXTRA_IDENTIFIERS,
+  class literals). A FIRST CUT WITH THE PLUGIN RULES ALONE was wrong and the existing test said so: the D14 F1 chain
+  (`getClass().getClassLoader().loadClass(..)` to Runtime.exec) was accepted at generation (UntrustedExtensionSecurityHardeningTest:
+  'Expected IllegalStateException, nothing was thrown'), because plugin code legitimately uses `Foo.class` and `getClass()`; the hardening
+  was therefore carried over as a flow-class mode, not dropped. GIVEN UP on the owner's decision: the seven-import list (a wildcard or
+  third-party import is no longer refused at generation; a class outside the worker's reduced classpath fails when the app compiles), the
+  static-initializer rule and the native/synchronized rule. The browser-AI relay keeps its seven-import list for the code an AI wrote
+  (npdev_relay_extensions.py, comment rewritten; its drift test against the deleted Java file is now a test of the list itself); a class
+  written by hand is not held to it. TESTS: UntrustedExtensionSecurityHardeningTest 14 (the two import cases became
+  importsAreNotAListAnyMoreOnlyEscapesAreRefused, each acceptance beside a refusal of an escape import that must name that import; new
+  aFlowClassMayNotDeclareItsOwnPackage with a no-package control; MUTATION: the package check switched off turns exactly that test red, file
+  restored byte for byte), test_relay_extensions 16, generator selection *UntrustedExtension* + *PluginJavaSourcePolicyTest* +
+  *GeneratedProjectionGuardTest* + *TrustedAction* + *AdapterRegistration* + *ConversionHook* + *PluginMount* + *RuntimeApi*: 104 tests, 0
+  failures. DOCS: PLUGIN_SANDBOX.md, B30.yml + ACCEPTED_BOUNDARIES.md (dated paragraph, together), BREAKING.md. NOT DONE of plan section
+  5.2: moving the class to another package and merging trusted-owned-classes.txt into plugin-owned-classes.txt (cosmetic; the boot gate
+  still reads both). FILED AND CLOSED THE SAME DAY BY THIS SESSION: REG-386 (the action's success event is published by the system
+  principal) and REG-387 (the flow API refuses a class-bound flow), both proven red then green on a booted NPDevSamples/flow-class-write-
+  proof.
   DONE WHEN. S1-S6 land (S7 optional): a flow's class with an infinite loop, a huge allocation, deep recursion or System.exit fails that
   call without taking the app down, a reflective escape is refused, `sandbox=required` refuses to boot where the sandbox is not real, and
   the in-process path is gone; proven on a real app by run-shell-scenarios + the packaged-app runtime proof.

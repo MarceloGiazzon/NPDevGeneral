@@ -45,6 +45,13 @@
     skipping. -ReuseBuild reuses whatever variant was last generated -- do not mix it with a variant switch.
     Does not record cadence (enf-behavior-probes stays the InMemory default run).
 
+.PARAMETER SeedSecretsFrom
+    REG-384: a directory whose CONTENTS are copied into <App>\secrets before the app boots (secrets is spared by
+    regeneration, so a copy outlives -ReuseBuild). For a sample that needs a credential the repo must never hold,
+    e.g. signature-x509-proof: a throw-away test PKI laid out as signature\certificate.pfx, signature\certificate.pass
+    and signature\trust\*.crt. The directory is yours (keep it OUTSIDE the repo); only file NAMES are printed.
+    Without it, a run of signature-x509-proof makes its own throw-away test PKI (.NET, no openssl) under the run's evidence folder.
+
 .PARAMETER RestartRevisionVariant
     ENF-1 batch C: run the RESTART probes (`"requires": ["restart"]`, e.g. 95-rename-identity-restart.json)
     across two boots on the h2local variant. Boot 1 starts on a wiped database and runs their steps up to the
@@ -66,6 +73,7 @@ param(
     [ValidateSet("", "h2local")]
     [string]$StorageVariant = "",
     [switch]$RestartRevisionVariant,
+    [string]$SeedSecretsFrom = "",
     [string]$ReportPath = "scripts/reports/out/behavior-probes-report.json"
 )
 
@@ -143,6 +151,7 @@ function Add-ProbeIdentities {
         OTHERTENANT = "rep1probe-other:rep1probe-carol:USER"   # also tenant A of 90-cross-tenant-crud.json (REG-295)
         WAREHOUSEMANAGER = "dev:rep1probe-wm:WarehouseManager"
         SUPPLIERVIEWER   = "dev:rep1probe-sv:SupplierViewer"
+        CURATOR          = "dev:rep1probe-curator:USER|CURATOR"   # flow-class-write-proof (rung 4 / S5): may write Label
     }
     $added = @()
     foreach ($name in $identities.Keys) {
@@ -154,6 +163,59 @@ function Add-ProbeIdentities {
     Set-Content -LiteralPath $keyFile -Value ($prefix + $mapping) -Encoding UTF8 -NoNewline
     Set-Item -Path "env:NPDEV_AUTH_API_KEYS" -Value $mapping
     Set-Item -Path "env:NPDEV_AUTH_APIKEYS" -Value $mapping
+}
+
+# REG-384: a throw-away TEST PKI (root -> intermediate -> leaf; NOT ICP-Brasil, no policy OID) for signature-x509-proof, made with
+# .NET only (no openssl needed) and laid out as <Directory>\signature\{certificate.pfx, certificate.pass, trust\{root,intermediate}.crt}.
+# The password is random and written without a trailing newline; it is never printed.
+function New-SignatureTestPki {
+    param([string]$Directory)
+    $sigDir = Join-Path $Directory "signature"
+    $trustDir = Join-Path $sigDir "trust"
+    New-Item -ItemType Directory -Force -Path $trustDir | Out-Null
+    $hashName = [System.Security.Cryptography.HashAlgorithmName]::SHA256
+    $padding = [System.Security.Cryptography.RSASignaturePadding]::Pkcs1
+    $notBefore = [DateTimeOffset]::UtcNow.AddMinutes(-5)
+    $newSerial = { $b = New-Object byte[] 16; [System.Security.Cryptography.RandomNumberGenerator]::Fill($b); $b[0] = $b[0] -band 0x3F; $b[0] = $b[0] -bor 0x01; , $b }
+    $keyCertSign = [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyCertSign -bor [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::CrlSign
+    $signing = [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature -bor [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::NonRepudiation
+
+    $rootRsa = [System.Security.Cryptography.RSA]::Create(4096)
+    $rootReq = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest("CN=NPDev TEST Root CA, O=NPDev TEST PKI (not ICP-Brasil), C=BR", $rootRsa, $hashName, $padding)
+    $rootReq.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($true, $false, 0, $true)))
+    $rootReq.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509KeyUsageExtension($keyCertSign, $true)))
+    $rootCert = $rootReq.CreateSelfSigned($notBefore, $notBefore.AddYears(10))
+
+    $interRsa = [System.Security.Cryptography.RSA]::Create(3072)
+    $interReq = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest("CN=NPDev TEST Intermediate CA, O=NPDev TEST PKI (not ICP-Brasil), C=BR", $interRsa, $hashName, $padding)
+    $interReq.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($true, $true, 0, $true)))
+    $interReq.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509KeyUsageExtension($keyCertSign, $true)))
+    $interCert = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::CopyWithPrivateKey($interReq.Create($rootCert, $notBefore, $notBefore.AddYears(5), (& $newSerial)), $interRsa)
+
+    $leafRsa = [System.Security.Cryptography.RSA]::Create(2048)
+    $leafReq = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest("CN=NPDev TEST Signer, OU=TEST ONLY - do not trust, O=NPDev TEST PKI (not ICP-Brasil), C=BR", $leafRsa, $hashName, $padding)
+    $leafReq.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($false, $false, 0, $true)))
+    $leafReq.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509KeyUsageExtension($signing, $true)))
+    $purposes = New-Object System.Security.Cryptography.OidCollection
+    [void]$purposes.Add((New-Object System.Security.Cryptography.Oid("1.3.6.1.5.5.7.3.4")))
+    [void]$purposes.Add((New-Object System.Security.Cryptography.Oid("1.3.6.1.5.5.7.3.36")))
+    $leafReq.CertificateExtensions.Add((New-Object System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension($purposes, $false)))
+    $leafCert = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::CopyWithPrivateKey($leafReq.Create($interCert, $notBefore, $notBefore.AddDays(365), (& $newSerial)), $leafRsa)
+
+    $toPem = { param($c) "-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($c.RawData, [Base64FormattingOptions]::InsertLineBreaks) + "`n-----END CERTIFICATE-----`n" }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText((Join-Path $trustDir "root.crt"), (& $toPem $rootCert), $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $trustDir "intermediate.crt"), (& $toPem $interCert), $utf8)
+
+    $passBytes = New-Object byte[] 16
+    [System.Security.Cryptography.RandomNumberGenerator]::Fill($passBytes)
+    $password = -join ($passBytes | ForEach-Object { $_.ToString("x2") })
+    [System.IO.File]::WriteAllText((Join-Path $sigDir "certificate.pass"), $password, $utf8)
+    $chain = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+    [void]$chain.Add($leafCert)
+    [void]$chain.Add((New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(, $interCert.RawData)))
+    [void]$chain.Add((New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(, $rootCert.RawData)))
+    [System.IO.File]::WriteAllBytes((Join-Path $sigDir "certificate.pfx"), $chain.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $password))
 }
 
 $samplesRoot = Get-NPDevSamplesRoot -ScriptRoot (Join-Path $repoRoot "NPDevSamples\scripts")
@@ -247,6 +309,23 @@ try {
         Remove-Item -LiteralPath $dataDir -Recurse -Force
     }
 
+    $seedDir = $SeedSecretsFrom
+    if ([string]::IsNullOrWhiteSpace($seedDir) -and $SampleId -eq "signature-x509-proof") {
+        # no PKI handed in: make a fresh throw-away one beside the run's evidence (outside the repo), never reusing an old one
+        $seedDir = Join-Path $evidenceDir "test-pki"
+        if ((Test-Path -LiteralPath $seedDir) -and $seedDir.StartsWith($sample.RunOutputRoot, [System.StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $seedDir -Recurse -Force }
+        New-SignatureTestPki -Directory $seedDir
+    }
+    if (-not [string]::IsNullOrWhiteSpace($seedDir)) {
+        if (-not (Test-Path -LiteralPath $seedDir -PathType Container)) { throw "-SeedSecretsFrom: no such directory: $seedDir" }
+        $secretsDir = Join-Path $appRoot "secrets"
+        if (-not $secretsDir.StartsWith($sample.OutputRoot, [System.StringComparison]::OrdinalIgnoreCase)) { throw "-SeedSecretsFrom: refusing to write outside the sample's Output ($secretsDir)." }
+        New-Item -ItemType Directory -Force -Path $secretsDir | Out-Null
+        Copy-Item -Path (Join-Path $seedDir "*") -Destination $secretsDir -Recurse -Force
+        $seeded = @(Get-ChildItem -LiteralPath $seedDir -Recurse -File | ForEach-Object { $_.FullName.Substring($seedDir.TrimEnd('\', '/').Length + 1) })
+        Write-Host ("Seeded secrets from $seedDir into ${secretsDir}: " + ($seeded -join ", "))
+    }
+
     Start-ProbeApp
 
     $apiKey = Get-NpdevLiveApiKey -AppRoot $appRoot
@@ -316,8 +395,11 @@ try {
     # serves behind GET /api/admin/box/truth). Best-effort and display-only: it can never fail the probe run.
     try { & $py (Join-Path $repoRoot "NPDevCli\npdev_cli.py") truth --app $appRoot --write 2>&1 | Out-Null } catch { }
 
-    if ([string]::IsNullOrWhiteSpace($Only) -and [string]::IsNullOrWhiteSpace($StorageVariant)) {
-        & $py (Join-Path $repoRoot "scripts\quality\cadence_state.py") record --id "enf-behavior-probes" --tier T1 --result ($(if ($allGreen) { "passed" } else { "failed" })) 2>&1 | Out-Null
+    # Each sample has its OWN cadence id: recording enf-behavior-probes for a run of another sample would call the default
+    # corpus green without a single one of its probes having run.
+    $cadenceIds = @{ "dsl-conformance-max" = "enf-behavior-probes"; "flow-class-write-proof" = "flow-class-write-child-probe"; "signature-x509-proof" = "signature-x509-live-probe" }
+    if ([string]::IsNullOrWhiteSpace($Only) -and [string]::IsNullOrWhiteSpace($StorageVariant) -and $cadenceIds.ContainsKey($SampleId)) {
+        & $py (Join-Path $repoRoot "scripts\quality\cadence_state.py") record --id ($cadenceIds[$SampleId]) --tier T1 --result ($(if ($allGreen) { "passed" } else { "failed" })) 2>&1 | Out-Null
     }
     if (-not $allGreen) { throw "One or more behaviour probes failed -- see $ReportPath and $probeReport." }
     Write-Host "All behaviour probes green against $SampleId." -ForegroundColor Green

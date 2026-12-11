@@ -1,0 +1,57 @@
+id: REG-386
+title: >-
+  A trusted action that succeeds reports its success event as failed (403 forbidden) for a caller who is not an admin
+type: GAP
+severity: MEDIUM
+status: DONE
+opened: 2026-12-10
+closed: 2026-12-11
+verification: VERIFIED_LIVE
+source: >-
+  Found 2026-12-10 while proving rung 4 / S5 (REG-385) on a booted app (NPDevSamples/flow-class-write-proof). Not caused by rung 4:
+  the same answer comes back with npdev.runtime.flow-code.isolation=off (the class runs in the app JVM) and =child.
+surface: runtimehost, generator, kernel/adapters
+files:
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/TrustedActionKernelRunnerTemplate.java
+  - NPDevKernel/adapters/authz-default/src/main/java/com/npdev/adapters/authz/defaultpolicy/DefaultExecutionAuthorizationPolicy.java
+detail: |
+  OBSERVED. POST /generated/procedures/SaveLabelFromJava with an api key whose roles are USER|CURATOR (tenant dev, actor curator1):
+  HTTP 200, status "ok", the Label really stored, but the response carries eventStatus = `failed: ResponseStatusException: 403
+  FORBIDDEN "forbidden"`. A refused (USER-only) call carries `unavailable: failed action did not publish success event`, as designed.
+  PATH (read in the code, not traced at runtime). The generated GeneratedActionKernelRunner.publishActionEvent calls
+  KernelFacade.publishExternalEvent, which first asks executionAuthorizationPolicy.canPublishEvent(ctx, eventName, correlationId); that
+  returns false and the facade throws ResponseStatusException(FORBIDDEN). DefaultExecutionAuthorizationPolicy.canPublishEvent requires
+  hasPermission(requester, Permission.PUBLISH_EVENTS). The same app's boot log lists permission grants `event.publish` for the roles
+  admin AND user (PERM DEBUG), and KernelRunner.publishExternalEvent checks a PermissionRequirement("event.publish", ...) of its own, so
+  two authorization layers speak about event publication and the facade one denied this caller.
+  NOT VERIFIED. (1) That the admin caller gets eventStatus ok. (2) Why exactly hasPermission(PUBLISH_EVENTS) is false for these roles
+  (which role maps to that permission was not read). (3) What stops arriving: an event that another flow or an event trigger waits for
+  would not be published when the caller is not an admin -- that is an inference, no such flow was run.
+  WHY IT MATTERS. The action's status stays "ok", so nothing flags it except the eventStatus text; an app whose follow-up work hangs on
+  the action's success event works for admins and silently not for everybody else.
+  OPTIONS. Decide whether publishing the action's own success event is the CALLER's act (then the policy is right and a plain role
+  needs the permission, or the model must say so) or the PLATFORM's (then the runner should publish it as the system principal, the way
+  runAs system does). Then pin the decision with a booted probe: a USER caller's action, eventStatus ok.
+  RESOLVED 2026-12-10. OWNER DECISION: publishing the action's own success event is the PLATFORM's act, not the caller's (the caller was
+  already judged when the action was allowed to run). TrustedActionKernelRunnerTemplate.publishActionEvent now publishes and verifies the
+  event with ExecutionContext.system(<the caller's tenant>), the principal a runAs system procedure uses (the shared per-tenant instance,
+  so $user.isSystem is true for it and for nobody else). Consequence, recorded in BREAKING.md and docs/architecture/
+  NPDEV_RUNTIME_BRIDGE_CONTRACT.md: the event envelope's actor is the system principal for every caller (an admin's too), so the payload
+  gained `actorId` (the person who ran the action). The path described above was CONFIRMED by the harness before the fix (RolePermissions:
+  USER lacks PUBLISH_EVENTS; OPERATOR and ADMIN have it) and the "NOT VERIFIED (1)" admin case never needed a run: the admin already passed.
+  PROOF. (1) Generator harness (UntrustedExtensionEmitterGeneratedActionTest, the emitted runner COMPILED against a stub facade that
+  refuses a caller without the publish permission, exactly like the real facade): RED first -- "a caller who may run the action must see
+  its success event written, saw: failed: IllegalStateException: 403 FORBIDDEN forbidden" -- then green; the stub is first shown to refuse
+  that caller and to accept the system principal (the control). (2) A BOOTED APP, NPDevSamples/flow-class-write-proof probe
+  10-flow-class-write.json step 3: the USER|CURATOR caller's action answers `$.eventStatus` containing `written:`. RED seen on the real app
+  with the fix switched off (`failed: ResponseStatusException: 403 FORBIDDEN "forbidden"`), GREEN with it on (run-behavior-probes.ps1
+  -SampleId flow-class-write-proof). NOT DONE: nothing that WAITS for the action's success event was run (an awaitEvent flow or an event
+  trigger on it); the change keeps the event name, correlation id and payload keys, so such a flow sees one extra key.
+done_when: >-
+  A non-admin caller who is allowed to run a trusted action gets eventStatus ok (or a documented, intended refusal), proven by a booted
+  probe that fails if the 403 returns.
+guard:
+  kind: script
+  ref: "scripts/quality/run-behavior-probes.ps1 -SampleId flow-class-write-proof (NPDevSamples/flow-class-write-proof/behavior-probes/10-flow-class-write.json step 3, $.eventStatus contains written:)"
+  asserts: a caller who is allowed to run a trusted action but holds no permission to publish events gets eventStatus `written:` for the action's success event, and the emitted runner publishes it as the system principal of the caller's tenant with the caller in the payload
+  provenRed: true

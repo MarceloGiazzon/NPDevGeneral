@@ -1,0 +1,30 @@
+id: REG-388
+title: >-
+  Prove the signature-x509 adapter against a REAL ICP-Brasil A1 certificate and the ITI validator (the policy OID and the PAdES file are unconfirmed)
+type: GAP
+severity: LOW
+status: OPEN
+opened: 2026-12-10
+source: >-
+  Child of REG-384, split off on 2026-12-10 when the owner decided there is no real A1 certificate and no lawyer ("only open source,
+  nothing official"). REG-384 closes on a throw-away test PKI; this item holds the one thing a test PKI cannot prove.
+surface: kernel/adapters
+detail: |
+  WHAT IS UNCONFIRMED. (1) The ICP-Brasil certificate-policy arc 2.16.76.1.2 that SignatureLevels looks for before it reports
+  ICP_BRASIL_CHAIN comes from the author's knowledge of DOC-ICP-04, not from any real ICP-Brasil certificate. (2) No PDF viewer and not the
+  ITI validator has ever opened a PAdES file made by signature-x509 (only PDFBox and openssl have). (3) The QcCompliance / QcSSCD rule for
+  EU_QUALIFIED_CHAIN has only been tried with a throw-away test PKI. (4) Large real CRLs and real ICP-Brasil OCSP responders were never tried.
+  (5) NO RFC 3161 request has ever succeeded against a REAL time stamp authority: the one real call REG-384 was allowed (2026-12-10,
+  https://freetsa.org/tsr, its root filed in trust/tsa/) answered HTTP 500 after 950 ms and the adapter failed closed
+  (SIGNATURE_TIMESTAMP_UNAVAILABLE). It is NOT KNOWN whether the service was unwell or our request (Content-Type application/timestamp-query,
+  Accept application/timestamp-reply, nonce, certReq) is something it refuses; no second call was made. (6) Revocation (OCSP/CRL) and time
+  stamps were proven only against local fake servers through the adapter's real HTTP client, never on a booted app.
+  Every public text says so (REG-384 public-text sweep); nothing here is a promise that any of it works for a real certificate.
+  WHAT TO DO WHEN SOMEONE HAS A REAL A1 (their own, or a borrowed one; the key stays in secrets/signature, never in the repo or the Build
+  root): put the official ICP-Brasil chain in secrets/signature/trust/icp-brasil/, sign a PDF and a text, verify them, confirm the verdict
+  reports ICP_BRASIL_CHAIN (or fix the OID check against what the certificate really carries), open the signed PDF in a viewer and in the ITI
+  validator, and record the outcome here. NOT planned: buying a certificate for this.
+done_when: >-
+  A real ICP-Brasil A1 signed a PDF through the adapter; the verdict level and the policy OID were checked against what the certificate really
+  carries; the ITI validator and one PDF viewer opened the file; a real RFC 3161 authority answered a request made by the adapter (or its
+  refusal was diagnosed and recorded); the outcome (good or bad) is recorded here and in the public texts.

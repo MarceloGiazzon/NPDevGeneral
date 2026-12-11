@@ -75,7 +75,7 @@
         "aFlowNamingAnExtensionGeneratesTheTrustedClassAndARegistryEntryUnderTheFlowName",
         "aFlowNamingAnExtensionWithNoManifestEntryFailsClosed"
       ],
-      "reason": "Generation-time only: flows[].metadata.untrustedExtensionEntrypoint names the hash-pinned Java class the generator compiles into the app in place of the flow's placeholder steps; a booted REST probe cannot tell it from the flow it replaces. These tests run the real parse, compile and emit and assert the pinned class and a registry entry under the flow name are generated, and that a flow naming an extension with no manifest entry fails closed (REG-342)."
+      "reason": "Generation-time only: flows[].metadata.untrustedExtensionEntrypoint names the hash-pinned Java class the generator compiles into the app in place of the flow's placeholder steps; the flow API (/api/flows) refuses a class-bound flow since REG-387, so a REST probe of dsl-conformance-max, whose probes this file counts, could not reach the class. The BOOTED witness is NPDevSamples/flow-class-write-proof/behavior-probes/10-flow-class-write.json (cadence flow-class-write-child-probe), a sample outside the set this file counts. These tests run the real parse, compile and emit and assert the pinned class and a registry entry under the flow name are generated, and that a flow naming an extension with no manifest entry fails closed (REG-342)."
     }
   ]
 }

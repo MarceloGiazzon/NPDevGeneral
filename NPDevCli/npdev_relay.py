@@ -141,8 +141,8 @@ def add_arguments(ai_sub) -> None:
     targets = rsub.add_parser("targets", help="The chat AIs this NPDev knows: where to open each and how much text it takes.")
     json_flag(targets)
 
-    code_mode = rsub.add_parser("code-mode", help="Show, or with --set change, what code a browser AI may add on this computer (never | pages | all).")
-    code_mode.add_argument("--set", dest="set_mode", choices=("never", "pages", "all"), help="Change the setting for this computer.")
+    code_mode = rsub.add_parser("code-mode", help="Show, or with --set change, what code a browser AI may add on this computer (never | pages | java | all). With nothing set, a Linux computer whose sandbox the probe proves defaults to all; every other computer to never.")
+    code_mode.add_argument("--set", dest="set_mode", choices=("never", "pages", "java", "all"), help="Change the setting for this computer.")
     json_flag(code_mode)
 
     remove_code = rsub.add_parser("remove-code", help="Take code a browser AI added out of an app (all of it, or the --path given).")
@@ -379,11 +379,14 @@ def _run_code_mode(args) -> int:
         except (OSError, ValueError) as exc:
             return _fail(args, str(exc))
     mode = codepolicy.code_mode()
+    proven, why = codepolicy.sandbox_probe()
     payload = {"ok": True, "mode": mode, "from": codepolicy.where_set(), "settingsFile": str(codepolicy.settings_path()),
-               "modes": list(codepolicy.MODES), "default": codepolicy.DEFAULT}
+               "modes": list(codepolicy.MODES), "default": codepolicy.default_mode(),
+               "sandboxProbe": {"proven": proven, "why": why}}
     if args.json:
         return _print_json(payload)
-    print(f"code from a browser AI on this computer: {mode} (from {payload['from']}; default {codepolicy.DEFAULT})")
+    print(f"code from a browser AI on this computer: {mode} (from {payload['from']}; default here {payload['default']})")
+    print(f"  isolation probe on this computer: {'proven' if proven else 'not proven'} ({why})")
     return 0
 
 

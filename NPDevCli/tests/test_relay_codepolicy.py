@@ -1,4 +1,5 @@
-"""REG-354: what code a browser AI may add, decided by ONE per-machine setting (never | pages | all, default never).
+"""REG-354: what code a browser AI may add, decided by ONE per-machine setting (never | pages | java | all). With nothing set the
+machine default decides (rung 4 / D-R4-9): `all` where a real bubblewrap probe passes, `never` everywhere else.
 
 Part 1 the setting itself (where it is read from, that nothing can make it looser by accident). Part 2 the kinds of code and what the
 scan says about them. Part 3 whole answers through ingest -> apply -> undo -> remove: with `never` the code is quarantined and nothing
@@ -35,6 +36,17 @@ HTML_WITH_SCRIPT = "<!doctype html><html><body><h1>Hi</h1><script>console.log(1)
 JAVA = "package x; public class Hello { void run() { Runtime.getRuntime(); } }\n"
 
 
+NOT_PROVEN = (False, "not-linux")
+PROVEN = (True, "proven")
+
+
+def pin_probe(case: unittest.TestCase, result=NOT_PROVEN):
+    """Every test that is not ABOUT the machine default pins the probe, so it means the same on Windows, macOS and any Linux."""
+    patcher = mock.patch.object(codepolicy, "sandbox_probe", return_value=result)
+    patcher.start()
+    case.addCleanup(patcher.stop)
+
+
 class SettingTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -44,8 +56,9 @@ class SettingTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop(codepolicy.ENV_VAR, None)
+        pin_probe(self)
 
-    def test_with_nothing_set_the_answer_is_never(self):
+    def test_with_nothing_set_and_no_proven_sandbox_the_answer_is_never(self):
         self.assertEqual(codepolicy.code_mode(), "never")
         self.assertEqual(codepolicy.where_set(), "default")
 
@@ -74,6 +87,127 @@ class SettingTests(unittest.TestCase):
             codepolicy.set_code_mode("sometimes")
         self.assertFalse((Path(self.tmp.name) / "settings.json").exists())
 
+    def test_java_is_a_mode_that_can_be_set_and_read_back(self):
+        self.assertIn("java", codepolicy.MODES)
+        codepolicy.set_code_mode("java")
+        self.assertEqual((codepolicy.code_mode(), codepolicy.where_set()), ("java", "file"))
+
+
+class MachineDefaultTests(unittest.TestCase):
+    """Rung 4 / D-R4-9: nothing set -> `java` on a machine whose sandbox was PROVEN, `never` on every other. Each `never` below is
+    paired with the proven case, so none of them can pass because the default is simply never reached."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.dict(os.environ, {"NPDEV_MANAGER_HOME": self.tmp.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(codepolicy.ENV_VAR, None)
+
+    def settings(self, text: str):
+        (Path(self.tmp.name) / "settings.json").write_text(text, encoding="utf-8")
+
+    def test_a_proven_sandbox_makes_the_default_all_java_and_page_scripts(self):
+        pin_probe(self, PROVEN)
+        self.assertEqual((codepolicy.code_mode(), codepolicy.where_set()), ("all", "default"))
+        self.assertEqual(codepolicy.default_mode(), "all")
+        self.assertTrue(codepolicy.accepts(codepolicy.code_mode(), "java-extension"))
+        for kind in codepolicy.WEB_KINDS:   # owner 2026-12-10 (supersedes D-R4-10): the default takes page scripts too
+            self.assertTrue(codepolicy.accepts(codepolicy.code_mode(), kind), kind)
+
+    def test_every_way_the_probe_can_fail_leaves_the_default_at_never(self):
+        for why in ("not-linux", "no-bubblewrap", "probe-timeout", "probe-could-not-run", "probe-failed-exit-13"):
+            with self.subTest(why=why), mock.patch.object(codepolicy, "sandbox_probe", return_value=(False, why)):
+                self.assertEqual(codepolicy.code_mode(), "never")
+                self.assertEqual(codepolicy.default_mode(), "never")
+
+    def test_a_setting_beats_the_proven_default_in_both_directions(self):
+        pin_probe(self, PROVEN)
+        with mock.patch.dict(os.environ, {codepolicy.ENV_VAR: "never"}):
+            self.assertEqual((codepolicy.code_mode(), codepolicy.where_set()), ("never", "env"))
+        self.settings(json.dumps({"relay": {"codeFromBrowserAi": "never"}}))
+        self.assertEqual((codepolicy.code_mode(), codepolicy.where_set()), ("never", "file"))
+        self.settings(json.dumps({"relay": {"codeFromBrowserAi": "all"}}))
+        self.assertEqual((codepolicy.code_mode(), codepolicy.where_set()), ("all", "file"))
+
+    def test_a_setting_that_is_wrong_or_unreadable_is_never_even_when_the_sandbox_is_proven(self):
+        pin_probe(self, PROVEN)
+        self.settings("{ not json")
+        self.assertEqual((codepolicy.code_mode(), codepolicy.where_set()), ("never", "unreadable"))
+        self.settings("[1, 2]")   # valid JSON, not an object
+        self.assertEqual((codepolicy.code_mode(), codepolicy.where_set()), ("never", "unreadable"))
+        self.settings(json.dumps({"relay": {"codeFromBrowserAi": "EVERYTHING"}}))
+        self.assertEqual((codepolicy.code_mode(), codepolicy.where_set()), ("never", "file"))
+        with mock.patch.dict(os.environ, {codepolicy.ENV_VAR: "yes please"}):
+            self.assertEqual(codepolicy.code_mode(), "never")
+        # control: the same file with the key simply absent is "nothing set" -> the proven default
+        self.settings(json.dumps({"theme": "dark"}))
+        self.assertEqual((codepolicy.code_mode(), codepolicy.where_set()), ("all", "default"))
+
+
+class SandboxProbeTests(unittest.TestCase):
+    """The probe asks bubblewrap, from inside, what it sees -- and only a probe that RAN and said yes counts."""
+
+    def setUp(self):
+        codepolicy.sandbox_probe.cache_clear()
+        self.addCleanup(codepolicy.sandbox_probe.cache_clear)
+
+    def probe(self, platform="linux", binary="/usr/bin/bwrap", run=None):
+        with mock.patch.object(codepolicy.sys, "platform", platform), \
+                mock.patch.object(codepolicy, "_bwrap_binary", return_value=binary), \
+                mock.patch.object(codepolicy.subprocess, "run", run or mock.Mock(return_value=mock.Mock(returncode=0))) as ran:
+            codepolicy.sandbox_probe.cache_clear()
+            return codepolicy.sandbox_probe(), ran
+
+    def test_only_a_linux_probe_that_ran_and_exited_zero_is_proven(self):
+        (result, ran) = self.probe()
+        self.assertEqual(result, (True, "proven"))
+        self.assertEqual(ran.call_count, 1)
+        self.assertEqual(ran.call_args.args[0][0], "/usr/bin/bwrap")
+
+    def test_each_way_to_not_be_proven_has_its_own_reason(self):
+        self.assertEqual(self.probe(platform="win32")[0], (False, "not-linux"))
+        self.assertEqual(self.probe(platform="darwin")[0], (False, "not-linux"))
+        self.assertEqual(self.probe(binary=None)[0], (False, "no-bubblewrap"))
+        self.assertEqual(self.probe(run=mock.Mock(return_value=mock.Mock(returncode=13)))[0], (False, "probe-failed-exit-13"))
+        self.assertEqual(self.probe(run=mock.Mock(side_effect=codepolicy.subprocess.TimeoutExpired("bwrap", 10)))[0],
+                         (False, "probe-timeout"))
+        self.assertEqual(self.probe(run=mock.Mock(side_effect=OSError("no exec")))[0], (False, "probe-could-not-run"))
+
+    def test_a_machine_that_is_not_linux_or_has_no_bubblewrap_never_even_spawns_a_process(self):
+        self.assertEqual(self.probe(platform="win32")[1].call_count, 0)
+        self.assertEqual(self.probe(binary=None)[1].call_count, 0)
+
+    def test_the_probe_runs_once_per_process(self):
+        with mock.patch.object(codepolicy.sys, "platform", "linux"), \
+                mock.patch.object(codepolicy, "_bwrap_binary", return_value="/usr/bin/bwrap"), \
+                mock.patch.object(codepolicy.subprocess, "run", return_value=mock.Mock(returncode=0)) as ran:
+            codepolicy.sandbox_probe.cache_clear()
+            for _ in range(3):
+                codepolicy.sandbox_probe()
+        self.assertEqual(ran.call_count, 1)
+
+    def test_it_asks_bubblewrap_the_same_question_the_app_asks(self):
+        """Twin of PluginBwrapSandbox (twin-pair rule relay-bwrap-probe-twin): same isolation flags, same in-sandbox script."""
+        argv = codepolicy._probe_argv("/usr/bin/bwrap")
+        for flag in ("--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--die-with-parent",
+                     "--new-session", "--cap-drop", "--remount-ro"):
+            self.assertIn(flag, argv)
+        self.assertEqual(argv[-3:], ["/bin/sh", "-c", codepolicy._PROBE_SCRIPT])
+        java = (HERE.parent.parent / "NPDevRuntimeHost" / "runtimehost-core" / "src" / "main" / "java" / "com" / "finalexec"
+                / "npdev" / "service" / "pluginipc" / "PluginBwrapSandbox.java").read_text(encoding="utf-8")
+        for flag in ("--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--die-with-parent",
+                     "--new-session", "--cap-drop", "--remount-ro", "/npdev-sandbox-probe", "wc -l < /proc/net/dev"):
+            self.assertIn(flag, java, flag)
+
+    def test_the_real_probe_on_this_machine_answers_consistently(self):
+        codepolicy.sandbox_probe.cache_clear()
+        proven, why = codepolicy.sandbox_probe()
+        self.assertIsInstance(proven, bool)
+        self.assertEqual(proven, why == "proven")
+        self.assertEqual(codepolicy.default_mode(), "all" if proven else "never")
+
 
 class KindsAndScanTests(unittest.TestCase):
     def test_which_kind_is_which(self):
@@ -84,7 +218,7 @@ class KindsAndScanTests(unittest.TestCase):
         self.assertEqual(codepolicy.kind_of("web/a.html", "html-has-script"), "page-script")
         self.assertIsNone(codepolicy.kind_of("web/a.html"))
 
-    def test_the_matrix_never_pages_all(self):
+    def test_the_matrix_never_pages_java_all(self):
         for kind in codepolicy.KINDS:
             self.assertFalse(codepolicy.accepts("never", kind))
         self.assertTrue(codepolicy.accepts("pages", "js-page") and codepolicy.accepts("pages", "page-script"))
@@ -92,6 +226,10 @@ class KindsAndScanTests(unittest.TestCase):
         for kind in codepolicy.KINDS:
             self.assertTrue(codepolicy.accepts("all", kind))
         self.assertFalse(codepolicy.accepts("all", None) or codepolicy.accepts("all", "binary"))
+        # java: exactly the Java kinds, no page script of either kind (D-R4-10)
+        for kind in codepolicy.KINDS:
+            self.assertEqual(codepolicy.accepts("java", kind), kind in codepolicy.JAVA_KINDS, kind)
+        self.assertFalse(codepolicy.accepts("java", None) or codepolicy.accepts("java", "binary"))
 
     def test_the_scan_says_what_the_code_does_and_stays_quiet_about_plain_code(self):
         self.assertEqual([p["id"] for p in codepolicy.scan(JS_FETCH, "js-page")], ["storage", "network"])
@@ -113,6 +251,26 @@ class KindsAndScanTests(unittest.TestCase):
         self.assertIn("Do not send other Java", codepolicy.briefing("all"))   # one class for a flow is writable (REG-355); capabilities and hooks are not
         self.assertIn("extensions/<Name>.java", codepolicy.briefing("all"))
 
+    def test_the_java_prompt_sentence_offers_the_class_and_not_the_page(self):
+        java, everything = codepolicy.briefing("java"), codepolicy.briefing("all")
+        self.assertIn("extensions/<Name>.java", java)
+        self.assertIn("Do not send other Java", java)
+        self.assertIn("do not send web/*.js", java)
+        self.assertNotIn("you may send a JavaScript page", java)
+        self.assertIn("you may send a JavaScript page", everything)   # control: the page half is really in `all`
+        self.assertTrue(java.endswith(codepolicy._BRIEFING_JAVA_HALF) and everything.endswith(codepolicy._BRIEFING_JAVA_HALF))
+
+    def test_the_class_warning_says_where_it_runs_and_warns_when_the_sandbox_is_not_proven(self):
+        for proven, why in ((PROVEN), (False, "no-bubblewrap")):
+            with mock.patch.object(codepolicy, "sandbox_probe", return_value=(proven, why)):
+                en = codepolicy.warning_lines("extensions/A.java", "java-extension", [], False)[0]["text"]
+                pt = codepolicy.warning_lines("extensions/A.java", "java-extension", [], True)[0]["text"]
+            self.assertIn("runs in a process separate from the app", en)
+            self.assertIn("roda em um processo separado do app", pt)
+            self.assertEqual("Warning: this machine has not proven" in en, not proven)
+            self.assertEqual("Atenção: esta máquina não comprovou" in pt, not proven)
+            self.assertEqual("bubblewrap is not installed" in en, not proven)
+
 
 class CodeAnswerTests(SplitAnswerCase):
     """Whole answers with phase f4: the machine's setting decides what happens to code."""
@@ -125,6 +283,7 @@ class CodeAnswerTests(SplitAnswerCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop(codepolicy.ENV_VAR, None)
+        pin_probe(self)
 
     def mode(self, mode: str):
         return mock.patch.dict(os.environ, {codepolicy.ENV_VAR: mode})

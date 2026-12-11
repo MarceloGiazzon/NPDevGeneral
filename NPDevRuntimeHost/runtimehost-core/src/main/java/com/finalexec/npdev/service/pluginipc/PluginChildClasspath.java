@@ -67,6 +67,15 @@ public final class PluginChildClasspath {
     private static final String MARKER_JACKSON_ANNOTATIONS = "com/fasterxml/jackson/annotation/JsonProperty.class";
     private static final String MARKER_SPRING_WEB_ANNOTATIONS = "org/springframework/web/bind/annotation/PathVariable.class";
 
+    /**
+     * Rung 4 / S5: where a flow-code child reads the app's {@code flow-code-refs.json}. In an EXPLODED layout (Gradle
+     * {@code bootRun}, an IDE run) the app's resources are a SEPARATE directory from its compiled classes, and the other markers
+     * only recognise the classes one -- without this the resources directory is dropped and the child answers
+     * {@code FLOW_CODE_REF_NOT_FOUND}. A fat jar is extracted wholesale ({@code BOOT-INF/classes} holds both), so it never had the
+     * problem. Only a directory that really holds the manifest is kept, i.e. only an app that declares flow code.
+     */
+    private static final String MARKER_FLOW_CODE_REFS = FlowCodeRefManifestLoader.MANIFEST_RESOURCE;
+
     private static final String BOOT_INF_CLASSES = "BOOT-INF/classes/";
     private static final String BOOT_INF_LIB = "BOOT-INF/lib/";
 
@@ -76,7 +85,7 @@ public final class PluginChildClasspath {
     private static List<String> markers(boolean anyControllerMounts) {
         List<String> markers = new ArrayList<>(List.of(
                 MARKER_CHILD_MAIN, MARKER_APP_OWN_OUTPUT, MARKER_KERNEL,
-                MARKER_JACKSON_DATABIND, MARKER_JACKSON_CORE, MARKER_JACKSON_ANNOTATIONS
+                MARKER_JACKSON_DATABIND, MARKER_JACKSON_CORE, MARKER_JACKSON_ANNOTATIONS, MARKER_FLOW_CODE_REFS
         ));
         if (anyControllerMounts) {
             markers.add(MARKER_SPRING_WEB_ANNOTATIONS);

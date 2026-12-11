@@ -1,12 +1,13 @@
 package com.finalexec.npdev.service.pluginipc;
 
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
+import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -87,8 +88,15 @@ public final class PluginIpcJsonSafeValues {
      * RETURNED value to build the wire frame -- the original is never mutated in place.
      */
     public static Object sanitizeForWire(Object value) {
-        if (value instanceof LocalDate || value instanceof OffsetDateTime || value instanceof Date) {
+        // Rung 4 / S3.2: every java.time value (Instant, LocalDateTime, ZonedDateTime, ...) becomes its ISO-8601 string, the
+        // same text the HTTP layer would carry for it, which the host's own type coercion turns back into the field's type.
+        if (value instanceof TemporalAccessor || value instanceof Date) {
             return value.toString();
+        }
+        // Rung 4 / S3.2: an Optional crosses as its content (or null); a Set/Collection as a list. A flow's author code
+        // returns and saves plain Java collections; refusing them would make a legal in-process flow fail only when sandboxed.
+        if (value instanceof Optional<?> optional) {
+            return sanitizeForWire(optional.orElse(null));
         }
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> sanitized = new LinkedHashMap<>();
@@ -97,9 +105,9 @@ public final class PluginIpcJsonSafeValues {
             }
             return sanitized;
         }
-        if (value instanceof List<?> list) {
-            List<Object> sanitized = new ArrayList<>(list.size());
-            for (Object element : list) {
+        if (value instanceof Collection<?> collection) {
+            List<Object> sanitized = new ArrayList<>(collection.size());
+            for (Object element : collection) {
                 sanitized.add(sanitizeForWire(element));
             }
             return sanitized;
@@ -125,8 +133,7 @@ public final class PluginIpcJsonSafeValues {
                 || value instanceof Boolean
                 || value instanceof Number
                 || value instanceof UUID
-                || value instanceof LocalDate
-                || value instanceof OffsetDateTime
+                || value instanceof TemporalAccessor
                 || value instanceof Date
                 || value instanceof Record;
     }

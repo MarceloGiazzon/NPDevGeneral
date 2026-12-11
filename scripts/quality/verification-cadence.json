@@ -374,6 +374,41 @@
       "costSeconds": 300
     },
     {
+      "id": "flow-class-write-child-probe",
+      "tier": "T1",
+      "maxStaleness": "1-wave",
+      "invokedBy": "scripts/quality/run-behavior-probes.ps1",
+      "run": ["pwsh", "-NoProfile", "-File", "scripts/quality/run-behavior-probes.ps1", "-SampleId", "flow-class-write-proof"],
+      "description": "Rung 4 / S5 (REG-385): generate + boot NPDevSamples/flow-class-write-proof (a flow class always runs in the sandboxed worker; rung 4 S6 removed the in-process mode) and prove, on a booted app, that a flow's Java class runs in the sandboxed worker JVM and writes through the concept gateway AS THE CALLER: a USER-only caller is refused and nothing is stored, a USER+CURATOR caller is served, and a refused caller cannot overwrite the stored row. Found a real defect the unit tests could not (the worker's classpath dropped the resources directory under bootRun). Measured 127 s on Windows. Reaches the class only through /generated/procedures/<Flow>. Since 2026-12-10 it also pins REG-386 (the allowed caller's action answers eventStatus `written:`, the success event is published by the platform) and REG-387 (the flow API answers 404 for the class-bound flow while still running an ordinary flow, EchoFlow).",
+      "level": "standard",
+      "protects": "security",
+      "triggers": [
+        "NPDevRuntimeHost/runtimehost-core/**/pluginipc/**",
+        "NPDevRuntimeHost/runtimehost-core/**/config/NpdevPluginConfig.java",
+        "NPDevGenerator/**/emitters/TrustedAction*",
+        "NPDevGenerator/**/emitters/UntrustedExtension*",
+        "NPDevSamples/flow-class-write-proof/**"
+      ],
+      "costSeconds": 130
+    },
+    {
+      "id": "signature-x509-live-probe",
+      "tier": "T1",
+      "maxStaleness": "1-wave",
+      "invokedBy": "scripts/quality/run-behavior-probes.ps1",
+      "run": ["pwsh", "-NoProfile", "-File", "scripts/quality/run-behavior-probes.ps1", "-SampleId", "signature-x509-proof", "-SeedSecretsFrom", "<directory holding signature/certificate.pfx, certificate.pass and trust/*.crt, OUTSIDE the repo>"],
+      "description": "REG-384: generate + boot NPDevSamples/signature-x509-proof (a signature capability bound to the signature-x509 adapter) with a throw-away TEST certificate staged into <App>/secrets by -SeedSecretsFrom, and prove through the real runtime that a tiny PDF is signed INTO the file (PAdES) and verifies, a text is signed (CAdES) and verifies, and each refusal (unsigned PDF, edited signer, changed text, an already signed PDF, no document) is paired with the same call accepted. The certificate is NOT ICP-Brasil and the level reported is ADVANCED. Needs a test PKI the operator makes first (openssl or the Bouncy Castle test generator); without -SeedSecretsFrom the app boots but every sign call is refused SIGNATURE_KEY_UNAVAILABLE.",
+      "level": "standard",
+      "protects": "correctness",
+      "triggers": [
+        "NPDevKernel/adapters/signature-x509/**",
+        "NPDevKernel/kernel/**/ports/Signature*.java",
+        "NPDevRuntimeHost/runtimehost-core/**/config/NpdevPluginConfig.java",
+        "NPDevSamples/signature-x509-proof/**"
+      ],
+      "costSeconds": 150
+    },
+    {
       "id": "f6-showcase-browser",
       "tier": "T1",
       "maxStaleness": "1-wave",

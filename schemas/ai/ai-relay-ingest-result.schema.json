@@ -49,7 +49,7 @@
             "additionalProperties": false,
             "properties": {
               "kind": { "enum": ["js-page", "page-script", "java-extension", "java-capability", "conversion-hook"] },
-              "mode": { "enum": ["pages", "all"] },
+              "mode": { "enum": ["pages", "java", "all"] },
               "patterns": {
                 "type": "array",
                 "description": "What the code does, in words (a description, never a verdict).",

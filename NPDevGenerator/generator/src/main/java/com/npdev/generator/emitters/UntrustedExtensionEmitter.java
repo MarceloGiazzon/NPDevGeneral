@@ -200,14 +200,21 @@ public final class UntrustedExtensionEmitter {
             );
         }
         if (!procedures.isEmpty()) {
-            // D14 F1b: flow trusted classes run IN the app process, so the boot gate must inspect their
-            // bytecode like it does a plugin's. Twin of PluginBytecodeBootGate.TRUSTED_OWNED_CLASSES_RESOURCE.
+            // D14 F1b: the boot gate inspects the flow classes' bytecode like it does a plugin's -- they ship in the app's jar and
+            // a worker loads them from there (rung 4 / S6: the app's own JVM never runs them). Twin of
+            // PluginBytecodeBootGate.TRUSTED_OWNED_CLASSES_RESOURCE.
             writer.writeRelative(
                     TRUSTED_OWNED_CLASSES_RESOURCE_PATH,
                     procedures.stream()
                             .map(procedure -> PACKAGE_PATH + "/" + procedure.className() + ".class")
                             .sorted()
                             .collect(java.util.stream.Collectors.joining("\n")) + "\n"
+            );
+            // Rung 4 / S3.4: the same classes as DATA for the runtime host, so isolation=child can run each flow's class in a
+            // sandboxed worker. Absent when no flow has code (the loader reads absence as "no flow code").
+            writer.writeRelative(
+                    FlowCodeRefsManifestTemplate.RESOURCE_PATH,
+                    FlowCodeRefsManifestTemplate.manifestJson(procedures)
             );
         }
         for (TrustedPanel panel : panels) {

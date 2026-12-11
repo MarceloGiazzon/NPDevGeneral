@@ -197,7 +197,9 @@ final class UntrustedExtensionEmitterPackagedGeneratedAppRuntimeProofTest {
             assertEquals(1, number(evidence.get("dispatcherInvocations")), () -> "evidence: " + evidence);
             assertEquals(1, number(evidence.get("providerInvocations")), () -> "evidence: " + evidence);
             assertEquals(1, number(evidence.get("handlerInvocations")), () -> "evidence: " + evidence);
-            assertEquals(1, number(evidence.get("procedureInvocations")), () -> "evidence: " + evidence);
+            // Rung 4 / S6: the business row above was written by the author's class, and that class ran in a sandboxed WORKER:
+            // its static counter, read here in the app's own JVM, never moved. A non-zero value would mean it ran in-process.
+            assertEquals(0, number(evidence.get("procedureInvocations")), () -> "the author's class must not run in the app JVM; evidence: " + evidence);
 
             Map<String, Object> flowStart = postJson(client, port, "/generated/flows/CreateItem12UserFlow/start", Map.of(
                     "executionId", "exec-item15-flow-request-1",
@@ -339,7 +341,7 @@ final class UntrustedExtensionEmitterPackagedGeneratedAppRuntimeProofTest {
             assertTrue(number(flowEvidence.get("dispatcherInvocations")) >= 3, () -> "flow evidence: " + flowEvidence);
             assertTrue(number(flowEvidence.get("providerInvocations")) >= 3, () -> "flow evidence: " + flowEvidence);
             assertTrue(number(flowEvidence.get("handlerInvocations")) >= 3, () -> "flow evidence: " + flowEvidence);
-            assertTrue(number(flowEvidence.get("procedureInvocations")) >= 3, () -> "flow evidence: " + flowEvidence);
+            assertEquals(0, number(flowEvidence.get("procedureInvocations")), () -> "the author's class must not run in the app JVM; flow evidence: " + flowEvidence);
 
             String httpOutput = "ACTION_RESPONSE=" + OBJECT_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(action)
                     + System.lineSeparator()
@@ -912,7 +914,7 @@ final class UntrustedExtensionEmitterPackagedGeneratedAppRuntimeProofTest {
                         out.put("providerInvocations", GeneratedActionCapabilityDispatcherFactory.providerInvocations());
                         out.put("handlerInvocations", GeneratedActionCapabilityDispatcherFactory.handlerInvocations());
                         out.put("procedureInvocations", CreateItem12UserProcedure.invocationCount);
-                        out.put("dispatchPath", "GeneratedActionKernelRunner -> CapabilityDispatcher -> GeneratedActionCapabilityAdapter -> GeneratedActionRegistry handler -> KernelFacade/JDBC evidence path");
+                        out.put("dispatchPath", "GeneratedActionKernelRunner -> CapabilityDispatcher -> GeneratedActionCapabilityAdapter -> FlowCodeHost -> sandboxed worker -> KernelFacade/JDBC evidence path");
                         return out;
                     }
 
@@ -1010,6 +1012,7 @@ final class UntrustedExtensionEmitterPackagedGeneratedAppRuntimeProofTest {
                         ":adapters:runtime-validation:jar",
                         ":adapters:schema-validator-default:jar",
                         ":adapters:signature-inproc:jar",
+                        ":adapters:signature-x509:jar",
                         ":adapters:tracing-redaction-default:jar",
                         ":adapters:webhook-http:jar",
                         ":adapters:webhook-inproc:jar",
@@ -1483,8 +1486,8 @@ final class UntrustedExtensionEmitterPackagedGeneratedAppRuntimeProofTest {
         return "GeneratedActionKernelRunner entered via real HTTP controller: PASS" + System.lineSeparator()
                 + "CapabilityDispatcher invoked: " + evidence.get("dispatcherInvocations") + System.lineSeparator()
                 + "GeneratedActionCapabilityAdapter/provider invoked: " + evidence.get("providerInvocations") + System.lineSeparator()
-                + "GeneratedActionRegistry handler invoked on first call: " + evidence.get("handlerInvocations") + System.lineSeparator()
-                + "Procedure invocation counter after idempotent repeat: " + evidence.get("procedureInvocations") + System.lineSeparator()
+                + "Sandboxed worker run on first call (adapter counter): " + evidence.get("handlerInvocations") + System.lineSeparator()
+                + "Author's class counter in the app JVM (0 = it ran only in the worker): " + evidence.get("procedureInvocations") + System.lineSeparator()
                 + "FlowCoda endpoint entered KernelFacade.executeFlow and persisted npdev_flow_instance rows: "
                 + evidence.get("npdevFlowInstanceRows") + System.lineSeparator()
                 + "Path: " + evidence.get("dispatchPath") + System.lineSeparator();

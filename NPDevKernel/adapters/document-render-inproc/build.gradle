@@ -2,4 +2,8 @@ dependencies {
     implementation project(':kernel')
     implementation project(':core')
     implementation 'com.openhtmltopdf:openhtmltopdf-pdfbox:1.0.10'
+    // REG-384 slice 5: openhtmltopdf 1.0.10 pulls pdfbox/fontbox 2.0.24, the signature-x509 adapter (PAdES) needs the 2.0.x line's
+    // last release (2.0.37, all the security fixes since 2.0.24). Both run in ONE generated app, so the renderer is proven here
+    // against 2.0.37: Gradle resolves the highest requested version, this line makes the request explicit and visible.
+    implementation 'org.apache.pdfbox:pdfbox:2.0.37'
 }

@@ -1,0 +1,56 @@
+id: REG-387
+title: >-
+  A flow bound to a trusted Java class is reachable by two routes that run different things and use different gates
+type: GAP
+severity: MEDIUM
+status: DONE
+opened: 2026-12-10
+closed: 2026-12-11
+verification: VERIFIED_LIVE
+source: >-
+  Found 2026-12-10 while proving rung 4 / S5 (REG-385) on a booted app (NPDevSamples/flow-class-write-proof, isolation=child).
+  Also the reason NPDevSamples/dsl-conformance-max cannot witness flows[].metadata.untrustedExtensionEntrypoint with a REST probe
+  (scripts/policy/dsl-behavior-witness.json lists it as generation-only).
+surface: runtimehost, generator
+detail: |
+  OBSERVED, same app, same flow SaveLabelFromJava (steps: one placeholder `return $input`; metadata.untrustedExtensionEntrypoint names
+  the pinned class SaveLabelFlow):
+  (1) POST /api/flows/SaveLabelFromJava/execute (and /api/v1/flows/...) as an ADMIN caller with body {"probe":"x"}: HTTP 200, status OK,
+  output {"probe":"x"} -- the PLACEHOLDER step ran; the class did not. Gate: permission flow.execute, which this app grants to admin only,
+  so a USER|CURATOR caller gets FAILED / forbidden "Permission 'flow.execute' denied".
+  (2) POST /generated/procedures/SaveLabelFromJava as the USER|CURATOR caller: the CLASS ran (child worker JVM), savedCount 1. Gate: the
+  manifest entry's requiredRole (USER). The same route refused the USER-only caller at the concept gateway.
+  So the flow's declared steps and its bound class are two different behaviours of one name, chosen by the URL, behind two different
+  authorization rules. java-hello-flow's README documents only the procedures route; nothing says the flow API runs the placeholder.
+  NOT VERIFIED. What the other ways to start a flow do with a class-bound flow: callFlow steps, event and schedule triggers, UI actions
+  that call the flow API, the control panel. No such path was run.
+  WHY IT MATTERS. (a) An author who reads the flow's steps as its behaviour is wrong for one route and right for the other. (b) The flow
+  API can be called by whoever holds flow.execute and will return the placeholder's output as if it were the flow's answer. (c) A table
+  of behaviour probes aimed at /api/flows cannot see the class, which is why the DSL keyword is witnessed at generation time only.
+  OPTIONS. (i) the flow API runs the class when one is bound (one behaviour, one gate to choose); (ii) the flow API refuses a class-bound
+  flow (404 like an internal flow) so only the procedures route exists; (iii) keep both and document it. (i) or (ii) lets
+  NPDevSamples/dsl-conformance-max witness the keyword with a booted probe and the generation-only exception can go.
+  Interim guard: NPDevSamples/flow-class-write-proof/behavior-probes/10-flow-class-write.json pins the procedures route under child.
+  RESOLVED 2026-12-10. OWNER DECISION: option (ii). The flow API refuses a class-bound flow; the procedures route is its only way in.
+  kernelFacade.isBoundToJavaClass(flowName) (flows[].metadata.untrustedExtensionEntrypoint present and not blank) is asked by
+  FlowController.executeFlow right after the isPubliclyStartable check; a class-bound flow answers 404 "Flow '<name>' runs a Java class: start
+  it with POST /generated/procedures/<name>" on /api/flows/{flow}/execute and /api/v1/flows/{flow}/execute, before the flow.execute
+  permission is looked at. The name is not a secret (listFlowNames lists it), so the message says why, unlike the 404 of an internal flow.
+  Written down in docs/FLOWS.md section 10, BREAKING.md. The java-hello-flow README (AppGen/apps/_scratch, outside this repo) was not
+  edited. PROOF on a booted app (NPDevSamples/flow-class-write-proof, a second flow EchoFlow with no class added as the control):
+  10-flow-class-write.json runs EchoFlow through /api/flows (200, OK, the refusal is about the class, not a dead route), then the
+  class-bound flow through /api/flows and /api/v1/flows (404 both), beside step 3 where the procedures route still runs the class for the
+  USER|CURATOR caller. RED seen on the real app with the refusal switched off (step 8: status 200, wanted 404), GREEN with it on.
+  NOT VERIFIED, unchanged: what the other ways to start a flow (a callFlow step, an event or schedule trigger, a UI action that posts to the
+  flow API -- the developer UI's execute page does, and now gets the 404) do with a class-bound flow; docs/FLOWS.md says so. scripts/policy/
+  dsl-behavior-witness.json keeps its generation-time witness for flow.metadata (its reason now says why a dsl-conformance-max REST probe
+  cannot reach the class and where the booted witness lives); the exception did NOT go, because the booted witness is a sample outside the
+  set that file counts.
+done_when: >-
+  Decision taken and recorded (docs/FLOWS.md and the java-hello-flow README say which route runs what), the code matches it, and a
+  booted probe fails if /api/flows and /generated/procedures disagree about a class-bound flow.
+guard:
+  kind: script
+  ref: "scripts/quality/run-behavior-probes.ps1 -SampleId flow-class-write-proof (NPDevSamples/flow-class-write-proof/behavior-probes/10-flow-class-write.json, the EchoFlow control and the two 404 steps)"
+  asserts: the flow API answers 404 for a flow bound to a Java class on both routes while still running an ordinary flow, and the procedures route still runs the class for the caller its manifest allows
+  provenRed: true

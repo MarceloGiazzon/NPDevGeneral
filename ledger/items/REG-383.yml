@@ -46,8 +46,9 @@ resolution: >-
   separate: it records requests to a third-party provider (eSignProvider) and never calls the port. (5) Example in
   dsl-conformance-max (capability signature, SignShelfLayoutFlow, VerifyShelfLayoutFlow, SignTextDocumentFlow) and the behaviour
   probe 106-signature-capability.json. RESERVED marks removed (port, catalogue, INSIDE_NPDEV.md).
-  NOT A LEGALLY QUALIFIED E-SIGNATURE: the key is local to the app and signedAt is the app clock. No production adapter (PKCS#11,
-  cloud KMS, ICP-Brasil A1 certificate, CAdES/PAdES, RFC-3161 timestamp) was built; the typed port is the seam. On Windows the key
+  NO CERTIFICATE, NO TRUSTED TIME, no statement about legal standing: the key is local to the app and signedAt is the app clock. No
+  production adapter was built under REG-383 (a certificate-backed one, signature-x509 with CAdES/PAdES and RFC 3161, came later
+  under REG-384); the typed port is the seam. On Windows the key
   file keeps the app directory's ACL (owner-only 600 is set only on POSIX file systems).
 verification: VERIFIED_LIVE
 guard:

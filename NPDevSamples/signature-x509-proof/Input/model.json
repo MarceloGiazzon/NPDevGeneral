@@ -1,0 +1,76 @@
+{
+  "schemaVersion": "1.0.0",
+  "namespace": "samples.signaturex509proof",
+  "dslVersion": "3.0.0",
+  "version": "1.0",
+  "metadata": {
+    "purpose": "REG-384 fixture for scripts/quality/run-behavior-probes.ps1 -SampleId signature-x509-proof: the smallest app whose signature capability runs the signature-x509 adapter, so a probe can sign a PDF (PAdES), sign a text (CAdES), and verify both through the REAL runtime. Not a demo. The .pfx is a throw-away test certificate staged by the runner (-SeedSecretsFrom); no real certificate is ever involved."
+  },
+  "concepts": [
+    {
+      "name": "Contract",
+      "ui": { "label": "Contract" },
+      "fields": [
+        { "name": "id", "type": "uuid", "id": true, "required": true },
+        { "name": "title", "type": "string", "required": true, "maxLength": 120, "ui": { "label": "Title" } }
+      ]
+    }
+  ],
+  "capabilities": [
+    {
+      "name": "signature",
+      "type": "SignatureCapability",
+      "adapter": "signature-x509",
+      "operations": [
+        "sign",
+        "verify"
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "name": "SignDocumentFlow",
+      "description": "REG-384: signs input.document (a text, a map, or a PDF given as {contentBase64, contentType:application/pdf}) on behalf of input.signer with the X.509 adapter. A PDF comes back as a PAdES signature inside the file (output.artifact); anything else as a detached CAdES. A missing document is refused with SIGNATURE_DOCUMENT_REQUIRED, which fails the flow as CAPABILITY_FAILED.",
+      "steps": [
+        {
+          "name": "sign",
+          "type": "capabilityCall",
+          "capability": "signature",
+          "operation": "sign",
+          "args": [
+            "$input.document",
+            "$input.signer"
+          ],
+          "output": "$signature"
+        },
+        {
+          "name": "return-signature",
+          "type": "return",
+          "value": "$signature"
+        }
+      ]
+    },
+    {
+      "name": "VerifyDocumentFlow",
+      "description": "REG-384: checks input.signature (a record made by SignDocumentFlow, or {algorithm:'PAdES-EMBEDDED'} / {algorithm:'CMS-DETACHED', signature:<.p7s>} for a signature made elsewhere) against input.document as it is NOW. A changed or unsigned document is valid:false (a verdict, not a failure).",
+      "steps": [
+        {
+          "name": "verify",
+          "type": "capabilityCall",
+          "capability": "signature",
+          "operation": "verify",
+          "args": [
+            "$input.document",
+            "$input.signature"
+          ],
+          "output": "$verdict"
+        },
+        {
+          "name": "return-verdict",
+          "type": "return",
+          "value": "$verdict"
+        }
+      ]
+    }
+  ]
+}

@@ -49,8 +49,7 @@ final class TrustedActionSupportTemplates {
                         String idempotencyPolicy,
                         String tracePolicy,
                         String correlationPolicy,
-                        String capabilityId,
-                        Handler handler
+                        String capabilityId
                 ) {
                     public GeneratedActionDescriptor {
                         actionName = require(actionName, "actionName");
@@ -64,9 +63,6 @@ final class TrustedActionSupportTemplates {
                         tracePolicy = require(tracePolicy, "tracePolicy");
                         correlationPolicy = require(correlationPolicy, "correlationPolicy");
                         capabilityId = require(capabilityId, "capabilityId");
-                        if (handler == null) {
-                            throw new IllegalArgumentException("handler must be non-null");
-                        }
                     }
 
                     private static String require(String value, String field) {
@@ -78,11 +74,6 @@ final class TrustedActionSupportTemplates {
 
                     private static String clean(String value) {
                         return value == null ? "" : value.trim();
-                    }
-
-                    @FunctionalInterface
-                    public interface Handler {
-                        Map<String, Object> invoke(NPDevProcedureContext context);
                     }
                 }
                 """;
@@ -314,6 +305,9 @@ final class TrustedActionSupportTemplates {
         return """
                 package com.npdev.generated.trusted;
 
+                import com.finalexec.npdev.service.pluginipc.FlowCodeHost;
+                import com.finalexec.npdev.service.pluginipc.FlowCodeOutcome;
+                import com.finalexec.npdev.service.pluginipc.FlowContextBridge;
                 import com.npdev.kernel.CapabilityCall;
                 import com.npdev.kernel.CapabilityErrorKind;
                 import com.npdev.kernel.CapabilityResult;
@@ -328,19 +322,20 @@ final class TrustedActionSupportTemplates {
                 import java.util.LinkedHashMap;
                 import java.util.List;
                 import java.util.Map;
+                import java.util.Set;
 
                 public final class GeneratedActionCapabilityAdapter implements CapabilityAdapter {
                     public static final String CAPABILITY_TYPE = "GeneratedActionCapability";
                     public static final String ADAPTER_ID = "generated-action";
                     public static final String OPERATION_RUN = "run";
                     private final ConceptGateway conceptGateway;
+                    // Rung 4 / S6: the author's class runs ONLY in a sandboxed worker. There is no in-process path any more: a null host
+                    // (an app with no flow code to isolate) makes every call fail closed instead of running the class in this JVM.
+                    private final FlowCodeHost flowCodeHost;
 
-                    public GeneratedActionCapabilityAdapter() {
-                        this(null);
-                    }
-
-                    public GeneratedActionCapabilityAdapter(ConceptGateway conceptGateway) {
+                    public GeneratedActionCapabilityAdapter(ConceptGateway conceptGateway, FlowCodeHost flowCodeHost) {
                         this.conceptGateway = conceptGateway;
+                        this.flowCodeHost = flowCodeHost;
                     }
 
                     @Override
@@ -387,18 +382,43 @@ final class TrustedActionSupportTemplates {
                                     Map.of()
                             );
                         }
-                        try {
-                            Map<String, Object> rawResult = request.descriptor().handler().invoke(request.procedureContext());
-                            // REG-175/REG-146: the earliest link in the chain that reaches the JSON
-                            // response's "result" field -- Map.copyOf's JEP 269 iteration-order
-                            // randomization meant this varied on every app restart.
-                            Map<String, Object> safeResult = rawResult == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(rawResult));
-                            GeneratedActionCapabilityDispatcherFactory.handlerInvoked();
-                            return CapabilityResult.success(GeneratedActionCapabilityResult.ok(safeResult));
-                        } catch (RuntimeException exception) {
-                            String error = exception.getClass().getSimpleName() + ": " + clean(exception.getMessage());
-                            return CapabilityResult.success(GeneratedActionCapabilityResult.error("handler failed", error));
+                        // Fail CLOSED: with no worker host the author's class is never run in this JVM.
+                        if (flowCodeHost == null) {
+                            return CapabilityResult.failure(
+                                    "GENERATED_ACTION_FLOW_CODE_HOST_MISSING",
+                                    "No sandboxed flow worker is available; the generated action's class is never run in the application process",
+                                    CapabilityErrorKind.CONTRACT,
+                                    Map.of()
+                            );
                         }
+                        return runInSandboxedWorker(request);
+                    }
+
+                    // Three outcomes: ok map, author error text, capability failure. The author's class runs in a sandboxed worker and
+                    // can change data only through the host's context.
+                    private CapabilityResult runInSandboxedWorker(GeneratedActionCapabilityRequest request) {
+                        // Fail CLOSED: a context that cannot be served to the worker must never fall back to running in this JVM.
+                        if (!(request.procedureContext() instanceof FlowContextBridge bridge)) {
+                            return CapabilityResult.failure(
+                                    "GENERATED_ACTION_CONTEXT_NOT_ISOLABLE",
+                                    "The generated action context cannot be served to a sandboxed flow worker",
+                                    CapabilityErrorKind.CONTRACT,
+                                    Map.of()
+                            );
+                        }
+                        FlowCodeOutcome outcome = flowCodeHost.runAction(
+                                request.descriptor().capabilityId(),
+                                bridge,
+                                Set.copyOf(request.descriptor().affectedConcepts())
+                        );
+                        if (outcome.isolationFailure() != null) {
+                            return outcome.isolationFailure();
+                        }
+                        if (outcome.authorError() != null) {
+                            return CapabilityResult.success(GeneratedActionCapabilityResult.error("handler failed", outcome.authorError()));
+                        }
+                        GeneratedActionCapabilityDispatcherFactory.handlerInvoked();
+                        return CapabilityResult.success(GeneratedActionCapabilityResult.ok(outcome.output()));
                     }
 
                     private static String clean(String value) {
@@ -445,7 +465,15 @@ final class TrustedActionSupportTemplates {
                         ExecutionContext executionContext = ExecutionContext.of(
                                 firstNonBlank(stringValue(state.get("tenantId")), "dev"),
                                 firstNonBlank(stringValue(state.get("actorId")), "system")
-                        ).withTag("executionId", executionId).withTag("correlationId", correlationId);
+                        );
+                        // Rung 4 / S4: the roles the KERNEL stamped into the flow state when the flow started (FlowActor, REG-338) --
+                        // never a value from the caller's payload. Without them every write the author's class makes is judged by the
+                        // gateway's row/field write rules as a default USER, not as the person the flow runs for.
+                        Set<String> actorRoles = recordedActorRoles(state);
+                        if (!actorRoles.isEmpty()) {
+                            executionContext = executionContext.withRoles(actorRoles);
+                        }
+                        executionContext = executionContext.withTag("executionId", executionId).withTag("correlationId", correlationId);
                         if (!idempotencyKey.isBlank()) {
                             executionContext = executionContext.withTag("idempotencyKey", idempotencyKey);
                         }
@@ -463,6 +491,20 @@ final class TrustedActionSupportTemplates {
                         return value == null ? "" : String.valueOf(value).trim();
                     }
 
+                    /** The roles the kernel recorded for the flow's actor; empty when the state has none (nothing trustworthy to use). */
+                    private static Set<String> recordedActorRoles(Map<String, Object> state) {
+                        Set<String> roles = new java.util.LinkedHashSet<>();
+                        if (state.get("actorRoles") instanceof java.util.Collection<?> recorded) {
+                            for (Object role : recorded) {
+                                String text = stringValue(role);
+                                if (!text.isBlank()) {
+                                    roles.add(text);
+                                }
+                            }
+                        }
+                        return roles;
+                    }
+
                     private static String firstNonBlank(String... values) {
                         if (values == null) {
                             return "";
@@ -475,7 +517,7 @@ final class TrustedActionSupportTemplates {
                         return "";
                     }
 
-                    private static final class AdapterProcedureContext implements NPDevProcedureContext {
+                    private static final class AdapterProcedureContext implements NPDevProcedureContext, FlowContextBridge {
                         private final ConceptGateway conceptGateway;
                         private final ExecutionContext context;
 
@@ -521,6 +563,7 @@ final class TrustedActionSupportTemplates {
         return """
                 package com.npdev.generated.trusted;
 
+                import com.finalexec.npdev.service.pluginipc.FlowCodeHost;
                 import com.npdev.kernel.CapabilityRegistry;
                 import com.npdev.kernel.RegistryCapabilityDispatcher;
                 import com.npdev.kernel.ports.CapabilityDispatcher;
@@ -535,9 +578,10 @@ final class TrustedActionSupportTemplates {
                     private GeneratedActionCapabilityDispatcherFactory() {
                     }
 
-                    public static CapabilityDispatcher create() {
+                    /** @param flowCodeHost the sandboxed worker host (rung 4); null makes every flow-code call fail closed, never run in this JVM */
+                    public static CapabilityDispatcher create(FlowCodeHost flowCodeHost) {
                         CapabilityRegistry registry = new CapabilityRegistry();
-                        GeneratedActionCapabilityAdapter adapter = new GeneratedActionCapabilityAdapter();
+                        GeneratedActionCapabilityAdapter adapter = new GeneratedActionCapabilityAdapter(null, flowCodeHost);
                         for (GeneratedActionDescriptor descriptor : GeneratedActionRegistry.all()) {
                             registry.register(
                                     descriptor.capabilityId(),
@@ -590,27 +634,33 @@ final class TrustedActionSupportTemplates {
         return """
                 package com.npdev.generated.trusted;
 
+                import com.finalexec.npdev.service.pluginipc.FlowCodeHost;
                 import com.npdev.kernel.CapabilityRegistry;
                 import com.npdev.kernel.concepts.ConceptGateway;
                 import org.springframework.beans.factory.SmartInitializingSingleton;
                 import org.springframework.stereotype.Component;
 
+                import java.util.Optional;
+
                 @Component
                 public final class GeneratedActionCapabilityRegistryContributor implements SmartInitializingSingleton {
                     private final CapabilityRegistry capabilityRegistry;
                     private final ConceptGateway conceptGateway;
+                    private final FlowCodeHost flowCodeHost;
 
                     public GeneratedActionCapabilityRegistryContributor(
                             CapabilityRegistry capabilityRegistry,
-                            ConceptGateway conceptGateway
+                            ConceptGateway conceptGateway,
+                            Optional<FlowCodeHost> flowCodeHost
                     ) {
                         this.capabilityRegistry = capabilityRegistry;
                         this.conceptGateway = conceptGateway;
+                        this.flowCodeHost = flowCodeHost.orElse(null);
                     }
 
                     @Override
                     public void afterSingletonsInstantiated() {
-                        GeneratedActionCapabilityAdapter adapter = new GeneratedActionCapabilityAdapter(conceptGateway);
+                        GeneratedActionCapabilityAdapter adapter = new GeneratedActionCapabilityAdapter(conceptGateway, flowCodeHost);
                         for (GeneratedActionDescriptor descriptor : GeneratedActionRegistry.all()) {
                             capabilityRegistry.register(
                                     descriptor.capabilityId(),

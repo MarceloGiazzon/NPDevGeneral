@@ -57,6 +57,8 @@ The request body is the JSON payload object. `POST /generated/actions/{action}/r
 
 The response body of `callProcedure` has these keys: `status`, `actionName`, `procedureName`, `executionId`, `correlationId`, `capabilityId`, `capabilityDispatchStatus`, `createdCount`, `sideEffectCountBefore`, `sideEffectCountAfter`, `eventStatus`, `auditStatus`, `traceStatus`, `idempotencyStatus`, `correlationStatus`, `message`, `error`, and `result` (an object, present only when the procedure returned data).
 
+`eventStatus` reports the action's own success event (`eventNameOnSuccess`). That event is published by the PLATFORM, as the system principal of the caller's tenant, not as the caller (REG-386): the caller was already judged when the action was allowed to run, and a caller with an ordinary role does not hold the permission to publish arbitrary events, so publishing as them reported `failed: ... 403 FORBIDDEN` for a call that had succeeded. The event's envelope therefore names the system principal as its actor, and its payload carries the person in `actorId`. A failed action publishes nothing (`unavailable: failed action did not publish success event`).
+
 ### Procedure Invocation Surface
 
 The bridge maps `procedure.generate-monthly-invoices` to the planned Procedure Object invocation path and Java class:

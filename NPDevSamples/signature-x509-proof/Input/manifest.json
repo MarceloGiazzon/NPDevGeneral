@@ -1,0 +1,20 @@
+{
+  "id": "signature-x509-proof",
+  "title": "X.509 signature adapter through a booted app (proof)",
+  "complexity": "small",
+  "mainFlow": "SignDocumentFlow",
+  "purpose": "Proof, on a booted app, that the signature-x509 adapter signs a PDF (PAdES) and a text (CAdES) with a certificate kept in secrets/signature, and verifies them again through the real runtime. REG-384.",
+  "businessStory": "Deliberately thin: one placeholder concept and two flows that call the signature capability. Not an authoring example, and the certificate is a throw-away test certificate, not ICP-Brasil.",
+  "features": [ "flow", "capabilityCall", "SignatureCapability", "signature-x509" ],
+  "inputFiles": [],
+  "walkthrough": [
+    "Make a test PKI (any directory holding signature/certificate.pfx, signature/certificate.pass and signature/trust/*.crt).",
+    "Run: pwsh scripts/quality/run-behavior-probes.ps1 -SampleId signature-x509-proof -SeedSecretsFrom <that directory>",
+    "The probe signs a tiny PDF and a text, verifies them, then proves what a changed or unsigned document, an edited signer and a missing document do."
+  ],
+  "expectedOutcomes": [
+    "A signed PDF verifies valid:true, reason OK, level ADVANCED; the unsigned PDF and an edited signer do not.",
+    "A signed text verifies; the same text changed is DIGEST_MISMATCH.",
+    "Without a document the sign call is refused SIGNATURE_DOCUMENT_REQUIRED (422 CAPABILITY_FAILED)."
+  ]
+}

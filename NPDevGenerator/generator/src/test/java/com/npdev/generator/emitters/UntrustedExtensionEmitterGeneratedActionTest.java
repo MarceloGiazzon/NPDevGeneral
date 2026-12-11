@@ -64,17 +64,40 @@ final class UntrustedExtensionEmitterGeneratedActionTest {
         assertTrue(registry.contains("\"record\""));
         assertTrue(registry.contains("\"claim\""));
         assertTrue(registry.contains("\"generated.action.CreateUser\""));
-        assertTrue(registry.contains("context -> new CreateUserProcedure().execute(context)"),
-                "Trusted procedure handler must be owned by the generated action registry");
+        assertFalse(registry.contains("context -> new") || registry.contains("CreateUserProcedure"),
+                "Rung 4 / S6: the registry names the capability as data; it never references or calls the author's class");
 
         String adapter = Files.readString(trustedRoot.resolve("GeneratedActionCapabilityAdapter.java"));
         assertTrue(adapter.contains("implements CapabilityAdapter"));
-        assertTrue(adapter.contains("request.descriptor().handler().invoke(request.procedureContext())"),
-                "Generated action provider must be the bridge that invokes the registry-owned handler");
         assertTrue(adapter.contains("requestFromKernelFlow("),
-                "Generated action adapter must bridge KernelRunner capability calls into registry handlers");
+                "Generated action adapter must bridge KernelRunner capability calls into the capability dispatch");
+
+        // Rung 4 / S6: there is no in-process path -- the one place the author's class is reached hands it to a sandboxed worker.
+        assertFalse(adapter.contains(".handler()") || adapter.contains("Handler"),
+                "the in-process handler is gone: nothing in the adapter can invoke the author's class in this JVM");
+        assertTrue(adapter.contains("if (flowCodeHost == null)") && adapter.contains("GENERATED_ACTION_FLOW_CODE_HOST_MISSING"),
+                "with no worker host the call must fail closed, never fall back to the host JVM");
+        assertTrue(adapter.indexOf("GENERATED_ACTION_FLOW_CODE_HOST_MISSING") < adapter.indexOf("return runInSandboxedWorker(request);"),
+                "the fail-closed check must come before the worker is addressed");
+        assertTrue(adapter.contains("!(request.procedureContext() instanceof FlowContextBridge bridge)")
+                        && adapter.contains("GENERATED_ACTION_CONTEXT_NOT_ISOLABLE"),
+                "a context that cannot be served to the worker must fail closed, not run in the host JVM");
+        assertTrue(adapter.contains("flowCodeHost.runAction(") && adapter.contains("request.descriptor().capabilityId()"),
+                "the worker is addressed by the same capability id the registry declares");
+        assertTrue(adapter.contains("AdapterProcedureContext implements NPDevProcedureContext, FlowContextBridge"),
+                "the kernel flow-engine path's context must be servable to the worker");
+        assertTrue(adapter.contains("public GeneratedActionCapabilityAdapter(ConceptGateway conceptGateway, FlowCodeHost flowCodeHost)")
+                        && !adapter.contains("public GeneratedActionCapabilityAdapter()")
+                        && !adapter.contains("public GeneratedActionCapabilityAdapter(ConceptGateway conceptGateway)"),
+                "the only constructor takes the worker host: an adapter without one cannot be built by accident");
+
+        String descriptor = Files.readString(trustedRoot.resolve("GeneratedActionDescriptor.java"));
+        assertFalse(descriptor.contains("Handler"), "the descriptor carries no callable any more, only data");
 
         String contributor = Files.readString(trustedRoot.resolve("GeneratedActionCapabilityRegistryContributor.java"));
+        assertTrue(contributor.contains("Optional<FlowCodeHost> flowCodeHost")
+                        && contributor.contains("new GeneratedActionCapabilityAdapter(conceptGateway, flowCodeHost)"),
+                "the contributor's adapter (flow-engine path) must receive the host");
         assertTrue(contributor.contains("implements SmartInitializingSingleton"));
         assertTrue(contributor.contains("capabilityRegistry.register("));
         assertTrue(contributor.contains("GeneratedActionRegistry.all()"));
@@ -83,6 +106,16 @@ final class UntrustedExtensionEmitterGeneratedActionTest {
         assertTrue(factory.contains("new RegistryCapabilityDispatcher(registry)"));
         assertTrue(factory.contains("descriptor.capabilityId()"));
         assertTrue(factory.contains("DISPATCHER_INVOCATIONS"));
+        assertTrue(factory.contains("create(FlowCodeHost flowCodeHost)")
+                        && factory.contains("new GeneratedActionCapabilityAdapter(null, flowCodeHost)"),
+                "the HTTP KernelRunner path builds its own adapter and must be able to give it the host");
+
+        String runnerSource = Files.readString(trustedRoot.resolve("GeneratedActionKernelRunner.java"));
+        assertTrue(runnerSource.contains("Optional<FlowCodeHost> flowCodeHost")
+                        && runnerSource.contains("GeneratedActionCapabilityDispatcherFactory.create(flowCodeHost.orElse(null))"),
+                "WmsOffice's procedures run through the KernelRunner: it must pass the host on");
+        assertTrue(runnerSource.contains("GeneratedTrustedProcedureContext implements NPDevProcedureContext, FlowContextBridge"),
+                "the KernelRunner path's context must be servable to the worker");
 
         String controller = Files.readString(trustedRoot.resolve("GeneratedTrustedSourceRuntimeController.java"));
         assertTrue(controller.contains("/generated/actions/{actionName}/run"));
@@ -346,6 +379,27 @@ final class UntrustedExtensionEmitterGeneratedActionTest {
                     void afterSingletonsInstantiated();
                 }
                 """);
+        // Rung 4 / S3.4: the emitted adapter/runner refer to the RuntimeHost's flow-code isolation types, which the generator
+        // module (rightly) cannot depend on; the harness compiles against these minimal stand-ins.
+        write(outputRoot, "src/main/java/com/finalexec/npdev/service/pluginipc/FlowContextBridge.java", """
+                package com.finalexec.npdev.service.pluginipc;
+                import java.util.List;
+                import java.util.Map;
+                public interface FlowContextBridge {
+                    String tenantId();
+                    String actorId();
+                    List<Map<String, Object>> saveMany(String concept, List<Map<String, Object>> records);
+                }
+                """);
+        write(outputRoot, "src/main/java/com/finalexec/npdev/service/pluginipc/FlowCodeOutcome.java", """
+                package com.finalexec.npdev.service.pluginipc;
+                import com.npdev.kernel.CapabilityResult;
+                import java.util.Map;
+                public record FlowCodeOutcome(Map<String, Object> output, String authorError, CapabilityResult isolationFailure) {}
+                """);
+        // Rung 4 / S6: the product has no in-process path; this stand-in plays the sandboxed worker (see FlowCodeHarnessStubs).
+        write(outputRoot, "src/main/java/com/finalexec/npdev/service/pluginipc/FlowCodeHost.java",
+                FlowCodeHarnessStubs.flowCodeHostSource());
         write(outputRoot, "src/main/java/org/springframework/web/bind/annotation/RestController.java", annotation("org.springframework.web.bind.annotation", "RestController"));
         write(outputRoot, "src/main/java/org/springframework/web/bind/annotation/PathVariable.java", annotation("org.springframework.web.bind.annotation", "PathVariable"));
         write(outputRoot, "src/main/java/org/springframework/web/bind/annotation/RequestBody.java", """
@@ -461,7 +515,20 @@ final class UntrustedExtensionEmitterGeneratedActionTest {
                     public final InProcIdempotencyStore idempotencyStore = new InProcIdempotencyStore();
                     public final InProcCorrelationOwnershipStore correlationStore = new InProcCorrelationOwnershipStore();
                     public int publishCount = 0;
+                    // REG-386: the real KernelFacade asks executionAuthorizationPolicy.canPublishEvent first, and a caller whose roles do
+                    // not carry PUBLISH_EVENTS (a plain USER, or USER|CURATOR) is refused with a 403. Switching this on makes the stub refuse
+                    // the same way: only the platform's own principal, or a context holding the role PUBLISHER, may publish.
+                    public boolean requirePublishPermission = false;
+                    public ExecutionContext lastPublishContext = null;
+                    public Map<String, Object> lastPublishPayload = Map.of();
                     public EventEnvelope publishExternalEvent(String eventName, String correlationId, String causationId, Map<String, Object> payload, ExecutionContext executionContext) {
+                        lastPublishContext = executionContext;
+                        lastPublishPayload = payload;
+                        if (requirePublishPermission
+                                && !ExecutionContext.isSystem(executionContext)
+                                && !executionContext.roles().contains("PUBLISHER")) {
+                            throw new IllegalStateException("403 FORBIDDEN forbidden");
+                        }
                         publishCount++;
                         EventEnvelope envelope = EventEnvelope.create(eventName, payload, correlationId, causationId, "generated.action", 0, executionContext.tenantId(), executionContext.actorId());
                         eventStore.append(envelope);
@@ -585,10 +652,15 @@ final class UntrustedExtensionEmitterGeneratedActionTest {
                 import com.npdev.generated.runtime.service.KernelFacade;
                 import com.npdev.generated.runtime.service.RuntimeContextService;
                 import com.npdev.generated.trusted.CreateUserProcedure;
+                import com.npdev.generated.trusted.GeneratedActionCapabilityAdapter;
                 import com.npdev.generated.trusted.GeneratedActionCapabilityDispatcherFactory;
+                import com.npdev.generated.trusted.GeneratedActionExecutionRequest;
+                import com.npdev.generated.trusted.GeneratedActionExecutionResponse;
                 import com.npdev.generated.trusted.GeneratedFlowCodaRunner;
                 import com.npdev.generated.trusted.GeneratedActionKernelRunner;
                 import com.npdev.generated.trusted.GeneratedTrustedSourceRuntimeController;
+                import com.npdev.kernel.CapabilityCall;
+                import com.npdev.kernel.CapabilityResult;
                 import com.npdev.kernel.ExecutionContext;
                 import com.npdev.kernel.concepts.ConceptGateway;
                 import com.npdev.kernel.concepts.ConceptListRequest;
@@ -602,13 +674,15 @@ final class UntrustedExtensionEmitterGeneratedActionTest {
                 import java.util.List;
                 import java.util.Map;
                 import java.util.Optional;
+                import java.util.Set;
 
                 public final class GeneratedActionEndpointHarness {
                     public static void main(String[] args) {
                         GeneratedActionCapabilityDispatcherFactory.resetCounters();
                         InMemoryConceptGateway gateway = new InMemoryConceptGateway();
                         KernelFacade facade = new KernelFacade();
-                        GeneratedActionKernelRunner runner = new GeneratedActionKernelRunner(gateway, facade);
+                        com.finalexec.npdev.service.pluginipc.FlowCodeHost.CLASSES.put("generated.action.CreateUser", context -> new CreateUserProcedure().execute(context));
+                        GeneratedActionKernelRunner runner = new GeneratedActionKernelRunner(gateway, facade, java.util.Optional.of(new com.finalexec.npdev.service.pluginipc.FlowCodeHost()));
                         GeneratedFlowCodaRunner flowRunner = new GeneratedFlowCodaRunner(facade, gateway);
                         GeneratedTrustedSourceRuntimeController controller = new GeneratedTrustedSourceRuntimeController(
                                 new RuntimeContextService(),
@@ -664,6 +738,70 @@ final class UntrustedExtensionEmitterGeneratedActionTest {
                         require(GeneratedActionCapabilityDispatcherFactory.providerInvocations() == 1, "idempotency reuse must not reenter provider");
                         require(GeneratedActionCapabilityDispatcherFactory.handlerInvocations() == 1, "idempotency reuse must not reenter handler through provider");
                         require(gateway.users.size() == 1, "business row count must not increase on idempotency repeat");
+
+                        // Rung 4 / S4 (dossier T7/F8): a flow STEP that runs the author's class goes through the adapter with only the
+                        // flow state the kernel stamped. The class's writes must be judged as the person the flow runs for -- the roles
+                        // the kernel recorded when the flow started -- and not as a default USER, or a row/field write rule that names a
+                        // role judges the wrong principal.
+                        GeneratedActionCapabilityAdapter adapter = new GeneratedActionCapabilityAdapter(gateway, new com.finalexec.npdev.service.pluginipc.FlowCodeHost());
+
+                        // Rung 4 / S6 control: an adapter with NO worker host never runs the author's class -- it fails closed. Paired
+                        // with the passing flow call below, so "the class did not run" cannot come from a harness that never runs it.
+                        int invocationsBeforeClosed = CreateUserProcedure.invocationCount;
+                        CapabilityResult closed = new GeneratedActionCapabilityAdapter(gateway, null)
+                                .invoke(new CapabilityCall("generated.action.CreateUser", "run", Map.of()), Map.of("tenantId", "dev", "actorId", "maria"));
+                        require(!closed.ok(), "an adapter without a worker host must refuse: " + closed);
+                        require(CreateUserProcedure.invocationCount == invocationsBeforeClosed, "the refused call must not have run the class");
+                        Map<String, Object> flowState = new LinkedHashMap<>();
+                        flowState.put("tenantId", "dev");
+                        flowState.put("actorId", "maria");
+                        flowState.put("actorRoles", List.of("MANAGER", "PICKER"));
+                        flowState.put("executionId", "exec-flow-1");
+                        CapabilityResult flowResult = adapter.invoke(new CapabilityCall("generated.action.CreateUser", "run", Map.of()), flowState);
+                        require(flowResult.ok(), "the flow path must run the author's class: " + flowResult);
+                        require(gateway.lastActor.equals("maria"), "the write must be made as the recorded actor, saw " + gateway.lastActor);
+                        require(gateway.lastRoles.equals(Set.of("MANAGER", "PICKER")), "the write must carry the roles the kernel recorded, saw " + gateway.lastRoles);
+
+                        // control: a state with no recorded roles (nothing to trust) keeps the plain default -- the assertion above did not
+                        // pass because the harness always reports the same roles
+                        Map<String, Object> bareState = new LinkedHashMap<>();
+                        bareState.put("tenantId", "dev");
+                        bareState.put("actorId", "joao");
+                        bareState.put("executionId", "exec-flow-2");
+                        adapter.invoke(new CapabilityCall("generated.action.CreateUser", "run", Map.of()), bareState);
+                        require(gateway.lastActor.equals("joao") && gateway.lastRoles.equals(Set.of("USER")), "no recorded roles must keep the default, saw " + gateway.lastRoles);
+
+                        // REG-386: the success event of an action is the PLATFORM's own act, not the caller's. The caller was already allowed to
+                        // run the action; a plain USER lacks the permission to publish arbitrary events, and before this fix their successful
+                        // action answered eventStatus `failed: ... 403 FORBIDDEN` while the row was stored and the status stayed ok.
+                        facade.requirePublishPermission = true;
+                        // a caller who may RUN the action (this fixture's requiredRole is ADMIN) but holds no permission to publish events
+                        ExecutionContext caller = new ExecutionContext("dev", "plain-caller", Map.of(), Set.of("ADMIN", "USER"));
+
+                        // control first: the stub really refuses this caller when THEY publish, so a pass below cannot come from a stub that
+                        // never refuses; and the same publish by the platform's principal is accepted
+                        boolean refused = false;
+                        try {
+                            facade.publishExternalEvent("probe.event", "c-ctl", "e-ctl", Map.of(), caller);
+                        } catch (IllegalStateException expected) {
+                            refused = true;
+                        }
+                        require(refused, "control: the stub must refuse this caller, otherwise the check below proves nothing");
+                        facade.publishExternalEvent("probe.event", "c-ctl2", "e-ctl2", Map.of(), ExecutionContext.system("dev"));
+
+                        GeneratedActionExecutionResponse callerRun = runner.run(
+                                "CreateUser",
+                                new GeneratedActionExecutionRequest("", "", "idem-reg386", Map.of()),
+                                caller
+                        );
+                        require("ok".equals(callerRun.status()), "the caller's action must still be ok, saw " + callerRun.status() + " " + callerRun.error());
+                        require(callerRun.eventStatus().startsWith("written:"),
+                                "REG-386: a caller who may run the action must see its success event written, saw: " + callerRun.eventStatus());
+                        require(ExecutionContext.isSystem(facade.lastPublishContext),
+                                "the success event must be published by the platform's own principal, saw actor " + facade.lastPublishContext.actorId());
+                        require("dev".equals(facade.lastPublishContext.tenantId()), "the event must stay in the caller's tenant, saw " + facade.lastPublishContext.tenantId());
+                        require("plain-caller".equals(String.valueOf(facade.lastPublishPayload.get("actorId"))),
+                                "the event payload must still name the person who ran the action, saw " + facade.lastPublishPayload);
                     }
 
                     private static void require(boolean condition, String message) {
@@ -674,6 +812,8 @@ final class UntrustedExtensionEmitterGeneratedActionTest {
 
                     private static final class InMemoryConceptGateway implements ConceptGateway {
                         private final List<ConceptRecord> users = new ArrayList<>();
+                        private Set<String> lastRoles = Set.of();
+                        private String lastActor = "";
 
                         @Override
                         public Optional<ConceptRecord> read(ConceptReadRequest request, ExecutionContext context) {
@@ -693,6 +833,8 @@ final class UntrustedExtensionEmitterGeneratedActionTest {
 
                         @Override
                         public ConceptRecord save(ConceptWriteRequest request, ExecutionContext context) {
+                            lastRoles = context.roles();
+                            lastActor = context.actorId();
                             Map<String, Object> data = new LinkedHashMap<>(request.data());
                             ConceptRecord record = new ConceptRecord(request.conceptName(), request.id(), request.tenantId(), Map.copyOf(data));
                             if ("User".equals(request.conceptName())) {

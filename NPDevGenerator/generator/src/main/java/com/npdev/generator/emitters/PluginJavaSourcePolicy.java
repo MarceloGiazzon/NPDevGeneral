@@ -25,11 +25,17 @@ import javax.tools.ToolProvider;
  * generation-side admission; the app's boot-time bytecode gate
  * ({@code PluginBytecodeBootGate}, NPDevRuntimeHost) is the compiled-form twin of this check.
  *
- * <p>Unlike {@code TrustedJavaSourcePolicy} (the trusted-source PROCEDURE policy), plugin code is
- * real application code: package declarations, {@code org.springframework.*} /
+ * <p>Plugin code is real application code: package declarations, {@code org.springframework.*} /
  * {@code com.npdev.generated.*} imports and ordinary Java idiom are all allowed -- only the escape
  * references are refused, using rule sets derived from the shared kernel bytecode inspector so the
  * source gate and the boot gate cannot drift apart.
+ *
+ * <p>Rung 4 / S6b (owner, 2026-12-10): a flow's trusted-source class is admitted by THIS policy too. It
+ * used to have a stricter one of its own (seven allowed imports, no wildcard/static import, no static
+ * initializer); that policy was deleted because the class now runs in the sandboxed worker like plugin
+ * code, so there is one source policy, with the bytecode gate and the reduced classpath behind it. The
+ * browser-AI relay keeps its own import allowlist as a paste-time check for the code it receives
+ * (NPDevCli/npdev_relay_extensions.py); a class written by hand is not held to it.
  */
 public final class PluginJavaSourcePolicy {
 
@@ -37,6 +43,16 @@ public final class PluginJavaSourcePolicy {
     }
 
     public static void validatePluginJavaSource(String source, String relativePath) {
+        validatePluginJavaSource(source, relativePath, false);
+    }
+
+    /**
+     * @param flowClass true for a flow's trusted-source class: (1) the emitter writes the package line itself
+     *        (TrustedActionRegistryTemplate.packagedProcedureSource), so a source that declares its own would not
+     *        compile, and saying so here names the cause at generation instead of in the app's build; (2) the
+     *        visitor also refuses the reflective roots (see PluginJavaSourcePolicyVisitor), which plugin code needs.
+     */
+    public static void validatePluginJavaSource(String source, String relativePath, boolean flowClass) {
         var compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             throw new IllegalStateException("Plugin Java source AST validation requires a JDK compiler: " + relativePath);
@@ -55,7 +71,10 @@ public final class PluginJavaSourcePolicy {
             Iterable<? extends CompilationUnitTree> units = task.parse();
             List<String> violations = new ArrayList<>();
             for (CompilationUnitTree unit : units) {
-                new PluginJavaSourcePolicyVisitor(violations).scan(unit, null);
+                if (flowClass && unit.getPackageName() != null) {
+                    violations.add("package declaration");
+                }
+                new PluginJavaSourcePolicyVisitor(violations, flowClass).scan(unit, null);
             }
             if (!violations.isEmpty()) {
                 throw new IllegalStateException(

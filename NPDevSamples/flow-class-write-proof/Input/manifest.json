@@ -1,0 +1,18 @@
+{
+  "id": "flow-class-write-proof",
+  "title": "Flow class write through the gateway (proof)",
+  "complexity": "small",
+  "mainFlow": "SaveLabelFromJava",
+  "purpose": "Proof, on a booted app, that a flow's Java class (always run in the sandboxed worker JVM) writes through the concept gateway AS THE CALLER: a caller holding the concept's write role is served, a caller without it is refused and nothing is stored. Rung 4 / S5.",
+  "businessStory": "Deliberately thin: one concept, Label, that only a CURATOR may write, and one flow whose body is a Java class that writes a Label. Not an authoring example.",
+  "features": [ "flow", "untrustedExtension", "java", "concept access (write rule)" ],
+  "inputFiles": [],
+  "walkthrough": [
+    "Run: pwsh scripts/quality/run-behavior-probes.ps1 -SampleId flow-class-write-proof",
+    "The probe calls POST /generated/procedures/SaveLabelFromJava as a USER-only caller (refused) and as a USER+CURATOR caller (served)."
+  ],
+  "expectedOutcomes": [
+    "USER only: HTTP 500 with ConceptGatewayAccessDeniedException, no Label stored.",
+    "USER+CURATOR: HTTP 200, savedCount 1, the Label readable with the curator's actor id in its text."
+  ]
+}

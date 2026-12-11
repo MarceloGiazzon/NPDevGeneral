@@ -23,6 +23,11 @@ final class TrustedActionRegistryTemplate {
     private TrustedActionRegistryTemplate() {
     }
 
+    /**
+     * The author's class, wrapped in the generated package so a sandboxed worker can load it from the app's jar. Nothing in the
+     * app's own JVM references it any more (rung 4 / S6): the registry holds its NAME as data ({@code flow-code-refs.json}), never
+     * a call to it, so the host never links, loads or runs it.
+     */
     static String packagedProcedureSource(TrustedProcedure procedure) {
         return "package " + PACKAGE_NAME + ";\n\n" + procedure.source();
     }
@@ -65,11 +70,7 @@ final class TrustedActionRegistryTemplate {
                     .append(quote(descriptorPolicy(procedure, "correlationPolicy", "claim")))
                     .append(", ")
                     .append(quote(descriptorCapabilityId(procedure)))
-                    .append(", context -> new ")
-                    .append(procedure.className())
-                    .append("().")
-                    .append(procedure.method())
-                    .append("(context))");
+                    .append(")");
             if (index < procedures.size() - 1) {
                 source.append(",");
             }
@@ -110,7 +111,8 @@ final class TrustedActionRegistryTemplate {
         return procedure.id();
     }
 
-    private static String descriptorCapabilityId(TrustedProcedure procedure) {
+    // Package-private: FlowCodeRefsManifestTemplate keys the flow-code manifest by this same string.
+    static String descriptorCapabilityId(TrustedProcedure procedure) {
         return "generated.action." + descriptorActionName(procedure);
     }
 

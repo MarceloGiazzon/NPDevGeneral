@@ -58,6 +58,14 @@
       "tenantId": ""
     },
     {
+      "capability": "signature",
+      "capabilityType": "SignatureCapability",
+      "adapterId": "signature-x509",
+      "adapterClass": "com.npdev.adapters.signature.x509.X509SignatureCapabilityAdapter",
+      "environment": "",
+      "tenantId": ""
+    },
+    {
       "capability": "mail",
       "capabilityType": "EmailCapability",
       "adapterId": "mail-inproc",

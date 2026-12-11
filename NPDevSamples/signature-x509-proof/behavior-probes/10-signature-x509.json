@@ -1,0 +1,169 @@
+{
+  "probes": [
+    {
+      "id": "sig-x509-pdf-pades-sign-verify-and-refusals",
+      "keywords": [],
+      "description": "REG-384. The signature-x509 adapter in a BOOTED app, with a throw-away TEST certificate staged by the runner (-SeedSecretsFrom): NOT ICP-Brasil, and its level is ADVANCED because it is the app's own pinned certificate. A tiny PDF is signed INTO the file (PAdES; the signed PDF is output.artifact) and verified with the record (positive control); every refusal is paired with the same call accepted: the UNSIGNED PDF against the record is DIGEST_MISMATCH, a record whose signer was edited is BAD_SIGNATURE (the signer is covered by the signature), a PDF somebody else signed is verified with {algorithm:PAdES-EMBEDDED} (the app's own signed PDF is accepted; the unsigned one is not), a PDF that already carries a signature cannot be signed again (SIGNATURE_ARGS_INVALID, 422 CAPABILITY_FAILED), and a call without a document is refused SIGNATURE_DOCUMENT_REQUIRED. A text is signed as a detached CAdES and the same text changed is DIGEST_MISMATCH.",
+      "steps": [
+        {
+          "name": "sign a tiny PDF: PAdES inside the file",
+          "method": "POST",
+          "path": "/api/flows/SignDocumentFlow/execute",
+          "body": {
+            "document": { "contentBase64": "JVBERi0xLjQKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFI+PgplbmRvYmoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PgplbmRvYmoKMyAwIG9iago8PC9UeXBlL1BhZ2UvUGFyZW50IDIgMCBSL01lZGlhQm94WzAgMCAyMDAgMjAwXT4+CmVuZG9iagp4cmVmCjAgNAowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1NCAwMDAwMCBuIAowMDAwMDAwMTA1IDAwMDAwIG4gCnRyYWlsZXIKPDwvU2l6ZSA0L1Jvb3QgMSAwIFI+PgpzdGFydHhyZWYKMTcwCiUlRU9GCg==", "contentType": "application/pdf" },
+            "signer": "Legal Department"
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "OK",
+              "$.output.algorithm": { "matches": "^PAdES-B-B/" },
+              "$.output.kind": "bytes",
+              "$.output.signer": "Legal Department",
+              "$.output.artifact.contentType": "application/pdf"
+            }
+          },
+          "save": {
+            "sig": "$.output",
+            "signedPdf": "$.output.artifact.contentBase64",
+            "sigAlgorithm": "$.output.algorithm",
+            "sigKeyId": "$.output.keyId",
+            "sigKind": "$.output.kind",
+            "sigDigest": "$.output.digest",
+            "sigActor": "$.output.actor",
+            "sigTenant": "$.output.tenant",
+            "sigSignedAt": "$.output.signedAt",
+            "sigValue": "$.output.signature"
+          }
+        },
+        {
+          "name": "the signed PDF verifies against its record (positive control)",
+          "method": "POST",
+          "path": "/api/flows/VerifyDocumentFlow/execute",
+          "body": {
+            "document": { "contentBase64": "${signedPdf}", "contentType": "application/pdf" },
+            "signature": "${sig}"
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "OK",
+              "$.output.valid": true,
+              "$.output.reason": "OK",
+              "$.output.level": "ADVANCED",
+              "$.output.certSubject": { "contains": "NPDev TEST Signer" }
+            }
+          }
+        },
+        {
+          "name": "the UNSIGNED PDF does not verify against that record",
+          "method": "POST",
+          "path": "/api/flows/VerifyDocumentFlow/execute",
+          "body": {
+            "document": { "contentBase64": "JVBERi0xLjQKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFI+PgplbmRvYmoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PgplbmRvYmoKMyAwIG9iago8PC9UeXBlL1BhZ2UvUGFyZW50IDIgMCBSL01lZGlhQm94WzAgMCAyMDAgMjAwXT4+CmVuZG9iagp4cmVmCjAgNAowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1NCAwMDAwMCBuIAowMDAwMDAwMTA1IDAwMDAwIG4gCnRyYWlsZXIKPDwvU2l6ZSA0L1Jvb3QgMSAwIFI+PgpzdGFydHhyZWYKMTcwCiUlRU9GCg==", "contentType": "application/pdf" },
+            "signature": "${sig}"
+          },
+          "expect": {
+            "status": 200,
+            "json": { "$.output.valid": false, "$.output.reason": "DIGEST_MISMATCH" }
+          }
+        },
+        {
+          "name": "a record whose signer was edited is rejected",
+          "method": "POST",
+          "path": "/api/flows/VerifyDocumentFlow/execute",
+          "body": {
+            "document": { "contentBase64": "${signedPdf}", "contentType": "application/pdf" },
+            "signature": { "algorithm": "${sigAlgorithm}", "keyId": "${sigKeyId}", "kind": "${sigKind}", "digest": "${sigDigest}", "signer": "mallory", "actor": "${sigActor}", "tenant": "${sigTenant}", "signedAt": "${sigSignedAt}", "signature": "${sigValue}" }
+          },
+          "expect": {
+            "status": 200,
+            "json": { "$.output.valid": false, "$.output.reason": "BAD_SIGNATURE" }
+          }
+        },
+        {
+          "name": "a PDF somebody else signed: the app's own signed PDF verifies as PAdES-EMBEDDED",
+          "method": "POST",
+          "path": "/api/flows/VerifyDocumentFlow/execute",
+          "body": {
+            "document": { "contentBase64": "${signedPdf}", "contentType": "application/pdf" },
+            "signature": { "algorithm": "PAdES-EMBEDDED" }
+          },
+          "expect": {
+            "status": 200,
+            "json": { "$.output.valid": true, "$.output.reason": "OK", "$.output.level": "ADVANCED" }
+          }
+        },
+        {
+          "name": "an already signed PDF cannot be signed again",
+          "method": "POST",
+          "path": "/api/flows/SignDocumentFlow/execute",
+          "body": {
+            "document": { "contentBase64": "${signedPdf}", "contentType": "application/pdf" },
+            "signer": "Legal Department"
+          },
+          "expect": {
+            "status": 422,
+            "json": {
+              "$.status": "CAPABILITY_FAILED",
+              "$.capabilityAdapterId": "signature-x509",
+              "$.capabilityError.code": "SIGNATURE_ARGS_INVALID"
+            }
+          }
+        },
+        {
+          "name": "sign a text: detached CAdES",
+          "method": "POST",
+          "path": "/api/flows/SignDocumentFlow/execute",
+          "body": { "document": "contract v1", "signer": "Legal Department" },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "OK",
+              "$.output.algorithm": { "matches": "^CAdES-B-B/" },
+              "$.output.kind": "text",
+              "$.output.signer": "Legal Department"
+            }
+          },
+          "save": { "textSig": "$.output" }
+        },
+        {
+          "name": "the same text verifies (positive control)",
+          "method": "POST",
+          "path": "/api/flows/VerifyDocumentFlow/execute",
+          "body": { "document": "contract v1", "signature": "${textSig}" },
+          "expect": {
+            "status": 200,
+            "json": { "$.output.valid": true, "$.output.reason": "OK", "$.output.level": "ADVANCED" }
+          }
+        },
+        {
+          "name": "the changed text no longer verifies",
+          "method": "POST",
+          "path": "/api/flows/VerifyDocumentFlow/execute",
+          "body": { "document": "contract v2", "signature": "${textSig}" },
+          "expect": {
+            "status": 200,
+            "json": { "$.output.valid": false, "$.output.reason": "DIGEST_MISMATCH" }
+          }
+        },
+        {
+          "name": "no document is refused",
+          "method": "POST",
+          "path": "/api/flows/SignDocumentFlow/execute",
+          "body": { "signer": "someone" },
+          "expect": {
+            "status": 422,
+            "json": {
+              "$.status": "CAPABILITY_FAILED",
+              "$.capabilityName": "signature",
+              "$.capabilityOperation": "sign",
+              "$.capabilityAdapterId": "signature-x509",
+              "$.capabilityError.code": "SIGNATURE_DOCUMENT_REQUIRED"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
