@@ -53,3 +53,10 @@ done_when: >-
   A .pfx file signed an XML document through the adapter, the adapter and an independent verifier (openssl) both accepted it, both
   refused a changed copy, and the refusal of the one real time stamp authority tried was diagnosed and recorded here; what stays
   unconfirmed is named here and in the public texts.
+guard:
+  kind: manual
+  ref: >-
+    one-off LiveXmlAndTsaCheckTest in the signature-x509 adapter module (deleted after the run by design, so nothing in the repo re-runs it),
+    evidence in NPDev_General__OutsideRepo/signature-legal-adapter-2026-12-10/xml-pfx-check-2026-12-11/
+  asserts: the test PKI's certificate.pfx read from disk signed a UTF-8 XML through the adapter's real sign operation, the adapter's verify and openssl 3.5.9 both accepted it, both refused a copy with one amount changed (DIGEST_MISMATCH / openssl exit 4), and the third FreeTSA call answered HTTP 500 and failed closed (SIGNATURE_TIMESTAMP_UNAVAILABLE)
+  provenRed: false

@@ -393,3 +393,8 @@ detail: |
   DONE WHEN. S1-S6 land (S7 optional): a flow's class with an infinite loop, a huge allocation, deep recursion or System.exit fails that
   call without taking the app down, a reflective escape is refused, `sandbox=required` refuses to boot where the sandbox is not real, and
   the in-process path is gone; proven on a real app by run-shell-scenarios + the packaged-app runtime proof.
+guard:
+  kind: script
+  ref: "scripts/quality/run-behavior-probes.ps1 -SampleId flow-class-write-proof (NPDevSamples/flow-class-write-proof/behavior-probes/10-flow-class-write.json, cadence entry flow-class-write-child-probe)"
+  asserts: a booted app, with no isolation switch, runs a flow's AI-written Java class on the pooled plugin child; the class's write is judged as the caller (a USER-only caller is refused and nothing is stored, a USER+CURATOR caller is served and the row is there), a save outside the flow's concept list is refused FLOW_CTX_CONCEPT_NOT_ALLOWED under the ENFORCE default (G8), and the flow API refuses a class-bound flow on both routes (REG-387), each refusal paired with a positive control
+  provenRed: true
