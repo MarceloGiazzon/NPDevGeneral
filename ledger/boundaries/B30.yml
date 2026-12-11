@@ -223,7 +223,7 @@ codeLinkedNote: >-
   `application-prod.properties` also sets it) the class runs in a sandboxed pooled worker -- separate process, restricted
   classpath, memory/CPU ceilings, the OS sandbox under the pool's own `sandbox=required` gate in prod, and the hard deadline --
   and changes data only through a `flow-ctx` `saveMany` callback the host serves, counts (`max-callbacks-per-invocation`,
-  default 1000) and checks against the flow's `affectedConcepts` (`concept-allowlist=warn|enforce`, default `warn`). `off` with
+  default 1000) and checks against the flow's `affectedConcepts` (`concept-allowlist=enforce|warn`, default `enforce` since 2026-12-11, G8: a save outside the declared list is refused). `off` with
   flow code under `prod` refuses the boot (`B30:flow_code_in_process_in_prod`, `FlowCodeBootGate`, exit code 4); an unreadable
   mode refuses it in every profile (`B30:flow_code_isolation_mode_invalid`). A run whose worker dies or is killed AFTER a save
   is PERMANENT and never retried (a retry could write twice). Tested by `PluginLinuxFlowCodeSandboxProofTest` (a real flow

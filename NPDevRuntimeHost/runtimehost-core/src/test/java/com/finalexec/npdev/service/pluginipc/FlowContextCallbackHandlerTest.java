@@ -43,7 +43,8 @@ class FlowContextCallbackHandlerTest {
     @Test
     void aConceptOutsideTheAllowlistIsServedAndLoggedInWarnModeButRefusedBeforeTheBridgeInEnforceMode() {
         RecordingBridge warnBridge = new RecordingBridge();
-        FlowContextCallbackHandler warn = handler(warnBridge, Set.of("Pedido"), FlowCodeHostSettings.defaults());
+        FlowContextCallbackHandler warn = handler(warnBridge, Set.of("Pedido"),
+                new FlowCodeHostSettings(10, FlowCodeHostSettings.ConceptAllowlistMode.WARN));
         RecordingBridge enforceBridge = new RecordingBridge();
         FlowContextCallbackHandler enforce = handler(enforceBridge, Set.of("Pedido"),
                 new FlowCodeHostSettings(10, FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE));

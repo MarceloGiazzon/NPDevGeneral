@@ -22,7 +22,13 @@
       "name": "SaveLabelFromJava",
       "description": "Runs the hash-pinned Java class SaveLabelFlow instead of the steps below. The class writes one Label through the context; the concept's write rule judges the CALLER's roles, not the class's.",
       "steps": [ { "name": "placeholder", "type": "return", "value": "$input" } ],
-      "metadata": { "untrustedExtensionEntrypoint": "trusted-source/flow/SaveLabelFlow.java" }
+      "metadata": { "untrustedExtensionEntrypoint": "trusted-source/flow/SaveLabelFlow.java", "affectedConcepts": "Label" }
+    },
+    {
+      "name": "SaveLabelOutsideList",
+      "description": "G8 negative control. Runs the hash-pinned Java class SaveLabelOutsideFlow, which writes a Label, but this flow declares affectedConcepts 'Elsewhere' (a name no concept has), so the host refuses the save: a class may write only the concepts its flow declares.",
+      "steps": [ { "name": "placeholder", "type": "return", "value": "$input" } ],
+      "metadata": { "untrustedExtensionEntrypoint": "trusted-source/flow/SaveLabelOutsideFlow.java", "affectedConcepts": "Elsewhere" }
     },
     {
       "name": "EchoFlow",

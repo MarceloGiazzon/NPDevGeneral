@@ -344,7 +344,7 @@ public class NpdevPluginConfig {
             @Value("${npdev.runtime.flow-code.isolation:}") String isolation,
             @Value("${npdev.runtime.flow-code.max-callbacks-per-invocation:" + FlowCodeHostSettings.DEFAULT_MAX_CALLBACKS + "}") int maxCallbacks,
             @Value("${npdev.runtime.flow-code.max-records-per-invocation:" + FlowCodeHostSettings.DEFAULT_MAX_RECORDS + "}") int maxRecords,
-            @Value("${npdev.runtime.flow-code.concept-allowlist:warn}") String conceptAllowlist
+            @Value("${npdev.runtime.flow-code.concept-allowlist:enforce}") String conceptAllowlist
     ) {
         // Same gate as the pool bean, on purpose: Spring creates the two in no fixed order and either one must refuse a stale
         // 'off' by itself, never rely on the other having run first.
@@ -363,11 +363,12 @@ public class NpdevPluginConfig {
         return new FlowCodeHost(workerPool, new FlowCodeHostSettings(maxCallbacks, maxRecords, allowlistMode));
     }
 
-    private static FlowCodeHostSettings.ConceptAllowlistMode parseConceptAllowlist(String raw) {
+    /** Package-visible for its unit test. An empty value is the default, and the default is ENFORCE (owner decision G8, REG-385). */
+    static FlowCodeHostSettings.ConceptAllowlistMode parseConceptAllowlist(String raw) {
         String text = raw == null ? "" : raw.trim().toLowerCase(java.util.Locale.ROOT);
         return switch (text) {
-            case "", "warn" -> FlowCodeHostSettings.ConceptAllowlistMode.WARN;
-            case "enforce" -> FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE;
+            case "warn" -> FlowCodeHostSettings.ConceptAllowlistMode.WARN;
+            case "", "enforce" -> FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE;
             default -> throw new IllegalStateException("npdev.runtime.flow-code.concept-allowlist='" + raw.trim()
                     + "' is not one of warn|enforce");
         };

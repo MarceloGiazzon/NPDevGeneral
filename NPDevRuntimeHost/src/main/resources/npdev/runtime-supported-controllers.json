@@ -119,7 +119,9 @@
     "RuntimePlugin*",
     "Sandboxed*",
     "JavaSourceRuntimeRef*",
-    "ManifestDriven*"
+    "ManifestDriven*",
+    "FlowCode*",
+    "FlowContext*"
   ],
   "nonDefaultServicePatterns": [
     "CapabilityReadinessClassifier",

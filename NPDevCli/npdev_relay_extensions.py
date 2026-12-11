@@ -91,6 +91,24 @@ def _entrypoint(flow: dict) -> str:
     return value if isinstance(value, str) else ""
 
 
+def declared_concepts(flow: dict) -> set:
+    """The concepts a flow's class may save, the way the generator reads them (G8, REG-385): `affectedConcepts` when it is
+    given (comma separated), else `sideEffectConcept`. A name the platform would only INFER from the flow's id is not a
+    declaration, so it does not count here."""
+    meta = flow.get("metadata") if isinstance(flow.get("metadata"), dict) else {}
+    for key in ("affectedConcepts", "sideEffectConcept"):
+        value = meta.get(key)
+        names = {p.strip() for p in value.split(",") if p.strip()} if isinstance(value, str) else set()
+        if names:
+            return names
+    return set()
+
+
+def saved_concepts(text: str) -> list:
+    """The concepts a class saves by name: every `saveMany("Name", ...)` with a literal first argument."""
+    return sorted(set(re.findall(r'\bsaveMany\s*\(\s*"([^"]+)"', text)))
+
+
 def role_for(roles: list) -> str | None:
     """The role the class is bound to: a role named admin (any case) if the app has one, else the first role declared.
     None when the app declares no role at all: a class with no role would be callable by anyone."""
@@ -107,10 +125,12 @@ def check(sent: dict, model: dict, fragments: dict, base_dir) -> dict:
     errors: list[str] = []
     flows, roles = _flows_and_roles(model, fragments)
     by_path: dict[str, list[str]] = {}
+    declared: dict[str, set] = {}
     for flow in flows:
         entry = _entrypoint(flow)
         if entry:
             by_path.setdefault(entry, []).append(str(flow.get("name")))
+            declared[str(flow.get("name"))] = declared_concepts(flow)
     for path, text in sorted(sent.items()):
         name = class_name(path)
         if len(text) > MAX_CHARS:
@@ -126,6 +146,12 @@ def check(sent: dict, model: dict, fragments: dict, base_dir) -> dict:
                           f"imports); refused here: {', '.join(bad)}. Use those types, or plain arrays and the String, Math and "
                           "Integer types of java.lang, and send the class again")
         users = by_path.get(path, [])
+        for concept in saved_concepts(text):
+            for flow_name in users:
+                if concept not in declared.get(flow_name, set()):
+                    errors.append(f"{path} - the class saves the concept {concept!r} but the flow that runs it ({flow_name}) does not "
+                                  f"list it: add \"affectedConcepts\": \"{concept}\" to that flow's metadata (comma separated for "
+                                  f"more than one concept); the platform refuses a save outside that list")
         if len(users) != 1:
             errors.append(f"{path} - exactly one flow must name it in its metadata, "
                           f"{{\"untrustedExtensionEntrypoint\": \"{path}\"}} (the flow keeps one placeholder step); "

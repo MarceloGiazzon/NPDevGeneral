@@ -45,7 +45,8 @@
         }
       ],
       "metadata": {
-        "untrustedExtensionEntrypoint": "extensions/Greeter.java"
+        "untrustedExtensionEntrypoint": "extensions/Greeter.java",
+        "affectedConcepts": "Thing"
       }
     }
   ]

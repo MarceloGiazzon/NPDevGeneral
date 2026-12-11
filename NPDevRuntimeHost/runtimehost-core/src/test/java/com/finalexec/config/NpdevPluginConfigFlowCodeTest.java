@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.boundary.BoundaryBootException;
 import com.finalexec.npdev.service.pluginipc.FlowCodeBootGate;
 import com.finalexec.npdev.service.pluginipc.FlowCodeHost;
+import com.finalexec.npdev.service.pluginipc.FlowCodeHostSettings;
 import com.finalexec.npdev.service.pluginipc.PluginIpcChildProcessPool;
 import com.finalexec.npdev.service.pluginipc.PluginSandboxBootGate;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import org.springframework.core.env.StandardEnvironment;
 
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -82,6 +84,16 @@ class NpdevPluginConfigFlowCodeTest {
 
             assertTrue(refusal.getMessage().contains("B30:flow_code_pool_missing"), refusal.getMessage());
         }
+    }
+
+    @Test
+    void theConceptAllowlistDefaultsToEnforceAndWarnIsOnlyWhatTheOperatorAsksFor() {
+        // G8 (REG-385): an unset or empty setting is the default, and the default refuses a save outside affectedConcepts.
+        assertEquals(FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE, NpdevPluginConfig.parseConceptAllowlist(""));
+        assertEquals(FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE, NpdevPluginConfig.parseConceptAllowlist(null));
+        assertEquals(FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE, NpdevPluginConfig.parseConceptAllowlist(" Enforce "));
+        assertEquals(FlowCodeHostSettings.ConceptAllowlistMode.WARN, NpdevPluginConfig.parseConceptAllowlist("warn"));
+        assertEquals(FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE, FlowCodeHostSettings.defaults().conceptAllowlistMode());
     }
 
     @Test

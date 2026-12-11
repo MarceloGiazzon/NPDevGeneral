@@ -35,8 +35,10 @@ that declares flow code but has no worker pool does not boot (`B30:flow_code_poo
   (`npdev.runtime.flow-code.max-callbacks-per-invocation`, default 1000), the records they carry
   (`npdev.runtime.flow-code.max-records-per-invocation`, default 10000, summed over the run; a call that would pass it is
   refused whole, before the store, as `FLOW_CTX_RECORD_LIMIT`) and checks the concept against the flow's
-  `affectedConcepts` (`npdev.runtime.flow-code.concept-allowlist=warn|enforce`, default `warn`: a save outside the list is
-  logged and served, `enforce` refuses it before it reaches the store). Anything else the class tries on the context
+  `affectedConcepts` (`npdev.runtime.flow-code.concept-allowlist=enforce|warn`, default `enforce`: a save outside the list is
+  refused before it reaches the store, as `FLOW_CTX_CONCEPT_NOT_ALLOWED`; `warn` logs and serves it). The list is the flow's
+  `metadata.affectedConcepts` (comma separated; `sideEffectConcept` counts too); a flow that declares neither gets one name
+  derived from its id, which is rarely the concept the class writes, so DECLARE it. Anything else the class tries on the context
   is refused. A concept the model does not declare is refused by the JDBC store a real app runs on (read in the code, not
   covered by a test of its own), not created.
 - **The write is judged as the caller, not as a generic user.** The tenant is the bridge's own; the class cannot choose
@@ -193,7 +195,7 @@ limiter logs a loud warning at boot and falls back to the timeout alone (`Plugin
 | `npdev.runtime.flow-code.isolation` | retired (no choice: always the worker) | not set | Unset or `child` boot; a stale `off` refuses the boot (`B30:flow_code_in_process_removed`), any other value too (`B30:flow_code_isolation_mode_invalid`) |
 | `npdev.runtime.flow-code.max-callbacks-per-invocation` | 1000 | not set | Saves one flow run may make through the host |
 | `npdev.runtime.flow-code.max-records-per-invocation` | 10000 | not set | Records one flow run may save in all (summed over its callbacks); a call that would pass it is refused whole |
-| `npdev.runtime.flow-code.concept-allowlist` | `warn` | not set | `warn` logs and serves a save outside the flow's `affectedConcepts`; `enforce` refuses it. Anything else refuses the boot in `child` mode |
+| `npdev.runtime.flow-code.concept-allowlist` | `enforce` | not set | `enforce` refuses a save outside the flow's `affectedConcepts` (declared in the flow's metadata); `warn` logs and serves it. Anything else refuses the boot in `child` mode |
 
 Source: `NpdevPluginConfig` (defaults) and `NPDevRuntimeHost/src/main/resources/application.properties`
 (shipped values). A generated app therefore gets 512 MB and 50 percent unless you override them; a bare

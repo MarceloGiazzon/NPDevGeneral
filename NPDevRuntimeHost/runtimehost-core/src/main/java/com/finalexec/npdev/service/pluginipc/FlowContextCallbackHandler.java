@@ -88,7 +88,8 @@ final class FlowContextCallbackHandler {
         if (!affectedConcepts.contains(concept)) {
             String message = "Concept '" + concept + "' is not one of this flow's affectedConcepts " + affectedConcepts;
             if (settings.conceptAllowlistMode() == FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE) {
-                return refuse(CONCEPT_NOT_ALLOWED, message);
+                return refuse(CONCEPT_NOT_ALLOWED, message
+                        + "; declare it in the flow's metadata \"affectedConcepts\" (comma separated) to let the class write it");
             }
             LOG.log(Level.WARNING, "{0} (served: allowlist mode is WARN)", message);
         }

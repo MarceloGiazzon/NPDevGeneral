@@ -9,10 +9,10 @@ import java.util.Objects;
  *                                  (a loop that saves forever is stopped by this long before the hard deadline)
  * @param maxRecordsPerInvocation   how many records one run may ask the host to save, summed over all its callbacks: one
  *                                  callback can carry a huge list, so the callback count alone does not bound the writes
- * @param conceptAllowlistMode      what to do when the flow saves a concept outside its {@code affectedConcepts}: today
- *                                  nothing in the corpus declares that key (the default is derived from the flow's name),
- *                                  so {@link ConceptAllowlistMode#WARN} is the default; {@link ConceptAllowlistMode#ENFORCE}
- *                                  is the target once models declare it (owner decision G8, REG-385)
+ * @param conceptAllowlistMode      what to do when the flow saves a concept outside its {@code affectedConcepts} (declared in
+ *                                  the flow's metadata; without it the list is one name derived from the flow's id):
+ *                                  {@link ConceptAllowlistMode#ENFORCE} is the default (owner decision G8, REG-385: the
+ *                                  author declares what the class may write); {@link ConceptAllowlistMode#WARN} only logs
  */
 public record FlowCodeHostSettings(int maxCallbacksPerInvocation, int maxRecordsPerInvocation, ConceptAllowlistMode conceptAllowlistMode) {
 
@@ -35,7 +35,7 @@ public record FlowCodeHostSettings(int maxCallbacksPerInvocation, int maxRecords
     }
 
     public static FlowCodeHostSettings defaults() {
-        return new FlowCodeHostSettings(DEFAULT_MAX_CALLBACKS, DEFAULT_MAX_RECORDS, ConceptAllowlistMode.WARN);
+        return new FlowCodeHostSettings(DEFAULT_MAX_CALLBACKS, DEFAULT_MAX_RECORDS, ConceptAllowlistMode.ENFORCE);
     }
 
     public enum ConceptAllowlistMode {

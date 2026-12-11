@@ -318,7 +318,7 @@ detail: |
   was DIGEST_MISMATCH, so a signature made OUTSIDE the app is accepted through the real runtime.
   THE ONE REAL TIME STAMP CALL (the owner allowed one): https://freetsa.org/tsr (its root, downloaded from the same site, in trust/tsa/)
   answered HTTP 500 after 950 ms and the adapter reported SIGNATURE_TIMESTAMP_UNAVAILABLE (fail closed, as designed). It is NOT KNOWN whether
-  the service was unwell or our request is something FreeTSA refuses; no second call was made. The RFC 3161 path is therefore proven against
+  the service was unwell or our request is something FreeTSA refuses; A SECOND call was made on 2026-12-11 03:38 UTC (owner's yes, the last one): a request built by openssl, NOT by our code (SHA-256 of a neutral text, nonce, certReq, Content-Type application/timestamp-query) also answered HTTP 500 after 1.2 s, with a static HTML page titled Error! (nginx, ETag from 2020), not a time stamp reply. So our encoding is not the cause, but it is still NOT KNOWN whether the service is down or refuses this kind of request (nonce plus SHA-256); no third call without a new yes. The RFC 3161 path is therefore proven against
   a fake authority only, never against a real one. (The log's `timeoutMs=1000` is not a limit here: adapters wired in NpdevPluginConfig
   run as runtime-ref-direct on the caller's thread, without the plugin pool's timeout.)
   RUNNER DEFECT FOUND AND FIXED: run-behavior-probes.ps1 recorded the cadence id `enf-behavior-probes` as passed after a run of ANY

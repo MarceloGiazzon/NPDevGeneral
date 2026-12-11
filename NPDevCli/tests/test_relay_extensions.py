@@ -39,6 +39,18 @@ public final class Greeter {
 """
 
 
+SAVES = """import java.util.List;
+import java.util.Map;
+
+public final class Greeter {
+    public Map<String, Object> execute(NPDevProcedureContext ctx) {
+        List<Map<String, Object>> saved = ctx.saveMany("Thing", List.of(Map.of("name", "hi")));
+        return Map.of("saved", saved.size());
+    }
+}
+"""
+
+
 def model_with(flow_path=PATH, roles=True) -> dict:
     model = seed()
     if roles:
@@ -51,6 +63,26 @@ def model_with(flow_path=PATH, roles=True) -> dict:
 
 
 class ContractUnitTests(unittest.TestCase):
+    def test_a_class_may_save_only_the_concepts_its_flow_declares(self):
+        # G8 (REG-385): the host refuses a save outside the flow's affectedConcepts, so the relay says so BEFORE the app does.
+        def errors_for(meta_extra):
+            model = model_with()
+            model["flows"][0]["metadata"].update(meta_extra)
+            return ext.check({PATH: SAVES}, model, {}, None)["errors"]
+
+        undeclared = errors_for({})
+        self.assertEqual(len(undeclared), 1, undeclared)
+        self.assertIn("'Thing'", undeclared[0])
+        self.assertIn("GreetFlow", undeclared[0])
+        self.assertIn('"affectedConcepts": "Thing"', undeclared[0])
+        self.assertEqual(errors_for({"affectedConcepts": "Thing"}), [])
+        self.assertEqual(errors_for({"affectedConcepts": "Other, Thing"}), [])
+        self.assertEqual(errors_for({"sideEffectConcept": "Thing"}), [])
+        # an explicit affectedConcepts wins over sideEffectConcept, exactly as the generator reads them
+        self.assertEqual(len(errors_for({"affectedConcepts": "Other", "sideEffectConcept": "Thing"})), 1)
+        # a class that saves nothing needs no declaration
+        self.assertEqual(ext.check({PATH: GOOD}, model_with(), {}, None)["errors"], [])
+
     def test_only_a_plain_extensions_java_path_is_a_class(self):
         self.assertTrue(ext.is_extension_path("extensions/Greeter.java"))
         for bad in ("extensions/sub/Greeter.java", "extensions/Greeter.txt", "web/Greeter.java", "extensions/1Bad.java", "Greeter.java"):

@@ -323,8 +323,8 @@ jobs:
               # serving real pooled workers, and the prod boot rule.
               "PluginLinuxFlowCodeSandboxProofTest": 1,
               "FlowCodeHostTest": 6,
-              "FlowCodeBootGateTest": 6,
-              "NpdevPluginConfigFlowCodeTest": 8,
+              "FlowCodeBootGateTest": 3,
+              "NpdevPluginConfigFlowCodeTest": 7,
               # Rung 4 / S4: a flow class's write judged as the caller's roles (real worker, real gateway) and a worker that
               # does not see the host's environment.
               "FlowCodeWriteRulesTest": 2,

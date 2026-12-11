@@ -17,7 +17,7 @@ detail: |
   (5) NO RFC 3161 request has ever succeeded against a REAL time stamp authority: the one real call REG-384 was allowed (2026-12-10,
   https://freetsa.org/tsr, its root filed in trust/tsa/) answered HTTP 500 after 950 ms and the adapter failed closed
   (SIGNATURE_TIMESTAMP_UNAVAILABLE). It is NOT KNOWN whether the service was unwell or our request (Content-Type application/timestamp-query,
-  Accept application/timestamp-reply, nonce, certReq) is something it refuses; no second call was made. (6) Revocation (OCSP/CRL) and time
+  Accept application/timestamp-reply, nonce, certReq) is something it refuses; A SECOND call was made on 2026-12-11 03:38 UTC (owner's yes, the last one): a request built by openssl, NOT by our code (SHA-256 of a neutral text, nonce, certReq, Content-Type application/timestamp-query) also answered HTTP 500 after 1.2 s, with a static HTML page titled Error! (nginx, ETag from 2020), not a time stamp reply. So our encoding is not the cause, but it is still NOT KNOWN whether the service is down or refuses this kind of request (nonce plus SHA-256); no third call without a new yes. (6) Revocation (OCSP/CRL) and time
   stamps were proven only against local fake servers through the adapter's real HTTP client, never on a booted app.
   Every public text says so (REG-384 public-text sweep); nothing here is a promise that any of it works for a real certificate.
   WHAT TO DO WHEN SOMEONE HAS A REAL A1 (their own, or a borrowed one; the key stays in secrets/signature, never in the repo or the Build

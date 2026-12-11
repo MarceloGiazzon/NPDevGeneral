@@ -56,7 +56,8 @@ class FlowCodeHostTest {
         RecordingBridge warnBridge = new RecordingBridge();
         RecordingBridge enforceBridge = new RecordingBridge();
         try (PluginIpcChildProcessPool pool = pool(60_000)) {
-            CapabilityResult warn = new FlowCodeHost(pool, FlowCodeHostSettings.defaults())
+            CapabilityResult warn = new FlowCodeHost(pool,
+                    new FlowCodeHostSettings(100, FlowCodeHostSettings.ConceptAllowlistMode.WARN))
                     .run("generated.action.fixtureSaveProduct", warnBridge, Set.of("Pedido"));
             CapabilityResult enforce = new FlowCodeHost(pool,
                     new FlowCodeHostSettings(100, FlowCodeHostSettings.ConceptAllowlistMode.ENFORCE))

@@ -335,6 +335,50 @@ detail: |
   still reads both). FILED AND CLOSED THE SAME DAY BY THIS SESSION: REG-386 (the action's success event is published by the system
   principal) and REG-387 (the flow API refuses a class-bound flow), both proven red then green on a booted NPDevSamples/flow-class-write-
   proof.
+  PROGRESS 2026-12-11 G8 (the concept allowlist is ENFORCE by default; owner decision, asked 2026-12-11, the recommended option). DONE.
+  npdev.runtime.flow-code.concept-allowlist now defaults to enforce (NpdevPluginConfig, FlowCodeHostSettings.defaults(),
+  application.properties); an empty value is the default and warn stays an explicit choice. A save outside the flow's list is refused by the
+  host as FLOW_CTX_CONCEPT_NOT_ALLOWED BEFORE the concept gateway is asked, and the message now says how to fix it. The list is the flow's
+  metadata.affectedConcepts (comma separated; sideEffectConcept counts when affectedConcepts is absent). NO new DSL key was needed: the
+  generator already read it. Without either, the list is one name inferred from the flow's id (LabelFromJava for SaveLabelFromJava), which
+  is wrong for any class that writes a real concept. PROVEN ON THE REAL APP, red then green: with ENFORCE and no declaration the probe of
+  NPDevSamples/flow-class-write-proof failed at step 1 with 'flow-ctx.saveMany was refused by the host: [FLOW_CTX_CONCEPT_NOT_ALLOWED]
+  Concept Label is not one of this flow's affectedConcepts [LabelFromJava]'; after declaring affectedConcepts Label on the flow the probe is
+  green (1/1) with two NEW steps: a negative control (flow SaveLabelOutsideList, class SaveLabelOutsideFlow, declares Elsewhere; a CURATOR
+  caller, whom the gateway would allow, is refused with FLOW_CTX_CONCEPT_NOT_ALLOWED and nothing is stored) beside the positive control (the
+  declared flow is served and the row is there). MODELS: the WmsOffice and WmsOfficePackTest definitions (outside the repo) declare
+  affectedConcepts Entidade for RegistrarEntidadeTrustedProcedure, whose class saves Entidade (the inference from its name would have been
+  wrong: Registrar is not one of the English prefixes it strips); WmsOffice was regenerated and the generated descriptor lists Entidade
+  (WmsOfficePackTest was not regenerated, its pack cache entry is missing). RELAY: npdev_relay_extensions.check now tells the AI, before
+  anything is written, when a class saves a concept (a literal in saveMany) that its flow does not list; the relay fixture declares Thing;
+  the new test is red with the check off. TESTS: runtimehost-core pluginipc + NpdevPluginConfigFlowCodeTest: 181 run, 10 skipped (Linux-
+  only), 2 failed on the first run. One was mine (two tests used defaults() as if it were warn; they now name WARN). The other was
+  PluginIpcDeadlineTest.thePoolReplacesAKilledWorkerAndServesTheNextCall: a replacement worker took over its 2000 ms deadline to start; it
+  passed 5/5 on its rerun and nothing in this change touches the pool, so it is a timing flake under load, not proven otherwise. The new
+  default test passes; relay tests: 48 OK. DOCS: PLUGIN_SANDBOX.md, FLOWS.md, B30.yml + ACCEPTED_BOUNDARIES.md (together), BREAKING.md. NOT
+  RUN after this change: the rest of runtimehost-core, enf-behavior-probes and run-shell-scenarios (no sample other than flow-class-write-
+  proof binds a flow to a class), and the whole relay tree (a discover run of test_relay_*.py passed 5 minutes and was stopped; the two
+  modules that matter ran). S7 (a sandbox backend that works inside Docker): the owner chose on 2026-12-11 to DEFER it; it stays a recorded
+  limit (a prod Docker app that mounts plugin code refuses to boot, D-R4-3) and its proof could only come from CI.
+  CI 2026-12-11 (the first push of rung 4, commit f7c17873e; owner's yes for that push). WHAT CI PROVED: PluginLinuxFlowCodeSandboxProofTest
+  EXECUTED 1, skipped 0, failed 0 on the Linux runner with bubblewrap, so the escape fixture is really refused INSIDE the OS sandbox and the
+  unsandboxed control really succeeds there (this was the proof nobody had seen run); every other sandbox class of the S1 job executed with
+  0 skipped and 0 failed (PluginLinuxSandboxProofTest 4, PluginBwrapSandboxTest 7, PluginIpcChildProcessSandboxRequiredTest 6,
+  PluginIpcDeadlineTest 5, FlowCodeHostTest 6, FlowCodeWriteRulesTest 2, ...). Also green on that commit: Storage dialect conformance,
+  Engine support, F6 showcase, Security scan, Identity journeys, Kernel quality gate, AI Knowledge Gate. WHAT CI FOUND, three defects, none
+  in the isolation itself. (1) The S1 job's floor table in linux-sandbox-proof.yml said FlowCodeBootGateTest >= 6 and
+  NpdevPluginConfigFlowCodeTest >= 8 while the classes have 3 and 6 tests (7 with the G8 test): the floors were guessed, the job went red on
+  its own assertion. Fixed to 3 and 7. (2) UntrustedExtensionEmitterPackagedGeneratedAppRuntimeProofTest failed at the flow-start assertion
+  on capabilityDispatchStatus ('prevented: action idempotency reused', createdCount 0): the test's author class made its row id from a
+  STATIC counter, which only worked while the class ran inside the app JVM; the worker pool has 2 workers, each its own JVM, so the second
+  call restarted the counter, saved the same id (an upsert) and created no row. The product behaved correctly, the test class assumed in-
+  process state; it now uses UUID.randomUUID(). THIS FIX IS NOT VERIFIED LOCALLY (a packaged-proof test runs only in CI and takes over 5
+  minutes). (3) run-runtime-surface-evidence failed on 'classification' and 'footprint': the eight new RuntimeHost services
+  (FlowCodeBootGate, FlowCodeHost, FlowCodeHostSettings, FlowCodeOutcome, FlowCodeRefManifest, FlowCodeRefManifestLoader, FlowContextBridge,
+  FlowContextCallbackHandler) were in no supported bucket of runtime-supported-controllers.json; supportedCoreServicePatterns now has
+  FlowCode* and FlowContext*; reproduced locally and green after (classification, footprint, allowlist). NOT SEEN: both failing CI jobs stop
+  at the failing step, so the steps after it ('Generator unit tests' in the Linux post-Beta0 job, 'Runtime surface evidence' in the
+  segmented job) have not run on this code yet; REG-385 stays OPEN until a CI run is green end to end.
   DONE WHEN. S1-S6 land (S7 optional): a flow's class with an infinite loop, a huge allocation, deep recursion or System.exit fails that
   call without taking the app down, a reflective escape is refused, `sandbox=required` refuses to boot where the sandbox is not real, and
   the in-process path is gone; proven on a real app by run-shell-scenarios + the packaged-app runtime proof.

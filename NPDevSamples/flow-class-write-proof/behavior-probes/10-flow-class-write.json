@@ -27,6 +27,21 @@
           "expect": { "status": 404 }
         },
         {
+          "name": "G8: a CURATOR caller (the gateway would allow the write) runs a class whose flow declares another concept: the host refuses the save",
+          "apiKey": "${key_curator}",
+          "method": "POST",
+          "path": "/generated/procedures/SaveLabelOutsideList",
+          "body": {},
+          "expect": { "status": 500, "json": { "$.status": "error", "$.error": { "contains": "FLOW_CTX_CONCEPT_NOT_ALLOWED" } } }
+        },
+        {
+          "name": "G8: nothing was stored by the refused save",
+          "apiKey": "${key_curator}",
+          "method": "GET",
+          "path": "/api/concepts/labels/00000000-0000-0000-0000-0000000000a1",
+          "expect": { "status": 404 }
+        },
+        {
           "name": "control: a USER+CURATOR caller runs the SAME flow and is served",
           "apiKey": "${key_curator}",
           "method": "POST",

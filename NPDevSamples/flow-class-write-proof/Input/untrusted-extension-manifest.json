@@ -12,6 +12,18 @@
       "method": "execute",
       "requiredRole": "USER",
       "tenantScoped": true
+    },
+    {
+      "entryId": "flow-save-label-outside",
+      "kind": "flow",
+      "relativePath": "trusted-source/flow/SaveLabelOutsideFlow.java",
+      "language": "java",
+      "sha256": "8f9b9e412bbc87a64372cfb5f233d498ba8a75fa44a6aab5914293a926ad2b66",
+      "runtimeBinding": "flow:SaveLabelOutsideList",
+      "className": "SaveLabelOutsideFlow",
+      "method": "execute",
+      "requiredRole": "USER",
+      "tenantScoped": true
     }
   ]
 }

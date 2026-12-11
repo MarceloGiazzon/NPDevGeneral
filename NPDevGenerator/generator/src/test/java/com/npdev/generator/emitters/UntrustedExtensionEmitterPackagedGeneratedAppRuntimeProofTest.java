@@ -637,7 +637,8 @@ final class UntrustedExtensionEmitterPackagedGeneratedAppRuntimeProofTest {
 
                     public Map<String, Object> execute(NPDevProcedureContext context) {
                         invocationCount++;
-                        String id = String.format("00000000-0000-0000-0000-%012d", invocationCount);
+                        // A pooled worker is its own JVM, so a counter cannot keep ids apart across calls: each call gets an id of its own.
+                        String id = java.util.UUID.randomUUID().toString();
                         List<Map<String, Object>> saved = context.saveMany(
                                 "Item12User",
                                 List.of(Map.of("id", id, "name", "Ada Item12 " + invocationCount))
