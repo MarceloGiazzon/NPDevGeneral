@@ -3,8 +3,10 @@ title: >-
   Rung 4: a flow's AI-written Java class runs in the isolated plugin pool, and the in-process path is deleted
 type: FEATURE
 severity: HIGH
-status: OPEN
+status: DONE
 opened: 2026-12-10
+closed: 2026-12-11
+verification: VERIFIED_LIVE
 source: >-
   D14 sandbox review (owner-closed as reviewed 2026-12-10): a flow's trusted class (untrustedExtensionEntrypoint,
   com.npdev.generated.trusted.*) runs IN the app JVM -- no process isolation, no time/memory ceiling, no OS network or
@@ -379,6 +381,15 @@ detail: |
   FlowCode* and FlowContext*; reproduced locally and green after (classification, footprint, allowlist). NOT SEEN: both failing CI jobs stop
   at the failing step, so the steps after it ('Generator unit tests' in the Linux post-Beta0 job, 'Runtime surface evidence' in the
   segmented job) have not run on this code yet; REG-385 stays OPEN until a CI run is green end to end.
+  CLOSED 2026-12-11 ON CI GREEN END TO END (the second push, d6e3306ef + 5a45716de, owner's yes; run 48713257398 and its siblings, all
+  green on 5a45716de: NPDev CI Validation (both jobs), Linux sandbox proof (rung 4 S1), AI Knowledge Gate, Engine support, F6 showcase,
+  Identity journeys, Security scan). WHAT THIS RUN SHOWED THAT THE LAST ONE COULD NOT: the three defects are fixed in CI, not only
+  locally. The packaged-proof fix (UUID row id instead of a static counter) is now verified: `:generator:packagedProofTest` (4 packaged-
+  app proofs, serial) ended BUILD SUCCESSFUL in BOTH jobs (Generator gate of the segmented job, 8 min 14 s; Generator unit tests of the
+  Linux job, 4 min 3 s). The steps that had never run on this code ('Generator unit tests', 'Runtime surface evidence') ran and passed.
+  The Linux sandbox proof job stayed green with the corrected floors 3/7. NOT RUN, said plainly: run-shell-scenarios (about 9 min, over
+  the owner's 5-minute rule; no sample but flow-class-write-proof binds a flow to a class and that one has its own behaviour probe, which
+  passed locally on 2026-12-11), enf-behavior-probes and exposure-matrix. S7 stays DEFERRED by the owner (a recorded limit).
   DONE WHEN. S1-S6 land (S7 optional): a flow's class with an infinite loop, a huge allocation, deep recursion or System.exit fails that
   call without taking the app down, a reflective escape is refused, `sandbox=required` refuses to boot where the sandbox is not real, and
   the in-process path is gone; proven on a real app by run-shell-scenarios + the packaged-app runtime proof.

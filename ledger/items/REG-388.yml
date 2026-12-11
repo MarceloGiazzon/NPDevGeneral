@@ -3,8 +3,10 @@ title: >-
   Prove the signature-x509 adapter against a REAL ICP-Brasil A1 certificate and the ITI validator (the policy OID and the PAdES file are unconfirmed)
 type: GAP
 severity: LOW
-status: OPEN
+status: DONE
 opened: 2026-12-10
+closed: 2026-12-11
+verification: LOCAL_PROOF_DONE
 source: >-
   Child of REG-384, split off on 2026-12-10 when the owner decided there is no real A1 certificate and no lawyer ("only open source,
   nothing official"). REG-384 closes on a throw-away test PKI; this item holds the one thing a test PKI cannot prove.
@@ -24,7 +26,30 @@ detail: |
   root): put the official ICP-Brasil chain in secrets/signature/trust/icp-brasil/, sign a PDF and a text, verify them, confirm the verdict
   reports ICP_BRASIL_CHAIN (or fix the OID check against what the certificate really carries), open the signed PDF in a viewer and in the ITI
   validator, and record the outcome here. NOT planned: buying a certificate for this.
+  CLOSED 2026-12-11 ON AN OWNER DECISION THAT NARROWS THE BAR. The owner (2026-12-11): a .pfx file that signs an XML document, and a
+  check that it really signed well, is enough; the real ICP-Brasil A1 is not required to close this item. What was run, with the
+  one-off check LiveXmlAndTsaCheckTest (NOT kept in the repo; evidence in
+  NPDev_General__OutsideRepo/signature-legal-adapter-2026-12-10/xml-pfx-check-2026-12-11/):
+  (1) the throw-away test PKI's certificate.pfx, read from disk the way an app reads it, signed a UTF-8 XML nota (accents, an amount)
+  through the adapter's real sign operation: CAdES-B-B/RSA-SHA256, 4916-byte detached CMS; (2) the adapter's own verify accepted it
+  (valid, OK, level ADVANCED, signer CN=NPDev TEST Signer); (3) the same XML with one amount changed (1000.00 -> 9000.00) was refused
+  as DIGEST_MISMATCH; (4) openssl 3.5.9 (a verifier that is not ours) accepted the original ("CMS Verification successful", exit 0,
+  and handed back the same bytes) and refused the changed one (exit 4). Each refusal is paired with the acceptance of the real file.
+  The signature is a detached CMS over the document's bytes, NOT an embedded XMLDSig/XAdES element; an XML-DSig enveloped signature
+  (what an NF-e carries) is a different format the adapter does not produce.
+  THE THIRD AND LAST FreeTSA CALL (owner's yes, 2026-12-11 05:07 UTC), this time made by the adapter's own code (TimestampSettings.of
+  https://freetsa.org/tsr, the FreeTSA root in trust/tsa): answered HTTP 500 again, the adapter failed closed
+  (SIGNATURE_TIMESTAMP_UNAVAILABLE, "the server answered 500"). Three calls, two different request builders (openssl, Bouncy Castle),
+  one answer: a 500 from the service. DIAGNOSIS RECORDED: the refusal is on the authority's side (or a refusal of this kind of
+  request it does not explain); it is not our encoding. NO RFC 3161 request has succeeded against a real authority, and no other
+  authority has been tried (it would need the owner's yes).
+  STILL UNCONFIRMED AFTER THIS CLOSURE, and the public texts keep saying so: the ICP-Brasil policy arc 2.16.76.1.2 against a real
+  certificate, the ITI validator and a PDF viewer opening a PAdES file, the QcCompliance/QcSSCD rule against a real qualified
+  certificate, large real CRLs and real ICP-Brasil OCSP responders, any real time stamp authority. Nothing in this item is a
+  claim that any of it works for a real certificate.
 done_when: >-
-  A real ICP-Brasil A1 signed a PDF through the adapter; the verdict level and the policy OID were checked against what the certificate really
-  carries; the ITI validator and one PDF viewer opened the file; a real RFC 3161 authority answered a request made by the adapter (or its
-  refusal was diagnosed and recorded); the outcome (good or bad) is recorded here and in the public texts.
+  (Narrowed by the owner on 2026-12-11; the original bar was: a real ICP-Brasil A1 signed a PDF through the adapter, the policy OID was
+  checked against the certificate, the ITI validator and a PDF viewer opened the file, and a real RFC 3161 authority answered.)
+  A .pfx file signed an XML document through the adapter, the adapter and an independent verifier (openssl) both accepted it, both
+  refused a changed copy, and the refusal of the one real time stamp authority tried was diagnosed and recorded here; what stays
+  unconfirmed is named here and in the public texts.

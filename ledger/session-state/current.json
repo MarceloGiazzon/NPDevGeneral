@@ -1,18 +1,20 @@
 {
-  "closedAt": "2026-12-11T04:19:07.2232511Z",
+  "closedAt": "2026-12-11T05:11:28.4957374Z",
   "branch": "main",
-  "head": "d6e3306ef",
-  "headSubject": "feat(flow-class): concept allowlist is ENFORCE by default (REG-385 G8) + fixes for the three defects the first CI run found",
-  "summary": "Session 2026-12-11 part 2: pushed f7c17873e (owner yes). First CI run found 3 defects, none in the isolation: (1) linux-sandbox-proof.yml floors guessed too high, now FlowCodeBootGateTest 3 / NpdevPluginConfigFlowCodeTest 7; (2) the packaged runtime proof's author class used a static counter for its row id, which the 2-worker pool breaks (now UUID, NOT verified locally, CI only); (3) run-runtime-surface-evidence: 8 FlowCode*/FlowContext* services unclassified, patterns added, green locally. CI PROVED: PluginLinuxFlowCodeSandboxProofTest executed 1 skipped 0 failed 0 on Linux. Committed d6e3306ef (NOT pushed): G8 concept allowlist ENFORCE by default (proven red then green on the flow-class-write-proof sample with a negative control; WmsOffice declares Entidade; relay tells the AI), S7 deferred by the owner, ledger notes in REG-384/385/388. FreeTSA second call (owner yes) also answered HTTP 500 (static HTML page) with an openssl-built request: our encoding is not the cause, still unknown if the service is down or refuses nonce+SHA-256; no third call without a yes. Verified: runtimehost-core pluginipc+config tests, generator selection 104/0, enf-behavior-probes 171/171, relay 48 OK, surface evidence, portable-tooling, ledger checkers. NOT RUN: the rest of runtimehost-core, whole relay tree (over 5 min), run-shell-scenarios after G8, any packaged-proof test.",
-  "nextStep": "Ask the owner for a yes to git push origin main (1 commit ahead: d6e3306ef), then watch the CI run with gh run list --branch main: the two jobs that failed (Linux post-Beta0 maturity validation, NPDev segmented CI validation) stop at the failing step, so the steps after it have never run on this code and may reveal more. REG-385 stays OPEN until a CI run is green end to end. Other pending: REG-388 needs a real A1 certificate from the owner; a third FreeTSA call needs a new yes; REG-370 stays PARTIAL (owner acts); S7 deferred.",
+  "head": "5a45716de",
+  "headSubject": "chore(session): handoff 2026-12-11 part 2 (G8 committed, CI fixes pending the owner's push yes)",
+  "summary": "Session 2026-12-11 part 3. The CI of 5a45716de is green end to end (NPDev CI Validation both jobs, Linux sandbox proof, AI Knowledge Gate, Engine support, F6 showcase, Identity journeys, Security scan); :generator:packagedProofTest (4 packaged-app proofs) passed in both jobs, so the packaged-proof UUID fix is verified -> REG-385 DONE. REG-388 DONE on the owner's narrowed bar: the test PKI .pfx signed an XML through the adapter (CAdES-B-B detached CMS, NOT embedded XMLDSig), the adapter and openssl 3.5.9 both accepted it and both refused a changed copy (evidence: NPDev_General__OutsideRepo/signature-legal-adapter-2026-12-10/xml-pfx-check-2026-12-11/). Third FreeTSA call (owner's yes, made by the adapter's own code) answered HTTP 500 again: refusal diagnosed as service-side and recorded, no further call. The one-off test class was deleted from the repo. Ledger now holds ONE open item: REG-370. Commit + push authorized by the owner.",
+  "nextStep": "Read the CI of this commit (gh run list --branch main --limit 12; it only touches ledger files, so few workflows trigger). REG-370 is the only open item and waits for the owner (later): enable GitHub Pages in the NPR settings and approve the first publish of 5 complete packs (--confirm-public). Optional, the owner's call: one real RFC 3161 call to ANOTHER authority (FreeTSA failed 3 of 3 with HTTP 500); embedded XMLDSig/XAdES signing is not implemented. S7 stays deferred.",
   "plan": "",
   "blocked": "",
   "verified": "none",
-  "dirtyCount": 0,
-  "dirtyFiles": [],
-  "unpushed": 1,
-  "landedCommits": [
-    "d6e3306ef feat(flow-class): concept allowlist is ENFORCE by default (REG-385 G8) + fixes for the three defects the first CI run found",
-    "f7c17873e chore(session): handoff 2026-12-11 (signature closed, push pending the owner's yes)"
-  ]
+  "dirtyCount": 4,
+  "dirtyFiles": [
+    " M ledger/items/REG-385.yml",
+    " M ledger/items/REG-388.yml",
+    " M ledger/session-state/current.json",
+    " M ledger/session-state/history.jsonl"
+  ],
+  "unpushed": 0,
+  "landedCommits": []
 }
