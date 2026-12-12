@@ -66,6 +66,11 @@ def digest_lines(data: dict, columns_of, sort_key) -> list[str]:
     lines += [f"  - {_clip(i['title'], 100)} [{i['blocker']['type']}]" for i in blocked[:LIST_SIZE]]
     red = [i["title"] for i in data["pending"] if i["kind"] == "error" and i["id"].startswith(("ci:", "gate:"))]
     lines.append("red CI/gates: " + ("none" if not red else "; ".join(_clip(t, 40) for t in red[:3]) + (f"; +{len(red) - 3} more" if len(red) > 3 else "")))
+    oq = [c for c in data["criteria"] if c.get("ownerQuestion")]
+    if oq:
+        n = lambda *states: sum(1 for c in oq if c["state"] in states)  # noqa: E731
+        lines.append(f"owner questions ({len(oq)}): {n('met')} yes, {n('partial')} partly, {n('unmet')} no, "
+                     f"{n('stale')} to re-verify, {n('unknown')} unanswered")
     plans = [f"{_clip(p['title'], 40)} {p['pct']}% ({p['tasksDone']}/{p['tasksTotal']})" for p in data["plans"]]
     lines.append("plans: " + (" | ".join(plans[:3]) if plans else "none"))
     lines = [_clip(line, LINE_WIDTH) if not line.startswith("  ") else line[:LINE_WIDTH] for line in lines]
@@ -91,8 +96,6 @@ def _clean_faq(faq: dict) -> None:
 def _clean_nodes(nodes: list) -> None:
     for node in nodes:
         node["evidence"] = [p for p in node.get("evidence", []) if _public_path(p)]
-        for faq in node.get("faq", []):
-            _clean_faq(faq)
         _clean_nodes(node.get("children", []))
 
 

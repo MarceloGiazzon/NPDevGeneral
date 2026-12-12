@@ -106,12 +106,6 @@
           },
           "description": "repo-relative paths proving it exists; required when exists is present or partial"
         },
-        "faq": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/faq"
-          }
-        },
         "children": {
           "type": "array",
           "items": {
@@ -137,7 +131,7 @@
         },
         "node": {
           "type": "string",
-          "description": "id of the tree node (in the same facet) this FAQ belongs to; the node gets the FAQ halo and shows it in the inspector. Omit for a facet-wide FAQ."
+          "description": "id of the tree node (in the same facet) this question is about: shown as the Topic link in the FAQ inspector. FAQ exist on the facet only (owner 2026-12-12: one FAQ group per facet, last in its menu; a tree node never carries FAQ). Omit for a facet-wide question."
         },
         "question": {
           "type": "string"

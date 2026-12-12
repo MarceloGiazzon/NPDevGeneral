@@ -113,7 +113,7 @@ svg.spark { width: 100%; max-width: 520px; height: 70px; }
 .cwrap { position: relative; }
 #cv { display: block; width: 100%; height: clamp(520px, calc(100vh - 150px), 820px); background: radial-gradient(ellipse at center, #0a0e18 0%, #040508 75%); border-radius: 12px; border: 1px solid var(--line); outline: none; }
 #cv:focus-visible { border-color: var(--cyan); }
-.callouts { position: absolute; top: 8px; bottom: 8px; width: 214px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; pointer-events: none; justify-content: center; }
+.callouts { position: absolute; top: 8px; bottom: 8px; width: 214px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; pointer-events: none; justify-content: center; }
 .callouts.left { left: 8px; } .callouts.right { right: 8px; }
 .ccard { pointer-events: auto; background: rgba(11,15,23,.92); border: 1px solid var(--line2); border-left: 3px solid var(--cyan); border-radius: 8px; padding: 5px 8px; cursor: pointer; font-size: 12px; }
 .ccard:hover, .ccard.hot, .ccard.sel { border-color: var(--cyan); background: rgba(34,211,238,.1); }
@@ -123,17 +123,18 @@ svg.spark { width: 100%; max-width: 520px; height: 70px; }
 .tip { position: absolute; z-index: 4; pointer-events: none; background: rgba(11,15,23,.96); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 9px; font-size: 12px; max-width: 240px; }
 .simbanner { margin-top: 8px; padding: 7px 12px; border-radius: 8px; color: #1a1200; font-weight: 600; background: repeating-linear-gradient(135deg, #f59e0b 0 14px, #fbbf24 14px 28px); }
 .simbanner button { color: #1a1200; border-color: #78350f; background: rgba(255,255,255,.55); }
-.lower { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px; align-items: start; } .lower.cap { grid-template-columns: 1fr; }
-.insp { position: sticky; top: 76px; max-height: calc(100vh - 90px); overflow: auto; }
+.lower { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px; align-items: start; } .lower.cap { grid-template-columns: minmax(0, 1fr); }
+.insp { position: sticky; top: 76px; max-height: calc(100vh - 90px); overflow: hidden; display: flex; flex-direction: column; }
 .crumbs { font-family: var(--mono); font-size: 12px; margin-bottom: 8px; color: var(--dim); }
 .ibody h3 { margin: 4px 0 6px; font-size: 16px; }
 .ibody .lab { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 12px 0 4px; }
 .ibody .big { font-size: 28px; }
 .ibody .note { margin-top: 6px; padding: 6px 8px; border-left: 3px solid var(--amber); background: rgba(245,158,11,.07); font-size: 12px; }
 .irow { display: flex; gap: 8px; align-items: baseline; padding: 3px 4px; border-radius: 6px; cursor: pointer; } .irow:hover { background: rgba(255,255,255,.06); } .irow > span:nth-child(2) { flex: 1; }
-.ct2 { font-size: 12px; } .ct2 td, .ct2 th { padding: 3px 5px; }
+.ct2 { font-size: 12px; } .ct2 td, .ct2 th { padding: 3px 5px; } .ct2 tr.cd td { padding-top: 0; } .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 button.mini { padding: 0 6px; font-size: 11px; border-radius: 4px; }
 pre.snip { background: #05070b; border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow: auto; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
+.ipb pre.snip { overflow: hidden; } .ipb a, .ipb .mono, .ipb td { overflow-wrap: anywhere; }
 details.faq { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; background: var(--panel2); } details.faq > summary { cursor: pointer; font-weight: 600; } details.faq[open] { border-color: rgba(99,102,241,.55); }
 .chip.proof.ok { border-color: var(--green); color: #6ee7b7; } .chip.proof.bad { border-color: var(--red); color: #fda4af; }
 .box.blk { border: 1px solid rgba(139,92,246,.4); background: rgba(76,29,149,.12); border-radius: 8px; padding: 8px; margin-top: 8px; }
@@ -141,8 +142,26 @@ details.faq { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10
 .seg { display: inline-flex; gap: 6px; align-items: center; border-radius: 8px; } .seg.deprioritized { opacity: .45; } .seg.focus { border-color: rgba(245,158,11,.6); }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #0f172a; border: 1px solid var(--cyan); border-radius: 8px; padding: 6px 14px; z-index: 20; }
 .tags { display: flex; gap: 4px; flex-wrap: wrap; }
-@media (max-width: 1023px) { .callouts { position: static; width: auto; flex-direction: row; flex-wrap: wrap; pointer-events: auto; justify-content: flex-start; margin-top: 8px; } .lower { grid-template-columns: 1fr; } .insp { position: static; max-height: none; } #cv { height: 480px; } }
-@media (max-width: 1023px) { .cols { grid-template-columns: 1fr; } .hmeta { min-width: 0; } .axwrap { grid-template-columns: 1fr; } .reader { position: static; } }
+/* inspector without a scrollbar: head, tabs, one page of the open tab, pager */
+.insp > * { flex: none; } .insp > .ipb { flex: 0 1 auto; min-height: 0; overflow: hidden; display: flow-root; } .ipb.over { overflow: auto; }
+.ipb.probe { position: absolute; left: -9999px; top: 0; visibility: hidden; pointer-events: none; }
+.itabs { display: none; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 8px 0 10px; }
+.itabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px; color: var(--dim); padding: 6px 10px; font-weight: 600; font-size: 12px; }
+.itabs button:hover { color: var(--text); } .itabs button.on { color: var(--text); border-bottom-color: var(--cyan); }
+.itabs b { margin-left: 5px; font-size: 10.5px; background: rgba(255,255,255,.08); border-radius: 5px; padding: 1px 6px; color: var(--dim); font-weight: 600; }
+.ipf { display: none; align-items: center; justify-content: center; gap: 14px; padding: 8px 0 0; margin-top: 8px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; } .ipf button:disabled, .cpager button:disabled { opacity: .35; cursor: default; }
+.ipb .box2 { margin: 0 0 8px; }
+.callouts.tight .cs { display: none; } .pgx { display: none !important; }
+.cpager { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: rgba(11,15,23,.92); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 8px; font-size: 12px; color: var(--dim); pointer-events: auto; }
+/* version chip + tooltip */
+.vwrap { position: relative; display: inline-block; } .vchip { font-size: 11px; color: var(--faint); padding: 2px 8px; border-radius: 999px; }
+.vtip { display: none; position: absolute; top: calc(100% + 8px); left: 0; width: 380px; max-width: calc(100vw - 32px); z-index: 30; background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; padding: 6px 12px; box-shadow: 0 14px 40px rgba(0,0,0,.7); font-size: 12px; }
+.vtip::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
+.vwrap:hover .vtip, .vwrap:focus-within .vtip, .vtip.open { display: block; }
+.vtip div { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); } .vtip div:last-child { border: 0; }
+.vtip span { color: var(--faint); } .vtip b { font-weight: 600; word-break: break-word; } .vtip small { display: block; color: var(--faint); font-size: 11px; font-weight: 400; margin-top: 2px; }
+@media (max-width: 1023px) { .callouts { position: static; width: auto; flex-direction: row; flex-wrap: wrap; pointer-events: auto; justify-content: flex-start; margin-top: 8px; } .lower { grid-template-columns: minmax(0, 1fr); } .insp { position: static; max-height: none; } #cv { height: 480px; } }
+@media (max-width: 1023px) { .cols { grid-template-columns: minmax(0, 1fr); } .hmeta { min-width: 0; } .axwrap { grid-template-columns: 1fr; } .reader { position: static; } }
 @media (max-width: 640px) { .axgrid { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -197,7 +216,7 @@ details.faq { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10
 var DATA = JSON.parse(document.getElementById("dashboard-data").textContent);
 var STRINGS = DATA.strings || {};
 var LANG_KEY = "npdev-dashboard-lang";
-var state = { pillar: "evolution", facet: "", qfacet: "", node: "", crit: "", item: "", faq: "", axiom: "", kind: "", q: "", mode: "facets", lens: "", open: {}, lang: "pt" };
+var state = { pillar: "evolution", facet: "", qfacet: "", node: "", crit: "", item: "", faq: "", axiom: "", kind: "", q: "", mode: "facets", lens: "", open: {}, lang: "pt", view: "all" };
 var PUBLIC = !!DATA.public, PILLARS = PUBLIC ? ["capabilities", "philosophy"] : ["evolution", "capabilities", "philosophy"];
 if (PUBLIC) state.pillar = "capabilities";
 try { var saved = localStorage.getItem(LANG_KEY); if (saved === "en" || saved === "pt") state.lang = saved; } catch (e) { /* file:// without storage */ }
@@ -244,16 +263,32 @@ function facetChip(id) {
 }
 
 /* ---------- header ---------- */
+/* the version = dashboard schema + commit + when it was generated; every value shown is read from the data, nothing is invented */
+function versionChip() {
+  var rh = DATA.repoHead || {}, sha = rh.sha || "", dirty = rh.dirty || 0, lang = state.lang === "pt" ? "pt-BR" : "en-GB", short;
+  var major = (String(DATA.schemaVersion || "").match(/v(\d+)$/) || [0, "?"])[1], sr = DATA.sourcesRatio || {}, cols = DATA.collectors || [], faqs = 0;
+  try { short = new Date(DATA.generatedAt).toLocaleString(lang, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch (e) { short = DATA.generatedAt; }
+  ((DATA.capabilities || {}).facets || []).forEach(function (f) { faqs += (f.faq || []).length; });
+  function row(k, v) { return "<div><span>" + esc(t(k)) + "</span><b>" + v + "</b></div>"; }
+  var tip = row("version.schema", esc(DATA.schemaVersion || "")) + row("version.generated", esc(localTime(DATA.generatedAt)) + "<small>" + esc(DATA.generatedAt) + " (UTC)</small>");
+  if (PUBLIC) tip += row("version.view", esc(t("version.public")));
+  else tip += row("version.commit", esc(sha.slice(0, 9)) + "<small>" + esc(rh.subject || "") + "</small>") +
+    row("version.dirty", esc(dirty ? t("version.dirtyValue", { n: dirty }) : t("version.clean"))) +
+    row("version.sources", esc(t("version.sourcesValue", { script: sr.script || 0, judged: sr.judged || 0 }))) +
+    row("version.collectors", esc(t("version.collectorsValue", { ok: cols.filter(function (c) { return c.ok; }).length, n: cols.length })));
+  tip += row("version.content", esc(t("version.contentValue", { facets: DATA.facets.length, faqs: faqs })));
+  return '<div class="vwrap"><button type="button" class="vchip mono" data-vtip aria-describedby="vtip">v' + esc(major) + (sha ? " · " + esc(sha.slice(0, 7)) + (dirty ? "+" : "") : "") + " · " + esc(short) + '</button><div class="vtip" id="vtip" role="tooltip">' + tip + "</div></div>";
+}
 function renderHeader() {
   var m = V.m, p = m.readiness, ageDays = (Date.now() - new Date(DATA.generatedAt).getTime()) / 86400000;
   var h = PUBLIC ? '<div class="brand"><span>NPDEV</span></div>' : '<div class="brand band-' + band(p) + '"><span>NPDEV</span><span class="pct">' + (p == null ? "–" : p + "%") + "</span>" + (m.capped ? "<span>🔒</span>" : "") + (V.sim ? "<span>⚗</span>" : "") + "</div>";
   var capped = m.blockingRed.map(function (id) { return '<a href="#" data-sel="crit:' + esc(id) + '" title="' + esc((DATA.criteria.filter(function (c) { return c.id === id; })[0] || {}).title) + '">' + esc(id) + "</a>"; }).join(" ");
-  if (PUBLIC) h += '<div class="hmeta"><div class="title">' + esc(t("public.title")) + '</div><div class="faint mono">' + esc(t("header.generated")) + " " + esc(localTime(DATA.generatedAt)) + "</div></div>";
+  if (PUBLIC) h += '<div class="hmeta"><div class="title">' + esc(t("public.title")) + "</div>" + versionChip() + "</div>";
   else {
     h += '<div class="hmeta"><div class="title">' + esc(m.title) + ' · ' + esc(t("header.criteria", { met: m.criteriaMet, total: m.criteriaTotal })) + "</div>";
     h += '<div class="dim">' + (capped ? esc(t("header.cappedBy")) + " " + capped + " · " : "") +
       '<span title="' + esc(t("header.fromScriptsTip", { script: DATA.sourcesRatio.script, judged: DATA.sourcesRatio.judged })) + '">' + esc(t("header.fromScripts", { pct: DATA.sourcesRatio.scriptPct })) + "</span></div>";
-    h += '<div class="faint mono">' + esc(t("header.generated")) + " " + esc(localTime(DATA.generatedAt)) + " · " + esc((DATA.repoHead.sha || "").slice(0, 9)) + "</div></div>";
+    h += versionChip() + "</div>";
   }
   h += '<div class="spacer"></div><div class="pillars">';
   PILLARS.forEach(function (k, i) {
@@ -454,12 +489,11 @@ function buildGraph() {
   var facets = DATA.facets.slice().sort(function (a, b) { return a.index - b.index; }), capsBy = {}, byId = {}, edges = [], all = [], l1s = [];
   ((DATA.capabilities || {}).facets || []).forEach(function (f) { capsBy[f.facet] = f; });
   facets.forEach(function (f, idx) {
-    var cf = capsBy[f.id] || { nodes: [], faq: [] }, faqByNode = {};
-    (cf.faq || []).forEach(function (q) { if (q.node) (faqByNode[q.node] = faqByNode[q.node] || []).push(q); });
-    var l1 = { id: f.id, depth: 1, facet: f.id, children: [], desc: [], x: 0, y: 0, faqs: (cf.faq || []).filter(function (q) { return !q.node; }) };
+    var cf = capsBy[f.id] || { nodes: [], faq: [] };
+    var l1 = { id: f.id, depth: 1, facet: f.id, children: [], desc: [], x: 0, y: 0, faqs: (cf.faq || []).slice() };
     byId[f.id] = l1; l1s.push(l1);
     function mk(n, depth, parent) {
-      var o = { id: n.id, depth: depth, facet: f.id, parent: parent, title: n.title, titlePt: n.titlePt, subtitle: n.subtitle, subtitlePt: n.subtitlePt, exists: n.exists, evidence: n.evidence || [], faqs: (n.faq || []).concat(faqByNode[n.id] || []), children: [], x: 0, y: 0 };
+      var o = { id: n.id, depth: depth, facet: f.id, parent: parent, title: n.title, titlePt: n.titlePt, subtitle: n.subtitle, subtitlePt: n.subtitlePt, exists: n.exists, evidence: n.evidence || [], children: [], x: 0, y: 0 };
       byId[o.id] = o; all.push(o);
       (n.children || []).forEach(function (c) { if (depth < 4) o.children.push(mk(c, depth + 1, o)); });
       return o;
@@ -485,8 +519,7 @@ function buildGraph() {
   });
   FAQ = {};
   l1s.forEach(function (l) {
-    l.faqs.forEach(function (q) { FAQ[q.id] = { q: q, facet: l.id, node: "" }; });
-    l.desc.forEach(function (n) { n.faqs.forEach(function (q) { FAQ[q.id] = { q: q, facet: l.id, node: n.id }; }); });
+    l.faqs.forEach(function (q) { FAQ[q.id] = { q: q, facet: l.id, node: q.node || "" }; });
   });
   G = { l1: l1s, byId: byId, all: all, edges: edges };
 }
@@ -562,7 +595,6 @@ function drawScene() {
     if (n.exists === "partial") { c.beginPath(); c.arc(p.x, p.y, r, Math.PI / 2, Math.PI * 1.5); c.closePath(); c.fillStyle = col; c.fill(); }
     var sc = (DATA.nodeScores || {})[n.id];
     if (sc != null && !caps) { c.beginPath(); c.arc(p.x, p.y, r + 3, -Math.PI / 2, -Math.PI / 2 + sc / 100 * 6.2832); c.strokeStyle = bandHex(sc); c.lineWidth = 1.6; c.stroke(); }
-    if (caps && n.faqs.length) { c.beginPath(); c.arc(p.x, p.y, r + 3.8, 0, 6.2832); c.strokeStyle = "rgba(129,140,248,.95)"; c.lineWidth = 1.4; c.stroke(); }
     c.restore();
     if ((focus === n.facet && S > 1.15 && (n.depth === 2 || chain)) || isSpot) {
       var left = Math.cos(n.angle) < 0, txt = tx(n, "title"); if (txt.length > 26) txt = txt.slice(0, 25) + "…";
@@ -638,11 +670,13 @@ function showTip(h, ev) {
 
 /* ---------- selection (one place: canvas, table, callouts, crumbs, queue and deep links all call it) ---------- */
 function clearSel() { state.node = ""; state.crit = ""; state.item = ""; state.faq = ""; }
-function select(kind, id, faq) {
+function select(kind, id) {
   if (!G) buildGraph();
+  if (kind === "node" && state.view === "faq" && G.byId[id]) { kind = "facet"; id = G.byId[id].facet; } /* only-FAQ view: the sub-items are not shown */
   if (kind === "root") { state.facet = ""; state.qfacet = ""; clearSel(); }
-  else if (kind === "facet") { state.facet = id; state.qfacet = id; clearSel(); state.faq = faq || ""; }
-  else if (kind === "node" && G.byId[id]) { state.facet = G.byId[id].facet; clearSel(); state.node = id; state.faq = faq || ""; }
+  else if (kind === "facet") { state.facet = id; state.qfacet = id; clearSel(); }
+  else if (kind === "faq" && FAQ[id]) { state.facet = FAQ[id].facet; state.qfacet = state.facet; clearSel(); state.faq = id; }
+  else if (kind === "node" && G.byId[id]) { state.facet = G.byId[id].facet; clearSel(); state.node = id; }
   else if (kind === "crit" && critById(id)) { var c = critById(id); state.facet = c.facet; clearSel(); state.crit = id; state.node = c.node || ""; }
   else if (kind === "item" && itemById(id)) { var it = itemById(id); state.facet = it.facet; clearSel(); state.item = id; }
   CV.preview = "";
@@ -658,7 +692,7 @@ function stepFacet(dir) {
   select("facet", ids[at < 0 ? (dir > 0 ? 0 : ids.length - 1) : (at + dir + ids.length) % ids.length]);
 }
 function escapeLevel() {
-  if (state.faq && !state.node) state.faq = "";
+  if (state.faq) { state.faq = ""; renderSelection(); return; }
   if (state.item || state.crit || state.node) { clearSel(); renderSelection(); }
   else if (state.facet) select("root");
 }
@@ -675,11 +709,16 @@ function renderToolbar() {
       '</button><button type="button" data-sim class="' + (SIM.on ? "on" : "") + '">⚗ ' + esc(t("sim.toggle")) + "</button>";
   }
   h += '</div><div class="tbgroup legend faint"><span>● ' + esc(t("exists.present")) + "</span><span>◐ " + esc(t("exists.partial")) + "</span><span>○ " + esc(t("exists.absent")) + "</span><span>◌ " + esc(t("exists.unverified")) + "</span>" +
-    (caps ? '<span style="color:#a5b4fc">◎ ' + esc(t("faq.halo")) + "</span>" : "") + '</div><div class="spacer"></div><div class="tbgroup"><button type="button" data-export="json">⤓ ' + esc(t("export.json")) + '</button></div>' + (PUBLIC ? "" : '<div class="tbgroup"><button type="button" data-export="md">⧉ ' + esc(t("export.md")) + "</button></div>");
+    '</div>' + (caps ? viewSelect() : "") + '<div class="spacer"></div><div class="tbgroup"><button type="button" data-export="json">⤓ ' + esc(t("export.json")) + '</button></div>' + (PUBLIC ? "" : '<div class="tbgroup"><button type="button" data-export="md">⧉ ' + esc(t("export.md")) + "</button></div>");
   $("toolbar").innerHTML = h;
 }
+function viewSelect() {
+  return '<div class="tbgroup"><label class="faint">' + esc(t("view.label")) + ' <select id="fView">' + ["all", "faq", "nofaq"].map(function (v) {
+    return '<option value="' + v + '"' + (state.view === v ? " selected" : "") + ">" + esc(t("view." + v)) + "</option>";
+  }).join("") + "</select></label></div>";
+}
 function renderQuick() {
-  var el = $("quick"), on = state.pillar === "capabilities"; el.hidden = !on; if (!on) return;
+  var el = $("quick"), on = state.pillar === "capabilities" && state.view !== "nofaq"; el.hidden = !on; if (!on) return;
   el.innerHTML = '<span class="faint">' + esc(t("faq.quick")) + "</span> " + ((DATA.capabilities || {}).quickFaqs || []).map(function (q) { return '<button type="button" data-qfaq="' + esc(q.faq) + '">' + esc(tx(q, "label")) + "</button>"; }).join(" ");
 }
 function renderSim() {
@@ -690,20 +729,53 @@ function renderSim() {
 /* ---------- callouts: the nodes of the focused (or hovered) facet, beside the canvas ---------- */
 function renderCallouts() {
   var fid = state.facet || CV.preview, L = $("calL"), R = $("calR");
-  if (!fid || !G.byId[fid]) { L.innerHTML = ""; R.innerHTML = ""; return; }
-  var l = G.byId[fid], caps = state.pillar === "capabilities", col = nodeColor(fid), left = [], right = [];
+  if (!fid || !G.byId[fid]) { L.innerHTML = ""; R.innerHTML = ""; fitCallouts(); return; }
+  var l = G.byId[fid], col = nodeColor(fid), left = [], right = [], onlyFaq = state.pillar === "capabilities" && state.view === "faq", list;
+  function card(n) {
+    return '<div class="ccard' + (state.node === n.id ? " sel" : "") + '" data-node="' + esc(n.id) + '" data-sel="node:' + esc(n.id) + '" style="border-left-color:' + esc(col) + '"><div class="ct"><span class="ex ex-' + n.exists + '" title="' + esc(t("exists." + n.exists)) + '">' +
+      exMark(n.exists) + '</span><span class="ttl">' + esc(tx(n, "title")) + "</span></div>" +
+      '<div class="cs faint">' + esc(t("exists." + n.exists)) + (n.evidence.length ? " · " + esc(t("callout.evidence", { n: n.evidence.length })) : "") + "</div></div>";
+  }
+  function qcard(q) {
+    return '<div class="ccard' + (state.faq === q.id ? " sel" : "") + '" data-sel="faq:' + esc(q.id) + '" style="border-left-color:' + esc(col) + '"><div class="ct"><span class="ex">?</span><span class="ttl">' + esc(tx(q, "question")) + "</span></div></div>";
+  }
+  if (onlyFaq) { list = l.faqs; list.forEach(function (q, i) { (i < Math.ceil(list.length / 2) ? left : right).push(q); }); L.innerHTML = left.map(qcard).join(""); R.innerHTML = right.map(qcard).join(""); fitCallouts(); return; }
   var byX = l.desc.slice().sort(function (a, b) { return a.x - b.x; }), half = Math.floor(byX.length / 2);
   byX.forEach(function (n, i) { (i < half ? left : right).push(n); });
   left.sort(function (a, b) { return a.y - b.y; }); right.sort(function (a, b) { return a.y - b.y; });
-  function card(n) {
-    return '<div class="ccard' + (state.node === n.id ? " sel" : "") + '" data-node="' + esc(n.id) + '" data-sel="node:' + esc(n.id) + '" style="border-left-color:' + esc(col) + '"><div class="ct"><span class="ex ex-' + n.exists + '" title="' + esc(t("exists." + n.exists)) + '">' +
-      ({ present: "●", partial: "◐", absent: "○", unverified: "◌" }[n.exists]) + '</span><span class="ttl">' + esc(tx(n, "title")) + "</span>" + (caps && n.faqs.length ? '<span class="chip faqc" title="' + esc(t("inspector.faqs")) + '">?</span>' : "") + "</div>" +
-      '<div class="cs faint">' + esc(t("exists." + n.exists)) + (n.evidence.length ? " · " + esc(t("callout.evidence", { n: n.evidence.length })) : "") + "</div></div>";
-  }
   L.innerHTML = left.map(card).join(""); R.innerHTML = right.map(card).join("");
+  fitCallouts();
+}
+/* callouts never scroll: denser cards first, then pages (shared by both sides) */
+var CPG = { fid: "", sel: "", page: 0 };
+function usedH(c) { var h = 0, n = 0, i; for (i = 0; i < c.children.length; i++) { if (c.children[i].classList.contains("pgx")) continue; h += c.children[i].offsetHeight; n++; } return h + 6 * Math.max(0, n - 1); }
+function fitCallouts() {
+  var L = $("calL"), R = $("calR"), old = $("cpager"), i;
+  if (old) old.remove();
+  [L, R].forEach(function (c) { c.classList.remove("tight"); for (i = 0; i < c.children.length; i++) c.children[i].classList.remove("pgx"); });
+  if (getComputedStyle(L).position === "static" || (!L.children.length && !R.children.length)) return;
+  function over() { return usedH(L) > L.clientHeight || usedH(R) > R.clientHeight; }
+  if (!over()) return;
+  L.classList.add("tight"); R.classList.add("tight");
+  if (!over()) return;
+  var one = 1, fid = state.facet || CV.preview, sel = state.node || state.faq, cap, np, pg;
+  [L, R].forEach(function (c) { for (i = 0; i < c.children.length; i++) one = Math.max(one, c.children[i].offsetHeight); });
+  cap = Math.max(1, Math.floor((L.clientHeight - 36 + 6) / (one + 6)));
+  np = Math.max(Math.ceil(L.children.length / cap), Math.ceil(R.children.length / cap), 1);
+  if (CPG.fid !== fid) { CPG.fid = fid; CPG.page = 0; CPG.sel = ""; }
+  if (sel && CPG.sel !== sel) { CPG.sel = sel; [L, R].forEach(function (c) { for (i = 0; i < c.children.length; i++) if (c.children[i].classList.contains("sel")) CPG.page = Math.floor(i / cap); }); }
+  CPG.page = Math.max(0, Math.min(np - 1, CPG.page));
+  [L, R].forEach(function (c) { for (i = 0; i < c.children.length; i++) c.children[i].classList.toggle("pgx", Math.floor(i / cap) !== CPG.page); });
+  pg = document.createElement("div"); pg.id = "cpager"; pg.className = "cpager";
+  pg.innerHTML = '<button type="button" class="mini" data-cpg="-1"' + (CPG.page ? "" : " disabled") + ' aria-label="' + esc(t("pager.prev")) + '">‹</button><span class="mono">' + esc(t("pager.page", { p: CPG.page + 1, n: np })) +
+    '</span><button type="button" class="mini" data-cpg="1"' + (CPG.page < np - 1 ? "" : " disabled") + ' aria-label="' + esc(t("pager.next")) + '">›</button>';
+  $("cwrap").appendChild(pg);
 }
 
-/* ---------- inspector ---------- */
+/* ---------- inspector ----------
+   Rule (owner 2026-12-12): the inspector never shows a scrollbar. A builder returns { key, head, secs }: the head stays on screen, every
+   section is a tab, and a section that still does not fit the height the panel really has is cut into pages (a sentence or a row is
+   never split). FAQ exist on facets only: a question is a selection level of its own (state.faq), shown as the last tab of its facet. */
 function pathList(arr) {
   return (arr || []).map(function (p) {
     return "<div>" + (/^https?:/.test(p) ? '<a href="' + esc(p) + '" target="_blank" rel="noopener">' + esc(p.replace(/^https?:\/\//, "")) + "</a>" : (DATA.localRoot ? '<a class="mono" href="' + esc(DATA.localRoot + "/" + p) + '" target="_blank" rel="noopener">' + esc(p) + "</a>" : '<span class="mono">' + esc(p) + "</span>") + ' <button type="button" class="mini" data-copy="' + esc(p) + '">' + esc(t("inspector.copy")) + "</button>") + "</div>";
@@ -715,6 +787,7 @@ function crumbs() {
   var n = state.node && G.byId[state.node], chain = [];
   while (n && n.depth >= 2) { chain.unshift(n); n = n.parent; }
   chain.forEach(function (y) { parts.push(["node", y.id, tx(y, "title")]); });
+  if (state.faq && FAQ[state.faq]) parts.push(["faq", state.faq, tx(FAQ[state.faq].q, "question").slice(0, 60)]);
   if (state.crit) parts.push(["crit", state.crit, state.crit]);
   if (state.item) { var it = itemById(state.item); parts.push(["item", state.item, it ? it.title.slice(0, 40) : state.item]); }
   return '<nav class="crumbs">' + parts.map(function (p, i) { return i === parts.length - 1 ? "<b>" + esc(p[2]) + "</b>" : '<a href="#" data-sel="' + p[0] + ":" + esc(p[1]) + '">' + esc(p[2]) + "</a>"; }).join(" / ") + "</nav>";
@@ -723,92 +796,169 @@ function stateIcon(c) {
   var ic = '<span class="st-' + c.state + '" title="' + esc(t("state." + c.state)) + '">' + STATE_ICON[c.state] + "</span>";
   return SIM.on ? '<button type="button" class="mini" data-cycle="' + esc(c.id) + '" title="' + esc(t("sim.hint")) + '">' + ic + "</button>" : ic;
 }
-function critTable(list) {
-  if (!list.length) return '<div class="dim">' + esc(t("inspector.noCriteria")) + "</div>";
-  return '<table class="ct2"><tr><th>#</th><th></th><th></th><th>' + esc(t("inspector.weight")) + "</th><th>" + esc(t("inspector.judgedBy")) + "</th><th></th></tr>" + list.map(function (c) {
-    return '<tr><td class="mono"><a href="#" data-sel="crit:' + esc(c.id) + '">' + esc(c.id) + "</a></td><td>" + esc(c.title) + "</td><td>" + stateIcon(c) + (c.blocking ? ' <span title="' + esc(t("inspector.blocking")) + '">🔒</span>' : "") + '</td><td class="mono">' + c.weight + "</td><td>" + esc(c.judgedBy) + '</td><td class="dim">' + esc(c.detail || "") + "</td></tr>";
-  }).join("") + "</table>";
+function critRow(c) {
+  return '<tr><td class="mono"><a href="#" data-sel="crit:' + esc(c.id) + '">' + esc(c.id) + "</a></td><td>" + (c.ownerQuestion ? "❓ " : "") + esc(tx(c, "title")) + "</td><td>" + stateIcon(c) + (c.blocking ? ' <span title="' + esc(t("inspector.blocking")) + '">🔒</span>' : "") + '</td><td class="mono">' + c.weight + "</td><td>" + esc(c.judgedBy) + "</td></tr>" + (c.detail ? '<tr class="cd"><td></td><td colspan="4" class="dim"><div class="clamp2" title="' + esc(c.detail) + '">' + esc(c.detail) + "</div></td></tr>" : "");
+}
+function critTable(rows) {
+  return '<table class="ct2"><tr><th>#</th><th></th><th></th><th>' + esc(t("inspector.weight")) + "</th><th>" + esc(t("inspector.judgedBy")) + "</th></tr>" + rows.map(critRow).join("") + "</table>";
 }
 function itemRow(it) { return '<div class="irow" data-sel="item:' + esc(it.id) + '"><span>' + (KIND_ICON[it.kind] || "•") + "</span><span>" + esc(it.title) + "</span>" + (it.severity ? '<span class="chip sev-' + it.severity + '">' + it.severity + "</span>" : "") + "</div>"; }
-function faqBlock(q, open) {
-  var pr = q.proof || { state: "pending", files: [] }, st = (state.lang === "pt" && q.stepsPt && q.stepsPt.length) ? q.stepsPt : q.steps, op = (state.lang === "pt" && q.optionsPt && q.optionsPt.length) ? q.optionsPt : q.options;
-  var badge = pr.state === "proven" ? '<span class="chip proof ok" title="' + esc(pr.files.join("\n")) + '">✓ ' + esc(t("faq.provenBy", { n: pr.files.length })) + "</span>" :
+function exMark(x) { return { present: "●", partial: "◐", absent: "○", unverified: "◌" }[x]; }
+function nodeRow(n) { return '<div class="irow" data-sel="node:' + esc(n.id) + '"><span class="ex-' + n.exists + '">' + exMark(n.exists) + "</span><span>" + esc(tx(n, "title")) + "</span></div>"; }
+function proofBadge(q) {
+  var pr = q.proof || { state: "pending", files: [] };
+  return pr.state === "proven" ? '<span class="chip proof ok" title="' + esc(pr.files.join("\n")) + '">✓ ' + esc(t("faq.provenBy", { n: pr.files.length })) + "</span>" :
     pr.state === "unproven" ? '<span class="chip proof bad" title="' + esc((pr.missing || []).join("\n")) + '">✕ ' + esc(t("faq.unproven")) + "</span>" : '<span class="chip draft">… ' + esc(t("faq.pendingShort")) + "</span>";
-  var body;
-  if (q.answer == null) body = '<div class="dim">' + esc(t("faq.pending")) + "</div>" + pathList(q.answerSources);
-  else body = "<div>" + esc(tx(q, "answer")) + "</div>" + (st && st.length ? '<div class="lab">' + esc(t("faq.steps")) + "</div><ol>" + st.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ol>" : "") +
-    (op && op.length ? '<div class="lab">' + esc(t("faq.options")) + "</div><ul>" + op.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : "") +
-    (q.snippet ? '<pre class="snip">' + esc(q.snippet) + '</pre><button type="button" class="mini" data-copyfaq="' + esc(q.id) + '">' + esc(t("faq.copy")) + "</button>" : "") +
-    (pr.files.length ? '<details class="proofs"><summary>' + esc(t("faq.provenBy", { n: pr.files.length })) + "</summary>" + pathList(pr.files) + "</details>" : "");
-  return '<details class="faq" id="faq-' + esc(q.id) + '"' + (open ? " open" : "") + "><summary>" + esc(tx(q, "question")) + " " + badge + "</summary>" + body + "</details>";
 }
-function faqsHtml(list, openId) {
-  if (!list.length) return "";
-  return '<div class="lab">' + esc(t("inspector.faqs")) + "</div>" + list.map(function (q) { return faqBlock(q, q.id === openId || list.length === 1); }).join("");
+function faqRow(q) { return '<div class="irow faqrow" data-sel="faq:' + esc(q.id) + '"><span class="mono">?</span><span>' + esc(tx(q, "question")) + "</span>" + proofBadge(q) + "</div>"; }
+function joinAll(a) { return a.join(""); }
+function chunk(s) {
+  if (s.length <= 260) return [s];
+  var w = s.split(" "), out = [], cur = "";
+  w.forEach(function (x) { if (cur && (cur + " " + x).length > 200) { out.push(cur); cur = x; } else cur = cur ? cur + " " + x : x; });
+  if (cur) out.push(cur);
+  return out;
 }
-function allFaqsOf(fid) { var l = G.byId[fid], out = l.faqs.slice(); l.desc.forEach(function (n) { out = out.concat(n.faqs); }); return out; }
+function sentences(text) {
+  var bits = String(text == null ? "" : text).split(/([.!?…]+\s+)/), out = [], cur = "", res = [];
+  bits.forEach(function (b, i) { cur += b; if (i % 2 === 1) { out.push(cur.trim()); cur = ""; } });
+  if (cur.trim()) out.push(cur.trim());
+  out.forEach(function (x) { res = res.concat(chunk(x)); });
+  return res;
+}
+
 function milestoneInspector() {
   var m = V.m, caps = state.pillar === "capabilities";
   if (caps) {
-    var cov = (DATA.capabilities || {}).coverage || {};
-    return "<h3>" + esc(t("pillar.capabilities")) + '</h3><div class="dim">' + esc(t("ring.coverage")) + "</div><table>" + G.l1.map(function (l) {
-      var f = facetById(l.id), c = cov[l.id] || {}; return '<tr class="facet" data-sel="facet:' + esc(l.id) + '"><td><span class="dot" style="background:' + esc(lensColor(f.lens)) + '"></span><b>' + esc(f.word) + "</b></td><td>" + esc(tx(f, "title")) + '</td><td class="mono">' + (c.covered != null ? c.covered + "/" + c.nodes : "–") + '</td><td class="mono">' + (c.pct == null ? "–" : c.pct + "%") + "</td><td>" + allFaqsOf(l.id).length + " ?</td></tr>";
-    }).join("") + "</table>";
+    var cov = (DATA.capabilities || {}).coverage || {}, showQ = state.view !== "nofaq";
+    return { key: "root:caps", head: "<h3>" + esc(t("pillar.capabilities")) + '</h3><div class="dim">' + esc(t("ring.coverage")) + "</div>", secs: [{ l: t("ring.coverage"), cnt: 1, items: G.l1.map(function (l) {
+      var f = facetById(l.id), c = cov[l.id] || {};
+      return '<tr class="facet" data-sel="facet:' + esc(l.id) + '"><td><span class="dot" style="background:' + esc(lensColor(f.lens)) + '"></span><b>' + esc(f.word) + "</b></td><td>" + esc(tx(f, "title")) + '</td><td class="mono">' + (c.covered != null ? c.covered + "/" + c.nodes : "–") + '</td><td class="mono">' + (c.pct == null ? "–" : c.pct + "%") + "</td>" + (showQ ? "<td>" + l.faqs.length + " ?</td>" : "") + "</tr>";
+    }), wrap: function (a) { return "<table>" + a.join("") + "</table>"; } }] };
   }
   var capped = m.blockingRed.map(function (id) { return '<a href="#" data-sel="crit:' + esc(id) + '">' + esc(id) + "</a>"; }).join(" "), oldest = ownerItems().slice().sort(function (a, b) { return (a.openedAt || "9999") < (b.openedAt || "9999") ? -1 : 1; }).slice(0, 5);
-  return "<h3>" + esc(m.title) + ' <span class="mono ' + band(m.readiness) + '">' + (m.readiness == null ? "–" : m.readiness + "%") + (m.capped ? " 🔒" : "") + '</span></h3><div class="dim">' + esc(t("header.criteria", { met: m.criteriaMet, total: m.criteriaTotal })) + "</div>" +
-    (capped ? "<div>" + esc(t("header.cappedBy")) + " " + capped + "</div>" : "") + '<div class="dim">' + esc(t("header.fromScripts", { pct: DATA.sourcesRatio.scriptPct })) + "</div>" +
-    '<div class="lab">' + esc(t("inspector.oldestOwner")) + "</div>" + (oldest.length ? oldest.map(itemRow).join("") : '<div class="dim">' + esc(t("waiting.none")) + "</div>");
+  var head = "<h3>" + esc(m.title) + ' <span class="mono ' + band(m.readiness) + '">' + (m.readiness == null ? "–" : m.readiness + "%") + (m.capped ? " 🔒" : "") + '</span></h3><div class="dim">' + esc(t("header.criteria", { met: m.criteriaMet, total: m.criteriaTotal })) + "</div>" +
+    (capped ? "<div>" + esc(t("header.cappedBy")) + " " + capped + "</div>" : "") + '<div class="dim">' + esc(t("header.fromScripts", { pct: DATA.sourcesRatio.scriptPct })) + "</div>";
+  var sec = oldest.length ? { l: t("inspector.oldestOwner"), n: oldest.length, cnt: 1, items: oldest, wrap: function (a) { return a.map(itemRow).join(""); } } : { l: t("inspector.oldestOwner"), items: ['<div class="dim">' + esc(t("waiting.none")) + "</div>"], wrap: function (a) { return a[0]; }, per: 1 };
+  return { key: "root:evo", head: head, secs: [sec] };
 }
 function facetInspector() {
-  var f = vfacet(state.facet), caps = state.pillar === "capabilities", l = G.byId[state.facet];
-  var h = "<h3>" + esc(f.word) + " · " + esc(tx(f, "title")) + "</h3><div class=\"dim\">" + esc(tx(f, "summary")) + "</div>" + (f.focusNote ? '<div class="note">' + esc(tx(f, "focusNote")) + "</div>" : "");
+  var f = vfacet(state.facet), caps = state.pillar === "capabilities", l = G.byId[state.facet], secs = [], view = state.view;
+  var head = "<h3>" + esc(f.word) + " · " + esc(tx(f, "title")) + "</h3><div class=\"dim\">" + esc(tx(f, "summary")) + "</div>" + (f.focusNote ? '<div class="note">' + esc(tx(f, "focusNote")) + "</div>" : "");
   if (caps) {
     var cv = coverageOf(f.id);
-    h += '<div class="lab">' + esc(t("ring.coverage")) + '</div><div class="mono">' + cv.covered + "/" + cv.nodes + " · " + (cv.pct == null ? "–" : cv.pct + "%") + "</div>" +
-      '<div class="lab">' + esc(t("inspector.nodes")) + "</div>" + l.desc.map(function (n) { return '<div class="irow" data-sel="node:' + esc(n.id) + '"><span class="ex-' + n.exists + '">' + ({ present: "●", partial: "◐", absent: "○", unverified: "◌" }[n.exists]) + "</span><span>" + esc(tx(n, "title")) + "</span>" + (n.faqs.length ? '<span class="chip faqc">?</span>' : "") + "</div>"; }).join("") +
-      faqsHtml(allFaqsOf(f.id), state.faq);
-    return h;
+    if (view !== "faq") {
+      head += '<div class="dim">' + esc(t("ring.coverage")) + ' <span class="mono">' + cv.covered + "/" + cv.nodes + " · " + (cv.pct == null ? "–" : cv.pct + "%") + "</span></div>";
+      if (l.desc.length) secs.push({ l: t("inspector.nodes"), n: l.desc.length, cnt: 1, items: l.desc, wrap: function (a) { return a.map(nodeRow).join(""); } });
+    }
+    if (view !== "nofaq" && l.faqs.length) secs.push({ l: t("faq.tab"), n: l.faqs.length, cnt: 1, items: l.faqs, wrap: function (a) { return a.map(faqRow).join(""); } });
+    if (!secs.length) secs.push({ l: t("inspector.nodes"), items: ["<div class=\"dim\">–</div>"], wrap: function (a) { return a[0]; }, per: 1 });
+    return { key: "facet:" + f.id + ":" + view, head: head, secs: secs };
   }
-  h += '<div class="big mono ' + band(f.readiness) + '">' + (f.readiness == null ? "–" : f.readiness + "%") + (f.capped ? ' <span title="' + esc(t("lock.tip")) + '">🔒</span>' : "") + ' <span class="' + (f.trend > 0 ? "good" : "bad") + '">' + trendText(f.trend) + "</span></div>" +
-    '<div class="lab">' + esc(t("inspector.criteria")) + "</div>" + critTable(V.criteria.filter(function (c) { return c.facet === f.id; }));
-  var items = DATA.pending.filter(function (i) { return i.facet === f.id; }), kinds = ["bug", "error", "gap", "partial", "task", "decision", "criterion", "boundary"];
-  h += '<div class="lab">' + esc(t("inspector.pending")) + " (" + items.length + ")</div>" + (items.length ? "" : '<div class="dim">' + esc(t("inspector.noPending")) + "</div>");
-  kinds.forEach(function (k) {
-    var list = items.filter(function (i) { return i.kind === k; }).sort(sortItems);
-    if (list.length) h += '<div class="faint">' + KIND_ICON[k] + " " + esc(t("kind." + k)) + " (" + list.length + ")</div>" + list.slice(0, 8).map(itemRow).join("") + (list.length > 8 ? '<div class="faint">+' + (list.length - 8) + "</div>" : "");
-  });
-  return h;
+  head += '<div class="big mono ' + band(f.readiness) + '">' + (f.readiness == null ? "–" : f.readiness + "%") + (f.capped ? ' <span title="' + esc(t("lock.tip")) + '">🔒</span>' : "") + ' <span class="' + (f.trend > 0 ? "good" : "bad") + '">' + trendText(f.trend) + "</span></div>";
+  var crit = V.criteria.filter(function (c) { return c.facet === f.id; }), items = DATA.pending.filter(function (i) { return i.facet === f.id; }), kinds = ["bug", "error", "gap", "partial", "task", "decision", "criterion", "boundary"];
+  items.sort(function (a, b) { return (kinds.indexOf(a.kind) - kinds.indexOf(b.kind)) || sortItems(a, b); });
+  secs.push(crit.length ? { l: t("inspector.criteria"), n: crit.length, cnt: 1, items: crit, wrap: critTable } : { l: t("inspector.criteria"), items: ['<div class="dim">' + esc(t("inspector.noCriteria")) + "</div>"], wrap: function (a) { return a[0]; }, per: 1 });
+  secs.push(items.length ? { l: t("inspector.pending"), n: items.length, cnt: 1, items: items, wrap: function (a) { return a.map(itemRow).join(""); } } : { l: t("inspector.pending"), items: ['<div class="dim">' + esc(t("inspector.noPending")) + "</div>"], wrap: function (a) { return a[0]; }, per: 1 });
+  return { key: "facet:" + f.id + ":evo", head: head, secs: secs };
 }
 function nodeInspector() {
-  var n = G.byId[state.node], caps = state.pillar === "capabilities", h = "<h3>" + esc(tx(n, "title")) + ' <span class="chip">' + esc(t("exists." + n.exists)) + "</span></h3>" + (n.subtitle ? '<div class="dim">' + esc(tx(n, "subtitle")) + "</div>" : "");
-  h += '<div class="lab">' + esc(t("inspector.evidence")) + "</div>" + (n.evidence.length ? pathList(n.evidence) : '<div class="dim">–</div>');
-  var cs = V.criteria.filter(function (c) { return c.node === n.id; });
-  if (cs.length) h += '<div class="lab">' + esc(t("inspector.criteria")) + "</div>" + critTable(cs);
-  if (n.children.length) h += '<div class="lab">' + esc(t("inspector.nodes")) + "</div>" + n.children.map(function (c) { return '<div class="irow" data-sel="node:' + esc(c.id) + '"><span class="ex-' + c.exists + '">' + ({ present: "●", partial: "◐", absent: "○", unverified: "◌" }[c.exists]) + "</span><span>" + esc(tx(c, "title")) + "</span></div>"; }).join("");
-  if (caps) h += faqsHtml(n.faqs, state.faq);
-  return h;
+  var n = G.byId[state.node], secs = [], cs = V.criteria.filter(function (c) { return c.node === n.id; });
+  var head = "<h3>" + esc(tx(n, "title")) + ' <span class="chip">' + esc(t("exists." + n.exists)) + "</span></h3>" + (n.subtitle ? '<div class="dim">' + esc(tx(n, "subtitle")) + "</div>" : "");
+  secs.push(n.evidence.length ? { l: t("inspector.evidence"), n: n.evidence.length, cnt: 1, items: n.evidence, wrap: pathList } : { l: t("inspector.evidence"), items: ['<div class="dim">–</div>'], wrap: function (a) { return a[0]; }, per: 1 });
+  if (cs.length) secs.push({ l: t("inspector.criteria"), n: cs.length, cnt: 1, items: cs, wrap: critTable });
+  if (n.children.length) secs.push({ l: t("inspector.nodes"), n: n.children.length, cnt: 1, items: n.children, wrap: function (a) { return a.map(nodeRow).join(""); } });
+  return { key: "node:" + n.id, head: head, secs: secs };
+}
+function faqInspector() {
+  var q = FAQ[state.faq].q, st = (state.lang === "pt" && q.stepsPt && q.stepsPt.length) ? q.stepsPt : q.steps, op = (state.lang === "pt" && q.optionsPt && q.optionsPt.length) ? q.optionsPt : q.options, pr = q.proof || { state: "pending", files: [] }, secs = [];
+  var head = "<h3>" + esc(tx(q, "question")) + "</h3><div>" + proofBadge(q) + "</div>";
+  if (q.node && G.byId[q.node]) head += '<div class="dim">' + esc(t("faq.theme")) + ': <a href="#" data-sel="node:' + esc(q.node) + '">' + esc(tx(G.byId[q.node], "title")) + "</a></div>";
+  if (q.answer == null) secs.push({ l: t("faq.tabAnswer"), items: ['<div class="dim">' + esc(t("faq.pending")) + "</div>" + pathList(q.answerSources)], wrap: function (a) { return a[0]; }, per: 1 });
+  else secs.push({ l: t("faq.tabAnswer"), split: 1, items: sentences(tx(q, "answer")), wrap: function (a) { return "<div>" + a.map(esc).join(" ") + "</div>"; } });
+  if (st && st.length) secs.push({ l: t("faq.steps"), n: st.length, cnt: 1, items: st.map(function (x, i) { return { i: i, x: x }; }), wrap: function (a) { return '<ol start="' + (a[0].i + 1) + '">' + a.map(function (o) { return "<li>" + esc(o.x) + "</li>"; }).join("") + "</ol>"; } });
+  if (op && op.length) secs.push({ l: t("faq.options"), n: op.length, cnt: 1, items: op, wrap: function (a) { return "<ul>" + a.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>"; } });
+  if (q.snippet) secs.push({ l: t("faq.tabSnippet"), items: q.snippet.split("\n"), wrap: function (a) { return '<pre class="snip">' + esc(a.join("\n")) + '</pre><button type="button" class="mini" data-copyfaq="' + esc(q.id) + '">' + esc(t("faq.copy")) + "</button>"; } });
+  if (pr.files.length) secs.push({ l: t("faq.tabProof"), n: pr.files.length, cnt: 1, items: pr.files, wrap: pathList });
+  return { key: "faq:" + q.id, head: head, secs: secs };
+}
+function oqInspector(c) {
+  var q = c.ownerQuestion, a = q.answer, secs = [], blocks = [];
+  var head = "<h3>❓ " + esc(c.id) + " · " + esc(tx(c, "title")) + "</h3><div>" + stateIcon(c) + " " + esc(t("state." + c.state)) + (q.recheck ? " · " + esc(t("oq.recheck")) : "") + '</div><div class="note">' + esc(t("oq.howToRecheck", { id: c.id })) + "</div>";
+  if (a) { blocks.push("<div>" + esc(t("oq.verdict." + a.verdict)) + " · " + esc(tx(a, "summary")) + "</div>"); if (a.detail) blocks.push('<div class="dim">' + esc(tx(a, "detail")) + "</div>"); blocks.push('<div class="dim mono">' + esc(t("oq.answeredOn", { date: a.answeredOn, sha: (a.atCommit || "–").slice(0, 9) })) + "</div>"); }
+  else blocks.push('<div class="dim">' + esc(t("oq.unanswered")) + "</div>");
+  secs.push({ l: t("oq.answer"), items: blocks, wrap: joinAll });
+  secs.push((c.evidence || []).length ? { l: t("inspector.evidence"), n: c.evidence.length, cnt: 1, items: c.evidence, wrap: pathList } : { l: t("inspector.evidence"), items: ['<div class="dim">–</div>'], wrap: function (x) { return x[0]; }, per: 1 });
+  if ((q.history || []).length) secs.push({ l: t("oq.history"), n: q.history.length, cnt: 1, items: q.history.slice().reverse(), wrap: function (x) { return x.map(function (h) { return '<div class="dim mono">' + esc(h.answeredOn) + " · " + esc(t("oq.verdict." + h.verdict)) + (h.summary ? " · " + esc(h.summary) : "") + "</div>"; }).join(""); } });
+  return { key: "oq:" + c.id, head: head, secs: secs };
 }
 function critInspector() {
-  var c = critById(state.crit), v = Object.assign({}, c.verifier || {}); delete v.kind;
-  return "<h3>" + esc(c.id) + " · " + esc(c.title) + "</h3><div>" + stateIcon(c) + " " + esc(t("state." + c.state)) + (c.blocking ? " · 🔒 " + esc(t("inspector.blocking")) : "") + " · " + esc(t("inspector.weight")) + " " + c.weight + "</div>" +
-    '<div class="dim">' + esc(c.detail || "") + "</div>" + '<div class="lab">' + esc(t("inspector.verifier")) + '</div><div class="mono">' + esc(c.verifierKind) + '</div><pre class="snip">' + esc(JSON.stringify(v, null, 1)) + "</pre>" +
-    '<div class="lab">' + esc(t("inspector.judgedBy")) + "</div><div>" + esc(c.judgedBy) + " · " + esc(t("inspector.actor")) + " " + esc(c.actor || "–") + " · " + esc(t("inspector.checkedAt")) + " " + esc(c.checkedAt ? localTime(c.checkedAt) : "–") + "</div>" +
-    '<div class="lab">' + esc(t("inspector.evidence")) + "</div>" + ((c.evidence || []).length ? pathList(c.evidence) : '<div class="dim">–</div>') + (c.notes ? '<div class="lab">' + esc(t("inspector.whatToDo")) + "</div><div>" + esc(c.notes) + "</div>" : "");
+  var c = critById(state.crit);
+  if (c.ownerQuestion) return oqInspector(c);
+  var v = Object.assign({}, c.verifier || {}); delete v.kind;
+  var head = "<h3>" + esc(c.id) + " · " + esc(c.title) + "</h3><div>" + stateIcon(c) + " " + esc(t("state." + c.state)) + (c.blocking ? " · 🔒 " + esc(t("inspector.blocking")) : "") + " · " + esc(t("inspector.weight")) + " " + c.weight + "</div>";
+  var detail = ['<div class="dim">' + esc(c.detail || "") + "</div>", "<div>" + esc(c.judgedBy) + " · " + esc(t("inspector.actor")) + " " + esc(c.actor || "–") + " · " + esc(t("inspector.checkedAt")) + " " + esc(c.checkedAt ? localTime(c.checkedAt) : "–") + "</div>"];
+  if (c.notes) detail.push('<div class="lab">' + esc(t("inspector.whatToDo")) + "</div><div>" + esc(c.notes) + "</div>");
+  var secs = [{ l: t("inspector.detail"), items: detail, wrap: joinAll }, { l: t("inspector.verifier"), items: JSON.stringify(v, null, 1).split("\n"), wrap: function (a) { return '<div class="mono">' + esc(c.verifierKind) + '</div><pre class="snip">' + esc(a.join("\n")) + "</pre>"; } }];
+  secs.push((c.evidence || []).length ? { l: t("inspector.evidence"), n: c.evidence.length, cnt: 1, items: c.evidence, wrap: pathList } : { l: t("inspector.evidence"), items: ['<div class="dim">–</div>'], wrap: function (a) { return a[0]; }, per: 1 });
+  return { key: "crit:" + c.id, head: head, secs: secs };
 }
 function itemInspector() {
-  var it = itemById(state.item), b = it.blocker, src = it.url ? '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.source.ref) + "</a>" : '<span class="mono">' + esc(it.source.ref) + "</span>";
-  return "<h3>" + (KIND_ICON[it.kind] || "•") + " " + esc(it.title) + "</h3><div class=\"tags\">" + facetChip(it.facet) + '<span class="chip">' + esc(t("kind." + it.kind)) + '</span><span class="chip">' + esc(t("inspector.actor")) + " " + (it.actorInferred ? "~" : "") + esc(it.actor) + "</span>" +
-    (it.severity ? '<span class="chip sev-' + it.severity + '">' + it.severity + "</span>" : "") + "</div>" + (it.detail ? '<div class="dim" style="margin-top:8px">' + esc(it.detail) + "</div>" : "") +
-    (b ? '<div class="box blk"><div class="lab">🔒 ' + esc(t("inspector.blocker")) + "</div><b>" + esc(t("blocker." + b.type)) + "</b>" + (b.ref ? " · " + esc(b.ref) : "") + (b.since ? '<div class="faint">' + esc(t("inspector.since")) + " " + esc(b.since) + "</div>" : "") + (b.note ? "<div>" + esc(b.note) + "</div>" : "") + "</div>" : "") +
-    '<div class="lab">' + esc(t("inspector.source")) + "</div><div>" + src + "</div>" + (it.openedAt ? '<div class="faint">' + esc(t("inspector.opened")) + " " + esc(it.openedAt) + "</div>" : "");
+  var it = itemById(state.item), b = it.blocker, src = it.url ? '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.source.ref) + "</a>" : '<span class="mono">' + esc(it.source.ref) + "</span>", blocks = [];
+  var head = "<h3>" + (KIND_ICON[it.kind] || "•") + " " + esc(it.title) + "</h3><div class=\"tags\">" + facetChip(it.facet) + '<span class="chip">' + esc(t("kind." + it.kind)) + '</span><span class="chip">' + esc(t("inspector.actor")) + " " + (it.actorInferred ? "~" : "") + esc(it.actor) + "</span>" + (it.severity ? '<span class="chip sev-' + it.severity + '">' + it.severity + "</span>" : "") + "</div>";
+  if (it.detail) blocks.push('<div class="dim">' + esc(it.detail) + "</div>");
+  if (b) blocks.push('<div class="box blk"><div class="lab">🔒 ' + esc(t("inspector.blocker")) + "</div><b>" + esc(t("blocker." + b.type)) + "</b>" + (b.ref ? " · " + esc(b.ref) : "") + (b.since ? '<div class="faint">' + esc(t("inspector.since")) + " " + esc(b.since) + "</div>" : "") + (b.note ? "<div>" + esc(b.note) + "</div>" : "") + "</div>");
+  blocks.push('<div class="lab">' + esc(t("inspector.source")) + "</div><div>" + src + "</div>" + (it.openedAt ? '<div class="faint">' + esc(t("inspector.opened")) + " " + esc(it.openedAt) + "</div>" : ""));
+  return { key: "item:" + it.id, head: head, secs: [{ l: t("inspector.detail"), items: blocks, wrap: joinAll }] };
 }
+
+var IP = { secs: [], sec: 0, pg: 0, pages: [], keep: {}, key: "" }, IPAGER = 44;
 function renderInspector() {
   if (!G) buildGraph();
-  var body = state.item && itemById(state.item) ? itemInspector() : state.crit && critById(state.crit) ? critInspector() : state.node && G.byId[state.node] ? nodeInspector() : state.facet && G.byId[state.facet] ? facetInspector() : milestoneInspector();
-  $("insp").innerHTML = "<h2>" + esc(t("inspector.title")) + "</h2>" + crumbs() + '<div class="ibody">' + body + "</div>";
-  if (state.faq) { var el = $("faq-" + state.faq); if (el) el.open = true; }
+  var ins = state.item && itemById(state.item) ? itemInspector() : state.crit && critById(state.crit) ? critInspector() : state.faq && FAQ[state.faq] ? faqInspector() : state.node && G.byId[state.node] ? nodeInspector() : state.facet && G.byId[state.facet] ? facetInspector() : milestoneInspector();
+  IP.secs = ins.secs; IP.key = ins.key; IP.sec = Math.min(IP.keep[ins.key] || 0, ins.secs.length - 1); IP.pg = 0;
+  $("insp").innerHTML = "<h2>" + esc(t("inspector.title")) + "</h2>" + crumbs() + '<div class="ibody">' + ins.head + '</div><div class="itabs" id="itabs" role="tablist"></div><div class="ipb ibody" id="ipb"></div><div class="ipf" id="ipf"><button type="button" id="ipp" aria-label="' +
+    esc(t("pager.prev")) + '">‹</button><span class="mono" id="ipn"></span><button type="button" id="ipx" aria-label="' + esc(t("pager.next")) + '">›</button></div>';
+  ipaint();
 }
+/* the pages of one section for a body W px wide and H px tall; a sentence that is taller than the page is cut in two */
+function ipages(sec, W, H) {
+  var it = sec.items.slice(), out = [], i = 0, k, pr, w, h, j;
+  if (sec.per) { for (k = 0; k < it.length; k += sec.per) out.push(it.slice(k, k + sec.per)); return out.length ? out : [[]]; }
+  pr = document.createElement("div"); pr.className = "ipb ibody probe"; pr.style.width = W + "px"; $("insp").appendChild(pr);
+  function fits(a) { pr.innerHTML = sec.wrap(a); return pr.offsetHeight <= H; }
+  while (i < it.length) {
+    if (sec.split && typeof it[i] === "string" && !fits([it[i]]) && it[i].split(" ").length > 3) { w = it[i].split(" "); h = Math.ceil(w.length / 2); it.splice(i, 1, w.slice(0, h).join(" "), w.slice(h).join(" ")); continue; }
+    j = i + 1; while (j < it.length && fits(it.slice(i, j + 1))) j++;
+    out.push(it.slice(i, j)); i = j;
+  }
+  pr.remove();
+  return out.length ? out : [[]];
+}
+function ipaint() {
+  var ip = $("insp"), pb = $("ipb"), pf = $("ipf"), tb = $("itabs"), s = IP.secs[IP.sec];
+  if (!pb || ip.offsetParent === null) return;
+  tb.style.display = IP.secs.length > 1 ? "flex" : "none";
+  tb.innerHTML = IP.secs.map(function (x, i) { return '<button type="button" role="tab" aria-selected="' + (i === IP.sec) + '" data-itab="' + i + '" class="' + (i === IP.sec ? "on" : "") + '">' + esc(x.l) + (x.n != null ? " <b>" + x.n + "</b>" : "") + "</button>"; }).join("");
+  if (!s) { pb.innerHTML = ""; pf.style.display = "none"; return; }
+  var flow = getComputedStyle(ip).position === "static", fixed, H, W, pages;
+  pb.style.display = "none"; pf.style.display = "none"; fixed = ip.offsetHeight; pb.style.display = ""; W = pb.clientWidth;
+  H = flow ? 1e9 : Math.max(120, Math.max(280, window.innerHeight - 90) - fixed);
+  pages = ipages(s, W, H);
+  if (pages.length > 1) pages = ipages(s, W, H - IPAGER);
+  IP.pages = pages; IP.pg = Math.min(IP.pg, pages.length - 1); idraw();
+}
+function idraw() {
+  var s = IP.secs[IP.sec], pb = $("ipb"), pf = $("ipf"), T = IP.pages.length, a = 0, i;
+  var html = s.wrap(IP.pages[IP.pg]); pb.innerHTML = html == null ? "" : html;
+  pb.classList.toggle("over", pb.scrollHeight > pb.clientHeight + 1); /* last resort for a block that cannot be cut: a scrollbar beats clipped text */
+  pf.style.display = T > 1 ? "flex" : "none";
+  if (T < 2) return;
+  for (i = 0; i < IP.pg; i++) a += IP.pages[i].length;
+  $("ipn").textContent = s.cnt ? t("pager.range", { a: a + 1, b: a + IP.pages[IP.pg].length, n: s.items.length }) : t("pager.page", { p: IP.pg + 1, n: T });
+  $("ipp").disabled = !IP.pg; $("ipx").disabled = IP.pg >= T - 1;
+}
+function igo(d) { var T = IP.pages.length; if (T < 2) return; IP.pg = Math.max(0, Math.min(T - 1, IP.pg + d)); idraw(); }
 
 /* ---------- exports (the page never edits data: download or copy only) ---------- */
 function toast(msg) { var el = $("toast"); el.textContent = msg; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { el.hidden = true; }, 1600); }
@@ -852,7 +1002,7 @@ function initCanvas() {
   cv.addEventListener("click", function (ev) {
     var r = cv.getBoundingClientRect(), h = hitTest(ev.clientX - r.left, ev.clientY - r.top);
     if (!h) { escapeLevel(); return; }
-    if (h.l1) select(state.facet === h.id && !state.node && !state.crit && !state.item ? "root" : "facet", h.id); else select("node", h.id);
+    if (h.l1) select(state.facet === h.id && !state.node && !state.crit && !state.item && !state.faq ? "root" : "facet", h.id); else select("node", h.id);
   });
   document.addEventListener("mouseover", function (ev) {
     var el = ev.target.closest && ev.target.closest(".ccard"); if (!el || !G.byId[el.dataset.node]) return;
@@ -862,7 +1012,7 @@ function initCanvas() {
     var el = ev.target.closest && ev.target.closest(".ccard"); if (!el) return;
     setHover(null); if (!state.facet) setPreview("");
   });
-  window.addEventListener("resize", function () { if (state.pillar !== "philosophy" && resizeCanvas()) { camTarget(); drawNow(true); } });
+  window.addEventListener("resize", function () { if (state.pillar !== "philosophy") { if (resizeCanvas()) { camTarget(); drawNow(true); } fitCallouts(); ipaint(); } });
 }
 function renderEvo(all) {
   if (PUBLIC) { $("foot").hidden = true; return; }
@@ -877,6 +1027,7 @@ function renderAll() {
 function syncHash() {
   var parts = ["pillar=" + state.pillar];
   ["facet", "node", "crit", "item", "faq"].forEach(function (k) { if (state[k]) parts.push(k + "=" + encodeURIComponent(state[k])); });
+  if (state.view !== "all") parts.push("view=" + state.view);
   if (state.pillar === "philosophy" && state.axiom) parts.push("axiom=" + encodeURIComponent(state.axiom));
   try { history.replaceState(null, "", "#" + parts.join("&")); } catch (e) { /* ignore */ }
 }
@@ -892,11 +1043,18 @@ function readHash() {
   var cid = want.crit || want.criterion;
   if (cid && critById(cid)) { state.crit = cid; setFacet(critById(cid).facet); }
   if (want.item && itemById(want.item)) { state.item = want.item; state.open[want.item] = true; setFacet(itemById(want.item).facet); }
-  if (want.faq && FAQ[want.faq]) { state.faq = want.faq; if (!state.node && FAQ[want.faq].node) state.node = FAQ[want.faq].node; setFacet(FAQ[want.faq].facet); }
+  if (want.faq && FAQ[want.faq]) { state.faq = want.faq; setFacet(FAQ[want.faq].facet); }
+  state.view = want.view === "faq" || want.view === "nofaq" ? want.view : "all";
+  if (state.view === "faq") state.node = "";
 }
 
 document.addEventListener("click", function (ev) {
   var tg = ev.target, el;
+  if ((el = tg.closest("[data-vtip]"))) { var vt = $("vtip"); if (vt) vt.classList.toggle("open"); return; }
+  if ((el = tg.closest("[data-itab]"))) { IP.sec = +el.dataset.itab; IP.keep[IP.key] = IP.sec; IP.pg = 0; ipaint(); return; }
+  if (tg.closest("#ipp")) { igo(-1); return; }
+  if (tg.closest("#ipx")) { igo(1); return; }
+  if ((el = tg.closest("[data-cpg]"))) { CPG.page += +el.dataset.cpg; fitCallouts(); return; }
   if ((el = tg.closest("[data-copy]"))) { copyText(el.dataset.copy); return; }
   if ((el = tg.closest("[data-copyfaq]"))) { copyText(FAQ[el.dataset.copyfaq].q.snippet); return; }
   if ((el = tg.closest("[data-export]"))) { if (el.dataset.export === "json") downloadJson(); else copyText(markdownSummary()); return; }
@@ -905,7 +1063,7 @@ document.addEventListener("click", function (ev) {
   if (tg.closest("[data-simreset]")) { SIM.over = {}; renderAll(); return; }
   if ((el = tg.closest("[data-mode]"))) { state.mode = el.dataset.mode; renderToolbar(); drawNow(); return; }
   if ((el = tg.closest("[data-lens]"))) { state.lens = el.dataset.lens; renderToolbar(); drawNow(); return; }
-  if ((el = tg.closest("[data-qfaq]"))) { var r = FAQ[el.dataset.qfaq]; if (r) { if (r.node) select("node", r.node, el.dataset.qfaq); else select("facet", r.facet, el.dataset.qfaq); } return; }
+  if ((el = tg.closest("[data-qfaq]"))) { var r = FAQ[el.dataset.qfaq]; if (r) select("faq", el.dataset.qfaq); return; }
   if ((el = tg.closest("[data-sel]"))) { ev.preventDefault(); var kv = el.dataset.sel, i = kv.indexOf(":"); select(i < 0 ? kv : kv.slice(0, i), i < 0 ? "" : kv.slice(i + 1)); return; }
   el = tg.closest("[data-pillar],[data-lang],[data-facet],[data-item],[data-axiom],[data-jump]");
   if (!el || tg.closest("a")) return;
@@ -913,11 +1071,16 @@ document.addEventListener("click", function (ev) {
   else if (el.dataset.jump) { state.pillar = "capabilities"; renderHeader(); renderPillars(); select("facet", el.dataset.jump); }
   else if (el.dataset.pillar) { state.pillar = el.dataset.pillar; renderHeader(); renderPillars(); }
   else if (el.dataset.lang) { state.lang = el.dataset.lang; try { localStorage.setItem(LANG_KEY, state.lang); } catch (e) { /* ignore */ } renderAll(); }
-  else if (el.dataset.facet) { select(state.facet === el.dataset.facet && !state.node && !state.crit && !state.item ? "root" : "facet", el.dataset.facet); }
+  else if (el.dataset.facet) { select(state.facet === el.dataset.facet && !state.node && !state.crit && !state.item && !state.faq ? "root" : "facet", el.dataset.facet); }
   else if (el.dataset.item) { state.open[el.dataset.item] = !state.open[el.dataset.item]; select("item", el.dataset.item); }
   syncHash();
 });
 document.addEventListener("change", function (ev) {
+  if (ev.target.id === "fView") {
+    state.view = ev.target.value;
+    if (state.view === "faq" && state.node) { state.facet = G.byId[state.node].facet; state.node = ""; }
+    renderQuick(); renderSelection(); return;
+  }
   if (ev.target.id === "fFacet") state.qfacet = ev.target.value;
   if (ev.target.id === "fKind") state.kind = ev.target.value;
   renderQueue(); syncHash();
@@ -932,6 +1095,7 @@ document.addEventListener("keydown", function (ev) {
   if (state.pillar !== "philosophy" && !ev.target.closest("details")) {
     if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") { ev.preventDefault(); stepFacet(ev.key === "ArrowRight" ? 1 : -1); return; }
     if (ev.key === "Escape") { escapeLevel(); return; }
+    if (ev.key === "PageDown" || ev.key === "PageUp") { igo(ev.key === "PageDown" ? 1 : -1); return; }
   }
   var k = PILLARS[+ev.key - 1];
   if (k) { state.pillar = k; renderHeader(); renderPillars(); syncHash(); }

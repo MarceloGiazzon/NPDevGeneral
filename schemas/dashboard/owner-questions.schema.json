@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "npdev-dashboard-owner-questions.v1",
+  "title": "owner-questions.yml: questions the owner wants to revisit; the AI answers, the answer is kept until the owner asks for a re-verification. They never enter any percentage.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "questions"],
+  "properties": {
+    "schemaVersion": {"const": "npdev-dashboard-owner-questions.v1"},
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "facet", "question", "askedOn"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^OQ-[0-9]{3}$"},
+          "facet": {"type": "string", "description": "a facet id of facets.yml; the question is listed with that facet's criteria"},
+          "question": {"type": "string", "description": "phrase it so that the answer is yes / partly / no (stored as met / partial / unmet: a bare yes or no would be read by YAML as true / false)"},
+          "questionPt": {"type": "string"},
+          "askedOn": {"type": "string"},
+          "recheck": {"type": "boolean", "description": "true = the owner asked for a re-verification; the state becomes 'stale' until the AI answers again. The AI sets it back to false."},
+          "answer": {
+            "oneOf": [
+              {"type": "null"},
+              {
+                "type": "object", "additionalProperties": false,
+                "required": ["verdict", "summary", "answeredOn"],
+                "properties": {
+                  "verdict": {"enum": ["met", "partial", "unmet"]},
+                  "summary": {"type": "string", "description": "one line"},
+                  "summaryPt": {"type": "string"},
+                  "detail": {"type": "string"},
+                  "detailPt": {"type": "string"},
+                  "answeredOn": {"type": "string"},
+                  "atCommit": {"type": "string", "description": "repo HEAD when the answer was verified"},
+                  "evidence": {"type": "array", "items": {"type": "string"}, "description": "repo-relative files (must exist) or https URLs"}
+                }
+              }
+            ]
+          },
+          "history": {
+            "type": "array", "description": "earlier answers, newest last; the AI moves the old answer here before it re-verifies",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["verdict", "answeredOn"],
+              "properties": {"verdict": {"enum": ["met", "partial", "unmet"]}, "summary": {"type": "string"}, "answeredOn": {"type": "string"}, "atCommit": {"type": "string"}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

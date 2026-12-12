@@ -432,6 +432,14 @@ Capabilities and FAQ, pillar 03 Philosophy (no percentage anywhere).
 - **Adding a criterion** (`milestones/<id>.yml`): prefer a script verifier (`ci-workflow`, `gate-cadence`, `ledger`,
   `ledger-item`, `file-exists`, `json-metric`, `pack-count`, `command`); `manual` goes stale after `maxAgeDays` and counts
   as judged by a person, not by a script. A new verifier kind or facet is an owner decision.
+- **OwnerQuestions** (`ledger/dashboard/owner-questions.yml`, `schemas/dashboard/owner-questions.schema.json`): the owner's own
+  recurring review questions. The owner defines one (id `OQ-nnn`, a facet, a yes/partly/no question); the AI answers it from the
+  repo and stores the verdict (`met` / `partial` / `unmet` - never a bare `yes`/`no`, YAML reads those as booleans), a one-line
+  summary, the commit and the evidence files. The answer stays until the owner asks to re-verify (`recheck: true` shows it as
+  `stale`; the AI answers again and moves the old answer into `history`). It never expires by age. Each question becomes a
+  criterion of kind `owner-question` (weight 0, never blocking, judged by `ai`), listed with its facet's criteria and opened in
+  the same inspector, but excluded from every percentage, the node scores and the script ratio. A `partial`/`unmet`/`stale`
+  question also appears in the work queue as something the AI can do. Not in the public page (criteria are private there).
 - **Plans** are read from a `plan.yml` per plan (`schemas/dashboard/plan.schema.json`), never from the markdown beside it
   (no script may read a `.md`). Ledger items may carry the optional `facet`, `actor` and `blocker` fields
   (`ledger/README.md`); without them the actor and facet are inferred and marked as such.

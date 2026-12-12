@@ -37,6 +37,7 @@ SCHEMA_FILES = {
     "philosophy": "philosophy.schema.json",
     "capabilities": "capabilities.schema.json",
     "milestone": "milestone.schema.json",
+    "ownerQuestions": "owner-questions.schema.json",
 }
 
 
@@ -164,8 +165,10 @@ def check_capabilities(doc, facets: set[str], repo: Path, rep: Report) -> tuple[
     for f in doc["facets"]:
         for faq in f.get("faq", []):
             check_faq(faq, f["facet"])
+        facet_nodes = set()
         for node, depth in walk_nodes(f["nodes"]):
             node_ids.append(node["id"])
+            facet_nodes.add(node["id"])
             w = f"capabilities.yml {node['id']}"
             if depth > 4:
                 rep.err(w, f"depth L{depth} is deeper than L4")
@@ -174,8 +177,9 @@ def check_capabilities(doc, facets: set[str], repo: Path, rep: Report) -> tuple[
             for p in node.get("evidence", []):
                 must_exist(repo, p, w, rep)
             scan_forbidden(" ".join([node.get("title", ""), node.get("subtitle", "")]), w, rep)
-            for faq in node.get("faq", []):
-                check_faq(faq, node["id"])
+        for faq in f.get("faq", []):
+            if faq.get("node") and faq["node"] not in facet_nodes:
+                rep.err(f"capabilities.yml {faq['id']}", f"node {faq['node']!r} is not a node of facet {f['facet']}")
     for name, ids in (("node", node_ids), ("faq", faq_ids)):
         for i, n in collections.Counter(ids).items():
             if n > 1:
@@ -276,6 +280,26 @@ def surface_report(repo: Path, facets_doc: dict):
         print(f"  {n:3}  {s}")
 
 
+def check_owner_questions(doc, facets: set[str], repo: Path, rep: Report):
+    seen = set()
+    for q in doc["questions"]:
+        w = f"owner-questions.yml {q['id']}"
+        if q["id"] in seen:
+            rep.err(w, "duplicate id")
+        seen.add(q["id"])
+        if q["facet"] not in facets:
+            rep.err(w, f"unknown facet {q['facet']}")
+        ans = q.get("answer")
+        if ans:
+            if not ans.get("evidence"):
+                rep.warn(w, "the answer lists no evidence")
+            for p in ans.get("evidence", []):
+                if not p.startswith("https://") and not (repo / p.split("#", 1)[0]).exists():
+                    rep.err(w, f"evidence file missing: {p}")
+        elif q.get("recheck"):
+            rep.warn(w, "recheck is true but the question has no answer yet")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", default=str(REPO_DEFAULT))
@@ -289,7 +313,8 @@ def main(argv=None) -> int:
     rep = Report()
 
     docs = {}
-    for key, fname in (("facets", "facets.yml"), ("philosophy", "philosophy.yml"), ("capabilities", "capabilities.yml")):
+    for key, fname in (("facets", "facets.yml"), ("philosophy", "philosophy.yml"), ("capabilities", "capabilities.yml"),
+                       ("ownerQuestions", "owner-questions.yml")):
         docs[key] = load_yaml(data / fname, rep)
         if docs[key] is not None:
             schema_check(docs[key], schemas / SCHEMA_FILES[key], fname, rep)
@@ -305,6 +330,7 @@ def main(argv=None) -> int:
         facets = check_facets(docs["facets"], rep)
         nodes, _faqs = check_capabilities(docs["capabilities"], facets, repo, rep)
         check_philosophy(docs["philosophy"], facets, repo, rep)
+        check_owner_questions(docs["ownerQuestions"], facets, repo, rep)
         for name, m in milestones.items():
             check_milestone(m, f"milestones/{name}", facets, nodes, repo, rep)
 

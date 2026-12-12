@@ -172,8 +172,10 @@ def assemble(repo: Path, build: Path, out_dir: Path, opts: dict, now) -> tuple[d
     }
     results, records = run_collectors(ctx)  # 3
 
+    oq_defs = collect_content.owner_question_criteria(repo)  # the owner's own questions: listed with the criteria, never scored
+    all_defs = milestone["criteria"] + oq_defs
     criteria, cmd_ms, cmd_n = [], 0, 0  # 4
-    for c in milestone["criteria"]:
+    for c in all_defs:
         t0 = time.perf_counter()
         res = verifiers.verify(c, ctx, now)
         if c["verifier"]["kind"] == "command" and ctx["runCommands"]:
@@ -187,7 +189,7 @@ def assemble(repo: Path, build: Path, out_dir: Path, opts: dict, now) -> tuple[d
     pending, seen = [], set()  # 5
     for name in COLLECTOR_ORDER:
         pending.extend(results[name]["pending"])
-    for c, res in zip(milestone["criteria"], criteria):
+    for c, res in zip(all_defs, criteria):
         item = criterion_pending(c, res, milestone["id"])
         if item:
             pending.append(item)
@@ -201,7 +203,8 @@ def assemble(repo: Path, build: Path, out_dir: Path, opts: dict, now) -> tuple[d
     history = read_history(out_dir / "history.jsonl")  # 6
     # A --no-commands run leaves the command criteria unknown, so it is not comparable with a full run: no trend from it.
     previous = history[-1] if history and not opts.get("no_commands") else None
-    scores = rd.facet_scores(criteria, facet_ids)
+    machine = [c for c in criteria if c["verifierKind"] != "owner-question"]  # a question is a judgement: no percentage
+    scores = rd.facet_scores(machine, facet_ids)
     columns = {item["id"]: columns_of(item) for item in pending}
     facets = []
     for f in facets_doc["facets"]:
@@ -219,7 +222,7 @@ def assemble(repo: Path, build: Path, out_dir: Path, opts: dict, now) -> tuple[d
                     "trend": rd.trend(previous, s["readiness"], f["id"]), "counts": counts})
         facets.append(row)
 
-    ms = rd.milestone_score(criteria)  # 7
+    ms = rd.milestone_score(machine)  # 7
     milestone_out = {"id": milestone["id"], "title": milestone["title"], "targetDate": milestone.get("targetDate"), **ms,
                      "trend": rd.trend(previous, ms["readiness"])}
 
@@ -232,11 +235,11 @@ def assemble(repo: Path, build: Path, out_dir: Path, opts: dict, now) -> tuple[d
     data = {
         "schemaVersion": SCHEMA_VERSION, "generatedAt": dc.iso(now),
         "repoHead": session.get("repoHead") or {"sha": "", "subject": ""}, "milestone": milestone_out,
-        "sourcesRatio": rd.sources_ratio(criteria), "facets": facets, "criteria": criteria, "pending": pending,
+        "sourcesRatio": rd.sources_ratio(machine), "facets": facets, "criteria": criteria, "pending": pending,
         "plans": results["plans"].get("plans", []), "subsystems": subsystems, "waitingForOwner": waiting,
         "next": session.get("next") or {"text": "", "source": "ledger/session-state/current.json", "writtenAt": None},
         "collectors": records, "philosophy": content["philosophy"], "philosophyApproved": content["philosophyApproved"],
-        "capabilities": content["capabilities"], "nodeScores": node_scores(criteria), "trendSeries": series,
+        "capabilities": content["capabilities"], "nodeScores": node_scores(machine), "trendSeries": series,
         "lenses": facets_doc.get("lenses", []), "links": facets_doc.get("links", []), "strings": strings,
     }
     entry = rd.history_entry(data["generatedAt"], milestone_out, {f["id"]: {"readiness": f["readiness"]} for f in facets})

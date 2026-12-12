@@ -422,13 +422,13 @@ class ContentCollector(unittest.TestCase):
         "- facet: backend\n"
         "  nodes:\n"
         "  - id: be-one\n    title: One\n    exists: present\n    evidence: [a.txt]\n"
-        "    faq:\n"
-        "    - id: faq-pending\n      question: q?\n      answer: null\n      provenBy: []\n"
-        "    - id: faq-proven\n      question: q?\n      answer: yes\n      provenBy: [a.txt]\n"
-        "    - id: faq-unproven\n      question: q?\n      answer: yes\n      provenBy: [a.txt, missing.txt]\n"
         "  - id: be-two\n    title: Two\n    exists: absent\n    children:\n"
         "    - id: be-two-a\n      title: A\n      exists: partial\n      evidence: [a.txt]\n"
         "    - id: be-two-b\n      title: B\n      exists: unverified\n"
+        "  faq:\n"
+        "  - id: faq-pending\n    question: q?\n    answer: null\n    provenBy: []\n"
+        "  - id: faq-proven\n    node: be-one\n    question: q?\n    answer: yes\n    provenBy: [a.txt]\n"
+        "  - id: faq-unproven\n    question: q?\n    answer: yes\n    provenBy: [a.txt, missing.txt]\n"
     )
     PHIL = (
         "schemaVersion: npdev-dashboard-philosophy.v1\nownerApproved: null\naxioms:\n"
@@ -445,7 +445,7 @@ class ContentCollector(unittest.TestCase):
             write(repo, "ledger/boundaries/B1.yml", "id: B1\ntitle: A  real\n  boundary\nclassification: POSTURAL\nref: REG-1\n")
             out = collect_content.collect(ctx_for(repo))
         self.assertTrue(out["ok"])
-        faqs = {f["id"]: f["proof"] for f in out["capabilities"]["facets"][0]["nodes"][0]["faq"]}
+        faqs = {f["id"]: f["proof"] for f in out["capabilities"]["facets"][0]["faq"]}
         self.assertEqual(faqs["faq-pending"]["state"], "pending")
         self.assertEqual(faqs["faq-proven"], {"state": "proven", "files": ["a.txt"], "missing": []})
         self.assertEqual(faqs["faq-unproven"], {"state": "unproven", "files": ["a.txt"], "missing": ["missing.txt"]})
@@ -458,6 +458,52 @@ class ContentCollector(unittest.TestCase):
             out = collect_content.collect(ctx_for(Path(d)))
         self.assertFalse(out["ok"])
         self.assertEqual(out["philosophy"], [])
+
+
+class OwnerQuestions(unittest.TestCase):
+    """ledger/dashboard/owner-questions.yml: the stored answer is the verdict, a recheck makes it stale, never scored."""
+
+    DOC = (
+        "schemaVersion: npdev-dashboard-owner-questions.v1\nquestions:\n"
+        "- {id: OQ-001, facet: app-ui, question: \"Is it one?\", questionPt: \"E um?\", askedOn: 2026-12-12}\n"
+        "- id: OQ-002\n  facet: app-ui\n  question: Two?\n  askedOn: 2026-12-12\n  answer:\n"
+        "    verdict: partial\n    summary: Half of it.\n    answeredOn: 2026-12-12\n    atCommit: 0123456789abcdef\n    evidence: [a.txt]\n"
+        "- id: OQ-003\n  facet: core\n  question: Three?\n  askedOn: 2026-12-12\n  recheck: true\n  answer:\n"
+        "    verdict: met\n    summary: All of it.\n    answeredOn: 2026-11-01\n"
+        "- id: OQ-004\n  facet: core\n  question: Four?\n  askedOn: 2026-12-12\n  answer:\n    verdict: unmet\n    summary: None.\n    answeredOn: 2020-01-01\n"
+    )
+
+    def _criteria(self):
+        import verifiers
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            write(repo, "ledger/dashboard/owner-questions.yml", self.DOC)
+            defs = collect_content.owner_question_criteria(repo)
+        return defs, {c["id"]: verifiers.verify(c, {}, NOW) for c in defs}
+
+    def test_definitions_are_weightless_and_never_blocking(self):
+        defs, _ = self._criteria()
+        self.assertEqual([c["id"] for c in defs], ["OQ-001", "OQ-002", "OQ-003", "OQ-004"])
+        for c in defs:
+            self.assertEqual((c["weight"], c["blocking"], c["actor"], c["verifier"]["kind"]), (0, False, "ai", "owner-question"))
+        self.assertEqual(defs[0]["titlePt"], "E um?")
+
+    def test_states_follow_the_stored_answer_and_ignore_its_age(self):
+        _, res = self._criteria()
+        self.assertEqual(res["OQ-001"]["state"], "unknown")
+        self.assertEqual(res["OQ-002"]["state"], "partial")
+        self.assertEqual(res["OQ-002"]["detail"], "Half of it. (2026-12-12 @012345678)")
+        self.assertEqual(res["OQ-002"]["evidence"], ["a.txt"])
+        self.assertEqual(res["OQ-003"]["state"], "stale")  # recheck: true
+        self.assertIn("re-verification requested", res["OQ-003"]["detail"])
+        self.assertEqual(res["OQ-004"]["state"], "unmet")  # answered in 2020 and still unmet: no expiry
+        self.assertTrue(all(r["judgedBy"] == "ai" and "ownerQuestion" in r for r in res.values()))
+
+    def test_missing_or_broken_file_yields_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(collect_content.owner_question_criteria(Path(d)), [])
+            write(Path(d), "ledger/dashboard/owner-questions.yml", "questions: [1, {id: x}]\n")
+            self.assertEqual(collect_content.owner_question_criteria(Path(d)), [])
 
 
 if __name__ == "__main__":

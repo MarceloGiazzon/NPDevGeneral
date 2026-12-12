@@ -31,6 +31,7 @@ DYNAMIC = {
     "exists.": ["present", "partial", "absent", "unverified"],
     "queue.": ["ai", "owner", "blocked"],
     "pillar.": ["evolution", "capabilities", "philosophy"],
+    "view.": ["all", "faq", "nofaq"],
 }
 
 
@@ -87,6 +88,33 @@ class StringKeys(unittest.TestCase):
     def test_portuguese_texts_are_not_english_copies(self):
         same = [k for k, v in STRINGS["en"].items() if STRINGS["pt"][k] == v and len(v) > 24]
         self.assertEqual(same, [], "long texts identical in English and Portuguese (untranslated?)")
+
+
+class NoScrollbars(unittest.TestCase):
+    """Owner rule 2026-12-12: the inspector and the callouts never show a scrollbar. They cut the content into tabs and pages
+    (fitCallouts / ipaint); the only scroll left is `.ipb.over`, the last resort for one block that cannot be cut."""
+
+    def test_no_rule_of_the_inspector_or_the_callouts_scrolls(self):
+        bad = []
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", TEMPLATE, flags=re.S)):
+            if re.search(r"\.insp\b|\.callouts\b", selector) and re.search(r"overflow(-y)?\s*:\s*(auto|scroll)", body):
+                bad.append(selector.strip())
+        self.assertEqual(bad, [], "a scrollbar on the inspector or the callouts")
+
+    def test_the_paging_engine_is_there(self):
+        for name in ("function ipaint", "function ipages", "function fitCallouts", "function igo"):
+            self.assertIn(name, TEMPLATE)
+
+
+class FaqOnFacets(unittest.TestCase):
+    """Owner rule 2026-12-12: FAQ exist on the facet only, as its last group; a tree node never carries FAQ."""
+
+    def test_the_page_never_reads_a_node_level_faq(self):
+        self.assertNotRegex(TEMPLATE, r"\b(n|node|y)\.faqs?\b")
+
+    def test_the_view_select_and_the_version_chip_exist(self):
+        for token in ('id="fView"', "function viewSelect", "function versionChip", 'state.view'):
+            self.assertIn(token, TEMPLATE)
 
 
 class OfflinePage(unittest.TestCase):

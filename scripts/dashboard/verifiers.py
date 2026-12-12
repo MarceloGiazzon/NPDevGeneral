@@ -286,7 +286,31 @@ def v_manual(c, v, ctx, now):
     return _result(c, state, v["note"], judged=judged, checked=str(v["date"]))
 
 
+OQ_STATE = {"met": "met", "partial": "partial", "unmet": "unmet"}  # not yes/no: YAML reads a bare yes/no as a boolean
+
+
+def v_owner_question(c, v, ctx, now):
+    """An owner question (ledger/dashboard/owner-questions.yml): the stored answer IS the verdict, until the owner asks
+    for a re-verification (recheck: true -> stale). It never expires by age and never enters a percentage."""
+    q = c["oq"]
+    ans = q.get("answer")
+    if not ans:
+        res = _result(c, "unknown", "not answered yet: ask the AI to answer it", judged="ai")
+    else:
+        when = str(ans["answeredOn"]) + (f" @{str(ans['atCommit'])[:9]}" if ans.get("atCommit") else "")
+        ev, checked = ans.get("evidence"), str(ans["answeredOn"])
+        if q.get("recheck"):
+            res = _result(c, "stale", f"re-verification requested (last answer: {ans['verdict']}, {when})", judged="ai", evidence=ev, checked=checked)
+        else:
+            res = _result(c, OQ_STATE[ans["verdict"]], f"{ans['summary']} ({when})", judged="ai", evidence=ev, checked=checked)
+    res["ownerQuestion"] = {"askedOn": str(q.get("askedOn")), "recheck": bool(q.get("recheck")), "answer": ans, "history": q.get("history") or []}
+    if c.get("titlePt"):
+        res["titlePt"] = c["titlePt"]
+    return res
+
+
 KINDS = {
+    "owner-question": v_owner_question,
     "ci-workflow": v_ci, "gate-cadence": v_gates, "ledger": v_ledger, "ledger-item": v_ledger_item, "file-exists": v_files,
     "json-metric": v_json, "pack-count": v_packs, "command": v_command, "manual": v_manual,
 }

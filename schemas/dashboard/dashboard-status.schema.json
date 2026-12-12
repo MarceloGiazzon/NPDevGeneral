@@ -102,7 +102,9 @@
         "evidence": {"type": "array", "items": {"type": "string"}, "description": "URLs or repo-relative paths, never a drive letter"},
         "checkedAt": {"type": ["string", "null"], "description": "when the underlying evidence was produced"},
         "notes": {"type": "string", "description": "the criterion's own 'what to do' line (milestone criterion.notes)"},
-        "verifier": {"type": "object", "description": "the criterion's verifier block as written in the milestone file (read-only in the inspector)"}
+        "verifier": {"type": "object", "description": "the criterion's verifier block as written in the milestone file (read-only in the inspector)"},
+        "titlePt": {"type": "string", "description": "owner questions only: the question in Portuguese"},
+        "ownerQuestion": {"type": "object", "description": "owner questions only (verifierKind owner-question): {askedOn, recheck, answer|null, history[]}; never scored"}
       }
     },
     "pendingItem": {

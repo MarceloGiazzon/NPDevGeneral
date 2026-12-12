@@ -35,9 +35,23 @@ def _walk(nodes, repo, counts):
         counts["nodes"] += 1
         if n.get("exists") in COVERED:
             counts["covered"] += 1
-        for f in n.get("faq") or []:
-            f["proof"] = proof_for(f, repo)
         _walk(n.get("children") or [], repo, counts)
+
+
+def owner_question_criteria(repo) -> list[dict]:
+    """ledger/dashboard/owner-questions.yml as criterion definitions (verifier kind owner-question, weight 0, never blocking).
+    The validator checked the file; a missing or broken file yields no questions, never an exception."""
+    doc = load_yaml(repo / "ledger" / "dashboard" / "owner-questions.yml")
+    out = []
+    for q in (doc.get("questions") if isinstance(doc, dict) else None) or []:
+        if not isinstance(q, dict) or not q.get("id") or not q.get("facet") or not q.get("question"):
+            continue
+        c = {"id": q["id"], "facet": q["facet"], "title": " ".join(str(q["question"]).split()), "weight": 0, "blocking": False,
+             "actor": "ai", "verifier": {"kind": "owner-question"}, "oq": q}
+        if q.get("questionPt"):
+            c["titlePt"] = " ".join(str(q["questionPt"]).split())
+        out.append(c)
+    return out
 
 
 def collect(ctx) -> dict:

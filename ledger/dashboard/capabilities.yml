@@ -33,6 +33,7 @@ facets:
       - {id: pr-site, title: Site, exists: partial, evidence: [NPDevCli/npdev_pack_site.py, ledger/items/REG-370.yml]}
       - {id: pr-start, title: Start page, exists: partial, evidence: [docs/GETTING_STARTED.md, NPDevManager/ui/home.js]}
       - {id: pr-media, title: Media, exists: absent, evidence: []}
+      - {id: pr-whys, title: Whys, titlePt: Porquês, exists: partial, evidence: [README.md, docs/PITCH.md, docs/AUTHORING_WITH_AI.md], subtitle: "Partial: the arguments exist, spread over three documents", subtitlePt: "Parcial: os argumentos existem, espalhados em três documentos"}
     faq:
       - id: faq-what-to-read-first
         node: pr-docs
@@ -53,6 +54,144 @@ facets:
         provenBy: [docs/README.md, README.md, docs/GETTING_STARTED.md, docs/YOUR_FIRST_APP.md, docs/guides/FIRST_APP_IN_10_MINUTES.md, docs/guides/FIRST_APP_IN_10_MINUTES.pt.md, scripts/docs/generate_dsl_reference.py]
         answerSources: [README.md, docs/README.md, docs/GETTING_STARTED.md, docs/guides/FIRST_APP_IN_10_MINUTES.md]
 
+      - id: faq-pitch-project
+        question: "Project: what is NPDev?"
+        questionPt: "Projeto: o que é o NPDev?"
+        answer: >-
+          NPDev is the layer between the prompt and the code. You declare what your application is in a model file:
+          its concepts, invariants, capabilities, events and flows. NPDev compiles that deterministically into a Java
+          and Spring Boot system with a database, REST API, admin screens, role-based access and durable background
+          processes, as source you own outright. An AI can write the specification, but it cannot quietly mutate the
+          rules you declared in it. The NPDev Manager runs it from a window, with no terminal. NPDev is pre-1.0 and
+          deliberately unstable.
+        answerPt: >-
+          O NPDev é a camada entre o prompt e o código. Você declara o que o seu aplicativo é em um arquivo de modelo:
+          conceitos, invariantes, capabilities, eventos e fluxos. O NPDev compila isso de forma determinística em um
+          sistema Java e Spring Boot com banco de dados, API REST, telas de administração, acesso por papéis e
+          processos duráveis em segundo plano, como código que é seu. Uma IA pode escrever a especificação, mas não
+          pode alterar às escondidas as regras que você declarou nela. O NPDev Manager o executa numa janela, sem
+          terminal. O NPDev é pré-1.0 e deliberadamente instável.
+        provenBy: [README.md, docs/PITCH.md]
+        answerSources: [README.md, docs/PITCH.md, docs/PROJECT_POSTURE.md]
+      - id: faq-pitch-audience
+        question: "Audience: who is NPDev for?"
+        questionPt: "Público: para quem é o NPDev?"
+        answer: >-
+          Internal tools, admin systems, operations back offices and line-of-business apps: anything with real
+          entities, rules and users, and a schema that will change many times. It also fits someone who wants an AI to
+          write the app, because the model is strict JSON with typed errors, and a senior developer tired of writing
+          the same plumbing a fifth time. An app can serve customers too, with public pages, sign-up and outside
+          sign-in. It does not design your brand, and one model is one deployable app, not a set of microservices.
+        answerPt: >-
+          Ferramentas internas, sistemas administrativos, retaguardas de operação e aplicativos de linha de negócio:
+          tudo o que tem entidades, regras e usuários reais, e um esquema que vai mudar muitas vezes. Também serve a
+          quem quer que uma IA escreva o app, porque o modelo é JSON estrito com erros tipados, e ao desenvolvedor
+          sênior cansado de escrever a mesma infraestrutura pela quinta vez. Um app também pode atender clientes, com
+          páginas públicas, cadastro próprio e login externo. Ele não desenha a sua marca, e um modelo é um app
+          implantável, não um conjunto de microsserviços.
+        provenBy: [README.md, docs/PITCH.md]
+        answerSources: [README.md, docs/PITCH.md, docs/PROJECT_POSTURE.md]
+      - id: faq-pitch-proposal
+        question: "Proposal: what does NPDev offer?"
+        questionPt: "Proposta: o que o NPDev propõe?"
+        answer: >-
+          Put an inspectable specification between human intent and running code. The model holds the truths:
+          concepts, invariants, capabilities, events and flows, each with a truth level from T0 idea to T6
+          release-approved. The generator owns everything downstream, so regeneration is cheap: you change the model
+          and regenerate, and the database schema follows with a migration plan that keeps the data. Your own code is
+          referenced from the model and lives beside the generated app, so regeneration cannot overwrite it. The
+          promise: an AI may write the specification, never quietly change your rules.
+        answerPt: >-
+          Colocar uma especificação inspecionável entre a intenção humana e o código em execução. O modelo guarda as
+          verdades: conceitos, invariantes, capabilities, eventos e fluxos, cada um com um nível de verdade de T0
+          (ideia) a T6 (aprovado para release). O gerador cuida de tudo o que vem depois, então regenerar é barato:
+          você muda o modelo e gera de novo, e o esquema do banco acompanha com um plano de migração que preserva os
+          dados. O seu código é referenciado pelo modelo e fica ao lado do app gerado, então a regeneração não o
+          sobrescreve. A promessa: uma IA pode escrever a especificação, nunca alterar às escondidas as suas regras.
+        provenBy: [README.md, docs/PITCH.md]
+        answerSources: [README.md, docs/PITCH.md, docs/PROJECT_POSTURE.md]
+      - id: faq-pitch-rationale
+        question: "Rationale: why does NPDev exist?"
+        questionPt: "Justificativa: por que o NPDev existe?"
+        answer: >-
+          AI made creating software effortless, not owning it. An app built from one sentence works, then you cannot
+          inspect what it guarantees, reason about whether it is still correct or evolve it safely, and every change
+          goes back through a prompt whose answers stop being consistent. The rationale is that nothing sat between
+          intent and implementation, so NPDev adds that layer: model-driven development and domain-driven design for
+          an age where the model is machine-authored and the code is disposable. Humans own the invariants; an AI may
+          regenerate the accidents.
+        answerPt: >-
+          A IA tornou criar software fácil, mas não tornou fácil ser dono dele. Um app feito a partir de uma frase
+          funciona; depois você não consegue inspecionar o que ele garante, avaliar se ainda está correto nem
+          evoluí-lo com segurança, e cada mudança volta por um prompt cujas respostas deixam de ser coerentes. A
+          justificativa é que nada ficava entre a intenção e a implementação, então o NPDev acrescenta essa camada:
+          desenvolvimento orientado a modelo e domain-driven design para uma época em que o modelo é escrito por
+          máquina e o código é descartável. Humanos são donos das invariantes; a IA pode regenerar os acidentes.
+        provenBy: [README.md, docs/PITCH.md]
+        answerSources: [README.md, docs/PITCH.md, docs/PROJECT_POSTURE.md]
+      - id: faq-why-not-direct-ai
+        node: pr-whys
+        question: "Why not just do it directly with an AI?"
+        questionPt: "Por que não fazer diretamente com a IA?"
+        answer: >-
+          A direct AI app works at first, but nothing records what it guarantees, so you cannot inspect, check or
+          evolve it, and each change is another prompt over code that was never declared. With NPDev the AI writes a
+          short JSON model that a schema and a validator check before anything is generated, so errors are typed and
+          fixed early, and the generator supplies what a prompt rarely gets right: schema migration that keeps data,
+          durable flows that survive a restart, and authorization. The repo also holds a benchmark that runs the same
+          prompts and acceptance probes against an AI writing the whole app directly, so the comparison can be
+          checked.
+        answerPt: >-
+          Um app feito direto pela IA funciona no início, mas nada registra o que ele garante; assim você não consegue
+          inspecioná-lo, conferi-lo nem evoluí-lo, e cada mudança é mais um prompt sobre código que nunca foi
+          declarado. Com o NPDev a IA escreve um modelo JSON curto que um schema e um validador conferem antes de
+          gerar qualquer coisa, então os erros são tipados e corrigidos cedo, e o gerador entrega o que um prompt
+          raramente acerta: migração de esquema que preserva dados, fluxos duráveis que sobrevivem a uma
+          reinicialização e autorização. O repositório também tem um benchmark que roda os mesmos prompts e as mesmas
+          sondas de aceite contra uma IA escrevendo o app inteiro direto, então a comparação pode ser conferida.
+        provenBy: [README.md, docs/PITCH.md, scripts/ai/bench/direct.py, scripts/ai/bench/compare.py]
+        answerSources: [docs/PITCH.md, docs/AUTHORING_WITH_AI.md]
+      - id: faq-why-saves-tokens
+        node: pr-whys
+        question: "Why does NPDev save tokens?"
+        questionPt: "Por que o NPDev economiza tokens?"
+        answer: >-
+          The AI writes a compact JSON model, not a whole application, and the deterministic generator produces the
+          code, so a change is a small edit to the model. The default prompt context is about 14 KB and passed the
+          same benchmark prompts with about 25 percent fewer tokens than the full one. A simple flow step can be a
+          single string, a model reuses a pack by name instead of re-declaring it, and a pack's card is about 300
+          tokens. Typed errors with a suggested fix keep repair rounds short. The benchmark counts every token,
+          against an AI that writes the app directly.
+        answerPt: >-
+          A IA escreve um modelo JSON compacto, não um aplicativo inteiro, e o gerador determinístico produz o código;
+          assim uma mudança é uma pequena edição no modelo. O contexto padrão do prompt tem cerca de 14 KB e passou
+          nos mesmos prompts do benchmark com cerca de 25 por cento menos tokens que o completo. Um passo simples de
+          fluxo pode ser uma única string, um modelo reaproveita um pack pelo nome em vez de declará-lo de novo, e o
+          cartão de um pack tem cerca de 300 tokens. Erros tipados com sugestão de correção mantêm as rodadas de
+          reparo curtas. O benchmark conta cada token, contra uma IA que escreve o app direto.
+        provenBy: [docs/AUTHORING_WITH_AI.md, docs/ai/AUTHORING_FOR_AI.md, NPDevMcp/README.md, scripts/ai/bench/compare.py]
+        answerSources: [docs/PITCH.md, docs/AUTHORING_WITH_AI.md]
+      - id: faq-why-any-model
+        node: pr-whys
+        question: "Why does it work with any mid-range or advanced AI model?"
+        questionPt: "Por que é compatível com qualquer modelo de IA médio ou avançado?"
+        answer: >-
+          NPDev asks an AI only to write one JSON document and read a typed error report, so no tool calling or vendor
+          library is required: a chat AI can do it by copy and paste, and an AI with tools can use the MCP server. The
+          relay knows eight chat targets, among them ChatGPT, Gemini, Claude, Grok, Kimi and DeepSeek, plus a generic
+          one. The API client speaks three protocols, and any OpenAI-compatible server, cloud or local, needs no code.
+          This repo documents no minimum model size; the benchmark measures how often a given model's model.json boots
+          and passes acceptance.
+        answerPt: >-
+          O NPDev pede à IA apenas que escreva um documento JSON e leia um relatório de erros tipados, então não exige
+          chamada de ferramentas nem biblioteca de fornecedor: uma IA de chat consegue por copiar e colar, e uma IA
+          com ferramentas pode usar o servidor MCP. O relay conhece oito alvos de chat, entre eles ChatGPT, Gemini,
+          Claude, Grok, Kimi e DeepSeek, mais um genérico. O cliente de API fala três protocolos, e qualquer servidor
+          compatível com OpenAI, na nuvem ou local, não exige código. Este repositório não documenta um tamanho mínimo
+          de modelo; o benchmark mede com que frequência o model.json de um dado modelo inicia e passa no aceite.
+        provenBy: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md, NPDevCli/relay-targets.json, scripts/ai/bench/run_bench.py]
+        answerSources: [docs/PITCH.md, docs/AI_PROVIDERS.md]
+
   # ------------------------------------------------------------------ 2
   - facet: graphos
     nodes:
@@ -67,6 +206,16 @@ facets:
           - {id: gr-classes-references, title: References, exists: present, evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapGraph.java, NPDevContract/schemas/model-map/npdev-model-graph.v1.schema.json]}
       - {id: gr-flowchart, title: Flowchart, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js, docs/NPDEV_FEATURE_GUIDE.md]}
       - {id: gr-app-pack-concept, title: App - Pack - Concept, exists: present, evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapGraph.java, NPDevCli/npdev_model_map.py]}
+      - id: gr-list
+        title: List of graphs
+        titlePt: Lista de grafos
+        exists: present
+        evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java]
+        children:
+          - {id: gr-access-matrix, title: Access matrix, titlePt: Matriz de acesso, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/access-matrix.js]}
+          - {id: gr-event-map, title: Event map, titlePt: Mapa de eventos, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/event-map.js]}
+          - {id: gr-version-diff, title: Version comparison, titlePt: Comparação de versões, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/version-diff.js]}
+          - {id: gr-concept-trace, title: Concept trace, titlePt: Rastreio de conceito, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/concept-trace.js]}
     faq:
       - id: faq-see-my-model
         question: How do I see my model as a picture?
@@ -86,6 +235,65 @@ facets:
         snippetLang: sh
         snippet: "./npdev model-map bake --app <generated app> --out map.html [--pack <pack id>] [--plain]"
         provenBy: [docs/NPDEV_FEATURE_GUIDE.md, NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py, NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/access-matrix.js, NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/event-map.js, NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/version-diff.js, NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/concept-trace.js]
+        answerSources: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py]
+
+      - id: faq-graphs-purpose
+        question: "What are the graphs for?"
+        questionPt: "Para que existem os grafos?"
+        answer: >-
+          They let you see the model as a picture instead of reading JSON. The model map draws concepts grouped by
+          pack, references with their cardinality, each lifecycle and each process, and who may read or write each
+          concept. More views open from the same toolbar: access matrix, event map, version comparison (concepts
+          added, removed or changed, breaking or additive) and concept trace. In a running app only an administrator
+          sees the page. A pack or app can also be baked into one HTML file and reviewed without running it, for
+          workshop evidence, the pack catalog or an email attachment.
+        answerPt: >-
+          Servem para ver o modelo como um desenho em vez de ler JSON. O mapa do modelo desenha os conceitos agrupados
+          por pack, as referências com a cardinalidade, cada ciclo de vida e cada processo, e quem pode ler ou
+          escrever cada conceito. Mais visões abrem na mesma barra: matriz de acesso, mapa de eventos, comparação de
+          versões (conceitos acrescentados, removidos ou alterados, incompatíveis ou aditivos) e rastreio de conceito.
+          Num app em execução só um administrador vê a página. Um pack ou app também pode ser gravado em um único
+          arquivo HTML e revisado sem rodar, como evidência de oficina, para o catálogo de packs ou como anexo de
+          e-mail.
+        provenBy: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py, docs/NPDEV_FEATURE_GUIDE.md]
+        answerSources: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py]
+      - id: faq-graphs-generation
+        question: "How are they generated? Are tokens consumed?"
+        questionPt: "Como são gerados? Tokens são consumidos?"
+        answer: >-
+          By the generator, from the compiled model, with no AI. ModelMapEmitter writes the map page, its scripts and
+          npdev/model-graph.json on every generation, and two generations of the same model are byte-identical, with
+          no timestamp or machine path. Drawing a graph therefore consumes no AI tokens; the page lays it out in the
+          browser with the vendored ELK library. An AI that reads a graph, for example through the MCP tools
+          npdev_graph_explain or npdev_graph_reuse, which read the app's semantic graph, spends its own tokens on the
+          text it reads.
+        answerPt: >-
+          Pelo gerador, a partir do modelo compilado, sem IA. O ModelMapEmitter grava a página do mapa, seus scripts e
+          o npdev/model-graph.json a cada geração, e duas gerações do mesmo modelo são idênticas byte a byte, sem data
+          e hora nem caminho da máquina. Desenhar um grafo, portanto, não consome tokens de IA; a página o organiza no
+          navegador com a biblioteca ELK incluída. Uma IA que lê um grafo, por exemplo pelas ferramentas MCP
+          npdev_graph_explain ou npdev_graph_reuse, que leem o grafo semântico do app, gasta os próprios tokens no
+          texto que lê.
+        provenBy: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py, NPDevMcp/README.md]
+        answerSources: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py]
+      - id: faq-graphs-storage
+        question: "Where are they stored?"
+        questionPt: "Onde ficam armazenados?"
+        answer: >-
+          In three places. Inside every generated app, npdev/model-graph.json is a classpath resource, not a public
+          file: the browser gets it only through an administrator-only controller, and the page is
+          static/model-map.html with its scripts under static/npdev-model-map/. Views you author live in
+          definition/model-map/ beside model.json and are copied to npdev/model-map/views/. A baked file, made by
+          npdev model-map bake or the page's Share as page, is one standalone HTML with the graph inside, kept
+          wherever you save it. The semantic graph for MCP is npdev/semantic-graph.json.
+        answerPt: >-
+          Em três lugares. Dentro de cada app gerado, o npdev/model-graph.json é um recurso do classpath, não um
+          arquivo público: o navegador o recebe só por um controlador exclusivo de administrador, e a página é
+          static/model-map.html com os scripts em static/npdev-model-map/. As visões que você escreve ficam em
+          definition/model-map/ ao lado do model.json e são copiadas para npdev/model-map/views/. Um arquivo gravado,
+          feito por npdev model-map bake ou pelo Share as page da página, é um único HTML com o grafo dentro, guardado
+          onde você o salvar. O grafo semântico para o MCP é npdev/semantic-graph.json.
+        provenBy: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py, NPDevMcp/README.md]
         answerSources: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py]
 
   # ------------------------------------------------------------------ 3
@@ -135,8 +343,8 @@ facets:
     faq:
       - id: faq-screen-kinds
         node: au-features
-        question: Which kinds of screens does a generated app have?
-        questionPt: Que tipos de tela um app gerado tem?
+        question: Which interfaces does NPDev create automatically?
+        questionPt: Quais as interfaces que o NPDev cria automaticamente?
         answer: >-
           A generated app has a list with a detail dialog and a form for each concept; a list can offer other views besides the
           table (board and calendar view scripts ship with the generator). A declared panel can also be a console or a dashboard
@@ -187,6 +395,69 @@ facets:
         provenBy: [docs/reference/REST_API.md, docs/reference/INTEGRATION_KEYS.md, docs/UI_CONTRACT.md]
         answerSources: [docs/reference/REST_API.md, docs/UI_CONTRACT.md]
 
+      - id: faq-ui-customize
+        question: "How do I customize them?"
+        questionPt: "Como customizá-las?"
+        answer: >-
+          On four levels. Look: an app-owned /theme.css overrides the design tokens, the app-wide theme mode (light,
+          dark or system) and density (comfortable or compact) are model settings, and a theme is a data file of
+          colours, fonts, radius and elevation. Words: your labels are per-language maps. Screens: a declared panel
+          can be a console or dashboard of tiles, charts, actions, history and tables, and can take your own
+          components above, below or in place of its body. Beyond that: hand-made HTML pages, and a custom widget for
+          one field.
+        answerPt: >-
+          Em quatro níveis. Aparência: um /theme.css do app sobrescreve os design tokens, o modo de tema do app
+          (claro, escuro ou do sistema) e a densidade (confortável ou compacta) são configurações do modelo, e um tema
+          é um arquivo de dados com cores, fontes, raio e elevação. Textos: os seus rótulos são mapas por idioma.
+          Telas: um painel declarado pode ser um console ou dashboard de tiles, gráficos, ações, histórico e tabelas,
+          e pode receber componentes seus acima, abaixo ou no lugar do corpo. Além disso: páginas HTML próprias e um
+          widget customizado para um campo.
+        provenBy: [docs/UI_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md, docs/AI_CUSTOM_PANEL_CONTRACT.md]
+        answerSources: [docs/UI_CONTRACT.md, docs/AI_CUSTOM_PANEL_CONTRACT.md]
+      - id: faq-ui-own-html
+        question: "How can I use my own HTML?"
+        questionPt: "Como posso usar meu próprio HTML?"
+        answer: >-
+          Put plain HTML and JavaScript in a web/ folder beside model.json. Every generate copies it into the app, so
+          web/studio.html is served at /studio.html and survives regeneration. The shell wraps it with the top bar,
+          menu, sign-in and roles, and window.NPDevShell.api calls the same REST API with the user's token, so
+          row-level access still applies. List it in the menu with pages.json. A meta tag makes a page public,
+          readable without sign-in, and then it may read only /api/public/**. A page cannot overwrite the platform's
+          own files, such as shell.js.
+        answerPt: >-
+          Coloque HTML e JavaScript simples numa pasta web/ ao lado do model.json. Cada geração a copia para o app,
+          então web/studio.html é servida em /studio.html e sobrevive à regeneração. O shell a envolve com a barra
+          superior, o menu, o login e os papéis, e window.NPDevShell.api chama a mesma API REST com o token do
+          usuário, então o acesso por linha continua valendo. Ponha-a no menu com o pages.json. Uma meta tag torna a
+          página pública, legível sem login, e então ela só pode ler /api/public/**. Uma página não pode sobrescrever
+          os arquivos da própria plataforma, como o shell.js.
+        steps: ["Create web/<page>.html beside model.json", "Optionally add pages.json for the menu entry", "Generate: the page is copied into the app"]
+        stepsPt: ["Crie web/<página>.html ao lado do model.json", "Se quiser, adicione o pages.json para a entrada de menu", "Gere: a página é copiada para o app"]
+        provenBy: [docs/reference/HAND_MADE_PAGES.md, NPDevSamples/pigmentampas/Input/web/studio.html, docs/UI_CONTRACT.md]
+        answerSources: [docs/reference/HAND_MADE_PAGES.md]
+      - id: faq-what-are-widgets
+        node: au-widgets
+        question: "What are widgets?"
+        questionPt: "O que são widgets?"
+        answer: >-
+          A widget is a small block that a declared console or dashboard panel draws from its own data. The UI
+          contract lists five kinds: tile (one aggregate number), chart (bar, line or donut, drawn as inline SVG),
+          actions (the panel's buttons), history (this session's runs) and table (a data source's rows). They sit in a
+          four-column grid and are computed in the browser over the rows the panel returned, so they show only what
+          the caller may read. One field can also use a custom widget through ui.widget. There is no SDK for new
+          widget kinds.
+        answerPt: >-
+          Um widget é um pequeno bloco que um painel console ou dashboard declarado desenha a partir dos próprios
+          dados. O contrato de UI lista cinco tipos: tile (um número agregado), chart (barra, linha ou rosca,
+          desenhado como SVG embutido), actions (os botões do painel), history (as execuções desta sessão) e table (as
+          linhas de uma fonte de dados). Ficam numa grade de quatro colunas e são calculados no navegador sobre as
+          linhas que o painel devolveu, então mostram só o que quem acessa pode ler. Um campo também pode usar um
+          widget customizado por ui.widget. Não há SDK para novos tipos de widget.
+        options: ["tile: one aggregate number", "chart: bar, line or donut", "actions: the panel's buttons", "history: this session's runs", "table: a data source's rows"]
+        optionsPt: ["tile: um número agregado", "chart: barra, linha ou rosca", "actions: os botões do painel", "history: as execuções desta sessão", "table: as linhas de uma fonte de dados"]
+        provenBy: [docs/UI_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md, README.md]
+        answerSources: [docs/UI_CONTRACT.md]
+
   # ------------------------------------------------------------------ 5
   - facet: manager
     nodes:
@@ -227,6 +498,88 @@ facets:
         provenBy: [docs/guides/MANAGER_GUIDE.md, docs/guides/FIRST_APP_IN_10_MINUTES.md, NPDevManager/ui/home.js, ledger/dashboard/milestones/beta.yml]
         answerSources: [docs/MANAGER.md, docs/guides/MANAGER_GUIDE.md, NPDevManager/ui]
 
+      - id: faq-manager-first-contact
+        node: mg-guidance
+        question: "Which ways of guiding someone through their first contact with NPDev exist?"
+        questionPt: "Quais as formas de condução ao primeiro contato com o NPDev?"
+        answer: >-
+          Several paths, all starting at the Home card. Home shows one next step that depends on the state: check your
+          computer if that never ran, install what is missing, continue an open browser-AI conversation, create the
+          first app, restart a stopped app or open the running one. FIRST_APP_IN_10_MINUTES walks the first path: Set
+          up, then My apps to create and Start, then the browser. A first user can also create an app with a browser
+          AI, with no key and no terminal. Every term a newcomer meets has a plain-language help entry. Not yet proven
+          with an outsider.
+        answerPt: >-
+          Vários caminhos, todos começando pelo cartão da tela inicial. O Home mostra um próximo passo que depende do
+          estado: verificar o computador se isso nunca rodou, instalar o que falta, continuar uma conversa aberta com
+          uma IA do navegador, criar o primeiro app, reiniciar um app parado ou abrir o que está rodando. O
+          FIRST_APP_IN_10_MINUTES percorre o primeiro caminho: Preparar, depois Meus apps para criar e iniciar, e
+          então o navegador. Um primeiro usuário também pode criar um app com uma IA do navegador, sem chave e sem
+          terminal. Cada termo que um iniciante encontra tem uma ajuda em linguagem simples. Ainda não provado com uma
+          pessoa de fora.
+        steps: ["Home: follow the one next-step card", "Set up: Check my computer, then Install what is missing", "My apps: create an app, then Start & stop"]
+        stepsPt: ["Início: siga o cartão do próximo passo", "Preparar: Verificar meu computador e depois Instalar o que falta", "Meus apps: crie um app e depois Iniciar e parar"]
+        provenBy: [NPDevManager/ui/navigation.json, docs/guides/MANAGER_GUIDE.md, docs/guides/FIRST_APP_IN_10_MINUTES.md, NPDevManager/ui/help-glossary.json, ledger/dashboard/milestones/beta.yml]
+        answerSources: [docs/MANAGER.md, docs/guides/MANAGER_GUIDE.md, NPDevManager/ui/navigation.json]
+      - id: faq-manager-isolation
+        question: "How do we isolate the installation of components?"
+        questionPt: "Como isolamos as instalações de componentes?"
+        answer: >-
+          The Manager installs nothing system-wide: no PATH change, no registry entry, no administrator prompt. It
+          keeps a private Java 17, and a private Python only if you have none, in one folder (under LOCALAPPDATA on
+          Windows, ~/.local/share/npdev on Linux, movable with NPDEV_MANAGER_HOME). NPDev versions sit side by side
+          under versions/, a wrong Java on your machine cannot break it, and removing everything means deleting that
+          folder. Your apps live in the folder you chose. AI keys go to the OS credential store, one set per user, and
+          Postgres, MySQL and SqlServer run as Docker containers.
+        answerPt: >-
+          O Manager não instala nada no sistema: sem mudança no PATH, sem entrada no registro, sem pedido de
+          administrador. Ele guarda um Java 17 privado, e um Python privado só se você não tiver nenhum, em uma pasta
+          (em LOCALAPPDATA no Windows, ~/.local/share/npdev no Linux, movível com NPDEV_MANAGER_HOME). As versões do
+          NPDev ficam lado a lado em versions/, um Java errado na sua máquina não o quebra, e remover tudo é apagar
+          essa pasta. Seus apps ficam na pasta que você escolheu. As chaves de IA vão para o cofre de credenciais do
+          sistema, um conjunto por usuário, e Postgres, MySQL e SqlServer rodam em contêineres Docker.
+        provenBy: [docs/MANAGER.md, docs/AI_PROVIDERS.md, docs/guides/MANAGER_GUIDE.md]
+        answerSources: [docs/MANAGER.md]
+      - id: faq-manager-collapse
+        node: mg-progressive
+        question: "How do we collapse and expand parts of the complexity to make it easier to understand?"
+        questionPt: "De que forma colapsamos e expandimos partes da complexidade para torná-la mais compreensível?"
+        answer: >-
+          By showing little at a time and folding the rest. The top bar has five places (Home, Set up, My apps,
+          Activity, Settings); each lists only its own screens, and Home shows one next-step card. Advanced screens
+          sit in an Advanced group, with no separate developer mode, so everything stays reachable. Long explanations
+          are folded: the AI screen keeps its text under How this works, with two main tabs, and puts models, presets
+          and uses under Advanced; profiles are folded too, and paid providers with no key stay hidden until you ask.
+          Help explains each term in plain words.
+        answerPt: >-
+          Mostrando pouco de cada vez e dobrando o resto. A barra superior tem cinco lugares (Início, Preparar, Meus
+          apps, Atividade, Configurações); cada um lista só as suas telas, e o Início mostra um cartão com o próximo
+          passo. As telas avançadas ficam em um grupo Avançado, sem um modo de desenvolvedor separado, então tudo
+          continua acessível. As explicações longas ficam dobradas: a tela de IA guarda o texto em Como isto funciona,
+          com duas abas principais, e põe modelos, presets e usos em Avançado; os perfis também ficam dobrados, e
+          provedores pagos sem chave ficam ocultos até você pedir. A ajuda explica cada termo em palavras simples.
+        provenBy: [NPDevManager/ui/navigation.json, docs/AI_PROVIDERS.md, NPDevManager/ui/help-glossary.json, docs/guides/MANAGER_GUIDE.md]
+        answerSources: [docs/MANAGER.md, docs/guides/MANAGER_GUIDE.md, NPDevManager/ui/navigation.json, NPDevManager/ui/help-glossary.json]
+      - id: faq-manager-cognitive
+        node: mg-cognition
+        question: "How do we lower the cognitive barrier of a vast, complex world like professional software development?"
+        questionPt: "De que forma podemos diminuir a barreira cognitiva de um mundo extenso e complexo como o desenvolvimento profissional de software?"
+        answer: >-
+          By hiding the machinery and naming things in plain words. The Manager downloads its own Java and Python, so
+          nobody sets up a toolchain; the Home card says what to do next; and a help glossary of 15 entries explains
+          Java, a database, a port or an API key in everyday language, in English and Portuguese. The model is plain
+          JSON checked by a validator that returns typed errors, and an AI can write it. Every button runs a command
+          that also works in a terminal, so nothing is a dead end for someone who later wants to go deeper.
+        answerPt: >-
+          Escondendo a maquinaria e dando nomes em palavras simples. O Manager baixa o próprio Java e Python, então
+          ninguém monta uma cadeia de ferramentas; o cartão do Início diz o que fazer a seguir; e um glossário de
+          ajuda com 15 verbetes explica Java, banco de dados, porta ou chave de API em linguagem do dia a dia, em
+          inglês e português. O modelo é JSON simples conferido por um validador que devolve erros tipados, e uma IA
+          pode escrevê-lo. Cada botão executa um comando que também funciona no terminal, então nada é um beco sem
+          saída para quem depois quiser se aprofundar.
+        provenBy: [docs/MANAGER.md, NPDevManager/ui/help-glossary.json, NPDevManager/ui/navigation.json, docs/guides/MANAGER_GUIDE.md, README.md]
+        answerSources: [docs/MANAGER.md, docs/guides/MANAGER_GUIDE.md, NPDevManager/ui/navigation.json, NPDevManager/ui/help-glossary.json]
+
   # ------------------------------------------------------------------ 6
   - facet: backend
     nodes:
@@ -237,6 +590,9 @@ facets:
         children:
           - {id: be-highlights, title: Highlights, exists: present, evidence: [docs/FEATURES.md, docs/NPDEV_FEATURE_GUIDE.md]}
           - {id: be-dsl-catalogue, title: DSL capabilities catalogue, exists: present, evidence: [docs/DSL_CAPABILITIES.html, scripts/docs/generate_dsl_capabilities.py]}
+          - {id: be-sched, title: Scheduling, titlePt: Agendamento, exists: present, evidence: [docs/reference/SCHEDULED_FLOWS.md, NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/scheduler/NpdevCronSchedulerService.java, docs/FEATURES.md]}
+          - {id: be-flow-state, title: Flow with state, titlePt: Flow com state, exists: present, evidence: [docs/FLOWS.md, NPDevKernel/kernel/src/main/java/com/npdev/kernel/execution/FlowInstance.java, NPDevKernel/kernel/src/main/java/com/npdev/kernel/execution/FlowInstanceStatus.java]}
+          - {id: be-multitenant, title: Multi-tenant, titlePt: Multi-tenant, exists: present, evidence: [docs/FEATURES.md, NPDevSamples/restaurant-saas-multitenant/Input/model.json, NPDevKernel/adapters/authz-default/src/test/java/com/npdev/adapters/authz/defaultpolicy/DefaultExecutionAuthorizationPolicyTest.java]}
       - id: be-security
         title: Security
         exists: present
@@ -263,6 +619,67 @@ facets:
           atual suporta direto do código; use-o para uma resposta exata.
         provenBy: [docs/DSL_KEYWORD_REFERENCE.md, docs/DSL_CAPABILITIES.html, docs/NPDEV_FEATURE_GUIDE.md, NPDevKernel/adapters/mail-smtp]
         answerSources: [docs/DSL_CAPABILITIES.html, docs/FEATURES.md, docs/NPDEV_FEATURE_GUIDE.md]
+
+      - id: faq-own-java
+        question: "Is it possible to bring Java code I wrote myself?"
+        questionPt: "É possível inserir código Java de minha autoria?"
+        answer: >-
+          Two routes exist. A capability with a plugin:java-source (or plugin:java-controller) handler ships your Java compiled
+          into the generated app, with its dependencies declared beside it; it is checked against a bytecode denylist at
+          generation and at boot, then runs in a separate OS process with a restricted classpath and memory and CPU ceilings.
+          A flow can also name a trusted Java class (untrustedExtensionEntrypoint), which runs only in a sandboxed worker. Linux
+          is the only platform with an OS-level sandbox; on Windows the containment is weaker, so review code you did not write.
+        answerPt: >-
+          Há duas rotas. Uma capability com handler plugin:java-source (ou plugin:java-controller) leva o seu Java compilado
+          dentro do app gerado, com as dependências declaradas ao lado; ele é checado contra uma lista de bytecode proibido na
+          geração e no boot, e roda num processo de SO separado com classpath restrito e limites de memória e CPU. Um fluxo
+          também pode apontar uma classe Java confiável (untrustedExtensionEntrypoint), que roda só em um worker isolado. O
+          Linux é a única plataforma com sandbox no nível do SO; no Windows a contenção é mais fraca, então revise o código que
+          você não escreveu.
+        provenBy: [docs/NPDEV_FEATURE_GUIDE.md, docs/reference/PLUGIN_SANDBOX.md, docs/FLOWS.md, NPDevSamples/dsl-conformance-max/Input/capabilities/auditLog/capability.plugin.json]
+        answerSources: [docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/PLUGIN_SANDBOX.md, docs/ADAPTER_REGISTRATION_CHECKLIST.md]
+      - id: faq-what-are-plugins
+        question: "What are plugins?"
+        questionPt: "O que são plugins?"
+        answer: >-
+          A plugin is a capability whose handler is plugin:java-source or plugin:java-controller: Java you wrote,
+          compiled into the generated app while the contract stays in the model, so regeneration does not overwrite
+          it. It is contained: generation refuses code that touches files, network, reflection or threads, boot scans
+          the bytecode again, and each call runs in a separate pooled process with a restricted classpath, memory and
+          CPU ceilings and a timeout; Linux adds a network and filesystem sandbox. A plugin cannot call back into the
+          host. The sandbox guards against mistakes, not a hostile author. There is no frontend plugin.
+        answerPt: >-
+          Um plugin é uma capability cujo handler é plugin:java-source ou plugin:java-controller: Java escrito por
+          você, compilado dentro do app gerado enquanto o contrato continua no modelo, então a regeneração não o
+          sobrescreve. Ele é contido: a geração recusa código que toque arquivos, rede, reflexão ou threads, o boot
+          examina o bytecode de novo, e cada chamada roda em um processo separado de um pool, com classpath restrito,
+          limites de memória e CPU e um tempo máximo; o Linux acrescenta um sandbox de rede e sistema de arquivos. Um
+          plugin não pode chamar de volta o host. O sandbox protege contra erros, não contra um autor hostil. Não
+          existe plugin de frontend.
+        provenBy: [docs/reference/PLUGIN_SANDBOX.md, README.md, docs/NPDEV_FEATURE_GUIDE.md, NPDevSamples/dsl-conformance-max/Input/capabilities/auditLog/capability.plugin.json]
+        answerSources: [docs/reference/PLUGIN_SANDBOX.md, docs/NPDEV_FEATURE_GUIDE.md]
+
+      - id: faq-backend-security
+        node: be-security
+        question: "How does the backend guarantee security?"
+        questionPt: "De que forma garante segurança?"
+        answer: >-
+          In layers, declared in the model and enforced on the server. Callers authenticate with a JWT or an API key;
+          roles and grants decide which operations they may call, tenants are isolated, and a concept can add
+          row-level rules for which rows a user reads or writes. Invariants such as unique or expression rules run
+          server-side where a regeneration cannot drop them, sensitive fields are masked in traces and audit diffs,
+          and every create, update, delete and restore is audited. Plugin Java is sandboxed. Honest limit: the threat
+          model's executable tests were never built, and four of its nine scenarios have no test.
+        answerPt: >-
+          Em camadas, declaradas no modelo e aplicadas no servidor. Quem chama se autentica com JWT ou chave de API;
+          papéis e permissões decidem que operações pode chamar, os tenants são isolados, e um conceito pode
+          acrescentar regras por linha sobre quais linhas um usuário lê ou escreve. Invariantes como unique ou
+          expressões rodam no servidor, onde uma regeneração não pode descartá-las, campos sensíveis são mascarados em
+          rastros e diffs de auditoria, e todo create, update, delete e restore é auditado. O Java de plugin roda em
+          sandbox. Limite honesto: os testes executáveis do modelo de ameaças nunca foram construídos, e quatro dos
+          seus nove cenários não têm teste.
+        provenBy: [README.md, docs/FEATURES.md, docs/reference/ROW_LEVEL_AUTHORIZATION.md, docs/security/NPDEV_BOX_OBJECT_THREAT_MODEL.md, docs/reference/PLUGIN_SANDBOX.md, SECURITY.md]
+        answerSources: [docs/reference/ROW_LEVEL_AUTHORIZATION.md, SECURITY.md, docs/security/NPDEV_BOX_OBJECT_THREAT_MODEL.md]
 
   # ------------------------------------------------------------------ 7
   - facet: extensibility
@@ -292,25 +709,6 @@ facets:
           - {id: ex-scrapforai, title: ScrapForAI, exists: present, evidence: [docs/MONITOR.md, NPDevManager/ui/scrap.js, schemas/ai/scrapforai-routine.schema.json]}
           - {id: ex-ptrack, title: ProcessTrackerForAI, exists: present, evidence: [scripts/ai/run_digest.py]}
     faq:
-      - id: faq-own-java
-        node: ex-custom-code
-        question: "Backend: how do I bring Java code I wrote myself?"
-        questionPt: "Backend: como insiro código Java de minha autoria?"
-        answer: >-
-          Two routes exist. A capability with a plugin:java-source (or plugin:java-controller) handler ships your Java compiled
-          into the generated app, with its dependencies declared beside it; it is checked against a bytecode denylist at
-          generation and at boot, then runs in a separate OS process with a restricted classpath and memory and CPU ceilings.
-          A flow can also name a trusted Java class (untrustedExtensionEntrypoint), which runs only in a sandboxed worker. Linux
-          is the only platform with an OS-level sandbox; on Windows the containment is weaker, so review code you did not write.
-        answerPt: >-
-          Há duas rotas. Uma capability com handler plugin:java-source (ou plugin:java-controller) leva o seu Java compilado
-          dentro do app gerado, com as dependências declaradas ao lado; ele é checado contra uma lista de bytecode proibido na
-          geração e no boot, e roda num processo de SO separado com classpath restrito e limites de memória e CPU. Um fluxo
-          também pode apontar uma classe Java confiável (untrustedExtensionEntrypoint), que roda só em um worker isolado. O
-          Linux é a única plataforma com sandbox no nível do SO; no Windows a contenção é mais fraca, então revise o código que
-          você não escreveu.
-        provenBy: [docs/NPDEV_FEATURE_GUIDE.md, docs/reference/PLUGIN_SANDBOX.md, docs/FLOWS.md, NPDevSamples/dsl-conformance-max/Input/capabilities/auditLog/capability.plugin.json]
-        answerSources: [docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/PLUGIN_SANDBOX.md, docs/ADAPTER_REGISTRATION_CHECKLIST.md]
       - id: faq-own-widget
         node: ex-widget
         question: "Frontend: how do I create my own widget or page?"
@@ -349,6 +747,26 @@ facets:
         optionsPt: ["Backend: procedures declarativas", "Backend: conectores HTTP", "Backend: adaptadores de capability", "Backend: plugin:java-source / plugin:java-controller", "Backend: fluxo com classe Java confiável", "Frontend: painéis declarados (console, widgets de dashboard)", "Frontend: slots de painel", "Frontend: páginas próprias", "Frontend: tokens em theme.css"]
         provenBy: [docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/HTTP_CONNECTORS.md, docs/ADAPTER_REGISTRATION_CHECKLIST.md, docs/reference/PLUGIN_SANDBOX.md, docs/UI_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md, docs/AI_CUSTOM_PANEL_CONTRACT.md]
         answerSources: [docs/AI_CUSTOM_PANEL_CONTRACT.md, docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md, docs/reference/PLUGIN_SANDBOX.md, docs/reference/HTTP_CONNECTORS.md]
+
+      - id: faq-extensibility-how
+        question: "How does NPDev allow extensibility in the frontend and the backend?"
+        questionPt: "De que forma o NPDev permite extensibilidade no frontend e no backend?"
+        answer: >-
+          By one rule: you never edit generated code. Your code is referenced from the model and lives beside the
+          generated app, hash-pinned, so regeneration cannot overwrite it. Backend: declarative procedures, HTTP
+          connectors, adapters you register for a capability, Java in a capability with plugin:java-source or
+          plugin:java-controller, and a flow bound to a trusted Java class, the Java kinds running in a sandboxed
+          worker. Frontend: declared console and dashboard panels, hand-authored panel slots, hand-made HTML pages and
+          an app-owned /theme.css. There is no widget SDK and no frontend plugin.
+        answerPt: >-
+          Por uma regra: você nunca edita código gerado. O seu código é referenciado pelo modelo e fica ao lado do app
+          gerado, fixado por hash, então a regeneração não o sobrescreve. Backend: procedures declarativas, conectores
+          HTTP, adaptadores que você registra para uma capability, Java em uma capability com plugin:java-source ou
+          plugin:java-controller, e um fluxo ligado a uma classe Java confiável, com os tipos de Java rodando em um
+          worker isolado. Frontend: painéis declarados de console e dashboard, slots de painel escritos à mão, páginas
+          HTML próprias e um /theme.css do app. Não há SDK de widget nem plugin de frontend.
+        provenBy: [README.md, docs/AI_CUSTOM_PANEL_CONTRACT.md, docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md, docs/reference/PLUGIN_SANDBOX.md, docs/reference/HTTP_CONNECTORS.md, docs/UI_CONTRACT.md]
+        answerSources: [docs/AI_CUSTOM_PANEL_CONTRACT.md, docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md, docs/reference/PLUGIN_SANDBOX.md]
 
   # ------------------------------------------------------------------ 8
   - facet: packs
@@ -398,13 +816,21 @@ facets:
         children:
           - {id: ai-keys, title: Key manager, exists: present, evidence: [NPDevCli/npdev_ai_keys.py, NPDevManager/ui/providers.js]}
           - {id: ai-orchestrator, title: Orchestrator, subtitle: Resilience across models, exists: present, evidence: [NPDevCli/ai-providers.json, NPDevCli/npdev_ai_client.py]}
+          - {id: ai-quota, title: "Quota panel (used, per provider and model)", titlePt: "Painel de quota usada por provedor e modelo", exists: partial, evidence: [NPDevManager/ui/providers.js, NPDevCli/npdev_ai_report.py, NPDevCli/npdev_ai.py, docs/AI_PROVIDERS.md], subtitle: "Partial: calls and estimated cost per feature and provider this month; no per-model view, no free quota left", subtitlePt: "Parcial: chamadas e custo estimado por recurso e por provedor no mês; sem visão por modelo, sem quota gratuita restante"}
+          - {id: ai-model-list, title: "Providers and models, with user / profile and statistics", titlePt: "Lista de provedores e modelos, com usuário / perfil e estatísticas", exists: partial, evidence: [NPDevManager/ui/providers.js, NPDevManager/ui/users.js, NPDevCli/npdev_ai_report.py, docs/AI_PROVIDERS.md], subtitle: "Partial: providers, keys per user and usage exist as separate views, not as one list", subtitlePt: "Parcial: provedores, chaves por usuário e uso existem em visões separadas, não numa só lista"}
+          - {id: ai-api-history, title: "History (most recent, with a see-more button)", titlePt: "Histórico (os mais recentes, com botão ver mais)", exists: partial, evidence: [NPDevCli/npdev_ai_client.py, docs/AI_PROVIDERS.md], subtitle: "Partial: every call is logged (never the prompt); no recent-calls list and no See more", subtitlePt: "Parcial: toda chamada é registrada (nunca o prompt); sem lista das mais recentes e sem Ver mais"}
       - id: ai-browser
         title: Browser
         exists: present
         evidence: [NPDevCli/npdev_relay.py, NPDevManager/ui/browserai.js]
         children:
           - {id: ai-web-copilot, title: Web copilot / relay, exists: present, evidence: [NPDevCli/npdev_relay.py, NPDevManager/ui/browserai.js]}
-      - {id: ai-mcp, title: MCP, exists: present, evidence: [NPDevMcp/server.py, NPDevMcp/README.md]}
+      - id: ai-mcp
+        title: MCP
+        exists: present
+        evidence: [NPDevMcp/server.py, NPDevMcp/README.md]
+        children:
+          - {id: ai-mcp-status, title: MCP status, titlePt: Status do MCP, exists: partial, evidence: [NPDevCli/npdev_cli.py, NPDevMcp/validation_service.py, docs/AUTHORING_WITH_AI.md], subtitle: "Partial: install and a health check of the validation service; no check that a client is connected", subtitlePt: "Parcial: instalação e verificação de saúde do serviço de validação; nada confirma que um cliente está conectado"}
       - id: ai-metrics
         title: Metrics
         exists: partial
@@ -439,6 +865,201 @@ facets:
           que não precisa de nenhuma. O próprio modelo é JSON simples validado por schema, então a IA é opcional.
         provenBy: [docs/AI_PROVIDERS.md, NPDevCli/ai-providers.json, docs/AUTHORING_WITH_AI.md, docs/PITCH.md]
         answerSources: [docs/AI_PROVIDERS.md, NPDevCli/ai-providers.json, docs/AUTHORING_WITH_AI.md]
+
+      - id: faq-ai-how
+        question: "How does NPDev provide the use of AI?"
+        questionPt: "Como o NPDev proporciona o uso da IA?"
+        answer: >-
+          NPDev makes the model a JSON document with a schema and a semantic validator that rejects an invalid spec
+          before anything is generated, so an AI can author it and be corrected by structured errors. It then offers
+          three routes to an AI: an MCP server for clients that can call tools, a relay that carries a measured prompt
+          to any chat AI in a browser (no key, no MCP), and API providers through one catalogue, one key store and one
+          client. Generated apps can also call AI, but only what their model declares in externalAi; egress is denied
+          by default.
+        answerPt: >-
+          O NPDev faz do modelo um documento JSON com schema e um validador semântico que rejeita uma especificação
+          inválida antes de gerar qualquer coisa; assim uma IA pode escrevê-lo e ser corrigida por erros estruturados.
+          Depois oferece três caminhos até uma IA: um servidor MCP para clientes que chamam ferramentas, um relay que
+          leva um prompt medido a qualquer IA de chat no navegador (sem chave e sem MCP) e provedores por API, com um
+          catálogo, um cofre de chaves e um cliente. Os apps gerados também podem chamar IA, mas só o que o modelo
+          declara em externalAi; a saída para a rede (egress) vem negada por padrão.
+        steps: ["MCP: npdev mcp install --client claude-code", "Browser chat: npdev ai relay start --intent create --ask-file ask.txt", "API providers: npdev ai complete"]
+        stepsPt: ["MCP: npdev mcp install --client claude-code", "Chat no navegador: npdev ai relay start --intent create --ask-file ask.txt", "Provedores por API: npdev ai complete"]
+        provenBy: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md, docs/PITCH.md, docs/FEATURES.md, NPDevMcp/README.md]
+        answerSources: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md]
+      - id: faq-ai-full-cycle
+        question: "What does a complete AI-assisted software creation cycle mean?"
+        questionPt: "O que significa o ciclo completo de criação de software assistido por IA?"
+        answer: >-
+          It means going from a request in plain words to a running app that you review and keep changing by talking,
+          with the AI doing every step between. The AI drafts model.json, the validator returns typed errors, the AI
+          fixes them, the generator writes the app, and the app is built and booted; you look at the running app, not
+          at JSON. A later change goes through the same loop, and the authoring gate refuses an undeclared rename,
+          removal or security change. In one call, npdev_close_loop runs intent, validated model, generated app and
+          runtime proof.
+        answerPt: >-
+          Significa ir de um pedido em palavras simples até um app rodando, que você revisa e continua mudando
+          conversando, com a IA fazendo cada passo do caminho. A IA escreve o model.json, o validador devolve erros
+          tipados, a IA os corrige, o gerador escreve o app e o app é compilado e iniciado; você olha o app rodando,
+          não o JSON. Uma mudança posterior passa pelo mesmo ciclo, e o portão de autoria recusa um renome, uma
+          remoção ou uma mudança de segurança não declarados. Em uma só chamada, npdev_close_loop executa intenção,
+          modelo validado, app gerado e prova em execução.
+        steps: ["Describe what you want in plain words", "The AI drafts model.json", "npdev_validate: fix every error it reports", "npdev_generate, then npdev_build_and_run", "Review the running app and ask for the next change"]
+        stepsPt: ["Descreva o que você quer em palavras simples", "A IA escreve o model.json", "npdev_validate: corrija cada erro apontado", "npdev_generate e depois npdev_build_and_run", "Revise o app rodando e peça a próxima mudança"]
+        provenBy: [docs/AUTHORING_WITH_AI.md, NPDevMcp/README.md, NPDevMcp/server.py]
+        answerSources: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md]
+      - id: faq-ai-integration-ways
+        question: "Which ways of integrating AI exist, automatic or manual?"
+        questionPt: "Quais formas de integração com a IA existem (automática ou manual)?"
+        answer: >-
+          Six ways exist. Automatic: an MCP client (Claude Code, Claude Desktop) installed with npdev mcp install
+          drives the whole loop itself; API providers, through one key store, serve the Manager's Prompter, the Scrap
+          assistant and the benchmark; and a generated app calls AI declared in its model. Manual or assisted: paste
+          npdev ai context into any chat and bring the errors back; npdev ai relay, also the Manager's Use a browser
+          AI screen, composes the prompt and checks the reply; for an online AI that cannot run NPDev, npdev validator
+          serve offers the real validator as a page, a REST call or a read-only MCP connector.
+        answerPt: >-
+          Há seis formas. Automáticas: um cliente MCP (Claude Code, Claude Desktop) instalado com npdev mcp install
+          conduz o ciclo inteiro sozinho; provedores por API, por um só cofre de chaves, atendem o Prompter do
+          Manager, o assistente do Scrap e o benchmark; e um app gerado chama a IA declarada no próprio modelo.
+          Manuais ou assistidas: colar o npdev ai context em qualquer chat e trazer os erros de volta; o npdev ai
+          relay, que também é a tela Use a browser AI do Manager, monta o prompt e confere a resposta; para uma IA
+          online que não roda o NPDev, o npdev validator serve oferece o validador real como página, chamada REST ou
+          conector MCP somente leitura.
+        options: ["Automatic: an MCP client (npdev mcp install)", "Automatic: API providers (npdev ai)", "Automatic: AI called inside a generated app (externalAi)", "Manual: paste npdev ai context into a chat", "Assisted: npdev ai relay / Use a browser AI", "For an online AI: npdev validator serve"]
+        optionsPt: ["Automática: um cliente MCP (npdev mcp install)", "Automática: provedores por API (npdev ai)", "Automática: IA chamada dentro de um app gerado (externalAi)", "Manual: colar o npdev ai context em um chat", "Assistida: npdev ai relay / Use a browser AI", "Para uma IA online: npdev validator serve"]
+        provenBy: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md, NPDevMcp/README.md]
+        answerSources: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md, NPDevMcp/README.md]
+      - id: faq-mcp-how
+        node: ai-mcp
+        question: "How does NPDev's MCP work?"
+        questionPt: "Como funciona o MCP do NPDev?"
+        answer: >-
+          NPDev ships an MCP server, NPDevMcp/server.py, that speaks JSON-RPC over stdio and wraps the CLI and the
+          canonical schemas, so an AI drives NPDev instead of guessing at the JSON. Its tools validate a model,
+          inspect an app, fetch schemas and authoring context, search examples and packs, run an authoring diff gate,
+          and generate and run the app. npdev mcp install writes the config for Claude Code or Claude Desktop; restart
+          the client and call npdev_core_context first. It needs Python 3.9+ and a JDK 17. A separate HTTP service
+          with six read-only tools serves online AIs.
+        answerPt: >-
+          O NPDev traz um servidor MCP, NPDevMcp/server.py, que fala JSON-RPC por stdio e envolve a CLI e os schemas
+          canônicos; assim a IA conduz o NPDev em vez de adivinhar o JSON. Suas ferramentas validam um modelo,
+          inspecionam um app, buscam schemas e contexto de autoria, procuram exemplos e packs, rodam um portão de
+          diferenças de autoria, e geram e rodam o app. O npdev mcp install grava a configuração do Claude Code ou do
+          Claude Desktop; reinicie o cliente e chame npdev_core_context primeiro. Exige Python 3.9+ e um JDK 17. Um
+          serviço HTTP separado, com seis ferramentas somente leitura, atende IAs online.
+        steps: ["npdev mcp install --client claude-code (or claude-desktop, or --print)", "Restart the client", "Call npdev_core_context, then npdev_validate on the draft"]
+        stepsPt: ["npdev mcp install --client claude-code (ou claude-desktop, ou --print)", "Reinicie o cliente", "Chame npdev_core_context e depois npdev_validate no rascunho"]
+        provenBy: [NPDevMcp/README.md, docs/AUTHORING_WITH_AI.md, NPDevMcp/server.py]
+        answerSources: [NPDevMcp/server.py, NPDevMcp/README.md]
+      - id: faq-browser-pack
+        node: ai-browser
+        question: "How do I build and apply to NPDev a pack created in a browser AI?"
+        questionPt: "Como eu construo e aplico no NPDev um pack criado na IA do navegador?"
+        answer: >-
+          Open the Manager's Use a browser AI screen for a part (a pack), or run npdev ai relay start --intent pack.
+          NPDev prints a measured prompt with a code; paste it into a new chat of any AI and bring the reply back with
+          relay ingest. NPDev checks pack.json against the schema, the pack id of the conversation, secrets, and that
+          a probe app importing it validates. A READY answer is applied with relay apply: pack.json is written to a
+          pack folder on this computer, with a backup, and undo restores it. Nothing is published; the Manager then
+          offers Show my parts.
+        answerPt: >-
+          Abra a tela Use a browser AI do Manager para uma peça (um pack), ou rode npdev ai relay start --intent pack.
+          O NPDev imprime um prompt medido com um código; cole-o em um chat novo de qualquer IA e traga a resposta de
+          volta com relay ingest. O NPDev confere o pack.json contra o schema, o id do pack da conversa, segredos, e
+          se um app de prova que o importa valida. Uma resposta READY é aplicada com relay apply: o pack.json é
+          gravado em uma pasta de pack neste computador, com backup, e o undo o restaura. Nada é publicado; o Manager
+          então oferece Show my parts.
+        steps: ["npdev ai relay start --intent pack --pack-id ID --ask-file ask.txt", "Paste the printed prompt into a new chat of an AI", "npdev ai relay ingest --code CODE --text-file -", "npdev ai relay apply --code CODE --parent-dir DIR"]
+        stepsPt: ["npdev ai relay start --intent pack --pack-id ID --ask-file ask.txt", "Cole o prompt impresso em um chat novo de uma IA", "npdev ai relay ingest --code CODE --text-file -", "npdev ai relay apply --code CODE --parent-dir DIR"]
+        provenBy: [NPDevCli/npdev_relay.py, NPDevCli/npdev_relay_pack.py, NPDevCli/npdev_relay_apply.py, NPDevManager/ui/browserai.js, docs/AUTHORING_WITH_AI.md]
+        answerSources: [NPDevCli/npdev_relay.py, NPDevManager/ui/browserai.js, docs/AUTHORING_WITH_AI.md]
+      - id: faq-browser-app
+        node: ai-browser
+        question: "How do I build and apply to NPDev an app created in a browser AI?"
+        questionPt: "Como eu construo e aplico no NPDev um app criado na IA do navegador?"
+        answer: >-
+          Use the same screen, or npdev ai relay start --intent create with --ask-file and --new-app-name. Paste the
+          prompt into a new chat of any AI (ChatGPT, Gemini, Claude, Grok, Kimi, DeepSeek and others) and bring the
+          answer back with relay ingest. NPDev validates the model and names one outcome: READY with a preview in
+          plain words, or a message to paste back so the AI fixes it. relay apply scaffolds the app like npdev init
+          and puts the model in place; a change makes a backup first and undo restores it. The Manager then builds,
+          starts and waits for the app; in a terminal, generate and run as in YOUR_FIRST_APP.md.
+        answerPt: >-
+          Use a mesma tela, ou npdev ai relay start --intent create com --ask-file e --new-app-name. Cole o prompt em
+          um chat novo de qualquer IA (ChatGPT, Gemini, Claude, Grok, Kimi, DeepSeek e outras) e traga a resposta de
+          volta com relay ingest. O NPDev valida o modelo e dá um só resultado: READY com uma prévia em palavras
+          simples, ou uma mensagem para colar de volta e a IA corrigir. O relay apply monta o app como o npdev init e
+          coloca o modelo no lugar; uma mudança faz backup antes e o undo a restaura. O Manager então compila, inicia
+          e espera o app responder; no terminal, gere e rode como em YOUR_FIRST_APP.md.
+        steps: ["npdev ai relay start --intent create --ask-file ask.txt --new-app-name NAME", "Paste the prompt into a new chat of an AI", "npdev ai relay ingest --code CODE --text-file -", "npdev ai relay apply --code CODE --parent-dir DIR", "Build and run: the Manager's Start, or docs/YOUR_FIRST_APP.md"]
+        stepsPt: ["npdev ai relay start --intent create --ask-file ask.txt --new-app-name NOME", "Cole o prompt em um chat novo de uma IA", "npdev ai relay ingest --code CODE --text-file -", "npdev ai relay apply --code CODE --parent-dir DIR", "Compile e rode: o Start do Manager, ou docs/YOUR_FIRST_APP.md"]
+        provenBy: [docs/AUTHORING_WITH_AI.md, NPDevCli/npdev_relay.py, NPDevCli/npdev_relay_apply.py, NPDevManager/ui/browserai.js, docs/YOUR_FIRST_APP.md]
+        answerSources: [NPDevCli/npdev_relay.py, NPDevManager/ui/browserai.js, docs/AUTHORING_WITH_AI.md]
+      - id: faq-api-profiles-users
+        node: ai-internal
+        question: "How are profiles and users used, and how do I tell which one is active?"
+        questionPt: "Como se usam perfis e usuários? Como saber qual está ativo?"
+        answer: >-
+          A profile is a type of user (pack, app, check, seed) that holds the AI roles whose work it pays for. A user
+          is one person or account with its own provider keys and usage record; it belongs to one profile or is
+          generic. Keys belong to users, never to profiles. The active user is the one set with npdev ai users use,
+          and NPDEV_AI_USER overrides it in a shell; npdev ai users report lists every user and profile, and the
+          Manager's AI SETUP screen has a USERS tab. An active user that does not exist is an error, never a fallback
+          to the main key.
+        answerPt: >-
+          Um perfil é um tipo de usuário (pack, app, check, seed) que guarda os papéis de IA cujo trabalho ele paga.
+          Um usuário é uma pessoa ou conta com chaves de provedor e registro de uso próprios; pertence a um perfil ou
+          é genérico. As chaves pertencem aos usuários, nunca aos perfis. O usuário ativo é o definido com npdev ai
+          users use, e NPDEV_AI_USER o sobrepõe em um shell; npdev ai users report lista todos os usuários e perfis, e
+          a tela AI SETUP do Manager tem uma aba USERS. Um usuário ativo que não existe é um erro, nunca um retorno à
+          chave principal.
+        steps: ["npdev ai profiles add <profile> --purpose <text>", "npdev ai users add <user> --profile <profile> --key <provider>", "npdev ai users use <user>", "npdev ai users report"]
+        stepsPt: ["npdev ai profiles add <perfil> --purpose <texto>", "npdev ai users add <usuário> --profile <perfil> --key <provedor>", "npdev ai users use <usuário>", "npdev ai users report"]
+        provenBy: [docs/AI_PROVIDERS.md, NPDevCli/npdev_users.py, NPDevManager/ui/users.js]
+        answerSources: [NPDevManager/ui/users.js, NPDevCli/npdev_users.py, NPDevCli/ai-providers.json]
+      - id: faq-api-mockuper-seed
+        node: ai-internal
+        question: "How do I use the Mockuper integration to create seed data with AI?"
+        questionPt: "Como uso a integração com o Mockuper para criar seed com IA?"
+        answer: >-
+          Mockuper is a separate program that NPDev only starts as a process (NPDEV_MOCKUPER_CMD, else mockuper on
+          PATH). npdev pack workshop seed boots the pack in the workshop and saves its API description, drafts
+          Mockuper's project files, and estimates tokens; the cost gate stops a pack above its budget (12,000 tokens)
+          or the account's day budget (300,000). Mockuper then writes the data with AI in a dry run, NPDev installs
+          the pack's demo/ folder and climbs the workshop ladder again to prove it loads. The seed profile keeps its
+          keys in Mockuper's .env; keys are never rotated.
+        answerPt: >-
+          O Mockuper é um programa separado que o NPDev só inicia como processo (NPDEV_MOCKUPER_CMD, ou mockuper no
+          PATH). O npdev pack workshop seed inicia o pack na oficina e salva a descrição da API, monta os arquivos de
+          projeto do Mockuper e estima os tokens; o portão de custo para um pack acima do orçamento (12.000 tokens) ou
+          do orçamento diário da conta (300.000). Depois o Mockuper escreve os dados com IA em uma execução de teste,
+          o NPDev instala a pasta demo/ do pack e sobe a escada da oficina de novo para provar que carrega. O perfil
+          seed guarda suas chaves no .env do Mockuper; as chaves nunca são rotacionadas.
+        steps: ["npdev pack workshop seed <pack>@<version> --plan-only (estimate the cost first)", "npdev pack workshop seed <pack>@<version>", "npdev pack workshop seed --summary (the cost table)"]
+        stepsPt: ["npdev pack workshop seed <pack>@<versão> --plan-only (estime o custo antes)", "npdev pack workshop seed <pack>@<versão>", "npdev pack workshop seed --summary (a tabela de custo)"]
+        provenBy: [NPDevCli/npdev_pack_seed.py, docs/AI_PROVIDERS.md]
+        answerSources: [NPDevCli/npdev_pack_seed.py]
+      - id: faq-api-scheduling
+        node: ai-internal
+        question: "Is there anything like scheduling?"
+        questionPt: "Existe algo como agendamento?"
+        answer: >-
+          Not for the AI features themselves: this repo documents no scheduler that runs AI calls, seed batches or
+          Manager tasks at a set time. Someone starts each run, and a seed batch can resume from its ledger. What does
+          exist is inside a generated app: a flow can declare trigger.schedule (a cron, per tenant), run by the app's
+          own scheduler as a system principal, and a flow can call an AI prompt declared in externalAi, so a scheduled
+          AI task is possible there. scheduleEvent adds delayed work. The per-account day budgets limit seed spending;
+          they are not a schedule.
+        answerPt: >-
+          Não para os recursos de IA em si: este repositório não documenta um agendador que rode chamadas de IA, lotes
+          de seed ou tarefas do Manager em horário marcado. Alguém inicia cada execução, e um lote de seed pode
+          continuar a partir do seu registro. O que existe está dentro de um app gerado: um fluxo pode declarar
+          trigger.schedule (um cron, por tenant), executado pelo agendador do próprio app como principal de sistema, e
+          um fluxo pode chamar um prompt de IA declarado em externalAi, então uma tarefa de IA agendada é possível
+          ali. O scheduleEvent acrescenta trabalho com atraso. Os orçamentos diários por conta limitam o gasto do
+          seed; não são um agendamento.
+        provenBy: [docs/reference/SCHEDULED_FLOWS.md, docs/FLOWS.md, docs/FEATURES.md, NPDevCli/npdev_pack_seed.py]
 
   # ------------------------------------------------------------------ 10
   - facet: seeds

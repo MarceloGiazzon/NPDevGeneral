@@ -1,0 +1,31 @@
+# OwnerQuestions: the owner's own recurring review questions, listed on the dashboard beside the machine criteria.
+#
+# HOW IT WORKS
+#   1. The owner defines a question (tell the AI, or add an entry here): an id, a facet, a yes/partly/no question.
+#   2. The AI answers it by reading the repo, and stores the answer below with a one-line summary, the commit it was
+#      verified at and the files that prove it. The answer STAYS until the owner asks for a re-verification: it never
+#      expires by age.
+#   3. To revisit: the owner says "re-verify OQ-001" (the AI sets recheck: true, answers again, moves the old answer
+#      into history and sets recheck back to false). Meanwhile the dashboard shows the question as "stale".
+#
+# They are listed with the facet's criteria and open in the same inspector, but they are NEVER part of a percentage
+# (weight 0, not blocking): a question is a judgement, not a measurement. A "no" or "partly" answer, and a recheck,
+# also appear in the work queue as items the AI can do.
+#
+# ENTRY SHAPE (see schemas/dashboard/owner-questions.schema.json):
+#   - id: OQ-001
+#     facet: app-ui                      # a facet id from facets.yml
+#     question: "Can a first-time user create a screen without reading the docs?"
+#     questionPt: "..."                  # optional
+#     askedOn: 2026-12-12
+#     recheck: false
+#     answer:                            # null until the AI answers
+#       verdict: partial                 # met (yes) | partial (partly) | unmet (no) - never a bare yes/no: YAML reads it as true/false
+#       summary: "One line."
+#       detail: "Optional longer text."
+#       answeredOn: 2026-12-12
+#       atCommit: 0b64cc361
+#       evidence: [docs/UI_CONTRACT.md]  # repo files that exist, or https URLs
+#     history: []                        # older answers, newest last
+schemaVersion: npdev-dashboard-owner-questions.v1
+questions: []

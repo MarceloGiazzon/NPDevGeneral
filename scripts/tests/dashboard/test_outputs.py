@@ -52,9 +52,8 @@ def synthetic():
         "philosophy": [{"id": "ax", "code": "AX-01", "boundaries": [{"id": "B1", "title": "a limit"}]}], "philosophyApproved": None,
         "capabilities": {"quickFaqs": [], "coverage": {}, "facets": [{"facet": "f1", "nodes": [
             {"id": "n1", "title": "N", "exists": "present", "evidence": ["README.md", "ledger/items/REG-1.yml"], "children": [
-                {"id": "n2", "title": "M", "exists": "partial", "evidence": ["ledger/items/REG-2.yml"], "faq": [
-                    {"id": "faq-x", "question": "q", "answer": "a", "provenBy": ["README.md", "ledger/items/REG-3.yml"], "proof": {"state": "proven", "files": ["README.md", "ledger/items/REG-3.yml"], "missing": []}}]}]}],
-            "faq": []}]},
+                {"id": "n2", "title": "M", "exists": "partial", "evidence": ["ledger/items/REG-2.yml"]}]}],
+            "faq": [{"id": "faq-x", "node": "n2", "question": "q", "answer": "a", "provenBy": ["README.md", "ledger/items/REG-3.yml"], "proof": {"state": "proven", "files": ["README.md", "ledger/items/REG-3.yml"], "missing": []}}]}]},
         "nodeScores": {}, "trendSeries": [], "lenses": [], "links": [], "strings": {"en": {}, "pt": {}},
     }
 
@@ -134,7 +133,7 @@ class PublicData(unittest.TestCase):
     def test_public_paths_stay_and_ledger_item_paths_go(self):
         node = self.pub["capabilities"]["facets"][0]["nodes"][0]
         self.assertEqual(node["evidence"], ["README.md"])
-        faq = node["children"][0]["faq"][0]
+        faq = self.pub["capabilities"]["facets"][0]["faq"][0]
         self.assertEqual(faq["provenBy"], ["README.md"])
         self.assertEqual(faq["proof"]["files"], ["README.md"])
 

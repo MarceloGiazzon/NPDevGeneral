@@ -2,9 +2,11 @@
 """Checks on the curated capabilities tree that the schema cannot express (dashboard plan F2).
 
 * every evidence / provenBy path exists in the repo;
-* a node is never left `unverified` and a present/partial node always names evidence;
+* a present/partial node always names evidence (an `unverified` node is allowed: it is drawn dotted until someone looks);
 * a FAQ snippet is copied VERBATIM from one of its provenBy files;
-* an English answer stays within 120 words and every answer has its Portuguese twin;
+* an ANSWERED FAQ names its proof files, stays within 120 words and has its Portuguese twin; a PENDING one
+  (answer: null, registered by the owner before anyone wrote the answer) only needs its Portuguese question
+  and may not carry a half-written answer;
 * every quick-FAQ button points at a real FAQ.
 
 Run: python scripts/tests/dashboard/test_curated_data.py
@@ -41,16 +43,16 @@ class CapabilitiesData(unittest.TestCase):
             for rel in node.get("evidence") or []:
                 self.assertTrue((REPO / rel).exists(), f"{node['id']}: evidence not found: {rel}")
 
-    def test_no_node_left_unverified(self):
+    def test_present_or_partial_nodes_name_evidence(self):
         for node in self.nodes:
-            self.assertNotEqual(node["exists"], "unverified", node["id"])
             if node["exists"] in ("present", "partial"):
                 self.assertTrue(node.get("evidence"), f"{node['id']} is {node['exists']} but names no evidence")
 
     def test_faq_proof_files_exist(self):
         for faq in self.faqs:
-            self.assertTrue(faq.get("provenBy"), f"{faq['id']} has no provenBy")
-            for rel in faq["provenBy"]:
+            if faq.get("answer") is not None:
+                self.assertTrue(faq.get("provenBy"), f"{faq['id']} has no provenBy")
+            for rel in faq.get("provenBy") or []:
                 self.assertTrue((REPO / rel).exists(), f"{faq['id']}: provenBy not found: {rel}")
 
     def test_snippet_is_verbatim_from_a_proof_file(self):
@@ -66,9 +68,12 @@ class CapabilitiesData(unittest.TestCase):
 
     def test_answers_are_short_and_bilingual(self):
         for faq in self.faqs:
+            self.assertTrue(faq.get("questionPt"), f"{faq['id']} has no questionPt")
+            if faq.get("answer") is None:
+                self.assertIsNone(faq.get("answerPt"), f"{faq['id']} is pending but has an answerPt")
+                continue
             self.assertTrue(faq.get("answer"), f"{faq['id']} has no answer")
             self.assertTrue(faq.get("answerPt"), f"{faq['id']} has no answerPt")
-            self.assertTrue(faq.get("questionPt"), f"{faq['id']} has no questionPt")
             words = len(faq["answer"].split())
             self.assertLessEqual(words, MAX_WORDS, f"{faq['id']}: {words} words")
 
@@ -84,6 +89,14 @@ class CapabilitiesData(unittest.TestCase):
             for faq in facet.get("faq") or []:
                 if faq.get("node"):
                     self.assertIn(faq["node"], ids, f"{faq['id']}: node {faq['node']} is not in facet {facet['facet']}")
+
+    def test_faq_lives_on_the_facet_only(self):
+        for node in self.nodes:
+            self.assertNotIn("faq", node, f"{node['id']}: FAQ exist on the facet only (owner 2026-12-12)")
+
+    def test_every_facet_has_a_faq_group(self):
+        for facet in self.data["facets"]:
+            self.assertTrue(facet.get("faq"), f"facet {facet['facet']} has no FAQ")
 
     def test_quick_faqs_point_at_real_faqs(self):
         ids = {q["id"] for q in self.faqs}
