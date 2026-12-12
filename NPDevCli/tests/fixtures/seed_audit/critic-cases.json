@@ -1,0 +1,43 @@
+{
+  "about": "Casos compartilhados da autocrítica (M25, decisão D3 do owner, 2026-12-11). A MESMA lista é conferida por tests/test_critic.py (Mockuper) e por NPDevCli/tests/test_seed_audit_critic_cases.py (NPDev): mudar uma regra num lado exige mudar o outro e este arquivo nos dois repositórios. Cada caso: um valor de texto numa coluna e os sinais que ele dispara (lista vazia = passa).",
+  "text": [
+    {"column": "name", "value": "Maria Souza", "signals": []},
+    {"column": "name", "value": "teste", "signals": ["junk"]},
+    {"column": "notes", "value": "criado pelo probe 12", "signals": ["junk"]},
+    {"column": "notes", "value": "alice", "signals": ["junk"]},
+    {"column": "notes", "value": "Alice", "signals": []},
+    {"column": "description", "value": "n/a", "signals": ["placeholder"]},
+    {"column": "description", "value": "Lorem ipsum dolor sit amet.", "signals": ["lorem"]},
+    {"column": "description", "value": "Labore omnis dolorum quis dolor.", "signals": ["lorem"]},
+    {"column": "description", "value": "O cliente pediu a entrega amanhã.", "signals": []},
+    {"column": "name", "value": "JoÃ£o", "signals": ["mojibake"]},
+    {"column": "notes", "value": "falar com joao@gmail.com", "signals": ["email"]},
+    {"column": "notes", "value": "falar com joao@example.com", "signals": []},
+    {"column": "notes", "value": "chave sk-abcdefghijklmnopqrstuvwxyz", "signals": ["secret"]},
+    {"column": "taxId", "value": "45.892.110/0001-99", "signals": ["cpf_cnpj"]},
+    {"column": "taxId", "value": "11.222.333/0001-81", "signals": []},
+    {"column": "taxId", "value": "529.982.247-25", "signals": []},
+    {"column": "cpf", "value": "111.111.111-11", "signals": ["cpf"]},
+    {"column": "cnpj", "value": "11222333000181", "signals": []},
+    {"column": "phone", "value": "(11) 91234-5678", "signals": []},
+    {"column": "phone", "value": "(10) 91234-5678", "signals": ["phone"]},
+    {"column": "postalCode", "value": "04545-000", "signals": []},
+    {"column": "postalCode", "value": "4545", "signals": ["cep"]},
+    {"column": "plate", "value": "ABC1D23", "signals": []},
+    {"column": "plate", "value": "AB-123", "signals": ["plate"]},
+    {"column": "payoutPixKey", "value": "loja@example.com", "signals": []},
+    {"column": "payoutPixKey", "value": "loja", "signals": ["pix"]},
+    {"column": "bodyTemplate", "value": "Olá {nome}", "signals": []}
+  ],
+  "sequence": [
+    {"column": "name", "values": ["Item 1", "Item 2", "Item 3", "Item 4", "Mesa"], "flagged": true},
+    {"column": "code", "values": ["Item 1", "Item 2", "Item 3", "Item 4", "Mesa"], "flagged": false},
+    {"column": "name", "values": ["Caixa 1", "Caixa 2", "Balcão", "Padaria", "Açougue"], "flagged": false}
+  ],
+  "pairs": [
+    {"columns": ["startDate", "endDate"], "pair": ["startDate", "endDate", "date_order"]},
+    {"columns": ["issuedAt", "dueAt"], "pair": ["issuedAt", "dueAt", "date_order"]},
+    {"columns": ["minAmount", "maxAmount"], "pair": ["minAmount", "maxAmount", "range_order"]},
+    {"columns": ["startDate", "dueAt"], "pair": null}
+  ]
+}

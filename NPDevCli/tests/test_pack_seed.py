@@ -205,6 +205,53 @@ class TextRuleTests(unittest.TestCase):
                 with self.assertRaises(seed.SeedRefused):
                     seed.apply_overrides(self.PARENTED, {"per_parent": bad})
 
+    ROOTED = ("seed: 7\ntables:\n  a__Method:\n    rows: 1\n    unique: [\"code\"]\n    columns:\n      code: {strategy: local, faker: ean8}\n"
+              "  a__Plan:\n    rows: 8\n    columns:\n      x: {strategy: local}\n  a__Cycle:\n    per_parent: {a__Plan: {min: 1, max: 1}}\n")
+
+    def test_override_rows_gives_a_root_table_more_than_the_drafters_one_row(self):    # subscriptions: one PaymentMethod, one Organization
+        spec = {"rows": {"a__Method": 3, "a__Cycle": 5}}
+        out = seed.apply_overrides(self.ROOTED, spec)
+        self.assertIn("  a__Method:\n    rows: 3   # author override\n    unique:", out)
+        self.assertNotIn("rows: 1", out)
+        self.assertIn("  a__Cycle:\n    rows: 5   # author override\n", out)
+        self.assertNotIn("per_parent", out, "a table's `per_parent:` is replaced: Mockuper takes rows OR per_parent")
+        self.assertIn("  a__Plan:\n    rows: 8\n", out, "control: a table the override does not name keeps its rows")
+        self.assertEqual(seed.apply_overrides(out, spec), out, "applying the same override twice changes nothing")
+
+    def test_override_rows_refuses_what_it_cannot_place(self):
+        seed.apply_overrides(self.ROOTED, {"rows": {"a__Method": 2}})                  # positive control
+        for bad in ({"a__Absent": 2}, {"a__Method": 0}, {"a__Method": -1}, {"a__Method": 2.5}, {"a__Method": True}, {"a__Method": "3"}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(seed.SeedRefused):
+                    seed.apply_overrides(self.ROOTED, {"rows": bad})
+        with self.assertRaises(seed.SeedRefused):                                       # one table cannot have both
+            seed.apply_overrides(self.ROOTED, {"rows": {"a__Cycle": 4}, "per_parent": {"a__Cycle": {"a__Plan": {"min": 1, "max": 2}}}})
+
+    def test_override_unique_adds_groups_and_keeps_the_drafts(self):                    # subscriptions: no two plans with one name
+        spec = {"unique": {"a__Method": ["name", ["kind", "code"]], "a__Plan": ["name"]}}
+        out = seed.apply_overrides(self.ROOTED, spec)
+        self.assertIn('    unique: ["code", "name", ["kind", "code"]]   # author override\n    columns:', out, "the draft's own unique stays, the new ones are added")
+        self.assertIn('  a__Plan:\n    rows: 8\n    unique: ["name"]   # author override\n    columns:', out, "a table with none gets a line under its size")
+        self.assertEqual(seed.apply_overrides(out, spec), out, "applying the same override twice changes nothing")
+        self.assertEqual(seed.apply_overrides(self.ROOTED, {"unique": {"a__Method": ["code"]}}), self.ROOTED,
+                         "asking for what the draft already has leaves the text untouched")
+
+    def test_override_unique_goes_after_a_block_style_per_parent(self):
+        out = seed.apply_overrides(self.BLOCKY, {"unique": {"a__Rule": ["code"]}})
+        self.assertIn("        min: 1\n        max: 4\n    unique: [\"code\"]   # author override\n    columns:\n", out)
+        self.assertNotIn("per_parent:\n    unique", out, "the nested lines of per_parent stay together")
+
+    def test_override_unique_refuses_what_it_cannot_place(self):
+        seed.apply_overrides(self.ROOTED, {"unique": {"a__Plan": ["name"]}})            # positive control
+        for bad in ({"a__Absent": ["name"]}, {"a__Plan": []}, {"a__Plan": "name"}, {"a__Plan": [""]}, {"a__Plan": [[]]}, {"a__Plan": [1]},
+                    {"a__Plan": [["a", ""]]}, {"a__Plan": {"name": 1}}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(seed.SeedRefused):
+                    seed.apply_overrides(self.ROOTED, {"unique": bad})
+        multiline = "seed: 7\ntables:\n  a__Plan:\n    rows: 8\n    unique:\n    - code\n"
+        with self.assertRaises(seed.SeedRefused):                                       # a draft this code cannot read is never rewritten blind
+            seed.apply_overrides(multiline, {"unique": {"a__Plan": ["name"]}})
+
     def test_override_adds_a_sentence_to_the_demand_once(self):
         # delivery 1.0.3: the AI plan read "a proof exists only for delivered orders" while the pack's write rule refuses a proof on a delivered order
         yaml_text = 'schema_version: 2\ndemand: "Demo data for delivery: orders and proofs."\nseed: 7\ntables:\n  a__Task:\n    rows: 3\n'

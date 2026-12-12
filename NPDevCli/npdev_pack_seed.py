@@ -196,7 +196,7 @@ def finished(history: list[dict], kind: str) -> bool:
     return any(r.get("exit") == 0 and r.get("mode") in DONE_BY.get(kind, ()) for r in history)
 
 
-OVERRIDE_KEYS = {"why", "columns", "per_parent", "as", "as_parent", "demand"}
+OVERRIDE_KEYS = {"why", "columns", "per_parent", "rows", "unique", "as", "as_parent", "demand"}
 CREATOR_SPEC = re.compile(r"(?<![\w])(?:as_parent: [^,}\s]+|as: \{[^}]*\})")           # the creator spec inside a ONE-LINE entry
 CREATOR_LINE = re.compile(r"^(        )(?:as_parent: \S+|as: \{[^}]*\})(?:\s*#.*)?$")   # the creator spec as a line of a BLOCK entry
 AUTHOR_MARK = "   # author override"
@@ -269,18 +269,76 @@ def _set_per_parent(lines: list[str], table: str, spec) -> None:
               and 0 <= low <= high)
     if not ok:
         raise SeedRefused(f"override 'per_parent' for {table} must be {{<parent table>: {{min: a, max: b}}}} with whole numbers, 0 <= a <= b")
+    if not any(l == f"  {parent}:" for l in lines):
+        raise SeedRefused(f"the override's per_parent parent {parent} is not a table of the draft")
+    _put_size_line(lines, table, f"    per_parent: {{{parent}: {{min: {low}, max: {high}}}}}{AUTHOR_MARK}")
+
+
+def _table_span(lines: list[str], table: str) -> tuple[int, int]:
+    """[head, end) of `table`'s entry under the draft's `tables:` (head is its `  <table>:` line, end the first line not indented by 4)."""
     head = next((i for i, l in enumerate(lines) if l == f"  {table}:"), None)
     if head is None:
         raise SeedRefused(f"the override names {table}, which the draft does not have")
-    if not any(l == f"  {parent}:" for l in lines):
-        raise SeedRefused(f"the override's per_parent parent {parent} is not a table of the draft")
     end = next((i for i in range(head + 1, len(lines)) if lines[i] and not lines[i].startswith("    ")), len(lines))
+    return head, end
+
+
+def _put_size_line(lines: list[str], table: str, new: str) -> None:
+    """Replace the table's `rows:` / `per_parent:` line (Mockuper takes one of the two, and a block-style per_parent loses its nested lines
+    too), or put `new` right under the table's name when the draft wrote neither."""
+    head, end = _table_span(lines, table)
     at = next((i for i in range(head + 1, end) if lines[i].startswith(("    per_parent:", "    rows:"))), None)
-    new = f"    per_parent: {{{parent}: {{min: {low}, max: {high}}}}}{AUTHOR_MARK}"
     if at is None:
         lines.insert(head + 1, new)
     else:
         lines[at:at + 1 + _entry_tail(lines, at, 4)] = [new]
+
+
+def _set_rows(lines: list[str], table: str, count) -> None:
+    """{"<table>": N}: the table has N rows. It replaces the draft's `rows:` (or `per_parent:`) line, because Mockuper takes one of the two.
+    This is how a ROOT table (no parent to count against: a contact, a payment method, a room) gets more than the drafter's one row."""
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise SeedRefused(f"override 'rows' for {table} must be a whole number >= 1 (got {count!r})")
+    _put_size_line(lines, table, f"    rows: {count}{AUTHOR_MARK}")
+
+
+UNIQUE_LINE = re.compile(r"^    unique: (\[.*\])\s*(?:#.*)?$")      # the drafter writes the list on ONE line, as JSON
+
+
+def _set_unique(lines: list[str], table: str, spec) -> None:
+    """{"<table>": ["name", ["a", "b"]]}: ADD these UNIQUE constraints to the table (a string is one column, a list is one group that must be
+    unique together). The draft's own `unique:` (the pack's unique fields: the code, the sku) stays, so an override can never lift one, and
+    asking for one that is already there changes nothing. Mockuper keeps a unique AI column distinct by asking again and a local one by drawing
+    again, so a name no longer repeats."""
+    groups_ok = isinstance(spec, list) and bool(spec) and all(
+        (isinstance(g, str) and g) or (isinstance(g, list) and g and all(isinstance(c, str) and c for c in g)) for g in spec)
+    if not groups_ok:
+        raise SeedRefused(f"override 'unique' for {table} must be a non-empty list of column names or of lists of column names (got {spec!r})")
+    head, end = _table_span(lines, table)
+    at = next((i for i in range(head + 1, end) if lines[i].startswith("    unique:")), None)
+    groups: list = []
+    if at is not None:
+        m = UNIQUE_LINE.match(lines[at])
+        try:
+            groups = json.loads(m.group(1)) if m else None
+        except ValueError:
+            groups = None
+        if not isinstance(groups, list):
+            raise SeedRefused(f"{table}: the draft's `unique:` is not a one-line JSON list, so there is nothing safe to add to")
+
+    def key(group):
+        return frozenset([group]) if isinstance(group, str) else frozenset(group)
+
+    have = {key(g) for g in groups}
+    added = [g for g in spec if key(g) not in have]
+    if not added:
+        return
+    new = f"    unique: {json.dumps(groups + added, ensure_ascii=False)}{AUTHOR_MARK}"
+    if at is not None:
+        lines[at] = new
+        return
+    size = next((i for i in range(head + 1, end) if lines[i].startswith(("    per_parent:", "    rows:"))), None)
+    lines.insert(head + 1 if size is None else size + 1 + _entry_tail(lines, size, 4), new)
 
 
 def apply_overrides(yaml_text: str, overrides: dict) -> str:
@@ -289,6 +347,11 @@ def apply_overrides(yaml_text: str, overrides: dict) -> str:
                                                                   `columns:` block gets one)
       {"per_parent": {"<table>": {"<parent>": {"min": a, "max": b}}}}  how many rows each parent row gets (replaces the draft's
                                                                   `per_parent` or `rows`)
+      {"rows":      {"<table>": N}}                              the table has N rows (replaces the draft's `rows` or `per_parent`; this is how a
+                                                                  root table gets more than the drafter's one row). Not together with `per_parent`
+                                                                  for the same table
+      {"unique":    {"<table>": ["col", ["a", "b"]]}}           ADD UNIQUE constraints (a name, or a group unique together) to the draft's
+                                                                  `unique:`, which stays; asking twice changes nothing
       {"as":        {"<table>": {"<identity>": <rows>}}}          WHO creates the rows (replaces the draft's `as` or `as_parent`)
       {"as_parent": {"<table>": "<parent table>"}}                every row is created by the identity that created the parent row it
                                                                   points to (replaces the draft's `as` or `as_parent`)
@@ -320,8 +383,15 @@ def apply_overrides(yaml_text: str, overrides: dict) -> str:
             else:
                 block[hit:hit + 1 + _entry_tail(block, hit, 6)] = [new]     # a column the draft wrote in block style loses its nested lines too
         lines[head + 1:end] = block
+    clash = sorted(set(overrides.get("rows") or {}) & set(overrides.get("per_parent") or {}))
+    if clash:
+        raise SeedRefused(f"the override gives both `rows` and `per_parent` for {clash}: Mockuper takes one of the two, pick one")
     for table, spec in (overrides.get("per_parent") or {}).items():
         _set_per_parent(lines, table, spec)
+    for table, count in (overrides.get("rows") or {}).items():
+        _set_rows(lines, table, count)
+    for table, spec in (overrides.get("unique") or {}).items():
+        _set_unique(lines, table, spec)
     for table, who in (overrides.get("as") or {}).items():
         if not isinstance(who, dict) or not who:
             raise SeedRefused(f"override 'as' for {table} must be a non-empty {{identity: rows}} object")
