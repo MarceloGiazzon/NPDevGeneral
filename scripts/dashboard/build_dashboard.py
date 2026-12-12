@@ -199,7 +199,8 @@ def assemble(repo: Path, build: Path, out_dir: Path, opts: dict, now) -> tuple[d
     pending = unique
 
     history = read_history(out_dir / "history.jsonl")  # 6
-    previous = history[-1] if history else None
+    # A --no-commands run leaves the command criteria unknown, so it is not comparable with a full run: no trend from it.
+    previous = history[-1] if history and not opts.get("no_commands") else None
     scores = rd.facet_scores(criteria, facet_ids)
     columns = {item["id"]: columns_of(item) for item in pending}
     facets = []
@@ -338,7 +339,7 @@ def main(argv=None) -> int:
     (out_dir / "index.html").write_text(page, encoding="utf-8")
     prev, entry = extras["previous"], extras["entry"]
     same = prev is not None and prev.get("sha") == entry["sha"] and prev.get("milestone") == entry["milestone"] and prev.get("facets") == entry["facets"]
-    if not args.no_history and not same:
+    if not args.no_history and not args.no_commands and not same:  # history holds full runs only (trend compares like with like)
         with (out_dir / "history.jsonl").open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     size = len(page.encode("utf-8"))

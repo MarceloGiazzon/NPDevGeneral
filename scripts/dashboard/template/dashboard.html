@@ -301,15 +301,21 @@ function renderFacets() {
     var p = f.readiness;
     h += '<tr class="facet ' + f.focus + (state.facet === f.id ? " sel" : "") + '" data-facet="' + esc(f.id) + '"><td class="mono">' + ("0" + f.index).slice(-2) + '</td><td><span class="dot" style="background:' + esc(f.color) + '"></span><b>' + esc(f.word) + "</b> " +
       esc(tx(f, "title")) + (f.focus === "focus" ? ' <span class="chip draft">' + esc(t("focus.focus")) + "</span>" : "") + (f.focus === "deprioritized" ? ' <span class="chip">' + esc(t("focus.deprioritized")) + "</span>" : "") + "</td>" +
-      '<td><span class="bar"><i style="width:' + (p == null ? 0 : p) + "%;background:" + bandColor(p) + '"></i></span></td><td class="mono ' + band(p) + '">' + (p == null ? "–" : p + "%") + (f.capped ? ' <span title="' + esc(t("lock.tip")) + '">🔒</span>' : "") + "</td>" +
+      '<td><span class="bar"><i style="width:' + (p == null ? 0 : p) + "%;background:" + bandColor(p) + '"></i></span></td><td class="mono ' + band(p) + '">' + (p == null ? "–" : p + "%") + unknownMark(f) + (f.capped ? ' <span title="' + esc(t("lock.tip")) + '">🔒</span>' : "") + "</td>" +
       '<td><span class="' + (f.trend > 0 ? "good" : "bad") + '">' + trendText(f.trend) + '</span></td><td class="mono">' + f.criteriaMet + "/" + f.criteriaTotal + "</td><td>" + countChips(f) + "</td></tr>";
   });
   $("facets").innerHTML = h + "</table>";
 }
+// A % counts only verified criteria (unknown is excluded), so a facet whose other criteria are unverified must say so:
+// "100% ?1" instead of a bare "100%" that reads as done.
+function unknownMark(f) {
+  var n = (f.criteriaTotal || 0) - (f.criteriaKnown || 0);
+  return (n > 0 && f.readiness != null) ? ' <span class="faint" title="' + esc(t("facet.unknownTip", { n: n })) + '">?' + n + "</span>" : "";
+}
 function renderSegBar() {
   $("segbar").innerHTML = V.facets.map(function (f) {
     var p = f.readiness;
-    return '<button type="button" class="seg ' + f.focus + (state.facet === f.id ? " on" : "") + '" data-facet="' + esc(f.id) + '" title="' + esc(tx(f, "title")) + '"><span class="dot" style="background:' + esc(f.color) + '"></span><b>' + ("0" + f.index).slice(-2) + " " + esc(f.word) + '</b> <span class="mono ' + band(p) + '">' + (p == null ? "–" : p + "%") + "</span>" + (f.capped ? " 🔒" : "") + "</button>";
+    return '<button type="button" class="seg ' + f.focus + (state.facet === f.id ? " on" : "") + '" data-facet="' + esc(f.id) + '" title="' + esc(tx(f, "title")) + '"><span class="dot" style="background:' + esc(f.color) + '"></span><b>' + ("0" + f.index).slice(-2) + " " + esc(f.word) + '</b> <span class="mono ' + band(p) + '">' + (p == null ? "–" : p + "%") + "</span>" + unknownMark(f) + (f.capped ? " 🔒" : "") + "</button>";
   }).join("");
 }
 function itemMatches(it) {

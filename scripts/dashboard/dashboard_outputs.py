@@ -33,6 +33,15 @@ def _arrow(trend) -> str:
     return f" ^{trend}" if trend > 0 else f" v{abs(trend)}"
 
 
+SKIPPED_DETAIL = "command verifiers skipped (--no-commands)"  # verifiers.v_command's detail when commands are off
+
+
+def _skipped_note(data: dict) -> str:
+    """A fast build leaves the command criteria unknown; the digest must say its % is not the full one."""
+    n = sum(1 for c in data.get("criteria", []) if c.get("detail") == SKIPPED_DETAIL)
+    return f" (fast build: {n} command check(s) not run, so this % can differ from the full build)" if n else ""
+
+
 def digest_lines(data: dict, columns_of, sort_key) -> list[str]:
     """`columns_of(item)` and `sort_key(item)` are the work-queue rule and order of build_dashboard (one definition)."""
     m = data["milestone"]
@@ -41,11 +50,13 @@ def digest_lines(data: dict, columns_of, sort_key) -> list[str]:
         f"NPDev dashboard digest - {data['generatedAt']} - {(data['repoHead'].get('sha') or '')[:9]}",
         f"{m['title']}: {pct}{' (capped)' if m['capped'] else ''}{_arrow(m.get('trend'))} - {m['criteriaMet']} met / {m['criteriaKnown']} known / "
         f"{m['criteriaTotal']} criteria, {data['sourcesRatio']['scriptPct']}% decided by scripts",
-        "capped by: " + (" ".join(m["blockingRed"]) or "nothing"),
+        "capped by: " + (" ".join(m["blockingRed"]) or "nothing") + _skipped_note(data),
     ]
     for f in data["facets"]:
         fpct = "   -" if f["readiness"] is None else f"{f['readiness']:>3}%"
-        lines.append(f"  {f['index']:02d} {f['word']:<10} {fpct}{' locked' if f['capped'] else ''}{_arrow(f.get('trend'))}{'  FOCUS' if f['focus'] == 'focus' else ''}")
+        unk = f.get("criteriaTotal", 0) - f.get("criteriaKnown", 0)
+        unk_txt = f" ?{unk}" if unk > 0 and f["readiness"] is not None else ""
+        lines.append(f"  {f['index']:02d} {f['word']:<10} {fpct}{unk_txt}{' locked' if f['capped'] else ''}{_arrow(f.get('trend'))}{'  FOCUS' if f['focus'] == 'focus' else ''}")
     by_id = {i["id"]: i for i in data["pending"]}
     waiting = [by_id[i] for i in data["waitingForOwner"] if i in by_id]
     lines.append(f"waiting for owner ({len(waiting)}{', first ' + str(LIST_SIZE) if len(waiting) > LIST_SIZE else ''}):" + ("" if waiting else " none"))

@@ -79,6 +79,25 @@ class Digest(unittest.TestCase):
         self.assertIn("v4", three)
         self.assertIn("FOCUS", three)
 
+    def test_a_facet_with_unverified_criteria_says_how_many(self):
+        # unknown criteria are left out of the %, so "100%" alone would read as done (review 2026-12-11)
+        data = synthetic()
+        data["facets"][1].update(criteriaKnown=2, criteriaTotal=2)
+        data["facets"][2].update(readiness=None, criteriaKnown=0)
+        lines = outs.digest_lines(data, bd.columns_of, bd.queue_sort_key)
+        by_word = {re.match(r"  \d\d (WORD\d+)", line).group(1): line for line in lines if re.match(r"  \d\d WORD", line)}
+        self.assertIn(" 80% ?1", by_word["WORD1"])
+        self.assertNotIn("?", by_word["WORD2"])
+        self.assertNotIn("?", by_word["WORD3"])  # no % at all: nothing to qualify
+
+    def test_a_fast_build_says_its_command_checks_did_not_run(self):
+        self.assertEqual(self.lines[2], "capped by: C1 T3")  # full build: no note
+        data = synthetic()
+        data["criteria"].append({"id": "U3", "facet": "f1", "title": "t", "weight": 1, "blocking": True, "state": "unknown",
+                                 "detail": outs.SKIPPED_DETAIL})
+        lines = outs.digest_lines(data, bd.columns_of, bd.queue_sort_key)
+        self.assertTrue(lines[2].startswith("capped by: C1 T3 (fast build: 1 command check(s) not run"), lines[2])
+
     def test_lists_are_capped_and_say_how_many_there_are(self):
         self.assertIn("waiting for owner (9, first 5):", self.lines)
         self.assertIn("blocked (8, first 5):", self.lines)
@@ -148,7 +167,8 @@ class EndToEnd(unittest.TestCase):
             status = json.loads((out / "status.json").read_text(encoding="utf-8"))
             pct = status["milestone"]["readiness"]
             self.assertIn(f"{pct}%" if pct is not None else "n/a", digest[1])
-            self.assertEqual(digest[2], "capped by: " + (" ".join(status["milestone"]["blockingRed"]) or "nothing"))
+            self.assertTrue(digest[2].startswith("capped by: " + (" ".join(status["milestone"]["blockingRed"]) or "nothing") + " (fast build: "),
+                            digest[2])  # this run used --no-commands, so the digest must say its % is not the full one
             page = (out / "index.html").read_text(encoding="utf-8")
             public = (out / "public" / "index.html").read_text(encoding="utf-8")
             self.assertEqual(outs.public_leaks(public), [])
