@@ -60,7 +60,7 @@
     },
     {
       "classification": "canonical",
-      "pattern": "^scripts/(ai|evidence|hygiene|quality|release|runtimehost|samples|security|appgen|ci|docs|external-review|hooks|proofs|pack-repo|load)/"
+      "pattern": "^scripts/(ai|evidence|hygiene|quality|release|runtimehost|samples|security|appgen|ci|docs|external-review|hooks|proofs|pack-repo|load|dashboard)/"
     },
     {
       "classification": "canonical",

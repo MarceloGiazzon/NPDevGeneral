@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "npdev-dashboard-facets.v1",
+  "title": "facets.yml: the 12 peripheral facets, the lenses, the surface-to-facet rules",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "lenses", "facets", "surfaceRules", "fallbackFacet"],
+  "properties": {
+    "schemaVersion": {"const": "npdev-dashboard-facets.v1"},
+    "lenses": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "label", "color"],
+        "properties": {"id": {"type": "string"}, "label": {"type": "string"}, "labelPt": {"type": "string"}, "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}}
+      }
+    },
+    "facets": {
+      "type": "array", "minItems": 1, "maxItems": 16,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "index", "word", "title", "summary", "lens", "color", "focus"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+          "index": {"type": "integer", "minimum": 1},
+          "word": {"type": "string", "pattern": "^[A-Z0-9&-]{2,14}$", "description": "ONE word shown on the ring"},
+          "title": {"type": "string"}, "titlePt": {"type": "string"},
+          "summary": {"type": "string"}, "summaryPt": {"type": "string"},
+          "lens": {"type": "string"},
+          "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+          "focus": {"enum": ["focus", "normal", "deprioritized"], "description": "the owner's CURRENT priority; edit this line when priorities change"},
+          "focusNote": {"type": "string"}
+        }
+      }
+    },
+    "links": {
+      "type": "array", "description": "affinity arcs between facets (drawing only)",
+      "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}}
+    },
+    "surfaceRules": {
+      "type": "array", "minItems": 1,
+      "description": "ordered; the FIRST rule whose regex matches the normalized (lower-case, whitespace-collapsed) ledger 'surface' wins",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["match", "facet"],
+        "properties": {"match": {"type": "string", "description": "Python regex, searched (re.search), not anchored"}, "facet": {"type": "string"}, "why": {"type": "string"}}
+      }
+    },
+    "fallbackFacet": {"type": "string"}
+  }
+}

@@ -412,3 +412,29 @@ CLAUDE.md in one line each. The text below is verbatim from CLAUDE.md as it stoo
   Both this chain and the pack-composition one are enforced by
   `scripts/quality/check-twin-pair-consistency.py` against `scripts/quality/twin-pair-registry.json`.
   **Add a new rule there the next time a "one place updated, its twin forgotten" bug is found.**
+
+### Dashboard (3-pillar prism): one command, data not prose
+
+`python scripts/dashboard/build_dashboard.py` writes `status.json`, `index.html` and `history.jsonl` to
+`<Build root>/dashboard/` (never into the repo) in under 10 s with `--no-commands`, under 90 s with them. The page is
+one offline HTML file: pillar 01 Evolution (the milestone %, the work queue, subsystems, plans, trend), pillar 02
+Capabilities and FAQ, pillar 03 Philosophy (no percentage anywhere).
+
+- **Options:** `--out`, `--milestone`, `--plans-root` (or env `NPDEV_PLANS_ROOT`; there is no default folder),
+  `--gh-json-dir` (captured `gh` output instead of the network), `--no-commands`, `--no-history`, `--public` (pillars 02
+  and 03 only), `--digest` (at most 30 plain lines: what an AI session reads instead of opening the ledger), `--local-links`.
+- **Where the data lives:** curated, `ledger/dashboard/` (`facets.yml`, `philosophy.yml`, `capabilities.yml`,
+  `ui-strings.json`, `milestones/*.yml`), checked by `python scripts/dashboard/validate_dashboard_data.py` against
+  `schemas/dashboard/`. Collected, one module per source under `scripts/dashboard/collect_*.py`; the readiness formula
+  exists only in `scripts/dashboard/readiness.py` (a blocking criterion in ANY state but met caps the milestone and its
+  facet at 79%), the verifier kinds only in `verifiers.py`.
+- **Adding a criterion** (`milestones/<id>.yml`): prefer a script verifier (`ci-workflow`, `gate-cadence`, `ledger`,
+  `ledger-item`, `file-exists`, `json-metric`, `pack-count`, `command`); `manual` goes stale after `maxAgeDays` and counts
+  as judged by a person, not by a script. A new verifier kind or facet is an owner decision.
+- **Plans** are read from a `plan.yml` per plan (`schemas/dashboard/plan.schema.json`), never from the markdown beside it
+  (no script may read a `.md`). Ledger items may carry the optional `facet`, `actor` and `blocker` fields
+  (`ledger/README.md`); without them the actor and facet are inferred and marked as such.
+- **The page never edits data.** It exports (JSON download, Markdown copy), it never imports. Every visible text is a key in
+  `ui-strings.json` with English and Portuguese; no drive letter may reach `status.json` or the page (scrubbed).
+- **Tests:** `python scripts/tests/dashboard/test_dashboard.py` (readiness, verifiers, ledger) and
+  `python scripts/tests/dashboard/test_collectors.py` (helpers and collectors, inline fixtures, no network).

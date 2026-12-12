@@ -1,0 +1,204 @@
+# The centre of the dashboard: what NPDev IS. No percentage. Every axiom names the repo files it is grounded in.
+# Written from README.md and docs/PITCH.md on 2026-12-11. The owner approved it as written on 2026-12-11 and will adjust it later if needed.
+# Rule for editors: do not add a claim you cannot point to in 'sources'.
+schemaVersion: npdev-dashboard-philosophy.v1
+ownerApproved: "2026-12-11"
+
+axioms:
+  - id: ax-what
+    code: AX-01
+    tag: IDENTITY
+    question: What is NPDev?
+    questionPt: O que é o NPDev?
+    headline: The layer between the prompt and the code - an inspectable specification that compiles deterministically into a system you own.
+    headlinePt: A camada entre o prompt e o código - uma especificação inspecionável que compila de forma determinística num sistema que é seu.
+    answer: >-
+      You declare what your application is - its concepts, invariants, capabilities, events and orchestration - in a JSON model
+      checked by a schema and a semantic validator. NPDev compiles that model into a Java/Spring Boot system: database, REST API,
+      screens, role-based access and durable background processes, as source you own outright.
+    answerPt: >-
+      Você declara o que a aplicação é - conceitos, invariantes, capabilities, eventos e orquestração - num modelo JSON verificado
+      por um schema e um validador semântico. O NPDev compila esse modelo num sistema Java/Spring Boot: banco, API REST, telas,
+      acesso por papéis e processos duráveis em segundo plano, como código que é seu.
+    bullets:
+      - The specification holds the truths; the generator owns everything downstream of them.
+      - Output is a real Spring Boot application, not a hosted black box.
+      - The model is both machine-checkable (schema, validator, gates) and human-readable (maps, docs).
+    bulletsPt:
+      - A especificação guarda as verdades; o gerador é dono de tudo que deriva delas.
+      - A saída é uma aplicação Spring Boot real, não uma caixa-preta hospedada.
+      - O modelo é verificável por máquina (schema, validador, gates) e legível por pessoas (mapas, docs).
+    relatedFacets: [backend, app-ui, graphos]
+    boundaryNote: NPDev does not design your brand; a polished customer-facing screen is a hand-made page that survives regeneration.
+    boundaryNotePt: O NPDev não desenha sua marca; uma tela polida para o cliente é uma página feita à mão que sobrevive à regeneração.
+    sources: [README.md, docs/PITCH.md]
+
+  - id: ax-audience
+    code: AX-02
+    tag: AUDIENCE
+    question: Who is it for?
+    questionPt: Qual é o público?
+    headline: People who must keep business software correct over time - including people who are not developers, helped by an AI.
+    headlinePt: Quem precisa manter software de negócio correto ao longo do tempo - inclusive quem não é desenvolvedor, ajudado por uma IA.
+    answer: >-
+      Teams that rebuild the same CRUD-plus-approval-workflow app again and again; people coming from 4GL / low-code platforms who
+      know schema evolution and generated CRUD; people skeptical of AI app-builders that cannot handle durable state or schema
+      evolution; and non-experts who use the Manager while an AI writes the model. Advanced users use the CLI.
+    answerPt: >-
+      Times que reconstroem o mesmo app de CRUD com fluxo de aprovação; quem vem de plataformas 4GL / low-code e conhece evolução de
+      schema e CRUD gerado; céticos dos construtores de app por IA que não lidam com estado durável nem evolução de schema; e
+      não-especialistas que usam o Manager enquanto uma IA escreve o modelo. Usuários avançados usam a CLI.
+    bullets:
+      - The Manager assumes no technical knowledge for any operation.
+      - The CLI and the model file are the expert path.
+      - NPDev is free software aiming at adoption, not sales.
+    bulletsPt:
+      - O Manager não supõe conhecimento técnico em nenhuma operação.
+      - A CLI e o arquivo de modelo são o caminho do especialista.
+      - O NPDev é software livre que busca adoção, não vendas.
+    relatedFacets: [manager, third-user, presentation]
+    boundaryNote: The first hour of a newcomer is a product surface; friction there is recorded, not excused.
+    boundaryNotePt: A primeira hora de quem chega é superfície de produto; o atrito ali é registrado, não desculpado.
+    sources: [docs/PITCH.md, docs/MANAGER.md, docs/EXTERNAL_TESTER_COLDSTART.md]
+
+  - id: ax-problem
+    code: AX-03
+    tag: PROBLEM
+    question: Which problems does it address?
+    questionPt: A quais problemas se direciona?
+    headline: Creating software became easy; owning it did not. Rules drift, guarantees are unknown, and every change is a new prompt.
+    headlinePt: Criar software ficou fácil; ser dono dele não. Regras derivam, garantias são desconhecidas e cada mudança é um novo prompt.
+    answer: >-
+      An AI can build an app from one sentence, but then nobody can inspect what it guarantees, reason about whether it is still
+      correct, or evolve it safely. NPDev puts a specification between intent and implementation, and handles what most
+      generators skip: the fifth model change against a database with real rows in it, and long-running processes that survive
+      restarts.
+    answerPt: >-
+      Uma IA constrói um app a partir de uma frase, mas depois ninguém consegue inspecionar o que ele garante, saber se continua
+      correto ou evoluí-lo com segurança. O NPDev coloca uma especificação entre a intenção e a implementação e trata o que a maioria
+      dos geradores ignora: a quinta mudança de modelo sobre um banco com dados reais, e processos longos que sobrevivem a reinícios.
+    bullets:
+      - Schema evolution that preserves data (a migration plan, not drop-and-recreate).
+      - A durable workflow engine with compensation that survives a crash.
+      - Business invariants enforced server-side, where a regeneration cannot drop them.
+    bulletsPt:
+      - Evolução de schema que preserva dados (um plano de migração, não apagar e recriar).
+      - Um motor de fluxos durável com compensação que sobrevive a uma queda.
+      - Invariantes de negócio aplicadas no servidor, onde uma regeneração não as perde.
+    relatedFacets: [backend, core-quality]
+    boundaryNote: Deliberate limits are written down as accepted boundaries, never hidden.
+    boundaryNotePt: Limites deliberados são escritos como accepted boundaries, nunca escondidos.
+    boundaryRefs: [B33, B34, B35, B36]
+    sources: [README.md, docs/PITCH.md, docs/ACCEPTED_BOUNDARIES.md]
+
+  - id: ax-mechanics
+    code: AX-04
+    tag: MECHANICS
+    question: How does app generation work?
+    questionPt: Qual a mecânica de geração de apps?
+    headline: Model -> schema and semantic validation -> deterministic generation -> build and run, with packs composing reusable parts.
+    headlinePt: Modelo -> validação de schema e semântica -> geração determinística -> build e execução, com packs compondo partes reutilizáveis.
+    answer: >-
+      The model (model.json, optionally composed from packs) is validated before anything is generated. The generator emits a
+      complete Spring Boot application (the FinalApp) from templates; the kernel runs capabilities, events and flows inside it.
+      Every model claims a truth level, from T0 idea to T6 release-approved, and gates block false release claims.
+    answerPt: >-
+      O modelo (model.json, opcionalmente composto de packs) é validado antes de qualquer geração. O gerador emite uma aplicação
+      Spring Boot completa (o FinalApp) a partir de templates; o kernel executa capabilities, eventos e fluxos dentro dela.
+      Todo modelo declara um nível de verdade, de T0 ideia a T6 aprovado para release, e os gates bloqueiam falsas alegações.
+    bullets:
+      - One versionable input, reviewable as a diff.
+      - Validation errors come before generation, as structured feedback an AI can act on.
+      - Packs are reusable model parts with their own workshop ladder.
+    bulletsPt:
+      - Uma entrada versionável, revisável como diff.
+      - Os erros de validação vêm antes da geração, como retorno estruturado que uma IA consegue usar.
+      - Packs são partes de modelo reutilizáveis com sua própria escada no workshop.
+    relatedFacets: [backend, packs, core-quality]
+    boundaryNote: Release gates block false release claims; they never block imagination.
+    boundaryNotePt: Os gates de release bloqueiam falsas alegações de release; nunca bloqueiam a imaginação.
+    sources: [README.md, docs/FROM_IDEA_TO_RUNNING_APP.md, docs/PACK_DESIGN.md]
+
+  - id: ax-disposable
+    code: AX-05
+    tag: DISPOSABLE
+    question: Which part is disposable?
+    questionPt: Qual parte é descartável?
+    headline: Generated code is disposable; the specification, the data and your hand-made parts are not.
+    headlinePt: O código gerado é descartável; a especificação, os dados e as suas partes feitas à mão não são.
+    answer: >-
+      "Don't encode accidents, declare invariants": the framework, table layout, endpoint shape and widget are accidents the
+      generator may regenerate at will. Regeneration spares the app's data, logs and secrets, and hand-made pages and extensions
+      live in declared places that survive it.
+    answerPt: >-
+      "Não codifique acidentes, declare invariantes": framework, layout de tabela, formato de endpoint e widget são acidentes que o
+      gerador pode regenerar à vontade. A regeneração preserva os dados, logs e segredos do app, e páginas e extensões feitas à mão
+      vivem em lugares declarados que sobrevivem a ela.
+    bullets:
+      - "Disposable: everything the generator emits."
+      - "Kept: the model, the app's data/logs/secrets, hand-made pages and extensions."
+      - Upgrading NPDev means regenerating, not merging.
+    bulletsPt:
+      - "Descartável: tudo que o gerador emite."
+      - "Preservado: o modelo, os dados/logs/segredos do app, páginas e extensões feitas à mão."
+      - Atualizar o NPDev é regenerar, não fazer merge.
+    relatedFacets: [extensibility, backend, app-ui]
+    boundaryNote: A hand edit inside generated output is lost on the next regeneration - by design.
+    boundaryNotePt: Uma edição à mão dentro da saída gerada se perde na próxima regeneração - por projeto.
+    sources: [README.md, docs/reference/HAND_MADE_PAGES.md, CLAUDE.md]
+
+  - id: ax-deterministic
+    code: AX-06
+    tag: DETERMINISM
+    question: What does deterministic mean here?
+    questionPt: O que significa ser determinístico?
+    headline: The same model and the same NPDev version produce the same system, byte for byte - and a script checks it.
+    headlinePt: O mesmo modelo e a mesma versão do NPDev produzem o mesmo sistema, byte a byte - e um script confere isso.
+    answer: >-
+      The compiler applies explicit rules, not sampling. Generation is checked for determinism by
+      scripts/hygiene/check-deterministic-generation.ps1, which makes builds reviewable, regressions testable across the whole
+      sample corpus, and errors traceable to a rule.
+    answerPt: >-
+      O compilador aplica regras explícitas, não amostragem. A geração é conferida por
+      scripts/hygiene/check-deterministic-generation.ps1, o que torna builds revisáveis, regressões testáveis em todo o corpus de
+      amostras e erros rastreáveis até uma regra.
+    bullets:
+      - No randomness between two builds of the same model.
+      - Errors point to the rule and the place in the model.
+      - Non-determinism is confined to AI assistance, outside the compiler.
+    bulletsPt:
+      - Nenhuma aleatoriedade entre dois builds do mesmo modelo.
+      - Erros apontam a regra e o lugar no modelo.
+      - O não-determinismo fica confinado à assistência de IA, fora do compilador.
+    relatedFacets: [core-quality, backend, ai]
+    boundaryNote: AI may write the model; it never runs inside the compiler.
+    boundaryNotePt: A IA pode escrever o modelo; ela nunca roda dentro do compilador.
+    sources: [README.md, scripts/hygiene/check-deterministic-generation.ps1]
+
+  - id: ax-ai
+    code: AX-07
+    tag: AI POSTURE
+    question: What is the stance on AI?
+    questionPt: Qual a postura em relação à IA?
+    headline: An AI can write the specification. An AI cannot quietly mutate the rules you declared in it.
+    headlinePt: Uma IA pode escrever a especificação. Uma IA não pode alterar em silêncio as regras que você declarou nela.
+    answer: >-
+      The model is built for AI authoring: a JSON Schema and a semantic validator give structured feedback before anything is
+      generated. Humans own the invariants; AI must never invent one. The aim is few tokens per app on free AI tiers, and the
+      platform keeps working with no AI provider configured.
+    answerPt: >-
+      O modelo foi feito para autoria por IA: um JSON Schema e um validador semântico dão retorno estruturado antes de qualquer
+      geração. Pessoas são donas das invariantes; a IA nunca deve inventar uma. O objetivo é poucos tokens por app em planos
+      gratuitos de IA, e a plataforma continua funcionando sem nenhum provedor de IA configurado.
+    bullets:
+      - AI proposes; the validator and the gates decide.
+      - Several providers, free tiers first, measured on one results page.
+      - Everything an AI produces is a reviewable model diff, not opaque code.
+    bulletsPt:
+      - A IA propõe; o validador e os gates decidem.
+      - Vários provedores, planos gratuitos primeiro, medidos numa página de resultados.
+      - Tudo que a IA produz é um diff de modelo revisável, não código opaco.
+    relatedFacets: [ai, seeds, manager]
+    boundaryNote: AI features degrade gracefully when no provider is available; the core flow never depends on one.
+    boundaryNotePt: Os recursos de IA degradam com elegância sem provedor; o fluxo principal nunca depende de um.
+    sources: [README.md, docs/PITCH.md, docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md]

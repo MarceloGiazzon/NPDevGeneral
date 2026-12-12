@@ -1,0 +1,527 @@
+# The stable tree of the "Capabilities & FAQ" pillar: facet -> L2 -> L3 (-> L4).
+# Built from the owner's outline of 2026-12-11; filled and proven against the repo in phase F2 of the dashboard plan.
+#
+# HOW TO CHANGE A NODE:
+#   1. Read the files that show it. Decide exists: present | partial | absent. Never "yes"/"no" (YAML turns them into booleans).
+#   2. present/partial -> list in 'evidence' the repo-relative files that prove it (source, test, sample model, doc).
+#   3. absent -> leave evidence empty; the node is drawn hollow ("planned"). Do NOT delete it: the owner wants it visible.
+#   4. unverified -> nobody has looked yet; the page draws it dotted. New nodes start here.
+# HOW TO CHANGE A FAQ:
+#   1. Write 'answer' ONLY from what the files say. Every claim must be findable in a 'provenBy' file.
+#   2. 'snippet' must be COPIED verbatim from a real file listed in provenBy (a sample model.json, a test, a doc example).
+#   3. If the honest answer is "not supported today", say so, and link the accepted boundary or ledger item.
+#   4. FORBIDDEN (they were invented by the first prototype and do not exist): @NpdevHook, @NpdevEndpoint,
+#      extensions/java/, "npdev build --target=backend-solo", "npdev widget new", @npdev/widget-sdk,
+#      one-click Render/Fly templates, an in-browser Linux sandbox. validate_dashboard_data.py fails on them.
+schemaVersion: npdev-dashboard-capabilities.v1
+
+quickFaqs:
+  - {label: "Bring my own Java code?", labelPt: "Inserir código Java próprio?", faq: faq-own-java}
+  - {label: "Create my own widget?", labelPt: "Criar meu próprio widget?", faq: faq-own-widget}
+  - {label: "Can the Manager guide a beginner?", labelPt: "O Manager guia um iniciante?", faq: faq-manager-beginner}
+  - {label: "How many backend capabilities?", labelPt: "Quantas capacidades no backend?", faq: faq-backend-count}
+  - {label: "All my extension options", labelPt: "Todas as opções de extensão", faq: faq-extension-options}
+  - {label: "Run with no UI?", labelPt: "Rodar sem UI?", faq: faq-no-ui}
+
+facets:
+  # ------------------------------------------------------------------ 1
+  - facet: presentation
+    nodes:
+      - {id: pr-readme, title: GitHub README, exists: present, evidence: [README.md]}
+      - {id: pr-manifesto, title: Manifesto, exists: partial, evidence: [docs/PITCH.md, docs/PROJECT_POSTURE.md]}
+      - {id: pr-docs, title: Docs, exists: present, evidence: [docs/README.md, docs/GETTING_STARTED.md]}
+      - {id: pr-site, title: Site, exists: partial, evidence: [NPDevCli/npdev_pack_site.py, ledger/items/REG-370.yml]}
+      - {id: pr-start, title: Start page, exists: partial, evidence: [docs/GETTING_STARTED.md, NPDevManager/ui/home.js]}
+      - {id: pr-media, title: Media, exists: absent, evidence: []}
+    faq:
+      - id: faq-what-to-read-first
+        node: pr-docs
+        question: I just found NPDev. What do I read first?
+        questionPt: Acabei de conhecer o NPDev. O que leio primeiro?
+        answer: >-
+          Read README.md to see what NPDev is, then docs/GETTING_STARTED.md (validate, generate, run, change, regenerate)
+          and docs/YOUR_FIRST_APP.md. If you have never programmed and want to use the NPDev Manager instead of a terminal,
+          read docs/guides/FIRST_APP_IN_10_MINUTES.md. docs/README.md is the index of everything else; the DSL reference is
+          generated on demand by scripts/docs/generate_dsl_reference.py, it is not committed.
+        answerPt: >-
+          Leia o README.md para ver o que é o NPDev e depois docs/GETTING_STARTED.md (validar, gerar, rodar, mudar,
+          regenerar) e docs/YOUR_FIRST_APP.md. Se você nunca programou e quer usar o NPDev Manager em vez do terminal, leia
+          docs/guides/FIRST_APP_IN_10_MINUTES.pt.md. O docs/README.md é o índice de todo o resto; a referência da DSL é gerada
+          sob demanda por scripts/docs/generate_dsl_reference.py e não fica no repositório.
+        steps: [README.md, docs/GETTING_STARTED.md, docs/YOUR_FIRST_APP.md, docs/README.md]
+        stepsPt: [README.md, docs/GETTING_STARTED.md, docs/YOUR_FIRST_APP.md, docs/README.md]
+        provenBy: [docs/README.md, README.md, docs/GETTING_STARTED.md, docs/YOUR_FIRST_APP.md, docs/guides/FIRST_APP_IN_10_MINUTES.md, docs/guides/FIRST_APP_IN_10_MINUTES.pt.md, scripts/docs/generate_dsl_reference.py]
+        answerSources: [README.md, docs/README.md, docs/GETTING_STARTED.md, docs/guides/FIRST_APP_IN_10_MINUTES.md]
+
+  # ------------------------------------------------------------------ 2
+  - facet: graphos
+    nodes:
+      - {id: gr-database, title: Database, exists: partial, evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py]}
+      - id: gr-classes
+        title: Classes
+        exists: present
+        evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js]
+        children:
+          - {id: gr-classes-structure, title: Structure, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js]}
+          - {id: gr-classes-methods, title: Methods, exists: absent, evidence: []}
+          - {id: gr-classes-references, title: References, exists: present, evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapGraph.java, NPDevContract/schemas/model-map/npdev-model-graph.v1.schema.json]}
+      - {id: gr-flowchart, title: Flowchart, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js, docs/NPDEV_FEATURE_GUIDE.md]}
+      - {id: gr-app-pack-concept, title: App - Pack - Concept, exists: present, evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapGraph.java, NPDevCli/npdev_model_map.py]}
+    faq:
+      - id: faq-see-my-model
+        question: How do I see my model as a picture?
+        questionPt: Como vejo meu modelo como um desenho?
+        answer: >-
+          Every generated app draws its whole model for an administrator at /model-map.html: concepts grouped by pack,
+          references with their cardinality, each lifecycle and each process (flow), and who may read or write each concept.
+          In the NPDev Manager use "Open the model map". For a pack, or an app that is not running, bake one file with
+          npdev model-map bake; "Share as page" also saves a single HTML file that opens in any browser without the app.
+          Four more views open from the same toolbar: access matrix, event map, version comparison and concept trace.
+        answerPt: >-
+          Todo app gerado desenha o modelo inteiro para o administrador em /model-map.html: conceitos agrupados por pack,
+          referências com cardinalidade, cada ciclo de vida e cada processo (fluxo), e quem pode ler ou escrever cada
+          conceito. No NPDev Manager use "Open the model map". Para um pack, ou um app que não está rodando, gere um arquivo
+          com npdev model-map bake; "Share as page" também salva um único HTML que abre em qualquer navegador sem o app. Mais
+          quatro visões abrem na mesma barra: matriz de acesso, mapa de eventos, comparação de versões e rastreio de conceito.
+        snippetLang: sh
+        snippet: "./npdev model-map bake --app <generated app> --out map.html [--pack <pack id>] [--plain]"
+        provenBy: [docs/NPDEV_FEATURE_GUIDE.md, NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py, NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/access-matrix.js, NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/event-map.js, NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/version-diff.js, NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/concept-trace.js]
+        answerSources: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py]
+
+  # ------------------------------------------------------------------ 3
+  - facet: core-quality
+    nodes:
+      - id: cq-pending
+        title: Pending
+        exists: present
+        evidence: [ledger/README.md, scripts/ai/build_open_state.py]
+        children:
+          - {id: cq-open, title: Open, exists: present, evidence: [ledger/README.md]}
+          - {id: cq-error, title: Error (red CI / failed job), exists: present, evidence: [scripts/dashboard/collect_ci.py, scripts/dashboard/collect_gates.py, scripts/dashboard/collect_ptrack.py]}
+          - {id: cq-bug, title: Bug, exists: present, evidence: [ledger/README.md]}
+          - {id: cq-partial, title: Partial, exists: present, evidence: [ledger/README.md]}
+          - {id: cq-boundary, title: Accepted boundary, exists: present, evidence: [docs/ACCEPTED_BOUNDARIES.md]}
+      - {id: cq-overall, title: Overall, exists: present, evidence: [scripts/dashboard/readiness.py, ledger/dashboard/milestones/beta.yml]}
+      - {id: cq-gates, title: Gates and CI, exists: present, evidence: [scripts/quality/run-all-gates.ps1, .github/workflows/npdev-pr-gate.yml, scripts/quality/cadence_state.py]}
+    faq:
+      - id: faq-bug-vs-boundary
+        node: cq-boundary
+        question: What is the difference between a bug, a pending item and an accepted boundary?
+        questionPt: Qual a diferença entre bug, pendência e accepted boundary?
+        answer: >-
+          A pending item is any ledger item that is still OPEN or PARTIAL; its type says what kind it is:
+          BUG, GAP, FEATURE, PROCESS or BOUNDARY. A bug is something that should work and does not. An accepted boundary is
+          different: a limit NPDev deliberately keeps, with a stated reason, a workaround and a named trigger that would
+          justify revisiting it (docs/ACCEPTED_BOUNDARIES.md, ledger/boundaries/*.yml). The document says they are not gaps,
+          not bugs and not a backlog, so before filing something as a gap, check whether it is listed there.
+        answerPt: >-
+          Pendência é qualquer item do ledger ainda OPEN ou PARTIAL; o tipo diz qual é: BUG, GAP,
+          FEATURE, PROCESS ou BOUNDARY. Bug é algo que deveria funcionar e não funciona. Accepted boundary é outra coisa: um
+          limite que o NPDev mantém de propósito, com motivo declarado, um contorno e um gatilho que justificaria revisitá-lo
+          (docs/ACCEPTED_BOUNDARIES.md, ledger/boundaries/*.yml). O documento diz que não são lacunas, nem bugs, nem backlog;
+          antes de abrir algo como lacuna, confira se já está listado lá.
+        provenBy: [ledger/README.md, docs/ACCEPTED_BOUNDARIES.md]
+        answerSources: [ledger/README.md, docs/ACCEPTED_BOUNDARIES.md]
+
+  # ------------------------------------------------------------------ 4
+  - facet: app-ui
+    nodes:
+      - {id: au-screens, title: Screenshots by app and pack, exists: partial, evidence: [NPDevCli/npdev_pack_screens.py, NPDevCli/npdev_pack_site.py]}
+      - {id: au-levels, title: "UI levels (full, raw, none)", exists: absent, evidence: []}
+      - {id: au-features, title: Feature list, exists: present, evidence: [docs/FEATURES.md]}
+      - {id: au-locale, title: "Language, currency, formats (date, decimal separator)", exists: partial, evidence: [docs/UI_CONTRACT.md, NPDevContract/schemas/model.schema.json]}
+      - {id: au-themes, title: Themes, exists: present, evidence: [docs/UI_CONTRACT.md, NPDevCli/npdev_theme_validate.py, NPDevManager/ui/theme-engine.js]}
+      - {id: au-widgets, title: Widget catalogue, exists: present, evidence: [docs/UI_CONTRACT.md]}
+    faq:
+      - id: faq-screen-kinds
+        node: au-features
+        question: Which kinds of screens does a generated app have?
+        questionPt: Que tipos de tela um app gerado tem?
+        answer: >-
+          A generated app has a list with a detail dialog and a form for each concept; a list can offer other views besides the
+          table (board and calendar view scripts ship with the generator). A declared panel can also be a console or a dashboard
+          built from five widget kinds: tile, chart, actions, history and table. An aggregate (a header with nested rows) can have a
+          standalone workbench page. Panels may leave hand-authored slots, and a hand-made HTML page in the app's web/ folder runs inside
+          the same shell. The platform draws a model map for administrators too.
+        answerPt: >-
+          Um app gerado tem, para cada conceito, uma lista com diálogo de detalhe e formulário; a lista pode oferecer outras
+          visões além da tabela (os scripts de quadro e calendário vêm com o gerador). Um painel declarado também pode ser
+          console ou dashboard, montado com cinco tipos de widget: tile, chart, actions, history e table. Um agregado (um cabeçalho com linhas aninhadas) pode
+          ter uma página workbench própria. Painéis podem deixar slots escritos à mão, e uma página HTML própria
+          na pasta web/ do app roda dentro do mesmo shell. A plataforma também desenha o mapa do modelo para administradores.
+        provenBy: [docs/UI_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md, NPDevGenerator/generator/src/main/resources/npdev-templates/static-assets/business-ui/views/board.js, NPDevGenerator/generator/src/main/resources/npdev-templates/static-assets/business-ui/views/calendar.js]
+        answerSources: [docs/SCREEN_TAXONOMY.md, docs/UI_CONTRACT.md]
+      - id: faq-languages
+        node: au-locale
+        question: Which languages and formats does a generated app support?
+        questionPt: Quais idiomas e formatos um app gerado suporta?
+        answer: >-
+          Two things are translated. The text the platform itself draws (buttons, headings, dialogs, messages, sign-in pages) is
+          a catalogue with English and Portuguese, kept in step by scripts/quality/check-ui-i18n.py. Your own labels are
+          per-language maps in the model, for example a default plus pt-BR; with two or more languages the top bar gets a
+          language switch. Model labels, field and concept names are never translated for you. A field can declare a display
+          format, including currency. This repo does not document the decimal separator or date format as a separate setting.
+        answerPt: >-
+          Duas coisas são traduzidas. O texto que a própria plataforma desenha (botões, títulos, diálogos, mensagens, telas de
+          login) é um catálogo com inglês e português, mantido em sincronia por scripts/quality/check-ui-i18n.py. Os seus
+          rótulos são mapas por idioma no modelo, por exemplo um padrão mais pt-BR; com dois ou mais idiomas a barra superior
+          ganha um seletor de idioma. Rótulos do modelo e nomes de campos e conceitos nunca são traduzidos por você. Um campo
+          pode declarar um formato de exibição, inclusive moeda. Este repositório não documenta separador decimal ou formato de
+          data como uma configuração à parte.
+        provenBy: [docs/UI_CONTRACT.md, scripts/quality/check-ui-i18n.py, NPDevContract/schemas/model.schema.json]
+        answerSources: [NPDevGenerator/generator/src/main/resources/npdev-i18n, scripts/quality/check-ui-i18n.py]
+      - id: faq-no-ui
+        node: au-levels
+        question: Can a generated app run as an API only, with no screens?
+        questionPt: Um app gerado pode rodar só como API, sem telas?
+        answer: >-
+          You can use it as an API: every generated app serves a REST API for its own model plus an OpenAPI description at
+          /v3/api-docs (administrator credential required) and an interactive page at /swagger-ui/index.html, and integrations
+          can authenticate with API keys. What this repo does not document is a switch that generates the app without its
+          screens: the screens are generated and served anyway, you simply do not use them.
+        answerPt: >-
+          Dá para usar como API: todo app gerado serve uma API REST do próprio modelo, mais uma descrição OpenAPI em
+          /v3/api-docs (exige credencial de administrador) e uma página interativa em /swagger-ui/index.html, e integrações
+          podem se autenticar com chaves de API. O que este repositório não documenta é uma opção para gerar o app sem as
+          telas: as telas são geradas e servidas de qualquer forma, você apenas não as usa.
+        provenBy: [docs/reference/REST_API.md, docs/reference/INTEGRATION_KEYS.md, docs/UI_CONTRACT.md]
+        answerSources: [docs/reference/REST_API.md, docs/UI_CONTRACT.md]
+
+  # ------------------------------------------------------------------ 5
+  - facet: manager
+    nodes:
+      - id: mg-guidance
+        title: Guidance
+        subtitle: Guided flows and clear transitions
+        exists: partial
+        evidence: [NPDevManager/ui/home.js, docs/guides/FIRST_APP_IN_10_MINUTES.md]
+        children:
+          - {id: mg-wizard, title: Guided wizard, subtitle: A first step-by-step with no friction, exists: partial, evidence: [docs/guides/FIRST_APP_IN_10_MINUTES.md, NPDevManager/ui/home.js]}
+          - {id: mg-shortcuts, title: Contextual shortcuts, subtitle: Quick actions per screen, exists: present, evidence: [NPDevManager/ui/home.js, NPDevManager/ui/help.js]}
+          - {id: mg-empty, title: Empty states, subtitle: Ready suggestions when starting, exists: partial, evidence: [docs/MANAGER.md]}
+      - id: mg-cognition
+        title: Cognitive barrier
+        subtitle: Less noise and mental load
+        exists: partial
+        evidence: [NPDevManager/ui/navigation.json, NPDevManager/ui/help-glossary.json]
+        children:
+          - {id: mg-progressive, title: Progressive disclosure, subtitle: Complexity on demand, exists: partial, evidence: [NPDevManager/ui/navigation.json, NPDevManager/ui/help-glossary.json]}
+      - {id: mg-profiles, title: Profiles and users, exists: present, evidence: [NPDevManager/ui/users.js, NPDevCli/npdev_users.py]}
+    faq:
+      - id: faq-manager-beginner
+        node: mg-wizard
+        question: Can the Manager guide someone with no experience through creating an app?
+        questionPt: O Manager pode guiar a criação de um app por alguém sem experiência?
+        answer: >-
+          It is built and documented for that person: docs/guides/MANAGER_GUIDE.md is written for someone who has never written
+          Java, Python or SQL, and FIRST_APP_IN_10_MINUTES.md walks through install, first app and run (about ten minutes of
+          attention, longer on a slow connection; the Manager brings its own runtimes). The Home screen shows one "next step"
+          card with one button. Honest limit: no person from outside has completed this without help yet, so it is
+          unproven.
+        answerPt: >-
+          Ele foi feito e documentado para essa pessoa: docs/guides/MANAGER_GUIDE.md é escrito para quem nunca escreveu Java,
+          Python ou SQL, e FIRST_APP_IN_10_MINUTES.md guia a instalação, o primeiro app e a execução (cerca de dez minutos de
+          atenção, mais em conexão lenta; o Manager traz os próprios runtimes). A tela inicial mostra um cartão de "próximo
+          passo" com um botão. Limite honesto: nenhuma pessoa de fora completou isso sem ajuda ainda, então isso ainda não
+          está provado.
+        provenBy: [docs/guides/MANAGER_GUIDE.md, docs/guides/FIRST_APP_IN_10_MINUTES.md, NPDevManager/ui/home.js, ledger/dashboard/milestones/beta.yml]
+        answerSources: [docs/MANAGER.md, docs/guides/MANAGER_GUIDE.md, NPDevManager/ui]
+
+  # ------------------------------------------------------------------ 6
+  - facet: backend
+    nodes:
+      - id: be-list
+        title: Native capabilities
+        exists: present
+        evidence: [docs/DSL_KEYWORD_REFERENCE.md, docs/DSL_CAPABILITIES.html]
+        children:
+          - {id: be-highlights, title: Highlights, exists: present, evidence: [docs/FEATURES.md, docs/NPDEV_FEATURE_GUIDE.md]}
+          - {id: be-dsl-catalogue, title: DSL capabilities catalogue, exists: present, evidence: [docs/DSL_CAPABILITIES.html, scripts/docs/generate_dsl_capabilities.py]}
+      - id: be-security
+        title: Security
+        exists: present
+        evidence: [docs/reference/ROW_LEVEL_AUTHORIZATION.md, SECURITY.md]
+        children:
+          - {id: be-row-auth, title: Row-level authorization, exists: present, evidence: [docs/reference/ROW_LEVEL_AUTHORIZATION.md]}
+          - {id: be-threat-model, title: Threat model, exists: partial, evidence: [docs/security/NPDEV_BOX_OBJECT_THREAT_MODEL.md]}
+    faq:
+      - id: faq-backend-count
+        node: be-list
+        question: How many backend capabilities are available today?
+        questionPt: Quantas capacidades de backend temos hoje?
+        answer: >-
+          NPDev publishes no single "number of capabilities". What it publishes: the DSL keyword reference, which counted 715
+          documented keywords (678 from the model schema, 37 from the pack schema) when it was last generated; the filterable
+          evidence table docs/DSL_CAPABILITIES.html; and about 47 adapter modules under NPDevKernel/adapters (storage, events,
+          mail, signatures, identity providers and more). The command npdev capabilities prints what the current build
+          supports straight from the code, so use it for an exact answer.
+        answerPt: >-
+          O NPDev não publica um único "número de capacidades". Publica: a referência de palavras-chave da DSL, que contava 715
+          palavras-chave documentadas (678 do schema do modelo, 37 do schema de packs) na última geração; a tabela de evidências
+          filtrável docs/DSL_CAPABILITIES.html; e cerca de 47 módulos de adaptadores em NPDevKernel/adapters (armazenamento,
+          eventos, e-mail, assinaturas, provedores de identidade e mais). O comando npdev capabilities imprime o que o build
+          atual suporta direto do código; use-o para uma resposta exata.
+        provenBy: [docs/DSL_KEYWORD_REFERENCE.md, docs/DSL_CAPABILITIES.html, docs/NPDEV_FEATURE_GUIDE.md, NPDevKernel/adapters/mail-smtp]
+        answerSources: [docs/DSL_CAPABILITIES.html, docs/FEATURES.md, docs/NPDEV_FEATURE_GUIDE.md]
+
+  # ------------------------------------------------------------------ 7
+  - facet: extensibility
+    nodes:
+      - id: ex-frontend
+        title: Frontend
+        exists: partial
+        evidence: [docs/reference/HAND_MADE_PAGES.md, docs/AI_CUSTOM_PANEL_CONTRACT.md]
+        children:
+          - {id: ex-widget, title: Widget, exists: absent, evidence: []}
+          - {id: ex-custom-panel, title: Custom panel, exists: present, evidence: [docs/AI_CUSTOM_PANEL_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md]}
+          - {id: ex-front-plugin, title: Plugin, exists: absent, evidence: []}
+      - id: ex-backend
+        title: Backend
+        exists: present
+        evidence: [docs/NPDEV_FEATURE_GUIDE.md, docs/reference/PLUGIN_SANDBOX.md]
+        children:
+          - {id: ex-capability, title: Capability, exists: present, evidence: [docs/NPDEV_FEATURE_GUIDE.md, docs/ADAPTER_REGISTRATION_CHECKLIST.md]}
+          - {id: ex-custom-code, title: Custom code, exists: present, evidence: [docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/PLUGIN_SANDBOX.md]}
+          - {id: ex-back-plugin, title: Plugin, exists: present, evidence: [docs/reference/PLUGIN_SANDBOX.md, NPDevSamples/dsl-conformance-max/Input/capabilities/auditLog/capability.plugin.json]}
+      - id: ex-internal-apps
+        title: Internal apps
+        exists: present
+        evidence: [docs/MONITOR.md, NPDevCli/npdev_pack_seed.py, scripts/ai/run_digest.py]
+        children:
+          - {id: ex-mockuper, title: Mockuper, exists: present, evidence: [NPDevCli/npdev_pack_seed.py]}
+          - {id: ex-scrapforai, title: ScrapForAI, exists: present, evidence: [docs/MONITOR.md, NPDevManager/ui/scrap.js, schemas/ai/scrapforai-routine.schema.json]}
+          - {id: ex-ptrack, title: ProcessTrackerForAI, exists: present, evidence: [scripts/ai/run_digest.py]}
+    faq:
+      - id: faq-own-java
+        node: ex-custom-code
+        question: "Backend: how do I bring Java code I wrote myself?"
+        questionPt: "Backend: como insiro código Java de minha autoria?"
+        answer: >-
+          Two routes exist. A capability with a plugin:java-source (or plugin:java-controller) handler ships your Java compiled
+          into the generated app, with its dependencies declared beside it; it is checked against a bytecode denylist at
+          generation and at boot, then runs in a separate OS process with a restricted classpath and memory and CPU ceilings.
+          A flow can also name a trusted Java class (untrustedExtensionEntrypoint), which runs only in a sandboxed worker. Linux
+          is the only platform with an OS-level sandbox; on Windows the containment is weaker, so review code you did not write.
+        answerPt: >-
+          Há duas rotas. Uma capability com handler plugin:java-source (ou plugin:java-controller) leva o seu Java compilado
+          dentro do app gerado, com as dependências declaradas ao lado; ele é checado contra uma lista de bytecode proibido na
+          geração e no boot, e roda num processo de SO separado com classpath restrito e limites de memória e CPU. Um fluxo
+          também pode apontar uma classe Java confiável (untrustedExtensionEntrypoint), que roda só em um worker isolado. O
+          Linux é a única plataforma com sandbox no nível do SO; no Windows a contenção é mais fraca, então revise o código que
+          você não escreveu.
+        provenBy: [docs/NPDEV_FEATURE_GUIDE.md, docs/reference/PLUGIN_SANDBOX.md, docs/FLOWS.md, NPDevSamples/dsl-conformance-max/Input/capabilities/auditLog/capability.plugin.json]
+        answerSources: [docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/PLUGIN_SANDBOX.md, docs/ADAPTER_REGISTRATION_CHECKLIST.md]
+      - id: faq-own-widget
+        node: ex-widget
+        question: "Frontend: how do I create my own widget or page?"
+        questionPt: "Frontend: como crio meu próprio widget ou página?"
+        answer: >-
+          A page, yes; a new kind of widget, no. The widget set of a console or dashboard panel is fixed (tile, chart, actions,
+          history, table) and this repo has no widget SDK or frontend plugin mechanism. To go beyond it, write a hand-made page:
+          plain HTML and JavaScript in the web/ folder beside model.json. Every generate copies it into the app, the platform
+          shell wraps it (top bar, menu, sign-in, roles) and it talks to the same REST API with the same token. A custom panel
+          contract exists, but it is declarative metadata only and cannot load scripts or remote modules.
+        answerPt: >-
+          Uma página, sim; um novo tipo de widget, não. O conjunto de widgets de um painel console ou dashboard é fixo (tile,
+          chart, actions, history, table) e este repositório não tem SDK de widget nem mecanismo de plugin de frontend. Para ir
+          além, escreva uma página própria: HTML e JavaScript simples na pasta web/ ao lado do model.json. Cada geração a copia
+          para o app, o shell da plataforma a envolve (barra superior, menu, login, papéis) e ela fala com a mesma API REST com
+          o mesmo token. Existe um contrato de painel customizado, mas é só metadado declarativo e não carrega scripts nem
+          módulos remotos.
+        provenBy: [docs/reference/HAND_MADE_PAGES.md, docs/UI_CONTRACT.md, docs/AI_CUSTOM_PANEL_CONTRACT.md, NPDevSamples/pigmentampas/Input/web/studio.html]
+        answerSources: [docs/AI_CUSTOM_PANEL_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md]
+      - id: faq-extension-options
+        question: List all my extension options, backend and frontend.
+        questionPt: Liste todas as minhas opções de extensão, no backend e no frontend.
+        answer: >-
+          Backend options are declarative procedures (no code), declarative HTTP connectors that call an outside REST API,
+          capabilities served by an adapter you register, capabilities with your own Java (plugin:java-source or
+          plugin:java-controller), and a flow bound to a trusted Java class. Frontend options are declared panels with console
+          or dashboard widgets, hand-authored slots inside a generated panel, hand-made HTML pages, and an app-owned /theme.css
+          that overrides the design tokens. There is no widget SDK and no frontend plugin.
+        answerPt: >-
+          As opções de backend são procedures declarativas (sem código), conectores HTTP declarativos que chamam uma API REST
+          externa, capabilities atendidas por um adaptador que você registra, capabilities com Java próprio (plugin:java-source
+          ou plugin:java-controller) e um fluxo ligado a uma classe Java confiável. As opções de frontend são painéis declarados
+          com widgets de console ou dashboard, slots escritos à mão dentro de um painel gerado, páginas HTML próprias e um
+          /theme.css do app que sobrescreve os design tokens. Não há SDK de widget nem plugin de frontend.
+        options: ["Backend: declarative procedures", "Backend: HTTP connectors", "Backend: capability adapters", "Backend: plugin:java-source / plugin:java-controller", "Backend: flow with a trusted Java class", "Frontend: declared panels (console, dashboard widgets)", "Frontend: panel slots", "Frontend: hand-made pages", "Frontend: theme.css token overrides"]
+        optionsPt: ["Backend: procedures declarativas", "Backend: conectores HTTP", "Backend: adaptadores de capability", "Backend: plugin:java-source / plugin:java-controller", "Backend: fluxo com classe Java confiável", "Frontend: painéis declarados (console, widgets de dashboard)", "Frontend: slots de painel", "Frontend: páginas próprias", "Frontend: tokens em theme.css"]
+        provenBy: [docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/HTTP_CONNECTORS.md, docs/ADAPTER_REGISTRATION_CHECKLIST.md, docs/reference/PLUGIN_SANDBOX.md, docs/UI_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md, docs/AI_CUSTOM_PANEL_CONTRACT.md]
+        answerSources: [docs/AI_CUSTOM_PANEL_CONTRACT.md, docs/AI_CUSTOM_PROCEDURE_CONTRACT.md, docs/reference/HAND_MADE_PAGES.md, docs/reference/PLUGIN_SANDBOX.md, docs/reference/HTTP_CONNECTORS.md]
+
+  # ------------------------------------------------------------------ 8
+  - facet: packs
+    nodes:
+      - {id: pk-list, title: Listing, subtitle: Browsable catalogue of sample apps, exists: present, evidence: [NPDevCli/npdev_status_board.py, NPDevManager/ui/packs.js]}
+      - {id: pk-templates, title: Official templates, subtitle: Ready projects to clone, exists: present, evidence: [NPDevContract/dsl/resources/Models/official-samples, docs/PACK_DESIGN.md]}
+      - id: pk-schedule
+        title: Task scheduling
+        exists: partial
+        evidence: [NPDevCli/npdev_pack_workshop.py, NPDevCli/npdev_pack_seed.py]
+        children:
+          - {id: pk-builds, title: Builds, exists: present, evidence: [NPDevCli/npdev_pack_workshop.py]}
+          - {id: pk-seed, title: Seed, exists: present, evidence: [NPDevCli/npdev_pack_seed.py]}
+          - {id: pk-checks, title: Checks, exists: present, evidence: [NPDevCli/npdev_pack_probe.py, NPDevCli/npdev_pack_scrub.py]}
+          - {id: pk-logs, title: Logs, exists: present, evidence: [NPDevCli/npdev_pack_evidence.py]}
+      - {id: pk-reliability, title: Reliability, exists: partial, evidence: [NPDevCli/npdev_status_board.py]}
+    faq:
+      - id: faq-pack-ladder
+        node: pk-builds
+        question: What do the pack workshop rungs mean (delivered ... published)?
+        questionPt: O que significam os degraus do workshop de packs (delivered ... published)?
+        answer: >-
+          A workshop run climbs nine rungs, and each one is a check that passed: delivered (the pack is in the workshop), valid
+          (static validation), composes (the pack and its dependencies compose in a throwaway consumer app and validate), secure
+          (the access lint has no errors), probed (declarative probes run against a booted consumer), populated (the pack's
+          demo/ data loads; skipped for a pack with none), browsed (screenshots per identity), reviewed (an owner review) and
+          published. A failed step makes the run "rejected"; the status board shows the highest rung climbed.
+        answerPt: >-
+          Uma execução do workshop sobe nove degraus, e cada um é uma checagem que passou: delivered (o pack está no workshop),
+          valid (validação estática), composes (o pack e suas dependências compõem num app consumidor descartável e validam),
+          secure (o lint de acesso não tem erros), probed (probes declarativos rodam contra um consumidor no ar), populated (os
+          dados de demo/ do pack carregam; pulado se o pack não tem), browsed (capturas de tela por identidade), reviewed (uma
+          revisão do owner) e published. Um passo que falha deixa a execução "rejected"; o quadro de status mostra o degrau mais
+          alto alcançado.
+        steps: [delivered, valid, composes, secure, probed, populated, browsed, reviewed, published]
+        stepsPt: [delivered, valid, composes, secure, probed, populated, browsed, reviewed, published]
+        provenBy: [NPDevCli/npdev_pack_workshop.py, NPDevCli/npdev_status_board.py]
+        answerSources: [NPDevCli/npdev_status_board.py, docs/PACK_DESIGN.md]
+
+  # ------------------------------------------------------------------ 9
+  - facet: ai
+    nodes:
+      - id: ai-internal
+        title: Internal / API
+        exists: present
+        evidence: [docs/AI_PROVIDERS.md, NPDevCli/npdev_ai_client.py]
+        children:
+          - {id: ai-keys, title: Key manager, exists: present, evidence: [NPDevCli/npdev_ai_keys.py, NPDevManager/ui/providers.js]}
+          - {id: ai-orchestrator, title: Orchestrator, subtitle: Resilience across models, exists: present, evidence: [NPDevCli/ai-providers.json, NPDevCli/npdev_ai_client.py]}
+      - id: ai-browser
+        title: Browser
+        exists: present
+        evidence: [NPDevCli/npdev_relay.py, NPDevManager/ui/browserai.js]
+        children:
+          - {id: ai-web-copilot, title: Web copilot / relay, exists: present, evidence: [NPDevCli/npdev_relay.py, NPDevManager/ui/browserai.js]}
+      - {id: ai-mcp, title: MCP, exists: present, evidence: [NPDevMcp/server.py, NPDevMcp/README.md]}
+      - id: ai-metrics
+        title: Metrics
+        exists: partial
+        evidence: [NPDevCli/npdev_ai_report.py]
+        children:
+          - {id: ai-logs, title: Logs, exists: present, evidence: [NPDevCli/npdev_ai_report.py]}
+          - {id: ai-history, title: History, exists: partial, evidence: [scripts/ai/bench/compare.py]}
+      - id: ai-special
+        title: Special - Gemini notebook and tasks
+        exists: partial
+        evidence: [docs/AUTHORING_WITH_AI.md]
+        children:
+          - {id: ai-pipelines, title: Assisted pipelines, exists: partial, evidence: [NPDevCli/npdev_relay_authoring.py]}
+          - {id: ai-model-gen, title: Model generation, exists: present, evidence: [docs/AUTHORING_WITH_AI.md, NPDevMcp/server.py]}
+          - {id: ai-diff-review, title: Diff review, exists: present, evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/authoring/AuthoringDiffGate.java]}
+    faq:
+      - id: faq-ai-providers
+        node: ai-keys
+        question: Which AI providers can I use, and do I need one?
+        questionPt: Quais provedores de IA posso usar, e preciso de um?
+        answer: >-
+          NPDev ships a catalogue, NPDevCli/ai-providers.json, of 16 providers (11 free tiers, 1 local, 4 paid when this was
+          written) with models, presets and which feature uses which preset. One configuration, one key store and one client
+          serve the Manager's Prompter, the Scrap assistant, the benchmark and the AI prompts of a generated app. No feature
+          ships a key, and nothing sends a prompt until you configure a provider that has a key, or a local model that needs
+          none. The model itself is plain JSON checked by a schema, so an AI is optional.
+        answerPt: >-
+          O NPDev traz um catálogo, NPDevCli/ai-providers.json, com 16 provedores (11 de camada gratuita, 1 local, 4 pagos na
+          data em que isto foi escrito), com modelos, presets e qual recurso usa qual preset. Uma configuração, um cofre de
+          chaves e um cliente atendem o Prompter do Manager, o assistente do Scrap, o benchmark e os prompts de IA de um app
+          gerado. Nenhum recurso traz chave, e nada envia prompt até você configurar um provedor com chave, ou um modelo local
+          que não precisa de nenhuma. O próprio modelo é JSON simples validado por schema, então a IA é opcional.
+        provenBy: [docs/AI_PROVIDERS.md, NPDevCli/ai-providers.json, docs/AUTHORING_WITH_AI.md, docs/PITCH.md]
+        answerSources: [docs/AI_PROVIDERS.md, NPDevCli/ai-providers.json, docs/AUTHORING_WITH_AI.md]
+
+  # ------------------------------------------------------------------ 10
+  - facet: seeds
+    nodes:
+      - {id: sd-mockuper, title: Mockuper project, exists: present, evidence: [NPDevCli/npdev_pack_seed.py]}
+      - {id: sd-rotation, title: Model rotation, exists: partial, evidence: [NPDevCli/npdev_seed_accounts.py]}
+      - {id: sd-quality, title: Quality check, exists: present, evidence: [NPDevCli/npdev_seed_audit.py, NPDevCli/npdev_seed_review.py]}
+      - {id: sd-schedule, title: Scheduling, exists: partial, evidence: [NPDevCli/npdev_pack_seed.py]}
+    faq:
+      - id: faq-seed-status
+        node: sd-quality
+        question: How do I know whether a pack's demo data is good?
+        questionPt: Como sei se os dados de demonstração de um pack estão bons?
+        answer: >-
+          Run npdev pack workshop seed-audit <packId>@<version>. It reads only what the populate rung already saved and gives each
+          object a triage. RED means a defect the machine is sure of and a fix is known (test junk, broken accents, an invalid
+          CPF or CNPJ, a start after its end); AMBER means something a reader must judge (a constant column, one state for every
+          row); GREEN means no signal. The status board shows the same triage per object. A RED is about the demo data, not a
+          broken pack.
+        answerPt: >-
+          Rode npdev pack workshop seed-audit <packId>@<version>. Ele lê só o que o degrau populate já salvou e dá a cada objeto
+          uma triagem. RED é um defeito de que a máquina tem certeza e cujo conserto se conhece (lixo de teste, acentos
+          quebrados, CPF ou CNPJ inválido, início depois do fim); AMBER é algo que um leitor precisa julgar (uma coluna
+          constante, um só estado em todas as linhas); GREEN é nenhum sinal. O quadro de status mostra a mesma triagem por
+          objeto. Um RED fala dos dados de demonstração, não de um pack quebrado.
+        snippetLang: sh
+        snippet: "npdev pack workshop seed-audit <packId>@<version> [--locale pt_BR] [--json]"
+        provenBy: [NPDevCli/npdev_seed_audit.py, NPDevCli/npdev_status_board.py]
+        answerSources: [NPDevCli/npdev_seed_audit.py, NPDevCli/npdev_seed_review.py, NPDevCli/npdev_status_board.py]
+
+  # ------------------------------------------------------------------ 11
+  - facet: hosting
+    nodes:
+      - {id: ho-deploy, title: Deploy to cloud, exists: partial, evidence: [NPDevCli/npdev_host.py, scripts/policy/hosting-targets.json]}
+      - {id: ho-manual, title: Manual, exists: present, evidence: [docs/HOSTING.md, docs/DEPLOYMENT.md]}
+      - {id: ho-alternatives, title: List of alternatives, exists: present, evidence: [scripts/policy/hosting-targets.json, docs/HOSTING.md]}
+    faq:
+      - id: faq-host-free
+        node: ho-alternatives
+        question: Where can I host a generated app for free?
+        questionPt: Onde posso hospedar um app gerado de graça?
+        answer: >-
+          npdev host takes an app from private to hosted in five rungs. The free ones are a tunnel (cloudflared or ngrok, rung
+          1: the address changes each time you open one), your own machine behind its own Caddy with a domain you point at it
+          (rung 2), and external free tiers (rung 3: render-neon, koyeb-tidb and render-h2), which usually have constraints such
+          as sleeping and no persistent disk. Run npdev host plan --app <dir>. Honest limit: a deploy to a real free host,
+          following the manual, has not been proven yet.
+        answerPt: >-
+          O npdev host leva um app de privado a hospedado em cinco degraus. Os gratuitos são um túnel (cloudflared ou ngrok,
+          degrau 1: o endereço muda a cada vez que você abre um), a sua própria máquina atrás do próprio Caddy com um domínio
+          apontado para ela (degrau 2) e camadas gratuitas externas (degrau 3: render-neon, koyeb-tidb e render-h2), que em
+          geral têm restrições como hibernar e não ter disco persistente. Rode npdev host plan --app <dir>. Limite honesto: um
+          deploy em um host gratuito real, seguindo o manual, ainda não foi provado.
+        snippetLang: sh
+        snippet: "npdev host plan --app <dir>"
+        provenBy: [docs/HOSTING.md, scripts/policy/hosting-targets.json, ledger/dashboard/milestones/beta.yml]
+        answerSources: [docs/HOSTING.md, docs/DEPLOYMENT.md, docs/reference/BACKUP_RESTORE.md]
+
+  # ------------------------------------------------------------------ 12
+  - facet: third-user
+    nodes:
+      - {id: tu-linux, title: Simulate on Linux (second machine), exists: present, evidence: [Dockerfile.independent-tester, Dockerfile.linux-plugin-proof]}
+      - {id: tu-tour, title: Take a tour, exists: absent, evidence: []}
+      - {id: tu-wishlist, title: Wish list, exists: absent, evidence: []}
+      - {id: tu-feedback, title: Feedback, exists: partial, evidence: [docs/INSTALL_ON_A_NEW_MACHINE.md, NPDevManager/ui/support.js]}
+      - {id: tu-start-page, title: Start page, exists: partial, evidence: [docs/GETTING_STARTED.md, NPDevManager/ui/home.js]}
+      - {id: tu-project-page, title: Project page, exists: partial, evidence: [README.md]}
+    faq:
+      - id: faq-try-second-machine
+        node: tu-linux
+        question: How do I try NPDev on a clean second machine?
+        questionPt: Como experimento o NPDev numa segunda máquina limpa?
+        answer: >-
+          Follow docs/INSTALL_ON_A_NEW_MACHINE.md: download, install the Manager, install the private runtimes, check your
+          computer, choose a database, then create, build and run an app; the page ends with what to report back. For a clean
+          Linux there is Dockerfile.independent-tester, a disposable container that clones the public repo, and npdev tester
+          drives a project-blind AI agent through the brief in docs/EXTERNAL_TESTER_COLDSTART.md. Honest limit: that brief has
+          been run by agents, and no person from outside has done it yet.
+        answerPt: >-
+          Siga docs/INSTALL_ON_A_NEW_MACHINE.md: baixar, instalar o Manager, instalar os runtimes privados, checar o
+          computador, escolher um banco, depois criar, construir e rodar um app; a página termina com o que relatar de volta.
+          Para um Linux limpo há o Dockerfile.independent-tester, um contêiner descartável que clona o repositório público, e
+          o npdev tester conduz um agente de IA sem conhecimento do projeto pelo roteiro de docs/EXTERNAL_TESTER_COLDSTART.md.
+          Limite honesto: esse roteiro foi executado por agentes, e nenhuma pessoa de fora o fez ainda.
+        provenBy: [docs/INSTALL_ON_A_NEW_MACHINE.md, docs/EXTERNAL_TESTER_COLDSTART.md, Dockerfile.independent-tester, NPDevCli/independent_tester/tester_agent.py, ledger/dashboard/milestones/beta.yml]
+        answerSources: [docs/EXTERNAL_TESTER_COLDSTART.md, docs/INSTALL_ON_A_NEW_MACHINE.md, Dockerfile.independent-tester]

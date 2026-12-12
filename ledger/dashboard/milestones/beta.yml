@@ -1,0 +1,301 @@
+# The criteria whose state IS "% to launch". The OWNER owns this list: add, drop, re-weight.
+# Rules for whoever edits it:
+#   - Prefer a script verifier (ci-workflow, ledger, ledger-item, file-exists, json-metric, pack-count, command).
+#     'manual' is the last resort and goes stale after maxAgeDays.
+#   - blocking: true caps the facet AND the milestone at 79% while the criterion is not met.
+#   - No drive letters anywhere in this file (the aiKnowledge portable-tooling check fails on them).
+#   - Manual criteria judged by the owner start as state: unknown (excluded from the % until judged).
+schemaVersion: npdev-dashboard-milestone.v1
+id: public-beta
+title: Public beta
+description: >-
+  The first person from outside installs NPDev on their own machine, follows the public docs, and builds and
+  runs a real app without help; the platform gates are green and nothing HIGH is open.
+targetDate: null
+
+criteria:
+  # ---------------------------------------------------------------- 1 presentation
+  - id: P1
+    facet: presentation
+    title: The README's first-run path is executed by CI and passes
+    weight: 3
+    blocking: true
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: firstrun-harness.yml, maxAgeDays: 7}
+  - id: P2
+    facet: presentation
+    title: Documentation inventory is consistent (no banned process docs, index complete)
+    weight: 1
+    blocking: false
+    actor: ai
+    verifier: {kind: command, argv: [python, scripts/quality/check-doc-inventory.py], timeoutSec: 60}
+  - id: P3
+    facet: presentation
+    title: The philosophy pillar is approved by the owner
+    weight: 2
+    blocking: false
+    actor: owner
+    verifier: {kind: manual, judgedBy: owner, state: met, date: 2026-12-11, note: "Owner approved philosophy.yml as written on 2026-12-11 (ownerApproved).", maxAgeDays: 365}
+  - id: P4
+    facet: presentation
+    title: A public page (site or NPR pages) presents NPDev
+    weight: 2
+    blocking: false
+    actor: owner
+    verifier: {kind: ledger-item, id: REG-370, status: [DONE]}
+
+  # ---------------------------------------------------------------- 2 graphos
+  - id: G1
+    facet: graphos
+    title: Every generated app ships its model map
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: file-exists, paths: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java]}
+  - id: G2
+    facet: graphos
+    title: The four understanding graphs (checks, modules, flow lifecycle, what a concept becomes) are ported into the repo
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: manual, judgedBy: ai, state: unmet, date: 2026-12-11, note: "Prototypes live outside the repo (understanding/graphs); PORTING.md section 6 not executed.", maxAgeDays: 30}
+
+  # ---------------------------------------------------------------- 3 core-quality
+  - id: C1
+    facet: core-quality
+    title: No OPEN or PARTIAL ledger item of severity P0 or HIGH anywhere
+    weight: 5
+    blocking: true
+    actor: ai
+    verifier: {kind: ledger, where: {status: [OPEN, PARTIAL], severity: [P0, HIGH]}, max: 0, partialMax: 2}
+  - id: C2
+    facet: core-quality
+    title: The full local gate (T2 - generator, runtimeHost, kernel, aiKnowledge) passed in the last 7 days
+    weight: 5
+    blocking: true
+    actor: ai
+    notes: npdev-pr-gate.yml runs only on pull requests, and this repo never opens one; the local T2 record is the real evidence.
+    verifier: {kind: gate-cadence, gates: [generator, runtimeHost, kernel, aiKnowledge], maxAgeDays: 7}
+  - id: C3
+    facet: core-quality
+    title: Nightly CI validation green
+    weight: 3
+    blocking: true
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: npdev-ci-validation.yml, maxAgeDays: 3}
+  - id: C4
+    facet: core-quality
+    title: Kernel quality gate green
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: kernel-quality-gate.yml, maxAgeDays: 14}
+  - id: C5
+    facet: core-quality
+    title: AI knowledge gate green
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: ai-knowledge-gate.yml, maxAgeDays: 14}
+  - id: C6
+    facet: core-quality
+    title: Beta release evidence (T3 betaRelease) passed in the last 30 days
+    weight: 2
+    blocking: false
+    actor: ai
+    notes: npdev-release-gate.yml is workflow_dispatch only; the local T3 record is used instead.
+    verifier: {kind: gate-cadence, gates: [betaRelease], maxAgeDays: 30}
+  - id: C7
+    facet: core-quality
+    title: Nightly model-scale ladder green
+    weight: 1
+    blocking: false
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: nightly-scale-ladder.yml, maxAgeDays: 3}
+
+  # ---------------------------------------------------------------- 4 app-ui
+  - id: U1
+    facet: app-ui
+    title: Identity journeys (real generated app in a browser) green
+    weight: 3
+    blocking: true
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: journeys.yml, maxAgeDays: 3}
+  - id: U2
+    facet: app-ui
+    title: F6 showcase green
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: f6-showcase.yml, maxAgeDays: 14}
+  - id: U3
+    facet: app-ui
+    title: Every UI text is in the EN+PT catalogue (REG-349)
+    weight: 2
+    blocking: true
+    actor: ai
+    verifier: {kind: command, argv: [python, scripts/quality/check-ui-i18n.py], timeoutSec: 90}
+  - id: U4
+    facet: app-ui
+    title: No open ledger item on the generated-app UI
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: ledger, where: {status: [OPEN, PARTIAL], facet: app-ui}, max: 0, partialMax: 3}
+
+  # ---------------------------------------------------------------- 5 manager
+  - id: M1
+    facet: manager
+    title: Manager harness green
+    weight: 3
+    blocking: true
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: manager-harness.yml, maxAgeDays: 3}
+  - id: M2
+    facet: manager
+    title: No open ledger item on the Manager
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: ledger, where: {status: [OPEN, PARTIAL], facet: manager}, max: 0, partialMax: 3}
+  - id: M3
+    facet: manager
+    title: Every Manager screen follows the light / progressive-disclosure rule
+    weight: 1
+    blocking: false
+    actor: owner
+    verifier: {kind: manual, judgedBy: owner, state: unknown, date: 2026-12-11, note: "Owner judges after walking the Manager screens.", maxAgeDays: 60}
+
+  # ---------------------------------------------------------------- 6 backend
+  - id: B1
+    facet: backend
+    title: Every DSL feature has corpus coverage
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: command, argv: [python, scripts/quality/check-dsl-coverage.py], timeoutSec: 90}
+  - id: B2
+    facet: backend
+    title: Engine support matrix green
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: engine-support.yml, maxAgeDays: 14}
+  - id: B3
+    facet: backend
+    title: Storage dialect conformance green
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: storage-dialect-conformance.yml, maxAgeDays: 14}
+  - id: B4
+    facet: backend
+    title: Security scan green
+    weight: 3
+    blocking: true
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: security-scan.yml, maxAgeDays: 14}
+
+  # ---------------------------------------------------------------- 7 extensibility
+  - id: E1
+    facet: extensibility
+    title: Linux plugin sandbox proof green
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: linux-sandbox-proof.yml, maxAgeDays: 30}
+  - id: E2
+    facet: extensibility
+    title: The custom panel and custom procedure contracts are documented
+    weight: 1
+    blocking: false
+    actor: ai
+    verifier: {kind: file-exists, paths: [docs/AI_CUSTOM_PANEL_CONTRACT.md, docs/AI_CUSTOM_PROCEDURE_CONTRACT.md]}
+  - id: E3
+    facet: extensibility
+    title: Extension inventory check passes
+    weight: 1
+    blocking: false
+    actor: ai
+    verifier: {kind: command, argv: [python, scripts/quality/check-extension-inventory.py], timeoutSec: 60}
+
+  # ---------------------------------------------------------------- 8 packs
+  - id: K1
+    facet: packs
+    title: At least 100 packs reached the 'browsed' rung of the workshop ladder
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: pack-count, where: {kind: pack, rungAtLeast: browsed}, min: 100, partialMin: 50}
+  - id: K2
+    facet: packs
+    title: The pack status board is fresh (at most 7 days old)
+    weight: 1
+    blocking: false
+    actor: ai
+    verifier: {kind: json-metric, file: "{build}/pack-status/status.json", path: generatedAt, op: "age-days<=", value: 7}
+
+  # ---------------------------------------------------------------- 9 ai
+  - id: A1
+    facet: ai
+    title: No open ledger item on the AI layer
+    weight: 2
+    blocking: false
+    actor: ai
+    notes: ai-beta-gate.yml is workflow_dispatch only and has no run on main; replace this criterion if it gets a schedule.
+    verifier: {kind: ledger, where: {status: [OPEN, PARTIAL], facet: ai}, max: 0, partialMax: 2}
+  - id: A2
+    facet: ai
+    title: The AI results matrix is fresh (at most 14 days old)
+    weight: 1
+    blocking: false
+    actor: ai
+    verifier: {kind: json-metric, file: "{build}/ai-bench/_matrix/matrix.json", path: generatedAt, op: "age-days<=", value: 14}
+
+  # ---------------------------------------------------------------- 10 seeds
+  - id: S1
+    facet: seeds
+    title: At least 100 objects carry a GREEN seed
+    weight: 2
+    blocking: false
+    actor: ai
+    verifier: {kind: pack-count, where: {seedTriage: GREEN}, min: 100, partialMin: 50}
+
+  # ---------------------------------------------------------------- 11 hosting
+  - id: H1
+    facet: hosting
+    title: Hosting and deployment manuals exist
+    weight: 1
+    blocking: false
+    actor: ai
+    verifier: {kind: file-exists, paths: [docs/HOSTING.md, docs/DEPLOYMENT.md]}
+  - id: H2
+    facet: hosting
+    title: A generated app was deployed to a real free host by following the manual
+    weight: 3
+    blocking: false
+    actor: owner
+    verifier: {kind: manual, judgedBy: owner, state: unknown, date: 2026-12-11, note: "Owner records the host and the date when done.", maxAgeDays: 120}
+
+  # ---------------------------------------------------------------- 12 third-user
+  - id: T1
+    facet: third-user
+    title: Cross-platform canary (Linux + macOS) green
+    weight: 3
+    blocking: true
+    actor: ai
+    verifier: {kind: ci-workflow, workflow: xplat-canary.yml, maxAgeDays: 3}
+  - id: T2
+    facet: third-user
+    title: The external tester cold-start guide and container exist
+    weight: 1
+    blocking: false
+    actor: ai
+    verifier: {kind: file-exists, paths: [docs/EXTERNAL_TESTER_COLDSTART.md, Dockerfile.independent-tester]}
+  - id: T3
+    facet: third-user
+    title: A person from outside completed the cold start without help
+    weight: 5
+    blocking: true
+    actor: owner
+    verifier: {kind: manual, judgedBy: owner, state: unknown, date: 2026-12-11, note: "The definition of this milestone. Owner records who and when.", maxAgeDays: 365}

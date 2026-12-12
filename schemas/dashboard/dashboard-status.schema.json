@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dashboard-status.schema.json",
+  "title": "status.json written by scripts/dashboard/build_dashboard.py and embedded in index.html",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generatedAt", "repoHead", "milestone", "sourcesRatio", "facets", "criteria", "pending", "plans", "subsystems", "waitingForOwner", "next", "collectors", "philosophy", "capabilities"],
+  "properties": {
+    "schemaVersion": {"const": "npdev-dashboard.v1"},
+    "generatedAt": {"type": "string", "format": "date-time"},
+    "repoHead": {
+      "type": "object", "additionalProperties": false, "required": ["sha", "subject"],
+      "properties": {"sha": {"type": "string"}, "subject": {"type": "string"}, "dirty": {"type": "integer"}}
+    },
+    "milestone": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "title", "readiness", "criteriaMet", "criteriaPartial", "criteriaKnown", "criteriaTotal", "capped", "blockingRed"],
+      "properties": {
+        "id": {"type": "string"},
+        "title": {"type": "string"},
+        "targetDate": {"type": ["string", "null"]},
+        "readiness": {"type": ["integer", "null"], "minimum": 0, "maximum": 100},
+        "criteriaMet": {"type": "integer"},
+        "criteriaPartial": {"type": "integer"},
+        "criteriaKnown": {"type": "integer"},
+        "criteriaTotal": {"type": "integer"},
+        "capped": {"type": "boolean"},
+        "blockingRed": {"type": "array", "items": {"type": "string"}, "description": "criterion ids"},
+        "trend": {"type": ["integer", "null"], "description": "readiness delta vs the previous history entry"}
+      }
+    },
+    "sourcesRatio": {
+      "type": "object", "additionalProperties": false, "required": ["script", "judged", "scriptPct"],
+      "properties": {"script": {"type": "integer"}, "judged": {"type": "integer"}, "scriptPct": {"type": "integer"}}
+    },
+    "facets": {"type": "array", "items": {"$ref": "#/$defs/facet"}},
+    "criteria": {"type": "array", "items": {"$ref": "#/$defs/criterionResult"}},
+    "pending": {"type": "array", "items": {"$ref": "#/$defs/pendingItem"}},
+    "plans": {"type": "array", "items": {"$ref": "#/$defs/planSummary"}},
+    "subsystems": {"type": "array", "items": {"$ref": "#/$defs/subsystem"}},
+    "waitingForOwner": {"type": "array", "items": {"type": "string"}, "description": "pending ids with actor owner (or both) that are not blocked by something other than the owner"},
+    "next": {
+      "type": "object", "additionalProperties": false, "required": ["text", "source"],
+      "properties": {"text": {"type": "string"}, "source": {"type": "string"}, "writtenAt": {"type": ["string", "null"]}}
+    },
+    "collectors": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "ok", "ms"],
+        "properties": {"name": {"type": "string"}, "ok": {"type": "boolean"}, "ms": {"type": "integer"}, "error": {"type": "string"}, "items": {"type": "integer"}}
+      }
+    },
+    "philosophy": {"type": "array"},
+    "philosophyApproved": {"type": ["string", "null"]},
+    "capabilities": {"type": "object", "description": "capabilities.yml as loaded (JSON-safe), plus per-faq 'proof': {state: proven|unproven|pending, files: [...]}"},
+    "nodeScores": {"type": "object", "description": "node id -> {readiness, criteriaMet, criteriaTotal} for nodes that have criteria"},
+    "trendSeries": {"type": "array", "description": "the last 60 history entries: [{generatedAt, milestone}]", "items": {"type": "object"}},
+    "lenses": {"type": "array"},
+    "links": {"type": "array"},
+    "strings": {"type": "object", "description": "ledger/dashboard/ui-strings.json"},
+    "public": {"type": "boolean"},
+    "localRoot": {"type": "string", "description": "file URI of the repo root; only present when the build ran with --local-links"}
+  },
+  "$defs": {
+    "blocker": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": {
+        "type": {"enum": ["owner-decision", "owner-act", "ai-credits", "ai-paused", "ai-quota", "external-service", "missing-asset", "red-gate", "red-ci", "hardware", "time-window", "dependency", "other"]},
+        "ref": {"type": "string", "description": "what to look at: a decision id, a ledger id, a workflow, a URL"},
+        "since": {"type": "string", "format": "date"},
+        "note": {"type": "string"}
+      }
+    },
+    "facet": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "index", "word", "title", "lens", "color", "focus", "readiness", "criteriaMet", "criteriaKnown", "criteriaTotal", "capped", "counts"],
+      "properties": {
+        "id": {"type": "string"}, "index": {"type": "integer"}, "word": {"type": "string"}, "title": {"type": "string"},
+        "summary": {"type": "string"}, "lens": {"type": "string"}, "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+        "titlePt": {"type": "string"}, "summaryPt": {"type": "string"}, "focusNote": {"type": "string"},
+        "focus": {"enum": ["focus", "normal", "deprioritized"]},
+        "readiness": {"type": ["integer", "null"]},
+        "criteriaMet": {"type": "integer"}, "criteriaKnown": {"type": "integer"}, "criteriaTotal": {"type": "integer"},
+        "capped": {"type": "boolean"},
+        "trend": {"type": ["integer", "null"]},
+        "counts": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"bug": {"type": "integer"}, "gap": {"type": "integer"}, "partial": {"type": "integer"}, "error": {"type": "integer"}, "boundary": {"type": "integer"}, "task": {"type": "integer"}, "decision": {"type": "integer"}, "criterion": {"type": "integer"}, "blocked": {"type": "integer"}}
+        }
+      }
+    },
+    "criterionResult": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "facet", "title", "weight", "blocking", "actor", "verifierKind", "state", "judgedBy", "detail", "checkedAt"],
+      "properties": {
+        "id": {"type": "string"}, "facet": {"type": "string"}, "node": {"type": "string"}, "title": {"type": "string"},
+        "weight": {"type": "integer"}, "blocking": {"type": "boolean"}, "actor": {"enum": ["ai", "owner", "both"]},
+        "verifierKind": {"type": "string"},
+        "state": {"enum": ["met", "partial", "unmet", "stale", "unknown"]},
+        "judgedBy": {"enum": ["script", "ai", "owner"]},
+        "detail": {"type": "string", "description": "one line: what the verifier saw"},
+        "evidence": {"type": "array", "items": {"type": "string"}, "description": "URLs or repo-relative paths, never a drive letter"},
+        "checkedAt": {"type": ["string", "null"], "description": "when the underlying evidence was produced"},
+        "notes": {"type": "string", "description": "the criterion's own 'what to do' line (milestone criterion.notes)"},
+        "verifier": {"type": "object", "description": "the criterion's verifier block as written in the milestone file (read-only in the inspector)"}
+      }
+    },
+    "pendingItem": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "title", "facet", "actor", "actorInferred", "blocker", "severity", "source"],
+      "properties": {
+        "id": {"type": "string", "description": "<source.kind>:<ref>, unique"},
+        "kind": {"enum": ["bug", "gap", "partial", "error", "boundary", "task", "decision", "criterion"]},
+        "title": {"type": "string"},
+        "facet": {"type": "string"},
+        "node": {"type": "string"},
+        "actor": {"enum": ["ai", "owner", "both", "none"]},
+        "actorInferred": {"type": "boolean", "description": "true when no explicit actor field existed and a rule picked it"},
+        "blocker": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/blocker"}]},
+        "severity": {"enum": ["P0", "P1", "HIGH", "MEDIUM", "LOW", null]},
+        "source": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "ref"],
+          "properties": {"kind": {"enum": ["ledger", "boundary", "ci", "gate", "ptrack", "plan", "milestone", "pack-status", "session"]}, "ref": {"type": "string"}}
+        },
+        "url": {"type": "string"},
+        "openedAt": {"type": ["string", "null"]},
+        "detail": {"type": "string", "description": "at most 400 chars"}
+      }
+    },
+    "planSummary": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "title", "status", "facet", "tasksDone", "tasksTotal", "pct", "source"],
+      "properties": {
+        "id": {"type": "string"}, "title": {"type": "string"}, "status": {"type": "string"}, "facet": {"type": "string"},
+        "tasksDone": {"type": "integer"}, "tasksTotal": {"type": "integer"}, "pct": {"type": "integer"},
+        "blocked": {"type": "integer"}, "nextTask": {"type": ["string", "null"]}, "source": {"type": "string", "description": "file name relative to the plans root"}
+      }
+    },
+    "subsystem": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "label", "facet", "healthy", "warning", "failing", "total", "summary", "source"],
+      "properties": {
+        "id": {"type": "string"}, "label": {"type": "string"}, "facet": {"type": "string"},
+        "healthy": {"type": "integer"}, "warning": {"type": "integer"}, "failing": {"type": "integer"}, "total": {"type": "integer"},
+        "summary": {"type": "string"}, "source": {"type": "string"}, "collectedAt": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

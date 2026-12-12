@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "npdev-dashboard-milestone.v1",
+  "title": "A launch milestone: the criteria whose state IS the '% to launch'",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "title", "description", "criteria"],
+  "properties": {
+    "schemaVersion": {"const": "npdev-dashboard-milestone.v1"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "title": {"type": "string", "minLength": 3},
+    "description": {"type": "string", "minLength": 10},
+    "targetDate": {"type": ["string", "null"], "format": "date"},
+    "criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/criterion"}
+    }
+  },
+  "$defs": {
+    "criterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "facet", "title", "weight", "blocking", "actor", "verifier"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Z]{1,3}[0-9]{1,3}$"},
+        "facet": {"type": "string", "description": "a facet id from facets.yml"},
+        "node": {"type": "string", "description": "optional capabilities.yml node id this criterion belongs to"},
+        "title": {"type": "string", "minLength": 5},
+        "weight": {"type": "integer", "minimum": 1, "maximum": 5},
+        "blocking": {"type": "boolean", "description": "true = while this is not met the facet AND the milestone are capped at 79%"},
+        "actor": {"enum": ["ai", "owner", "both"], "description": "who acts when the criterion is not met"},
+        "notes": {"type": "string"},
+        "verifier": {"$ref": "#/$defs/verifier"}
+      }
+    },
+    "verifier": {
+      "type": "object",
+      "required": ["kind"],
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {"const": "ci-workflow"},
+            "workflow": {"type": "string", "pattern": "^[a-z0-9-]+\\.yml$", "description": "file name under .github/workflows"},
+            "branch": {"type": "string", "default": "main"},
+            "maxAgeDays": {"type": "integer", "minimum": 1, "default": 7}
+          },
+          "required": ["kind", "workflow"], "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": {"const": "gate-cadence"},
+            "gates": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "ids from scripts/quality/verification-cadence.json; results read from {build}/verification-cadence/verification-cadence-state.json (written by run-all-gates.ps1 and the gate runners)"},
+            "maxAgeDays": {"type": "integer", "minimum": 1, "default": 7}
+          },
+          "required": ["kind", "gates"], "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": {"const": "ledger"},
+            "where": {
+              "type": "object", "additionalProperties": false,
+              "properties": {
+                "status": {"type": "array", "items": {"enum": ["OPEN", "PARTIAL"]}},
+                "severity": {"type": "array", "items": {"enum": ["P0", "P1", "HIGH", "MEDIUM", "LOW"]}},
+                "type": {"type": "array", "items": {"enum": ["BUG", "GAP", "FEATURE", "PROCESS", "BOUNDARY"]}},
+                "facet": {"type": "string"}
+              }
+            },
+            "max": {"type": "integer", "minimum": 0, "default": 0, "description": "met when count <= max"},
+            "partialMax": {"type": "integer", "minimum": 0, "description": "partial when max < count <= partialMax"}
+          },
+          "required": ["kind", "where"], "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": {"const": "ledger-item"},
+            "id": {"type": "string"},
+            "status": {"type": "array", "items": {"enum": ["DONE", "WONTFIX", "OBSOLETE", "PARTIAL", "OPEN"]}, "description": "met when the item's status is one of these; PARTIAL gives partial unless listed"}
+          },
+          "required": ["kind", "id", "status"], "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": {"const": "file-exists"},
+            "paths": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "repo-relative; met if all exist, partial if some"}
+          },
+          "required": ["kind", "paths"], "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": {"const": "json-metric"},
+            "file": {"type": "string", "description": "path with a {repo} or {build} token, never a drive letter"},
+            "path": {"type": "string", "description": "dotted path into the JSON, e.g. totals.published"},
+            "op": {"enum": [">=", "<=", "==", "age-days<="]},
+            "value": {"type": "number"},
+            "partialValue": {"type": "number", "description": "for >= : partial when partialValue <= x < value"}
+          },
+          "required": ["kind", "file", "path", "op", "value"], "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": {"const": "pack-count"},
+            "where": {
+              "type": "object", "additionalProperties": false,
+              "properties": {
+                "kind": {"enum": ["pack", "solution", "app"]},
+                "rungAtLeast": {"enum": ["delivered", "valid", "composes", "secure", "probed", "populated", "browsed", "reviewed", "published"]},
+                "seedTriage": {"enum": ["GREEN", "YELLOW", "RED"]}
+              }
+            },
+            "min": {"type": "integer", "minimum": 0},
+            "partialMin": {"type": "integer", "minimum": 0}
+          },
+          "required": ["kind", "where", "min"], "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": {"const": "command"},
+            "argv": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "argv[0] must be 'python'; argv[1] must be a repo-relative scripts/quality/*.py path"},
+            "timeoutSec": {"type": "integer", "minimum": 5, "maximum": 120, "default": 60}
+          },
+          "required": ["kind", "argv"], "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": {"const": "manual"},
+            "judgedBy": {"enum": ["owner", "ai"]},
+            "state": {"enum": ["met", "partial", "unmet", "unknown"]},
+            "date": {"type": "string", "format": "date"},
+            "note": {"type": "string", "minLength": 10},
+            "maxAgeDays": {"type": "integer", "minimum": 1, "default": 30}
+          },
+          "required": ["kind", "judgedBy", "state", "date", "note"], "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

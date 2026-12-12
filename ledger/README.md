@@ -55,6 +55,13 @@ guard:                           # optional -- present iff this item's DONE clai
   ref: path/to/Test.java#method or scripts/proofs/whatever.ps1   # where the proof lives
   asserts: one-line statement of what the proof actually checks
   provenRed: true                # whether a RED reproduction was captured before the fix
+facet: app-ui                    # optional -- dashboard facet id (ledger/dashboard/facets.yml); overrides the surface rules
+actor: ai | owner | both         # optional -- who has to act next (the dashboard's work queue); inferred when absent
+blocker:                         # optional -- what stops the next step
+  type: owner-decision | owner-act | ai-credits | ai-paused | ai-quota | external-service | missing-asset | red-gate | red-ci | hardware | time-window | dependency | other
+  ref: what to look at (a decision id, a ledger id, a workflow, a URL)
+  since: 2026-12-11
+  note: one line
 ```
 
 `guard` (MASTER-ROADMAP.md F6 / `R11`) exists so a `status: DONE` claim is falsifiable — it names the

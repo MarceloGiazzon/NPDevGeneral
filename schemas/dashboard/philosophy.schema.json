@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "npdev-dashboard-philosophy.v1",
+  "title": "philosophy.yml: the immutable values at the centre. NO percentage anywhere.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "ownerApproved", "axioms"],
+  "properties": {
+    "schemaVersion": {"const": "npdev-dashboard-philosophy.v1"},
+    "ownerApproved": {"type": ["string", "null"], "description": "date the owner approved the whole text; null = DRAFT (the page shows a DRAFT ribbon)"},
+    "axioms": {
+      "type": "array", "minItems": 3, "maxItems": 12,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "code", "tag", "question", "headline", "answer", "bullets", "relatedFacets", "boundaryNote", "sources"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^ax-[a-z0-9-]+$"},
+          "code": {"type": "string", "pattern": "^AX-[0-9]{2}$"},
+          "tag": {"type": "string"},
+          "question": {"type": "string"}, "questionPt": {"type": "string"},
+          "headline": {"type": "string"}, "headlinePt": {"type": "string"},
+          "answer": {"type": "string"}, "answerPt": {"type": "string"},
+          "bullets": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+          "bulletsPt": {"type": "array", "items": {"type": "string"}},
+          "relatedFacets": {"type": "array", "items": {"type": "string"}},
+          "boundaryNote": {"type": "string"}, "boundaryNotePt": {"type": "string"},
+          "boundaryRefs": {"type": "array", "items": {"type": "string", "pattern": "^B[0-9]+$"}, "description": "accepted boundary ids (ledger/boundaries) that follow from this axiom"},
+          "sources": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "repo-relative files the text is grounded in; each must exist"}
+        }
+      }
+    }
+  }
+}

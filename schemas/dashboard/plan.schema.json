@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "npdev-dashboard-plan.v1",
+  "title": "A work plan as data (plan.yml). Replaces PLAN.md/TASKS.md/PROGRESS.md as the thing scripts read: no script may read .md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "title", "status", "facet", "tasks"],
+  "properties": {
+    "schemaVersion": {"const": "npdev-dashboard-plan.v1"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "title": {"type": "string", "minLength": 3},
+    "status": {"enum": ["active", "paused", "done", "dropped"]},
+    "facet": {"type": "string", "description": "main facet id; a task may override it"},
+    "started": {"type": "string", "format": "date"},
+    "humanDoc": {"type": "string", "description": "file NAME of the companion human document (shown as text, never opened by a script)"},
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "actor", "state"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]*$"},
+          "title": {"type": "string", "minLength": 3},
+          "kind": {"enum": ["task", "decision"], "default": "task"},
+          "actor": {"enum": ["ai", "owner", "both"]},
+          "state": {"enum": ["todo", "doing", "done", "dropped", "blocked"]},
+          "facet": {"type": "string"},
+          "node": {"type": "string"},
+          "doneWhen": {"type": "string"},
+          "blocker": {
+            "type": "object", "additionalProperties": false, "required": ["type"],
+            "description": "same shape as dashboard-status.schema.json $defs.blocker (kept inline so this schema stands alone)",
+            "properties": {
+              "type": {"enum": ["owner-decision", "owner-act", "ai-credits", "ai-paused", "ai-quota", "external-service", "missing-asset", "red-gate", "red-ci", "hardware", "time-window", "dependency", "other"]},
+              "ref": {"type": "string"},
+              "since": {"type": "string", "format": "date"},
+              "note": {"type": "string"}
+            }
+          },
+          "closed": {"type": "string", "format": "date"}
+        },
+        "allOf": [
+          {"if": {"properties": {"state": {"const": "blocked"}}}, "then": {"required": ["blocker"]}}
+        ]
+      }
+    }
+  }
+}

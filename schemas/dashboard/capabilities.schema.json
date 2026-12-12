@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "npdev-dashboard-capabilities.v1",
+  "title": "capabilities.yml: the stable tree (facet -> L2 -> L3 -> L4) and the FAQ. Every answer must be PROVEN by a file that exists.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "quickFaqs",
+    "facets"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "npdev-dashboard-capabilities.v1"
+    },
+    "quickFaqs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "faq"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "labelPt": {
+            "type": "string"
+          },
+          "faq": {
+            "type": "string",
+            "description": "a faq id"
+          }
+        }
+      }
+    },
+    "facets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "facet",
+          "nodes"
+        ],
+        "properties": {
+          "facet": {
+            "type": "string"
+          },
+          "faq": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/faq"
+            }
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/node"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "titlePt": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": "string"
+        },
+        "subtitlePt": {
+          "type": "string"
+        },
+        "exists": {
+          "enum": [
+            "present",
+            "partial",
+            "absent",
+            "unverified"
+          ],
+          "description": "does this capability exist TODAY; absent nodes are drawn hollow (planned). NOT yes/no: YAML 1.1 reads those as booleans"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "repo-relative paths proving it exists; required when exists is present or partial"
+        },
+        "faq": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faq"
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          },
+          "maxItems": 12
+        }
+      }
+    },
+    "faq": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "question",
+        "answer",
+        "provenBy"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^faq-[a-z0-9-]+$"
+        },
+        "node": {
+          "type": "string",
+          "description": "id of the tree node (in the same facet) this FAQ belongs to; the node gets the FAQ halo and shows it in the inspector. Omit for a facet-wide FAQ."
+        },
+        "question": {
+          "type": "string"
+        },
+        "questionPt": {
+          "type": "string"
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "null = not written yet (shown as 'answer pending')"
+        },
+        "answerPt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stepsPt": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "optionsPt": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "snippetLang": {
+          "type": "string"
+        },
+        "snippet": {
+          "type": "string",
+          "description": "must be copied from a real file listed in provenBy, never written from imagination"
+        },
+        "provenBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "repo-relative files (test, sample model, doc, source) that show the answer is true; REQUIRED non-empty when answer is not null"
+        },
+        "answerSources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "where the writer should read before writing the answer (hint for the implementer)"
+        }
+      }
+    }
+  }
+}

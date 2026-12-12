@@ -342,3 +342,9 @@ guard:
   ref: NPDevCli/tests/test_pack_scrub.py
   asserts: a drive-letter path (plain, forward slash, JSON-escaped) is rewritten keeping the tail and the JSON still parses; a secret or a real e-mail is reported and never edited or quoted; promote refuses and leaves no staging and no reviewed verdict when the evidence holds a secret; pack vocabulary such as `credentials` is not a finding
   provenRed: true
+actor: owner
+blocker:
+  type: owner-act
+  ref: "NPR Pages settings + the push (the owner's acts)"
+  since: "2026-12-03"
+  note: the NPR clone, enabling Pages and the first publish of 5 packs are owner acts

@@ -997,6 +997,76 @@
     },
     "scripts/load/load_common.py": {
       "invocation": "orchestrated"
+    },
+    "scripts/dashboard/validate_dashboard_data.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
+    },
+    "scripts/dashboard/build_dashboard.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
+    },
+    "scripts/dashboard/collect_ai.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/collect_ci.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/collect_content.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/collect_gates.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/collect_ledger.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/collect_packs.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/collect_plans.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/collect_ptrack.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/collect_session.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/dashboard_common.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/readiness.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/dashboard/verifiers.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/tests/dashboard/fixture_mini.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/tests/dashboard/test_collectors.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
+    },
+    "scripts/tests/dashboard/test_dashboard.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
+    },
+    "scripts/tests/dashboard/test_curated_data.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
+    },
+    "scripts/tests/dashboard/test_template.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
+    },
+    "scripts/dashboard/dashboard_outputs.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/tests/dashboard/test_outputs.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
     }
   }
 }

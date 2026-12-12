@@ -1,0 +1,168 @@
+# The 12 peripheral facets of the NPDev dashboard. The centre is NPDev + philosophy (no %).
+# 'focus' is the owner's CURRENT priority (2026-12-09: "platform first, generated-app frontend first;
+# packs and seeds are not a priority"). Edit those lines when priorities change; nothing else reads them.
+schemaVersion: npdev-dashboard-facets.v1
+
+lenses:
+  - {id: experience, label: "Experience & UI", labelPt: "Experiência & UI", color: "#22d3ee"}
+  - {id: automation, label: "AI & Automation", labelPt: "IA & Automação", color: "#10b981"}
+  - {id: core, label: "Core & Architecture", labelPt: "Núcleo & Arquitetura", color: "#8b5cf6"}
+  - {id: adoption, label: "Adoption & Maturity", labelPt: "Adoção & Maturidade", color: "#f43f5e"}
+
+facets:
+  - id: presentation
+    index: 1
+    word: PITCH
+    title: Presentation & positioning
+    titlePt: Apresentação & posicionamento
+    summary: What presents NPDev to the world - README, manifesto, docs, site, start page, media.
+    summaryPt: O material que apresenta o NPDev - README, manifesto, docs, site, start page, mídia.
+    lens: adoption
+    color: "#d946ef"
+    focus: normal
+  - id: graphos
+    index: 2
+    word: GRAPHOS
+    title: Graphos - visual understanding
+    titlePt: Graphos - entendimento visual
+    summary: Maps that let a person navigate the complex - database, classes, flows, app/pack/concept.
+    summaryPt: Mapas para navegar o complexo - banco, classes, fluxos, app/pack/conceito.
+    lens: experience
+    color: "#ec4899"
+    focus: normal
+  - id: core-quality
+    index: 3
+    word: CORE
+    title: Core & quality
+    titlePt: Núcleo & qualidade
+    summary: DSL, kernel, schema lifecycle, CI, gates and the ledger - the platform's own health.
+    summaryPt: DSL, kernel, ciclo de schema, CI, gates e ledger - a saúde da própria plataforma.
+    lens: core
+    color: "#6366f1"
+    focus: focus
+    focusNote: "Owner 2026-12-09: close the platform first."
+  - id: app-ui
+    index: 4
+    word: APP-UI
+    title: Generated app UI/UX
+    titlePt: UI/UX do app gerado
+    summary: Highlights, screens by app and pack, UI levels, features, languages and formats, themes.
+    summaryPt: Destaques, telas por app e pack, níveis de UI, features, idiomas e formatos, temas.
+    lens: experience
+    color: "#f59e0b"
+    focus: focus
+    focusNote: "Owner 2026-12-09: generated-app frontend first."
+  - id: manager
+    index: 5
+    word: MANAGER
+    title: Manager UI/UX
+    titlePt: UI/UX do Manager
+    summary: Guides the user and lowers the cognitive barrier in daily use - flows, progressive disclosure, profiles.
+    summaryPt: Conduz o usuário e reduz a barreira cognitiva no uso diário - fluxos, revelação progressiva, perfis.
+    lens: experience
+    color: "#22d3ee"
+    focus: normal
+  - id: backend
+    index: 6
+    word: BACKEND
+    title: Backend features
+    titlePt: Features de backend
+    summary: What NPDev offers natively - the DSL capabilities, storage, flows, security.
+    summaryPt: O que o NPDev oferece nativamente - capacidades da DSL, storage, fluxos, segurança.
+    lens: core
+    color: "#14b8a6"
+    focus: normal
+  - id: extensibility
+    index: 7
+    word: EXTEND
+    title: Extensibility & customization
+    titlePt: Extensibilidade & customização
+    summary: Freedom to bring your own code and interface - widgets, custom panels, plugins, capabilities, internal apps.
+    summaryPt: Liberdade para usar seu próprio código e interface - widgets, painéis, plugins, capabilities, apps internos.
+    lens: core
+    color: "#f97316"
+    focus: normal
+  - id: packs
+    index: 8
+    word: PACKS
+    title: Packs & sample apps
+    titlePt: Packs & sample apps
+    summary: Catalogue, official templates, the workshop ladder (build, seed, checks, logs) and reliability.
+    summaryPt: Catálogo, templates oficiais, a escada do workshop (build, seed, checks, logs) e confiabilidade.
+    lens: core
+    color: "#8b5cf6"
+    focus: deprioritized
+    focusNote: "Owner 2026-12-09: packs and seeds are not a priority."
+  - id: ai
+    index: 9
+    word: AI
+    title: AI layer
+    titlePt: Camada de IA
+    summary: AI across the internal API, the browser relay, the MCP server, metrics and the Gemini notebook.
+    summaryPt: IA na API interna, no relay do navegador, no servidor MCP, nas métricas e no notebook Gemini.
+    lens: automation
+    color: "#38bdf8"
+    focus: normal
+  - id: seeds
+    index: 10
+    word: SEEDS
+    title: Seeds (with Mockuper)
+    titlePt: Seeds (com Mockuper)
+    summary: Demo data requested from Mockuper, validated by NPDev, followed per pack and app.
+    summaryPt: Dados de demonstração pedidos ao Mockuper, validados pelo NPDev, acompanhados por pack e app.
+    lens: automation
+    color: "#10b981"
+    focus: deprioritized
+    focusNote: "Owner 2026-12-09: packs and seeds are not a priority."
+  - id: hosting
+    index: 11
+    word: HOSTING
+    title: Hosting
+    titlePt: Hospedagem
+    summary: Publishing a generated app - deploy recipes, the manual, the list of free alternatives.
+    summaryPt: Publicar um app gerado - receitas de deploy, o manual, a lista de alternativas gratuitas.
+    lens: adoption
+    color: "#0ea5e9"
+    focus: normal
+  - id: third-user
+    index: 12
+    word: 3RD-USER
+    title: Third user
+    titlePt: Terceiro usuário
+    summary: Fluency and support for someone from outside - second-machine trial, tour, wish list, feedback.
+    summaryPt: Fluidez e apoio para quem vem de fora - teste em segunda máquina, tour, wish list, feedback.
+    lens: adoption
+    color: "#a855f7"
+    focus: normal
+
+links:
+  - [manager, app-ui]
+  - [manager, graphos]
+  - [packs, seeds]
+  - [ai, seeds]
+  - [ai, manager]
+  - [backend, app-ui]
+  - [backend, extensibility]
+  - [core-quality, backend]
+  - [presentation, third-user]
+  - [hosting, third-user]
+  - [graphos, packs]
+  - [core-quality, packs]
+
+# Ledger 'surface' -> facet. Ordered, first match wins. A ledger item may override with its own optional
+# 'facet:' field. Regexes run on the surface lower-cased with whitespace collapsed.
+# Calibrate with: python scripts/dashboard/validate_dashboard_data.py --surface-report
+surfaceRules:
+  - {match: "manager|tauri|npdevmanager", facet: manager}
+  - {match: "seed|mockuper|demo-data", facet: seeds}
+  - {match: "pack|npr\\b|catalog|workshop|sample-matrix|solution", facet: packs}
+  - {match: "model-map|graph|understanding|provenance|symbol-map", facet: graphos}
+  - {match: "business-ui|shell|generated-app|frontend|widget|panel|i18n|theme|screen|ui\\b|/ui|experience", facet: app-ui}
+  - {match: "external-ai|\\bai\\b|ai-|mcp|bench|relay|golden-ai|gemini|llm|provider", facet: ai}
+  - {match: "plugin|extension|sandbox|bubblewrap|untrusted|custom-procedure|capabilit|adapter", facet: extensibility}
+  - {match: "deploy|docker|hosting|backup|runbook|team-server", facet: hosting}
+  - {match: "readme|docs?\\b|docs/|manual|tutorial|pitch|site", facet: presentation}
+  - {match: "first-run|coldstart|independent-tester|xplat|cross-platform|install|tour|monitor|explore", facet: third-user}
+  - {match: "ci\\b|ci/|quality|gate|process|build-tooling|scripts|ledger|hygiene|testing|corpus|release|packaging|coverage|owner", facet: core-quality}
+  - {match: "kernel|runtimehost|runtime|dsl|generator|contract|schema|storage|dialect|flow|auth|identity|security|access|concept|expression|jobs|db\\b|rest|service", facet: backend}
+fallbackFacet: core-quality
