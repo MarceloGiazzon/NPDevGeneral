@@ -1,18 +1,20 @@
 {
-  "closedAt": "2026-12-12T20:54:19.9473504Z",
+  "closedAt": "2026-12-12T23:37:07.5327127Z",
   "branch": "main",
-  "head": "4c60e4d95",
-  "headSubject": "fix(seed): drafter derives state-bound columns from the pack's invariants; Mockuper told not to guess FKs by prefix",
-  "summary": "Seed drafter now derives state-bound columns from the pack invariants (rentals/repair-shop/aesthetics/lgpd-retention/bank-reconciliation overrides redundant; 18 of 126 drafts change), and fiscal-br D03 was traced to Mockuper guessing taxId as a FK to TaxProfile by name prefix: Mockuper got openapi.name_prefix and the drafter writes name_prefix: false. Both committed and pushed (NPDev 4c60e4d95, Mockuper bc597ce); no seed was run.",
-  "nextStep": "After 00:00 UTC 2026-12-13 (21:00 local; account caps and the Groq daily limit reset), from the Bash tool with run_in_background through scripts/ai/run_digest.py and NPDEV_MOCKUPER_CMD=D:/WorkSpace/Mockuper/.venv/Scripts/mockuper.exe: (1) rerun accounting-firm@1.0.0 with --climb-only --app accounting-firm (its demo is installed, it stopped at SECURE on a Groq-dependent complex-role answer); (2) reseed fiscal-br@1.0.0 with --redo --redraft --no-screens --accounts pack-builder,app-builder,checker,seeder (check pack workshop seed --help first) and confirm with seed-audit fiscal-br@1.0.0 that D03 is gone; run ptrack list to confirm each job. dental-clinic and small-factory need the same --redraft later.",
+  "head": "0463a10d7",
+  "headSubject": "feat(seed): accounts run as Mockuper users; no cap per account, a limit is one user on one model",
+  "summary": "Mockuper users imported from NPDev (users import + npdev ai users export-mockuper), 401 names the key file, paid models are a machine preference (default off), 5 more providers; seed accounts now run as Mockuper users via MOCKUPER_USER and the 300k-a-day per-account cap is gone (limits are per user+model, asked via new 'mockuper users quota --json'); panel names whose quota it shows with a user selector. Committed+pushed: NPDev 54f1dc9c4, df4b3c487, 0463a10d7; Mockuper 657751c, 486b1a8, 0fc7700.",
+  "nextStep": "Check ptrack job f42mrd (script C:\\Users\\dev1m\\AppData\\Local\\Temp\\claude\\s\\980575360544\\scratchpad\\seed-after-reset.sh, started 00:01 UTC 2026-12-13): (1) accounting-firm@1.0.0 --climb-only --app accounting-firm on the master (now MOCKUPER_USER=seeder), (2) fiscal-br@1.0.0 --redo --redraft --no-screens --accounts pack-builder,app-builder,checker,seeder, then seed-audit fiscal-br@1.0.0 must show D03 gone; read the digest logs in D:\\WorkSpace\\NPDev\\Build\\digest-logs. If the job died with the session, rerun that script from the Bash tool with run_in_background. When the seed is done, delete D:\\WorkSpace\\NPDev\\PackWorkshop\\seed-accounts (owner said yes 2026-12-12; unused since 0463a10d7). Then dental-clinic and small-factory need the same --redraft.",
   "plan": "",
-  "blocked": "Owner yes needed: raise the solution gate to about 33k for clinical-lab (32360) and dental-clinic (32610); briefs for 21 of 29 RED solutions are business content to agree with the owner first; spa@1.0.0 (13790) and wms@1.0.0 (17265) over the 12k pack gate; small-factory and online-school wait for demos of shipping, plant-maintenance, school, subscriptions, marketplace; Opus use still paused; M26/M27 decisions D5-D13 and a T2 rerun permission still pending from the previous handoff.",
-  "verified": "NPDevCli unittest suites test_pack_demo_draft, test_pack_seed, test_pack_solution_demo, test_seed_app: 220 OK (274 OK incl. test_seed_audit and critic cases before the last edit); select_checks.py: 0 checks needed; Mockuper full pytest suite 1192 passed, 2 skipped; redraft of 126 packs old vs new drafter: 18 differ, 0 fail; FK diff over 134 saved api-docs with name_prefix off: only the 4 taxId apps change; deterministic Mockuper plan probe: fiscal-br Organization.taxId is fk before and local cnpj after. No T1/T2 gate and no real seed run with the new drafter or yaml.",
+  "blocked": "Owner yes needed: solution gate ~33k for clinical-lab (32360) and dental-clinic (32610); briefs for 21 of 29 RED solutions; spa@1.0.0 and wms@1.0.0 over the pack gate; Opus use paused; M26/M27 decisions D5-D13 and T2 rerun permission still pending.",
+  "verified": "NPDevCli unittest test_seed_accounts, test_pack_seed, test_pack_solution_demo, test_seed_app, test_pack_demo_draft, test_mockuper_users_export, test_ai_keys_import, test_seed_audit: all OK; select_checks: 0 checks; check-doc-inventory and check-no-markdown-reads OK; Mockuper full pytest suite passed, ruff check+format clean; real-machine probe: MOCKUPER_USER switches the user and ctx.room() reads each account's quota (seeder 7 usable models, others 19); UI screenshots 9-11 in scratchpad ui-proof. No T1/T2 gate and no real seed run with the new code yet.",
   "dirtyCount": 0,
   "dirtyFiles": [],
   "unpushed": 0,
   "landedCommits": [
-    "4c60e4d95 fix(seed): drafter derives state-bound columns from the pack's invariants; Mockuper told not to guess FKs by prefix",
-    "a824ff348 chore(session): handoff 2026-12-12 part 12 (dashboard port to the real page)"
+    "0463a10d7 feat(seed): accounts run as Mockuper users; no cap per account, a limit is one user on one model",
+    "df4b3c487 feat(ai): Mockuper reads cohere, cerebras, deepseek, openai and anthropic keys",
+    "54f1dc9c4 feat(ai): npdev ai users export-mockuper hands users and keys to Mockuper",
+    "d761601a6 chore(session): handoff 2026-12-12 part 13 (drafter state needs, Mockuper name_prefix FK fix)"
   ]
 }
