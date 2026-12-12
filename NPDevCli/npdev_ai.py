@@ -399,6 +399,8 @@ def add_arguments(ai_sub) -> None:
     json_flag(p)
     import npdev_ai_keys  # `npdev ai users import`: many keys at once from one JSON file
     npdev_ai_keys.add_arguments(usub)
+    import npdev_mockuper_users  # `npdev ai users export-mockuper`: the users and keys Mockuper imports
+    npdev_mockuper_users.add_arguments(usub)
     p = usub.add_parser("report", help="Every user with its profile and the services (providers) it has a key for, "
                                        "where each key comes from, and the models behind them.")
     p.add_argument("--key-hint", action="store_true",
@@ -855,6 +857,10 @@ def _run_users(args, action) -> int:
             import npdev_ai_keys
 
             return npdev_ai_keys.run(args)
+        elif action == "export-mockuper":
+            import npdev_mockuper_users
+
+            return npdev_mockuper_users.run(args)
         elif action == "report":
             import npdev_ai_report
 
