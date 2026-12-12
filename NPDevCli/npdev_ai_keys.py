@@ -41,6 +41,9 @@ MOCKUPER_ENV_VARS = {   # provider id -> the variable Mockuper's providers.yaml 
     "gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "nvidia": "NVIDIA_API_KEY",
     "openrouter": "OPENROUTER_API_KEY", "mistral": "MISTRAL_API_KEY", "zai": "ZAI_API_KEY", "sambanova": "SAMBANOVA_API_KEY",
     "inception": "INCEPTION_API_KEY", "requesty": "REQUESTY_API_KEY", "gonka": "GONKA_API_KEY",
+    "cohere": "COHERE_API_KEY",
+    # paid at the provider: Mockuper calls them only after `mockuper paid enable` (its own confirmed opt-in)
+    "cerebras": "CEREBRAS_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
 }
 # Providers only Mockuper reads: not in NPDev's catalogue (so no vault key, no `npdev ai` preset), valid only in a
 # "_store": "mockuper-env" block. id -> where to sign up. Add one here AND to MOCKUPER_ENV_VARS.

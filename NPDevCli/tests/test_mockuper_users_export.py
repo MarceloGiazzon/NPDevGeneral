@@ -35,13 +35,11 @@ class BuildTest(unittest.TestCase):
                          {"GROQ_API_KEY": VAULT["groq:pack-builder"], "GEMINI_API_KEY": VAULT["gemini:pack-builder"]})
         self.assertEqual(doc["users"]["seeder"]["keys"], {"GROQ_API_KEY": ENV["GROQ_API_KEY"]})
         self.assertEqual(doc["users"]["loose"], {"profile": None, "email": None, "keys": {}})
-        self.assertEqual(carried["app-builder"], ["GROQ_API_KEY"])   # cohere: Mockuper has no such provider
+        self.assertEqual(carried["app-builder"], ["COHERE_API_KEY", "GROQ_API_KEY"])
 
-    def test_the_main_key_and_other_users_keys_never_leak_in(self):
+    def test_the_main_key_never_leaks_in(self):
         doc, _ = build()
-        text = json.dumps(doc)
-        self.assertNotIn(VAULT["groq"], text)
-        self.assertNotIn(VAULT["cohere:app-builder"], text)
+        self.assertNotIn(VAULT["groq"], json.dumps(doc))   # the default (main) key belongs to no user
 
     def test_profile_with_one_user_gets_it_active_and_no_machine_active(self):
         doc, _ = build()

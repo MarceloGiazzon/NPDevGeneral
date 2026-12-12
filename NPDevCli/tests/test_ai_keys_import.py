@@ -108,7 +108,9 @@ class PlanTests(Workspace):
         block = {"_store": "mockuper-env", "groq": key("s1")}
         entries, errors, _ = self.plan({"sam": block})
         self.assertEqual((errors, entries[0]["store"]), ([], "mockuper-env"))
-        _, errors, _ = self.plan({"sam": {"_store": "mockuper-env", "cohere": key("c")}})
+        unread = {k: v for k, v in keys.MOCKUPER_ENV_VARS.items() if k != "cohere"}   # cohere stands for one Mockuper lacks
+        with mock.patch.dict(keys.MOCKUPER_ENV_VARS, unread, clear=True):
+            _, errors, _ = self.plan({"sam": {"_store": "mockuper-env", "cohere": key("c")}})
         self.assertIn("Mockuper has no cohere provider", errors[0])
         _, errors, _ = keys.plan({"schema": keys.SCHEMA, "users": {"sam": block}}, DOCUMENT, get, None)
         self.assertIn("Mockuper's .env was not found", errors[0])

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 CLI_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CLI_DIR))
@@ -23,7 +24,17 @@ import test_pack_seed as base  # noqa: E402
 USERS = {"users": {"sam": {"profile": "seed"}, "ana": {"profile": "pack"}, "bia": {"profile": "app"}, "cy": {"profile": "checker"}}}
 KEY_ANA, KEY_BIA = "ana-groq-0123456789abcdef", "bia-gemini-0123456789abcdef"
 VAULT = {prov.account_key_id("groq", "ana"): KEY_ANA, prov.account_key_id("zai", "ana"): "ana-zai-0123456789abcdef",
-         prov.account_key_id("gemini", "bia"): KEY_BIA, prov.account_key_id("cohere", "cy"): "cy-cohere-0123456789abcdef"}   # cohere: Mockuper never reads it
+         prov.account_key_id("gemini", "bia"): KEY_BIA, prov.account_key_id("cohere", "cy"): "cy-cohere-0123456789abcdef"}   # cohere: patched out below
+# cohere stands for a provider Mockuper does not read (it reads every catalogue provider since 2026-12-12)
+_UNREAD = mock.patch.dict(keys.MOCKUPER_ENV_VARS, {k: v for k, v in keys.MOCKUPER_ENV_VARS.items() if k != "cohere"}, clear=True)
+
+
+def setUpModule():
+    _UNREAD.start()
+
+
+def tearDownModule():
+    _UNREAD.stop()
 
 
 class ResolveTests(unittest.TestCase):
