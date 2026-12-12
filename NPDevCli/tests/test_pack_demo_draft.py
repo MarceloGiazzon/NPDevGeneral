@@ -4,6 +4,7 @@ demo/ the workshop's own static check accepts (everything except the cache, whic
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -149,6 +150,10 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn("documentNumber: {strategy: local, faker: ean8}", carrier)
         self.assertNotIn("label: {strategy", carrier)
         self.assertIn("unique_extensions: [x-npdev-unique]", text)
+
+    def test_mockuper_is_told_not_to_guess_a_foreign_key_from_the_start_of_a_column_name(self):
+        # fiscal-br: Organization.taxId (a CNPJ) became a foreign key to TaxProfile ("tax" is its prefix) and was written as a UUID
+        self.assertIn("\n  name_prefix: false\n", draft.draft(PACK, [PROBE], _api())["yaml"])
 
     def test_a_flows_execute_route_is_never_a_table_to_seed(self):
         # leave 3.0.0 / approval-tiers 1.0.0: Mockuper POSTed /api/v1/flows/<flow>/execute with an empty body and the flow's invariants
@@ -807,6 +812,75 @@ class DemoDraftTest(unittest.TestCase):
         # not a lifecycle table, or no state after the first: nothing to do
         self.assertEqual(draft._decision_columns({"components": {"schemas": {"a__B": {"properties": {"decidedBy": text}}}}}, "a__B", set()), {})
         self.assertEqual(draft._decision_columns(api, "approvals__Other", set()), {})
+
+    def test_the_states_an_invariant_forces_a_column_to_hold_a_value_in_come_from_its_expression(self):
+        # the three shapes that cost a local override each on 2026-12-12 (rentals, repair-shop, aesthetics), word for word from their packs
+        rentals_life = {"statusField": "status", "states": [{"value": v} for v in ("DRAFT", "AWAITING_SIGNATURE", "ACTIVE", "ENDED", "TERMINATED")]}
+        self.assertEqual(draft._state_needs([{"expr": "status != 'ACTIVE' || signedOn != null"}], rentals_life), {"signedOn": ["ACTIVE"]})
+        repair_life = {"statusField": "status", "states": [{"value": v} for v in ("RECEIVED", "APPROVED", "IN_REPAIR", "READY", "DELIVERED", "REJECTED")]}
+        repair = "(status != 'APPROVED' && status != 'IN_REPAIR' && status != 'READY' && status != 'DELIVERED') || (estimatedCost != null && approvedOn != null)"
+        self.assertEqual(draft._state_needs([{"expr": repair}], repair_life),
+                         {"estimatedCost": ["APPROVED", "IN_REPAIR", "READY", "DELIVERED"], "approvedOn": ["APPROVED", "IN_REPAIR", "READY", "DELIVERED"]})
+        consent_life = {"statusField": "status", "states": [{"value": v} for v in ("DRAFT", "SIGNED", "REVOKED")]}
+        both = draft._state_needs([{"expr": "status == 'DRAFT' || (signedOn != null && signedByName != null)"}], consent_life)
+        self.assertEqual(both, {"signedOn": ["SIGNED", "REVOKED"], "signedByName": ["SIGNED", "REVOKED"]})
+        # what is NOT a presence rule: a comparison, another field's test, a lifecycle-less concept, an either-or between two columns
+        self.assertEqual(draft._state_needs([{"expr": "completedOn == null || completedOn >= dueOn"}], rentals_life), {})
+        self.assertEqual(draft._state_needs([{"expr": "other != 'ACTIVE' || signedOn != null"}], rentals_life), {})
+        self.assertEqual(draft._state_needs([{"expr": "status != 'ACTIVE' || a != null || b != null"}], rentals_life), {},
+                         "two columns joined by `||` are an either-or: neither is forced")
+        self.assertEqual(draft._state_needs([{"expr": "status != 'ACTIVE' || signedOn != null"}], None), {})
+
+    def test_a_column_an_invariant_needs_holds_a_value_in_those_states_and_in_the_ones_a_row_reaches_from_them(self):
+        life = {"field": "status", "initial": "DRAFT", "transitions": [
+            {"from": "DRAFT", "to": "AWAITING_SIGNATURE"}, {"from": "AWAITING_SIGNATURE", "to": "DRAFT"}, {"from": "AWAITING_SIGNATURE", "to": "ACTIVE"},
+            {"from": "ACTIVE", "to": "ENDED"}, {"from": "ACTIVE", "to": "TERMINATED"}]}
+        text = {"type": "string"}
+        api = {"components": {"schemas": {"rentals__Lease": {"x-npdev-lifecycle": life, "required": ["status"],
+                                                             "properties": {"status": {"type": "string", "enum": ["DRAFT"]}, "signedOn": text, "signedByName": text}}}}}
+        # `signedOn` named for the SIGN state alone used to be filled only in AWAITING_SIGNATURE: an ACTIVE lease had no signing date
+        self.assertEqual(draft._decision_columns(api, "rentals__Lease", set()),
+                         {"signedOn": ("status", ["AWAITING_SIGNATURE"])})
+        got = draft._decision_columns(api, "rentals__Lease", set(), {"signedOn": ["ACTIVE"], "signedByName": ["ACTIVE"]})
+        self.assertEqual(got, {"signedOn": ("status", ["ACTIVE", "ENDED", "TERMINATED"]),
+                               "signedByName": ("status", ["ACTIVE", "ENDED", "TERMINATED"])},
+                         "the pack's own states beat the name guess, a column no decision name matches is covered, and the first state never is")
+        # a generic decider (`decidedOn`) keeps every deciding state of the guess and ADDS the ones the invariant names (property-sales: ACCEPTED
+        # needs a date, but a REJECTED or COUNTERED offer is decided too); a time-out is still no decision
+        offer = {"field": "status", "initial": "SENT", "transitions": [{"from": "SENT", "to": "ACCEPTED"}, {"from": "SENT", "to": "REJECTED"},
+                                                                       {"from": "SENT", "to": "EXPIRED"}, {"from": "SENT", "to": "VIEWED"}]}
+        api_offer = {"components": {"schemas": {"x__Offer": {"x-npdev-lifecycle": offer, "properties": {"status": {"type": "string"}, "decidedOn": text}}}}}
+        self.assertEqual(draft._decision_columns(api_offer, "x__Offer", set(), {"decidedOn": ["ACCEPTED"]})["decidedOn"],
+                         ("status", ["ACCEPTED", "REJECTED", "VIEWED"]), "the guess (every state but the time-out) plus the invariant's")
+        self.assertEqual(draft._decision_columns(api_offer, "x__Offer", set(), {"decidedOn": ["EXPIRED"]})["decidedOn"],
+                         ("status", ["ACCEPTED", "REJECTED", "EXPIRED", "VIEWED"]), "a state the pack needs it in is added even when it is a time-out")
+        looped = {**life, "transitions": [*life["transitions"], {"from": "ENDED", "to": "DRAFT"}]}
+        api["components"]["schemas"]["rentals__Lease"]["x-npdev-lifecycle"] = looped
+        self.assertNotIn("DRAFT", draft._decision_columns(api, "rentals__Lease", set(), {"signedOn": ["ACTIVE"]})["signedOn"][1],
+                         "a way back to the first state does not put the value there")
+
+    def test_the_draft_follows_the_packs_state_invariants_for_dates_names_and_ordered_dates(self):
+        pack = json.loads(json.dumps(PACK))
+        order = pack["concepts"][1]
+        order["fields"] += [{"name": "signedOn", "type": "date"}, {"name": "signedByName", "type": "string"},
+                            {"name": "dueOn", "type": "date"}, {"name": "completedOn", "type": "date"}]
+        order["lifecycle"] = {"statusField": "status", "states": [{"value": v} for v in ("NEW", "ACTIVE", "COMPLETED")]}
+        order["invariants"] = [{"name": "ActiveNeedsDate", "expr": "status != 'ACTIVE' || signedOn != null"},
+                               {"name": "SignedByNamed", "expr": "status == 'NEW' || signedByName != null"},
+                               {"name": "CompletedNotBeforeDue", "expr": "completedOn == null || completedOn >= dueOn"}]
+        api = _api()
+        schema = api["components"]["schemas"]["shop-br__Order"]
+        schema["properties"].update({"status": {"type": "string", "enum": ["NEW", "ACTIVE", "COMPLETED"]},
+                                     "signedOn": {"type": "string", "format": "date"}, "signedByName": {"type": "string"},
+                                     "dueOn": {"type": "string", "format": "date"}, "completedOn": {"type": "string", "format": "date"}})
+        schema["x-npdev-lifecycle"] = {"field": "status", "initial": "NEW", "transitions": [
+            {"from": "NEW", "to": "ACTIVE", "roles": ["ADMIN", "BOSS"]}, {"from": "ACTIVE", "to": "COMPLETED", "roles": ["ADMIN", "BOSS"]}]}
+        text = draft.draft(pack, [PROBE], api)["yaml"]
+        self.assertIn('signedOn: {only_when: {column: status, in: ["ACTIVE", "COMPLETED"]}}', text)
+        self.assertIn('signedByName: {strategy: local, faker: name, only_when: {column: status, in: ["ACTIVE", "COMPLETED"]}}', text)
+        # the ordered date keeps its `after` rule and is empty until the row COMPLETES (lgpd-retention RetentionRun.completedOn)
+        self.assertRegex(text, r'(?m)^      completedOn: \{after: dueOn, gap_days: \{min: 0, max: 30\}, only_when: \{column: status, in: \["COMPLETED"\]\}\}')
+        self.assertEqual(len(re.findall(r"(?m)^      completedOn:", text)), 1, "one rule line in `columns:` (the `body:` template is indented deeper)")
 
     def test_a_drafted_column_line_takes_the_extra_clause_before_its_comment(self):
         self.assertEqual(draft._with_clause("      c: {strategy: local, faker: sentence}   # why", "only_when: {column: s, in: [\"A\"]}"),

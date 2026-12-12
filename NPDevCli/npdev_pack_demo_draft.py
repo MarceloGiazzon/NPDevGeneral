@@ -210,6 +210,53 @@ def _presence_pairs(invariants: list[dict] | None) -> list[dict]:
     return [{"field": f, "value": v, "target": t} for f, v, t in sorted(needs & only)]
 
 
+STATE_EQ = re.compile(r"(\w+) (==|!=) '(\w+)'")
+NOT_NULL = re.compile(r"(\w+) != null")
+
+
+def _state_test(term: str, field: str, state: str) -> bool | None:
+    """Three-valued: True/False when `term` is built only from `field == 'V'` / `field != 'V'` tests (joined by && / ||, parenthesised) and
+    `state` decides it; None when it holds anything else (a column test, a comparison) that the state alone cannot decide."""
+    inner = _strip_outer_parens(term)
+    ors = _split_top_level(inner, "||")
+    if len(ors) > 1:
+        seen = [_state_test(p, field, state) for p in ors]
+        return True if any(v is True for v in seen) else None if any(v is None for v in seen) else False
+    ands = _split_top_level(inner, "&&")
+    if len(ands) > 1:
+        seen = [_state_test(p, field, state) for p in ands]
+        return False if any(v is False for v in seen) else None if any(v is None for v in seen) else True
+    m = STATE_EQ.fullmatch(inner)
+    if not m or m.group(1) != field:
+        return None
+    return (state == m.group(3)) == (m.group(2) == "==")
+
+
+def _state_needs(invariants: list[dict] | None, lifecycle: dict | None) -> dict[str, list[str]]:
+    """{column: [states]}: the states of the concept's lifecycle in which a pack invariant of the shape `<state tests> || (X != null && ...)`
+    (`status != 'ACTIVE' || signedOn != null`, `status == 'DRAFT' || (signedOn != null && signedByName != null)`, `(status != 'A' && status !=
+    'B') || (estimatedCost != null && approvedOn != null)`) forces X to hold a value. The draft used to guess that from the column's NAME
+    (`signedOn` -> the one state called SIGN...), so a lease that was ACTIVE, ENDED or TERMINATED had no signing date and the server refused
+    the transition (rentals, repair-shop, aesthetics: 422 on the climb, one local override each)."""
+    field = (lifecycle or {}).get("statusField")
+    states = [s.get("value") for s in (lifecycle or {}).get("states") or [] if isinstance(s, dict) and s.get("value")]
+    out: dict[str, list[str]] = {}
+    if not field or not states:
+        return out
+    for inv in invariants or []:
+        terms = [_strip_outer_parens(p) for p in _split_top_level(str(inv.get("expr") or ""), "||")]
+        for state in states:
+            verdicts = [_state_test(t, field, state) for t in terms]
+            rest = [t for t, v in zip(terms, verdicts) if v is None]
+            if any(v is True for v in verdicts) or len(rest) != 1:
+                continue
+            for part in _split_top_level(rest[0], "&&"):
+                m = NOT_NULL.fullmatch(_strip_outer_parens(part))
+                if m and state not in out.setdefault(m.group(1), []):
+                    out[m.group(1)].append(state)
+    return {col: found for col, found in out.items() if found}
+
+
 def _order_rule(expr: str, types: dict[str, str], required: set[str]) -> dict | None:
     """{kind: date|number, later, earlier, strict, guarded} when `expr` is `<`X == null` guards> || a >= b` (or > <= <) over two FIELDS of the
     same kind; None otherwise. `guarded` lists the compared fields the invariant tolerates being empty AND the pack lets be empty."""
@@ -469,7 +516,8 @@ def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
             "state_limits": [s for s in (_state_limit(inv.get("expr")) for inv in concept.get("invariants") or [])
                              if s and s["needs"] not in required],
             "zero_sides": [z for z in (_zero_sides(inv.get("expr")) for inv in concept.get("invariants") or []) if z],
-            "presence_pairs": _presence_pairs(concept.get("invariants"))}
+            "presence_pairs": _presence_pairs(concept.get("invariants")),
+            "state_needs": _state_needs(concept.get("invariants"), concept.get("lifecycle"))}
 
 
 def _example_values(api_docs: dict, table: str, unique: list[str]) -> dict[str, list]:
@@ -544,16 +592,33 @@ DECISION_COLUMN = re.compile(r"^(decided|decision|approved|approval|rejected|rej
                              r"(by|at|on|date|comments?|reason|notes?|user|userid)$", re.IGNORECASE)
 # the state(s) a column belongs to, by the word it starts with ("rejectedBy" -> REJECTED/DENIED); without a match, every state after the first
 STATE_WORDS = {"approv": ("APPROV",), "reject": ("REJECT", "DENIED"), "cancel": ("CANCEL",), "expire": ("EXPIR",), "withdraw": ("WITHDRAW",),
-               "sign": ("SIGN",), "paid": ("PAID",), "refund": ("REFUND",), "releas": ("RELEAS",)}
+               "sign": ("SIGN",), "paid": ("PAID",), "refund": ("REFUND",), "releas": ("RELEAS",), "complet": ("COMPLET",),
+               "confirm": ("CONFIRM",)}
 
 
 NOT_A_DECISION = ("EXPIR", "CANCEL", "WITHDRAW", "TIMEOUT", "TIMED_OUT")
+PERSON_COLUMN = re.compile(r"(by|name|nome)$", re.IGNORECASE)   # a column that names the person an invariant requires: made locally, never left empty by the AI
 
 
-def _decision_columns(api_docs: dict, table: str, taken: set[str]) -> dict[str, tuple[str, list[str]]]:
+def _reachable(transitions: list[dict], seeds: list[str], initial: str) -> list[str]:
+    """`seeds` and every state a lifecycle transition leads to from them, in discovery order, the first state never included: a row that ENDS
+    in a later state went through the one the invariant names, so it holds the same value (an ENDED lease was ACTIVE, hence signed)."""
+    found = [s for s in seeds if s != initial]
+    i = 0
+    while i < len(found):
+        for t in transitions:
+            if t.get("from") == found[i] and t.get("to") and t["to"] != initial and t["to"] not in found:
+                found.append(t["to"])
+        i += 1
+    return found
+
+
+def _decision_columns(api_docs: dict, table: str, taken: set[str], needs: dict[str, list[str]] | None = None) -> dict[str, tuple[str, list[str]]]:
     """{column: (status field, the states it may hold a value in)} for the optional decision columns of a table with a lifecycle. Mockuper
     draws each column alone, so a PENDING request got a decider and a comment (approvals 3.0.0, the Opus review of 2026-12-07); `only_when`
-    leaves them NULL in the first state. Required, read-only, reference and `taken` columns are left alone."""
+    leaves them NULL in the first state. Required, read-only, reference and `taken` columns are left alone. `needs` ({column: states}, from
+    the pack's own invariants: `_state_needs`) beats the name guess: the column holds a value exactly in those states and in the ones a row
+    reaches from them, whatever it is called (`signedByName`, which no decision name matches, included)."""
     life = _lifecycle(api_docs, table)
     if not life or not life.get("initial") or not life.get("field"):
         return {}
@@ -564,18 +629,25 @@ def _decision_columns(api_docs: dict, table: str, taken: set[str]) -> dict[str, 
     out: dict[str, tuple[str, list[str]]] = {}
     for col, prop in (schema.get("properties") or {}).items():
         m = DECISION_COLUMN.match(col)
-        if (not later or not m or col in taken or col in required or col == field or prop.get("type") != "string"
+        needed = _reachable(life["transitions"], list((needs or {}).get(col) or []), initial) if later else []
+        if (not later or not (m or needed) or col in taken or col in required or col == field or prop.get("type") != "string"
                 or prop.get("readOnly") or "x-npdev-ref" in prop or prop.get("enum")):
             continue
-        prefix = m.group(1).lower()
-        words = next((w for k, w in STATE_WORDS.items() if prefix.startswith(k)), None)
+        needed = [s for s in later if s in needed]
+        prefix = m.group(1).lower() if m else ""
+        words = next((w for k, w in STATE_WORDS.items() if prefix.startswith(k)), None) if m else None
+        decider = prefix in ("decided", "decision")
+        if needed and not decider:   # the pack's states replace a guess that matches by substring ("sign" is also in AWAITING_SIGNATURE)
+            out[col] = (field, needed)
+            continue
         if words:
             mine = [s for s in later if any(w in str(s).upper() for w in words)]
-        elif prefix in ("decided", "decision"):   # a person decides: a time-out or a withdrawal is no decision
+        elif decider:   # a person decides: a time-out or a withdrawal is no decision
             mine = [s for s in later if not any(w in str(s).upper() for w in NOT_A_DECISION)]
         else:
             mine = later
-        out[col] = (field, mine or later)
+        # a generic decider (`decidedOn`) is sound in every deciding state: the invariant (ACCEPTED needs it) only ADDS states to the guess
+        out[col] = (field, [s for s in later if s in mine or s in needed] if needed else (mine or later))
     return out
 
 
@@ -886,6 +958,10 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         "  lifecycle_extensions: [x-npdev-lifecycle]",
         "  ref_description_patterns: ['^id of (\\S+)$']",
         "  unique_extensions: [x-npdev-unique]",
+        # every reference of an NPDev app is DECLARED (x-npdev-ref, or the description above): Mockuper's guess by the START of a column name
+        # only errs, e.g. `taxId` (a CNPJ) became a foreign key to fiscal-br's TaxProfile by the prefix "tax" and got a UUID (fiscal-br audit D03).
+        # The EXACT match (`userId` -> User) stays: it leaves the column unset when that table has no rows, which is what the demos rely on.
+        "  name_prefix: false",
     ]
     # A flow's execute route is an ACTION, not an entity: Mockuper otherwise treats `/api/v1/flows/<flow>/execute` as a table to seed and
     # POSTs it an empty body, which the flow's own invariants refuse (leave::RequestLeave, approvals::RequestApproval: 422
@@ -1000,8 +1076,10 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         taken |= (set(pins_here) | set(active_cols) | {c for pair in pairs for c in pair} | {c for s in sums for c in (s["total"], *s["parts"])}
                   | {r["field"] for r in ranges})
         numeric_nulls = [c for c in (f["numeric_nulls"] if f else []) if c not in taken and c not in blocked_fields(table)]
-        decision_cols = _decision_columns(api_docs, table, (taken - set(examples) - set(hints) - set(local_unique)) | set(blocked_fields(table))
-                                          | set(uniq) | set(group_cols) | set(numeric_nulls))
+        # an ordered date (`completedOn after dueOn`) is a decision column too: it keeps its `after` rule and gains the `only_when` (lgpd-retention)
+        state_needs = (f["state_needs"] if f else {})
+        decision_cols = _decision_columns(api_docs, table, (taken - set(examples) - set(hints) - set(local_unique) - set(ordered))
+                                          | set(blocked_fields(table)) | set(uniq) | set(group_cols) | set(numeric_nulls), state_needs)
         state_cols = {c: v for c, v in state_cols.items() if c not in pins_here}
         if (server_owned or hints or local_unique or examples or nulled.get(table) or ordered or numeric_nulls or pins_here or pairs
                 or state_cols or zero_cols or active_cols or sums or ranges or presence or decision_cols):
@@ -1052,8 +1130,12 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
             for col, (status_field, states) in decision_cols.items():
                 clause = f"only_when: {{column: {status_field}, in: {_flow(states)}}}"
                 at = next((i for i in range(columns_at, len(lines)) if lines[i].startswith(f"      {col}: {{")), None)
-                if at is None:
-                    lines.append(f"      {col}: {{{clause}}}   # a decision is recorded only once the row has left its first state")
+                if at is None and col in state_needs and PERSON_COLUMN.search(col):
+                    lines.append(f"      {col}: {{strategy: local, faker: name, {clause}}}   # the pack's invariant needs a person here: made locally, never left empty")
+                elif at is None:
+                    why = ("the pack's invariant needs a value in these states (and in the ones a row reaches from them), none before"
+                           if col in state_needs else "a decision is recorded only once the row has left its first state")
+                    lines.append(f"      {col}: {{{clause}}}   # {why}")
                 else:
                     lines[at] = _with_clause(lines[at], clause)
         output_tables.append(table)
