@@ -1,20 +1,21 @@
 {
-  "closedAt": "2026-12-11T05:11:28.4957374Z",
+  "closedAt": "2026-12-12T08:29:40.2271204Z",
   "branch": "main",
-  "head": "5a45716de",
-  "headSubject": "chore(session): handoff 2026-12-11 part 2 (G8 committed, CI fixes pending the owner's push yes)",
-  "summary": "Session 2026-12-11 part 3. The CI of 5a45716de is green end to end (NPDev CI Validation both jobs, Linux sandbox proof, AI Knowledge Gate, Engine support, F6 showcase, Identity journeys, Security scan); :generator:packagedProofTest (4 packaged-app proofs) passed in both jobs, so the packaged-proof UUID fix is verified -> REG-385 DONE. REG-388 DONE on the owner's narrowed bar: the test PKI .pfx signed an XML through the adapter (CAdES-B-B detached CMS, NOT embedded XMLDSig), the adapter and openssl 3.5.9 both accepted it and both refused a changed copy (evidence: NPDev_General__OutsideRepo/signature-legal-adapter-2026-12-10/xml-pfx-check-2026-12-11/). Third FreeTSA call (owner's yes, made by the adapter's own code) answered HTTP 500 again: refusal diagnosed as service-side and recorded, no further call. The one-off test class was deleted from the repo. Ledger now holds ONE open item: REG-370. Commit + push authorized by the owner.",
-  "nextStep": "Read the CI of this commit (gh run list --branch main --limit 12; it only touches ledger files, so few workflows trigger). REG-370 is the only open item and waits for the owner (later): enable GitHub Pages in the NPR settings and approve the first publish of 5 complete packs (--confirm-public). Optional, the owner's call: one real RFC 3161 call to ANOTHER authority (FreeTSA failed 3 of 3 with HTTP 500); embedded XMLDSig/XAdES signing is not implemented. S7 stays deferred.",
+  "head": "dffcf00b0",
+  "headSubject": "feat(seed): rows and unique overrides; seed audit shares its cases with Mockuper's self-critique",
+  "summary": "2026-12-12 part 12: ported the owner's FAQ-per-facet (last tab, own selection level), 'Mostrar' select (view= in the link), version chip with generation date + tooltip and the no-scrollbar rule (tabs + pages) to the REAL dashboard.html; data rule: no node-level faq (schema, validator, collector, public output); criteria table/snippet/verifier paging, minmax(0,1fr) under 1024px. Committed 1ca4a3218 (dashboard) and dffcf00b0 (seed rows/unique overrides + shared critic cases).",
+  "nextStep": "Owner reviews the real page (hard-reload Ctrl+F5: D:\\WorkSpace\\NPDev\\Build\\dashboard-port\\index.html or a fresh python scripts/dashboard/build_dashboard.py --out <dir under Build> --no-commands --no-history --public) and the 45 FAQ answers in ledger/dashboard/capabilities.yml (edit answer/answerPt/provenBy only from files; more owner questions will come). Optional polish: the Evolucao facets table is wider than the screen at phone width (<=600px). Reseed stays under the owner's limits (memory seed-reseed-paused-2026-12-12: only small batches): when he asks, take the live RED list from 'python NPDevCli/npdev_cli.py pack workshop seed-audit --all --list red' and run with --redo --redraft --no-screens --accounts pack-builder,app-builder,checker,seeder via run_digest (NPDEV_MOCKUPER_CMD=D:/WorkSpace/Mockuper/.venv/Scripts/mockuper.exe).",
   "plan": "",
-  "blocked": "",
-  "verified": "none",
-  "dirtyCount": 4,
+  "blocked": "Owner decisions pending: D5-D13 of D:\\WorkSpace\\Mockuper\\docs\\plan\\PLANO_M26_M27_USUARIOS_E_CRITICA_IA.md; a yes over the 12k pack gate for spa@1.0.0 (13790) and wms@1.0.0 (17265); permission for a T2 rerun (run-all-gates.ps1); Opus use paused by owner",
+  "verified": "dashboard unittest suite 105 tests OK; validate_dashboard_data 0 errors; injected overflow harness over ~420 states x every tab/page = 0 bad at 900x900, 1024x640, 1100x700, 1280x640, 1366x768, 1440x900, 1500x950, 1920x1080, 1410x1745 (PT, EN at 1280/1500, public page); NPDevCli test_pack_seed 76 OK + test_seed_audit_critic_cases 3 OK; check-doc-inventory and check-no-markdown-reads OK; no T1/T2 gate run",
+  "dirtyCount": 2,
   "dirtyFiles": [
-    " M ledger/items/REG-385.yml",
-    " M ledger/items/REG-388.yml",
     " M ledger/session-state/current.json",
     " M ledger/session-state/history.jsonl"
   ],
-  "unpushed": 0,
-  "landedCommits": []
+  "unpushed": 2,
+  "landedCommits": [
+    "dffcf00b0 feat(seed): rows and unique overrides; seed audit shares its cases with Mockuper's self-critique",
+    "1ca4a3218 feat(dashboard): FAQ on facets only, Mostrar select, version chip, inspector without scrollbars; owner questions"
+  ]
 }
