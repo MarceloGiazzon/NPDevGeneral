@@ -5,10 +5,11 @@
     npdev pack workshop seed --unseeded [--only a,b] [--limit N] [--plan-only]     every pack with concepts and no demo/
     npdev pack workshop seed --ids-file batch.json                                 a JSON list of "<pack>@<version>"
     npdev pack workshop seed --summary                                             the cost table of the ledger
-    npdev pack workshop seed --unseeded --accounts all                             several accounts, each with its own day budget
+    npdev pack workshop seed --unseeded --accounts all                             several accounts, each Mockuper's own user
 
---accounts splits the packs over NPDev users: each runs under its OWN provider keys (npdev_seed_accounts) and counts its own day, because a
-free quota belongs to the account. The cap per account is still --day-budget-tokens; the master (profile `seed`) keeps its keys in .env.
+--accounts splits the packs over NPDev users: Mockuper runs each as its own user (MOCKUPER_USER, npdev_seed_accounts), with that user's
+OWN provider keys. A limit is always one USER on one MODEL (each model's RPD/TPD in providers.yaml, counted by Mockuper per user): there is
+no cap per account or per machine. Before a pack spends, `mockuper users quota --json` says what that user's usable models have left today.
 Keys are NEVER rotated (owner rule 2026-12-08): the packs are divided over the accounts BEFORE anything runs, a pack that failed or whose
 account has no day left stays with that account (it waits), and only `--assign PACK@VERSION=USER --assign-why "reason"` moves one.
 
@@ -20,8 +21,8 @@ It replaces the four scripts that lived outside the repo (author_demo, demo_pack
               from the current drafter (--keep-draft keeps the work folder's); a hand-made <root>/seed-overrides/<pack>.json is applied
               on top. A --refresh starts from the demo's own yaml, identities and answers instead
   3. plan     `mockuper plan`: structural errors and the token estimate (it may call the AI classifier once: ~1500 tokens at most, counted).
-              THE COST GATE: an estimate over --budget-tokens, or one that would pass --day-budget-tokens with what the ledger already
-              spent today, stops the pack here, before the AI run
+              THE COST GATE: an estimate over --budget-tokens, or one that does not fit in what the user's usable models have left
+              today (`mockuper users quota`: per user AND model), stops the pack here, before the AI run
   4. author   `mockuper run` (a dry run: nothing is sent to any app) with the AI, then `cache export`, the e-mail scrub and the ASCII
               providers template. A timeout resumes from the cache (up to 3 attempts)
   5. install  <pack>/demo/ (refused when it exists) or, with --refresh, only a new demo/cache/
@@ -68,7 +69,6 @@ LEGACY_LOCK = Path("authoring") / LOCK_FILE          # the outside-the-repo scri
 TEMPLATE = Path(__file__).resolve().parent / "pack-seed-providers.template.yaml"
 ENV_HOME = "NPDEV_MOCKUPER_HOME"
 BUDGET_TOKENS = 12000          # one pack (owner decision D4, 2026-12-04, suggestion)
-DAY_BUDGET_TOKENS = 300000     # one UTC day PER ACCOUNT (owner 2026-12-08: 150k -> 300k); each provider's own limit still applies, Mockuper falls back to the next
 APP_BUDGET_TOKENS = 30000      # one meta-pack's L1 part (seed plan 2026-12-07: the pilot's GO/NO-GO is "<= 30k tokens per app")
 LADDER_LIMIT, PLAN_LIMIT, AUTHOR_LIMIT, CLIMB_LIMIT, EXPORT_LIMIT = 700, 240, 280, 600, 60
 AUTHOR_ATTEMPTS = 3
@@ -138,22 +138,37 @@ def parse_ladder(out: str) -> tuple[str, dict]:
     return (STATUS.findall(out) or ["?"])[-1], {name: (res, detail) for res, name, _, detail in STEP.findall(out)}
 
 
-def gate(estimate: int | None, per_pack: int, spent_today: int, per_day: int) -> str | None:
-    """Why this pack may not spend tokens now, or None. An unknown estimate is not a pass: the plan always prints one."""
+def gate(estimate: int | None, per_pack: int, room: dict | None, calls: int = 0) -> str | None:
+    """Why this pack may not spend tokens now, or None. An unknown estimate is not a pass: the plan always prints one.
+    `room` is `mockuper users quota --json` of the user who pays (the limit is per user AND model; None = it could not be read,
+    which is not a pass either). Its totals are None when a usable model declares no such limit: then only the models decide."""
     if estimate is None:
         return "the plan gave no token estimate"
     if estimate == 0:
-        return None   # nothing for the AI to do (every column is local): a day that is over its budget does not stop a pack that spends none
+        return None   # nothing for the AI to do (every column is local): a user with no model left does not stop a pack that spends none
     if estimate > per_pack:
         return f"the estimate is {estimate} tokens, over the {per_pack} a pack may spend"
-    if spent_today + estimate > per_day:
-        return f"{spent_today} tokens were spent today and this pack needs ~{estimate}: over the {per_day} a day"
+    return room_short(room, estimate, calls)
+
+
+def room_short(room: dict | None, tokens: int = 1, calls: int = 1) -> str | None:
+    """Why the user's models cannot take `tokens`/`calls` more today, or None."""
+    if room is None:
+        return "could not read the user's quota from Mockuper (`mockuper users quota --json`)"
+    user, totals = room.get("user", "?"), room.get("totals") or {}
+    if not totals.get("usable_models"):
+        return f"user {user} has no model left today (each is spent, without the user's key, or paid and off); it resets at 00:00 UTC"
+    left_tokens, left_calls = totals.get("left_tokens"), totals.get("left_requests")
+    if left_tokens is not None and tokens > left_tokens:
+        return f"user {user}'s usable models have {left_tokens} tokens left today and this pack needs ~{tokens}"
+    if left_calls is not None and calls > left_calls:
+        return f"user {user}'s usable models have {left_calls} requests left today and this pack needs ~{calls}"
     return None
 
 
 def day_spent(records: list[dict], day: str, account: str | None = None) -> int:
-    """Tokens one ACCOUNT spent on a UTC day: a free quota belongs to the account, so each has its own day. A record without an `account`
-    belongs to the master (the seeder whose keys sit in Mockuper's .env)."""
+    """Tokens one account's seeds spent on a UTC day, for the messages only (no limit is per account: see gate). A record without an
+    `account` belongs to the master."""
     return sum(int(r.get("tokens_spent") or 0) for r in records
                if str(r.get("at", ""))[:10] == day and (r.get("account") or None) == (account or None))
 
@@ -626,6 +641,18 @@ class Ctx:
             raise SeedRefused("refused: seeding never applies and never rolls back")
         return self.run([*self.command, *args], self.env, limit, self.home)
 
+    def room(self) -> dict | None:
+        """What this context's user has left today, per model (`mockuper users quota --json`; MOCKUPER_USER in env picks the user).
+        None when it cannot be read."""
+        code, out, _ = self.mockuper(["users", "quota", "--json"], PLAN_LIMIT)
+        if code != 0:
+            return None
+        try:
+            room = json.loads(out)
+        except ValueError:
+            return None
+        return room if isinstance(room, dict) else None
+
     def ladder(self, spec: str, flags: list[str]) -> tuple[int, str]:
         """`workshop test` as a child process, under the lock (it boots an app)."""
         try:
@@ -648,7 +675,6 @@ class Options:
     screens: bool = True
     ladder: bool = True
     budget_tokens: int = BUDGET_TOKENS
-    day_budget_tokens: int = DAY_BUDGET_TOKENS
 
     @property
     def kind(self) -> str:
@@ -829,8 +855,8 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
     ctx.say(f"[3] plan ok; ~{rec['tokens']} tokens in {rec['calls']} call(s), ~{rec['minutes']} min")
     if opts.mode == "plan":
         return finish(0, "plan only")
-    why = gate(rec["tokens"] + (npdev_seed_app.CLASSIFY_RESERVE if cuttable else 0), opts.budget_tokens,
-               day_spent(read_ledger(ctx.ledger), rec["at"][:10], ctx.account), opts.day_budget_tokens)
+    need = rec["tokens"] + (npdev_seed_app.CLASSIFY_RESERVE if cuttable else 0)
+    why = gate(need, opts.budget_tokens, ctx.room() if need else {}, rec.get("calls") or 0)
     if why:
         return finish(6, f"stopped at the cost gate: {why}")
 
@@ -949,18 +975,22 @@ def make_ctx(root: Path, environ=None) -> Ctx:
     return Ctx(root=root, command=command, home=mockuper_home(command, environ), env=env)
 
 
-def make_account_ctxs(base: Ctx, accounts: list[str | None], vault_get) -> list[Ctx]:
-    """One Ctx per seed account (None = the master, which is `base` itself). An account gets its own Mockuper working folder (its own
-    quota counter, a copy of the master's providers.yaml) and an environment with its own keys: see npdev_seed_accounts."""
+def make_account_ctxs(base: Ctx, accounts: list[str | None]) -> list[Ctx]:
+    """One Ctx per seed account (None = the master, MOCKUPER_USER=seeder when Mockuper holds its keys). An account runs in Mockuper's own folder with
+    MOCKUPER_USER=<account>: Mockuper reads that user's keys and counts that user's quota itself (see npdev_seed_accounts).
+    Refuses an account Mockuper holds no keys for, with the way out."""
     import dataclasses
     import npdev_seed_accounts as accounts_mod
     out = []
     for account in accounts:
-        if account is None:
-            out.append(base)
-        else:
-            out.append(dataclasses.replace(base, account=account, home=accounts_mod.home_for(base.root, base.home, account),
-                                           env=accounts_mod.env_for(base.env, account, vault_get)))
+        if account is None:      # the master: its Mockuper user when Mockuper holds its keys (one counter per user), else the default
+            known = accounts_mod.known_to_mockuper(base.home, accounts_mod.MASTER)
+            out.append(dataclasses.replace(base, env=accounts_mod.env_for(base.env, accounts_mod.MASTER)) if known else base)
+            continue
+        if not accounts_mod.known_to_mockuper(base.home, account):
+            raise SeedRefused(f"{account}: Mockuper has no keys for this user ({base.home / accounts_mod.ENV_DIR / (account + '.env')} "
+                              "is missing); `npdev ai users export-mockuper --apply` hands the users to Mockuper")
+        out.append(dataclasses.replace(base, account=account, env=accounts_mod.env_for(base.env, account)))
     return out
 
 
@@ -1045,10 +1075,10 @@ def run_batch(ctx: Ctx, specs: list[dict], opts: Options, redo: bool, limit: int
         chosen = by_account[task["account"]]
         label = chosen.account or "seeder"
         spent = day_spent(read_ledger(ctx.ledger), ctx.now().strftime("%Y-%m-%d"), chosen.account)
-        if spends and spent >= opts.day_budget_tokens:
+        short = room_short(chosen.room()) if spends else None
+        if short:
             waiting[label] = waiting.get(label, 0) + 1
-            ctx.say(f"[{index}/{len(todo)}] WAIT {name}: account {label} has spent its {opts.day_budget_tokens} tokens of today; the task stays "
-                    f"with that account and is not given to another")
+            ctx.say(f"[{index}/{len(todo)}] WAIT {name}: {short}; the task stays with account {label} and is not given to another")
             continue
         ctx.say(f"[{index}/{len(todo)}] {name}" + (f" (account {label}, {task['how']}, {spent} spent today)" if len(pool) > 1 else ""))
         results.append(seed_pack(chosen, name, opts, task))
@@ -1093,12 +1123,10 @@ def add_arguments(sub) -> None:
                     help="copy the SampleApps meta-packs (or the --app ones) into the workshop with EXACT member versions, then stop")
     sd.add_argument("--budget-tokens", type=int, default=None,
                     help=f"most tokens one pack may be estimated at (default {BUDGET_TOKENS}, {APP_BUDGET_TOKENS} with --app)")
-    sd.add_argument("--day-budget-tokens", type=int, default=DAY_BUDGET_TOKENS,
-                    help=f"most tokens a UTC day, PER ACCOUNT (default {DAY_BUDGET_TOKENS})")
     sd.add_argument("--accounts", default=None, metavar="USERS",
                     help="seed with several accounts: comma-separated NPDev users, or `all` (every user with a key Mockuper reads). A user of "
-                         "profile `seed` is the master (its keys sit in Mockuper's .env); the others run under their own keys from the OS key "
-                         "store, each with its own day budget. The packs are DIVIDED over the accounts before anything runs (in order, round-"
+                         "profile `seed` is the master (its keys sit in Mockuper's .env); Mockuper runs each other one as its own user "
+                         "(MOCKUPER_USER), with that user's keys and quota counter, each limited only by what its own models have left today. The packs are DIVIDED over the accounts before anything runs (in order, round-"
                          "robin); a pack that failed stays with its account, and one whose account has no day left waits: no account ever "
                          "takes over another's task (--assign moves one, on your order)")
     sd.add_argument("--assign", action="append", default=[], metavar="PACK@VERSION=USER",
@@ -1170,8 +1198,7 @@ def main(cli, args, command: str) -> int:
         mode = "plan" if args.plan_only else ("climb" if args.climb_only else ("refresh" if args.refresh else "seed"))
         opts = Options(mode=mode, author_only=args.author_only, fresh=args.fresh, keep_draft=args.keep_draft, redraft=args.redraft, seed=args.seed,
                        screens=not args.no_screens, ladder=not args.no_ladder,
-                       budget_tokens=effective_budget(args),
-                       day_budget_tokens=args.day_budget_tokens)
+                       budget_tokens=effective_budget(args))
         ctx = make_ctx(root)
         pool = None
         if args.accounts:
@@ -1183,7 +1210,7 @@ def main(cli, args, command: str) -> int:
                 names = accounts_mod.resolve(args.accounts, users.read(), vault.ids())
             except (accounts_mod.AccountError, users.UserError) as exc:
                 raise SeedRefused(str(exc))
-            pool = make_account_ctxs(ctx, names, vault.get)
+            pool = make_account_ctxs(ctx, names)
             ctx.say("accounts: " + ", ".join(n or "seeder (Mockuper's .env)" for n in names))
         assign = parse_assignments(args.assign, args.assign_why)
         return run_batch(ctx, specs, opts, args.redo, args.limit, pool, assign, args.assign_why)

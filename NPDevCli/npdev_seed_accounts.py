@@ -1,24 +1,21 @@
-"""Seed accounts: run the seeder under another NPDev user's own provider keys, so a day's quota is per ACCOUNT, not per machine.
+"""Seed accounts: run the seeder as another NPDev user, so a day's quota is per ACCOUNT, not per machine.
 
-Mockuper reads a provider key from the process environment first and `.env` second, and keeps its per-model daily counter in
-`.mockuper/usage` under its working folder. A seed account is therefore two things:
+Mockuper knows the users itself (its users.yaml and `.env.d/<user>.env`, filled by `npdev ai users export-mockuper --apply`), keeps a
+quota counter per user in `.mockuper/usage/<user>/` and picks the user from $MOCKUPER_USER. A seed account is therefore only that
+variable: the seeder runs Mockuper in Mockuper's own folder with MOCKUPER_USER=<user>, and no key ever passes through this process.
+A model whose key the account lacks is ignored by Mockuper, so an account uses only the providers it has.
 
-  * an environment holding that user's keys, read from the OS key store (`npdev ai users import` put them there) straight into the
-    child process: a key is never printed, logged or written to a file;
-  * a working folder of its own, `<workshop>/seed-accounts/<user>/`: a copy of the master's providers.yaml and an empty `.mockuper/`,
-    so its counter starts at zero and counts only its own calls. A model whose key the account lacks is ignored by Mockuper, so an
-    account uses only the providers it has.
-
-The user of profile `seed` is the MASTER account: its keys stay in Mockuper's own `.env` and its folder is Mockuper's own. Each user's
-key must come from THAT user's own account at the provider (a copied key adds no quota; `npdev ai users import` refuses one).
-Stdlib only; the seed module builds the contexts, this one knows users, keys and folders.
+The user of profile `seed` is the MASTER account: Mockuper runs it as its own user `seeder` when it holds that user's keys (one
+counter per user), else as Mockuper's default (its `.env`). No limit is per account: a limit is one user on one model (`mockuper users quota`). Each user's key must
+come from THAT user's own account at the provider (a copied key adds no quota; both imports refuse one).
+Stdlib only; the seed module builds the contexts, this one knows users and how Mockuper is told who pays.
 """
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
-HOMES_DIR = "seed-accounts"
+USER_VAR = "MOCKUPER_USER"   # Mockuper's own switch: who pays this run (spec 6.1)
+ENV_DIR = ".env.d"          # Mockuper keeps each user's keys in <its folder>/.env.d/<user>.env
 MASTER = "seeder"          # what the ledger and the messages call the master account (it carries no `account` field in the ledger)
 
 
@@ -71,25 +68,17 @@ def resolve(spec: str, users_document: dict, vault_ids) -> list[str | None]:
     return out
 
 
-def home_for(root: Path, master_home: Path, user: str) -> Path:
-    """The account's own Mockuper working folder, with the master's providers.yaml kept current. Created when missing."""
-    home = root / HOMES_DIR / user
-    home.mkdir(parents=True, exist_ok=True)
-    source, target = master_home / "providers.yaml", home / "providers.yaml"
-    if source.is_file() and (not target.is_file() or target.read_bytes() != source.read_bytes()):
-        shutil.copy2(source, target)
-    return home
+def known_to_mockuper(mockuper_home: Path, user: str) -> bool:
+    """Whether Mockuper holds keys for this user (its `.env.d/<user>.env` exists; only the name is checked, nothing is read)."""
+    return (mockuper_home / ENV_DIR / f"{user}.env").is_file()
 
 
-def env_for(base_env: dict, user: str, vault_get) -> dict:
-    """`base_env` without any Mockuper provider key, plus this user's own keys (`vault_get(key id)`). The master's keys, if the
-    shell happened to export them, never leak into another account."""
-    import npdev_providers as prov
+def env_for(base_env: dict, user: str) -> dict:
+    """`base_env` without any Mockuper provider key or user choice, plus MOCKUPER_USER=<user>: Mockuper then reads only that user's
+    `.env.d` file, and the master's keys, if the shell happened to export them, never reach another account."""
     env = dict(base_env)
     for var in _mockuper_vars().values():
         env.pop(var, None)
-    for provider, var in _mockuper_vars().items():
-        key = vault_get(prov.account_key_id(provider, user))
-        if key:
-            env[var] = key
+    env.pop("MOCKUPER_PROFILE", None)
+    env[USER_VAR] = user
     return env

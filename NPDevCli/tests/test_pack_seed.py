@@ -78,12 +78,17 @@ class ParserTests(unittest.TestCase):
 
 class GateAndLedgerTests(unittest.TestCase):
     def test_gate(self):
-        self.assertIsNone(seed.gate(4000, 12000, 0, 150000))
-        self.assertIn("over the 12000", seed.gate(15000, 12000, 0, 150000))
-        self.assertIn("over the 150000 a day", seed.gate(9000, 12000, 145000, 150000))
-        self.assertIn("no token estimate", seed.gate(None, 12000, 0, 150000))
-        self.assertIsNone(seed.gate(12000, 12000, 138000, 150000))   # the limits themselves are allowed
-        self.assertIsNone(seed.gate(0, 12000, 999999, 150000))       # an all-local pack spends nothing, even on a day that is over budget
+        def room(usable=3, tokens=None, calls=None):
+            return {"user": "ana", "totals": {"usable_models": usable, "left_tokens": tokens, "left_requests": calls}}
+        self.assertIsNone(seed.gate(4000, 12000, room()))                              # models without a declared day limit: they decide
+        self.assertIn("over the 12000", seed.gate(15000, 12000, room()))
+        self.assertIn("no token estimate", seed.gate(None, 12000, room()))
+        self.assertIsNone(seed.gate(12000, 12000, room(tokens=12000)))                 # the limits themselves are allowed
+        self.assertIn("ana has no model left today", seed.gate(4000, 12000, room(usable=0)))
+        self.assertIn("5000 tokens left today", seed.gate(9000, 12000, room(tokens=5000)))
+        self.assertIn("20 requests left today", seed.gate(4000, 12000, room(calls=20), calls=28))
+        self.assertIn("could not read the user's quota", seed.gate(4000, 12000, None))   # an unread quota is not a pass
+        self.assertIsNone(seed.gate(0, 12000, room(usable=0)))                       # an all-local pack spends nothing, even with no model left
 
     def test_day_spent_counts_only_that_utc_day(self):
         recs = [{"at": "2026-12-04T01:00:00Z", "tokens_spent": 100}, {"at": "2026-12-03T23:59:59Z", "tokens_spent": 999},
@@ -416,6 +421,8 @@ class FakeWorld:
         self.on_run = None           # a callback(args) -> (code, out, err) that replaces the AI run
         self.plan_cache_seen: list[str] = []
         self.calls: list[list[str]] = []
+        self.spent_users: set[str] = set()   # Mockuper users (MOCKUPER_USER; "default" without it) with no model left today
+        self.spend_after_run = False         # every AI run spends its user's whole day (each model's own limit)
         self.pack_dir = self.add_pack("surveys", "ops")
 
     def add_pack(self, name: str, area: str, version: str = "1.0.0") -> Path:
@@ -438,6 +445,13 @@ class FakeWorld:
                 (docs / "api-docs.json").write_text("{}", encoding="utf-8")
             return self.ladder_code, f"{spec}: {self.ladder_status}\n  PASS    populate   9.0s  16 row(s) in 2 table(s)\n", ""
         verb = args[1]
+        user = env.get("MOCKUPER_USER") or "default"
+        if verb == "users" and args[2] == "quota":
+            usable = 0 if user in self.spent_users else 3
+            return 0, json.dumps({"user": user, "day": "2026-12-04", "totals": {"usable_models": usable, "left_requests": None,
+                                                                                 "left_tokens": None}, "models": []}), ""
+        if verb == "run" and self.spend_after_run:
+            self.spent_users.add(user)
         if verb == "plan":
             cache_dir = Path(args[args.index("--cache-dir") + 1])
             self.plan_cache_seen = sorted(p.name for p in cache_dir.glob("*.json")) if cache_dir.is_dir() else []
@@ -462,7 +476,7 @@ class FakeWorld:
                         now=lambda: NOW, say=lambda text: None, allowed_email=ALLOWED)
 
     def verbs(self) -> list[str]:
-        return [c[1] for c in self.calls if c[0] == "mockuper"]
+        return [c[1] for c in self.calls if c[0] == "mockuper" and c[1] != "users"]
 
     def ladder_calls(self) -> int:
         return sum(1 for c in self.calls if "workshop" in c and "test" in c)
@@ -511,12 +525,18 @@ class FlowTests(SeedCase):
         self.assertIn("over the 3000", rec["note"])
         self.assertNotIn("run", self.world.verbs())
 
-    def test_day_budget_counts_what_the_ledger_already_spent(self):
-        ledger = self.world.root / seed.LEDGER_FILE
-        ledger.write_text(json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": seed.DAY_BUDGET_TOKENS - 2000}) + "\n", encoding="utf-8")
+    def test_a_user_with_no_model_left_stops_at_the_gate_whatever_the_ledger_says(self):
+        self.world.spent_users.add("default")
         rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
         self.assertEqual(rec["exit"], 6)
-        self.assertIn("a day", rec["note"])
+        self.assertIn("default has no model left today", rec["note"])
+        self.assertNotIn("run", self.world.verbs())
+
+    def test_no_day_cap_per_account_the_ledger_total_does_not_stop_a_pack(self):
+        (self.world.root / seed.LEDGER_FILE).write_text(
+            json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": 10_000_000}) + "\n", encoding="utf-8")
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        self.assertEqual(rec["exit"], 0)                                            # only the user's models decide
 
     def test_plan_refusal_is_a_verdict(self):
         two = Path(self.tmp.name) / "two"
@@ -735,17 +755,16 @@ class ClimbOnlyTests(SeedCase):
 
 
 class BatchTests(SeedCase):
-    def test_batch_skips_what_the_ledger_shows_done_and_stops_when_the_day_is_spent(self):
+    def test_batch_skips_what_the_ledger_shows_done_and_stops_when_the_users_models_are_spent(self):
         ctx = self.world.ctx()
         self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(mode="plan"), False), 0)
         self.assertEqual(len(self.world.ledger()), 1)
         self.world.calls.clear()
         self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(mode="plan"), False), 0)   # resumable: already planned
         self.assertEqual(self.world.calls, [])
-        (self.world.root / seed.LEDGER_FILE).write_text(
-            json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": seed.DAY_BUDGET_TOKENS}) + "\n", encoding="utf-8")
+        self.world.spent_users.add("default")
         self.assertEqual(seed.run_batch(ctx, [spec()], seed.Options(), False), 0)   # stops with nothing run, not a failure
-        self.assertEqual(self.world.calls, [])
+        self.assertEqual(self.world.calls, [["mockuper", "users", "quota", "--json"]])   # only the question: what does the user have left
 
     def test_a_refresh_is_not_skipped_because_the_pack_was_seeded(self):
         ctx = self.world.ctx()
@@ -786,13 +805,11 @@ class BatchTests(SeedCase):
     def _two_accounts(self, said: list[str]):
         import dataclasses
         base = dataclasses.replace(self.world.ctx(), say=said.append)
-        return base, [dataclasses.replace(base, account="ana"), dataclasses.replace(base, account="bia")]
+        return base, [dataclasses.replace(base, account=a, env={"MOCKUPER_USER": a}) for a in ("ana", "bia")]
 
     def test_an_account_without_day_left_makes_its_task_wait_and_nobody_takes_it_over(self):
         self.world.add_pack("polls", "ops")
-        (self.world.root / seed.LEDGER_FILE).write_text(
-            json.dumps({"at": "2026-12-04T08:00:00Z", "pack": "z", "version": "1.0.0", "tokens_spent": seed.DAY_BUDGET_TOKENS, "account": "ana"}) + "\n",
-            encoding="utf-8")
+        self.world.spent_users.add("ana")
         said: list[str] = []
         base, pool = self._two_accounts(said)
         code = seed.run_batch(base, [spec("surveys"), spec("polls")], seed.Options(), False, accounts=pool)
@@ -916,7 +933,8 @@ class CommandTests(unittest.TestCase):
 
     def test_defaults_carry_the_owner_budgets(self):
         args = self.parse("a@1.0.0")
-        self.assertEqual((seed.effective_budget(args), args.day_budget_tokens, args.packs), (12000, seed.DAY_BUDGET_TOKENS, ["a@1.0.0"]))
+        self.assertEqual((seed.effective_budget(args), args.packs), (12000, ["a@1.0.0"]))
+        self.assertFalse(hasattr(args, "day_budget_tokens"))                           # no cap per account: limits are per user and model
         self.assertEqual(seed.effective_budget(self.parse("--app", "clinic-suite")), 30000)   # a meta-pack's L1 part: the pilot's GO/NO-GO figure
         self.assertEqual(seed.effective_budget(self.parse("--app", "clinic-suite", "--budget-tokens", "9000")), 9000)
         self.assertEqual(self.parse("--app", "a", "--app", "b").app, ["a", "b"])

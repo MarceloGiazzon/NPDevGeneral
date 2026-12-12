@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-12 - `npdev pack workshop seed` loses `--day-budget-tokens`: no limit is per account, a limit is one user on one model
+
+The 300k-tokens-a-day cap per account is gone. Before a pack spends, the seed asks `mockuper users quota --json` of the user who pays (every account, the master `seeder` included, runs as its own Mockuper user through `MOCKUPER_USER`; the `seed-accounts/<user>/` folders are no longer used) and waits for the next UTC day only when that user's usable models cannot take the pack. `--budget-tokens` (one pack) stays.
+
 ## 2026-12-11 - a flow's Java class may write only the concepts its flow declares in `metadata.affectedConcepts`; `npdev.runtime.flow-code.concept-allowlist` now defaults to `enforce` (REG-385 G8)
 
 A save of a concept outside the flow's list is refused by the host with `FLOW_CTX_CONCEPT_NOT_ALLOWED`, before the concept gateway is asked; it used to be served and logged. The list is the flow's `metadata.affectedConcepts` (comma separated; `sideEffectConcept` counts too); a flow that declares neither gets one name derived from its id, which is rarely the concept the class writes. `NPDevSamples/flow-class-write-proof` and the WmsOffice sample now declare it, and the sample gained a negative control (`SaveLabelOutsideList`). `warn` stays available.
