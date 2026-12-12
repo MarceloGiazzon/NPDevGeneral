@@ -348,7 +348,8 @@ CLAUDE.md in one line each. The text below is verbatim from CLAUDE.md as it stoo
 - **Session prep (cheap, run before a large session):**
   `pwsh -NoProfile -File scripts/ai/Prepare-Session.ps1` — refreshes the symbol map and knowledge
   index and prints a one-screen orientation: the previous session's handoff (what was done, the
-  exact next step), branch, dirty files, stale worktrees, open ledger items.
+  exact next step), branch, dirty files, stale worktrees, open ledger items, and the dashboard digest
+  (a `--no-commands` build into `<Build>/dashboard/prep`, ~7 s; `-SkipDashboard` leaves it out).
 - **`/prep`, `/close`, `/hist`** (`.claude/commands/`) are the shortcuts — prefer them over typing
   the scripts. The `SessionStart` hook (`scripts/hooks/session-start-handoff.py`) already injects
   the last handoff automatically, so **a bare "continue" means the `NEXT` line you were given at

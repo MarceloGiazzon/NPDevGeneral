@@ -18,12 +18,16 @@
 .PARAMETER SkipIndexes
   Skip the symbol-map and knowledge-index rebuilds (they take a few seconds).
 
+.PARAMETER SkipDashboard
+  Skip the dashboard digest (a fast build of scripts/dashboard/build_dashboard.py, about 7 s).
+
 .EXAMPLE
   pwsh -NoProfile -File scripts/ai/Prepare-Session.ps1
 #>
 [CmdletBinding()]
 param(
-    [switch] $SkipIndexes
+    [switch] $SkipIndexes,
+    [switch] $SkipDashboard
 )
 
 $ErrorActionPreference = 'Stop'
@@ -113,12 +117,38 @@ try {
         if ($open.Count -gt 10) { Write-Host ("           ... {0} more" -f ($open.Count - 10)) }
     }
 
+    # Ubuntu ships only `python3` unless python-is-python3 is installed.
+    $python = (Get-Command python, python3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    $buildRoot = if ($env:NPDEV_BUILD_ROOT) { $env:NPDEV_BUILD_ROOT } else { Join-Path (Split-Path -Parent $repo) 'Build' }
+
+    # --- dashboard digest (owner decision 2026-12-11, plan task F5.3) ------
+    # The fast build (~7 s): beta %, what waits for the owner, what is blocked, red CI/gates, plan %. It writes to
+    # <Build>/dashboard/prep so the full page in <Build>/dashboard keeps its command checks; it never writes history.
+    # Plans come from NPDEV_PLANS_ROOT, else the one sibling folder named *__OutsideRepo (found by pattern, never by
+    # this repo's own name).
+    if (-not $SkipDashboard) {
+        $plansRoot = $env:NPDEV_PLANS_ROOT
+        if (-not $plansRoot) {
+            $sib = @(Get-ChildItem -Path (Split-Path -Parent $repo) -Directory -Filter '*__OutsideRepo' -ErrorAction SilentlyContinue)
+            if ($sib.Count -eq 1) { $plansRoot = $sib[0].FullName }
+        }
+        $dashArgs = @((Join-Path $repo 'scripts/dashboard/build_dashboard.py'), '--no-commands', '--no-history', '--digest',
+                      '--out', (Join-Path $buildRoot 'dashboard/prep'))
+        if ($plansRoot) { $dashArgs += @('--plans-root', $plansRoot) }
+        Write-Host ''
+        Write-Host '--- dashboard (fast build; full page: python scripts/dashboard/build_dashboard.py) ---' -ForegroundColor Cyan
+        $digest = @(& $python @dashArgs 2>&1)
+        if ($LASTEXITCODE -eq 0) {
+            $digest | ForEach-Object { Write-Host $_ }
+        } else {
+            Write-Host ("dashboard FAILED (exit {0}); last line: {1}" -f $LASTEXITCODE, ($digest | Select-Object -Last 1)) -ForegroundColor Red
+        }
+    }
+
     # --- indexes ---------------------------------------------------------
     if (-not $SkipIndexes) {
         Write-Host ''
         Write-Host 'refreshing indexes...' -ForegroundColor DarkGray
-        # Ubuntu ships only `python3` unless python-is-python3 is installed.
-        $python = (Get-Command python, python3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
         & $python (Join-Path $repo 'scripts/ai/build_symbol_map.py') --quiet
         if ($LASTEXITCODE -eq 0) { Write-Host '  symbol map    ok' } else { Write-Host '  symbol map    FAILED' -ForegroundColor Red }
 
@@ -130,7 +160,6 @@ try {
     }
 
     # --- where the indexes landed ----------------------------------------
-    $buildRoot = if ($env:NPDEV_BUILD_ROOT) { $env:NPDEV_BUILD_ROOT } else { Join-Path (Split-Path -Parent $repo) 'Build' }
     Write-Host ''
     Write-Host 'grep these instead of reading files whole:' -ForegroundColor Cyan
     Write-Host ("  {0}\npdev-ai\symbol-map.txt" -f $buildRoot)
