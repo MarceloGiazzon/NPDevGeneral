@@ -1,17 +1,21 @@
 {
-  "closedAt": "2026-12-13T02:00:06.2549511Z",
+  "closedAt": "2026-12-13T17:20:03.1103824Z",
   "branch": "main",
-  "head": "7ba2c1e53",
-  "headSubject": "chore(session): handoff 2026-12-13 part 2 (fiscal-br GREEN; accounting-firm cache-key miss)",
-  "summary": "Root-caused accounting-firm@1.0.0 cache-only miss at no token cost: not its own demo (its member replay hit 100%) but member accounting-office@1.0.0, whose 12-08 demo predates Mockuper 5c2efc5 (M23/M24 _BARE_NAME: bare 'name' on non-person table -> llm_pool), so replay asks pool.v1|contacts__Organization|name|kind=OTHER|0 that was never cached. Free sweep (--cache-only replay of 52 pre-cut demos on current Mockuper): 27 MISS (19 bare-name pools, 8 rows.v1 misses of another cause), 25 OK; script+results in NPDev_General__OutsideRepo/seed-stale-demos-2026-12-13. Owner yes: accounting-office@1.0.0 --refresh -> POPULATED 47 rows, 15238 tokens (plan estimated 9645: gate checks the estimate, actual exceeded 14400); old demo backed up in PackWorkshop/seed-work/_demo-backups/accounting-office@1.0.0-20261213. accounting-firm@1.0.0 --climb-only -> POPULATED 180 rows, 0 tokens. Seed runs need NPDEV_MOCKUPER_CMD=D:/WorkSpace/Mockuper/.venv/Scripts/mockuper.exe in this shell.",
-  "nextStep": "Ask owner, then accounting-firm@1.0.0 --redraft (~22k tokens, under the 36000 meta-pack gate) to clear audit RED D03,D04,D09,D11; then dental-clinic and small-factory --redraft; then refresh the other 26 stale demos in small batches (list in NPDev_General__OutsideRepo/seed-stale-demos-2026-12-13/sweep-results.json) and diagnose the 8 rows.v1 misses (budgeting, cost-centers, live-tracking, purchasing, ride-hailing, approval-tiers, no-show-policy). Consider making the seed gate re-check actual spend (estimate 9645 vs actual 15238). Remove the empty PackWorkshop/seed-accounts once ngcf3s is gone.",
-  "plan": "",
-  "blocked": "",
-  "verified": "none",
-  "dirtyCount": 0,
-  "dirtyFiles": [],
+  "head": "aaaa01670",
+  "headSubject": "feat(host): honest free-host path (H-1..H-5), dated target facts, demonstration label, Oracle VM guide",
+  "summary": "Hosting plan: owner accepted D16-D20 (card exception for Oracle/Fly/Koyeb proofs, US$ 0; no baseline boot run). Built D20: targets that sleep are labelled demonstration with the measured wake time (247 s at 0.1 CPU, one run) in the CLI, the Manager (en/pt), docs/HOSTING.md and the render.yaml/koyeb.yaml headers, written by both emitters in the same words (twin rule host-demo-wake-measurement, 79 rules). Added 'First time on an Oracle Cloud Always Free VM' to docs/HOSTING.md (not run on a real VM). npdev host deploy --ssh --dry-run works against the built clinic-bench. Committed and pushed as aaaa01670 on main (owner said commit now). scripts/ai/session_meter.py (status-line thresholds 100k/150k/250k, unrelated to hosting) is still uncommitted: ask the owner.",
+  "nextStep": "Owner creates the Oracle Cloud account and an Ampere A1 Ubuntu VM following docs/HOSTING.md 'First time on an Oracle Cloud Always Free VM', then gives user@host. Then: npdev host deploy --app D:\\WorkSpace\\NPDev\\Build\\generated-finalapps\\clinic-bench\\App --ssh user@host (dry-run first), then npdev host check --app <dir> --target https://<domain or ip>. Record what it finds in 04_HOSTING.md section 12 and replace the guide text in docs/HOSTING.md with what really happened. Step 6 (Fly Free proof, target fly-neon, D19) comes after. Also ask the owner what to do with the uncommitted scripts/ai/session_meter.py, and whether to refresh app-clinic-suite@1.0.0 and the other stale demos (he said not now).",
+  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\analise-6-frentes-2026-12-13\\04_HOSTING.md",
+  "blocked": "Plan steps 5 and 6 (Oracle VM proof, Fly Free proof) need the owner: account, card (exception D17, US$ 0 budget), VM, a real deploy. Claude never types card data.",
+  "verified": "NPDevCli test_host_*.py 166 OK (1 skipped, symlink), test_static_pages 24 OK, check-twin-pair-consistency 79 OK, check-manager-i18n OK, check-manager-version-bump OK, check-markdown-links / check-doc-references / check-doc-inventory / check-no-markdown-reads OK, generator HostDeploymentEmitterTest 12 tests 0 failures (Gradle via run_digest, ptrack gr9dna). Ladder cards rendered in a Node harness with the real hosting.js and real list-targets output, en and pt (not in a browser). NOT run (owner 5-minute rule): behavior-probes, fast-gate T1, exposure-matrix, canary, check-deterministic-generation, Rust build, Manager in a browser. Not proven: any real host (Render, Koyeb, Oracle, Fly), the Oracle VM guide, a second container boot, the Dockerfile baseline without TieredStopAtLevel=1.",
+  "dirtyCount": 3,
+  "dirtyFiles": [
+    " M ledger/session-state/current.json",
+    " M ledger/session-state/history.jsonl",
+    " M scripts/ai/session_meter.py"
+  ],
   "unpushed": 0,
   "landedCommits": [
-    "7ba2c1e53 chore(session): handoff 2026-12-13 part 2 (fiscal-br GREEN; accounting-firm cache-key miss)"
+    "aaaa01670 feat(host): honest free-host path (H-1..H-5), dated target facts, demonstration label, Oracle VM guide"
   ]
 }
