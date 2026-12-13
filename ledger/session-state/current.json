@@ -1,18 +1,17 @@
 {
-  "closedAt": "2026-12-13T00:53:52.7246462Z",
+  "closedAt": "2026-12-13T02:00:06.2549511Z",
   "branch": "main",
-  "head": "5c042490c",
-  "headSubject": "chore(seed): per-pack gates +20% (owner 2026-12-13): pack 12000 -> 14400, meta-pack L1 30000 -> 36000",
-  "summary": "Owner raised gates: fiscal-br --budget-tokens 27000 and every default per-pack gate +20% (14400 pack, 36000 meta-pack; NPDev 5c042490c). Reseed fiscal-br@1.0.0 --redraft on account pack-builder (MOCKUPER_USER path): POPULATED, 53 rows, 16222 tokens, seed-audit GREEN, D03 gone (old demo backed up in PackWorkshop\\seed-work\\_demo-backups). accounting-firm@1.0.0 --refresh --app: bought 25 answers (22032 tokens), cache replaced, but the climb still stops at SECURE: populate (--cache-only) misses pool.v1|contacts__Organization|name|kind=OTHER|0 although an answer with that exact batch_tag IS in demo/cache, so the populate prompt/cache key differs from the author run's; audit RED D03,D04,D09,D11.",
-  "nextStep": "Root-cause accounting-firm@1.0.0's cache-key mismatch without spending tokens: compare the key/prompt of demo/cache entry with batch_tag pool.v1|contacts__Organization|name|kind=OTHER|0 (D:\\WorkSpace\\NPDev\\PackWorkshop\\packs\\solutions\\accounting-firm\\1.0.0\\demo\\cache) with the one the populate computes (rerun only the ladder populate with Mockuper --dump-prompts, or a local mockuper run --cache-only against the same api-docs); suspects: prompt context that differs between the author dry run (--target api, saved api-docs) and the real populate (providers template, rows already created, seed), see memory mockuper-cache-key-traps. Fix the cause in the drafter/seed, then --climb-only accounting-firm; its audit RED D03,D04,D09,D11 needs the --redraft afterwards. Then dental-clinic and small-factory --redraft (default gate now 14400). Remove the empty D:\\WorkSpace\\NPDev\\PackWorkshop\\seed-accounts once ngcf3s is gone.",
+  "head": "7ba2c1e53",
+  "headSubject": "chore(session): handoff 2026-12-13 part 2 (fiscal-br GREEN; accounting-firm cache-key miss)",
+  "summary": "Root-caused accounting-firm@1.0.0 cache-only miss at no token cost: not its own demo (its member replay hit 100%) but member accounting-office@1.0.0, whose 12-08 demo predates Mockuper 5c2efc5 (M23/M24 _BARE_NAME: bare 'name' on non-person table -> llm_pool), so replay asks pool.v1|contacts__Organization|name|kind=OTHER|0 that was never cached. Free sweep (--cache-only replay of 52 pre-cut demos on current Mockuper): 27 MISS (19 bare-name pools, 8 rows.v1 misses of another cause), 25 OK; script+results in NPDev_General__OutsideRepo/seed-stale-demos-2026-12-13. Owner yes: accounting-office@1.0.0 --refresh -> POPULATED 47 rows, 15238 tokens (plan estimated 9645: gate checks the estimate, actual exceeded 14400); old demo backed up in PackWorkshop/seed-work/_demo-backups/accounting-office@1.0.0-20261213. accounting-firm@1.0.0 --climb-only -> POPULATED 180 rows, 0 tokens. Seed runs need NPDEV_MOCKUPER_CMD=D:/WorkSpace/Mockuper/.venv/Scripts/mockuper.exe in this shell.",
+  "nextStep": "Ask owner, then accounting-firm@1.0.0 --redraft (~22k tokens, under the 36000 meta-pack gate) to clear audit RED D03,D04,D09,D11; then dental-clinic and small-factory --redraft; then refresh the other 26 stale demos in small batches (list in NPDev_General__OutsideRepo/seed-stale-demos-2026-12-13/sweep-results.json) and diagnose the 8 rows.v1 misses (budgeting, cost-centers, live-tracking, purchasing, ride-hailing, approval-tiers, no-show-policy). Consider making the seed gate re-check actual spend (estimate 9645 vs actual 15238). Remove the empty PackWorkshop/seed-accounts once ngcf3s is gone.",
   "plan": "",
-  "blocked": "Owner yes needed: solution gate ~33k for clinical-lab (32360) and dental-clinic (32610) unless the new 36000 meta-pack default already covers them (it does for --app runs: check); briefs for 21 of 29 RED solutions; spa@1.0.0 (13790, now under 14400) and wms@1.0.0 (17265) pack gate; Opus use paused; M26/M27 decisions D5-D13 and T2 rerun permission still pending.",
-  "verified": "Real seed job 33pcch (ptrack passed; logs D:\\WorkSpace\\NPDev\\Build\\digest-logs\\20261213T003347Z-* and 20261213T003839Z-*): fiscal-br exit 0 POPULATED + seed-audit GREEN; accounting-firm exit 5 (SECURE, cache-only miss) + audit RED. NPDevCli seed/account/app/solution/draft/audit unittest suites OK after the +20% change. No T1/T2 gate.",
+  "blocked": "",
+  "verified": "none",
   "dirtyCount": 0,
   "dirtyFiles": [],
   "unpushed": 0,
   "landedCommits": [
-    "5c042490c chore(seed): per-pack gates +20% (owner 2026-12-13): pack 12000 -> 14400, meta-pack L1 30000 -> 36000",
-    "ecc9cb141 chore(session): handoff 2026-12-13 part 1 (night seed: fiscal-br over the pack gate, accounting-firm cache-only miss)"
+    "7ba2c1e53 chore(session): handoff 2026-12-13 part 2 (fiscal-br GREEN; accounting-firm cache-key miss)"
   ]
 }
