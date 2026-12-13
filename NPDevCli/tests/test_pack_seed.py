@@ -126,7 +126,7 @@ class GateAndLedgerTests(unittest.TestCase):
         self.assertIn("packs recorded 3; planned ok 2", text)
         self.assertIn("no plan at all (no api-docs, or it crashed) 1", text)
         self.assertIn("total 21000", text)
-        self.assertIn("over the 12000 per-pack gate: 1 (b)", text)
+        self.assertIn("over the 14400 per-pack gate: 1 (b)", text)
         self.assertIn("tokens spent in all attempts 700", text)
 
     def test_a_corrupt_ledger_line_is_skipped_everywhere(self):
@@ -933,9 +933,9 @@ class CommandTests(unittest.TestCase):
 
     def test_defaults_carry_the_owner_budgets(self):
         args = self.parse("a@1.0.0")
-        self.assertEqual((seed.effective_budget(args), args.packs), (12000, ["a@1.0.0"]))
+        self.assertEqual((seed.effective_budget(args), args.packs), (14400, ["a@1.0.0"]))
         self.assertFalse(hasattr(args, "day_budget_tokens"))                           # no cap per account: limits are per user and model
-        self.assertEqual(seed.effective_budget(self.parse("--app", "clinic-suite")), 30000)   # a meta-pack's L1 part: the pilot's GO/NO-GO figure
+        self.assertEqual(seed.effective_budget(self.parse("--app", "clinic-suite")), 36000)   # a meta-pack's L1 part: the pilot's GO/NO-GO figure
         self.assertEqual(seed.effective_budget(self.parse("--app", "clinic-suite", "--budget-tokens", "9000")), 9000)
         self.assertEqual(self.parse("--app", "a", "--app", "b").app, ["a", "b"])
         args = self.parse("--unseeded", "--plan-only", "--limit", "3", "--only", "a,b", "--budget-tokens", "9000", "--climb-only", "--keep-draft")

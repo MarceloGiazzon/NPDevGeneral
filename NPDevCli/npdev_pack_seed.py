@@ -68,8 +68,8 @@ LOCK_FILE = ".workshop.lock"
 LEGACY_LOCK = Path("authoring") / LOCK_FILE          # the outside-the-repo scripts' lock: held too while they still exist
 TEMPLATE = Path(__file__).resolve().parent / "pack-seed-providers.template.yaml"
 ENV_HOME = "NPDEV_MOCKUPER_HOME"
-BUDGET_TOKENS = 12000          # one pack (owner decision D4, 2026-12-04, suggestion)
-APP_BUDGET_TOKENS = 30000      # one meta-pack's L1 part (seed plan 2026-12-07: the pilot's GO/NO-GO is "<= 30k tokens per app")
+BUDGET_TOKENS = 14400          # one pack (owner D4 2026-12-04: 12000; owner 2026-12-13: +20% across the board)
+APP_BUDGET_TOKENS = 36000      # one meta-pack's L1 part (seed plan 2026-12-07: 30000; owner 2026-12-13: +20% across the board)
 LADDER_LIMIT, PLAN_LIMIT, AUTHOR_LIMIT, CLIMB_LIMIT, EXPORT_LIMIT = 700, 240, 280, 600, 60
 AUTHOR_ATTEMPTS = 3
 MAX_SCRUB_ROUNDS = 3   # extra runs after an e-mail scrub changed answers that later prompts quote (their cache keys moved)
