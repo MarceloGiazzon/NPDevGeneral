@@ -734,7 +734,8 @@
       "description": "The environment-variable contract for a hosted app is stated in FOUR places that must agree, and a variable added to one and forgotten in the others produces exactly the failure this registry exists to catch: an app that boots locally and refuses on the host, with the missing variable named nowhere. (1) npdev_host.required_env() is what `npdev host deploy`/`explain`/`check` print and what `npdev_host.write_deployment_manifests` renders; (2) HostPlanEmitter (Java) populates the SAME set into _ops/host-plan.json at generation time -- not HostDeploymentEmitter, which only renders whatever HostPlanEmitter already decided, so HostPlanEmitter is this seam's actual Java side; (3) docs/HOSTING.md is what a human reads when none of the above is in front of them. The mode-and-profile pair is the specific trap: SPRING_PROFILES_ACTIVE and npdev.runtime.mode must BOTH be present and must agree, or StartupValidator refuses to boot -- and it is the pair, not either half, that has to be threaded through every seam together.",
       "kind": "field-in-all-files",
       "trackedFields": [
-        "SPRING_PROFILES_ACTIVE"
+        "SPRING_PROFILES_ACTIVE",
+        "JAVA_TOOL_OPTIONS"
       ],
       "caseSensitive": true,
       "files": [
@@ -1280,6 +1281,60 @@
       "files": [
         "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/pluginipc/PluginBwrapSandbox.java",
         "NPDevCli/npdev_relay_codepolicy.py"
+      ]
+    },
+    {
+      "id": "app-gitignore-keeps-secrets-out",
+      "citedBy": "npdev host check (secrets-not-in-git), hosting analysis 2026-12-13 H-3",
+      "description": "The .gitignore every generated app is copied from (NPDevRuntimeHost/.gitignore) and the lines `npdev host check --fix` appends to an app that lacks them (_GITIGNORE_SECRET_LINES in npdev_host.py) must say the same thing: a person who follows the Render or Koyeb manual turns the generated folder into a Git repository, and `git add -A` then takes secrets/api-key.env, the .env files and SUPER_USER_KEY.txt into it. The three directories regeneration spares (data, logs, secrets -- see app-secrets-dir-spared-three-seams) are exactly the ones that never belong in a repository, so a fourth spared directory belongs here as well. The fields are the lines themselves, so a line dropped from one side fails here; NPDevCli/tests/test_host_check.py also compares the two line by line.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "/secrets/",
+        "/data/",
+        "/logs/",
+        "/.env.*",
+        "!/.env.*.example",
+        "SUPER_USER_KEY.txt"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevRuntimeHost/.gitignore",
+        "NPDevCli/npdev_host.py"
+      ]
+    },
+    {
+      "id": "host-demo-wake-measurement",
+      "citedBy": "hosting analysis 2026-12-13, owner decision D20",
+      "description": "A target that sleeps is labelled a demonstration, with the wake-up time NPDev measured: `wakeMeasurement` on the targets that have `sleepsAfterMin` in scripts/policy/hosting-targets.json (what the CLI reads) and its byte-identical build-time copy under NPDevGenerator/generator/src/main/resources/npdev/ (what the generator jar loads). The render.yaml and koyeb.yaml headers are written by TWO emitters, npdev_host._demo_header/demo_lines (CLI) and HostDeploymentEmitter.demoHeader/demoLines (fed by HostTargetProfiles.parse into HostTargetProfile.WakeMeasurement), and both must say the same words; NPDevCli/tests/test_host_target_facts.py and HostDeploymentEmitterTest assert the same three header lines literally, and test_host_deploy.py compares the two JSON copies byte for byte. A writer that stops reading the field, or a JSON copy that loses it, fails here.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "wakeMeasurement"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "scripts/policy/hosting-targets.json",
+        "NPDevGenerator/generator/src/main/resources/npdev/hosting-targets.json",
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/HostTargetProfile.java",
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/HostTargetProfiles.java",
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/HostDeploymentEmitter.java",
+        "NPDevCli/npdev_host.py"
+      ]
+    },
+    {
+      "id": "render-plan-from-targets-json",
+      "citedBy": "hosting analysis 2026-12-13 H-1",
+      "description": "The Render plan a generated render.yaml asks for is DATA: `renderPlan` on the render-* targets of scripts/policy/hosting-targets.json (what the CLI reads) and its byte-identical build-time copy under NPDevGenerator/generator/src/main/resources/npdev/ (what the generator jar loads). Both writers of render.yaml -- npdev_host._render_yaml/_render_plan and HostDeploymentEmitter.renderPlan, fed by HostTargetProfiles.parse -- read that field and fall back to `free`, never to a literal `starter`: Render's own default plan is `starter`, which is PAID, so a deploy button on a free-tier target must not open a bill. A writer that stops reading the field, or a copy of the JSON that loses it, fails here; NPDevCli/tests/test_host_deploy.py also compares the two JSON copies byte for byte.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "renderPlan"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "scripts/policy/hosting-targets.json",
+        "NPDevGenerator/generator/src/main/resources/npdev/hosting-targets.json",
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/HostTargetProfiles.java",
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/HostDeploymentEmitter.java",
+        "NPDevCli/npdev_host.py"
       ]
     }
   ]

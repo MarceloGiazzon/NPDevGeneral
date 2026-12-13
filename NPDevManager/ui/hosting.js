@@ -307,6 +307,102 @@ function pickRung(rung, targetId, provider) {
 }
 window.__hostingPickRung = pickRung;
 
+// Hosting analysis 2026-12-13, plan step 4. The CLI now sends, per target, `needsCard` and what was
+// last read on the provider's own pages (`factsCheckedAt`, `factsAgeDays`, `factsStale`,
+// `unverifiedFacts`, from npdev_host.facts_status). This file only words them in the person's
+// language; whether a fact can be trusted is the CLI's call, never recomputed here.
+const hT = (text, params) => (window.NPDevI18n ? window.NPDevI18n.tr(text, params) : text);
+
+// The CLI's field names for "a fact nobody confirmed", as a person would say them.
+function factLabel(name) {
+  switch (name) {
+    case "appMemoryMb": return hT("app memory");
+    case "sleepsAfterMin": return hT("when it goes to sleep");
+    case "databaseFreeStorageGb": return hT("free database storage");
+    case "needsAccount": return hT("whether an account is needed");
+    case "needsCard": return hT("whether a card is needed");
+    case "renderPlan": return hT("the plan name");
+    case "persistentDisk": return hT("the disk");
+    case "caveats": return hT("the warnings");
+    default: return name;
+  }
+}
+
+// One short line: does signing up ask for a card. `needsCard` null means nobody confirmed it, a
+// different answer from "no card", and is worded as such -- unless the card already carries the
+// "details not checked yet" line (staleLine), which says the same thing once instead of twice.
+function cardLine(target) {
+  if (target.needsCard === true) return hT("Needs a card to sign up");
+  if (target.needsCard === false) return hT("No card needed");
+  return target.factsStale ? "" : hT("Whether it needs a card is not confirmed");
+}
+
+// Owner decision D20 (2026-12-13): a target that goes to sleep is a demonstration, and the card says so
+// with the measured wake-up time. `demo`, `demoSleepsAfterMin` and `wakeSecondsMeasured` come from the
+// CLI (npdev_host.demo_status); this file only words them. Minutes are rounded up from the measured
+// seconds and never below one, so "about 4 min" is what a person reads for the 247 s measurement.
+function wakeMinutes(target) {
+  return target.wakeSecondsMeasured ? Math.max(1, Math.round(target.wakeSecondsMeasured / 60)) : null;
+}
+
+function demoLine(target) {
+  if (!target.demo) return "";
+  const minutes = wakeMinutes(target);
+  return minutes
+    ? hT("Demonstration: it sleeps when idle and takes about {minutes} min to wake", { minutes })
+    : hT("Demonstration: it sleeps when idle");
+}
+
+function demoDetail(target) {
+  if (!target.demo) return "";
+  const minutes = wakeMinutes(target);
+  return minutes
+    ? hT("Not for real work. After {sleep} minutes without visits it sleeps, and the next visit waits about {minutes} min for it to start. That time was measured once in a test container the size of the free plan, not on the provider itself.",
+      { sleep: target.demoSleepsAfterMin, minutes })
+    : hT("Not for real work. After {sleep} minutes without visits it sleeps, and nobody has measured how long the next visit waits.",
+      { sleep: target.demoSleepsAfterMin });
+}
+
+// A second line only when the facts are not fresh: a fresh, fully confirmed card stays quiet.
+function staleLine(target) {
+  if (!target.factsStale) return "";
+  return target.factsCheckedAt
+    ? hT("Details last checked {days} days ago", { days: target.factsAgeDays })
+    : hT("Details not checked against the provider's pages yet");
+}
+
+// The picked card's full account of what was read and what was not, below the ladder (outside the
+// card buttons: a button holds no other controls and no long text).
+function pickedTargetOf(targets) {
+  const rung = hostingState.pickedRung;
+  if (rung === null || rung === 0) return null;
+  return targets.find((t) => t.rung === rung && (
+    rung === 1 ? t.id === hostingState.pickedProvider
+      : rung >= 3 ? t.id === hostingState.pickedTarget
+        : true)) || null;
+}
+
+function renderFactsBlock(targets) {
+  const target = pickedTargetOf(targets);
+  if (!target) return "";
+  const lines = [];
+  if (!target.factsCheckedAt) {
+    lines.push(hT("Nobody has checked these details against the provider's own pages yet."));
+  } else if (target.factsStale) {
+    lines.push(hT("Checked on {date}, {days} days ago. Read the provider's pages again before you rely on it.",
+      { date: target.factsCheckedAt, days: target.factsAgeDays }));
+  } else {
+    lines.push(hT("Checked on {date} against the provider's own pages.", { date: target.factsCheckedAt }));
+  }
+  const demo = demoDetail(target);
+  if (demo) lines.unshift(demo);
+  const unverified = (target.unverifiedFacts || []).map(factLabel);
+  if (unverified.length) {
+    lines.push(hT("Not confirmed yet: {list}.", { list: unverified.join(", ") }));
+  }
+  return `<div class="rung-facts">${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}</div>`;
+}
+
 function renderTargetCard(target) {
   const disabled = target.compatible === false;
   const picked = hostingState.pickedRung === target.rung &&
@@ -316,12 +412,18 @@ function renderTargetCard(target) {
     ? `<p class="rung-reason">${escapeHtml(target.incompatibleReason)}</p>`
     : `<p class="rung-reason muted">${escapeHtml((target.caveats || [])[0] || target.fit || "")}</p>`;
   const provider = target.rung === 1 ? target.id : null;
+  const card = cardLine(target);
+  const stale = staleLine(target);
+  const demo = demoLine(target);
   return `
     <button type="button" class="rung${picked ? " picked" : ""}${disabled ? " disabled" : ""}"
             ${disabled ? "disabled" : ""}
             data-rung="${target.rung}" data-target="${escapeHtml(target.id)}" data-provider="${escapeHtml(provider || "")}">
       <span class="rung-label">${escapeHtml(target.label)}</span>
       ${reason}
+      ${demo ? `<p class="rung-reason rung-demo">${escapeHtml(demo)}</p>` : ""}
+      ${card ? `<p class="rung-reason muted rung-card">${escapeHtml(card)}</p>` : ""}
+      ${stale ? `<p class="rung-reason muted rung-stale">${escapeHtml(stale)}</p>` : ""}
     </button>
   `;
 }
@@ -359,7 +461,7 @@ function renderLadder() {
       </div>
     `);
   }
-  el.innerHTML = `<div class="ladder">${groups.join("")}</div>`;
+  el.innerHTML = `<div class="ladder">${groups.join("")}</div>${renderFactsBlock(hostingState.targets.targets || [])}`;
   el.querySelectorAll(".rung:not(.disabled)").forEach((btn) => {
     btn.addEventListener("click", () => {
       const rung = Number(btn.dataset.rung);

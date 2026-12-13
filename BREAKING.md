@@ -6,6 +6,22 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-13 - every target in `hosting-targets.json` carries `needsCard` and a `verification` block (date, sources, verified and unverified fields); Koyeb's sleep is 60 minutes, not 15
+
+Hosting analysis step 4. Only the facts read on the provider's own pages were corrected: Koyeb's free instance sleeps after 1 hour and takes no custom scaling, a card is required at sign-up (US$ 29 hold, then the pro-rated plan), and Oracle Cloud Always Free is 2 OCPU and 12 GB with an idle-reclaim rule (the caveats say so). Everything else (Neon's free storage, TiDB's 5 GB, Render's size, sleep, card and plan) stays as it was and is listed under `unverified`. `npdev host plan --list-targets` adds `factsCheckedAt`, `factsAgeDays`, `factsStale`, `unverifiedFacts`, `factsNote` per target, and `host plan --target` prints a note when facts were never checked, are over 60 days old or include unconfirmed ones. The Manager does not show them yet.
+
+## 2026-12-13 - new `npdev host export --app <dir> --out <folder>`; the self-building `Dockerfile.build` runs `sh ./gradlew`; `host deploy --help` stops naming `fly.toml`
+
+A repository made straight from a generated app folder could not build on Render or Koyeb: the folder's `.gitignore` leaves out `libs/` and `npdev-generated/`, and `Dockerfile.build` needs both (hosting analysis H-2). `host export` copies an allowlist of the build inputs (Gradle files and wrapper, `src/`, `libs/npdev-runtime/`, `npdev-generated/`, `Dockerfile.build`, the target's manifest) into a clean folder with its own `.gitignore`, never `secrets/`, `data/`, `logs/`, `_ops/` or a `.env`/`SUPER_USER_KEY.txt` file; run again over the same folder it refreshes the tree and leaves `.git` alone. `Dockerfile.build` now says `RUN sh ./gradlew ...` because `git add` on Windows stores `gradlew` without its executable bit; an app generated earlier keeps `./gradlew` until it is regenerated. The `fly.toml` the help named (H-4) was never written by anything; there is no `fly` target.
+
+## 2026-12-13 - a generated `render.yaml` asks for Render's `free` plan, not `starter`; the plan is `renderPlan` in `hosting-targets.json`
+
+`render.yaml` wrote `plan: starter`, Render's PAID plan and its default, for targets described as free (hosting analysis H-1). The `render-neon` and `render-h2` targets now carry `renderPlan: "free"`; `npdev host deploy` and the generator both read it (a target that names none gets `free`). Twin-pair rule `render-plan-from-targets-json` pins the two JSON copies and both writers. An app generated before this keeps its old `render.yaml` until `npdev host deploy` (or a regeneration) rewrites it.
+
+## 2026-12-13 - a generated app's `.gitignore` keeps `secrets/`, `data/`, `logs/`, the `.env` files and `SUPER_USER_KEY.txt` out of Git, and `npdev host check` gains `secrets-not-in-git`
+
+The Render and Koyeb manuals make the person turn the generated folder into a Git repository, and the `.gitignore` copied from `NPDevRuntimeHost/.gitignore` did not exclude those paths: `git add -A` took `secrets/api-key.env` (hosting analysis H-3). The new check reads the folder's `.gitignore` and, inside a Git work tree, what Git already tracks or would add. A tracked secret, or a missing line on a repository-based target (`render-*`, `koyeb-*`), is a `fix` and blocks `npdev host share` and `npdev host deploy`; elsewhere a missing line is a `warn`. `npdev host check --fix` appends the missing lines to an app generated earlier; a secret Git already tracks is for the person to `git rm --cached` and rotate. Twin-pair rule `app-gitignore-keeps-secrets-out` pins the two copies of the lines.
+
 ## 2026-12-12 - `npdev pack workshop seed` loses `--day-budget-tokens`: no limit is per account, a limit is one user on one model
 
 The 300k-tokens-a-day cap per account is gone. Before a pack spends, the seed asks `mockuper users quota --json` of the user who pays (every account, the master `seeder` included, runs as its own Mockuper user through `MOCKUPER_USER`; the `seed-accounts/<user>/` folders are no longer used) and waits for the next UTC day only when that user's usable models cannot take the pack. `--budget-tokens` (one pack) stays.

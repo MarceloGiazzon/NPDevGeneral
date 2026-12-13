@@ -103,6 +103,39 @@ class HostDeploySuccessTest(unittest.TestCase):
             self.assertTrue((app_dir / "render.yaml").is_file())
             self.assertTrue((app_dir / ".env.render-neon.example").is_file())
 
+    def test_render_yaml_asks_for_the_free_plan_not_the_paid_default(self):
+        # H-1: Render's own default plan is `starter` (PAID). A free-tier target must say `free`.
+        for target_id, engine in (("render-neon", "Postgres"), ("render-h2", "H2Server")):
+            with self.subTest(target=target_id), tempfile.TemporaryDirectory() as tmp:
+                app_dir = _generated_app(tmp, engine=engine)
+                npdev_host.write_definition(app_dir, {
+                    "schemaVersion": "npdev-host-definition.v1", "rung": 3, "target": target_id,
+                    "reachableBy": {"kind": "platform-edge"},
+                })
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(npdev_cli.main(["host", "deploy", "--app", str(app_dir), "--json"]), 0)
+                lines = (app_dir / "render.yaml").read_text(encoding="utf-8").splitlines()
+                self.assertIn("    plan: free", lines)
+                self.assertNotIn("starter", "\n".join(lines))
+
+    def test_render_plan_comes_from_the_targets_json_not_from_a_literal(self):
+        target = dict(npdev_host._target_by_id("render-neon"))
+        self.assertEqual(target.get("renderPlan"), "free")
+        target["renderPlan"] = "standard"
+        self.assertIn("    plan: standard", npdev_host._render_yaml("myapp", target, {}).splitlines())
+        # A target that says nothing still must not fall to Render's paid default.
+        del target["renderPlan"]
+        self.assertIn("    plan: free", npdev_host._render_yaml("myapp", target, {}).splitlines())
+
+    def test_the_two_copies_of_the_targets_json_are_identical(self):
+        # scripts/policy/hosting-targets.json is what the CLI reads; the generator jar loads its
+        # build-time copy from the classpath. Two answers to "what does Render's free plan cost"
+        # would be exactly the bug H-1 fixes, so the bytes must match.
+        repo = Path(npdev_host._repo_root())
+        source = repo / "scripts" / "policy" / "hosting-targets.json"
+        mirror = repo / "NPDevGenerator" / "generator" / "src" / "main" / "resources" / "npdev" / "hosting-targets.json"
+        self.assertEqual(source.read_bytes(), mirror.read_bytes())
+
     def test_writes_nothing_extra_for_vps(self):
         with tempfile.TemporaryDirectory() as tmp:
             app_dir = _generated_app(tmp, engine="Postgres")

@@ -29,6 +29,8 @@ import json
 import os
 import shutil
 import socket
+import subprocess
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +132,99 @@ def _target_by_id(target_id: str | None) -> dict | None:
         if target.get("id") == target_id:
             return target
     return None
+
+
+# Hosting analysis 2026-12-13, plan step 4: every fact in hosting-targets.json about a provider is a
+# claim about the world, and the world moves (Fly launched a free plan on 2026-11-23; Koyeb's sleep is
+# 1 hour, not the 15 minutes this file said). Each target carries `verification`: when someone last read
+# the provider's own pages, which pages, and which of the target's fields that covered. This is the
+# reader: it never decides anything, it says how far to trust what the CLI is about to show.
+FACTS_STALE_AFTER_DAYS = 60
+
+
+def facts_status(target: dict, today: date | None = None) -> dict:
+    """How much to trust the provider facts of `target`, as data the CLI prints and the Manager shows:
+    `factsCheckedAt` (ISO date or None), `factsAgeDays`, `factsStale` (never checked, or older than
+    FACTS_STALE_AFTER_DAYS), `unverifiedFacts` (field names nobody confirmed against the world) and
+    `factsNote`, one sentence for a person."""
+    verification = target.get("verification") or {}
+    checked_at = verification.get("checkedAt") or None
+    unverified = [str(name) for name in verification.get("unverified") or []]
+    today = today or date.today()
+
+    age_days: int | None = None
+    if checked_at:
+        try:
+            age_days = (today - date.fromisoformat(str(checked_at))).days
+        except ValueError:
+            checked_at = None  # a date we cannot read is as good as no date
+
+    if not checked_at:
+        note = "Nobody has checked these facts against the provider's own pages."
+        stale = True
+    elif age_days is not None and age_days > FACTS_STALE_AFTER_DAYS:
+        note = (f"Checked on {checked_at}, {age_days} days ago (more than {FACTS_STALE_AFTER_DAYS}): "
+                "read the provider's pages again before you rely on it.")
+        stale = True
+    else:
+        note = f"Checked on {checked_at} against the provider's own pages."
+        stale = False
+    if unverified:
+        note += f" Not confirmed: {', '.join(unverified)}."
+    if verification.get("note"):
+        note += f" {verification['note']}"
+    return {"factsCheckedAt": checked_at, "factsAgeDays": age_days, "factsStale": stale,
+            "unverifiedFacts": unverified, "factsNote": note}
+
+
+def demo_status(target: dict) -> dict:
+    """Owner decision D20 (2026-12-13): a target that goes to sleep is a DEMONSTRATION, not production --
+    the first visit after a sleep waits for the whole boot, and at 0.1 CPU that boot was measured at
+    about four minutes. Returns `demo` (the target sleeps), `demoSleepsAfterMin`, `wakeSecondsMeasured`
+    (what `wakeMeasurement` in hosting-targets.json recorded, or None when nobody measured) and
+    `demoNote`, one sentence for a person. This is the ONE place that decides which targets are labelled
+    demonstration (the rule is "it sleeps", read from `sleepsAfterMin`); the CLI prints the note and the
+    Manager words the structured fields, neither recomputes it."""
+    sleeps = target.get("sleepsAfterMin")
+    if not sleeps:
+        return {"demo": False, "demoSleepsAfterMin": None, "wakeSecondsMeasured": None, "demoNote": None}
+    wake = (target.get("wakeMeasurement") or {}).get("seconds")
+    return {"demo": True, "demoSleepsAfterMin": sleeps, "wakeSecondsMeasured": wake or None,
+            "demoNote": " ".join(demo_lines(target))}
+
+
+def wake_minutes(seconds: int) -> int:
+    """Whole minutes for a wake-up time, half a minute rounds UP and never below one. Integer arithmetic on
+    purpose: Python's round() is banker's rounding and Java's Math.round is not, so 150 s would be 2 min in
+    one twin and 3 in the other. HostDeploymentEmitter.wakeMinutes and hosting.js (Math.round) agree."""
+    return max(1, (int(seconds) + 30) // 60)
+
+
+def demo_lines(target: dict) -> list[str]:
+    """The sentences that say a target is a demonstration (D20), empty for a target that never sleeps. The
+    CLI's `demoNote` joins them; the `render.yaml` and `koyeb.yaml` headers print them one per comment line.
+    HostDeploymentEmitter.demoLines is the Java twin and writes the SAME words, so a manifest says the same
+    whichever side wrote it (twin-pair rule `host-demo-wake-measurement`)."""
+    sleeps = target.get("sleepsAfterMin")
+    if not sleeps:
+        return []
+    lines = [f"Demonstration, not production: this host puts the app to sleep after {sleeps} minutes without traffic."]
+    measurement = target.get("wakeMeasurement") or {}
+    seconds = measurement.get("seconds")
+    if seconds:
+        runs = measurement.get("runs") or 1
+        times = "once" if runs == 1 else f"{runs} times"
+        lines.append(f"The first visit after that waits about {wake_minutes(seconds)} minutes ({seconds} seconds) "
+                     "for the app to start.")
+        lines.append(f"Measured {times} on {measurement.get('measuredAt')} {measurement.get('conditions')}.")
+    else:
+        lines.append("Nobody has measured how long the first visit after that waits for the app to start.")
+    return lines
+
+
+def _demo_header(target: dict) -> list[str]:
+    """`demo_lines` as YAML comment lines, for the top of a generated manifest."""
+    return [f"# {line}" for line in demo_lines(target)]
 
 
 def resolve_plan(app_dir: Path, definition: dict) -> dict:
@@ -266,11 +361,25 @@ def required_env(plan: dict) -> dict[str, dict]:
                    "Mint the hash with `npdev admin hash-key`.",
         }
 
+    # Hosting analysis 2026-12-13: a free host gives 0.1 CPU and the JVM's start-up is CPU-bound there.
+    # The host plan carries this target's own JAVA_TOOL_OPTIONS (Dockerfile's options + C1 only) so the
+    # platform's environment, not an edit of the image, decides it. Twin: HostPlanEmitter.requiredEnv.
+    if target is not None and target.get("jvmOptions"):
+        env["JAVA_TOOL_OPTIONS"] = {
+            "value": target["jvmOptions"],
+            "source": "npdev",
+            "why": "A free host gives this app 0.1 CPU and starting the JVM is CPU-bound there. The "
+                   "Dockerfile's own JVM options plus -XX:TieredStopAtLevel=1 cut start-up CPU by "
+                   "about 45% in NPDev's measurement (native, 9 boots); in a container limited to "
+                   "0.1 CPU and 512 MB the app answered after about 4 minutes. Peak throughput once "
+                   "warm is lower; that was not measured.",
+        }
+
     return env
 
 
 # ---------------------------------------------------------------------------------------------
-# H5: the 12-check engine (Appendix A). Design rule, not negotiable: no finding without a
+# H5: the check engine (Appendix A: 12 checks, then secrets-not-in-git). Design rule, not negotiable: no finding without a
 # consequence -- every non-`ok` finding's `detail` states what happens to a real user, in plain
 # language, BEFORE it names a property.
 # ---------------------------------------------------------------------------------------------
@@ -486,8 +595,122 @@ def _check_tunnel_binary(plan: dict) -> Finding:
     )
 
 
+# H-3 (analysis 2026-12-13): a generated app carries secrets/ (api-key.env, ...), .env files and
+# SUPER_USER_KEY.txt, and the repository-based targets (Render, Koyeb) make the person turn that very
+# folder into a Git repository. These are the lines its .gitignore must carry. The SAME lines are in
+# NPDevRuntimeHost/.gitignore, the file every generated app is copied from -- twin-pair rule
+# `app-gitignore-keeps-secrets-out`, plus a test that compares the two line by line. The negations
+# come last on purpose: git applies the LAST matching pattern, and the *.example files are templates.
+_GITIGNORE_SECRET_LINES = (
+    "/secrets/",
+    "/data/",
+    "/logs/",
+    "/.env",
+    "/.env.*",
+    "!/.env.example",
+    "!/.env.*.example",
+    "SUPER_USER_KEY.txt",
+)
+_GITIGNORE_HEADER = "# Secrets and per-app state never go to Git (npdev host check --fix keeps these lines)"
+# What `git add -A` must never take, as pathspecs relative to the app root. Templates (*.example) are fine.
+_SECRET_PATHSPECS = ("secrets", ".env", ".env.*", "SUPER_USER_KEY.txt", "_ops/SUPER_USER_KEY.txt")
+_REPO_BASED_RUNG = 3  # rung 3 = the free-tier hosts that build from a Git repository (render-*, koyeb-*)
+
+
+def _git_paths(root: Path, *args: str) -> list[str] | None:
+    """NUL-separated `git` output as a list of paths; None when Git is missing or `root` is not in a
+    work tree (so a missing Git can never make a finding fail -- it just cannot be asked)."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=15, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return [p for p in done.stdout.decode("utf-8", errors="replace").split("\0") if p]
+
+
+def _norm_ignore_line(line: str) -> str:
+    """`secrets/`, `/secrets` and `/secrets/` ignore the same folder at the app root: compare them as one."""
+    line = line.strip()
+    negation = line.startswith("!")
+    return ("!" if negation else "") + (line[1:] if negation else line).strip("/")
+
+
+def _gitignore_lines(final_app_root: Path) -> set[str]:
+    return {_norm_ignore_line(line) for line in _read_text(final_app_root / ".gitignore").splitlines()}
+
+
+def _missing_secret_lines(have: set[str]) -> list[str]:
+    return [line for line in _GITIGNORE_SECRET_LINES if _norm_ignore_line(line) not in have]
+
+
+def _secrets_exposed_to_git(final_app_root: Path) -> tuple[list[str], list[str]]:
+    """(tracked, would-be-added) secret files of the app, never their contents. `would-be-added` is
+    what `git add -A` takes right now: untracked and not ignored."""
+    specs = ("--", *_SECRET_PATHSPECS)
+    tracked = _git_paths(final_app_root, "ls-files", "-z", *specs) or []
+    untracked = _git_paths(final_app_root, "ls-files", "-z", "--others", "--exclude-standard", *specs) or []
+    return ([p for p in tracked if not p.endswith(".example")],
+            [p for p in untracked if not p.endswith(".example")])
+
+
+def _few(paths: list[str]) -> str:
+    shown = ", ".join(paths[:5])
+    return shown + (f" (+{len(paths) - 5} more)" if len(paths) > 5 else "")
+
+
+def _check_secrets_not_in_git(final_app_root: Path, plan: dict) -> Finding:
+    title = "Secrets stay out of Git"
+    tracked, would_add = _secrets_exposed_to_git(final_app_root)
+    if tracked:
+        return _finding(
+            "secrets-not-in-git", "fix", title,
+            "Anyone who can read this repository can read the secret files Git already tracks: "
+            f"{_few(tracked)}.",
+            fix="Run `git rm -r --cached` on them and commit, treat every key in them as leaked "
+                "(mint new ones with `npdev host keys --new`), then add the missing .gitignore lines",
+        )
+    missing = _missing_secret_lines(_gitignore_lines(final_app_root))
+    if would_add:
+        return _finding(
+            "secrets-not-in-git", "fix", title,
+            "`git add -A` would put secret files into this repository, where anyone who can read it "
+            f"can read them: {_few(would_add)}.",
+            fix=("Add to .gitignore: " + " ".join(missing)) if missing
+                else "Move these files out of the folder, or ignore them in .gitignore by hand",
+            fixable=bool(missing),
+        )
+    if missing:
+        target = _target_by_id(plan.get("target"))
+        repo_based = target is not None and target.get("rung") == _REPO_BASED_RUNG
+        return _finding(
+            "secrets-not-in-git", "fix" if repo_based else "warn", title,
+            "A repository made from this folder would publish your keys (secrets/, .env files and "
+            f"SUPER_USER_KEY.txt), because .gitignore lacks {' '.join(missing)}.",
+            fix=f"Add to .gitignore: {' '.join(missing)}", fixable=True,
+        )
+    return _finding("secrets-not-in-git", "ok", title,
+                     "No secret file is tracked or about to be added to Git, and .gitignore keeps them out.")
+
+
+def _fix_secrets_not_in_git(final_app_root: Path) -> str:
+    path = Path(final_app_root) / ".gitignore"
+    raw = path.read_bytes() if path.is_file() else b""
+    have = {_norm_ignore_line(line) for line in raw.decode("utf-8", errors="replace").splitlines()}
+    add = _missing_secret_lines(have)
+    if "/.env.*" in add:  # a negation written before its pattern is ignored by git: write them again after it
+        add = [line for line in _GITIGNORE_SECRET_LINES if line in add or line.startswith("!")]
+    if not add:
+        return f"{path} already keeps secrets out of Git"
+    eol = b"\r\n" if b"\r\n" in raw else b"\n"  # keep the file's own line ending: never rewrite what the user wrote
+    prefix = raw if not raw or raw.endswith(b"\n") else raw + eol
+    block = (eol if raw else b"") + eol.join(line.encode("utf-8") for line in (_GITIGNORE_HEADER, *add)) + eol
+    path.write_bytes(prefix + block)
+    return f"Added {' '.join(add)} to {path}"
+
+
 def run_checks(app_dir: Path, *, plan: dict, remote: str | None = None) -> list[Finding]:
-    """The 12-check catalogue (Appendix A) against the LOCAL app, in a stable order -- unless
+    """The 13-check catalogue (Appendix A, plus secrets-not-in-git) against the LOCAL app, in a stable order -- unless
     `remote` names a deployed URL (H15's `npdev host check --target <remote>`), in which case this
     runs the entirely separate remote-URL catalogue instead (`run_remote_checks`): most of the 12
     local checks read files on this machine, which is meaningless for a URL the CLI has no
@@ -519,6 +742,7 @@ def run_checks(app_dir: Path, *, plan: dict, remote: str | None = None) -> list[
         _check_key_retrievable(plan),
         _check_engine_matches_target(plan),
         _check_tunnel_binary(plan),
+        _check_secrets_not_in_git(final_app_root, plan),
     ]
 
 
@@ -648,6 +872,7 @@ _FIXERS = {
     "port-binding": lambda app_dir, final_app_root: _fix_port_binding(final_app_root),
     "memory-posture": lambda app_dir, final_app_root: _fix_memory_posture(final_app_root),
     "key-retrievable": lambda app_dir, final_app_root: _fix_key_retrievable(app_dir),
+    "secrets-not-in-git": lambda app_dir, final_app_root: _fix_secrets_not_in_git(final_app_root),
 }
 
 
@@ -711,9 +936,18 @@ def preflight(app_dir: Path, plan: dict) -> list[Finding]:
 _NO_MANIFEST_TARGETS = frozenset({"cloudflared", "ngrok", "shared-ingress", "vps"})
 
 
+def _render_plan(target: dict) -> str:
+    """The Render plan a `render.yaml` asks for, from the target's `renderPlan` in
+    `hosting-targets.json` (hosting analysis H-1; HostDeploymentEmitter.renderPlan is the Java twin).
+    Render's own default is `starter`, which is PAID, so a target that says nothing gets `free`: a
+    deploy button on a "free tier" target must never open a bill the person did not choose."""
+    return str(target.get("renderPlan") or "free")
+
+
 def _render_yaml(app_id: str, target: dict, env: dict) -> str:
     lines = [
         f"# Hosting (H14): generated for target '{target['id']}' by `npdev host deploy`.",
+        *_demo_header(target),
         "# Connect this repository at https://dashboard.render.com/ -- Render builds",
         "# Dockerfile.build (P6's self-building variant) and deploys the result. The engine this",
         "# app was generated with is BAKED IN; changing it here does nothing (see the",
@@ -723,7 +957,7 @@ def _render_yaml(app_id: str, target: dict, env: dict) -> str:
         f"    name: {app_id}",
         "    runtime: docker",
         "    dockerfilePath: ./Dockerfile.build",
-        "    plan: starter",
+        f"    plan: {_render_plan(target)}",
         "    envVars:",
     ]
     for name, info in env.items():
@@ -738,10 +972,14 @@ def _render_yaml(app_id: str, target: dict, env: dict) -> str:
 def _koyeb_yaml(app_id: str, port: int, target: dict, env: dict) -> str:
     lines = [
         f"# Hosting (H14): generated for target '{target['id']}' by `npdev host deploy`.",
-        "# Deploy with the Koyeb CLI (`koyeb app init` / `koyeb deploy`) or by connecting this",
-        "# repository at https://app.koyeb.com/ -- Koyeb builds Dockerfile.build (P6's",
-        "# self-building variant). Entries with an empty value must be filled in on the Koyeb",
-        "# dashboard/CLI before the first deploy -- they are never baked in here.",
+        *_demo_header(target),
+        "# This is NPDev's reference sheet: the service name, the port and every environment",
+        "# variable the app needs. Koyeb's documentation names no koyeb.yaml that it reads from a",
+        "# repository, so Koyeb does not pick this file up: type these values into",
+        "# https://app.koyeb.com/ (Create service -> GitHub -> your repository, Dockerfile builder,",
+        "# Dockerfile.build -- P6's self-building variant) or pass them to `koyeb app init` as flags.",
+        "# Entries with an empty value must be filled in there before the first deploy -- they are",
+        "# never baked in here.",
         f"name: {app_id}",
         "services:",
         "  - name: web",
@@ -809,6 +1047,209 @@ def write_deployment_manifests(app_dir: Path, plan: dict) -> list[Path]:
     env_path.write_bytes(_env_example(target_id, env).encode("utf-8"))
     written.append(env_path)
     return written
+
+
+# ---------------------------------------------------------------------------------------------
+# H-2 (analysis 2026-12-13): `npdev host export`. The .gitignore every generated app ships ignores
+# libs/ and npdev-generated/ -- right for a working folder (both come back with the generator),
+# wrong for a repository a host BUILDS from: Dockerfile.build runs `gradlew bootJar` (which reads
+# libs/npdev-runtime) and copies /src/npdev-generated into the image. A repository made "the
+# obvious way" from the app folder therefore lacks both and cannot build on Render or Koyeb. The
+# export is the idea npdev_vps.SHIPPED already uses: an ALLOWLIST of what the build needs, copied
+# into a clean folder that carries its OWN .gitignore -- never a denylist over the app folder, so a
+# file nobody thought of stays out by default instead of going out by default.
+# ---------------------------------------------------------------------------------------------
+
+EXPORT_MARKER_FILENAME = ".npdev-export.json"
+_EXPORT_FILES = ("build.gradle", "settings.gradle", "gradle.properties", "gradlew", "gradlew.bat",
+                 "npdev-dependencies.gradle", "Dockerfile.build")
+_EXPORT_REQUIRED_FILES = ("build.gradle", "settings.gradle", "gradle.properties", "gradlew", "Dockerfile.build")
+_EXPORT_DIRS = ("gradle", "src", "npdev-generated", "libs/npdev-runtime", "libs/sealed-packs")
+_EXPORT_REQUIRED_DIRS = ("gradle", "src", "npdev-generated", "libs/npdev-runtime")
+_EXPORT_SKIP_DIRS = frozenset({".git", ".gradle", "__pycache__"})
+# The export's own .gitignore. Note what it does NOT say: no `libs/`, no `npdev-generated/` -- the
+# build needs both in the repository (that is H-2). The secret lines are the app's own (H-3).
+_EXPORT_GITIGNORE_HEAD = (
+    "# Written by `npdev host export`. Unlike the app folder's own .gitignore, this one KEEPS",
+    "# libs/ and npdev-generated/: the host builds the app from this repository and needs both.",
+    ".gradle/",
+    ".idea/",
+    "build/",
+    "out/",
+    "target/",
+    "*.log",
+    "*.tmp",
+    "*.bak",
+    "*.iml",
+)
+_EXPORT_DOCKERIGNORE = (
+    ".git",
+    ".gradle/",
+    "build/",
+    ".env",
+    ".env.*",
+    "secrets/",
+    "data/",
+    "logs/",
+    "SUPER_USER_KEY.txt",
+)
+_EXPORT_GITATTRIBUTES = ("gradlew text eol=lf", "*.sh text eol=lf")
+
+
+class ExportError(ValueError):
+    """A refusal of `export_deploy_tree` -- the message says what to do; nothing was written."""
+
+
+def _is_secret_file_name(name: str) -> bool:
+    """A file the export never copies, wherever it sits inside an allowlisted folder: the .env files
+    (the *.example templates are fine), the super-user key and `*.env` such as secrets/api-key.env."""
+    if name.endswith(".example"):
+        return False
+    return name == ".env" or name.startswith(".env.") or name.endswith(".env") or name == "SUPER_USER_KEY.txt"
+
+
+def _copy_filtered(src: Path, dst: Path, root: Path, skipped: list[str]) -> tuple[int, int]:
+    """Copies `src` into `dst` (files only, sorted, no links, no secret-named file). Returns
+    (files, bytes). What was left out is appended to `skipped`, as paths relative to `root`."""
+    files = size = 0
+    for current, dirs, names in os.walk(src):
+        here = Path(current)
+        kept: list[str] = []
+        for name in sorted(dirs):
+            if name in _EXPORT_SKIP_DIRS:
+                continue
+            if (here / name).is_symlink():
+                skipped.append((here / name).relative_to(root).as_posix() + "/")
+                continue
+            kept.append(name)
+        dirs[:] = kept
+        (dst / here.relative_to(src)).mkdir(parents=True, exist_ok=True)
+        for name in sorted(names):
+            source = here / name
+            if source.is_symlink() or _is_secret_file_name(name):
+                skipped.append(source.relative_to(root).as_posix())
+                continue
+            target = dst / here.relative_to(src) / name
+            shutil.copy2(source, target)
+            files += 1
+            size += target.stat().st_size
+    return files, size
+
+
+def _remove_path(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    elif path.exists() or path.is_symlink():
+        path.unlink()
+
+
+def _write_text_lf(path: Path, lines) -> None:
+    path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def export_deploy_tree(app_dir: Path, out_dir: Path, plan: dict) -> dict:
+    """Builds the clean deploy tree of `app_dir` in `out_dir` -- what a Git-based host (Render,
+    Koyeb) needs to BUILD the app, and nothing secret. Returns a report; raises `ExportError`
+    (writing nothing) when the app lacks something the build needs or `out_dir` is not a safe place.
+
+    `out_dir` may be new, empty, hold only a `.git` folder (the person ran `git init` first), or be
+    the result of an earlier export: running it again after a regeneration refreshes the tree and
+    never touches `.git`. Anything else is refused -- the export never deletes what it did not write.
+    """
+    app_dir = Path(app_dir).resolve()
+    out_dir = Path(out_dir).expanduser().resolve()
+
+    missing = [name for name in _EXPORT_REQUIRED_FILES if not (app_dir / name).is_file()]
+    missing += [name + "/" for name in _EXPORT_REQUIRED_DIRS if not (app_dir / name).is_dir()]
+    if missing:
+        raise ExportError(
+            f"{app_dir} is not ready to export: missing {', '.join(missing)}. Generate the app "
+            "first (npdev generate app); if only libs/npdev-runtime is missing, stage the runtime "
+            "jars (scripts/runtimehost/sync-runtimehost-libs.ps1) and generate again. Nothing was written.")
+    if out_dir == app_dir or app_dir in out_dir.parents or out_dir in app_dir.parents:
+        raise ExportError(f"--out {out_dir} must be a folder of its own, not the app folder or a folder "
+                          f"inside or around it ({app_dir}). Nothing was written.")
+
+    old_entries: list[str] = []
+    marker_path = out_dir / EXPORT_MARKER_FILENAME
+    if out_dir.exists():
+        if not out_dir.is_dir():
+            raise ExportError(f"--out {out_dir} exists and is not a folder. Nothing was written.")
+        present = sorted(entry.name for entry in out_dir.iterdir())
+        if marker_path.is_file():
+            try:
+                old_entries = [str(e) for e in json.loads(marker_path.read_bytes().decode("utf-8")).get("entries", [])]
+            except (ValueError, AttributeError):
+                old_entries = []
+        elif present and present != [".git"]:
+            raise ExportError(
+                f"--out {out_dir} already holds files that `npdev host export` did not write "
+                f"({', '.join(present[:5])}{'...' if len(present) > 5 else ''}). Pick a new or empty folder, "
+                "or one a previous export wrote. Nothing was written.")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    skipped: list[str] = []
+    entries: list[str] = []
+    files = size = 0
+
+    for name in _EXPORT_FILES:
+        source = app_dir / name
+        if source.is_file() and not source.is_symlink():
+            shutil.copy2(source, out_dir / name)
+            entries.append(name)
+            files += 1
+            size += source.stat().st_size
+    for name in _EXPORT_DIRS:
+        source = app_dir / name
+        if not source.is_dir():
+            continue
+        _remove_path(out_dir / name)  # a regeneration may have dropped files: copy the folder afresh
+        (out_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        added_files, added_bytes = _copy_filtered(source, out_dir / name, app_dir, skipped)
+        entries.append(name)
+        files += added_files
+        size += added_bytes
+
+    _write_text_lf(out_dir / ".gitignore", (
+        *_EXPORT_GITIGNORE_HEAD, "", _GITIGNORE_HEADER, *_GITIGNORE_SECRET_LINES))
+    _write_text_lf(out_dir / ".dockerignore", _EXPORT_DOCKERIGNORE)
+    _write_text_lf(out_dir / ".gitattributes", _EXPORT_GITATTRIBUTES)
+    entries += [".gitignore", ".dockerignore", ".gitattributes"]
+
+    manifests: list[str] = []
+    target_id = plan.get("target")
+    if target_id and target_id not in _NO_MANIFEST_TARGETS:
+        manifest_plan = dict(plan)
+        manifest_plan["appId"] = plan.get("appId") or app_dir.name  # out_dir's own name is not the app's
+        for path in write_deployment_manifests(out_dir, manifest_plan):
+            manifests.append(path.name)
+            entries.append(path.name)
+
+    for stale in old_entries:  # an earlier export wrote it and this one does not (target changed, file gone)
+        if stale not in entries and ".." not in Path(stale).parts and not Path(stale).is_absolute():
+            _remove_path(out_dir / stale)
+    entries = sorted(set(entries))
+    _write_json_bytes(marker_path, {"schemaVersion": "npdev-host-export.v1", "target": target_id, "entries": entries})
+
+    warnings: list[str] = []
+    if any(line.strip().startswith("RUN ./gradlew") for line in _read_text(out_dir / "Dockerfile.build").splitlines()):
+        # Not rewritten here: DockerDeploymentEmitter is the one writer of that file. A repository made on
+        # Windows stores gradlew without its executable bit, so the Linux build host would refuse the call.
+        warnings.append("Dockerfile.build calls ./gradlew directly, which a repository made on Windows cannot "
+                        "execute on the host (no executable bit). Regenerate the app (its generator now writes "
+                        "`sh ./gradlew`) and run `npdev host export` again.")
+
+    return {
+        "out": str(out_dir),
+        "target": target_id,
+        "entries": entries,
+        "files": files,
+        "bytes": size,
+        "manifests": manifests,
+        "skipped": sorted(skipped),
+        "warnings": warnings,
+        "secretsCheck": _check_secrets_not_in_git(out_dir, plan),
+    }
 
 
 # ---------------------------------------------------------------------------------------------

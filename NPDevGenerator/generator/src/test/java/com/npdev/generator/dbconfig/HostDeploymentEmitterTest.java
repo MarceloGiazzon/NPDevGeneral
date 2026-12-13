@@ -112,13 +112,24 @@ class HostDeploymentEmitterTest {
         assertTrue(Files.isRegularFile(renderYaml));
         String yaml = Files.readString(renderYaml);
         assertTrue(yaml.contains("dockerfilePath: ./Dockerfile.build"), yaml);
+        // H-1: Render's default plan is `starter`, which is PAID; a free-tier target asks for `free`,
+        // read from hosting-targets.json (`renderPlan`), never a literal in the emitter.
+        assertTrue(yaml.lines().anyMatch(line -> line.trim().equals("plan: free")), yaml);
+        assertFalse(yaml.contains("starter"), "a free-tier target must never ask for a paid plan: " + yaml);
         assertTrue(yaml.contains("SPRING_DATASOURCE_URL"), yaml);
         assertTrue(yaml.contains("sync: false"), "a you-sourced var must not be baked a literal value: " + yaml);
+        // Hosting analysis 2026-12-13: 0.1 CPU makes JVM start-up CPU-bound, so a free-tier target sets its own
+        // JAVA_TOOL_OPTIONS; the value REPLACES the Dockerfile's, so it repeats the Dockerfile's options.
+        assertTrue(yaml.contains("- key: JAVA_TOOL_OPTIONS"), yaml);
+        assertTrue(yaml.contains("-XX:TieredStopAtLevel=1"), yaml);
+        assertTrue(yaml.contains("-XX:MaxRAMPercentage=65"), yaml);
 
         Path envExample = appRoot.resolve(".env.render-neon.example");
         assertTrue(Files.isRegularFile(envExample));
         String env = Files.readString(envExample);
         assertTrue(env.contains("SPRING_PROFILES_ACTIVE=prod,postgres"), env);
+        assertTrue(env.contains("JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError -Xss256k "
+                + "-XX:TieredStopAtLevel=1"), env);
         // write()'s platform line-ending conversion (System.lineSeparator(), matching every other
         // emitter's own write() helper) means this must not assume a literal LF -- check the LINE
         // itself, not a raw "KEY=\n" substring.
@@ -140,7 +151,76 @@ class HostDeploymentEmitterTest {
         assertTrue(Files.isRegularFile(koyebYaml));
         String yaml = Files.readString(koyebYaml);
         assertTrue(yaml.contains("dockerfilePath") || yaml.contains("koyeb"), yaml);
+        assertTrue(yaml.contains("- name: JAVA_TOOL_OPTIONS"), yaml);
+        assertTrue(yaml.contains("-XX:TieredStopAtLevel=1"), yaml);
+        assertTrue(yaml.contains("does not pick this file up"), "the sheet must say Koyeb does not read it: " + yaml);
         assertTrue(Files.isRegularFile(appRoot.resolve(".env.koyeb-tidb.example")));
+    }
+
+    /**
+     * Owner decision D20 (2026-12-13): a manifest for a target that sleeps says so right under its first line, in
+     * the SAME words the CLI's {@code npdev_host.demo_lines} writes (NPDevCli/tests/test_host_target_facts.py asserts
+     * the same three lines word for word; twin-pair rule {@code host-demo-wake-measurement}).
+     */
+    private static void assertDemonstrationHeader(String yaml, int sleepsAfterMin) {
+        java.util.List<String> lines = yaml.lines().toList();
+        assertTrue(lines.get(0).startsWith("# Hosting (H13): generated for target"), yaml);
+        assertEquals("# Demonstration, not production: this host puts the app to sleep after " + sleepsAfterMin
+                + " minutes without traffic.", lines.get(1), yaml);
+        assertEquals("# The first visit after that waits about 4 minutes (247 seconds) for the app to start.",
+                lines.get(2), yaml);
+        assertEquals("# Measured once on 2026-12-13 in a container limited to 0.1 CPU and 512 MB, "
+                + "not on the provider itself.", lines.get(3), yaml);
+    }
+
+    @Test
+    void renderYamlHeaderSaysTheHostIsADemonstrationWithTheMeasuredWakeTime(@TempDir Path tempDir) throws Exception {
+        for (String targetId : new String[] {"render-neon", "render-h2"}) {
+            Path definitionDir = Files.createDirectories(tempDir.resolve(targetId + "-src"));
+            Path appRoot = tempDir.resolve(targetId + "-app");
+            GeneratedDatabasePlan plan = loadPlan(definitionDir, "render-neon".equals(targetId) ? "Postgres" : "H2Server");
+            writeHostDefinition(definitionDir, 3, targetId);
+            Path hostPlanPath = new HostPlanEmitter().emit(null, null, appRoot, plan);
+
+            new HostDeploymentEmitter().emit(null, appRoot, plan, hostPlanPath);
+
+            assertDemonstrationHeader(Files.readString(appRoot.resolve("render.yaml")), 15);
+        }
+    }
+
+    @Test
+    void koyebYamlHeaderSaysTheHostIsADemonstrationWithTheMeasuredWakeTime(@TempDir Path tempDir) throws Exception {
+        Path definitionDir = Files.createDirectories(tempDir.resolve("src"));
+        Path appRoot = tempDir.resolve("app");
+        GeneratedDatabasePlan plan = loadPlan(definitionDir, "MySQL");
+        writeHostDefinition(definitionDir, 3, "koyeb-tidb");
+        Path hostPlanPath = new HostPlanEmitter().emit(null, null, appRoot, plan);
+
+        new HostDeploymentEmitter().emit(null, appRoot, plan, hostPlanPath);
+
+        String yaml = Files.readString(appRoot.resolve("koyeb.yaml"));
+        assertDemonstrationHeader(yaml, 60);
+        assertTrue(yaml.contains("does not pick this file up"), "the reference-sheet note must stay: " + yaml);
+    }
+
+    @Test
+    void aTargetThatNeverSleepsHasNoDemonstrationLinesAndAnUnmeasuredOneSaysSo() {
+        assertTrue(HostDeploymentEmitter.demoLines(HostTargetProfiles.of("vps").orElseThrow()).isEmpty());
+        HostTargetProfile unmeasured = new HostTargetProfile("x", "x", 3, null, 512, 30, "ephemeral", false, null,
+                true, true, null, "demo-only", java.util.List.of(), null, null, null);
+        assertEquals(java.util.List.of(
+                "Demonstration, not production: this host puts the app to sleep after 30 minutes without traffic.",
+                "Nobody has measured how long the first visit after that waits for the app to start."),
+                HostDeploymentEmitter.demoLines(unmeasured));
+    }
+
+    @Test
+    void wakeMinutesRoundsHalfAMinuteUpAndNeverBelowOne() {
+        // Same table as test_wake_minutes_rounds_half_a_minute_up_like_java_and_javascript (Python twin).
+        int[][] cases = {{10, 1}, {29, 1}, {30, 1}, {89, 1}, {90, 2}, {150, 3}, {247, 4}, {270, 5}};
+        for (int[] c : cases) {
+            assertEquals(c[1], HostDeploymentEmitter.wakeMinutes(c[0]), "seconds=" + c[0]);
+        }
     }
 
     @Test

@@ -254,7 +254,8 @@ class StaticPagesFixtureTest(unittest.TestCase):
         doc = json.loads((hosting_static_dir / "host-plan.json").read_bytes().decode("utf-8"))
         self.assertEqual("npdev-hosting-page.v1", doc["schemaVersion"])
         self.assertEqual("render-neon", doc["plan"]["target"])
-        self.assertEqual(12, len(doc["findings"]))
+        self.assertEqual(13, len(doc["findings"]))
+        self.assertIn("secrets-not-in-git", {f["id"] for f in doc["findings"]})
         self.assertTrue(any(t["id"] == "render-neon" for t in doc["targets"]))
 
     def test_hosting_page_degrades_gracefully_with_no_definition_yet(self):

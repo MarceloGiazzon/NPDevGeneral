@@ -12,3 +12,16 @@ runtime-data/
 *.bak
 *.iml
 npdev-build-info.properties
+
+# Secrets and per-app state never go to Git (npdev host check --fix keeps these lines).
+# Regeneration spares exactly secrets/, data/ and logs/; the .env files and the super-user key are
+# the other places a key lands. Twin of _GITIGNORE_SECRET_LINES in NPDevCli/npdev_host.py (twin-pair
+# rule app-gitignore-keeps-secrets-out). Negations come last: git applies the last matching pattern.
+/secrets/
+/data/
+/logs/
+/.env
+/.env.*
+!/.env.example
+!/.env.*.example
+SUPER_USER_KEY.txt

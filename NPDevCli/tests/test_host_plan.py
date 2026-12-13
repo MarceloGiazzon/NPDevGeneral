@@ -232,6 +232,23 @@ class RequiredEnvTest(unittest.TestCase):
         # must be supplied, not left to the issued-by-default path (P5).
         self.assertIn("NPDEV_SUPERUSER_BOOTSTRAPKEYHASH", env)
 
+    def test_a_free_host_target_carries_its_own_jvm_options_and_the_others_do_not(self):
+        # Hosting analysis 2026-12-13: 0.1 CPU makes JVM start-up CPU-bound, so the free-tier targets set
+        # JAVA_TOOL_OPTIONS in the host plan (Dockerfile's options + C1 only); a VPS or a tunnel leaves the
+        # Dockerfile's own default alone. Twin: HostPlanEmitter.requiredEnv.
+        env = npdev_host.required_env(self._postgres_managed_plan())
+        self.assertEqual(env["JAVA_TOOL_OPTIONS"]["source"], "npdev")
+        value = env["JAVA_TOOL_OPTIONS"]["value"]
+        self.assertIn("-XX:TieredStopAtLevel=1", value)
+        for option in ("-XX:MaxRAMPercentage=65", "-XX:+ExitOnOutOfMemoryError", "-Xss256k"):
+            self.assertIn(option, value, "the host's value REPLACES the Dockerfile's, so it must repeat its options")
+        for target_id in ("render-h2", "koyeb-tidb"):
+            plan = {**self._postgres_managed_plan(), "target": target_id}
+            self.assertIn("-XX:TieredStopAtLevel=1", npdev_host.required_env(plan)["JAVA_TOOL_OPTIONS"]["value"])
+        for target_id in ("vps", "cloudflared", "ngrok", "shared-ingress"):
+            plan = {**self._postgres_managed_plan(), "target": target_id}
+            self.assertNotIn("JAVA_TOOL_OPTIONS", npdev_host.required_env(plan), target_id)
+
     def test_no_env_var_names_gain_an_underscore_the_property_does_not_have(self):
         # LANDMINES #4: the hyphen is STRIPPED, never turned into an underscore.
         env = npdev_host.required_env(self._postgres_managed_plan())

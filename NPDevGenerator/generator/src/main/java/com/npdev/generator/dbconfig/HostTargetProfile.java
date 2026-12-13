@@ -27,8 +27,19 @@ public record HostTargetProfile(
         boolean needsAccount,
         String needsBinary,
         String fit,
-        List<String> caveats
+        List<String> caveats,
+        String renderPlan,
+        String jvmOptions,
+        WakeMeasurement wakeMeasurement
 ) {
+    /**
+     * How long the first visit after a sleep waited for the app to start, as NPDev measured it (owner decision
+     * D20): {@code wakeMeasurement} on the targets that sleep in {@code hosting-targets.json}. It is NPDev's own
+     * measurement, not a fact read on the provider's pages, so it lives outside {@code verification}.
+     */
+    public record WakeMeasurement(int seconds, int runs, String measuredAt, String conditions) {
+    }
+
     /** Whether this app's own baked-in engine satisfies the target's requirement (null = any). */
     public boolean engineMatches(String appEngineExternalName) {
         return requiresEngine == null || requiresEngine.equals(appEngineExternalName);

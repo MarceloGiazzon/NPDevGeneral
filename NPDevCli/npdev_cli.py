@@ -14737,7 +14737,8 @@ def _prompt_host_target(targets: list, engine: str | None) -> str | None:
             print(f"  {target['id']} -- {target['label']} "
                   f"(needs regeneration: this app's engine is baked in as {engine}, not {requires})")
         else:
-            print(f"  {target['id']} -- {target['label']} ({target.get('fit')})")
+            demo = " -- demonstration, it sleeps" if target.get("sleepsAfterMin") else ""
+            print(f"  {target['id']} -- {target['label']} ({target.get('fit')}){demo}")
     raw = input("target id (blank for none): ").strip()
     return raw or None
 
@@ -14757,6 +14758,8 @@ def _run_host_plan_list_targets(engine: str | None, as_json: bool) -> int:
         mismatch = bool(requires) and requires != engine
         annotated.append({
             **target,
+            **npdev_host.facts_status(target),
+            **npdev_host.demo_status(target),
             "compatible": not mismatch,
             "incompatibleReason": (
                 f"Needs a {requires} app -- this one uses {engine}" if mismatch else None
@@ -14775,7 +14778,13 @@ def _run_host_plan_list_targets(engine: str | None, as_json: bool) -> int:
         if target["incompatibleReason"]:
             print(f"  {target['id']} -- {target['label']} ({target['incompatibleReason']})")
         else:
-            print(f"  {target['id']} -- {target['label']} ({target.get('fit')})")
+            checked = target["factsCheckedAt"]
+            wake = target["wakeSecondsMeasured"]
+            demo = ("demonstration, wakes in about " + (f"{npdev_host.wake_minutes(wake)} min" if wake else "an unmeasured time")
+                    + "; ") if target["demo"] else ""
+            print(f"  {target['id']} -- {target['label']} ({target.get('fit')}; {demo}"
+                  + (f"facts checked {checked}" if checked else "facts not checked")
+                  + (", OLD" if checked and target["factsStale"] else "") + ")")
     return 0
 
 
@@ -14850,18 +14859,30 @@ def run_host_plan(args: argparse.Namespace) -> int:
 
     written_path = npdev_host.write_definition(app_dir, definition)
 
+    chosen_target = next((t for t in targets if t.get("id") == target_id), None) if target_id else None
+    target_facts = npdev_host.facts_status(chosen_target) if chosen_target is not None else None
+    target_demo = npdev_host.demo_status(chosen_target) if chosen_target is not None else None
+
     if as_json:
         print(json.dumps({
             "schemaVersion": "npdev-cli-result.v1", "command": "host plan",
             "ok": True, "path": str(written_path), "definition": definition,
+            **({"targetFacts": target_facts} if target_facts is not None else {}),
+            **({"targetDemo": target_demo} if target_demo is not None else {}),
         }, indent=2))
         return 0
 
     print(f"Wrote {written_path}")
+    if target_facts is not None and (target_facts["factsStale"] or target_facts["unverifiedFacts"]):
+        print(f"Note on {target_id}: {target_facts['factsNote']}")
+    if target_demo is not None and target_demo["demo"]:
+        print(f"Note on {target_id}: {target_demo['demoNote']}")
     print("Next:")
     print(f"  npdev host check --app {args.app}")
     if rung >= 3:
         print(f"  npdev host deploy --app {args.app}")
+        if rung == 3:  # the targets that build from a Git repository: make it from a clean tree, not the app folder
+            print(f"  npdev host export --app {args.app} --out <folder>   (the repository to connect to the host)")
     else:
         print(f"  npdev host share --app {args.app}")
     return 0
@@ -14888,7 +14909,7 @@ _HOST_CHECK_STATUS_LABEL = {"ok": "OK", "warn": "WARN", "fix": "FIX", "unknown":
 
 
 def run_host_check(args: argparse.Namespace) -> int:
-    """`npdev host check` (H6): render the 12-check catalogue (H5); `--fix` applies whatever can
+    """`npdev host check` (H6): render the check catalogue (H5); `--fix` applies whatever can
     be repaired unattended and re-runs the checks so the printed output is the NEW state, never
     the old one. `--target <url>` (H15) runs the separate remote-URL catalogue instead -- a
     deployed app has no local files this process can read."""
@@ -15283,6 +15304,104 @@ def _run_host_deploy_vps(args: argparse.Namespace, app_dir: Path) -> int:
     return 0 if fixes == 0 else 1
 
 
+def _host_engine_mismatch(command: str, engine: str | None, target_id: str, requires: str, as_json: bool) -> int:
+    """The refusal `host deploy` and `host export` share: the app's baked-in database engine is not the
+    one the target needs. Prints the three fix steps, writes nothing, returns the exit code 1."""
+    message = (
+        f"refusing -- engine mismatch.\n\n"
+        f"This app was generated with database.engine={engine!r}. The engine is chosen at "
+        f"generation time; no environment variable, deploy flag, or hosting-platform setting "
+        f"changes it after the fact.\n\n"
+        f"To deploy to {target_id!r} (requires {requires!r}):\n"
+        f"  1. Set database.engine to {requires!r} in db.definition.json.\n"
+        f"  2. Set database.databaseName explicitly -- otherwise every regeneration expects a "
+        f"fresh database and DatabaseIdentityStartupValidator refuses to start.\n"
+        f"  3. Regenerate this app, then run `npdev {command}` again.\n\n"
+        f"nothing was written."
+    )
+    if as_json:
+        print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": command,
+                           "ok": False, "code": "ENGINE_MISMATCH", "detail": message}, indent=2))
+    else:
+        print(f"npdev {command}: {message}", file=sys.stderr)
+    return 1
+
+
+def run_host_export(args: argparse.Namespace) -> int:
+    """`npdev host export` (H-2): write a clean deploy tree -- what Render or Koyeb needs to BUILD this
+    app from a Git repository, and nothing secret -- into `--out`. The app folder's own .gitignore
+    leaves out libs/ and npdev-generated/, which the build needs, so a repository made straight from
+    that folder cannot build; the export carries its own .gitignore that keeps both and keeps the
+    keys out. Same refusals as `host deploy` (no plan, engine mismatch); writes nothing on a refusal."""
+    import npdev_host
+
+    app_dir = Path(args.app).expanduser().resolve()
+    as_json = bool(getattr(args, "json", False))
+
+    definition = npdev_host.read_definition(app_dir)
+    if definition is None:
+        raise CliError(f"no host.definition.json for {app_dir} -- run `npdev host plan --target <id>` first. "
+                       "nothing was written.")
+    resolved_db_plan_path = app_dir / "_ops" / "resolved-db-plan.json"
+    if not resolved_db_plan_path.is_file():
+        raise CliError(f"{app_dir} has not been generated yet (no _ops/resolved-db-plan.json). "
+                       "nothing was written.")
+    engine = read_json(resolved_db_plan_path).get("engine")
+
+    target_id = definition.get("target")
+    if not target_id:
+        raise CliError("host.definition.json names no target -- run `npdev host plan --target "
+                       "<id>` first. nothing was written.")
+    target = next((t for t in npdev_host.load_targets().get("targets", []) if t.get("id") == target_id), None)
+    if target is None:
+        raise CliError(f"unknown target {target_id!r} -- nothing was written.")
+    if target.get("rung") != npdev_host._REPO_BASED_RUNG:
+        raise CliError(f"target {target_id!r} is not built from a Git repository, so there is nothing to export. "
+                       "`host export` is for render-neon, koyeb-tidb and render-h2; a VPS ships with "
+                       "`npdev host deploy --ssh`, a tunnel needs no files. nothing was written.")
+    requires = target.get("requiresEngine")
+    if requires and requires != engine:
+        return _host_engine_mismatch("host export", engine, target_id, requires, as_json)
+
+    plan = _load_or_resolve_host_plan(app_dir)
+    try:
+        report = npdev_host.export_deploy_tree(app_dir, Path(args.out), plan)
+    except npdev_host.ExportError as failure:
+        raise CliError(str(failure)) from None
+
+    if as_json:
+        print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "host export", "ok": True,
+                          **report}, indent=2))
+        return 0
+
+    out = report["out"]
+    print(f"Exported {report['files']} file(s), {report['bytes'] / (1024 * 1024):.1f} MB, for target "
+          f"{target_id} to {out}")
+    print("  " + ", ".join(report["entries"]))
+    if report["skipped"]:
+        print(f"Left out on purpose (secret file names and links), {len(report['skipped'])}: "
+              + ", ".join(report["skipped"][:5]) + (" ..." if len(report["skipped"]) > 5 else ""))
+    check = report["secretsCheck"]
+    if check["status"] != "ok":
+        print(f"WARNING {check['title']}: {check['detail']}")
+    for warning in report["warnings"]:
+        print(f"WARNING {warning}")
+    print()
+    print("Next:")
+    print(f"  1. cd {out}")
+    print("  2. git init               (skip if it is already a repository)")
+    print("  3. git add -A && git status   -- the list must hold no secrets/, .env or SUPER_USER_KEY.txt")
+    print('  4. git commit -m "Deploy tree"  and push it to a PRIVATE repository on GitHub or GitLab')
+    if target_id.startswith("render"):
+        print("  5. https://dashboard.render.com/ -> New -> Blueprint -> pick that repository (render.yaml)")
+    else:
+        print("  5. https://app.koyeb.com/ -> Create service -> GitHub -> that repository, Dockerfile builder, "
+              "Dockerfile.build")
+    print("Then fill in the variables `npdev host deploy` lists as yours to supply. After a regeneration, run "
+          "this command again over the same folder: it refreshes the files and leaves .git alone.")
+    return 0
+
+
 def run_host_deploy(args: argparse.Namespace) -> int:
     """`npdev host deploy` (H14) -- the refusal matters more than the success path. On an
     engine/target mismatch: write NOTHING, exit non-zero, name the three fix steps. On success:
@@ -15319,24 +15438,7 @@ def run_host_deploy(args: argparse.Namespace) -> int:
 
     requires = target.get("requiresEngine")
     if requires and requires != engine:
-        message = (
-            f"refusing -- engine mismatch.\n\n"
-            f"This app was generated with database.engine={engine!r}. The engine is chosen at "
-            f"generation time; no environment variable, deploy flag, or hosting-platform setting "
-            f"changes it after the fact.\n\n"
-            f"To deploy to {target_id!r} (requires {requires!r}):\n"
-            f"  1. Set database.engine to {requires!r} in db.definition.json.\n"
-            f"  2. Set database.databaseName explicitly -- otherwise every regeneration expects a "
-            f"fresh database and DatabaseIdentityStartupValidator refuses to start.\n"
-            f"  3. Regenerate this app, then run `npdev host deploy` again.\n\n"
-            f"nothing was written."
-        )
-        if as_json:
-            print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "host deploy",
-                               "ok": False, "code": "ENGINE_MISMATCH", "detail": message}, indent=2))
-        else:
-            print(f"npdev host deploy: {message}", file=sys.stderr)
-        return 1
+        return _host_engine_mismatch("host deploy", engine, target_id, requires, as_json)
 
     plan = _load_or_resolve_host_plan(app_dir)
     written = [str(p) for p in npdev_host.write_deployment_manifests(app_dir, plan)]
@@ -15348,6 +15450,7 @@ def run_host_deploy(args: argparse.Namespace) -> int:
         print(json.dumps({
             "schemaVersion": "npdev-cli-result.v1", "command": "host deploy", "ok": True,
             "target": target_id, "written": written, "requiredEnv": env,
+            "demo": npdev_host.demo_status(target),
         }, indent=2))
         return 0
 
@@ -15357,6 +15460,9 @@ def run_host_deploy(args: argparse.Namespace) -> int:
             print(f"  {path}")
     else:
         print(f"Target {target_id} needs no deployment manifest (docker-compose.yml already covers it).")
+    demo = npdev_host.demo_status(target)
+    if demo["demo"]:
+        print(demo["demoNote"])
     print()
     print(f"NPDev already resolved {len(npdev_vars)} of {len(env)} variable(s):")
     for name, info in npdev_vars.items():
@@ -15386,7 +15492,9 @@ def _run_host(args: argparse.Namespace) -> int:
         return run_host_keys(args)
     if command == "deploy":
         return run_host_deploy(args)
-    print("usage: npdev host {plan,check,share,down,status,deploy,keys,explain} ...", file=sys.stderr)
+    if command == "export":
+        return run_host_export(args)
+    print("usage: npdev host {plan,check,share,down,status,deploy,export,keys,explain} ...", file=sys.stderr)
     return 2
 
 
@@ -18249,7 +18357,7 @@ def build_parser() -> argparse.ArgumentParser:
     host_status.add_argument("--json", action="store_true")
 
     host_deploy = host_sub.add_parser("deploy",
-        help="Write the deployment manifest for this app's target (render.yaml/fly.toml/koyeb.yaml "
+        help="Write the deployment manifest for this app's target (render.yaml/koyeb.yaml "
              "+ Dockerfile.build + .env.<target>.example). Refuses -- writing nothing -- on an "
              "engine/target mismatch.",
     )
@@ -18265,6 +18373,16 @@ def build_parser() -> argparse.ArgumentParser:
                              help="--ssh only: e-mail for the Let's Encrypt registration.")
     host_deploy.add_argument("--dry-run", dest="dry_run", action="store_true",
                              help="--ssh only: print what would be shipped and run; touch nothing.")
+
+    host_export = host_sub.add_parser("export",
+        help="Write a clean deploy tree (code, Gradle wrapper, libs/npdev-runtime, npdev-generated, "
+             "Dockerfile.build, the target's manifest and its own .gitignore -- nothing secret) to a "
+             "folder you turn into the Git repository Render or Koyeb builds from. Run it again after "
+             "a regeneration: it refreshes the folder and leaves .git alone.",
+    )
+    host_export.add_argument("--app", required=True)
+    host_export.add_argument("--out", required=True, help="the folder to write; new, empty, or a previous export")
+    host_export.add_argument("--json", action="store_true")
 
     host_keys = host_sub.add_parser("keys", help="List, mint or surface the API keys this app accepts.")
     host_keys.add_argument("--app", required=True)

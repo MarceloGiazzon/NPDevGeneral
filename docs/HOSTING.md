@@ -8,12 +8,31 @@ in five rungs. Every rung is a real, usable stopping point — you do not have t
 | 0 | Private — nobody but you can reach it | (default; nothing to do) |
 | 1 | Shared by link — a tunnel; the address changes each time you open one | `cloudflared`, `ngrok` |
 | 2 | Permanent address, your own box — a domain you point at this machine | `shared-ingress` (this box's own Caddy) |
-| 3 | External free tier — a managed platform, usually with real constraints (sleep, no persistent disk) | `render-neon`, `koyeb-tidb`, `render-h2` |
+| 3 | External free tier — a managed platform, usually with real constraints (sleep, no persistent disk). **A demonstration, not production**: every target here sleeps | `render-neon`, `koyeb-tidb`, `render-h2` |
 | 4 | External paid host — no sleep, no cold starts, you administer the machine | `vps` |
 
 Full target facts (required engine, memory ceiling, sleep behaviour, persistent disk, caveats) live
 in `scripts/policy/hosting-targets.json` — read that file, or run `npdev host plan`, rather than
 trusting a table here to stay current.
+
+Those facts are claims about each provider, so every target carries a `verification` block: the
+date someone last read the provider's own pages (`checkedAt`), which pages (`sources`), which fields
+that covered (`verified`) and which nobody has confirmed (`unverified`). `npdev host plan
+--list-targets` shows it per target, and choosing a target prints a note when its facts were never
+checked, are more than 60 days old, or include unconfirmed ones. A target still showing "never
+checked" is a claim to confirm before you rely on it, not a measured fact. `needsCard` is `true` or
+`false` once someone has read the provider's page, and `null` while nobody has.
+
+**A target that sleeps is a demonstration.** The first visit after a sleep waits for the whole boot, and
+at the free tier's 0.1 CPU that boot was measured at about 4 minutes (247 s, one run in a container limited
+to 0.1 CPU and 512 MB, 2026-12-13 — not measured on the provider itself). The rule is mechanical: a target
+with a `sleepsAfterMin` is labelled so, with the `wakeMeasurement` recorded next to it in
+`scripts/policy/hosting-targets.json`. `npdev host plan --list-targets`, the note `npdev host plan` and
+`npdev host deploy` print, and the Manager's Share screen all say it (`demo`, `wakeSecondsMeasured`,
+`demoNote` in the JSON). The generated `render.yaml` and `koyeb.yaml` open with the same three lines
+right under their first line (a demonstration and when it sleeps; the measured wake-up time; how and when
+it was measured), written by both emitters in the same words. A target that does not sleep (`vps`,
+the tunnels, `shared-ingress`) is not labelled and its manifest gets no such lines.
 
 ## The verbs
 
@@ -22,8 +41,10 @@ trusting a table here to stay current.
   `_ops/resolved-db-plan.json` first and refuses — writing nothing — if the app has not been
   generated yet, or if the chosen target's required engine does not match this app's (the engine is
   baked in at generation time; no environment variable changes it).
-- **`npdev host check --app <dir> [--fix]`** — the 12-check catalogue: what would a real user hit
-  right now. Every non-`ok` row states the consequence before the property. `--fix` repairs whatever
+- **`npdev host check --app <dir> [--fix]`** — the check catalogue: what would a real user hit
+  right now (one of the checks, `secrets-not-in-git`, stops your keys reaching a Git repository: the
+  folder's `.gitignore` must keep `secrets/`, `data/`, `logs/`, the `.env` files and
+  `SUPER_USER_KEY.txt` out, and `--fix` adds whatever is missing). Every non-`ok` row states the consequence before the property. `--fix` repairs whatever
   can be repaired unattended, then re-runs the checks so the output is the new state.
 - **`npdev host check --app <dir> --target <url>`** — the same idea against a URL you have already deployed (`--app` is required by the CLI even with `--target`):
   reachability, TLS, whether forwarded headers actually work end to end, whether health details
@@ -41,6 +62,27 @@ trusting a table here to stay current.
   (`render.yaml`/`koyeb.yaml` + `.env.<target>.example`). Refuses — writing nothing — on an
   engine/target mismatch, naming the three fix steps. On success, prints the split: which variables
   NPDev already resolved, and which the operator must supply.
+  On Render the manifest asks for the `free` plan (the target's `renderPlan` in
+  `scripts/policy/hosting-targets.json`); Render's own default, `starter`, is paid.
+  `koyeb.yaml` is different: Koyeb's documentation names no such file that it reads from a repository
+  (checked 2026-12-13), so it is NPDev's reference sheet of the values to type into Koyeb's control panel
+  or to pass to `koyeb app init`, and its first lines say so.
+  On the free-tier targets (`render-neon`, `render-h2`, `koyeb-tidb`) the plan also sets
+  `JAVA_TOOL_OPTIONS` (the target's `jvmOptions`): the Dockerfile's own options plus
+  `-XX:TieredStopAtLevel=1`, because a free host gives 0.1 CPU and the JVM's start-up is CPU-bound
+  there. Measured in a container limited to 0.1 CPU and 512 MB: the app answered after about 4
+  minutes and used about 240 MB (one run, 2026-12-13); a wake-up from sleep pays that boot again.
+  The value replaces the Dockerfile's, so it repeats the Dockerfile's options. A VPS and the tunnels
+  keep the Dockerfile's default.
+- **`npdev host export --app <dir> --out <folder>`** — for the targets that build from a Git
+  repository (`render-neon`, `koyeb-tidb`, `render-h2`): writes a clean deploy tree into `<folder>`
+  — the Gradle files and wrapper, `src/`, `libs/npdev-runtime/`, `npdev-generated/`,
+  `Dockerfile.build`, the target's manifest and its own `.gitignore` — and nothing secret. Make the
+  repository from **that folder**, not from the app folder: the app folder's `.gitignore` leaves out
+  `libs/` and `npdev-generated/`, which the host's build needs, so a repository made straight from it
+  cannot build. The copy is an allowlist, so `secrets/`, `data/`, `logs/`, `_ops/`, the `.env` files
+  and `SUPER_USER_KEY.txt` are never in it. Run it again after a regeneration over the same folder: it
+  refreshes the files and leaves `.git` alone. Same refusals as `deploy`; use a private repository.
 - **`npdev host deploy --app <dir> --ssh user@host [--domain d --acme-email e] [--dry-run]`** — the
   `vps` target in one command: ships the built app to your own Linux server and starts it behind
   HTTPS (see "Deploying to your own server" below). No `npdev host plan` step needed.
@@ -96,6 +138,36 @@ Prerequisites:
 - for `--domain`: a DNS A record pointing at the server, and ports 80 and 443 open to the internet
   (Caddy obtains the Let's Encrypt certificate itself; `--domain` and `--acme-email` go together).
   Without them the proxy serves a self-signed certificate on :443.
+
+### First time on an Oracle Cloud Always Free VM
+
+The free Ampere A1 allowance (2 OCPU, 12 GB in total, ARM64) is the always-on host this rung was designed
+around. The steps below come from Oracle's and Docker's own pages, read on 2026-12-13
+([Oracle: enabling network traffic to Ubuntu images](https://blogs.oracle.com/developers/enabling-network-traffic-to-ubuntu-images-in-oracle-cloud-infrastructure),
+[Oracle: create a web server on a compute instance](https://docs.oracle.com/en/learn/lab_compute_instance/index.html),
+[Docker: install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/)).
+**They have not been run on a real VM yet**: the first real deploy is the proof (hosting plan, step 5), and
+whatever it finds replaces this text.
+
+1. Create the instance on the Ampere A1 shape with an Ubuntu image and your SSH public key, then
+   `ssh <user>@<public-ip>` once by hand to accept the host key.
+2. **Open the cloud network.** Add ingress rules for TCP 80 and 443 (source `0.0.0.0/0`) to the security
+   list or network security group of the instance's subnet.
+3. **Open the machine's own firewall.** Ubuntu images on Oracle do not use UFW: the ports are opened in
+   `iptables` (`/etc/iptables/rules.v4`), and the default rules end with a REJECT, so a new ACCEPT rule
+   placed after it is ignored. Put the 80 and 443 rules above it and make them persistent. Both layers
+   must allow the traffic; the error from a blocked one ("no route to host") does not say which.
+4. **Install Docker Engine and the Compose plugin** from Docker's apt repository (it picks the arm64
+   packages by itself), removing a distribution `docker.io` first if there is one, and check
+   `docker compose version`. The user that runs `npdev host deploy --ssh` must be able to run `docker`
+   without `sudo` (add it to the `docker` group and log in again).
+5. From your machine: `npdev host deploy --app <dir> --ssh <user>@<public-ip> --dry-run` shows what would
+   ship and the exact `ssh` command; run it again without `--dry-run`, with `--domain` and
+   `--acme-email` once a DNS A record points at the VM.
+6. `npdev host check --app <dir> --target https://<domain>` is the outside check.
+
+Oracle reclaims an Always Free instance it considers idle (see the `vps` target's caveats in
+`scripts/policy/hosting-targets.json`): a real app that gets visitors is not idle, an empty one may be.
 
 The server's `.env` is created **once**, with a random API key (`NPDEV_AUTH_APIKEYS`) and database
 password, plus `NPDEV_PUBLIC_HOST`/`NPDEV_ACME_EMAIL` when given. A copy is saved locally at

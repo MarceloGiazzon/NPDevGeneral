@@ -72,7 +72,21 @@ public final class HostTargetProfiles {
                 node.path("needsAccount").asBoolean(false),
                 text(node, "needsBinary"),
                 node.path("fit").asText(),
-                stringList(node.path("caveats")));
+                stringList(node.path("caveats")),
+                text(node, "renderPlan"),
+                text(node, "jvmOptions"),
+                wakeMeasurement(node.path("wakeMeasurement")));
+    }
+
+    private static HostTargetProfile.WakeMeasurement wakeMeasurement(JsonNode node) {
+        if (node == null || !node.isObject() || !node.hasNonNull("seconds")) {
+            return null;
+        }
+        return new HostTargetProfile.WakeMeasurement(
+                node.path("seconds").asInt(),
+                node.path("runs").asInt(1),
+                text(node, "measuredAt"),
+                text(node, "conditions"));
     }
 
     private static String text(JsonNode node, String field) {

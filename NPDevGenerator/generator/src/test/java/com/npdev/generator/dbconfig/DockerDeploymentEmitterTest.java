@@ -64,6 +64,24 @@ class DockerDeploymentEmitterTest {
     }
 
     @Test
+    void selfBuildingDockerfileRunsGradlewThroughShSoAWindowsMadeRepositoryStillBuilds(@TempDir Path tempDir)
+            throws Exception {
+        GeneratedDatabasePlan plan = loadPlan(tempDir, "Postgres", 5432);
+        Path appRoot = tempDir.resolve("app");
+
+        new DockerDeploymentEmitter().emit(null, appRoot, plan);
+
+        // Hosting analysis H-2: `git add` on NTFS records gradlew as mode 100644, so the Linux build
+        // host (Render, Koyeb) answers "permission denied" to a direct `./gradlew`. `sh ./gradlew`
+        // needs no executable bit.
+        String dockerfile = Files.readString(appRoot.resolve("Dockerfile.build"));
+        assertTrue(dockerfile.lines().anyMatch(line -> line.equals("RUN sh ./gradlew --no-daemon bootJar")),
+                dockerfile);
+        assertFalse(dockerfile.lines().anyMatch(line -> line.startsWith("RUN ./gradlew")),
+                "a direct ./gradlew needs the executable bit a Windows-made repository lacks: " + dockerfile);
+    }
+
+    @Test
     void mySqlBackupAndRestoreUseTheMySqlClientToolsAgainstTheDatabaseService(@TempDir Path tempDir) throws Exception {
         GeneratedDatabasePlan plan = loadPlan(tempDir, "MySQL", 3306);
         Path appRoot = tempDir.resolve("app");

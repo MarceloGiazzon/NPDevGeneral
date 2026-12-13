@@ -1,6 +1,6 @@
 {
   "schemaVersion": "npdev-hosting-targets.v1",
-  "_comment": "Facts about each hosting target, as data. The CLI states these verbatim at the moment of choosing, so the user learns the trade-off before committing rather than discovering it as a mystery timeout. Never restate any of this in prose -- scripts in this repo may not read Markdown, and a second copy would drift. `caveats` are shown to the user word-for-word.",
+  "_comment": "Facts about each hosting target, as data. The CLI states these verbatim at the moment of choosing, so the user learns the trade-off before committing rather than discovering it as a mystery timeout. Never restate any of this in prose -- scripts in this repo may not read Markdown, and a second copy would drift. `caveats` are shown to the user word-for-word. `needsCard` is true or false once someone has read the provider's own page, null while nobody has. `jvmOptions` (free-tier hosts only) is the JAVA_TOOL_OPTIONS the host plan sets for that target instead of the Dockerfile's default: the Dockerfile's own options plus -XX:TieredStopAtLevel=1, because start-up on 0.1 CPU is CPU-bound. `verification` says what was checked: `checkedAt` (ISO date, null when never), `sources` (the pages read), `verified` and `unverified` (field names of that target), `note` (the scope, when it is narrower than the target). A fact in `unverified` is a claim nobody has confirmed against the world, and the CLI says so; a `checkedAt` more than 60 days old makes it ask for a new check (npdev_host.facts_status).",
   "targets": [
     {
       "id": "cloudflared",
@@ -14,13 +14,28 @@
       "injectsPortVar": null,
       "terminatesTls": true,
       "needsAccount": false,
+      "needsCard": false,
       "needsBinary": "cloudflared",
       "fit": "good",
       "caveats": [
         "The link is public the moment it opens -- anyone who has it can reach the app, so the API key is the only thing between a stranger and your data.",
         "The address changes every time you run it. For a stable one you need a Cloudflare account and a named tunnel.",
-        "It ends when you stop it or the machine sleeps."
-      ]
+        "It ends when you stop it or the machine sleeps.",
+        "Cloudflare calls quick tunnels a testing tool: no uptime guarantee, at most 200 requests in flight at once (more get a 429) and no Server-Sent Events. The app's live updates (/api/live) use Server-Sent Events, so they may not arrive through the tunnel (not tested here)."
+      ],
+      "verification": {
+        "checkedAt": "2026-12-13",
+        "sources": [
+          "https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/"
+        ],
+        "verified": [
+          "needsAccount",
+          "needsCard",
+          "caveats"
+        ],
+        "unverified": [],
+        "note": "Quick tunnels were read on Cloudflare's own page: no account or domain, a new hostname each run, no uptime guarantee, 200 requests in flight, no Server-Sent Events. The page never mentions a card; needsCard is false because there is no account to attach one to. The sentence about /api/live is NPDev's own reading of that limit, not tested through a tunnel."
+      }
     },
     {
       "id": "ngrok",
@@ -34,13 +49,30 @@
       "injectsPortVar": null,
       "terminatesTls": true,
       "needsAccount": true,
+      "needsCard": false,
       "needsBinary": "ngrok",
       "fit": "good",
       "caveats": [
         "Needs a free account and an auth token before the first run.",
         "Inspect every request that arrives at http://127.0.0.1:4040 -- useful when a webhook is not behaving.",
-        "The free plan shows an interstitial page to first-time visitors."
-      ]
+        "The free plan shows an interstitial page to first-time visitors.",
+        "The free plan includes 1 GB of data out and 20,000 HTTP requests a month, with one fixed dev domain."
+      ],
+      "verification": {
+        "checkedAt": "2026-12-13",
+        "sources": [
+          "https://ngrok.com/docs/pricing-limits/free-plan-limits/",
+          "https://ngrok.com/pricing"
+        ],
+        "verified": [
+          "needsCard"
+        ],
+        "unverified": [
+          "needsAccount",
+          "caveats"
+        ],
+        "note": "ngrok's limits page says the free plan 'needs no credit card'; the pricing page adds that TCP endpoints need card verification, which NPDev does not use, and calls the free plan a US$ 5 one-time credit. The interstitial page and the monthly limits were read there. That an account is needed is implied (the dev domain is 'tied to your account'), never stated outright, and the 127.0.0.1:4040 inspector sentence was not read."
+      }
     },
     {
       "id": "shared-ingress",
@@ -54,13 +86,24 @@
       "injectsPortVar": null,
       "terminatesTls": true,
       "needsAccount": false,
+      "needsCard": null,
       "needsBinary": "caddy",
       "fit": "good",
       "caveats": [
         "You need a domain whose DNS points at this machine, and ports 80 and 443 reachable from outside.",
         "Caddy obtains a real certificate automatically once a real hostname replaces ':443'. Until then it issues its own, which browsers will warn about.",
         "Uptime and backups are yours. Nothing restarts this app if the machine reboots unless you installed the service (_ops/Install-Service.ps1)."
-      ]
+      ],
+      "verification": {
+        "checkedAt": null,
+        "sources": [],
+        "verified": [],
+        "unverified": [
+          "needsAccount",
+          "needsCard",
+          "caveats"
+        ]
+      }
     },
     {
       "id": "render-neon",
@@ -70,19 +113,44 @@
       "appMemoryMb": 512,
       "sleepsAfterMin": 15,
       "databaseKind": "managed",
-      "databaseFreeStorageGb": 0.5,
+      "databaseFreeStorageGb": 1,
+      "wakeMeasurement": {"seconds": 247, "runs": 1, "measuredAt": "2026-12-13", "conditions": "in a container limited to 0.1 CPU and 512 MB, not on the provider itself"},
+      "renderPlan": "free",
+      "jvmOptions": "-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError -Xss256k -XX:TieredStopAtLevel=1",
       "persistentDisk": false,
       "injectsPortVar": "PORT",
       "terminatesTls": true,
       "needsAccount": true,
+      "needsCard": null,
       "needsBinary": null,
       "fit": "workable",
       "caveats": [
         "The app must have been generated with db.engine: Postgres. The engine is baked in at generation time and no environment variable changes it.",
         "The container sleeps after 15 minutes idle. Waking it costs a cold start, and this app runs schema lifecycle on every boot -- budget noticeably longer than a plain Spring app.",
         "There is no persistent disk. Set NPDEV_SUPERUSER_BOOTSTRAPKEYHASH so the ControlPanel key does not depend on a file surviving.",
-        "Set database.databaseName explicitly in db.definition.json, or every regeneration expects a brand-new database and startup refuses."
-      ]
+        "Set database.databaseName explicitly in db.definition.json, or every regeneration expects a brand-new database and startup refuses.",
+        "Neon's free database also pauses after 5 minutes without queries (it cannot be turned off), so the first request after a pause waits for it too. The free plan gives 100 compute-unit hours a month per project."
+      ],
+      "verification": {
+        "checkedAt": "2026-12-13",
+        "sources": [
+          "https://render.com/docs/free",
+          "https://render.com/pricing",
+          "https://neon.com/docs/introduction/plans"
+        ],
+        "verified": [
+          "appMemoryMb",
+          "sleepsAfterMin",
+          "databaseFreeStorageGb",
+          "renderPlan",
+          "persistentDisk"
+        ],
+        "unverified": [
+          "needsCard",
+          "caveats"
+        ],
+        "note": "Render's free instance (512 MB, 0.1 CPU, spins down after 15 minutes without traffic, about a minute to wake by Render's own count, ephemeral filesystem, plan name free) and Neon's free plan (1 GB per project, scale to zero after 5 minutes, 100 compute-unit hours a month) were read on their own pages. Neither page says a card is required, so needsCard stays unknown. The caveats about this app itself were not checked against any provider page, and Render's wait before it fails a deploy for a port that never opens is not stated in its docs."
+      }
     },
     {
       "id": "koyeb-tidb",
@@ -90,21 +158,46 @@
       "rung": 3,
       "requiresEngine": "MySQL",
       "appMemoryMb": 512,
-      "sleepsAfterMin": 15,
+      "sleepsAfterMin": 60,
+      "wakeMeasurement": {"seconds": 247, "runs": 1, "measuredAt": "2026-12-13", "conditions": "in a container limited to 0.1 CPU and 512 MB, not on the provider itself"},
       "databaseKind": "managed",
       "databaseFreeStorageGb": 5,
+      "jvmOptions": "-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError -Xss256k -XX:TieredStopAtLevel=1",
       "persistentDisk": false,
       "injectsPortVar": "PORT",
       "terminatesTls": true,
       "needsAccount": true,
+      "needsCard": true,
       "needsBinary": null,
       "fit": "workable",
       "caveats": [
         "The app must have been generated with db.engine: MySQL.",
         "More database storage than Render + Neon, less CPU (0.1 vCPU) -- boot is slower, steady-state is fine.",
         "utf8mb4 is not optional on MySQL. The emitted .env already carries this; do not override the charset.",
-        "No persistent disk -- same super-user key caveat as Render."
-      ]
+        "No persistent disk -- same super-user key caveat as Render.",
+        "The free instance sleeps after 1 hour without traffic, and that period cannot be changed: free instances take no custom scaling configuration.",
+        "Koyeb asks for a credit card at sign-up. It places a US$ 29 pre-authorization hold on it (gone at once or after 7 to 21 days, depending on your bank) and then charges the pro-rated amount of the plan you pick. The Starter plan charges only for what you use beyond the free instance."
+      ],
+      "verification": {
+        "checkedAt": "2026-12-13",
+        "sources": [
+          "https://www.koyeb.com/docs/reference/instances",
+          "https://www.koyeb.com/docs/faqs/pricing",
+          "https://www.koyeb.com/docs/run-and-scale/scale-to-zero",
+          "https://www.koyeb.com/docs/build-and-deploy/deploy-with-git",
+          "https://www.koyeb.com/docs/build-and-deploy/config-files"
+        ],
+        "verified": [
+          "appMemoryMb",
+          "sleepsAfterMin",
+          "needsCard",
+          "persistentDisk"
+        ],
+        "unverified": [
+          "databaseFreeStorageGb"
+        ],
+        "note": "The free instance (size, sleep, no volumes), the card and the billing at sign-up were read on Koyeb's own pages. The TiDB free storage figure and the TiDB caveats were not. Koyeb's documentation names no koyeb.yaml that it reads from a repository (its Git deploy page names only a Procfile and a .koyebignore), so the koyeb.yaml NPDev writes is a reference sheet for the control panel or the CLI flags, not a file Koyeb picks up. Koyeb lists scale to zero as a public preview."
+      }
     },
     {
       "id": "render-h2",
@@ -114,17 +207,39 @@
       "appMemoryMb": 512,
       "sleepsAfterMin": 15,
       "databaseKind": "ephemeral",
+      "wakeMeasurement": {"seconds": 247, "runs": 1, "measuredAt": "2026-12-13", "conditions": "in a container limited to 0.1 CPU and 512 MB, not on the provider itself"},
+      "renderPlan": "free",
+      "jvmOptions": "-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError -Xss256k -XX:TieredStopAtLevel=1",
       "persistentDisk": false,
       "injectsPortVar": "PORT",
       "terminatesTls": true,
       "needsAccount": true,
+      "needsCard": null,
       "needsBinary": null,
       "fit": "demo-only",
       "caveats": [
         "Everything written to this app is erased when the container restarts or wakes from sleep. Not some of it -- all of it.",
         "The ControlPanel super-user key is erased with it, so set NPDEV_SUPERUSER_BOOTSTRAPKEYHASH or you will be locked out.",
         "Fine for showing someone the shape of an app. Never for anything a person will type real work into."
-      ]
+      ],
+      "verification": {
+        "checkedAt": "2026-12-13",
+        "sources": [
+          "https://render.com/docs/free",
+          "https://render.com/pricing"
+        ],
+        "verified": [
+          "appMemoryMb",
+          "sleepsAfterMin",
+          "renderPlan",
+          "persistentDisk"
+        ],
+        "unverified": [
+          "needsCard",
+          "caveats"
+        ],
+        "note": "Render's free instance (512 MB, 0.1 CPU, spins down after 15 minutes without traffic, ephemeral filesystem, plan name free) was read on Render's own pages. They do not say a card is required, so needsCard stays unknown. The caveats about this app itself were not checked against any provider page."
+      }
     },
     {
       "id": "vps",
@@ -138,13 +253,30 @@
       "injectsPortVar": null,
       "terminatesTls": true,
       "needsAccount": true,
+      "needsCard": true,
       "needsBinary": "docker",
       "fit": "good",
       "caveats": [
         "The docker-compose.yml NPDev already emits IS this deployment -- app, database, healthchecks, log caps, optional backup and observability profiles.",
         "No sleep and no cold starts, so the per-boot schema lifecycle stops mattering.",
-        "You administer the machine: updates, certificates and backups are yours. The emitted backup profile handles the database; nothing handles the host."
-      ]
+        "You administer the machine: updates, certificates and backups are yours. The emitted backup profile handles the database; nothing handles the host.",
+        "Oracle Cloud Always Free: the Ampere A1 allowance is 2 OCPU and 12 GB of memory in total, split across instances as you like.",
+        "Oracle Cloud reclaims an instance it deems idle: over 7 days, CPU 95th percentile below 20% and network below 20% and, on A1 shapes only, memory below 20%.",
+        "Oracle Cloud sign-up takes credit cards and debit cards that work like credit cards. It does not take debit cards that need a PIN, single-use virtual cards or prepaid cards."
+      ],
+      "verification": {
+        "checkedAt": "2026-12-13",
+        "sources": [
+          "https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm",
+          "https://www.oracle.com/cloud/free/faq/",
+          "https://raw.githubusercontent.com/docker-library/official-images/master/library/eclipse-temurin"
+        ],
+        "verified": [
+          "needsCard"
+        ],
+        "unverified": [],
+        "note": "The Oracle Cloud Always Free caveats and the sign-up card were read on Oracle's own pages. A VPS from another provider was not checked. The Alpine images the generated Dockerfiles use (eclipse-temurin 21-jre-alpine and 21-jdk-alpine) list amd64 and arm64v8 in docker-library/official-images, so the Ampere A1 (ARM64) can pull them; that was read in the list, not by pulling an image."
+      }
     }
   ]
 }

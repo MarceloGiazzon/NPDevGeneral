@@ -199,6 +199,20 @@ public final class HostPlanEmitter {
                     + "Mint the hash with `npdev admin hash-key`.");
         }
 
+        // Hosting analysis 2026-12-13: a free host gives 0.1 CPU and the JVM's start-up is CPU-bound
+        // there. The host plan carries this target's own JAVA_TOOL_OPTIONS (Dockerfile's options + C1
+        // only). Twin: npdev_host.required_env (Python) -- same key order, same text.
+        if (target.isPresent() && target.get().jvmOptions() != null) {
+            ObjectNode entry = env.putObject("JAVA_TOOL_OPTIONS");
+            entry.put("value", target.get().jvmOptions());
+            entry.put("source", "npdev");
+            entry.put("why", "A free host gives this app 0.1 CPU and starting the JVM is CPU-bound there. The "
+                    + "Dockerfile's own JVM options plus -XX:TieredStopAtLevel=1 cut start-up CPU by "
+                    + "about 45% in NPDev's measurement (native, 9 boots); in a container limited to "
+                    + "0.1 CPU and 512 MB the app answered after about 4 minutes. Peak throughput once "
+                    + "warm is lower; that was not measured.");
+        }
+
         return env;
     }
 

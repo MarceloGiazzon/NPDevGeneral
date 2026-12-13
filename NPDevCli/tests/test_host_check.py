@@ -1,4 +1,4 @@
-"""Tests for npdev_host.run_checks -- the 12-check catalogue (NPDEV_HOST plan, H5).
+"""Tests for npdev_host.run_checks -- the 13-check catalogue (NPDEV_HOST plan, H5, plus secrets-not-in-git).
 
 One case per check id: a fixture that is wrong must report `fix` (or `warn` for the two checks
 that are not machine-fixable), and a fixture that is right must report `ok`. Reuses
@@ -10,7 +10,9 @@ tiny local HTTP/TCP server for the duration of one test rather than mocking prob
 from __future__ import annotations
 
 import json
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -372,6 +374,172 @@ class TunnelBinaryTest(unittest.TestCase):
             findings = _findings_by_id(npdev_host.run_checks(
                 app_dir, plan=_local_plan(reachable_kind="tunnel", provider="python")))
             self.assertEqual(findings["tunnel-binary"]["status"], "ok")
+
+
+# The 14 lines NPDevRuntimeHost/.gitignore had until 2026-12-13: nothing about secrets/, data/, logs/ or .env.
+_GITIGNORE_BEFORE_H3 = (".gradle/\n.idea/\nbuild/\nlibs/\nout/\ntarget/\nnpdev-generated/\nnpdev-meta/\n"
+                        "runtime-data/\n*.log\n*.tmp\n*.bak\n*.iml\nnpdev-build-info.properties\n")
+_REPO_BASED_PLAN = dict(target="render-neon", engine="Postgres")  # rung 3: the host builds from a Git repository
+_GIT = shutil.which("git")
+
+
+def _git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=True)
+    return done.stdout.decode("utf-8", errors="replace")
+
+
+def _add_all_would_take(repo: Path) -> set[str]:
+    """What `git add -A` would put into the repository right now, as app-relative paths."""
+    out = _git(repo, "ls-files", "-z", "--others", "--exclude-standard")
+    return {p for p in out.split("\0") if p}
+
+
+def _write_secret_files(app_dir: Path) -> None:
+    _write_text(app_dir / "secrets" / "api-key.env", "NPDEV_API_KEY=not-a-real-key\n")
+    _write_text(app_dir / ".env", "NPDEV_API_KEY=not-a-real-key\n")
+    _write_text(app_dir / "SUPER_USER_KEY.txt", "not-a-real-key\n")
+    _write_text(app_dir / "_ops" / "SUPER_USER_KEY.txt", "not-a-real-key\n")
+    _write_text(app_dir / "data" / "app.mv.db", "db\n")
+    _write_text(app_dir / "logs" / "app.log.1", "log\n")
+    # templates and code: these must still be added
+    _write_text(app_dir / ".env.example", "NPDEV_API_KEY=\n")
+    _write_text(app_dir / ".env.render-neon.example", "NPDEV_API_KEY=\n")
+    _write_text(app_dir / "README.md", "# app\n")
+    _write_text(app_dir / "src" / "Main.java", "class Main {}\n")
+
+
+_SECRETS = {"secrets/api-key.env", ".env", "SUPER_USER_KEY.txt", "_ops/SUPER_USER_KEY.txt",
+            "data/app.mv.db", "logs/app.log.1"}
+_KEPT = {".env.example", ".env.render-neon.example", "README.md", "src/Main.java"}
+
+
+class SecretsNotInGitTest(unittest.TestCase):
+    """H-3 (hosting analysis 2026-12-13): the Render and Koyeb manuals make the person turn the
+    generated folder into a Git repository, and the .gitignore it carried said nothing about
+    secrets/, .env files or the super-user key -- `git add -A` took secrets/api-key.env."""
+
+    def test_runtimehost_gitignore_is_the_twin_of_the_lines_check_fix_writes(self):
+        lines = (npdev_host._repo_root() / "NPDevRuntimeHost" / ".gitignore").read_text(encoding="utf-8").splitlines()
+        for line in npdev_host._GITIGNORE_SECRET_LINES:
+            self.assertIn(line, lines, f"NPDevRuntimeHost/.gitignore lacks {line!r}")
+        # git applies the LAST matching pattern: each negation must come after the pattern it carves out
+        self.assertLess(lines.index("/.env.*"), lines.index("!/.env.example"))
+        self.assertLess(lines.index("/.env.*"), lines.index("!/.env.*.example"))
+
+    @unittest.skipUnless(_GIT, "git is not on PATH")
+    def test_runtimehost_gitignore_keeps_every_secret_out_and_every_template_in(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp)
+            _git(app_dir, "init", "-q")
+            (app_dir / ".gitignore").write_bytes(
+                (npdev_host._repo_root() / "NPDevRuntimeHost" / ".gitignore").read_bytes())
+            _write_secret_files(app_dir)
+            taken = _add_all_would_take(app_dir)
+            self.assertEqual(taken & _SECRETS, set(), f"git add -A would take secrets: {taken & _SECRETS}")
+            self.assertTrue(_KEPT <= taken, f"templates/code the repository needs are ignored: {_KEPT - taken}")
+
+    @unittest.skipUnless(_GIT, "git is not on PATH")
+    def test_the_gitignore_before_h3_took_the_secrets(self):
+        """The negative control: the old file really did let `git add -A` take them (red before, green after)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp)
+            _git(app_dir, "init", "-q")
+            _write_text(app_dir / ".gitignore", _GITIGNORE_BEFORE_H3)
+            _write_secret_files(app_dir)
+            self.assertIn("secrets/api-key.env", _add_all_would_take(app_dir))
+
+    def test_warns_when_gitignore_lacks_the_lines_and_there_is_no_repository_yet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = _app(tmp, server_port=1)
+            _write_text(app_dir / ".gitignore", _GITIGNORE_BEFORE_H3)
+            finding = _findings_by_id(npdev_host.run_checks(app_dir, plan=_local_plan()))["secrets-not-in-git"]
+            self.assertEqual(finding["status"], "warn")
+            self.assertTrue(finding["fixable"])
+            self.assertIn("/secrets/", finding["fix"])
+
+    def test_blocks_when_the_target_builds_from_a_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = _app(tmp, server_port=1)
+            _write_text(app_dir / ".gitignore", _GITIGNORE_BEFORE_H3)
+            plan = _local_plan(**_REPO_BASED_PLAN)
+            finding = _findings_by_id(npdev_host.run_checks(app_dir, plan=plan))["secrets-not-in-git"]
+            self.assertEqual(finding["status"], "fix")
+            blocking = {f["id"] for f in npdev_host.preflight(app_dir, plan)}
+            self.assertIn("secrets-not-in-git", blocking)
+
+    def test_ok_when_the_lines_are_there_anchored_or_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = _app(tmp, server_port=1)
+            for text in ("\n".join(npdev_host._GITIGNORE_SECRET_LINES) + "\n",
+                         "secrets/\ndata/\nlogs/\n.env\n.env.*\n!.env.example\n!.env.*.example\nSUPER_USER_KEY.txt\n"):
+                _write_text(app_dir / ".gitignore", text)
+                finding = _findings_by_id(npdev_host.run_checks(app_dir, plan=_local_plan()))["secrets-not-in-git"]
+                self.assertEqual(finding["status"], "ok", text)
+
+    @unittest.skipUnless(_GIT, "git is not on PATH")
+    def test_fix_when_git_would_take_the_secrets_and_the_fix_closes_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = _app(tmp, server_port=1)
+            _git(app_dir, "init", "-q")
+            _write_text(app_dir / ".gitignore", _GITIGNORE_BEFORE_H3)
+            _write_secret_files(app_dir)
+            plan = _local_plan()
+
+            finding = _findings_by_id(npdev_host.run_checks(app_dir, plan=plan))["secrets-not-in-git"]
+            self.assertEqual(finding["status"], "fix")
+            self.assertTrue(finding["fixable"])
+            self.assertIn("secrets/api-key.env", finding["detail"])
+            self.assertNotIn("not-a-real-key", json.dumps(finding), "a finding names files, never their contents")
+
+            changes, after = npdev_host.apply_fixes(app_dir, plan=plan)
+            self.assertTrue(any(".gitignore" in change for change in changes), changes)
+            self.assertEqual(_findings_by_id(after)["secrets-not-in-git"]["status"], "ok")
+            taken = _add_all_would_take(app_dir)
+            self.assertEqual(taken & _SECRETS, set())
+            self.assertTrue(_KEPT <= taken)
+            # the lines the user already had are untouched, and a second run writes nothing
+            self.assertTrue((app_dir / ".gitignore").read_text(encoding="utf-8").startswith(_GITIGNORE_BEFORE_H3))
+            before_bytes = (app_dir / ".gitignore").read_bytes()
+            second, _ = npdev_host.apply_fixes(app_dir, plan=plan)
+            self.assertFalse(any(".gitignore" in change for change in second), second)
+            self.assertEqual((app_dir / ".gitignore").read_bytes(), before_bytes)
+
+    def test_fix_keeps_a_crlf_gitignore_crlf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = _app(tmp, server_port=1)
+            (app_dir / ".gitignore").write_bytes(_GITIGNORE_BEFORE_H3.replace("\n", "\r\n").encode("utf-8"))
+            npdev_host.apply_fixes(app_dir, plan=_local_plan())
+            raw = (app_dir / ".gitignore").read_bytes()
+            self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"), "every line ending must stay CRLF")
+            self.assertIn(b"/secrets/", raw)
+
+    @unittest.skipUnless(_GIT, "git is not on PATH")
+    def test_fix_and_not_fixable_when_git_already_tracks_a_secret(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = _app(tmp, server_port=1)
+            _git(app_dir, "init", "-q")
+            _write_text(app_dir / ".gitignore", "\n".join(npdev_host._GITIGNORE_SECRET_LINES) + "\n")
+            _write_secret_files(app_dir)
+            _git(app_dir, "add", "-f", "secrets/api-key.env")   # what the old .gitignore let `git add -A` do
+
+            finding = _findings_by_id(npdev_host.run_checks(app_dir, plan=_local_plan()))["secrets-not-in-git"]
+            self.assertEqual(finding["status"], "fix")
+            self.assertFalse(finding["fixable"], "removing a tracked secret is the person's `git rm --cached`, not ours")
+            self.assertIn("already tracks", finding["detail"])
+            self.assertIn("secrets/api-key.env", finding["detail"])
+            self.assertIn("leaked", finding["fix"])
+
+    @unittest.skipUnless(_GIT, "git is not on PATH")
+    def test_templates_are_never_counted_as_exposed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = _app(tmp, server_port=1)
+            _git(app_dir, "init", "-q")
+            _write_text(app_dir / ".gitignore", "\n".join(npdev_host._GITIGNORE_SECRET_LINES) + "\n")
+            _write_text(app_dir / ".env.example", "NPDEV_API_KEY=\n")
+            _write_text(app_dir / ".env.render-neon.example", "NPDEV_API_KEY=\n")
+            _git(app_dir, "add", "-f", ".env.example", ".env.render-neon.example")
+            finding = _findings_by_id(npdev_host.run_checks(app_dir, plan=_local_plan()))["secrets-not-in-git"]
+            self.assertEqual(finding["status"], "ok")
 
 
 class ApplyFixesTest(unittest.TestCase):

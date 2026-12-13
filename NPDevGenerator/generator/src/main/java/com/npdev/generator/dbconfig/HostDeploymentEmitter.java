@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -80,7 +82,7 @@ public final class HostDeploymentEmitter {
             }
         }
         return """
-                # Hosting (H13): generated for target '%s' from this app's _ops/host-plan.json.
+                # Hosting (H13): generated for target '%s' from this app's _ops/host-plan.json.%s
                 # Connect this repository at https://dashboard.render.com/ -- Render builds
                 # Dockerfile.build (P6's self-building variant) and deploys the result. The engine
                 # this app was generated with is BAKED IN; changing it here does nothing (see the
@@ -90,10 +92,62 @@ public final class HostDeploymentEmitter {
                     name: %s
                     runtime: docker
                     dockerfilePath: ./Dockerfile.build
-                    plan: starter
+                    plan: %s
                     envVars:
                 %s\
-                """.formatted(target.id(), appId, envVars);
+                """.formatted(target.id(), demoHeader(target), appId, renderPlan(target), envVars);
+    }
+
+    /**
+     * The sentences that say a target is a demonstration (owner decision D20), empty for a target that never
+     * sleeps. Java twin of {@code npdev_host.demo_lines}: the SAME words, so a manifest reads the same whichever
+     * side wrote it (twin-pair rule {@code host-demo-wake-measurement}).
+     */
+    static List<String> demoLines(HostTargetProfile target) {
+        Integer sleeps = target.sleepsAfterMin();
+        if (sleeps == null || sleeps <= 0) {
+            return List.of();
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add("Demonstration, not production: this host puts the app to sleep after " + sleeps
+                + " minutes without traffic.");
+        HostTargetProfile.WakeMeasurement wake = target.wakeMeasurement();
+        if (wake != null && wake.seconds() > 0) {
+            String times = wake.runs() == 1 ? "once" : wake.runs() + " times";
+            lines.add("The first visit after that waits about " + wakeMinutes(wake.seconds()) + " minutes ("
+                    + wake.seconds() + " seconds) for the app to start.");
+            lines.add("Measured " + times + " on " + wake.measuredAt() + " " + wake.conditions() + ".");
+        } else {
+            lines.add("Nobody has measured how long the first visit after that waits for the app to start.");
+        }
+        return lines;
+    }
+
+    /** Whole minutes, half a minute rounds up, never below one (npdev_host.wake_minutes is the twin). */
+    static int wakeMinutes(int seconds) {
+        return Math.max(1, (seconds + 30) / 60);
+    }
+
+    /**
+     * {@link #demoLines} as YAML comment lines for the top of a manifest, each one preceded by a newline so the
+     * header sits right after the manifest's first line and a target that never sleeps adds nothing at all.
+     */
+    private static String demoHeader(HostTargetProfile target) {
+        StringBuilder header = new StringBuilder();
+        for (String line : demoLines(target)) {
+            header.append("\n# ").append(line);
+        }
+        return header.toString();
+    }
+
+    /**
+     * The Render plan a {@code render.yaml} asks for, from the target's {@code renderPlan} in
+     * {@code hosting-targets.json} (hosting analysis H-1). Render's own default is {@code starter},
+     * which is PAID, so a target that does not say anything gets {@code free}: a deploy button on a
+     * "free tier" target must never open a bill the person did not choose.
+     */
+    private static String renderPlan(HostTargetProfile target) {
+        return target.renderPlan() == null || target.renderPlan().isBlank() ? "free" : target.renderPlan();
     }
 
     private static String koyebYaml(String appId, int serverPort, HostTargetProfile target, JsonNode requiredEnv) {
@@ -107,11 +161,14 @@ public final class HostDeploymentEmitter {
             envVars.append("        value: \"").append(value).append("\"\n");
         }
         return """
-                # Hosting (H13): generated for target '%s' from this app's _ops/host-plan.json.
-                # Deploy with the Koyeb CLI (`koyeb app init` / `koyeb deploy`) or by connecting this
-                # repository at https://app.koyeb.com/ -- Koyeb builds Dockerfile.build (P6's
-                # self-building variant). Entries with an empty value must be filled in on the Koyeb
-                # dashboard/CLI before the first deploy -- they are never baked in here.
+                # Hosting (H13): generated for target '%s' from this app's _ops/host-plan.json.%s
+                # This is NPDev's reference sheet: the service name, the port and every environment
+                # variable the app needs. Koyeb's documentation names no koyeb.yaml that it reads from a
+                # repository, so Koyeb does not pick this file up: type these values into
+                # https://app.koyeb.com/ (Create service -> GitHub -> your repository, Dockerfile builder,
+                # Dockerfile.build -- P6's self-building variant) or pass them to `koyeb app init` as flags.
+                # Entries with an empty value must be filled in there before the first deploy -- they are
+                # never baked in here.
                 name: %s
                 services:
                   - name: web
@@ -121,7 +178,7 @@ public final class HostDeploymentEmitter {
                         protocol: http
                     env:
                 %s\
-                """.formatted(target.id(), appId, serverPort, envVars);
+                """.formatted(target.id(), demoHeader(target), appId, serverPort, envVars);
     }
 
     private static String envExample(String targetId, JsonNode requiredEnv) {

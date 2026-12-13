@@ -261,7 +261,10 @@ public final class DockerDeploymentEmitter {
                 FROM eclipse-temurin:21-jdk-alpine AS build
                 WORKDIR /src
                 COPY . .
-                RUN ./gradlew --no-daemon bootJar
+                # `sh ./gradlew`, not `./gradlew`: a repository made on Windows stores gradlew without
+                # its executable bit (git add on NTFS records mode 100644), and the Linux build host
+                # would answer "permission denied" for the direct call.
+                RUN sh ./gradlew --no-daemon bootJar
 
                 FROM eclipse-temurin:21-jre-alpine
 

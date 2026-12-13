@@ -100,6 +100,9 @@
 #screen-hosting .rung-label { font-weight: 600; display: block; }
 #screen-hosting .rung-reason { margin: 4px 0 0; font-size: 12px; color: var(--fail); }
 #screen-hosting .rung-reason.muted { color: var(--muted); }
+/* Plan step 4: what was read on the provider's own pages for the PICKED card, outside the buttons. */
+#screen-hosting .rung-facts { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+#screen-hosting .rung-facts p { margin: 2px 0; }
 
 /* Artboard 3: progress. Reuses .check-row's grid rhythm loosely but is its own class -- a running
    step and a check finding are different kinds of row (one is a live status, one is a verdict). */
