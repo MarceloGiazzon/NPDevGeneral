@@ -28,11 +28,13 @@ import os
 import sys
 
 # Thresholds in tokens.  Derived from the measured spend distribution, not taste:
-# below GOOD the context is cheap enough to ignore; above STOP a call costs
-# roughly 3x what the same call costs in a fresh session.
-GOOD = 150_000
-FINE = 250_000
-WARN = 400_000
+# below GOOD the context is cheap enough to ignore; above WARN a call costs
+# roughly 3x what the same call costs in a fresh session.  Lowered 2026-12-13
+# (was 150k/250k/400k): over the last 40 sessions 67% of all input tokens were
+# billed on requests above 200k, because the old yellow only started at 250k.
+GOOD = 100_000
+FINE = 150_000
+WARN = 250_000
 
 # Read only the tail of the transcript.  These files reach 20 MB in a long
 # session and the status line re-renders constantly.
