@@ -4419,7 +4419,7 @@
       "name": "Small factory",
       "kind": "solution",
       "need": "A ready-made system for a small factory",
-      "summary": "Combines: production, mrp, sales, fiscal-br, lots-serials, quality, identity.",
+      "summary": "Combines: production, mrp, sales, fiscal-br, lots-serials, quality, plant-maintenance, shipping, wms, delivery, route-planning, bom, identity.",
       "area": null,
       "sectors": [
         "industry"
@@ -4433,6 +4433,12 @@
         "fiscal-br",
         "lots-serials",
         "quality",
+        "plant-maintenance",
+        "shipping",
+        "wms",
+        "delivery",
+        "route-planning",
+        "bom",
         "identity"
       ],
       "requires": [
@@ -4442,6 +4448,12 @@
         "fiscal-br",
         "lots-serials",
         "quality",
+        "plant-maintenance",
+        "shipping",
+        "wms",
+        "delivery",
+        "route-planning",
+        "bom",
         "identity"
       ]
     }

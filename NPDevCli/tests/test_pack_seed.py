@@ -8,10 +8,12 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -118,15 +120,15 @@ class GateAndLedgerTests(unittest.TestCase):
 
     def test_summary_lines(self):
         recs = [{"pack": "a", "version": "1.0.0", "category": "finance", "plan_exit": 0, "tokens": 5000, "ai_columns": [["t", "name", "llm_pool", "e2", ""]]},
-                {"pack": "b", "version": "1.0.0", "category": "finance", "plan_exit": 0, "tokens": 15000, "ai_columns": []},
+                {"pack": "b", "version": "1.0.0", "category": "finance", "plan_exit": 0, "tokens": 25000, "ai_columns": []},
                 {"pack": "c", "version": "1.0.0", "plan_exit": None, "note": "no api-docs"},
                 {"pack": "a", "version": "1.0.0", "category": "finance", "plan_exit": 0, "tokens": 6000, "ai_columns": []},   # newest plan wins
                 {"pack": "b", "version": "1.0.0", "mode": "seed", "plan_exit": None, "exit": 2, "tokens_spent": 700}]         # a refused re-run hides nothing
         text = "\n".join(seed.summary_lines(recs))
         self.assertIn("packs recorded 3; planned ok 2", text)
         self.assertIn("no plan at all (no api-docs, or it crashed) 1", text)
-        self.assertIn("total 21000", text)
-        self.assertIn("over the 14400 per-pack gate: 1 (b)", text)
+        self.assertIn("total 31000", text)
+        self.assertIn("over the 21600 per-pack gate: 1 (b)", text)
         self.assertIn("tokens spent in all attempts 700", text)
 
     def test_a_corrupt_ledger_line_is_skipped_everywhere(self):
@@ -434,7 +436,7 @@ class FakeWorld:
         (docs / "api-docs.json").write_text("{}", encoding="utf-8")
         return folder
 
-    def runner(self, args, env, limit, cwd=None):
+    def runner(self, args, env, limit, cwd=None, stop=None):
         self.calls.append(list(args))
         if "workshop" in args and "test" in args:
             self.ladders += 1
@@ -457,7 +459,9 @@ class FakeWorld:
             self.plan_cache_seen = sorted(p.name for p in cache_dir.glob("*.json")) if cache_dir.is_dir() else []
             return self.plan_code, self.plan, ("erro: coluna UNIQUE" if self.plan_code else "")
         if verb == "run":
-            return self.on_run(args) if self.on_run else (self.run_code, self.run_text, "")
+            code, out, err = self.on_run(args) if self.on_run else (self.run_code, self.run_text, "")
+            why = stop() if stop is not None else None   # play default_runner's spend watch: the run goes, then the watch looks once
+            return (seed.STOPPED, out, f"{err}\nstopped: {why}") if why else (code, out, err)
         if verb == "cache":
             # `cache export` copies what the run used out of the cache folder; the run itself puts a new answer there
             export = Path(args[4])
@@ -691,6 +695,69 @@ class SpentTokenTests(SeedCase):
         self.world.on_run = self.writing_run(4, "", "erro")
         rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
         self.assertEqual(rec["tokens_spent"], 500)       # only two.json is new
+
+
+class SpendWatchTests(SeedCase):
+    """The plan's estimate is only an estimate (accounting-firm 2026-12-13: ~20150 planned, 43373 spent): the REAL spend stops the run.
+    The fake plan estimates 4050 tokens; the fake run writes 10000 tokens of answers."""
+
+    def big_run(self, code: int, out: str = "", err: str = ""):
+        def on_run(args):
+            cache_dir = Path(args[args.index("--cache-dir") + 1])
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            (cache_dir / "big.json").write_text(json.dumps({"usage": {"prompt_tokens": 8000, "completion_tokens": 2000}}), encoding="utf-8")
+            return code, out, err
+        return on_run
+
+    def test_a_run_that_spends_past_the_budget_is_stopped_and_nothing_is_installed(self):
+        self.world.on_run = self.big_run(0, RUN_TEXT)
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(budget_tokens=6000))
+        self.assertEqual((rec["exit"], rec["tokens_spent"]), (6, 10000))
+        self.assertIn("spend watch", rec["note"])
+        self.assertEqual(self.world.verbs().count("run"), 1)
+        self.assertNotIn("cache", self.world.verbs())                 # no export, no install
+        self.assertFalse((self.world.pack_dir / "demo").exists())
+
+    def test_a_timed_out_attempt_over_the_budget_is_not_retried(self):
+        self.world.on_run = self.big_run(124, "partial", "timed out")
+        orig = self.world.runner
+
+        def runner(args, env, limit, cwd=None, stop=None):
+            return orig(args, env, limit, cwd)                         # the watch never fires inside the run: it times out
+        ctx = self.world.ctx()
+        ctx.run = runner
+        rec = seed.seed_pack(ctx, "surveys@1.0.0", seed.Options(budget_tokens=6000))
+        self.assertEqual((rec["exit"], rec["tokens_spent"]), (6, 10000))
+        self.assertIn("spend watch", rec["note"])
+        self.assertEqual(self.world.verbs().count("run"), 1)          # the spent budget forbids attempt 2
+
+    def test_a_run_under_the_budget_is_not_touched(self):
+        self.world.on_run = self.big_run(0, RUN_TEXT)
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(budget_tokens=12000))
+        self.assertNotIn("spend watch", rec["note"])
+        self.assertNotEqual(rec["exit"], 6)
+
+    def test_a_run_a_little_over_the_budget_is_not_killed(self):     # the watch brakes at 1.5x: 10000 spent on a 8000 budget goes on
+        self.world.on_run = self.big_run(0, RUN_TEXT)
+        rec = seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(budget_tokens=8000))
+        self.assertNotIn("spend watch", rec["note"])
+        self.assertNotEqual(rec["exit"], 6)
+
+    def test_the_real_runner_kills_a_process_the_watch_stops(self):
+        looks = []
+
+        def stop():
+            looks.append(1)
+            return "over" if len(looks) >= 1 else None
+        started = time.time()
+        code, _, err = seed.default_runner([sys.executable, "-c", "import time; time.sleep(60)"], dict(os.environ), 120, stop=stop)
+        self.assertEqual(code, seed.STOPPED)
+        self.assertIn("stopped: over", err)
+        self.assertLess(time.time() - started, 30)
+
+    def test_the_real_runner_without_a_reason_lets_the_process_finish(self):
+        code, out, _ = seed.default_runner([sys.executable, "-c", "print('done')"], dict(os.environ), 60, stop=lambda: None)
+        self.assertEqual((code, out.strip()), (0, "done"))
 
 
 class RobustnessTests(SeedCase):
@@ -933,7 +1000,7 @@ class CommandTests(unittest.TestCase):
 
     def test_defaults_carry_the_owner_budgets(self):
         args = self.parse("a@1.0.0")
-        self.assertEqual((seed.effective_budget(args), args.packs), (14400, ["a@1.0.0"]))
+        self.assertEqual((seed.effective_budget(args), args.packs), (21600, ["a@1.0.0"]))
         self.assertFalse(hasattr(args, "day_budget_tokens"))                           # no cap per account: limits are per user and model
         self.assertEqual(seed.effective_budget(self.parse("--app", "clinic-suite")), 36000)   # a meta-pack's L1 part: the pilot's GO/NO-GO figure
         self.assertEqual(seed.effective_budget(self.parse("--app", "clinic-suite", "--budget-tokens", "9000")), 9000)

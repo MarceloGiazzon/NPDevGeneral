@@ -68,14 +68,15 @@ LOCK_FILE = ".workshop.lock"
 LEGACY_LOCK = Path("authoring") / LOCK_FILE          # the outside-the-repo scripts' lock: held too while they still exist
 TEMPLATE = Path(__file__).resolve().parent / "pack-seed-providers.template.yaml"
 ENV_HOME = "NPDEV_MOCKUPER_HOME"
-BUDGET_TOKENS = 14400          # one pack (owner D4 2026-12-04: 12000; owner 2026-12-13: +20% across the board)
+BUDGET_TOKENS = 21600          # one pack (owner D4 2026-12-04: 12000; 2026-12-13: +20%, then 21600 after the gate analysis: most
+                               # of the 36 packs the old gate stopped were approved and rerun anyway)
 APP_BUDGET_TOKENS = 36000      # one meta-pack's L1 part (seed plan 2026-12-07: 30000; owner 2026-12-13: +20% across the board)
 LADDER_LIMIT, PLAN_LIMIT, AUTHOR_LIMIT, CLIMB_LIMIT, EXPORT_LIMIT = 700, 240, 280, 600, 60
 AUTHOR_ATTEMPTS = 3
 MAX_SCRUB_ROUNDS = 3   # extra runs after an e-mail scrub changed answers that later prompts quote (their cache keys moved)
 LOCK_WAIT = 540
 # exit codes of one pack (the ledger's `exit`): 0 ok, 2 refused (no pack / no api-docs), 3 plan refused, 4 authoring failed,
-# 5 the climb failed, 6 over the cost gate, 7 timed out for good, 8 crashed, 75 the workshop lock stayed busy
+# 5 the climb failed, 6 over the cost gate (the plan's estimate) or stopped by the spend watch (the real spend), 7 timed out for good, 8 crashed, 75 the workshop lock stayed busy
 ESTIMATE = re.compile(r"Estimativa:\s*(\d+)\s*chamada\(s\)\s*LLM,\s*~(\d+)\s*tokens(?:,\s*([\d.,]+)\s*min)?")   # "tempo desconhecido" when the provider has no tpm
 TABLE = re.compile(r"^(\S+): ~(\d+) linha\(s\)(?: \([^)]*\))?; (\d+) chamada\(s\)")   # a child table says "(1-3 por <parent>)" before the `;`
 COLUMN = re.compile(r"^\s+(\S+)\s+(llm_pool|llm_rows)\s+\[(\w+)\]\s*(.*)$")
@@ -469,6 +470,28 @@ def cache_tokens(folder: Path) -> dict[str, int]:
     return out
 
 
+class SpendMeter:
+    """The tokens of the answers that are NEW in a cache folder since `before` (cache_tokens' measure), read incrementally: a file is
+    opened once, when it first shows up, so the spend watch can look every few seconds at a cache of thousands of answers."""
+
+    def __init__(self, folder: Path, before: set[str]):
+        self.folder, self.seen, self.spent = folder, set(before), 0
+
+    def __call__(self) -> int:
+        if self.folder.is_dir():
+            for path in self.folder.glob("*.json"):
+                if path.name in self.seen:
+                    continue
+                try:
+                    usage = json.loads(path.read_text(encoding="utf-8")).get("usage")
+                except (OSError, ValueError, AttributeError):
+                    continue        # a file being written: read again at the next look
+                self.seen.add(path.name)
+                if isinstance(usage, dict):
+                    self.spent += int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+        return self.spent
+
+
 def read_batch_file(path: Path) -> list[str]:
     doc = json.loads(path.read_text(encoding="utf-8"))
     specs = doc.get("packs") if isinstance(doc, dict) else doc
@@ -595,7 +618,18 @@ def _text(value) -> str:
     return value.decode("utf-8", "replace") if isinstance(value, bytes) else (value or "")
 
 
-def default_runner(args: list[str], env: dict, limit: int, cwd: Path | None = None) -> tuple[int, str, str]:
+STOPPED = 125            # default_runner's code when `stop` ended the run (the spend watch), as 124 is its timeout
+WATCH_EVERY = 3          # seconds between two looks of the spend watch
+SPEND_WATCH_FACTOR = 1.5 # the spend watch is an emergency brake at 1.5x the budget, not a second gate: a run the plan let through
+                         # may spend somewhat more (pack runs: spent/estimate p90 1.33) without being killed and run twice
+
+
+def default_runner(args: list[str], env: dict, limit: int, cwd: Path | None = None, stop: Callable[[], str | None] | None = None
+                   ) -> tuple[int, str, str]:
+    """Run one command. `stop` (the spend watch) is asked every WATCH_EVERY s while it runs: a reason ends the run with STOPPED.
+    The plan's estimate is only an estimate (accounting-firm 2026-12-13: ~20150 planned, 43373 spent): the watch is the real brake."""
+    if stop is not None:
+        return _watched_run(args, env, limit, cwd, stop)
     try:
         done = subprocess.run(args, env=env, cwd=str(cwd) if cwd else None, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=limit)
@@ -604,6 +638,28 @@ def default_runner(args: list[str], env: dict, limit: int, cwd: Path | None = No
         return 124, _text(exc.stdout), f"{_text(exc.stderr)}\ntimed out after {limit} s"
     except OSError as exc:                       # a command that is missing or not executable is a verdict, not a crash
         return 127, "", f"cannot start {args[0]}: {exc}"
+
+
+def _watched_run(args: list[str], env: dict, limit: int, cwd: Path | None, stop: Callable[[], str | None]) -> tuple[int, str, str]:
+    try:
+        proc = subprocess.Popen(args, env=env, cwd=str(cwd) if cwd else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return 127, "", f"cannot start {args[0]}: {exc}"
+    deadline = time.time() + limit
+    while True:
+        try:
+            out, err = proc.communicate(timeout=WATCH_EVERY)
+            return proc.returncode, out or "", err or ""
+        except subprocess.TimeoutExpired:
+            pass
+        why = stop()
+        if why or time.time() > deadline:
+            proc.kill()
+            out, err = proc.communicate()
+            if why:
+                return STOPPED, out or "", f"{err or ''}\nstopped: {why}"
+            return 124, out or "", f"{err or ''}\ntimed out after {limit} s"
 
 
 def mockuper_home(command: list[str], environ=None) -> Path:
@@ -636,10 +692,12 @@ class Ctx:
     def ledger(self) -> Path:
         return self.root / LEDGER_FILE
 
-    def mockuper(self, args: list[str], limit: int) -> tuple[int, str, str]:
+    def mockuper(self, args: list[str], limit: int, stop: Callable[[], str | None] | None = None) -> tuple[int, str, str]:
         if "--apply" in args or "rollback" in args:
             raise SeedRefused("refused: seeding never applies and never rolls back")
-        return self.run([*self.command, *args], self.env, limit, self.home)
+        if stop is None:
+            return self.run([*self.command, *args], self.env, limit, self.home)
+        return self.run([*self.command, *args], self.env, limit, self.home, stop=stop)
 
     def room(self) -> dict | None:
         """What this context's user has left today, per model (`mockuper users quota --json`; MOCKUPER_USER in env picks the user).
@@ -729,6 +787,8 @@ def seed_pack(ctx: Ctx, spec: str, opts: Options, division: dict | None = None) 
     work = ctx.root / WORK_DIR / pack
     cache_work = work / "cache-work"
     state = {"before": set(cache_tokens(cache_work))}   # the answers that already sat in the cache were not spent by THIS attempt
+    state["meter"] = SpendMeter(cache_work, state["before"])   # the same measure, read as the run goes (the spend watch of step 4);
+    #                                                            made again wherever `before` is (a refresh / redraft copies old answers in)
     rec: dict = {"at": ctx.now().strftime("%Y-%m-%dT%H:%M:%SZ"), "pack": pack, "version": version, "mode": opts.kind, "ladder": None,
                  "plan_exit": None, "exit": None, "tokens_spent": 0, "note": ""}
     if ctx.account:
@@ -739,7 +799,7 @@ def seed_pack(ctx: Ctx, spec: str, opts: Options, division: dict | None = None) 
             rec["assign_why"] = division["why"]
 
     def finish(code: int, note: str) -> dict:
-        fresh = sum(t for name, t in cache_tokens(cache_work).items() if name not in state["before"])
+        fresh = state["meter"]()
         rec["tokens_spent"] = max(int(rec["tokens_spent"]), fresh)
         rec.update(exit=code, note=note[:400], seconds=round(time.time() - started))
         with ctx.ledger.open("a", encoding="utf-8") as fh:
@@ -804,6 +864,7 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
             if not (cache_work / p.name).exists():
                 shutil.copy2(p, cache_work / p.name)
         state["before"] = set(cache_tokens(cache_work))
+        state["meter"] = SpendMeter(cache_work, state["before"])
     elif not (opts.keep_draft and yaml_path.is_file() and docs_copy.is_file()):
         shutil.copy2(docs_run / "populate" / "api-docs.json", docs_copy)
         ctx.say(f"[2] api-docs taken from {docs_run.name}")
@@ -814,6 +875,7 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
             if not (cache_work / p.name).exists():
                 shutil.copy2(p, cache_work / p.name)
         state["before"] = set(cache_tokens(cache_work))
+        state["meter"] = SpendMeter(cache_work, state["before"])
     if opts.seed is not None:
         yaml_path.write_text(re.sub(r"(?m)^seed:\s*\d+", f"seed: {opts.seed}", yaml_path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
 
@@ -841,6 +903,14 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
         keep = npdev_seed_app.fit_plan(ctx.root, pack, yaml_path, json.loads(docs_copy.read_text(encoding="utf-8")), out, opts.budget_tokens)
         if keep:
             before = rec["tokens"]
+            lost = npdev_seed_app.chain_tables_cut(ctx.root, pack, yaml_path, keep)
+            if lost:   # never cut the story itself: stop and let the owner raise the budget (owner 2026-12-13)
+                need_all = -(-(before + npdev_seed_app.CLASSIFY_RESERVE) // 1000) * 1000
+                ctx.say(f"[3] STOPPED: ~{before} tokens is over the {opts.budget_tokens} budget and a cut would drop "
+                        f"{len(lost)} table(s) of the brief's chains ({', '.join(lost[:5])})")
+                return finish(6, f"stopped at the cost gate: the whole story needs ~{before} tokens (+{npdev_seed_app.CLASSIFY_RESERVE} "
+                                 f"classifier), over the {opts.budget_tokens} budget, and a cut would drop chain table(s) {lost[:8]}: "
+                                 f"rerun with --budget-tokens {need_all}")
             ctx.say(f"[3] ~{before} tokens is over the {opts.budget_tokens} budget (minus the classifier's {npdev_seed_app.CLASSIFY_RESERVE}): "
                     f"the L1 part is cut to {len(keep)} table(s)")
             make_draft(ctx, pack_dir, docs_run, work, keep=keep)
@@ -868,12 +938,25 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
         import npdev_pack_scrub
         allowed = npdev_pack_scrub.load_policy()["email_ok"]
 
+    def over_budget() -> str | None:
+        """The spend watch: what this pack really spent so far (plan classifier included) against its budget."""
+        spent, brake = state["meter"](), int(opts.budget_tokens * SPEND_WATCH_FACTOR)
+        return f"{spent} tokens spent, over {brake} ({SPEND_WATCH_FACTOR}x the {opts.budget_tokens} budget)" if spent > brake else None
+
     def author_round(round_no: int):
         """4 + 5: one AI run over cache-work, then the export of what it used with the e-mails the AI invented scrubbed.
         -> (a verdict when the round failed, else None; the exported answers; e-mails rewritten; the exported files the scrub changed)."""
         out = err = ""
         for attempt in range(1, AUTHOR_ATTEMPTS + 1):
-            code, out, err = ctx.mockuper(run_args, AUTHOR_LIMIT)
+            why = over_budget()   # a timed-out attempt may already have spent the budget: never start another
+            if why:
+                return finish(6, f"stopped by the spend watch: {why}; the answers so far are cached, a rerun with a larger "
+                                 f"--budget-tokens resumes"), [], 0, []
+            code, out, err = ctx.mockuper(run_args, AUTHOR_LIMIT, stop=over_budget)
+            if code == STOPPED:
+                ctx.say(f"[4] STOPPED by the spend watch: {err.strip().splitlines()[-1]}")
+                return finish(6, f"stopped by the spend watch: {over_budget() or 'over the budget'}; the answers so far are cached, "
+                                 f"a rerun with a larger --budget-tokens resumes"), [], 0, []
             (work / "dry-run.log").write_text(f"exit {code}\n--- stdout\n{out}\n--- stderr\n{err}\n", encoding="utf-8")
             if round_no == 0:   # later rounds find most answers in the cache and the IA line counts those too: `finish` measures their spend from the new files
                 rec["tokens_spent"] += parse_ai_line(out)[1]
@@ -892,7 +975,8 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
             return finish(4, "the dry run printed no run folder"), [], 0, []
         run_dir = ctx.home / match.group(1).replace("\\", "/")
         rec["rows"] = parse_rows(out)
-        ctx.say(f"[4] dry run ok: {run_dir.name}; rows {sum(rec['rows'].values())}; AI tokens spent {rec['tokens_spent']}")
+        ctx.say(f"[4] dry run ok: {run_dir.name}; rows {sum(rec['rows'].values())}; AI tokens spent {max(rec['tokens_spent'], state['meter']())} "
+                f"(new answers in the cache, plan included)")
         if export.exists():
             shutil.rmtree(export)
         code, out, err = ctx.mockuper(["cache", "export", str(run_dir), str(export), "-c", str(yaml_path), "--cache-dir", str(cache_work)], EXPORT_LIMIT)

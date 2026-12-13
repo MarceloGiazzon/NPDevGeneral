@@ -102,10 +102,10 @@ class BatchOverAccountsTests(base.SeedCase):
             world.add_pack(name, "ops")
         original = world.runner
 
-        def recording(args, env, limit, cwd=None):
+        def recording(args, env, limit, cwd=None, stop=None):
             if args[0] == "mockuper":
                 self.mockuper_calls.append({"verb": args[1], "cwd": cwd, "env": dict(env)})
-            return original(args, env, limit, cwd)
+            return original(args, env, limit, cwd, stop=stop)
 
         self.ctx_base = world.ctx()
         self.ctx_base.run = recording

@@ -84,6 +84,13 @@ class BriefTest(unittest.TestCase):
         self.put("shop", BRIEF)
         self.assertEqual(sa.load_brief(self.root, "app-shop")["app"], "shop")
 
+    def test_chain_tables_cut_names_only_held_chain_tables_the_keep_drops(self):
+        self.put("barbershop-sol", {**BRIEF, "app": "barbershop-sol", "chains": [["a__Root", "a__Mid", "x__Elsewhere"], ["a__Leaf"]]})
+        part = self.root / "mockuper.yaml"
+        part.write_text("tables:\n  a__Root: {rows: 2}\n  a__Mid: {rows: 2}\n  a__Leaf: {rows: 2}\n  b__Side: {rows: 2}\n", encoding="utf-8")
+        self.assertEqual(sa.chain_tables_cut(self.root, "barbershop-sol", part, ["a__Root", "b__Side"]), ["a__Mid", "a__Leaf"])
+        self.assertEqual(sa.chain_tables_cut(self.root, "barbershop-sol", part, ["a__Root", "a__Mid", "a__Leaf"]), [])
+
     def test_a_solution_reads_its_own_name(self):
         self.put("barbershop-sol", {**BRIEF, "app": "barbershop-sol"})
         self.assertEqual(sa.load_brief(self.root, "barbershop-sol")["app"], "barbershop-sol")

@@ -141,6 +141,10 @@
     "scripts/ai/test_run_digest.py": {
       "invocation": "ci-gate"
     },
+    "scripts/ai/seed_status.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": ".claude/skills/seed-pack/SKILL.md"
+    },
     "scripts/ai/session_meter.py": {
       "invocation": "manual-runbook",
       "documentedIn": "CLAUDE.md"

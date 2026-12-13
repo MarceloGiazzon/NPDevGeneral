@@ -441,6 +441,15 @@ def fit_plan(root: Path, pack_id: str, yaml_path: Path, api_docs: dict, plan_tex
     return choose_keep(tables, plan_text, load_brief(root, pack_id).get("chains") or [], api_docs, budget_tokens)
 
 
+def chain_tables_cut(root: Path, pack_id: str, yaml_path: Path, keep: list[str]) -> list[str]:
+    """The tables of the brief's chains that the L1 part in `yaml_path` holds and `keep` would drop. The seed never cuts these
+    (owner 2026-12-13): a story with half a chain is what the audit flags RED, and the redraft that follows spends the budget twice."""
+    tables = sd._yaml().safe_load(Path(yaml_path).read_text(encoding="utf-8")).get("tables") or {}
+    kept = set(keep)
+    chains = load_brief(root, pack_id).get("chains") or []
+    return list(dict.fromkeys(t for chain in chains for t in chain if t in tables and t not in kept))
+
+
 def make_draft_app(root: Path, pack_dir: Path, work: Path, api_docs: dict, finder, say=print, keep: list[str] | None = None) -> dict:
     """Write work/mockuper.yaml and work/identities.json of the app's L1 part (seed's draft step for a meta-pack). Returns the report."""
     yaml = sd._yaml()
