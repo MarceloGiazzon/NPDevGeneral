@@ -363,6 +363,19 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(columns["unitPrice"], {"values": [10]})
             self.assertNotIn("quantity", columns)
 
+    def test_a_column_kept_only_in_some_states_also_holds_in_the_states_reached_from_them(self):
+        # repair-shop-sol (2026-12-15): approvedOn only_when status in [APPROVED, IN_REPAIR, READY, DELIVERED]; a row that ends ABANDONED went through APPROVED
+        transitions = [{"from": a, "to": b} for a, b in [("RECEIVED", "QUOTED"), ("QUOTED", "APPROVED"), ("QUOTED", "REJECTED"), ("APPROVED", "IN_REPAIR"),
+                                                         ("IN_REPAIR", "READY"), ("READY", "DELIVERED"), ("READY", "ABANDONED")]]
+        self.docs["components"]["schemas"]["sales__Order"]["x-npdev-lifecycle"] = {"field": "status", "initial": "RECEIVED", "transitions": transitions}
+        listed = ["APPROVED", "IN_REPAIR", "READY", "DELIVERED"]
+        self.sales["cfg"]["tables"]["sales__Order"]["columns"]["approvedOn"] = {"only_when": {"column": "status", "in": listed}}
+        self.sales["cfg"]["tables"]["sales__Order"]["columns"]["other"] = {"only_when": {"column": "kind", "in": ["X"]}}   # another column: left alone
+        columns = self.build()[0]["tables"]["sales__Order"]["columns"]
+        self.assertEqual(columns["approvedOn"]["only_when"], {"column": "status", "in": [*listed, "ABANDONED"]})   # REJECTED is not reached from them
+        self.assertEqual(columns["other"]["only_when"], {"column": "kind", "in": ["X"]})
+        self.assertEqual(self.sales["cfg"]["tables"]["sales__Order"]["columns"]["approvedOn"]["only_when"]["in"], listed, "the member's own spec is not touched")
+
     def test_the_other_members_routes_are_excluded_and_the_core_ones_are_not(self):
         cfg, _i, _r = self.build()
         excluded = cfg["openapi"]["exclude_paths"]

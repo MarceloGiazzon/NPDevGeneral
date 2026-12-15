@@ -380,6 +380,23 @@ def _product_columns(owner: dict | None, table: str) -> dict[str, list]:
     return out
 
 
+def _widen_only_when(columns: dict, api_docs: dict, table: str) -> None:
+    """A column kept only while the status is in a list (`approvedOn: only_when status in [APPROVED, IN_REPAIR, READY, DELIVERED]`) must also hold
+    its value in every state a row reaches FROM those: a repair order that ends ABANDONED went READY -> ABANDONED, hence through APPROVED, and the
+    app refused the move into APPROVED (422 ApprovedRepairNeedsEstimateAndDate, repair-shop-sol 2026-12-15) because the draft's list stopped at
+    DELIVERED. The pack's own draft passed on 2026-12-12 only because no row ended ABANDONED."""
+    life = drafter._lifecycle(api_docs, table)
+    if not life or not life.get("initial") or not life.get("field"):
+        return
+    for col, rule in list(columns.items()):
+        when = (rule or {}).get("only_when") if isinstance(rule, dict) else None
+        if not isinstance(when, dict) or when.get("column") != life["field"] or not isinstance(when.get("in"), list):
+            continue
+        widened = list(dict.fromkeys([*when["in"], *drafter._reachable(life["transitions"], list(when["in"]), life["initial"])]))
+        if widened != when["in"]:
+            columns[col] = {**rule, "only_when": {**when, "in": widened}}
+
+
 def _local_columns(spec: dict, api_docs: dict, table: str, owner: dict | None = None) -> None:
     """The catalogue's `taxId` (and a payer's or recipient's document) is made locally with valid check digits (the pack drafter's rule), even when
     the member's draft is older than the rule: the part copies the member's spec, and left to the AI a company table got "12.345.678/0001-90" on
@@ -387,6 +404,7 @@ def _local_columns(spec: dict, api_docs: dict, table: str, owner: dict | None = 
     a 2097 year): a column the member already ruled (values, weights, after, a strategy) keeps its rule. The three columns of a product invariant
     (`quantity * unitPrice >= discountAmount`) are set together, and only when none of them has a rule of the member's."""
     columns = spec.get("columns") or {}
+    _widen_only_when(columns, api_docs, table)
     product = _product_columns(owner, table)
     if product and all(set(columns.get(col) or {}) <= {"null_rate"} for col in product):
         columns = spec.setdefault("columns", {})
