@@ -146,6 +146,12 @@ ORDER_TAIL = re.compile(r"(\w+) (>=|>|<=|<) (\w+)")
 SUM_GE = re.compile(r"(\w+) (>=|>) (\w+) \+ (\w+)")
 SUM_LE = re.compile(r"(\w+) \+ (\w+) (<=|<) (\w+)")
 SUM_UPPER_VALUES = [50, 75, 100, 150]
+# "quantity * unitPrice >= discountAmount" (quotes QuoteLine, DiscountNotExceedSubtotal): a discount that never exceeds the line subtotal. The factors draw
+# from PRODUCT_FACTORS (subtotal at least 1 * 30), the discount from PRODUCT_SMALL (at most 20): every combination holds.
+PRODUCT_GE = re.compile(r"(\w+) \* (\w+) (>=|>) (\w+)")
+PRODUCT_QUANTITY = [1, 2, 3, 4, 5]
+PRODUCT_PRICE = [30, 45, 60, 90, 120, 180, 250]
+PRODUCT_SMALL = [0, 5, 10, 15, 20]
 # "defaultDueDay >= 1 && defaultDueDay <= 28" (condo 1.0.0 CondoDueDayInMonth, ride-hailing RatingStarsInRange): a number between two LITERALS.
 # Mockuper draws it on its own (the api-docs carry a `minimum` at most), so the field takes values spread over the range.
 LITERAL_BOUND = re.compile(r"(\w+) (>=|>|<=|<) (-?\d+(?:\.\d+)?)")
@@ -294,6 +300,17 @@ def _sum_rule(expr: str, types: dict[str, str]) -> dict | None:
     if len(set(names)) != 3 or any(types.get(c) not in NUMBER_TYPES for c in names):
         return None
     return {"total": total, "parts": parts}
+
+
+def _product_rule(expr: str, types: dict[str, str]) -> dict | None:
+    """{factors, bound} when `expr` is exactly `a * b >= c` (or `>`) over three DIFFERENT number fields; else None."""
+    found = PRODUCT_GE.fullmatch(str(expr or "").strip())
+    if not found:
+        return None
+    a, b, _, c = found.groups()
+    if len({a, b, c}) != 3 or any(types.get(x) not in NUMBER_TYPES for x in (a, b, c)):
+        return None
+    return {"factors": [a, b], "bound": c}
 
 
 def _conjunction_bounds(text: str, types: dict[str, str]) -> dict[str, dict[str, float]]:
@@ -512,6 +529,7 @@ def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
             "numeric_nulls": sorted({c for r in rules if r["kind"] == "number" for c in r["guarded"]}),
             "numeric_pairs": [(r["earlier"], r["later"]) for r in rules if r["kind"] == "number" and not r["guarded"]],
             "numeric_sums": [s for s in (_sum_rule(inv.get("expr"), types) for inv in concept.get("invariants") or []) if s],
+            "numeric_products": [s for s in (_product_rule(inv.get("expr"), types) for inv in concept.get("invariants") or []) if s],
             "literal_ranges": [r for inv in concept.get("invariants") or [] for r in _literal_ranges(inv.get("expr"), types)],
             "state_limits": [s for s in (_state_limit(inv.get("expr")) for inv in concept.get("invariants") or [])
                              if s and s["needs"] not in required],
@@ -569,6 +587,9 @@ def _unique_local(api_docs: dict, table: str, unique: list[str], hinted: set[str
 
 
 TAX_ID_COLUMN = re.compile(r"^tax_?id$", re.IGNORECASE)
+# the tax id of the other party of a payment or fiscal document ("payerDocument", "recipientTaxId"): left to the AI it was "12345678909" on every row
+PARTY_DOCUMENT_COLUMN = re.compile(r"^(payer|payee|recipient|beneficiary|holder|buyer|customer|sender|owner|issuer)_?(tax_?id|document|doc|cpf_?cnpj)$",
+                                   re.IGNORECASE)
 COMPANY_TABLE = re.compile(r"(organi[sz]ation|company|firm|supplier|vendor|employer|merchant|business|entity|bank|institution)", re.IGNORECASE)
 
 
@@ -580,9 +601,58 @@ def _tax_id_local(api_docs: dict, table: str, taken: set[str]) -> dict[str, str]
     provider = "cnpj" if COMPANY_TABLE.search(table.rpartition("__")[2]) else "cpf"
     digits = 14 if provider == "cnpj" else 11
     return {col: provider for col, prop in props.items()
-            if col not in taken and TAX_ID_COLUMN.match(col) and prop.get("type") == "string"
+            if col not in taken and (TAX_ID_COLUMN.match(col) or PARTY_DOCUMENT_COLUMN.match(col)) and prop.get("type") == "string"
             and not (prop.get("format") or prop.get("enum") or prop.get("readOnly") or "x-npdev-ref" in prop)
             and not (isinstance(prop.get("maxLength"), int) and prop["maxLength"] < digits)}   # too short for the digits: the unique/AI rules decide
+
+
+CURRENCY_COLUMN = re.compile(r"^(currency|currency_?code|moeda)$", re.IGNORECASE)
+BODY_TABLE = re.compile(r"(measure|patient|body|anthrop|athlete|member|student|person|client)", re.IGNORECASE)
+# (column, tables it applies to or None for every table, plausible values) of a small Brazilian business. Left to the AI these became a 667 kg
+# patient, a table of 959 diners, a vehicle of 2050 and a commission of the year 2097 (2026-12-14 review of 9 solutions); the audit does not see them.
+PLAUSIBLE_NUMBERS = (
+    (re.compile(r"^weight_?kg$", re.IGNORECASE), BODY_TABLE, [52.4, 58.9, 63.5, 68.2, 72.8, 79.1, 84.6, 91.3]),
+    (re.compile(r"^height_?cm$", re.IGNORECASE), BODY_TABLE, [152, 158, 163, 168, 172, 177, 182, 188]),
+    (re.compile(r"^body_?fat(_?percent)?$", re.IGNORECASE), BODY_TABLE, [14.5, 18.2, 22.6, 26.1, 29.8, 33.4]),
+    (re.compile(r"^(kcal|calories)$", re.IGNORECASE), re.compile(r"(meal|diet|food|menu|nutrition|recipe|plate)", re.IGNORECASE),
+     [120, 180, 250, 320, 420, 560, 680]),
+    (re.compile(r"^floor$", re.IGNORECASE), None, [0, 1, 2, 3, 4, 5, 6, 8, 10, 12]),
+    (re.compile(r"^bedrooms$", re.IGNORECASE), None, [1, 2, 2, 3, 3, 4]),
+    (re.compile(r"^area_?m2$", re.IGNORECASE), None, [38, 45, 54, 62, 72, 85, 98, 120]),
+    (re.compile(r"^covers$", re.IGNORECASE), None, [1, 2, 2, 3, 4, 4, 5, 6, 8]),
+    (re.compile(r"^food_?cost_?percent$", re.IGNORECASE), None, [24.5, 27.8, 30.2, 32.6, 35.1]),
+    (re.compile(r"^total_?hours$", re.IGNORECASE), None, [4, 6, 8, 12, 16, 20, 24, 40]),
+    (re.compile(r"^(period|reference|competence|fiscal)_?year$", re.IGNORECASE), None, [2026]),
+    (re.compile(r"^(model_?)?year$", re.IGNORECASE), re.compile(r"(vehicle|car|truck|machine|equipment|asset|fleet)", re.IGNORECASE),
+     [2016, 2018, 2019, 2020, 2021, 2022, 2023, 2024]),
+)
+
+
+def _semantic_values(api_docs: dict, table: str, taken: set[str]) -> dict[str, list]:
+    """{column: fixed list of plausible values} for a currency (always BRL: the demos are Brazilian) and for the numbers in PLAUSIBLE_NUMBERS.
+    Only a plain column: not a reference, enum, readOnly or formatted one, and not one something else already decided. The schema's own
+    minimum/maximum still filter the list, and a column left without a value keeps its old rule."""
+    props = ((((api_docs.get("components") or {}).get("schemas") or {}).get(table) or {}).get("properties")) or {}
+    name = table.rpartition("__")[2]
+    out: dict[str, list] = {}
+    for col, prop in props.items():
+        if col in taken or prop.get("enum") or prop.get("readOnly") or prop.get("format") or "x-npdev-ref" in prop:
+            continue
+        kind = prop.get("type")
+        if kind == "string" and CURRENCY_COLUMN.match(col):
+            if not (isinstance(prop.get("maxLength"), int) and prop["maxLength"] < 3):
+                out[col] = ["BRL"]
+        elif kind in ("integer", "number"):
+            for pattern, tables, values in PLAUSIBLE_NUMBERS:
+                if not pattern.match(col) or (tables is not None and not tables.search(name)):
+                    continue
+                values = [int(round(v)) for v in values] if kind == "integer" else list(values)
+                lo, hi = prop.get("minimum"), prop.get("maximum")
+                values = [v for v in values if (lo is None or v >= lo) and (hi is None or v <= hi)]
+                if values:
+                    out[col] = list(dict.fromkeys(values))
+                break
+    return out
 
 
 # "decidedBy", "decisionComment", "approvedAt", "cancelledReason": who/when/why a request left its first state. A request still in that
@@ -1036,6 +1106,7 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         local_unique.update(tax_ids)
         local_unique.update(_hash_local(api_docs, table, set(examples) | set(hints) | set(local_unique)))
         local_unique.update(_long_text_local(api_docs, table, set(examples) | set(hints) | set(local_unique)))
+        semantic = _semantic_values(api_docs, table, set(examples) | set(hints) | set(local_unique))
         for col in uniq:
             if col in hints:
                 notes.append(f"{table}.{col} is unique AND has an exact size: the AI writes it, and may repeat a value (Mockuper then stops)")
@@ -1070,11 +1141,14 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
                  and lo not in blocked_fields(table) and up not in blocked_fields(table)]
         sums = [s for s in (f["numeric_sums"] if f else [])
                 if not ({s["total"], *s["parts"]} & (taken | {c for pair in pairs for c in pair} | set(blocked_fields(table))))]
+        products = [r for r in (f["numeric_products"] if f else [])
+                    if not ({*r["factors"], r["bound"]} & (taken | {c for pair in pairs for c in pair} | {c for s in sums for c in (s["total"], *s["parts"])}
+                                                           | set(blocked_fields(table))))]
         ranges = [r for r in (f["literal_ranges"] if f else []) if r["field"] in _api_props(api_docs, table)
                   and r["field"] not in (taken | {c for pair in pairs for c in pair} | {c for s in sums for c in (s["total"], *s["parts"])}
                                          | set(blocked_fields(table)))]
         taken |= (set(pins_here) | set(active_cols) | {c for pair in pairs for c in pair} | {c for s in sums for c in (s["total"], *s["parts"])}
-                  | {r["field"] for r in ranges})
+                  | {c for r in products for c in (*r["factors"], r["bound"])} | {r["field"] for r in ranges})
         numeric_nulls = [c for c in (f["numeric_nulls"] if f else []) if c not in taken and c not in blocked_fields(table)]
         # an ordered date (`completedOn after dueOn`) is a decision column too: it keeps its `after` rule and gains the `only_when` (lgpd-retention)
         state_needs = (f["state_needs"] if f else {})
@@ -1082,7 +1156,7 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
                                           | set(blocked_fields(table)) | set(uniq) | set(group_cols) | set(numeric_nulls), state_needs)
         state_cols = {c: v for c, v in state_cols.items() if c not in pins_here}
         if (server_owned or hints or local_unique or examples or nulled.get(table) or ordered or numeric_nulls or pins_here or pairs
-                or state_cols or zero_cols or active_cols or sums or ranges or presence or decision_cols):
+                or state_cols or zero_cols or active_cols or sums or products or ranges or presence or decision_cols or semantic):
             lines.append("    columns:")
             columns_at = len(lines)
             for p in presence:
@@ -1105,6 +1179,11 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
                 for part in s["parts"]:
                     lines.append(f"      {part}: {{values: {_flow(LOWER_VALUES)}}}   # the pack's invariant keeps {s['total']} >= {' + '.join(s['parts'])}")
                 lines.append(f"      {s['total']}: {{values: {_flow(SUM_UPPER_VALUES)}}}")
+            for r in products:
+                first, second = r["factors"]
+                lines.append(f"      {first}: {{values: {_flow(PRODUCT_QUANTITY)}}}   # the pack's invariant keeps {first} * {second} >= {r['bound']}")
+                lines.append(f"      {second}: {{values: {_flow(PRODUCT_PRICE)}}}")
+                lines.append(f"      {r['bound']}: {{values: {_flow(PRODUCT_SMALL)}}}")
             for r in ranges:
                 lines.append(f"      {r['field']}: {{values: {_flow(r['values'])}}}   # the pack's invariant keeps it between {r['values'][0]} and {r['values'][-1]}")
             for col in numeric_nulls:
@@ -1127,6 +1206,9 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
                 lines.append(f"      {col}: {{strategy: local, faker: {provider}}}   # unique or very long text: made locally, never by the AI")
             for col, hint in hints.items():
                 lines.append(f"      {col}: {{strategy: llm_rows, hint: {_quote(hint)}}}   # the server refuses a shorter value; Mockuper only knows maxLength")
+            for col, values in semantic.items():
+                if not any(line.startswith(f"      {col}: {{") for line in lines[columns_at:]):   # a rule an invariant already wrote stays
+                    lines.append(f"      {col}: {{values: {_flow(values)}}}   # a plausible domain: left to the AI it became foreign currencies and impossible numbers")
             for col, (status_field, states) in decision_cols.items():
                 clause = f"only_when: {{column: {status_field}, in: {_flow(states)}}}"
                 at = next((i for i in range(columns_at, len(lines)) if lines[i].startswith(f"      {col}: {{")), None)

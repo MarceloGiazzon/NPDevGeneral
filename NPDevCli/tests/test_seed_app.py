@@ -324,6 +324,45 @@ class BuildTest(unittest.TestCase):
         cfg, _i, _r = self.build()
         self.assertEqual(cfg["tables"]["sales__Order"]["columns"]["item"], {"null_rate": 1})
 
+    def test_the_part_never_matches_columns_to_tables_by_prefix(self):
+        # a member draft older than the rule has no `name_prefix: false`: the part must still switch the prefix match off (taxId -> TaxProfile UUID)
+        self.assertNotIn("name_prefix", self.stock["cfg"].get("openapi", {}))
+        cfg, _i, _r = self.build()
+        self.assertIs(cfg["openapi"]["name_prefix"], False)
+
+    def test_a_unique_column_with_a_fixed_list_never_gets_more_rows_than_values(self):
+        self.stock["cfg"]["tables"]["stock__Item"].update({"unique": ["sku"], "columns": {"sku": {"values": ["A1"]}}})
+        self.assertEqual(self.build({**BRIEF, "volumes": {"stock__Item": 60}})[0]["tables"]["stock__Item"]["rows"], 1)   # even the brief's volume
+        self.assertEqual(self.build()[0]["tables"]["stock__Item"]["rows"], 1)                                          # and the members' scale
+        self.stock["cfg"]["tables"]["stock__Item"]["columns"]["sku"] = {"values": ["A1", "A2", "A3"]}
+        self.assertEqual(self.build()[0]["tables"]["stock__Item"]["rows"], 3)
+
+    def test_the_part_gives_the_plausible_domains_a_member_draft_older_than_the_rule_lacks(self):
+        props = self.docs["components"]["schemas"]["sales__Order"]["properties"]
+        props.update({"currency": {"type": "string", "maxLength": 3}, "covers": {"type": "integer"}, "payerDocument": {"type": "string", "maxLength": 20}})
+        self.sales["cfg"]["tables"]["sales__Order"]["columns"]["covers"] = {"values": [2, 4]}   # a rule the member already wrote stays
+        columns = self.build()[0]["tables"]["sales__Order"]["columns"]
+        self.assertEqual(columns["currency"], {"values": ["BRL"]})
+        self.assertEqual(columns["covers"], {"values": [2, 4]})
+        self.assertEqual(columns["payerDocument"], {"strategy": "local", "faker": "cpf"})
+
+    def test_a_product_invariant_of_the_members_pack_json_rules_its_three_columns_when_the_draft_predates_it(self):
+        # repair-shop-sol (2026-12-15): quotes 1.0.2 quantity * unitPrice >= discountAmount, quote lines refused 422 on the climb; the api-docs carry no
+        # invariants, so the part reads the member's own pack.json
+        fields = [{"name": n, "type": "decimal"} for n in ("quantity", "unitPrice", "discountAmount")]
+        invariants = [{"name": "DiscountNotExceedSubtotal", "expr": "quantity * unitPrice >= discountAmount"}]
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "pack.json").write_text(json.dumps({"concepts": [{"name": "Order", "fields": fields, "invariants": invariants}]}), encoding="utf-8")
+            self.sales["dir"] = folder
+            columns = self.build()[0]["tables"]["sales__Order"]["columns"]
+            self.assertEqual(columns["quantity"], {"values": [1, 2, 3, 4, 5]})
+            self.assertEqual(columns["unitPrice"], {"values": [30, 45, 60, 90, 120, 180, 250]})
+            self.assertEqual(columns["discountAmount"], {"values": [0, 5, 10, 15, 20]})
+            self.sales["cfg"]["tables"]["sales__Order"]["columns"]["unitPrice"] = {"values": [10]}   # a rule the member wrote: none of the three is touched
+            columns = self.build()[0]["tables"]["sales__Order"]["columns"]
+            self.assertEqual(columns["unitPrice"], {"values": [10]})
+            self.assertNotIn("quantity", columns)
+
     def test_the_other_members_routes_are_excluded_and_the_core_ones_are_not(self):
         cfg, _i, _r = self.build()
         excluded = cfg["openapi"]["exclude_paths"]

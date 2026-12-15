@@ -327,6 +327,22 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn("distanceCharge: {values: [5, 10, 15, 20]}", text)
         self.assertIn("totalAmount: {values: [50, 75, 100, 150]}", text)
 
+    def test_a_discount_that_must_not_exceed_the_line_subtotal_gets_values_that_always_hold(self):
+        # quotes 1.0.2 DiscountNotExceedSubtotal: quantity * unitPrice >= discountAmount, and the repair-shop-sol climb was refused (422)
+        types = {"quantity": "decimal", "unitPrice": "decimal", "discountAmount": "decimal", "name": "string"}
+        self.assertEqual(draft._product_rule("quantity * unitPrice >= discountAmount", types), {"factors": ["quantity", "unitPrice"], "bound": "discountAmount"})
+        self.assertIsNone(draft._product_rule("quantity * name >= discountAmount", types), "a text is no factor")
+        self.assertIsNone(draft._product_rule("quantity * quantity >= discountAmount", types), "three different fields")
+        self.assertIsNone(draft._product_rule("quantity >= discountAmount", types), "not a product")
+        self.assertLessEqual(max(draft.PRODUCT_SMALL), min(draft.PRODUCT_QUANTITY) * min(draft.PRODUCT_PRICE), "any discount stays below any subtotal")
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][0]["fields"] += [{"name": n, "type": "decimal", "required": True} for n in ("quantity", "unitPrice", "discountAmount")]
+        pack["concepts"][0]["invariants"] = [{"name": "DiscountNotExceedSubtotal", "expr": "quantity * unitPrice >= discountAmount"}]
+        text = draft.draft(pack, [PROBE], _api())["yaml"]
+        self.assertIn("quantity: {values: [1, 2, 3, 4, 5]}", text)
+        self.assertIn("unitPrice: {values: [30, 45, 60, 90, 120, 180, 250]}", text)
+        self.assertIn("discountAmount: {values: [0, 5, 10, 15, 20]}", text)
+
     def test_the_body_of_a_lifecycle_table_also_sends_the_required_fields_it_inherits(self):
         # food-delivery 1.0.2 FoodOrder specializes a delivery: dropoffAddress is required, the pack.json does not list it (400 on the create)
         api = _api()
@@ -795,6 +811,40 @@ class DemoDraftTest(unittest.TestCase):
         self.assertEqual(draft._tax_id_local(odd, "sales__Customer", set()), {})
         self.assertEqual(draft._tax_id_local(api_of("sales__Customer", taxId=tax), "sales__Customer", {"taxId"}), {})
         self.assertEqual(draft._tax_id_local(api_of("sales__Customer", taxId={"type": "string", "x-npdev-ref": "person__Person"}), "sales__Customer", set()), {})
+
+    def test_a_party_document_is_a_local_cpf_and_a_currency_or_an_impossible_number_gets_a_plausible_domain(self):
+        def api_of(table, **props):
+            return {"components": {"schemas": {table: {"properties": props}}}}
+        text = {"type": "string", "maxLength": 40}
+        self.assertEqual(draft._tax_id_local(api_of("payments__Payment", payerDocument=text, recipientTaxId=text, documentTitle=text),
+                                             "payments__Payment", set()), {"payerDocument": "cpf", "recipientTaxId": "cpf"})
+        sem = draft._semantic_values
+        self.assertEqual(sem(api_of("payments__Payment", currency={"type": "string", "maxLength": 3}), "payments__Payment", set()), {"currency": ["BRL"]})
+        self.assertEqual(sem(api_of("payments__Payment", currency={"type": "string", "maxLength": 2}), "payments__Payment", set()), {})
+        # body numbers only on a body-measure table; an integer column stays integer; the schema's own bounds still filter the list
+        body = api_of("nutrition__BodyMeasure", weightKg={"type": "number"}, heightCm={"type": "integer", "minimum": 160, "maximum": 180})
+        out = sem(body, "nutrition__BodyMeasure", set())
+        self.assertTrue(all(40 <= v <= 120 for v in out["weightKg"]))
+        self.assertEqual(out["heightCm"], [163, 168, 172, 177])
+        self.assertEqual(sem(api_of("shipping__Parcel", weightKg={"type": "number"}), "shipping__Parcel", set()), {})
+        self.assertEqual(sem(api_of("fleet__Vehicle", year={"type": "integer"}), "fleet__Vehicle", set())["year"][0], 2016)
+        self.assertEqual(sem(api_of("sales__Report", year={"type": "integer"}), "sales__Report", set()), {})   # the year of something else
+        self.assertEqual(sem(api_of("commissions__CommissionEntry", periodYear={"type": "integer"}), "commissions__CommissionEntry", set()),
+                         {"periodYear": [2026]})
+        # not a plain column: readOnly, an enum, a reference, or one something else already decided
+        odd = api_of("restaurant__TableOrder", covers={"type": "integer", "readOnly": True}, floor={"type": "integer", "enum": [1, 2]},
+                     bedrooms={"type": "integer", "x-npdev-ref": "units__Unit"})
+        self.assertEqual(sem(odd, "restaurant__TableOrder", set()), {})
+        self.assertEqual(sem(api_of("restaurant__TableOrder", covers={"type": "integer"}), "restaurant__TableOrder", {"covers"}), {})
+
+    def test_a_currency_and_a_payers_document_are_ruled_in_the_draft(self):
+        api = _api()
+        api["components"]["schemas"]["shop-br__Customer"] = {"properties": {
+            "name": {"type": "string", "maxLength": 80}, "currency": {"type": "string", "maxLength": 3},
+            "payerDocument": {"type": "string", "maxLength": 20}}}
+        text = draft.draft(json.loads(json.dumps(PACK)), [PROBE], api)["yaml"]
+        self.assertIn('currency: {values: ["BRL"]}', text)
+        self.assertIn("payerDocument: {strategy: local, faker: cpf}", text)
 
     def test_decision_columns_of_a_lifecycle_table_are_empty_in_the_first_state(self):
         life = {"field": "status", "initial": "PENDING", "transitions": [{"from": "PENDING", "to": "APPROVED"}, {"from": "PENDING", "to": "EXPIRED"},

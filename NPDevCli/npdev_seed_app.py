@@ -359,16 +359,51 @@ def choose_keep(tables: dict, plan_text: str, chains: list[list[str]], api_docs:
     return [t for t in names if t in keep]
 
 
-def _local_tax_ids(spec: dict, api_docs: dict, table: str) -> None:
-    """The catalogue's `taxId` is made locally with valid check digits (the pack drafter's rule), even when the member's draft is older than the
-    rule: the part copies the member's spec, and left to the AI a company table got "12.345.678/0001-90" on every row (the shape of an example)."""
+def _product_columns(owner: dict | None, table: str) -> dict[str, list]:
+    """{column: values} that keep a pack invariant of the shape `quantity * unitPrice >= discountAmount` true for every row. The api-docs do not
+    carry invariants, so they are read from the member's own pack.json (the drafter's `_product_rule`): a member draft older than the rule left
+    the three columns to the AI, and repair-shop-sol's quote lines were refused 422 `DiscountNotExceedSubtotal` on the climb (2026-12-15)."""
+    folder = (owner or {}).get("dir")
+    if not folder:
+        return {}
+    try:
+        doc = json.loads((Path(folder) / "pack.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    concept = next((c for c in doc.get("concepts") or [] if c.get("name") == table.split("__", 1)[-1]), None)
+    if not concept:
+        return {}
+    out: dict[str, list] = {}
+    for rule in drafter._concept_facts(owner["pack"], concept, set())["numeric_products"]:
+        first, second = rule["factors"]
+        out.update({first: list(drafter.PRODUCT_QUANTITY), second: list(drafter.PRODUCT_PRICE), rule["bound"]: list(drafter.PRODUCT_SMALL)})
+    return out
+
+
+def _local_columns(spec: dict, api_docs: dict, table: str, owner: dict | None = None) -> None:
+    """The catalogue's `taxId` (and a payer's or recipient's document) is made locally with valid check digits (the pack drafter's rule), even when
+    the member's draft is older than the rule: the part copies the member's spec, and left to the AI a company table got "12.345.678/0001-90" on
+    every row (the shape of an example). The same for the plausible domains of a currency and of the numbers the AI got wrong (a 667 kg patient,
+    a 2097 year): a column the member already ruled (values, weights, after, a strategy) keeps its rule. The three columns of a product invariant
+    (`quantity * unitPrice >= discountAmount`) are set together, and only when none of them has a rule of the member's."""
     columns = spec.get("columns") or {}
+    product = _product_columns(owner, table)
+    if product and all(set(columns.get(col) or {}) <= {"null_rate"} for col in product):
+        columns = spec.setdefault("columns", {})
+        for col, values in product.items():
+            columns[col] = {**(columns.get(col) or {}), "values": values}
     wanted = {col: provider for col, provider in drafter._tax_id_local(api_docs, table, set()).items()
               if (columns.get(col) or {}).get("faker") != provider}
     if wanted:
         columns = spec.setdefault("columns", {})
         for col, provider in wanted.items():
             columns[col] = {**{k: v for k, v in (columns.get(col) or {}).items() if k == "null_rate"}, "strategy": "local", "faker": provider}
+    plausible = {col: values for col, values in drafter._semantic_values(api_docs, table, set(wanted)).items()
+                 if set(columns.get(col) or {}) <= {"null_rate"}}
+    if plausible:
+        columns = spec.setdefault("columns", {})
+        for col, values in plausible.items():
+            columns[col] = {**(columns.get(col) or {}), "values": values}
 
 
 def build_l1(brief: dict, entries: list[dict], api_docs: dict, builtin_routes: list[str], keep: list[str] | None = None) -> tuple[dict, dict, dict]:
@@ -394,12 +429,18 @@ def build_l1(brief: dict, entries: list[dict], api_docs: dict, builtin_routes: l
             dropped.append(table)
             continue
         spec = copy.deepcopy(sd._tables(owner)[table])
-        _local_tax_ids(spec, api_docs, table)
+        _local_columns(spec, api_docs, table, owner)
         rows = spec.get("rows")
         if isinstance(rows, int):
             wanted = (brief.get("volumes") or {}).get(table)
             # the brief's own volume for a table wins, and MAX_ROWS does not clip it (a table with `per_parent` takes its count from its parent)
             spec["rows"] = wanted if isinstance(wanted, int) and wanted > 0 else scaled_rows(rows)
+            # a UNIQUE column with a fixed list of N values cannot fill more than N rows: an author override `name: {values: ["Sala 101"]}` scaled
+            # from 1 row to 4 made Mockuper refuse the plan (school-sol, 2026-12-14)
+            for col in spec.get("unique") or []:
+                fixed = ((spec.get("columns") or {}).get(col) or {}).get("values") if isinstance(col, str) else None
+                if isinstance(fixed, list) and fixed:
+                    spec["rows"] = min(spec["rows"], len(fixed))
         out_tables[table] = spec
         api = copy.deepcopy(owner["cfg"]["output"]["api"]["tables"][table])
         if isinstance(spec.get("rows"), int) and isinstance(api.get("as"), dict):
@@ -420,6 +461,9 @@ def build_l1(brief: dict, entries: list[dict], api_docs: dict, builtin_routes: l
     cfg["output"]["api"]["tables"] = mapped
     cfg["output"]["api"]["identities"] = identities
     cfg.setdefault("openapi", {})["exclude_paths"] = []
+    # The part copies the first member's config, whose draft may predate `name_prefix: false`: with the prefix match on, `taxId` became a
+    # foreign key to fiscal-br's TaxProfile and got a UUID (retail-sol, 2026-12-14). The part never matches columns to tables by prefix.
+    cfg["openapi"]["name_prefix"] = False
     pseudo = {"pack": brief["metaPack"].split("@")[0], "cfg": cfg}
     cfg["openapi"]["exclude_paths"] = sd.extra_excludes([pseudo] + list(entries), builtin_routes)[pseudo["pack"]]
     ident_doc = sd.merge_identities(core)
