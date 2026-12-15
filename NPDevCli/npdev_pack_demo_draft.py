@@ -149,6 +149,9 @@ SUM_UPPER_VALUES = [50, 75, 100, 150]
 # "quantity * unitPrice >= discountAmount" (quotes QuoteLine, DiscountNotExceedSubtotal): a discount that never exceeds the line subtotal. The factors draw
 # from PRODUCT_FACTORS (subtotal at least 1 * 30), the discount from PRODUCT_SMALL (at most 20): every combination holds.
 PRODUCT_GE = re.compile(r"(\w+) \* (\w+) (>=|>) (\w+)")
+# "debitAccount != creditAccount" (accounting-br JournalLine, DebitDiffersFromCredit): two references to the same table that must point at
+# different rows. Mockuper draws each reference alone (2026-12-15: accounting-firm was refused 422); its `distinct_from` (v4.6) swaps the repeat.
+DISTINCT_REFS = re.compile(r"(\w+) != (\w+)")
 PRODUCT_QUANTITY = [1, 2, 3, 4, 5]
 PRODUCT_PRICE = [30, 45, 60, 90, 120, 180, 250]
 PRODUCT_SMALL = [0, 5, 10, 15, 20]
@@ -300,6 +303,17 @@ def _sum_rule(expr: str, types: dict[str, str]) -> dict | None:
     if len(set(names)) != 3 or any(types.get(c) not in NUMBER_TYPES for c in names):
         return None
     return {"total": total, "parts": parts}
+
+
+def _distinct_rule(expr: str, targets: dict[str, str]) -> dict | None:
+    """{first, second} when `expr` is exactly `a != b` over two DIFFERENT reference fields to the same table; else None."""
+    found = DISTINCT_REFS.fullmatch(str(expr or "").strip())
+    if not found:
+        return None
+    first, second = found.groups()
+    if first == second or not targets.get(first) or targets.get(first) != targets.get(second):
+        return None
+    return {"first": first, "second": second}
 
 
 def _product_rule(expr: str, types: dict[str, str]) -> dict | None:
@@ -499,6 +513,7 @@ def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
                          "link_without_read": (f.get("reference") or {}).get("linkWithoutRead") is True})
     domain = {f["name"]: f["domainType"] for f in fields if f.get("domainType")}
     types = {f["name"]: str(f.get("type") or "") for f in fields}
+    ref_targets = {f["name"]: str((f.get("reference") or {}).get("target") or "") for f in fields if f.get("type") == "reference"}
     required = {f["name"] for f in fields if f.get("required")}
     rules = [r for inv in concept.get("invariants") or [] for r in _order_rules(inv.get("expr"), types, required)]
     writers = {}
@@ -530,6 +545,7 @@ def _concept_facts(pack_id: str, concept: dict, own: set[str]) -> dict:
             "numeric_pairs": [(r["earlier"], r["later"]) for r in rules if r["kind"] == "number" and not r["guarded"]],
             "numeric_sums": [s for s in (_sum_rule(inv.get("expr"), types) for inv in concept.get("invariants") or []) if s],
             "numeric_products": [s for s in (_product_rule(inv.get("expr"), types) for inv in concept.get("invariants") or []) if s],
+            "distinct_refs": [s for s in (_distinct_rule(inv.get("expr"), ref_targets) for inv in concept.get("invariants") or []) if s],
             "literal_ranges": [r for inv in concept.get("invariants") or [] for r in _literal_ranges(inv.get("expr"), types)],
             "state_limits": [s for s in (_state_limit(inv.get("expr")) for inv in concept.get("invariants") or [])
                              if s and s["needs"] not in required],
@@ -1020,6 +1036,9 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         f"locale: {locale}",
         # Mockuper's local free text falls back to Latin lorem ipsum in pt_BR; this key writes Portuguese (opt-in: it is part of the cache key)
         "local_text: pt",
+        # a small group (PIX: 2 rows, a pool of 2 names) must not repeat a name: Mockuper draws a pool WITH replacement unless told otherwise
+        # (gym-sol and repair-shop-sol audit RED D05 on payments__PaymentMethod); only the row that would repeat changes (Mockuper v4.6)
+        "pool_spread: true",
         'period: "2026-01-01/2026-11-15"',
         "cache_dir: cache",
         "",
@@ -1147,8 +1166,10 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
         ranges = [r for r in (f["literal_ranges"] if f else []) if r["field"] in _api_props(api_docs, table)
                   and r["field"] not in (taken | {c for pair in pairs for c in pair} | {c for s in sums for c in (s["total"], *s["parts"])}
                                          | set(blocked_fields(table)))]
+        distincts = [r for r in (f["distinct_refs"] if f else []) if r["second"] not in (taken | set(blocked_fields(table)))
+                     and {r["first"], r["second"]} <= set(_api_props(api_docs, table))]
         taken |= (set(pins_here) | set(active_cols) | {c for pair in pairs for c in pair} | {c for s in sums for c in (s["total"], *s["parts"])}
-                  | {c for r in products for c in (*r["factors"], r["bound"])} | {r["field"] for r in ranges})
+                  | {c for r in products for c in (*r["factors"], r["bound"])} | {r["field"] for r in ranges} | {r["second"] for r in distincts})
         numeric_nulls = [c for c in (f["numeric_nulls"] if f else []) if c not in taken and c not in blocked_fields(table)]
         # an ordered date (`completedOn after dueOn`) is a decision column too: it keeps its `after` rule and gains the `only_when` (lgpd-retention)
         state_needs = (f["state_needs"] if f else {})
@@ -1156,7 +1177,7 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
                                           | set(blocked_fields(table)) | set(uniq) | set(group_cols) | set(numeric_nulls), state_needs)
         state_cols = {c: v for c, v in state_cols.items() if c not in pins_here}
         if (server_owned or hints or local_unique or examples or nulled.get(table) or ordered or numeric_nulls or pins_here or pairs
-                or state_cols or zero_cols or active_cols or sums or products or ranges or presence or decision_cols or semantic):
+                or state_cols or zero_cols or active_cols or sums or products or distincts or ranges or presence or decision_cols or semantic):
             lines.append("    columns:")
             columns_at = len(lines)
             for p in presence:
@@ -1184,6 +1205,8 @@ def draft(pack_doc: dict, probe_docs: list[dict], api_docs: dict, dep_docs: list
                 lines.append(f"      {first}: {{values: {_flow(PRODUCT_QUANTITY)}}}   # the pack's invariant keeps {first} * {second} >= {r['bound']}")
                 lines.append(f"      {second}: {{values: {_flow(PRODUCT_PRICE)}}}")
                 lines.append(f"      {r['bound']}: {{values: {_flow(PRODUCT_SMALL)}}}")
+            for r in distincts:
+                lines.append(f"      {r['second']}: {{distinct_from: {r['first']}}}   # the pack's invariant: {r['first']} != {r['second']} (two different rows)")
             for r in ranges:
                 lines.append(f"      {r['field']}: {{values: {_flow(r['values'])}}}   # the pack's invariant keeps it between {r['values'][0]} and {r['values'][-1]}")
             for col in numeric_nulls:

@@ -359,10 +359,9 @@ def choose_keep(tables: dict, plan_text: str, chains: list[list[str]], api_docs:
     return [t for t in names if t in keep]
 
 
-def _product_columns(owner: dict | None, table: str) -> dict[str, list]:
-    """{column: values} that keep a pack invariant of the shape `quantity * unitPrice >= discountAmount` true for every row. The api-docs do not
-    carry invariants, so they are read from the member's own pack.json (the drafter's `_product_rule`): a member draft older than the rule left
-    the three columns to the AI, and repair-shop-sol's quote lines were refused 422 `DiscountNotExceedSubtotal` on the climb (2026-12-15)."""
+def _member_facts(owner: dict | None, table: str) -> dict:
+    """The drafter's facts (invariants read as rules) of `table`'s concept, from the member's own pack.json; {} when it cannot be read. The
+    api-docs carry no invariants, so a rule a member draft older than the drafter lacks has to come from here."""
     folder = (owner or {}).get("dir")
     if not folder:
         return {}
@@ -371,10 +370,21 @@ def _product_columns(owner: dict | None, table: str) -> dict[str, list]:
     except (OSError, ValueError):
         return {}
     concept = next((c for c in doc.get("concepts") or [] if c.get("name") == table.split("__", 1)[-1]), None)
-    if not concept:
-        return {}
+    return drafter._concept_facts(owner["pack"], concept, set()) if concept else {}
+
+
+def _distinct_columns(owner: dict | None, table: str) -> dict[str, str]:
+    """{column: the reference it must differ from} for an invariant `debitAccount != creditAccount` (accounting-firm, 2026-12-15: two references
+    to the same table drawn alone repeated the row, 422 DebitDiffersFromCredit). Mockuper's `distinct_from` (v4.6) swaps the repeat."""
+    return {r["second"]: r["first"] for r in _member_facts(owner, table).get("distinct_refs") or []}
+
+
+def _product_columns(owner: dict | None, table: str) -> dict[str, list]:
+    """{column: values} that keep a pack invariant of the shape `quantity * unitPrice >= discountAmount` true for every row. The api-docs do not
+    carry invariants, so they are read from the member's own pack.json (the drafter's `_product_rule`): a member draft older than the rule left
+    the three columns to the AI, and repair-shop-sol's quote lines were refused 422 `DiscountNotExceedSubtotal` on the climb (2026-12-15)."""
     out: dict[str, list] = {}
-    for rule in drafter._concept_facts(owner["pack"], concept, set())["numeric_products"]:
+    for rule in _member_facts(owner, table).get("numeric_products") or []:
         first, second = rule["factors"]
         out.update({first: list(drafter.PRODUCT_QUANTITY), second: list(drafter.PRODUCT_PRICE), rule["bound"]: list(drafter.PRODUCT_SMALL)})
     return out
@@ -405,6 +415,10 @@ def _local_columns(spec: dict, api_docs: dict, table: str, owner: dict | None = 
     (`quantity * unitPrice >= discountAmount`) are set together, and only when none of them has a rule of the member's."""
     columns = spec.get("columns") or {}
     _widen_only_when(columns, api_docs, table)
+    for col, other in _distinct_columns(owner, table).items():
+        if not (columns.get(col) or {}).get("distinct_from"):
+            columns = spec.setdefault("columns", {})
+            columns[col] = {**(columns.get(col) or {}), "distinct_from": other}
     product = _product_columns(owner, table)
     if product and all(set(columns.get(col) or {}) <= {"null_rate"} for col in product):
         columns = spec.setdefault("columns", {})
@@ -482,6 +496,9 @@ def build_l1(brief: dict, entries: list[dict], api_docs: dict, builtin_routes: l
     # The part copies the first member's config, whose draft may predate `name_prefix: false`: with the prefix match on, `taxId` became a
     # foreign key to fiscal-br's TaxProfile and got a UUID (retail-sol, 2026-12-14). The part never matches columns to tables by prefix.
     cfg["openapi"]["name_prefix"] = False
+    # A small pool group never repeats a name (Mockuper v4.6 `pool_spread`): 2 PIX names for 2 PIX rows repeated half of the time, audit RED D05
+    # on payments__PaymentMethod (gym-sol, repair-shop-sol, 2026-12-15). Only a row that would repeat changes; the member drafts predate the key.
+    cfg["pool_spread"] = True
     pseudo = {"pack": brief["metaPack"].split("@")[0], "cfg": cfg}
     cfg["openapi"]["exclude_paths"] = sd.extra_excludes([pseudo] + list(entries), builtin_routes)[pseudo["pack"]]
     ident_doc = sd.merge_identities(core)

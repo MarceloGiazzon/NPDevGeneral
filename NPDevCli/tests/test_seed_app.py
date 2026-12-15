@@ -363,6 +363,18 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(columns["unitPrice"], {"values": [10]})
             self.assertNotIn("quantity", columns)
 
+    def test_two_references_that_must_differ_get_distinct_from_when_the_draft_predates_it(self):
+        # accounting-firm (2026-12-15): debitAccount != creditAccount, DebitDiffersFromCredit 422 on the climb; the rule is read from the member's pack.json
+        fields = [{"name": n, "type": "reference", "reference": {"target": "stock::Item"}} for n in ("debit", "credit")]
+        invariants = [{"name": "DebitDiffersFromCredit", "expr": "debit != credit"}]
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "pack.json").write_text(json.dumps({"concepts": [{"name": "Order", "fields": fields, "invariants": invariants}]}), encoding="utf-8")
+            self.sales["dir"] = folder
+            cfg = self.build()[0]
+            self.assertEqual(cfg["tables"]["sales__Order"]["columns"]["credit"], {"distinct_from": "debit"})
+            self.assertNotIn("debit", cfg["tables"]["sales__Order"]["columns"])
+        self.assertIs(self.build()[0]["pool_spread"], True)   # a small pool group never repeats a name (Mockuper v4.6)
+
     def test_a_column_kept_only_in_some_states_also_holds_in_the_states_reached_from_them(self):
         # repair-shop-sol (2026-12-15): approvedOn only_when status in [APPROVED, IN_REPAIR, READY, DELIVERED]; a row that ends ABANDONED went through APPROVED
         transitions = [{"from": a, "to": b} for a, b in [("RECEIVED", "QUOTED"), ("QUOTED", "APPROVED"), ("QUOTED", "REJECTED"), ("APPROVED", "IN_REPAIR"),

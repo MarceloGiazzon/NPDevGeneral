@@ -343,6 +343,23 @@ class DemoDraftTest(unittest.TestCase):
         self.assertIn("unitPrice: {values: [30, 45, 60, 90, 120, 180, 250]}", text)
         self.assertIn("discountAmount: {values: [0, 5, 10, 15, 20]}", text)
 
+    def test_two_references_that_must_differ_get_distinct_from_and_the_pools_are_spread(self):
+        # accounting-br 1.0.1 JournalLine DebitDiffersFromCredit: debitAccount != creditAccount, both references to LedgerAccount; Mockuper v4.6
+        targets = {"debit": "acc::Ledger", "credit": "acc::Ledger", "other": "acc::Other", "memo": ""}
+        self.assertEqual(draft._distinct_rule("debit != credit", targets), {"first": "debit", "second": "credit"})
+        self.assertIsNone(draft._distinct_rule("debit != other", targets), "different tables")
+        self.assertIsNone(draft._distinct_rule("debit != memo", targets), "a plain field")
+        self.assertIsNone(draft._distinct_rule("debit != debit", targets), "the same field")
+        pack = json.loads(json.dumps(PACK))
+        pack["concepts"][1]["fields"] += [{"name": n, "type": "reference", "reference": {"target": "shipping::Carrier"}} for n in ("fromCarrier", "toCarrier")]
+        pack["concepts"][1]["invariants"] = [{"name": "FromDiffersFromTo", "expr": "fromCarrier != toCarrier"}]
+        api = _api()
+        api["components"]["schemas"]["shop-br__Order"]["properties"].update(
+            {n: {"type": "string", "x-npdev-ref": "shipping__Carrier"} for n in ("fromCarrier", "toCarrier")})
+        text = draft.draft(pack, [PROBE], api)["yaml"]
+        self.assertIn("toCarrier: {distinct_from: fromCarrier}", text)
+        self.assertIn("\npool_spread: true\n", text)
+
     def test_the_body_of_a_lifecycle_table_also_sends_the_required_fields_it_inherits(self):
         # food-delivery 1.0.2 FoodOrder specializes a delivery: dropoffAddress is required, the pack.json does not list it (400 on the create)
         api = _api()
