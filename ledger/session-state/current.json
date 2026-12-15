@@ -1,24 +1,23 @@
 {
-  "closedAt": "2026-12-15T22:45:28.2576506Z",
+  "closedAt": "2026-12-15T23:46:28.6422409Z",
   "branch": "main",
-  "head": "b207b3d7f",
-  "headSubject": "feat(seed): distinct references and spread pools for the demo drafts (Mockuper v4.6)",
-  "summary": "Seed stream closed for the 25 RED solutions: 58+ demos POPULATED since 12-14. Mockuper v4.6 (distinct_from + pool_spread, UNCOMMITTED in D:\\WorkSpace\\Mockuper by its AGENTS.md rule; 1235 tests pass) + drafter/part emission pushed (90bc8cc80, b63006908, b207b3d7f). accounting-firm POPULATED (233 rows, 12k tok); gym-sol and repair-shop-sol reseeded with pool_spread: RED D05 -> AMBER (~25k tok each); clinical-lab POPULATED via relay with one haiku at --budget-tokens 64000 (318 rows/16 tables, 0 tokens spent, quota UNCHANGED, AMBER D05,D09). seed-audit --all: 188 objects GREEN 114 AMBER 73 RED 1 (the RED is the stale app-clinic-suite demo; owner chose NOT to seed the 21 unseeded sample apps nor refresh it). Uncommitted and not mine: DockerDeploymentEmitter(+test), hosting-targets.json x2. Memory seed-stream.md updated.",
-  "nextStep": "Owner decisions only: (1) commit the Mockuper v4.6 changes in D:\\WorkSpace\\Mockuper (not allowed for an agent without an explicit request); (2) the uncommitted hosting work (DockerDeploymentEmitter, hosting-targets.json x2); (3) Mockuper prompt yields unaccented AI text (Sao Jose), a Mockuper-side fix; (4) 21 unseeded sample apps + app-clinic-suite refresh were declined on 2026-12-15, reopen only if the owner asks.",
+  "head": "169310e12",
+  "headSubject": "fix(seed): a parent of a UNIQUE reference column gets at least as many rows as the child (app-clinic-suite)",
+  "summary": "Seed stream: clinical-lab POPULATED via relay + 1 haiku (318 rows, 0 tokens, quota UNCHANGED); gym-sol/repair-shop-sol RED->AMBER (pool_spread); accounting-firm POPULATED. seed-audit --all: GREEN 114 AMBER 73 RED 1. Owner then asked to refresh app-clinic-suite: relay (6 dump rounds, two haikus answered 114 prompts in round 1) + fix npdev_seed_app._unique_reference_floors (Mockuper repeated organizationId: part held Organization at 4 rows, member sales runs 5 customers with UNIQUE organizationId; committed, 125 tests OK). Real seed installs the new demo but populate is SKIPPED twice at the 290 s cap (MAX_REPLAY_SECONDS, owner rule: nothing runs over 5 min): 100 tables / ~1400 rows / 39 members do not replay in time. The audit still shows the OLD 12-07 run (RED 27). Mockuper v4.6 (distinct_from, pool_spread) still UNCOMMITTED in D:\\WorkSpace\\Mockuper by its AGENTS.md rule. Uncommitted and not mine: DockerDeploymentEmitter(+test), hosting-targets.json x2. Memory seed-stream.md updated.",
+  "nextStep": "Owner decision on app-clinic-suite: cut the app volume (brief volumes or the seed cost cut keep) so the populate replay fits 290 s, OR lift MAX_REPLAY_SECONDS for meta-packs; then run --climb-only (0 tokens, cache is complete: relay dump says NOTHING PENDING). Other owner items: commit Mockuper v4.6 (needs your explicit request), the uncommitted hosting work, Mockuper unaccented AI text, lab__LabResult analyte/unit/value drawn independently.",
   "plan": "",
   "blocked": "",
   "verified": "none",
-  "dirtyCount": 6,
+  "dirtyCount": 4,
   "dirtyFiles": [
     " M NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/DockerDeploymentEmitter.java",
     " M NPDevGenerator/generator/src/main/resources/npdev/hosting-targets.json",
     " M NPDevGenerator/generator/src/test/java/com/npdev/generator/dbconfig/DockerDeploymentEmitterTest.java",
-    " M ledger/session-state/current.json",
-    " M ledger/session-state/history.jsonl",
     " M scripts/policy/hosting-targets.json"
   ],
-  "unpushed": 0,
+  "unpushed": 1,
   "landedCommits": [
-    "b207b3d7f feat(seed): distinct references and spread pools for the demo drafts (Mockuper v4.6)"
+    "169310e12 fix(seed): a parent of a UNIQUE reference column gets at least as many rows as the child (app-clinic-suite)",
+    "1586c08cd chore(session): handoff 2026-12-15 (clinical-lab, accounting-firm, gym-sol, repair-shop-sol seeded; Mockuper v4.6)"
   ]
 }
