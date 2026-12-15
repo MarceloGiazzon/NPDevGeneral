@@ -375,6 +375,18 @@ class BuildTest(unittest.TestCase):
             self.assertNotIn("debit", cfg["tables"]["sales__Order"]["columns"])
         self.assertIs(self.build()[0]["pool_spread"], True)   # a small pool group never repeats a name (Mockuper v4.6)
 
+    def test_a_parent_of_a_unique_reference_has_at_least_as_many_rows_as_the_child_even_outside_the_part(self):
+        # app-clinic-suite (2026-12-15): sales__Customer (5 rows, unique organizationId) is a member outside the part, contacts__Organization was 4
+        self.other["cfg"]["tables"]["crm__Lead"] = {"rows": 20, "unique": ["item"]}
+        self.other["cfg"]["output"]["api"]["tables"]["crm__Lead"]["as"] = {"admin": 20}
+        self.docs["components"]["schemas"]["crm__Lead"] = _schema([("item", "stock__Item")])
+        cfg = self.build()[0]
+        self.assertEqual(cfg["tables"]["stock__Item"]["rows"], 20)                       # the scale alone gave 16
+        self.assertEqual(cfg["output"]["api"]["tables"]["stock__Item"]["as"], {"admin": 20})
+        self.assertEqual(cfg["tables"]["sales__Order"]["rows"], 10)                      # nothing else moves
+        del self.other["cfg"]["tables"]["crm__Lead"]["unique"]                           # without the UNIQUE the parent keeps the scale
+        self.assertEqual(self.build()[0]["tables"]["stock__Item"]["rows"], 16)
+
     def test_a_column_kept_only_in_some_states_also_holds_in_the_states_reached_from_them(self):
         # repair-shop-sol (2026-12-15): approvedOn only_when status in [APPROVED, IN_REPAIR, READY, DELIVERED]; a row that ends ABANDONED went through APPROVED
         transitions = [{"from": a, "to": b} for a, b in [("RECEIVED", "QUOTED"), ("QUOTED", "APPROVED"), ("QUOTED", "REJECTED"), ("APPROVED", "IN_REPAIR"),

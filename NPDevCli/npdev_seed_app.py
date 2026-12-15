@@ -245,6 +245,29 @@ def _owner(table: str, core_members: list[dict]) -> dict | None:
     return next((m for m in having if _rows_of(sd._tables(m)[table]) == best), None)
 
 
+def _unique_reference_floors(entries: list[dict], out_tables: dict, api_docs: dict) -> dict[str, int]:
+    """{table of the part: rows it needs} so that a child's UNIQUE reference column has a different parent for every child row. A member that
+    is not in the part still runs with its own rows (sales__Customer: 5 rows, `unique: [organizationId]`), while the part holds the parent
+    (contacts__Organization: 4): Mockuper then repeated a parent in the 5th customer, `UNIQUE ... repete a linha 2` (app-clinic-suite, 2026-12-15)."""
+    rows: dict[str, int] = {}
+    unique: dict[str, set[str]] = {}
+    for m in entries:
+        for table, spec in sd._tables(m).items():
+            if isinstance((spec or {}).get("rows"), int):
+                rows[table] = max(rows.get(table, 0), spec["rows"])
+            unique.setdefault(table, set()).update(c for c in (spec or {}).get("unique") or [] if isinstance(c, str))
+    for table, spec in out_tables.items():
+        if isinstance(spec.get("rows"), int):
+            rows[table] = spec["rows"]            # the part decides the tables it holds
+    floors: dict[str, int] = {}
+    for table, count in rows.items():
+        for col, target, _req in drafter._api_refs(api_docs, table):
+            parent = out_tables.get(target)
+            if col in unique.get(table, ()) and parent is not None and isinstance(parent.get("rows"), int) and parent["rows"] < count:
+                floors[target] = max(floors.get(target, 0), count)
+    return floors
+
+
 def _admin_chains(out_tables: dict, mapped: dict, chains: list[list[str]], api_docs: dict) -> set[str]:
     """Who creates what in the part, and which references may be opened -- edits `out_tables` and `mapped` in place.
 
@@ -478,6 +501,10 @@ def build_l1(brief: dict, entries: list[dict], api_docs: dict, builtin_routes: l
         if isinstance(spec.get("rows"), int) and isinstance(api.get("as"), dict):
             api["as"] = _rescale_as(api["as"], spec["rows"])
         mapped[table] = api
+    for table, floor in _unique_reference_floors(entries, out_tables, api_docs).items():
+        out_tables[table]["rows"] = floor
+        if isinstance(mapped[table].get("as"), dict):
+            mapped[table]["as"] = _rescale_as(mapped[table]["as"], floor)
     created_by_admin = _admin_chains(out_tables, mapped, brief.get("chains") or [], api_docs)
     identities: dict = {}
     for m in core:
