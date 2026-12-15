@@ -1,21 +1,24 @@
 {
-  "closedAt": "2026-12-13T17:20:03.1103824Z",
+  "closedAt": "2026-12-15T22:45:28.2576506Z",
   "branch": "main",
-  "head": "aaaa01670",
-  "headSubject": "feat(host): honest free-host path (H-1..H-5), dated target facts, demonstration label, Oracle VM guide",
-  "summary": "Hosting plan: owner accepted D16-D20 (card exception for Oracle/Fly/Koyeb proofs, US$ 0; no baseline boot run). Built D20: targets that sleep are labelled demonstration with the measured wake time (247 s at 0.1 CPU, one run) in the CLI, the Manager (en/pt), docs/HOSTING.md and the render.yaml/koyeb.yaml headers, written by both emitters in the same words (twin rule host-demo-wake-measurement, 79 rules). Added 'First time on an Oracle Cloud Always Free VM' to docs/HOSTING.md (not run on a real VM). npdev host deploy --ssh --dry-run works against the built clinic-bench. Committed and pushed as aaaa01670 on main (owner said commit now). scripts/ai/session_meter.py (status-line thresholds 100k/150k/250k, unrelated to hosting) is still uncommitted: ask the owner.",
-  "nextStep": "Owner creates the Oracle Cloud account and an Ampere A1 Ubuntu VM following docs/HOSTING.md 'First time on an Oracle Cloud Always Free VM', then gives user@host. Then: npdev host deploy --app D:\\WorkSpace\\NPDev\\Build\\generated-finalapps\\clinic-bench\\App --ssh user@host (dry-run first), then npdev host check --app <dir> --target https://<domain or ip>. Record what it finds in 04_HOSTING.md section 12 and replace the guide text in docs/HOSTING.md with what really happened. Step 6 (Fly Free proof, target fly-neon, D19) comes after. Also ask the owner what to do with the uncommitted scripts/ai/session_meter.py, and whether to refresh app-clinic-suite@1.0.0 and the other stale demos (he said not now).",
-  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\analise-6-frentes-2026-12-13\\04_HOSTING.md",
-  "blocked": "Plan steps 5 and 6 (Oracle VM proof, Fly Free proof) need the owner: account, card (exception D17, US$ 0 budget), VM, a real deploy. Claude never types card data.",
-  "verified": "NPDevCli test_host_*.py 166 OK (1 skipped, symlink), test_static_pages 24 OK, check-twin-pair-consistency 79 OK, check-manager-i18n OK, check-manager-version-bump OK, check-markdown-links / check-doc-references / check-doc-inventory / check-no-markdown-reads OK, generator HostDeploymentEmitterTest 12 tests 0 failures (Gradle via run_digest, ptrack gr9dna). Ladder cards rendered in a Node harness with the real hosting.js and real list-targets output, en and pt (not in a browser). NOT run (owner 5-minute rule): behavior-probes, fast-gate T1, exposure-matrix, canary, check-deterministic-generation, Rust build, Manager in a browser. Not proven: any real host (Render, Koyeb, Oracle, Fly), the Oracle VM guide, a second container boot, the Dockerfile baseline without TieredStopAtLevel=1.",
-  "dirtyCount": 3,
+  "head": "b207b3d7f",
+  "headSubject": "feat(seed): distinct references and spread pools for the demo drafts (Mockuper v4.6)",
+  "summary": "Seed stream closed for the 25 RED solutions: 58+ demos POPULATED since 12-14. Mockuper v4.6 (distinct_from + pool_spread, UNCOMMITTED in D:\\WorkSpace\\Mockuper by its AGENTS.md rule; 1235 tests pass) + drafter/part emission pushed (90bc8cc80, b63006908, b207b3d7f). accounting-firm POPULATED (233 rows, 12k tok); gym-sol and repair-shop-sol reseeded with pool_spread: RED D05 -> AMBER (~25k tok each); clinical-lab POPULATED via relay with one haiku at --budget-tokens 64000 (318 rows/16 tables, 0 tokens spent, quota UNCHANGED, AMBER D05,D09). seed-audit --all: 188 objects GREEN 114 AMBER 73 RED 1 (the RED is the stale app-clinic-suite demo; owner chose NOT to seed the 21 unseeded sample apps nor refresh it). Uncommitted and not mine: DockerDeploymentEmitter(+test), hosting-targets.json x2. Memory seed-stream.md updated.",
+  "nextStep": "Owner decisions only: (1) commit the Mockuper v4.6 changes in D:\\WorkSpace\\Mockuper (not allowed for an agent without an explicit request); (2) the uncommitted hosting work (DockerDeploymentEmitter, hosting-targets.json x2); (3) Mockuper prompt yields unaccented AI text (Sao Jose), a Mockuper-side fix; (4) 21 unseeded sample apps + app-clinic-suite refresh were declined on 2026-12-15, reopen only if the owner asks.",
+  "plan": "",
+  "blocked": "",
+  "verified": "none",
+  "dirtyCount": 6,
   "dirtyFiles": [
+    " M NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/DockerDeploymentEmitter.java",
+    " M NPDevGenerator/generator/src/main/resources/npdev/hosting-targets.json",
+    " M NPDevGenerator/generator/src/test/java/com/npdev/generator/dbconfig/DockerDeploymentEmitterTest.java",
     " M ledger/session-state/current.json",
     " M ledger/session-state/history.jsonl",
-    " M scripts/ai/session_meter.py"
+    " M scripts/policy/hosting-targets.json"
   ],
   "unpushed": 0,
   "landedCommits": [
-    "aaaa01670 feat(host): honest free-host path (H-1..H-5), dated target facts, demonstration label, Oracle VM guide"
+    "b207b3d7f feat(seed): distinct references and spread pools for the demo drafts (Mockuper v4.6)"
   ]
 }
