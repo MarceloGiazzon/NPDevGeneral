@@ -1,0 +1,98 @@
+name: Contributor graphs (Pages)
+
+# D14 (owner, 2026-12-16): the two "Inside NPDev" contributor pages -- platform_graphs.html (checks, modules and ports,
+# durable flow lifecycle) and pipeline_graph.html ("idea -> running app") -- are published on GitHub Pages of this public
+# repository. They are GENERATED, never committed (docs/BUILD_OUTPUT_LOCATION_POLICY.md): this job renders them with
+# scripts/docs/generate_platform_graphs.py, which reads only code, JSON and PowerShell, and uploads the folder as it is.
+#
+# Deploys through GitHub Actions: NO gh-pages branch, no /docs folder, no other branch (CLAUDE.md: `main` is the only
+# branch). Pages > Source must be "GitHub Actions" once; that is a repository setting, not a file. The rendered pages carry no
+# date, so a re-render of unchanged sources is byte-identical and a deploy changes nothing the reader can see.
+# `--check` runs first: if a curated state, step kind or cited symbol disagrees with its source, nothing is published.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/docs/generate_platform_graphs.py"
+      - "scripts/policy/pipeline-stages.json"
+      - "scripts/policy/flow-lifecycle-edges.json"
+      - "scripts/policy/gate-classification-policy.json"
+      - "scripts/policy/kernel-adapter-compatibility-matrix.json"
+      - "scripts/quality/verification-cadence.json"
+      - "scripts/quality/twin-pair-registry.json"
+      - "scripts/quality/run-*.ps1"
+      - "scripts/hygiene/*.ps1"
+      - ".github/workflows/**"
+      - "**/build.gradle"
+      - "**/settings.gradle"
+      - "NPDevKernel/kernel/src/main/java/**/ports/*.java"
+      - "NPDevKernel/kernel/src/main/java/**/FlowInstanceStatus.java"
+      - "NPDevKernel/kernel/src/main/java/**/FlowStepDefinition.java"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# one deploy at a time; a newer push waits for the running one instead of cancelling it half way
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify the curated graph data against its sources
+        run: python scripts/docs/generate_platform_graphs.py --check
+      - name: Render the two pages
+        run: |
+          mkdir site
+          python scripts/docs/generate_platform_graphs.py --out site
+      - name: Write the index page
+        run: |
+          cat > site/index.html <<'HTML'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Inside NPDev</title>
+          <style>
+          body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #fff; color: #1a1a1a; }
+          main { max-width: 40rem; margin: 0 auto; padding: 2rem 1rem; }
+          a { color: #0b5cad; }
+          li { margin: 0.5rem 0; }
+          </style>
+          </head>
+          <body>
+          <main>
+          <h1>Inside NPDev</h1>
+          <p>Two pages for people who want to change the platform. Both are rendered from the repository's own code and
+          configuration on every change to those sources, so they cannot drift from it.</p>
+          <ul>
+          <li><a href="platform_graphs.html">Platform graphs</a>: which check runs when you touch a path, how the modules
+          and ports connect, and the durable flow lifecycle.</li>
+          <li><a href="pipeline_graph.html">From an idea to the running app</a>: the six stages, their entry classes,
+          methods, scripts and seams.</li>
+          </ul>
+          <p><a href="https://github.com/MarceloGiazzon/NPDevGeneral">Source repository</a></p>
+          </main>
+          </body>
+          </html>
+          HTML
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
