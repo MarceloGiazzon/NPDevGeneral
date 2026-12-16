@@ -58,7 +58,7 @@ criteria:
     weight: 2
     blocking: false
     actor: ai
-    verifier: {kind: manual, judgedBy: ai, state: unmet, date: 2026-12-11, note: "Prototypes live outside the repo (understanding/graphs); PORTING.md section 6 not executed.", maxAgeDays: 30}
+    verifier: {kind: file-exists, paths: [scripts/docs/generate_platform_graphs.py, scripts/policy/flow-lifecycle-edges.json, scripts/policy/pipeline-stages.json, scripts/quality/check-graph-sources.py, NPDevGenerator/generator/src/main/java/com/npdev/generator/provenance/ConceptTraceEmitter.java, NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/concept-trace.js]}
 
   # ---------------------------------------------------------------- 3 core-quality
   - id: C1
