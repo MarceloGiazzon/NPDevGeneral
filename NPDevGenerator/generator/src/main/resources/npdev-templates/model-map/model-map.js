@@ -446,7 +446,7 @@
 
   // ------------------------------------------------------------------ ER render
   const SVG_STYLE = '<style>text{fill:#222;font-family:"Segoe UI",Inter,Arial,sans-serif}.nm{font-size:12px;font-weight:700}.sm{font-size:11px}.xs{font-size:10px;fill:#666}'
-    + '.dim{opacity:.13}.ref{fill:none;stroke:#666;stroke-width:1.1}.ref.hot{stroke:#c0392b;stroke-width:2.2}.concept{cursor:move}.packhead{cursor:move}.sel>rect:first-child{stroke-width:3.2}</style>';
+    + '.dim{opacity:.13}.ref{fill:none;stroke:#666;stroke-width:1.1}.ref.hot{stroke:#c0392b;stroke-width:2.2}.concept{cursor:move}.packhead{cursor:move}.sel>rect:first-child{stroke-width:3.2}.concept:focus{outline:none}.concept:focus-visible>rect:first-child{stroke:#1a56db;stroke-width:3.6}</style>';
   const DEFS = '<defs>'
     + '<marker id="mm-many" viewBox="-16 -8 17 16" markerWidth="17" markerHeight="16" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M-11,0 L0,-6 M-11,0 L0,0 M-11,0 L0,6" stroke="#444" stroke-width="1.3" fill="none"/><circle cx="-14" cy="0" r="2.6" fill="#fff" stroke="#444" stroke-width="1.2"/></marker>'
     + '<marker id="mm-one" viewBox="-14 -8 15 16" markerWidth="15" markerHeight="16" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M-5,-6 L-5,6 M-9,-6 L-9,6" stroke="#444" stroke-width="1.3"/></marker>'
@@ -492,7 +492,7 @@
       const ring = d ? `<rect x="-4" y="-4" width="${c.w + 8}" height="${c.h + 8}" rx="9" fill="none" stroke="${d.color}" stroke-width="3"${d.dash ? ' stroke-dasharray="6 3"' : ''}/>`
         + (d.badge ? `<text x="${c.w + 4}" y="-8" text-anchor="end" class="xs" style="fill:${d.color};font-weight:700">${esc(d.badge)}</text>` : '')
         + (d.title ? `<title>${esc(d.title)}</title>` : '') : '';
-      nodes += `<g class="concept${m && !m.has(i) ? ' dim' : ''}${selected === i ? ' sel' : ''}" data-id="${esc(i)}" transform="translate(${q.x},${q.y})">`
+      nodes += `<g class="concept${m && !m.has(i) ? ' dim' : ''}${selected === i ? ' sel' : ''}" data-id="${esc(i)}" tabindex="0" role="button" transform="translate(${q.x},${q.y})">`
         + `<rect width="${c.w}" height="${c.h}" rx="6" fill="#fff" stroke="${col}" stroke-width="1.3"/><rect width="${c.w}" height="22" rx="6" fill="${tint(col, 0.3)}"/>`
         + `${ring}<text x="10" y="15" class="nm">${esc(c.label)}</text>${inner}</g>`;
     }
@@ -523,9 +523,11 @@
     let h = '';
     for (const p of Object.values(PACK)) {
       const members = IDS.filter(i => C[i].pack === p.id).sort();
-      h += `<details class="pk"><summary><input type="checkbox" data-pack="${esc(p.id)}"><span class="sw" style="background:${p.dep ? '#bbb' : p.color}"></span>${esc(packName(p.id))}`
+      // the pack's checkbox sits BESIDE the <details>, not inside its <summary> (an interactive control inside a summary is
+      // nested-interactive for a screen reader); CSS (.pkw/.pkcb) puts it back where the eye expects it
+      h += `<div class="pkw"><input type="checkbox" class="pkcb" data-pack="${esc(p.id)}" aria-label="${esc(packName(p.id))}"><details class="pk"><summary><span class="sw" style="background:${p.dep ? '#bbb' : p.color}"></span>${esc(packName(p.id))}`
         + `${p.dep ? ` <i style="color:#999">${esc(NPDevI18n.t('modelmap.pack.dependency', 'dependency'))}</i>` : ''}<span class="cnt">${members.length}</span></summary>`
-        + members.map(i => `<div class="row cl"><label><input type="checkbox" data-id="${esc(i)}"> ${esc(C[i].label)}</label></div>`).join('') + '</details>';
+        + members.map(i => `<div class="row cl"><label><input type="checkbox" data-id="${esc(i)}"> ${esc(C[i].label)}</label></div>`).join('') + '</details></div>';
     }
     $('tree').innerHTML = h;
   }
@@ -569,7 +571,7 @@
       + `<h3>${esc(NPDevI18n.t('modelmap.panel.write', 'Who may write'))}</h3>${chips(d.write)}`;
     if (raw.access.delete) h += `<h3>${esc(NPDevI18n.t('modelmap.panel.delete', 'Who may delete'))}</h3>${chips(d.del)}`;
     if (d.transitions.length || d.flows.length || d.events.length) {   // D13: "Methods" = what can happen to the concept
-      const sub = text => `<div style="margin:8px 0 2px;color:#777;font-size:11px">${esc(text)}</div>`;
+      const sub = text => `<div style="margin:8px 0 2px;color:#666;font-size:11px">${esc(text)}</div>`;
       h += `<h3>${esc(NPDevI18n.t('modelmap.panel.methods', 'Methods'))}</h3>`;
       if (d.transitions.length) {
         h += sub(NPDevI18n.t('modelmap.panel.methodTransitions', 'Lifecycle transitions')) + '<table class="mm-methods">'
@@ -787,6 +789,17 @@
     view.vp = { s: ns, tx: mx - (mx - view.vp.tx) * ns / s, ty: my - (my - view.vp.ty) * ns / s };
     render();
   }, { passive: false });
+  // keyboard: Enter or Space on a focused box selects it and opens its details, like a click (focus goes back to the
+  // box after the redraw, which rebuilds every node)
+  stage.addEventListener('keydown', e => {
+    const node = e.target.closest && e.target.closest('.concept');
+    if (!node || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    const id = node.dataset.id;
+    selected = id; showPanel(id); render();
+    const again = [...vp.querySelectorAll('.concept')].find(g => g.dataset.id === id);
+    if (again) again.focus();
+  });
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); } });
 
   // ------------------------------------------------------------------ filter controls

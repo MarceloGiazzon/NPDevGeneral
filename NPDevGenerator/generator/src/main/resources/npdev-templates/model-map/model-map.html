@@ -33,7 +33,7 @@ button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{
 #q{width:100%;padding:6px 8px;border:1px solid #bbb;border-radius:6px;font:inherit}
 .help{color:var(--muted);font-size:11px;line-height:1.45;margin-top:4px}
 .row{display:flex;align-items:center;gap:6px;margin:3px 0;flex-wrap:wrap}
-.pk{margin-top:6px}.pk>summary{cursor:pointer;display:flex;align-items:center;gap:6px;list-style:none}.pk>summary::-webkit-details-marker{display:none}
+.pkw{position:relative}.pkcb{position:absolute;left:0;top:1px;margin:0}.pk{margin-top:6px}.pk>summary{cursor:pointer;display:flex;align-items:center;gap:6px;list-style:none;padding-left:20px;min-height:16px}.pk>summary::-webkit-details-marker{display:none}
 .sw{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
 .cl{padding-left:22px}.cnt{color:#999;margin-left:auto}
 #views{width:100%}
@@ -44,7 +44,7 @@ button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{
 #fatal{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#fff;font-size:15px;padding:30px;text-align:center}
 #panel{border-left:1px solid var(--line);overflow:auto;padding:12px 14px;font-size:12.5px;background:#fcfcfd}
 #panel h2{margin:2px 0;font-size:17px}
-table{border-collapse:collapse;width:100%}td{padding:2px 4px;border-bottom:1px solid #eee;vertical-align:top}td.t{color:#777;font-family:Consolas,monospace;font-size:11px;word-break:break-word}
+table{border-collapse:collapse;width:100%}td{padding:2px 4px;border-bottom:1px solid #eee;vertical-align:top}td.t{color:#666;font-family:Consolas,monospace;font-size:11px;word-break:break-word}
 .chip{display:inline-block;padding:1px 7px;margin:2px;border-radius:9px;background:#eef;font-size:11px}
 button.chip{border:1px solid #c9cdee;cursor:pointer}
 #overlay{position:fixed;inset:24px;background:#fff;border:1px solid #bbb;border-radius:10px;box-shadow:0 10px 40px #0004;display:none;flex-direction:column;z-index:10}
@@ -73,7 +73,7 @@ button.chip{border:1px solid #c9cdee;cursor:pointer}
   <span class="sep"></span>
   <span id="moreViews" class="row" style="margin:0"></span>
 </header>
-<aside id="side">
+<aside id="side" aria-label="Filters and elements" data-i18n-attrs="aria-label=modelmap.side.label">
   <section id="viewsBox" hidden>
     <h2 data-i18n="modelmap.views.heading">Saved views</h2>
     <select id="views" size="5"></select>
@@ -102,12 +102,12 @@ button.chip{border:1px solid #c9cdee;cursor:pointer}
   <div class="help" data-i18n="modelmap.tree.howTo">Drag a concept, or a pack by its title. Right-click hides it. Click shows the details.</div>
 </aside>
 <main id="stage">
-  <svg id="svg" xmlns="http://www.w3.org/2000/svg" role="img"><g id="vp"></g></svg>
+  <svg id="svg" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Model map: concepts grouped by pack, with the references between them" data-i18n-attrs="aria-label=modelmap.svg.label"><g id="vp"></g></svg>
   <div id="hud"></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="fatal" role="alert"></div>
 </main>
-<aside id="panel">
+<aside id="panel" aria-label="Details" data-i18n-attrs="aria-label=modelmap.panel.label">
   <h2 data-i18n="modelmap.page.title">Model map</h2>
   <p data-i18n="modelmap.panel.intro">Every box, line and colour here was derived from the model by the platform, with no AI and no hand drawing.</p>
   <p data-i18n="modelmap.panel.saving">Your arrangement is kept in this browser. Save it in the app, or as a file to keep on a drive or send to someone.</p>
