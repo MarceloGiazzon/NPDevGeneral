@@ -507,12 +507,16 @@ public final class GeneratorFacade {
         // folder signature so the signature's tree hash covers it too (a non-deterministic index
         // would fail check-deterministic-generation.ps1 exactly like any other non-deterministic
         // artifact).
+        // LF first: the index records the SHA-256 of each emitted file, so it must hash the bytes the app will
+        // really carry, not the CRLF a template brought from a Windows checkout (and rewritten just below).
+        new com.npdev.generator.emitters.GeneratedLineEndingNormalizer().normalize(outRoot);
         new ProvenanceIndexEmitter().emit(model, outRoot);
         // "What a concept becomes" (Front 2): joins the index just written with the semantic graph, for the model map's
         // view; before the folder signature, so the signature covers it too.
         new com.npdev.generator.provenance.ConceptTraceEmitter().emit(model, outRoot);
 
-        // Every text file ends its lines with LF before the signature hashes the bytes: a template carries the
+        // Again, for what the emitters since the first pass wrote (several end a file with System.lineSeparator(),
+        // CRLF on Windows). Every text file ends its lines with LF before the signature hashes the bytes: a template carries the
         // line endings of the checkout it was built from, so the same model used to generate CRLF on a Windows
         // checkout and LF on a Linux one, and a copy that went through Git autocrlf then failed the signature.
         new com.npdev.generator.emitters.GeneratedLineEndingNormalizer().normalize(outRoot);

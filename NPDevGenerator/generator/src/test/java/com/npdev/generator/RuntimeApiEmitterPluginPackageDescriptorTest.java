@@ -60,11 +60,11 @@ class RuntimeApiEmitterPluginPackageDescriptorTest {
         assertTrue(Files.exists(projectedIncompatible), "Expected generated incompatible package descriptor resource");
         assertTrue(Files.exists(projectedIndex), "Expected generated plugin package index resource");
 
-        assertEquals(Files.readString(sourceInProc), Files.readString(projectedInProc),
+        assertEquals(sourceText(sourceInProc), Files.readString(projectedInProc),
                 "Expected generated inproc package descriptor to match NP canonical source");
-        assertEquals(Files.readString(sourceWarning), Files.readString(projectedWarning),
+        assertEquals(sourceText(sourceWarning), Files.readString(projectedWarning),
                 "Expected generated warning package descriptor to match NP canonical source");
-        assertEquals(Files.readString(sourceIncompatible), Files.readString(projectedIncompatible),
+        assertEquals(sourceText(sourceIncompatible), Files.readString(projectedIncompatible),
                 "Expected generated incompatible package descriptor to match NP canonical source");
         assertTrue(Files.readString(projectedIndex).contains("notification-inproc.package.json"),
                 "Expected package index to include inproc descriptor");
@@ -81,6 +81,11 @@ class RuntimeApiEmitterPluginPackageDescriptorTest {
                 "Expected deterministic incompatible package descriptor emission");
         assertArrayEquals(Files.readAllBytes(projectedIndex), Files.readAllBytes(projectedIndexTwo),
                 "Expected deterministic package index emission");
+    }
+
+    /** The source as the generator emits it: every line ends with LF, whatever the checkout's autocrlf made of it. */
+    private static String sourceText(Path source) throws java.io.IOException {
+        return Files.readString(source).replace("\r\n", "\n");
     }
 
     private static Path resolvePluginPackageSource(String fileName) {

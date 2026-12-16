@@ -53,15 +53,20 @@ class RuntimeApiEmitterPluginManifestTest {
         assertTrue(Files.exists(projectedDefault), "Expected generated default plugin manifest resource");
         assertTrue(Files.exists(projectedWarning), "Expected generated warning plugin manifest resource");
 
-        assertEquals(Files.readString(sourceDefault), Files.readString(projectedDefault),
+        assertEquals(sourceText(sourceDefault), Files.readString(projectedDefault),
                 "Expected generated default plugin manifest to match NP canonical source");
-        assertEquals(Files.readString(sourceWarning), Files.readString(projectedWarning),
+        assertEquals(sourceText(sourceWarning), Files.readString(projectedWarning),
                 "Expected generated warning plugin manifest to match NP canonical source");
 
         assertArrayEquals(Files.readAllBytes(projectedDefault), Files.readAllBytes(projectedDefaultTwo),
                 "Expected deterministic default plugin manifest emission");
         assertArrayEquals(Files.readAllBytes(projectedWarning), Files.readAllBytes(projectedWarningTwo),
                 "Expected deterministic warning plugin manifest emission");
+    }
+
+    /** The source as the generator emits it: every line ends with LF, whatever the checkout's autocrlf made of it. */
+    private static String sourceText(Path source) throws java.io.IOException {
+        return Files.readString(source).replace("\r\n", "\n");
     }
 
     private static Path resolvePluginSource(String fileName) {
