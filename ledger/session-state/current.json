@@ -1,23 +1,18 @@
 {
-  "closedAt": "2026-12-15T23:46:28.6422409Z",
+  "closedAt": "2026-12-16T05:32:15.0314338Z",
   "branch": "main",
-  "head": "169310e12",
-  "headSubject": "fix(seed): a parent of a UNIQUE reference column gets at least as many rows as the child (app-clinic-suite)",
-  "summary": "Seed stream: clinical-lab POPULATED via relay + 1 haiku (318 rows, 0 tokens, quota UNCHANGED); gym-sol/repair-shop-sol RED->AMBER (pool_spread); accounting-firm POPULATED. seed-audit --all: GREEN 114 AMBER 73 RED 1. Owner then asked to refresh app-clinic-suite: relay (6 dump rounds, two haikus answered 114 prompts in round 1) + fix npdev_seed_app._unique_reference_floors (Mockuper repeated organizationId: part held Organization at 4 rows, member sales runs 5 customers with UNIQUE organizationId; committed, 125 tests OK). Real seed installs the new demo but populate is SKIPPED twice at the 290 s cap (MAX_REPLAY_SECONDS, owner rule: nothing runs over 5 min): 100 tables / ~1400 rows / 39 members do not replay in time. The audit still shows the OLD 12-07 run (RED 27). Mockuper v4.6 (distinct_from, pool_spread) still UNCOMMITTED in D:\\WorkSpace\\Mockuper by its AGENTS.md rule. Uncommitted and not mine: DockerDeploymentEmitter(+test), hosting-targets.json x2. Memory seed-stream.md updated.",
-  "nextStep": "Owner decision on app-clinic-suite: cut the app volume (brief volumes or the seed cost cut keep) so the populate replay fits 290 s, OR lift MAX_REPLAY_SECONDS for meta-packs; then run --climb-only (0 tokens, cache is complete: relay dump says NOTHING PENDING). Other owner items: commit Mockuper v4.6 (needs your explicit request), the uncommitted hosting work, Mockuper unaccented AI text, lab__LabResult analyte/unit/value drawn independently.",
-  "plan": "",
-  "blocked": "",
-  "verified": "none",
-  "dirtyCount": 4,
+  "head": "89fdee11e",
+  "headSubject": "fix(hosting): D20 shows both wake times; close the Render + Neon proof defects a-i",
+  "summary": "Committed and pushed the hosting step-by-step guides (75f1cb92b), then, on the owner's four decisions, made the D20 label show both wake numbers (Render 81-124 s first, 247 s local test second; Manager 0.13.59) and closed Render+Neon defects a-i (Dockerfile.build honours PORT, generated tree always LF via GeneratedLineEndingNormalizer, host definition follows build-app-report.json, generator-runtime staleness warning, Oracle arm64 note, docs) in 89fdee11e. After the seed batch ended, ran the selected checks measured from 4683b96c1: canary + dsl-conformance (T1 fast gate), exposure-matrix, version-bump, twin-pair, provenance all green.",
+  "nextStep": "Run the generator's full Java suite, which is still owed because GeneratedLineEndingNormalizer changes the bytes of every generated app: from the Bash tool with run_in_background, python scripts/ai/run_digest.py -- pwsh -NoProfile -File scripts/quality/run-generator-gate.ps1, ONLY after ptrack list shows no running seed/audit/dumps/populate/climb job (Gradle during a seed makes the pack consumer fail to boot); the T1 summary already lists generator, kernel, runtimeHost and aiKnowledge (T2) as failed-last-run from BEFORE today, so compare any failure against that before blaming today's change. Then, owner-side: redeploy the Render proof service to see the PORT fix (no extra restart in the log), and the Manager Rust build.",
+  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\analise-6-frentes-2026-12-13\\04_HOSTING.md",
+  "blocked": "Plan steps 5 (Oracle VM) and 6 (Fly Free) need the owner: account, card question (D17), VM. The Neon project npdev-proof and the Desktop keys file are the owner's to delete. The Render redeploy needs the owner's account.",
+  "verified": "Selected checks vs 4683b96c1 all GREEN (5 commands, 863 s): check-manager-version-bump; T1 fast gate = canary-build-boot-smoke + dsl-conformance-max-generate (240 s, 'T1 FAST GATE PASSED'); exposure-matrix 620 s with ride-hailing acceptance green; check-twin-pair-consistency (filtered run touched 0 rules, the full 79-rule run passed earlier); check-panel-provenance-impact (vacuous: no built app found, 0 checked). Earlier: test_host_*.py 199 OK; test_static_pages 24 OK; Gradle GeneratedLineEndingNormalizerTest 2, DockerDeploymentEmitterTest 12, HostDeploymentEmitterTest 12, CanonicalDemoGenerationSmokeTest, FinalAppAssemblerTest 13, two facade tests, 0 failures; docs and manager checks OK; Rebuild-And-Restage -SkipLibs -GenerateOnly on the proof app: 0 CRLF files, signature 159/159. NOT run: full generator Java suite, kernel/runtimeHost/aiKnowledge gates, fast-gate T2, check-deterministic-generation, Rust build, Render redeploy, Cloudflare on a real account.",
+  "dirtyCount": 2,
   "dirtyFiles": [
-    " M NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/DockerDeploymentEmitter.java",
-    " M NPDevGenerator/generator/src/main/resources/npdev/hosting-targets.json",
-    " M NPDevGenerator/generator/src/test/java/com/npdev/generator/dbconfig/DockerDeploymentEmitterTest.java",
-    " M scripts/policy/hosting-targets.json"
+    " M ledger/session-state/current.json",
+    " M ledger/session-state/history.jsonl"
   ],
-  "unpushed": 1,
-  "landedCommits": [
-    "169310e12 fix(seed): a parent of a UNIQUE reference column gets at least as many rows as the child (app-clinic-suite)",
-    "1586c08cd chore(session): handoff 2026-12-15 (clinical-lab, accounting-firm, gym-sol, repair-shop-sol seeded; Mockuper v4.6)"
-  ]
+  "unpushed": 0,
+  "landedCommits": []
 }
