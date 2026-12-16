@@ -168,6 +168,9 @@
       ['then', 'else', 'loop', 'onFailure', 'onTimeout'].forEach(k => walk(flow, s[k]));
     });
     graph.flows.forEach(f => { if (f.concept) (touching[f.concept] = touching[f.concept] || new Set()).add(f.name); walk(f, f.steps); });
+    // events a concept owns (events[].concept); the ones its lifecycle transitions emit are added per concept below
+    const eventsOf = {};
+    (graph.events || []).forEach(e => { if (e.concept) (eventsOf[e.concept] = eventsOf[e.concept] || new Set()).add(e.name); });
 
     const packIds = graph.packs.map(p => p.id);
     const pe = new Map();
@@ -186,14 +189,29 @@
       const more = c.fields.length - R.length;
       const states = c.lifecycle ? c.lifecycle.states.length : 0;
       const label = c.labels && Object.keys(c.labels).length ? NPDevI18n.pick(c.labels, c.label) : c.label; // visitor's language
-      const lines = [...R.map(r => `${r.field} → ${short(r.to)}`), otherFieldsText(more, states)];
+      // "Methods" of a concept = what can happen to it (D13): its lifecycle transitions, the processes that touch it,
+      // and the events it owns or its transitions emit. All derived from the graph; the DSL is not touched.
+      const transitions = c.lifecycle ? c.lifecycle.transitions : [];
+      const evs = new Set(eventsOf[c.name] || []);
+      transitions.forEach(t => { if (t.event) evs.add(t.event); });
+      const nFlows = (touching[c.name] || new Set()).size;
+      const methodsText = transitions.length || nFlows || evs.size ? methodsLine(transitions.length, nFlows, evs.size) : '';
+      const lines = [...R.map(r => `${r.field} → ${short(r.to)}`), otherFieldsText(more, states), ...(methodsText ? [methodsText] : [])];
       C[c.name] = {
-        raw: c, pack: c.pack, label, refs: R, more, states,
+        raw: c, pack: c.pack, label, refs: R, more, states, transitions, events: [...evs].sort(), methodsText,
         w: Math.max(tw(label, 12, true) + 22, ...lines.map(l => tw(l, 11) + 20), 110), h: 26 + lines.length * 15 + 6,
         read: parseAccess(c.access.read), write: parseAccess(c.access.write), del: parseAccess(c.access.delete),
         in: referrers[c.name] || [], flows: [...(touching[c.name] || [])],
       };
     }
+  }
+  function methodsLine(transitions, flows, events) {
+    return NPDevI18n.t('modelmap.node.methods', '{transitions} transitions · {flows} processes · {events} events', { transitions, flows, events });
+  }
+  // who may fire a lifecycle transition, for the diagram label and the details panel
+  function transitionWho(t) {
+    const roles = rolesIn(t.guard).filter(r => r !== 'ADMIN');
+    return t.guard ? (roles.length ? roles.join(', ') : 'ADMIN') : NPDevI18n.t('modelmap.lifecycle.anyWriter', 'anyone who may write');
   }
   function otherFieldsText(more, states) {
     return states
@@ -469,6 +487,7 @@
         y += 15;
       }
       inner += `<text x="10" y="${y}" class="xs">${esc(otherFieldsText(c.more, c.states))}</text>`;
+      if (c.methodsText) inner += `<text x="10" y="${y + 15}" class="xs">${esc(c.methodsText)}</text>`;
       const d = decor[i];
       const ring = d ? `<rect x="-4" y="-4" width="${c.w + 8}" height="${c.h + 8}" rx="9" fill="none" stroke="${d.color}" stroke-width="3"${d.dash ? ' stroke-dasharray="6 3"' : ''}/>`
         + (d.badge ? `<text x="${c.w + 4}" y="-8" text-anchor="end" class="xs" style="fill:${d.color};font-weight:700">${esc(d.badge)}</text>` : '')
@@ -549,7 +568,17 @@
     h += `<h3>${esc(NPDevI18n.t('modelmap.panel.read', 'Who may read'))}</h3>${chips(d.read)}`
       + `<h3>${esc(NPDevI18n.t('modelmap.panel.write', 'Who may write'))}</h3>${chips(d.write)}`;
     if (raw.access.delete) h += `<h3>${esc(NPDevI18n.t('modelmap.panel.delete', 'Who may delete'))}</h3>${chips(d.del)}`;
-    if (d.flows.length) h += `<h3>${esc(NPDevI18n.t('modelmap.panel.flows', 'Processes that touch it'))}</h3>` + d.flows.map(f => `<button class="chip" data-flow="${esc(f)}">${esc(short(f))}</button>`).join('');
+    if (d.transitions.length || d.flows.length || d.events.length) {   // D13: "Methods" = what can happen to the concept
+      const sub = text => `<div style="margin:8px 0 2px;color:#777;font-size:11px">${esc(text)}</div>`;
+      h += `<h3>${esc(NPDevI18n.t('modelmap.panel.methods', 'Methods'))}</h3>`;
+      if (d.transitions.length) {
+        h += sub(NPDevI18n.t('modelmap.panel.methodTransitions', 'Lifecycle transitions')) + '<table class="mm-methods">'
+          + d.transitions.map(t => `<tr><td>${esc(txt(t, `${t.from} → ${t.to}`))}</td><td class="t">${esc(NPDevI18n.t('modelmap.lifecycle.who', 'who: {roles}', { roles: transitionWho(t) }))}`
+            + (t.event ? `<br>${esc(NPDevI18n.t('modelmap.lifecycle.emits', 'emits {event}', { event: short(t.event) }))}` : '') + '</td></tr>').join('') + '</table>';
+      }
+      if (d.flows.length) h += sub(NPDevI18n.t('modelmap.panel.flows', 'Processes that touch it')) + d.flows.map(f => `<button class="chip" data-flow="${esc(f)}">${esc(short(f))}</button>`).join('');
+      if (d.events.length) h += sub(NPDevI18n.t('modelmap.panel.methodEvents', 'Events')) + d.events.map(e => `<span class="chip">${esc(short(e))}</span>`).join('');
+    }
     if (d.in.length) h += `<h3>${esc(NPDevI18n.t('modelmap.panel.pointedBy', 'Pointed to by'))}</h3>` + d.in.map(r => `<span class="chip">${esc(r)}</span>`).join('');
     const panel = $('panel');
     panel.innerHTML = h;
@@ -581,9 +610,7 @@
     const init = L.states.find(s => s.initial);
     if (init) edges.push({ id: 'init', sources: ['__start'], targets: ['s:' + init.value] });
     L.transitions.forEach((t, i) => {
-      const roles = rolesIn(t.guard).filter(r => r !== 'ADMIN');
-      const who = t.guard ? (roles.length ? roles.join(', ') : 'ADMIN') : NPDevI18n.t('modelmap.lifecycle.anyWriter', 'anyone who may write');
-      const lines = [{ t: txt(t, `${t.from} → ${t.to}`), cls: 'nm' }, { t: NPDevI18n.t('modelmap.lifecycle.who', 'who: {roles}', { roles: who }), cls: 'xs' }];
+      const lines = [{ t: txt(t, `${t.from} → ${t.to}`), cls: 'nm' }, { t: NPDevI18n.t('modelmap.lifecycle.who', 'who: {roles}', { roles: transitionWho(t) }), cls: 'xs' }];
       if (t.event) lines.push({ t: NPDevI18n.t('modelmap.lifecycle.emits', 'emits {event}', { event: short(t.event) }), cls: 'xs' });
       meta['t' + i] = lines;
       const w = Math.max(...lines.map(l => tw(l.t, l.cls === 'nm' ? 12 : 10, l.cls === 'nm'))) + 6;

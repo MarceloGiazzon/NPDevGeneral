@@ -202,7 +202,7 @@ facets:
         evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js]
         children:
           - {id: gr-classes-structure, title: Structure, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js]}
-          - {id: gr-classes-methods, title: Methods, exists: absent, evidence: []}
+          - {id: gr-classes-methods, title: Methods, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js, NPDevGenerator/generator/src/main/resources/npdev-i18n/modelmap.en.json]}
           - {id: gr-classes-references, title: References, exists: present, evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapGraph.java, NPDevContract/schemas/model-map/npdev-model-graph.v1.schema.json]}
       - {id: gr-flowchart, title: Flowchart, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/model-map.js, docs/NPDEV_FEATURE_GUIDE.md]}
       - {id: gr-app-pack-concept, title: App - Pack - Concept, exists: present, evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapGraph.java, NPDevCli/npdev_model_map.py]}

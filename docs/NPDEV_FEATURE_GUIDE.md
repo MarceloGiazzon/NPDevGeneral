@@ -200,6 +200,11 @@ it (queries, screens, processes, the concepts that point to it). It reads the ap
 concept trace (written into the app at generation) through the ADMIN-only route, so a shared page says to open the map
 inside the app instead.
 
+**Methods** (a line on every concept's box that has any, and a section of its panel): what can
+happen to the concept -- its lifecycle transitions (who may fire each one and the event it
+emits), the processes that touch it, and the events it owns or its transitions emit. It is
+read from the model graph, so there is nothing to declare.
+
 **Real app:** `invoice-bonds-demo`.
 
 ## 6. Pack, context, fragment — three ways to split a model
