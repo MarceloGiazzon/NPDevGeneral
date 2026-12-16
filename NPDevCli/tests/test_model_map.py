@@ -400,5 +400,50 @@ class PackedLoaderTest(unittest.TestCase):
         self.assertEqual("modelmap.packed.failed|reason", got["fatal"])
 
 
+class ViewerAccessibilityContractTest(unittest.TestCase):
+    """The accessibility fixes of /model-map (an axe-core sweep of three apps went from 5 violated rules to 0, 2026-12-16)
+    are markup facts; a browser sweep proves them, these cheap checks keep a later edit from silently undoing them.
+    The sweep itself needs a browser (headless Chromium + axe-core), so it is not a CI test."""
+
+    TEMPLATES = LOADER.parent
+    CATALOGUES = LOADER.parents[2] / "npdev-i18n"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = (cls.TEMPLATES / "model-map.html").read_text(encoding="utf-8")
+        cls.js = (cls.TEMPLATES / "model-map.js").read_text(encoding="utf-8")
+
+    def test_the_two_landmarks_and_the_svg_have_a_translated_name(self):
+        import re
+        for ident, key in (("side", "modelmap.side.label"), ("panel", "modelmap.panel.label")):
+            tag = re.search(r'<aside id="%s"[^>]*>' % ident, self.html).group(0)
+            self.assertIn('aria-label="', tag, ident)
+            self.assertIn("aria-label=" + key, tag, ident)
+        svg = re.search(r'<svg id="svg"[^>]*>', self.html).group(0)
+        self.assertIn("aria-label=modelmap.svg.label", svg)
+        self.assertNotIn('role="img"', svg, "role=img hides the concept boxes from a screen reader and from the keyboard")
+        for lang in ("en", "pt"):
+            ids = json.loads((self.CATALOGUES / f"modelmap.{lang}.json").read_text(encoding="utf-8"))
+            for key in ("modelmap.side.label", "modelmap.panel.label", "modelmap.svg.label"):
+                self.assertIn(key, ids, f"{lang}: {key}")
+
+    def test_a_concept_box_is_a_keyboard_reachable_button_and_enter_or_space_selects_it(self):
+        node = self.js[self.js.index('<g class="concept'):].split("`")[0]
+        self.assertIn('tabindex="0"', node)
+        self.assertIn('role="button"', node)
+        self.assertNotIn("aria-label", node, "an aria-label that differs from the visible text breaks label-in-name (WCAG 2.5.3)")
+        self.assertIn("e.key !== 'Enter' && e.key !== ' '", self.js)
+        self.assertIn(".concept:focus-visible", self.js, "a focused box needs a visible ring")
+
+    def test_the_pack_checkbox_is_beside_the_summary_not_inside_it(self):
+        self.assertNotIn("<summary><input", self.js, "an interactive control inside <summary> is nested-interactive")
+        self.assertIn('class="pkcb" data-pack=', self.js)
+        self.assertIn('aria-label="${esc(packName(p.id))}"', self.js, "the pack checkbox needs a name")
+
+    def test_muted_table_text_keeps_a_readable_contrast(self):
+        self.assertNotIn("td.t{color:#777", self.html)
+        self.assertNotIn("color:#777;font-size:11px", self.js)
+
+
 if __name__ == "__main__":
     unittest.main()
