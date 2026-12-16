@@ -526,7 +526,7 @@
       // the pack's checkbox sits BESIDE the <details>, not inside its <summary> (an interactive control inside a summary is
       // nested-interactive for a screen reader); CSS (.pkw/.pkcb) puts it back where the eye expects it
       h += `<div class="pkw"><input type="checkbox" class="pkcb" data-pack="${esc(p.id)}" aria-label="${esc(packName(p.id))}"><details class="pk"><summary><span class="sw" style="background:${p.dep ? '#bbb' : p.color}"></span>${esc(packName(p.id))}`
-        + `${p.dep ? ` <i style="color:#999">${esc(NPDevI18n.t('modelmap.pack.dependency', 'dependency'))}</i>` : ''}<span class="cnt">${members.length}</span></summary>`
+        + `${p.dep ? ` <i style="color:#595959">${esc(NPDevI18n.t('modelmap.pack.dependency', 'dependency'))}</i>` : ''}<span class="cnt">${members.length}</span></summary>`
         + members.map(i => `<div class="row cl"><label><input type="checkbox" data-id="${esc(i)}"> ${esc(C[i].label)}</label></div>`).join('') + '</details></div>';
     }
     $('tree').innerHTML = h;

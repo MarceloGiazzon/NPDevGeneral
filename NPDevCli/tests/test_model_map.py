@@ -444,6 +444,14 @@ class ViewerAccessibilityContractTest(unittest.TestCase):
         self.assertNotIn("td.t{color:#777", self.html)
         self.assertNotIn("color:#777;font-size:11px", self.js)
 
+    def test_the_pack_count_and_the_dependency_label_are_not_light_grey(self):
+        """#999 on white is 2.84:1 (WCAG AA asks 4.5:1 for 12 px text). It only shows in a model made of packs: the 49-concept
+        dsl-conformance-max page had ONE axe violation, the count in `.pkw > details > summary > .cnt`, at 1280/900/390 px, while
+        the three apps of the first sweep had none. #595959 is about 7:1."""
+        self.assertNotIn(".cnt{color:#999", self.html)
+        self.assertNotIn('<i style="color:#999">', self.js)
+        self.assertIn(".cnt{color:#595959", self.html)
+
 
 if __name__ == "__main__":
     unittest.main()
