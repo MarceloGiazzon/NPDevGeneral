@@ -110,6 +110,53 @@ An answer the AI saved as a file works
 too: `relay ingest --code K7Q2 --file model.json` (or a `.zip`, which is read in memory and never
 extracted).
 
+## No money for an AI? Three paths, in this order
+
+NPDev needs an AI model in one place only: turning a description into a model, or changing a model you
+have. A generated app never needs one. If you have no paid budget, try these paths in order; each costs
+nothing and each trades something away.
+
+**1. A browser AI, with no key at all.** `npdev ai relay` (above), or the Manager's **Use a browser AI**
+screen. You paste the prompt into a chat AI you already use and paste its answer back, so the limits are
+those of that chat AI's free plan and there is nothing to install. Everything in the prompt goes to that
+chat AI, so describe the app, never real customers or records.
+
+**2. One free Gemini key.** Create the key at <https://aistudio.google.com/apikey> with your own Google
+account. A free tier belongs to the account, not to the key, so a second key of the same account adds
+nothing. Then:
+
+```sh
+./npdev providers add gemini          # hidden prompt; the key goes to the OS vault and is never printed
+./npdev providers test gemini         # does the key authenticate?
+./npdev ai bind prompter fast         # `fast` is Gemini first, then other free providers you have keys for
+```
+
+Google publishes no per-model limits for this tier, and its terms let it train on your prompts, so the
+same rule applies: no real data in them (`docs/AI_PROVIDERS.md` has the checked facts and the other free
+providers). When the quota runs out the call moves to the next preset of its chain, or fails with the
+provider's message; the relay keeps working either way.
+
+**3. A local gateway, for a laboratory only.** A third-party gateway such as FreeLLMAPI stacks several
+free tiers behind one local token and speaks the OpenAI protocol, so NPDev can call it like any provider.
+**NPDev has not run it end to end** (a one-hour pilot is planned), so treat this path as an experiment,
+never as part of a build or a seed. The rules that keep it safe:
+
+- Listen on `127.0.0.1` only. The gateway has no multi-user login: never expose it to a network.
+- Use throwaway keys, one per provider, none of them a key you use elsewhere, and revoke them when done.
+- Mark it `synthetic-only` in your overlay (`"dataUse": "synthetic-only"`): it hides which provider
+  answered and some providers' terms call for caution, so only a call that declares its prompt carries
+  no real data may use it.
+- Never use its automatic route (`auto`) in the benchmark or in a seed: the model that answers changes
+  silently, so the numbers measure nothing. When the gateway names the model in the `X-Routed-Via`
+  response header, NPDev logs it as `resolvedModel`.
+
+```sh
+./npdev ai providers add freellmapi --name FreeLLMAPI --kind free --protocol openai-chat --base-url http://127.0.0.1:3001/v1 --auth-style bearer --no-app-vendor
+./npdev ai models add freellmapi auto --price-in 0 --price-out 0
+./npdev ai presets add gateway --provider freellmapi --model auto --max-tokens 4096
+./npdev providers add freellmapi      # the gateway's single token, at the hidden prompt
+./npdev ai test gateway               # then add "dataUse": "synthetic-only" to the provider in your overlay
+```
 ## Validate from an online AI — npdev validator
 
 A chat AI that cannot run NPDev can still get the real validator's answer. `npdev validator serve`
