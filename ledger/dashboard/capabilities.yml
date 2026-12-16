@@ -195,7 +195,7 @@ facets:
   # ------------------------------------------------------------------ 2
   - facet: graphos
     nodes:
-      - {id: gr-database, title: Database, exists: partial, evidence: [NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java, NPDevCli/npdev_model_map.py]}
+      - {id: gr-database, title: Database, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/table-view.js, NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapGraph.java, NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/ModelMapEmitter.java]}
       - id: gr-classes
         title: Classes
         exists: present

@@ -111,6 +111,32 @@ class ModelMapGraphTest {
     }
 
     @Test
+    void physicalNamesComeFromTheSameCallTheRuntimeMakes() throws IOException {
+        // R11: an explicit tableName wins over the derived plural; a name already ending in "s" is not pluralised again;
+        // a reference to a concept this model does not declare has a null refTable; a long column name is shortened exactly
+        // like SqlIdentifierSupport shortens it (the runtime and the migrations use the same call).
+        String longField = "averyLongFieldNameThatGoesOnAndOnPastTheSixtyThreeCharacterIdentifierLimitOfPostgres";
+        String model = "{\"namespace\":\"t\",\"concepts\":["
+                + "{\"name\":\"shop::Order\",\"tableName\":\"legacy_orders\",\"fields\":["
+                + "{\"name\":\"orderTotal\"},{\"name\":\"" + longField + "\"},"
+                + "{\"name\":\"customer\",\"referenceTarget\":\"crm::Customer\"},{\"name\":\"ghost\",\"referenceTarget\":\"nowhere::Ghost\"}]},"
+                + "{\"name\":\"crm::Customer\",\"tableName\":\"\",\"fields\":[{\"name\":\"id\"}]},"
+                + "{\"name\":\"Address\",\"fields\":[]}]}";
+        JsonNode concepts = MAPPER.readTree(ModelMapGraph.toJson(model)).get("concepts");
+        JsonNode order = concepts.get(0);
+        assertEquals("legacy_orders", order.get("table").asText(), "the explicit table name wins");
+        assertEquals("crm_customers", concepts.get(1).get("table").asText(), "a blank override falls back to the derived plural");
+        assertEquals("address", concepts.get(2).get("table").asText(), "a name that already ends in s is not pluralised again");
+        JsonNode fields = order.get("fields");
+        assertEquals("order_total", fields.get(0).get("column").asText(), "camel case becomes snake case");
+        assertEquals(com.npdev.dsl.v1.compiled.SqlIdentifierSupport.safeSqlIdentifier(longField), fields.get(1).get("column").asText());
+        assertTrue(fields.get(1).get("column").asText().length() <= 63, "a column never passes the Postgres identifier limit");
+        assertEquals("crm_customers", fields.get(2).get("refTable").asText(), "the table of the referenced concept");
+        assertTrue(fields.get(3).get("refTable").isNull(), "a reference to a concept outside this model has no table to point at");
+        assertTrue(fields.get(0).get("refTable").isNull(), "a plain field has no refTable");
+    }
+
+    @Test
     void aModelWithoutWiringWritesEmptyOnes() throws IOException {
         JsonNode graph = MAPPER.readTree(ModelMapGraph.toJson("{\"namespace\":\"bare\",\"flows\":[{\"name\":\"F\",\"steps\":[]}]}"));
         assertTrue(graph.get("inbound").isArray() && graph.get("inbound").isEmpty(), "inbound is always written");

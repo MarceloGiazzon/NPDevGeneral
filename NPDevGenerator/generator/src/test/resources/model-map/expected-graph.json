@@ -24,6 +24,7 @@
     {
       "name": "shop::Order",
       "pack": "shop",
+      "table": "shop_orders",
       "label": "Order",
       "labels": {
         "pt-BR": "Pedido"
@@ -39,7 +40,9 @@
           "unique": false,
           "sensitive": false,
           "enumValues": [],
-          "ref": null
+          "ref": null,
+          "column": "id",
+          "refTable": null
         },
         {
           "name": "customer",
@@ -49,7 +52,9 @@
           "unique": false,
           "sensitive": false,
           "enumValues": [],
-          "ref": "crm::Customer"
+          "ref": "crm::Customer",
+          "column": "customer",
+          "refTable": "crm_customers"
         },
         {
           "name": "status",
@@ -62,7 +67,9 @@
             "OPEN",
             "PAID"
           ],
-          "ref": null
+          "ref": null,
+          "column": "status",
+          "refTable": null
         }
       ],
       "lifecycle": {
@@ -105,6 +112,7 @@
     {
       "name": "crm::Customer",
       "pack": "crm",
+      "table": "crm_customers",
       "label": "Customer",
       "labels": {},
       "softDelete": false,
@@ -118,7 +126,9 @@
           "unique": false,
           "sensitive": false,
           "enumValues": [],
-          "ref": null
+          "ref": null,
+          "column": "id",
+          "refTable": null
         },
         {
           "name": "referrer",
@@ -128,7 +138,9 @@
           "unique": false,
           "sensitive": false,
           "enumValues": [],
-          "ref": "crm::Customer"
+          "ref": "crm::Customer",
+          "column": "referrer",
+          "refTable": "crm_customers"
         }
       ],
       "lifecycle": null,
@@ -141,6 +153,7 @@
     {
       "name": "Note",
       "pack": "",
+      "table": "notes",
       "label": "Note",
       "labels": {},
       "softDelete": false,
@@ -154,7 +167,9 @@
           "unique": false,
           "sensitive": false,
           "enumValues": [],
-          "ref": null
+          "ref": null,
+          "column": "text",
+          "refTable": null
         }
       ],
       "lifecycle": null,

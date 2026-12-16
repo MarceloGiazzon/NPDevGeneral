@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -44,6 +45,12 @@ import java.util.TreeMap;
  *   <li>R10 {@code inbound} is the compiled {@code webhooks[]} (the inbound doors, derived from
  *       {@code capabilities[].inbound}) as {@code {source, event}}: the event the door emits when a request arrives. Never
  *       the secret's variable name, the signature, the idempotency key or the field mapping.</li>
+ *   <li>R11 {@code concepts[].table}, {@code fields[].column} and {@code fields[].refTable} are the PHYSICAL names the Tables
+ *       view shows. They come from {@link SqlIdentifierSupport} (the same {@code tableName(name, override)} and
+ *       {@code safeSqlIdentifier} the runtime's SqlNamingSupport and the schema migrations call), never from a second copy of
+ *       the naming rule. {@code refTable} is the table of the concept {@code ref} names, null when {@code ref} is null or
+ *       names no concept of this model. The SQL TYPE per engine is deliberately not here: it lives in the runtime's dialect
+ *       package (STOR-1), so the view shows the logical {@code type} only.</li>
  * </ul>
  *
  * <p>Event wiring, for the event view: an event NAME is the same string everywhere (an event of a pack is
@@ -78,6 +85,11 @@ public final class ModelMapGraph {
         ArrayNode concepts = F.arrayNode();
         Map<String, Integer> counts = new TreeMap<>();
         Map<String, String> packVersion = new LinkedHashMap<>();
+        Map<String, String> tables = new LinkedHashMap<>();
+        for (JsonNode c : array(model, "concepts")) {
+            String name = c.path("name").asText("");
+            tables.put(name, tableOf(c, name));
+        }
         for (JsonNode c : array(model, "concepts")) {
             String name = c.path("name").asText("");
             String pack = packOf(name);
@@ -90,7 +102,7 @@ public final class ModelMapGraph {
                     packVersion.putIfAbsent(packId, version);
                 }
             }
-            concepts.add(concept(c, name, pack));
+            concepts.add(concept(c, name, pack, tables));
         }
 
         ArrayNode packs = F.arrayNode();
@@ -175,10 +187,16 @@ public final class ModelMapGraph {
         return out;
     }
 
-    private static ObjectNode concept(JsonNode c, String name, String pack) {
+    /** R11: the physical table, by the call the runtime makes ({@code tableName(entity.getName(), entity.getTableName())}). */
+    private static String tableOf(JsonNode c, String name) {
+        return SqlIdentifierSupport.tableName(name, text(c.get("tableName")));
+    }
+
+    private static ObjectNode concept(JsonNode c, String name, String pack, Map<String, String> tables) {
         ObjectNode out = F.objectNode();
         out.put("name", name);
         out.put("pack", pack);
+        out.put("table", tables.get(name));
         Text label = textOf(c.path("ui").get("label"), shortOf(name));
         out.put("label", label.label());
         out.set("labels", label.labels());
@@ -199,6 +217,8 @@ public final class ModelMapGraph {
                 values.add(v.isValueNode() ? v.asText() : v.toString());
             }
             field.put("ref", text(f.get("referenceTarget")));
+            field.put("column", SqlIdentifierSupport.safeSqlIdentifier(f.path("name").asText("")));
+            field.put("refTable", tables.get(text(f.get("referenceTarget"))));
         }
 
         JsonNode lifecycle = c.get("lifecycle");

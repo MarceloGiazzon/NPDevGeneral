@@ -6,7 +6,7 @@
  *
  * Standalone markers (twin-pair model-map-standalone-markers): //GRAPH_END //BAKED_END //FOCUS_END //COMPARE_END
  * Every visible text goes through NPDevI18n.t (scripts/quality/check-ui-i18n.py).
- * The extra views (access-matrix.js, event-map.js, version-diff.js, concept-trace.js) use window.NPDevModelMap, defined at the end.
+ * The extra views (access-matrix.js, event-map.js, version-diff.js, concept-trace.js, table-view.js) use window.NPDevModelMap, defined at the end.
  */
 (function () {
   'use strict';

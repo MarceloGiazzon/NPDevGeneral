@@ -123,6 +123,20 @@ class ModelMapEmitterTest {
             }
         }
         assertEquals("Customer", ref);
+        // the Tables view: every concept names its table, every field its column, and a reference points at the table of its target
+        java.util.Map<String, String> tableOf = new java.util.HashMap<>();
+        for (JsonNode concept : graph.get("concepts")) {
+            assertTrue(concept.get("table").asText().length() > 0, "table of " + concept.get("name"));
+            tableOf.put(concept.get("name").asText(), concept.get("table").asText());
+        }
+        for (JsonNode concept : graph.get("concepts")) {
+            for (JsonNode field : concept.get("fields")) {
+                assertTrue(field.get("column").asText().length() > 0, "column of " + field.get("name"));
+                String target = field.get("ref").isNull() ? null : field.get("ref").asText();
+                assertEquals(target == null ? null : tableOf.get(target), field.get("refTable").isNull() ? null : field.get("refTable").asText(),
+                        "refTable of " + concept.get("name") + "." + field.get("name"));
+            }
+        }
         assertFalse(Files.exists(out.resolve(RES + "static/model-graph.json")), "the graph is never a public static file");
         assertFalse(Files.exists(out.resolve(RES + "npdev/model-map")), "no shipped views without a definition model-map folder");
     }
