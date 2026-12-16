@@ -1041,6 +1041,42 @@ class LadderTest(unittest.TestCase):
             self.run_ladder(pack="nothing")
 
 
+class BootBudgetTest(unittest.TestCase):
+    """Owner decision 2026-12-16: a consumer composed of 8+ packs (a sample app or a solution) has 900 s for generate + build + start;
+    a single pack stays on the 5-minute rule (BOOT_BUDGET_SECONDS)."""
+
+    def test_a_single_pack_keeps_the_five_minute_rule(self):
+        self.assertEqual(ws.BOOT_BUDGET_SECONDS, 300)
+        for packs in (1, 2, ws.META_BOOT_MIN_PACKS - 1):
+            self.assertEqual(ws.boot_budget_seconds({"packs": packs}), 300, packs)
+
+    def test_a_consumer_without_the_packs_key_is_a_single_pack(self):
+        self.assertEqual(ws.boot_budget_seconds({}), 300)
+        self.assertEqual(ws.boot_budget_seconds({"packs": None}), 300)
+
+    def test_a_meta_pack_consumer_gets_the_longer_budget(self):
+        for packs in (ws.META_BOOT_MIN_PACKS, 27, 39):
+            self.assertEqual(ws.boot_budget_seconds({"packs": packs}), 900, packs)
+
+    def test_default_boot_hands_each_step_the_budget_of_its_consumer(self):
+        seen = []
+
+        def fake_run(script, args, log, deadline, label, budget=ws.BOOT_BUDGET_SECONDS):
+            seen.append((label, budget))
+            raise ws.BootUnavailable("stop after the first step")
+
+        with mock.patch.object(ws, "_run_script", fake_run):
+            for packs in (1, 39):
+                with self.assertRaises(ws.BootUnavailable):
+                    ws.default_boot(None, {"folder": Path("no-such-consumer"), "outputRoot": Path("no-such-out"), "packs": packs}, {})
+        self.assertEqual(seen, [("generate", 300), ("generate", 900)])
+
+    def test_the_budget_message_names_the_budget_that_ran_out(self):
+        with self.assertRaises(ws.BootUnavailable) as caught:
+            ws._run_script(Path("x.ps1"), [], Path(tempfile.gettempdir()) / "npdev-boot-budget.log", 0.0, "generate", 900)
+        self.assertIn("900 s budget", str(caught.exception))
+
+
 class MetaPinsTest(unittest.TestCase):
     """A meta-pack (a solution or a sample app) with EXACT versions in packs[] is composed from those versions, not from the newest copy."""
 

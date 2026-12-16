@@ -143,7 +143,8 @@ class ReplayBudgetTest(unittest.TestCase):
     def test_each_extra_part_of_a_meta_pack_adds_a_little_and_never_past_the_cap(self):
         self.assertEqual(pop.replay_budget(5), pop.BUDGET_SECONDS + 4 * pop.PART_SECONDS)
         self.assertEqual(pop.replay_budget(500), pop.MAX_REPLAY_SECONDS)
-        self.assertLess(pop.MAX_REPLAY_SECONDS, 300)   # owner rule 2026-11-14: nothing runs longer than 5 minutes
+        self.assertLessEqual(pop.MAX_REPLAY_SECONDS, 600)   # owner rule 2026-11-14 (nothing past 5 minutes) relaxed for meta-packs on 2026-12-16: at most 10
+        self.assertLess(pop.BUDGET_SECONDS, 300)           # a single pack keeps the 5-minute rule
 
 
 class RunnerTest(unittest.TestCase):

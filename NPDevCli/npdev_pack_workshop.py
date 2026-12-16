@@ -899,7 +899,7 @@ def assemble_consumer(cli, run: Path, pack_id: str, order: list[str], find, user
     """Write run/consumer/definition/ in the AppGen app layout (config.json, model.json, db.definition.json, packs/) --
     the folder `scripts/appgen/Build-NpdevApp.ps1 -AppFolder run/consumer` reads. The model is the pack's own
     example-model.json when it sent one, else the composed scratch model with roles for the probe identities.
-    Returns {folder, definition, name, port, outputRoot}."""
+    Returns {folder, definition, name, port, outputRoot, packs}."""
     folder = run / "consumer"
     definition = folder / "definition"
     if definition.exists():
@@ -958,7 +958,7 @@ def assemble_consumer(cli, run: Path, pack_id: str, order: list[str], find, user
                      "createInternalTables": True, "createBusinessTables": True},
         "schemaLifecycle": {"strategy": "KeepExistingIfCompatible", "allowDestructiveRecreate": False,
                             "destructiveRecreateConfirmation": "", "scope": "NpdevOwnedTablesOnly"}}, indent=2), encoding="utf-8")
-    return {"folder": folder, "definition": definition, "name": name, "port": port, "outputRoot": out}
+    return {"folder": folder, "definition": definition, "name": name, "port": port, "outputRoot": out, "packs": len(order)}
 
 
 def _consumer_invocations(consumer: dict) -> list[dict]:
@@ -971,6 +971,16 @@ def _consumer_invocations(consumer: dict) -> list[dict]:
 
 
 BOOT_BUDGET_SECONDS = 300  # owner rule (2026-11-14): nothing runs longer than 5 minutes; over budget = skipped, never rejected
+# Owner decision 2026-12-16: a META-pack consumer (a sample app or a solution, 8 or more packs composed) is allowed 900 s for generate +
+# build + start combined. farm-management took ~3.4 min to GENERATE alone and pet-care-network / small-business-erp never reached the
+# build inside 300 s, so those apps could not be probed, populated or seeded at all. A single pack stays on the 5-minute rule.
+BOOT_BUDGET_META_SECONDS = 900
+META_BOOT_MIN_PACKS = 8
+
+
+def boot_budget_seconds(consumer: dict) -> int:
+    """The combined generate + build + start budget of this consumer: 900 s from META_BOOT_MIN_PACKS composed packs, else 300 s."""
+    return BOOT_BUDGET_META_SECONDS if int(consumer.get("packs") or 1) >= META_BOOT_MIN_PACKS else BOOT_BUDGET_SECONDS
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
@@ -980,12 +990,12 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         proc.kill()
 
 
-def _run_script(script: Path, args: list[str], log: Path, deadline: float, label: str) -> None:
+def _run_script(script: Path, args: list[str], log: Path, deadline: float, label: str, budget: int = BOOT_BUDGET_SECONDS) -> None:
     """Run one PowerShell script, log to a file, and stop at the shared deadline. Any trouble = BootUnavailable
     (the model passed the validator, so a generator/build/boot failure is not proof that the PACK is wrong)."""
     remaining = deadline - time.monotonic()
     if remaining <= 5:
-        raise BootUnavailable(f"the {BOOT_BUDGET_SECONDS} s budget ran out before '{label}' could start")
+        raise BootUnavailable(f"the {budget} s budget ran out before '{label}' could start")
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("wb") as handle:
         proc = subprocess.Popen(["pwsh", "-NoProfile", "-File", str(script), *args], stdout=handle, stderr=subprocess.STDOUT)
@@ -993,7 +1003,7 @@ def _run_script(script: Path, args: list[str], log: Path, deadline: float, label
             code = proc.wait(timeout=remaining)
         except subprocess.TimeoutExpired:
             _kill_tree(proc)
-            raise BootUnavailable(f"'{label}' did not finish inside the {BOOT_BUDGET_SECONDS} s budget (log: {log})")
+            raise BootUnavailable(f"'{label}' did not finish inside the {budget} s budget (log: {log})")
         except FileNotFoundError:
             raise BootUnavailable("pwsh is not available on this machine")
     if code != 0:
@@ -1001,18 +1011,19 @@ def _run_script(script: Path, args: list[str], log: Path, deadline: float, label
 
 
 def default_boot(cli, consumer: dict, env: dict):
-    """Generate, build and start the consumer, all inside BOOT_BUDGET_SECONDS. Returns (base_url, stop) or raises
+    """Generate, build and start the consumer, all inside boot_budget_seconds(consumer). Returns (base_url, stop) or raises
     BootUnavailable. The probe keys go into App/secrets/api-key.env (which the generated Start-App.ps1 loads and the
     regeneration spares) after generation and before the start."""
-    deadline = time.monotonic() + BOOT_BUDGET_SECONDS
+    budget = boot_budget_seconds(consumer)
+    deadline = time.monotonic() + budget
     logs = consumer["folder"] / "logs"
     out: Path = consumer["outputRoot"]
     _run_script(_repo_root() / "scripts" / "appgen" / "Build-NpdevApp.ps1", ["-AppFolder", str(consumer["folder"])],
-                logs / "generate.log", deadline, "generate")
+                logs / "generate.log", deadline, "generate", budget)
     ops = out / "App" / "_ops"
     if not ops.is_dir():
         raise BootUnavailable(f"generation finished but {ops} does not exist (log: {logs / 'generate.log'})")
-    _run_script(ops / "Build-App.ps1", [], logs / "build.log", deadline, "build")
+    _run_script(ops / "Build-App.ps1", [], logs / "build.log", deadline, "build", budget)
     secrets = out / "App" / "secrets"
     secrets.mkdir(parents=True, exist_ok=True)
     (secrets / "api-key.env").write_text("".join(f"{name}={value}\n" for name, value in env.items()), encoding="utf-8")
@@ -1024,7 +1035,7 @@ def default_boot(cli, consumer: dict, env: dict):
             pass
 
     try:
-        _run_script(ops / "Start-App.ps1", [], logs / "start.log", deadline, "start")
+        _run_script(ops / "Start-App.ps1", [], logs / "start.log", deadline, "start", budget)
     except BootUnavailable:
         stop()
         raise

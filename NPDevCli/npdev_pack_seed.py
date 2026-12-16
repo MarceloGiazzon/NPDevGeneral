@@ -72,6 +72,10 @@ BUDGET_TOKENS = 21600          # one pack (owner D4 2026-12-04: 12000; 2026-12-1
                                # of the 36 packs the old gate stopped were approved and rerun anyway)
 APP_BUDGET_TOKENS = 36000      # one meta-pack's L1 part (seed plan 2026-12-07: 30000; owner 2026-12-13: +20% across the board)
 LADDER_LIMIT, PLAN_LIMIT, AUTHOR_LIMIT, CLIMB_LIMIT, EXPORT_LIMIT = 700, 240, 280, 600, 60
+# Owner decision 2026-12-16: a META-pack ladder (a sample app or a solution) may run 1800 s. Its consumer now has up to 900 s to generate,
+# build and start (npdev_pack_workshop.BOOT_BUDGET_META_SECONDS) and the populate replay up to 600 s; app-small-business-erp stopped at
+# TIMEOUT after 742 s under the single-pack 700 s limit. A single pack keeps LADDER_LIMIT / CLIMB_LIMIT + 120.
+LADDER_LIMIT_META = 1800
 AUTHOR_ATTEMPTS = 3
 MAX_SCRUB_ROUNDS = 3   # extra runs after an e-mail scrub changed answers that later prompts quote (their cache keys moved)
 LOCK_WAIT = 540
@@ -711,12 +715,13 @@ class Ctx:
             return None
         return room if isinstance(room, dict) else None
 
-    def ladder(self, spec: str, flags: list[str]) -> tuple[int, str]:
-        """`workshop test` as a child process, under the lock (it boots an app)."""
+    def ladder(self, spec: str, flags: list[str], meta: bool = False) -> tuple[int, str]:
+        """`workshop test` as a child process, under the lock (it boots an app). `meta`: a sample app or a solution (longer limit)."""
+        limit = LADDER_LIMIT_META if meta else (LADDER_LIMIT if "--screens" not in flags else CLIMB_LIMIT + 120)
         try:
             with self.lock(self.root):
                 code, out, err = self.run([self.python, str(self.cli_script), "pack", "workshop", "test", spec, "--root", str(self.root), *flags],
-                                          self.env, LADDER_LIMIT if "--screens" not in flags else CLIMB_LIMIT + 120)
+                                          self.env, limit)
         except TimeoutError as exc:
             return 75, str(exc)
         return code, out + err
@@ -765,9 +770,9 @@ def make_draft(ctx: Ctx, pack_dir: Path, docs_run: Path, work: Path, keep: list[
         ctx.say(f"    overrides applied from {override.name}")
 
 
-def climb(ctx: Ctx, spec: str, opts: Options, rec: dict) -> tuple[int, str]:
+def climb(ctx: Ctx, spec: str, opts: Options, rec: dict, meta: bool = False) -> tuple[int, str]:
     """The ladder again with --populate (and --screens): the installed demo/ must reach `populated`. Returns (exit, note)."""
-    code, out = ctx.ladder(spec, ["--populate"] + (["--screens"] if opts.screens else []))
+    code, out = ctx.ladder(spec, ["--populate"] + (["--screens"] if opts.screens else []), meta)
     status, steps = parse_ladder(out)
     if code in (75, 124):
         status = "LOCK-BUSY" if code == 75 else "TIMEOUT"
@@ -820,6 +825,7 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
     pack_dir = find_pack(ctx.root, pack, version)
     demo = pack_dir / "demo"
     pack_doc = json.loads((pack_dir / "pack.json").read_text(encoding="utf-8"))
+    meta = bool(pack_doc.get("packs")) and not pack_doc.get("concepts")   # a sample app or a solution
     rec.update(category=pack_dir.parent.parent.name, concepts=len(pack_doc.get("concepts") or []))
     if opts.mode in ("refresh", "climb") and not (demo / "mockuper.yaml").is_file():
         return finish(2, f"{spec} has no demo/ to {opts.mode}")
@@ -827,7 +833,7 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
         return finish(2, "demo/ already exists: --refresh redoes only its cache, --climb-only only climbs the ladder, --redraft drafts it "
                          "again from the current drafter and replaces it (the old one is kept in seed-work/_demo-backups)")
     if opts.mode == "climb":
-        code, note = climb(ctx, spec, opts, rec)
+        code, note = climb(ctx, spec, opts, rec, meta)
         return finish(code, note)
 
     # 1. the api-docs of the app (one ladder with --populate saves them). A forced retake that made NO new docs stops here: going on
@@ -835,7 +841,7 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
     have = saved_docs(ctx.root, spec)
     forced = opts.fresh or opts.mode == "refresh"
     if (not have or forced) and opts.ladder:
-        code, out = ctx.ladder(spec, ["--populate"])
+        code, out = ctx.ladder(spec, ["--populate"], meta)
         status, steps = parse_ladder(out)
         rec["ladder"] = "TIMEOUT" if code == 124 else ("LOCK-BUSY" if code == 75 else status)
         rec["populate"] = steps.get("populate")
@@ -1044,7 +1050,7 @@ def _seed(ctx: Ctx, spec: str, opts: Options, rec: dict, finish: Callable, work:
         for p in export.iterdir():
             shutil.copy2(p, demo / "cache" / p.name)
         ctx.say(f"[6] installed into {demo}")
-    code, note = climb(ctx, spec, opts, rec)
+    code, note = climb(ctx, spec, opts, rec, meta)
     return finish(code, note)
 
 

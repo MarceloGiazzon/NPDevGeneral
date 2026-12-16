@@ -17,6 +17,7 @@ import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 CLI_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CLI_DIR))
@@ -808,6 +809,26 @@ class ClimbOnlyTests(SeedCase):
         self.assertEqual((rec["exit"], rec["mode"], rec["status"]), (0, "climb", "POPULATED"))
         self.assertEqual((self.world.verbs(), self.world.ladder_calls()), ([], 1))
 
+    def test_the_climb_hands_the_ladder_whether_the_target_is_a_meta_pack(self):
+        seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
+        seen: list[bool] = []
+        real = seed.Ctx.ladder
+
+        def spy(ctx, spec, flags, meta=False):
+            seen.append(meta)
+            return real(ctx, spec, flags, meta)
+
+        pack_json = next(self.world.root.rglob("surveys/1.0.0/pack.json"))
+        original = pack_json.read_text(encoding="utf-8")
+        with mock.patch.object(seed.Ctx, "ladder", spy):
+            seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="climb"))
+            doc = json.loads(original)
+            doc.pop("concepts", None)
+            doc["packs"] = ["a@1.0.0", "b@1.0.0"]
+            pack_json.write_text(json.dumps(doc), encoding="utf-8")
+            seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options(mode="climb"))
+        self.assertEqual(seen, [False, True])
+
     def test_a_climb_that_finds_the_lock_busy_says_so(self):
         seed.seed_pack(self.world.ctx(), "surveys@1.0.0", seed.Options())
         self.world.ladder_code = 75
@@ -1038,6 +1059,32 @@ class CommandTests(unittest.TestCase):
             code, text = self.run_main(Path(tmp), "a@1.0.0", "--redraft", "--refresh")
             self.assertEqual(code, 2)
             self.assertIn("does not combine", text)
+
+
+class LadderLimitTest(unittest.TestCase):
+    """Owner decision 2026-12-16: a meta-pack ladder (sample app, solution) may run 1800 s; a single pack keeps 700 s (720 with screens)."""
+
+    def limits(self, **kwargs) -> list[int]:
+        seen: list[int] = []
+
+        def run(args, env, limit, cwd=None, stop=None):
+            seen.append(limit)
+            return 0, "x: POPULATED\n", ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = seed.Ctx(root=Path(tmp), command=["mockuper"], home=Path(tmp), env={}, run=run, lock=lambda root: contextlib.nullcontext(),
+                           now=lambda: NOW, say=lambda text: None, allowed_email=ALLOWED)
+            ctx.ladder("x@1.0.0", ["--populate"], **kwargs)
+            ctx.ladder("x@1.0.0", ["--populate", "--screens"], **kwargs)
+        return seen
+
+    def test_a_single_pack_keeps_its_limits(self):
+        self.assertEqual(self.limits(), [seed.LADDER_LIMIT, seed.CLIMB_LIMIT + 120])
+        self.assertEqual((seed.LADDER_LIMIT, seed.CLIMB_LIMIT + 120), (700, 720))
+
+    def test_a_meta_pack_gets_the_longer_limit_with_and_without_screens(self):
+        self.assertEqual(self.limits(meta=True), [seed.LADDER_LIMIT_META, seed.LADDER_LIMIT_META])
+        self.assertEqual(seed.LADDER_LIMIT_META, 1800)
 
 
 if __name__ == "__main__":

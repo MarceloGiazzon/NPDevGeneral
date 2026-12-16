@@ -47,7 +47,8 @@ USER_PREFIX = "demo-"
 READER = {"name": "workshop-reader", "role": "ADMIN"}   # reads counts and /v3/api-docs; never creates anything
 BUDGET_SECONDS = 180          # owner rule (2026-11-14): nothing runs longer than 5 minutes; over budget = skipped
 PART_SECONDS = 6              # a meta-pack replays one part per member in ONE run (npdev_pack_solution_demo): every part past the first adds this
-MAX_REPLAY_SECONDS = 290      # ... but never past the 5-minute rule: a replay that needs more is a design problem, not a longer wait
+MAX_REPLAY_SECONDS = 600      # a META-pack (many parts) may take up to 10 minutes. Owner decision 2026-12-16 (it was 290, the 5-minute rule): farm-management,
+                              # pet-care-network, small-business-erp and app-clinic-suite (30-47 members) did not fit. A single pack stays at BUDGET_SECONDS.
 COUNT_BUDGET_SECONDS = 45     # for ALL the count reads before the load, and again for those after it
 ENV_COMMAND = "NPDEV_MOCKUPER_CMD"
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
