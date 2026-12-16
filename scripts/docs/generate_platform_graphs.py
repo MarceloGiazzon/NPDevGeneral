@@ -469,6 +469,7 @@ input[type=search]{width:100%;padding:10px 12px;border-radius:8px;border:1px sol
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-weight:600;cursor:pointer;position:sticky;top:58px;background:var(--bg)}
 td.desc{color:var(--muted);max-width:560px}
+@media (max-width:1000px){th,td{overflow-wrap:anywhere}td.desc{max-width:none}header{flex-wrap:wrap;gap:8px 16px;padding:10px 14px}th{position:static}}
 .stat{display:inline-block;margin-right:22px}.stat b{font-size:20px;display:block}
 .areas button{margin:3px}.areas button.on{background:var(--accent-soft);border-color:var(--accent)}
 .ports{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
@@ -509,7 +510,7 @@ select{background:var(--panel-2);color:var(--text);border:1px solid var(--line);
   <div id="pathOut" style="margin-top:12px"></div>
  </div>
  <div class="card"><div class="muted" style="margin-bottom:6px">Or pick an area</div><div class="areas" id="areas"></div><div id="areaOut"></div></div>
- <div class="card"><h3 style="margin-top:0">All check scripts</h3>
+ <div class="card"><h2 style="margin-top:0;font-size:1.17em">All check scripts</h2>
   <input type="search" id="checkFilter" placeholder="filter by name, runner, description">
   <table id="checks"><thead><tr><th data-k="label">Check</th><th data-k="tier">Tier</th><th data-k="level">Level</th><th data-k="classification">Class</th><th data-k="costSeconds">Cost s</th><th data-k="hostedBy">Hosted by</th><th>What it protects</th></tr></thead><tbody></tbody></table>
  </div>
@@ -790,7 +791,7 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 </style>
 </head>
 <body>
-<div class="wrap">
+<main class="wrap">
   <header class="top">
     <div>
       <h1>__TITLE__</h1>
@@ -813,7 +814,7 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 
   <div class="pipeline" id="pipeline"></div>
   <footer>__FOOTER__</footer>
-</div>
+</main>
 
 <script id="data" type="application/json">__DATA__</script>
 <script>
