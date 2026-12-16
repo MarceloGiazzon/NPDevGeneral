@@ -75,8 +75,8 @@ button.chip{border:1px solid #c9cdee;cursor:pointer}
 </header>
 <aside id="side" aria-label="Filters and elements" data-i18n-attrs="aria-label=modelmap.side.label">
   <section id="viewsBox" hidden>
-    <h2 data-i18n="modelmap.views.heading">Saved views</h2>
-    <select id="views" size="5"></select>
+    <h2 id="viewsHeading" data-i18n="modelmap.views.heading">Saved views</h2>
+    <select id="views" size="5" aria-labelledby="viewsHeading"></select>
     <div class="row">
       <button id="bOpenView" data-i18n="modelmap.views.open">Open</button>
       <button id="bSaveView" data-i18n="modelmap.views.saveAs">Save in the app</button>

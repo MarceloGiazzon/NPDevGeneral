@@ -200,6 +200,15 @@ it (queries, screens, processes, the concepts that point to it). It reads the ap
 concept trace (written into the app at generation) through the ADMIN-only route, so a shared page says to open the map
 inside the app instead.
 
+**Impact** (also a button on every concept's panel): what would stop working if you removed a
+concept, or one field of it. For the concept as a whole it lists every query, screen, process
+and other concept that uses it; for each field it lists what uses that field, and the
+identifier's row holds the concepts that point to it. It only reads: nothing here changes the
+model, and it says that removing data also needs the acknowledgment the app asks for at
+start-up. It lists what the model declares, so hand-written code and outside programs that
+call the app are not seen. It reads the same concept trace as **What it becomes**, so a shared
+page says to open the map inside the app instead.
+
 **Methods** (a line on every concept's box that has any, and a section of its panel): what can
 happen to the concept -- its lifecycle transitions (who may fire each one and the event it
 emits), the processes that touch it, and the events it owns or its transitions emit. It is

@@ -216,6 +216,7 @@ facets:
           - {id: gr-event-map, title: Event map, titlePt: Mapa de eventos, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/event-map.js]}
           - {id: gr-version-diff, title: Version comparison, titlePt: Comparação de versões, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/version-diff.js]}
           - {id: gr-concept-trace, title: Concept trace, titlePt: Rastreio de conceito, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/concept-trace.js]}
+          - {id: gr-impact, title: Impact of a removal, titlePt: Impacto de uma remoção, exists: present, evidence: [NPDevGenerator/generator/src/main/resources/npdev-templates/model-map/concept-trace.js]}
     faq:
       - id: faq-see-my-model
         question: How do I see my model as a picture?

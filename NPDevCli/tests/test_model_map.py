@@ -444,6 +444,13 @@ class ViewerAccessibilityContractTest(unittest.TestCase):
         self.assertNotIn("td.t{color:#777", self.html)
         self.assertNotIn("color:#777;font-size:11px", self.js)
 
+    def test_the_saved_views_list_is_named_by_its_heading(self):
+        # axe "select-name", found on the APP-mode page (2026-12-16): the list is hidden on a standalone page, so the first sweep missed it
+        import re
+        select = re.search(r'<select id="views"[^>]*>', self.html).group(0)
+        self.assertIn('aria-labelledby="viewsHeading"', select)
+        self.assertIn('<h2 id="viewsHeading"', self.html)
+
     def test_the_pack_count_and_the_dependency_label_are_not_light_grey(self):
         """#999 on white is 2.84:1 (WCAG AA asks 4.5:1 for 12 px text). It only shows in a model made of packs: the 49-concept
         dsl-conformance-max page had ONE axe violation, the count in `.pkw > details > summary > .cnt`, at 1280/900/390 px, while
@@ -451,6 +458,54 @@ class ViewerAccessibilityContractTest(unittest.TestCase):
         self.assertNotIn(".cnt{color:#999", self.html)
         self.assertNotIn('<i style="color:#999">', self.js)
         self.assertIn(".cnt{color:#595959", self.html)
+
+
+class ConceptTraceViewContractTest(unittest.TestCase):
+    """concept-trace.js draws two views (What it becomes, Impact) from one document whose `verb` comes from the semantic graph.
+    A verb with no label would reach a person as an internal key such as `joinsOn`; these checks keep the label list and the writer
+    from drifting apart, and the Impact view registered. The browser proof (real data, axe) is evidence outside the repo."""
+
+    ROOT = Path(__file__).resolve().parents[2]
+    TEMPLATES = LOADER.parent
+    CATALOGUES = LOADER.parents[2] / "npdev-i18n"
+    # Verbs whose target is a procedure, flow, event, page, data source or invariant, never a concept or one of its fields, so
+    # the trace's usedBy never carries them. A NEW verb in the writer fails the test below until someone files it here or labels it.
+    NEVER_ON_A_CONCEPT = {"calls", "checks", "emits", "linksTo", "loadsVia", "nestsUnder", "publishes", "starts", "typedAs"}
+
+    @classmethod
+    def setUpClass(cls):
+        import re
+        cls.js = (cls.TEMPLATES / "concept-trace.js").read_text(encoding="utf-8")
+        writer = (cls.ROOT / "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/xref/SemanticGraphJson.java").read_text(encoding="utf-8", errors="replace")
+        cls.writer_verbs = set(re.findall(r'm\.put\(ReferenceIndex\.\w+,\s*"([A-Za-z]+)"\)', writer))
+        label_fn = cls.js[cls.js.index("function verbLabel"):cls.js.index("const label =")]
+        cls.labelled = set(re.findall(r"case '([A-Za-z]+)'", label_fn))
+
+    def test_the_writer_still_has_the_verbs_this_test_knows_about(self):
+        self.assertIn("joinsOn", self.writer_verbs, "the regex no longer reads SemanticGraphJson: fix the test, not the list")
+        self.assertGreater(len(self.writer_verbs), 25)
+
+    def test_every_verb_that_can_land_on_a_concept_has_a_plain_label(self):
+        missing = self.writer_verbs - self.labelled - self.NEVER_ON_A_CONCEPT
+        self.assertEqual(set(), missing, "label these in verbLabel (concept-trace.js) with en+pt catalogue ids, or add them to NEVER_ON_A_CONCEPT")
+
+    def test_an_unknown_verb_falls_back_to_words_never_to_its_key(self):
+        fn = self.js[self.js.index("function verbLabel"):self.js.index("const label =")]
+        self.assertNotIn("default: return verb;", fn)
+        self.assertIn("modelmap.trace.verbUsesIt", fn)
+
+    def test_the_impact_view_is_registered_as_a_button_and_as_a_concept_panel_action(self):
+        self.assertIn("id: 'impact'", self.js)
+        self.assertIn("M.addView({\n    id: 'impact'", self.js)
+        self.assertIn("M.addPanelAction({ id: 'impact'", self.js)
+
+    def test_every_id_the_view_uses_exists_in_both_languages(self):
+        import re
+        ids = set(re.findall(r"NPDevI18n\.t\('(modelmap\.(?:impact|trace)\.[A-Za-z]+)'", self.js))
+        self.assertGreater(len(ids), 40)
+        for lang in ("en", "pt"):
+            catalogue = json.loads((self.CATALOGUES / f"modelmap.{lang}.json").read_text(encoding="utf-8"))
+            self.assertEqual([], sorted(i for i in ids if i not in catalogue), lang)
 
 
 if __name__ == "__main__":
