@@ -32,9 +32,11 @@ def config(**overlay):
 
 
 class _Reply:
-    def __init__(self, payload):
+    def __init__(self, payload, headers=None):
         self._body = json.dumps(payload).encode("utf-8")
         self.status = 200
+        if headers is not None:      # without it the reply has NO `headers` attribute at all, like a bare test double
+            self.headers = headers
 
     def __enter__(self):
         return self
@@ -58,6 +60,8 @@ class FakeOpener:
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
+        if isinstance(answer, tuple):          # (payload, response headers)
+            return _Reply(*answer)
         return _Reply(answer)
 
     def body(self, index=-1) -> dict:
@@ -297,6 +301,7 @@ class SpendGuardTests(Base):
 
 class _CompatServer(BaseHTTPRequestHandler):
     seen: list = []
+    routed_via: str | None = None    # when set, the reply carries `X-Routed-Via: <value>` like a router
 
     def do_POST(self):  # noqa: N802
         length = int(self.headers.get("Content-Length") or 0)
@@ -304,6 +309,8 @@ class _CompatServer(BaseHTTPRequestHandler):
                                    "body": json.loads(self.rfile.read(length) or b"{}")})
         payload = json.dumps(OPENAI_OK).encode()
         self.send_response(200)
+        if _CompatServer.routed_via:
+            self.send_header("X-Routed-Via", _CompatServer.routed_via)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -351,6 +358,50 @@ class WireFromConfigTests(Base):
         self.assertEqual(second["path"], "/v1/chat/completions")
         self.assertFalse({"authorization", "api-key"} & set(second["headers"]))
         self.assertNotIn(SECRET, first["path"])
+
+    def test_a_real_router_header_over_http_names_the_model_that_answered(self):
+        """The reply headers of a REAL socket (http.client.HTTPMessage, mixed-case names) reach `resolvedModel`."""
+        _CompatServer.routed_via = "groq/llama-3.3-70b"
+        self.addCleanup(setattr, _CompatServer, "routed_via", None)
+        result = client.complete(self.overlay(), "hi", provider="vllm", model="qwen3", usage=self.usage,
+                                 key_resolver=lambda pid, account=None: None)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["model"], "qwen3")
+        self.assertEqual(result["resolvedModel"], "groq/llama-3.3-70b")
+        self.assertEqual(self.usage.records()[-1]["resolvedModel"], "groq/llama-3.3-70b")
+
+
+class RoutingHeaderTests(Base):
+    """A router (FreeLLMAPI, `X-Routed-Via: <platform>/<model>`) names the model it really used in a RESPONSE HEADER; the
+    body's `model` is often just the alias that was asked for. The header wins; without it nothing changes."""
+
+    def test_the_header_wins_over_the_alias_the_body_echoes(self):
+        opener = FakeOpener(({**OPENAI_OK, "model": "auto"}, {"X-Routed-Via": "groq/llama-3.3-70b"}))
+        result = self.run_complete(config(), opener, provider="groq")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["resolvedModel"], "groq/llama-3.3-70b")
+        self.assertEqual(self.usage.records()[-1]["resolvedModel"], "groq/llama-3.3-70b")
+
+    def test_without_the_header_the_body_model_still_decides(self):
+        self.assertEqual(client.answered_model("openai-chat", {"model": "real-model"}), "real-model")
+        self.assertEqual(client.answered_model("openai-chat", {"model": "real-model"}, {}), "real-model")
+        self.assertEqual(client.answered_model("openai-chat", {"model": "real-model"}, {"content-type": "application/json"}), "real-model")
+        # a reply object with no `headers` attribute at all (a bare test double) is not an error
+        opener = FakeOpener({**OPENAI_OK, "model": "real-model"})
+        self.assertEqual(self.run_complete(config(), opener, provider="groq")["resolvedModel"], "real-model")
+
+    def test_the_header_also_serves_a_protocol_whose_body_never_names_a_model(self):
+        self.assertEqual(client.answered_model("anthropic-messages", {"content": []}, {"x-routed-via": "p/m"}), "p/m")
+        self.assertIsNone(client.answered_model("anthropic-messages", {"content": []}, {}))
+
+    def test_a_blank_header_is_ignored_and_a_huge_one_is_capped(self):
+        self.assertEqual(client.answered_model("openai-chat", {"model": "m"}, {"x-routed-via": "   "}), "m")
+        self.assertEqual(len(client.answered_model("openai-chat", {}, {"x-routed-via": "x" * 5000})), 200)
+
+    def test_header_names_are_matched_without_regard_to_case(self):
+        self.assertEqual(client._response_headers(type("R", (), {"headers": {"X-Routed-Via": "a/b", "Content-Type": "t"}})()),
+                         {"x-routed-via": "a/b", "content-type": "t"})
+        self.assertEqual(client._response_headers(object()), {})
 
 
 class AccountTests(unittest.TestCase):

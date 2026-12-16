@@ -72,7 +72,8 @@ only for a provider you keyed. It is marked `"dataUse": "synthetic-only"`, and t
 any other feature to it (directly or through a fallback) is a catalogue error. The same rule applies to a keyless hosted
 provider you add yourself. NPDev calls only the alias `kilo-auto/free`, never a concrete `:free` id, because Kilo's
 free ids vanish without notice (one added on 2026-12-06 was gone a day later); the model that actually answered is
-logged as `resolvedModel` in the usage record. Give the alias at least 1024 output tokens: it may route to a reasoning
+logged as `resolvedModel` in the usage record (the body's `model`, or, when a router names it in a response header such as
+`X-Routed-Via: <platform>/<model>`, that header: it wins). Give the alias at least 1024 output tokens: it may route to a reasoning
 model that spends a small limit before writing anything. Do not make it the last target of a chain: a 429 without
 rate-limit headers would be waited out for about 15 minutes.
 

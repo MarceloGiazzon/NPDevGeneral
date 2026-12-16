@@ -252,18 +252,44 @@ def parse_reply(protocol: str, payload: dict) -> tuple[str, int | None, int | No
     raise AiCallError(f"protocol {protocol!r} is not implemented by this client")
 
 
-def answered_model(protocol: str, payload: dict) -> str | None:
-    """The model that actually answered, when the reply says (an openai-chat gateway that routes an alias returns it in `model`)."""
+# Response headers (lower case) in which a ROUTER names the model it really used. FreeLLMAPI announces
+# `X-Routed-Via: <platform>/<model>`; its README says so, no live gateway has been seen yet. A router that uses
+# another header is one more name in this tuple, nothing else changes.
+ROUTING_HEADERS = ("x-routed-via",)
+_ROUTING_VALUE_MAX = 200   # a header is the server's text: cap it before it reaches a usage log
+
+
+def answered_model(protocol: str, payload: dict, headers: dict | None = None) -> str | None:
+    """The model that actually answered, when the reply says. A routing header (ROUTING_HEADERS) wins: a gateway that
+    routes an alias often echoes the alias in the body's `model`. Without one, an openai-chat gateway that routes an
+    alias returns the real model in `model`."""
+    for name in ROUTING_HEADERS:
+        value = (headers or {}).get(name)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:_ROUTING_VALUE_MAX]
     value = payload.get("model") if protocol == "openai-chat" and isinstance(payload, dict) else None
     return value if isinstance(value, str) and value else None
 
 
-def _send(url: str, headers: dict, body: dict | None, timeout: float, opener: Callable) -> dict:
+def _response_headers(response) -> dict:
+    """The reply's headers with lower-case names; {} when the opener's reply object has none (a test double, a mock)."""
+    raw = getattr(response, "headers", None)
+    try:
+        return {str(k).lower(): str(v) for k, v in raw.items()} if raw is not None else {}
+    except (AttributeError, TypeError):
+        return {}
+
+
+def _send_with_headers(url: str, headers: dict, body: dict | None, timeout: float, opener: Callable) -> tuple[dict, dict]:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT, **headers},
                                      method="POST" if body is not None else "GET")
     with opener(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+        return json.loads(response.read().decode("utf-8")), _response_headers(response)
+
+
+def _send(url: str, headers: dict, body: dict | None, timeout: float, opener: Callable) -> dict:
+    return _send_with_headers(url, headers, body, timeout, opener)[0]
 
 
 def _describe(exc: Exception, url: str) -> str:
@@ -298,7 +324,7 @@ def call(target: Target, key: str | None, prompt: str, system: str | None = None
     headers = auth_headers(target.provider, key)
     for attempt in range(len(backoff) + 1):
         try:
-            payload = _send(url, headers, body, timeout, opener)
+            payload, reply_headers = _send_with_headers(url, headers, body, timeout, opener)
             break
         except urllib.error.HTTPError as exc:
             if exc.code in RETRYABLE_HTTP and attempt < len(backoff):
@@ -309,7 +335,7 @@ def call(target: Target, key: str | None, prompt: str, system: str | None = None
             raise AiCallError(_describe(exc, url)) from None
     text, input_tokens, output_tokens = parse_reply(target.provider["protocol"], payload)
     return {"text": text, "inputTokens": input_tokens, "outputTokens": output_tokens, "warnings": warnings,
-            "answeredModel": answered_model(target.provider["protocol"], payload)}
+            "answeredModel": answered_model(target.provider["protocol"], payload, reply_headers)}
 
 
 def list_models(provider: dict, key: str | None, timeout: float = 30.0,
