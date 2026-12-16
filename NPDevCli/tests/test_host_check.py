@@ -719,6 +719,20 @@ class RemoteCheckTest(unittest.TestCase):
             findings = _findings_by_id(npdev_host.run_remote_checks(app.url))
             self.assertEqual(findings["remote-health-details"]["status"], "ok")
 
+    def test_health_details_ok_when_spring_adds_the_group_names(self):
+        """What the real Render deploy answered with show-details=when-authorized: status plus the group NAMES."""
+        with _FakeRemoteApp() as app:
+            app.state["health"] = {"status": "UP", "groups": ["liveness", "readiness"]}
+            findings = _findings_by_id(npdev_host.run_remote_checks(app.url))
+            self.assertEqual(findings["remote-health-details"]["status"], "ok")
+
+    def test_health_details_fix_when_an_unexpected_key_or_details_leak(self):
+        for body in ({"status": "UP", "details": {"db": "x"}}, {"status": "UP", "groups": ["a"], "diskSpace": {"free": 1}}):
+            with _FakeRemoteApp() as app:
+                app.state["health"] = body
+                findings = _findings_by_id(npdev_host.run_remote_checks(app.url))
+                self.assertEqual(findings["remote-health-details"]["status"], "fix", body)
+
     def test_health_details_fix_when_components_leak(self):
         with _FakeRemoteApp() as app:
             app.state["health"] = {"status": "UP", "components": {"db": {"status": "UP"}}}

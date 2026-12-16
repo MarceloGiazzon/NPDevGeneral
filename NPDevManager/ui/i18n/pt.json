@@ -1516,5 +1516,19 @@
   "theme {name}": "tema {name}",
   "language {name}": "idioma {name}",
   "Users": "Usuários",
-  "Nobody in particular: its key pays whenever no user applies. Create a user when someone needs their own accounts.": "Ninguém em particular: a chave dele paga sempre que nenhum usuário se aplica. Crie um usuário quando alguém precisar das próprias contas."
+  "Nobody in particular: its key pays whenever no user applies. Create a user when someone needs their own accounts.": "Ninguém em particular: a chave dele paga sempre que nenhum usuário se aplica. Crie um usuário quando alguém precisar das próprias contas.",
+  "Proven by NPDev on the real provider": "Provado pelo NPDev no provedor de verdade",
+  "The provider's documentation was read": "A documentação do provedor foi lida",
+  "Not run by NPDev": "Não executado pelo NPDev",
+  "{word} on {date}": "{word} em {date}",
+  "Values to type": "Valores a digitar",
+  "Copy": "Copiar",
+  "Step {step} of {total}": "Passo {step} de {total}",
+  "About a card": "Sobre cartão",
+  "Limits you should know": "Limites que você deve conhecer",
+  "If something goes wrong": "Se algo der errado",
+  "Step-by-step guides": "Guias passo a passo",
+  "Choose what you want to do. Each guide lists the steps, the links to open and the commands to copy.": "Escolha o que você quer fazer. Cada guia lista os passos, os links para abrir e os comandos para copiar.",
+  "All step-by-step guides": "Todos os guias passo a passo",
+  "Step-by-step guide for {name}": "Guia passo a passo para {name}"
 }

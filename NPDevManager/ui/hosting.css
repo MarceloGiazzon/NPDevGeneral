@@ -120,3 +120,36 @@
 #screen-hosting .progress-step.running .name { font-weight: 600; }
 #screen-hosting .progress-step.skipped { opacity: 0.55; }
 #screen-hosting .progress-step .detail { color: var(--muted); font-size: 12px; }
+
+/* Step-by-step guides window. The <dialog> lives in <body>, outside #screen-hosting, so these rules carry
+   their own class names (guide-*) instead of being scoped under the screen id. Tokens only. */
+#screen-hosting .rung-guides { margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.guide-dialog {
+  width: min(760px, calc(100% - 32px)); max-height: 88vh; padding: 0; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--bg); color: var(--fg);
+}
+.guide-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.guide-frame { padding: 18px 22px; max-height: 88vh; overflow-y: auto; line-height: 1.5; font-size: 14px; }
+.guide-frame h2 { margin: 6px 0 8px; font-size: 17px; }
+.guide-frame h3 { margin: 0 0 6px; font-size: 14px; }
+.guide-frame p { margin: 6px 0; }
+.guide-muted { color: var(--muted); font-size: 13px; }
+.guide-badge { display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 1px 10px; font-size: 12px; color: var(--muted); }
+.guide-badge.guide-proven { border-color: var(--pass); color: var(--pass); }
+.guide-card { border-left: 3px solid var(--accent); padding: 6px 12px; margin: 10px 0; background: var(--surface); }
+.guide-step { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+.guide-step a, .guide-frame a { color: var(--accent); }
+.guide-cmd { position: relative; margin: 8px 0; }
+.guide-cmd pre {
+  margin: 0; padding: 8px 72px 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+  font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all;
+}
+.guide-cmd button { position: absolute; top: 5px; right: 6px; padding: 2px 10px; font-size: 12px; }
+.guide-warn { border-left: 3px solid var(--fail); padding: 6px 12px; margin: 8px 0; color: var(--fail); }
+.guide-fields { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+.guide-fields td { border-top: 1px solid var(--border); padding: 4px 8px; vertical-align: top; }
+.guide-fields td:first-child { font: 12px ui-monospace, Consolas, monospace; white-space: nowrap; }
+.guide-list { list-style: none; padding: 0; margin: 10px 0; }
+.guide-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; text-align: left; margin: 6px 0; padding: 10px 12px; }
+.guide-row-title { font-weight: 600; }
+.guide-actions { display: flex; justify-content: flex-end; margin-top: 14px; }

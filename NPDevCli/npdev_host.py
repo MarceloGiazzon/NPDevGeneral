@@ -1093,7 +1093,11 @@ _EXPORT_DOCKERIGNORE = (
     "logs/",
     "SUPER_USER_KEY.txt",
 )
-_EXPORT_GITATTRIBUTES = ("gradlew text eol=lf", "*.sh text eol=lf")
+# `npdev-generated/**` is the tree StrictExecutionValidator hashes at boot against the signature the generator
+# wrote. Some generated files carry CRLF; `core.autocrlf=true` (the Git for Windows default) turns that into LF
+# in the commit, the host checks out different bytes, and the app refuses to boot ("Strict execution signature
+# mismatch", Render, 2026-12-14). `-text` makes Git store and return those bytes untouched.
+_EXPORT_GITATTRIBUTES = ("gradlew text eol=lf", "*.sh text eol=lf", "npdev-generated/** -text")
 
 
 class ExportError(ValueError):
@@ -1346,7 +1350,10 @@ def _check_remote_health_details(url: str) -> Finding:
     except ValueError:
         return _finding("remote-health-details", "unknown", "Health endpoint is not detailed",
                          "/actuator/health did not return JSON -- cannot determine.")
-    if isinstance(data, dict) and (data.get("components") or len(data.keys()) > 1):
+    # `groups` is only the NAMES of Spring's health groups (liveness, readiness) -- Spring Boot adds it next to
+    # `status` even with show-details=when-authorized. The real Render deploy (2026-12-14) answered
+    # {"status": "UP", "groups": [...]} and this check called it a leak. Anything else is detail.
+    if isinstance(data, dict) and (data.get("components") or set(data.keys()) - {"status", "groups"}):
         return _finding("remote-health-details", "fix", "Health endpoint is not detailed",
                          "/actuator/health returns component/detail data to an anonymous caller -- "
                          "set management.endpoint.health.show-details=when-authorized.")

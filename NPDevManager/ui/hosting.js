@@ -428,6 +428,163 @@ function renderTargetCard(target) {
   `;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Step-by-step guides (owner request 2026-12-15). The CLI sends them inside `host plan --list-targets`
+// (`guides`: both languages, placeholders unfilled; `guideContext`: what the placeholders stand for),
+// so this file only shows them, in the Manager's language, in a window. Nothing here knows how a host
+// works or whether a guide was proven: `status.level` and every sentence come from the CLI's data.
+// ---------------------------------------------------------------------------------------------
+
+function guideLang() {
+  return window.NPDevI18n && window.NPDevI18n.lang === "pt" ? "pt" : "en";
+}
+
+function guideText(value) {
+  if (value && typeof value === "object") return value[guideLang()] || value.en || "";
+  return value || "";
+}
+
+// {app} / {exportDir} / {port} -> this app's own values; left as they are when the CLI did not know them.
+function guideFill(text) {
+  const context = (hostingState.targets && hostingState.targets.guideContext) || {};
+  return String(text).replace(/\{(app|exportDir|port)\}/g, (whole, key) => (context[key] != null ? context[key] : whole));
+}
+
+function guideStatusWord(status) {
+  const word = status.level === "proven" ? hT("Proven by NPDev on the real provider")
+    : status.level === "docs-checked" ? hT("The provider's documentation was read")
+      : hT("Not run by NPDev");
+  return status.date ? hT("{word} on {date}", { word, date: status.date }) : word;
+}
+
+function guideById(id) {
+  return ((hostingState.targets && hostingState.targets.guides) || []).find((g) => g.id === id) || null;
+}
+
+function guideDialog() {
+  let dialog = document.getElementById("guide-dialog");
+  if (dialog) return dialog;
+  dialog = document.createElement("dialog");
+  dialog.id = "guide-dialog";
+  dialog.className = "guide-dialog";
+  // The guide's own text is already in the person's language; the page-wide translator must not touch it.
+  dialog.setAttribute("translate", "no");
+  dialog.addEventListener("click", (ev) => {
+    if (ev.target === dialog) dialog.close();
+  });
+  document.body.appendChild(dialog);
+  return dialog;
+}
+
+function guideStepHtml(step, number, total) {
+  const links = (step.links || []).filter((l) => /^https:\/\//.test(l.url)).map((l) =>
+    `<p><a href="#" data-guide-link="${escapeHtml(l.url)}">${escapeHtml(guideText(l.label))} &#8599;</a></p>`).join("");
+  const fields = (step.fields || []).length
+    ? `<p>${escapeHtml(hT("Values to type"))}:</p><table class="guide-fields">${step.fields.map((f) =>
+      `<tr><td>${escapeHtml(f.name)}</td><td>${escapeHtml(guideText(f.value))}</td></tr>`).join("")}</table>`
+    : "";
+  const blocks = [...(step.snippets || []), ...(step.commands || [])].map((c) =>
+    `<div class="guide-cmd"><pre>${escapeHtml(guideFill(c))}</pre>` +
+    `<button type="button" data-guide-copy>${escapeHtml(hT("Copy"))}</button></div>`).join("");
+  const warn = step.warn ? `<div class="guide-warn">${escapeHtml(guideText(step.warn))}</div>` : "";
+  return `<div class="guide-step">
+    <h3>${escapeHtml(hT("Step {step} of {total}", { step: number, total }))} &mdash; ${escapeHtml(guideText(step.title))}</h3>
+    <p>${escapeHtml(guideFill(guideText(step.body)))}</p>${links}${fields}${blocks}${warn}
+  </div>`;
+}
+
+function guideListItems(title, items) {
+  const rows = items.filter(Boolean);
+  return rows.length ? `<h2>${escapeHtml(title)}</h2><ul>${rows.join("")}</ul>` : "";
+}
+
+function guideBodyHtml(guide) {
+  const common = hostingState.targets.guidesCommonNote;
+  const steps = guide.steps || [];
+  const limits = (guide.limits || []).map((l) => `<li>${escapeHtml(guideText(l))}</li>`);
+  const trouble = (guide.troubleshooting || []).map((t) =>
+    `<li><strong>${escapeHtml(guideText(t.problem))}</strong><br>${escapeHtml(guideText(t.fix))}</li>`);
+  return `
+    <p><span class="guide-badge guide-${escapeHtml(guide.status.level)}">${escapeHtml(guideStatusWord(guide.status))}</span></p>
+    <p class="guide-muted">${escapeHtml(guideText(guide.status.note))}</p>
+    <p>${escapeHtml(guideText(guide.summary))}</p>
+    <div class="guide-card"><strong>${escapeHtml(hT("About a card"))}.</strong> ${escapeHtml(guideText(guide.card))}</div>
+    ${common ? `<p class="guide-muted">${escapeHtml(guideText(common))}</p>` : ""}
+    ${steps.map((s, i) => guideStepHtml(s, i + 1, steps.length)).join("")}
+    ${guideListItems(hT("Limits you should know"), limits)}
+    ${guideListItems(hT("If something goes wrong"), trouble)}`;
+}
+
+function bindGuideDialog(dialog) {
+  dialog.querySelector("[data-guide-close]").addEventListener("click", () => dialog.close());
+  dialog.querySelectorAll("[data-guide-open]").forEach((btn) =>
+    btn.addEventListener("click", () => showGuide(btn.dataset.guideOpen)));
+  dialog.querySelectorAll("[data-guide-back]").forEach((btn) =>
+    btn.addEventListener("click", () => showGuideList()));
+  dialog.querySelectorAll("[data-guide-link]").forEach((a) => a.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    // The system browser, never inside this window: a provider's sign-up page is not part of the app.
+    hInvoke("open_url", { url: a.dataset.guideLink }).catch(() => {});
+  }));
+  dialog.querySelectorAll("[data-guide-copy]").forEach((btn) => btn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(btn.parentNode.querySelector("pre").textContent);
+      btn.textContent = hT("Copied");
+      setTimeout(() => { btn.textContent = hT("Copy"); }, 1200);
+    } catch (_) { /* the text is on screen; the person can select it */ }
+  }));
+}
+
+function showGuideList() {
+  const guides = (hostingState.targets && hostingState.targets.guides) || [];
+  const dialog = guideDialog();
+  dialog.innerHTML = `<div class="guide-frame">
+    <h2>${escapeHtml(hT("Step-by-step guides"))}</h2>
+    <p class="guide-muted">${escapeHtml(hT("Choose what you want to do. Each guide lists the steps, the links to open and the commands to copy."))}</p>
+    <ul class="guide-list">${guides.map((g) => `<li><button type="button" class="guide-row" data-guide-open="${escapeHtml(g.id)}">
+      <span class="guide-row-title">${escapeHtml(guideText(g.title))}</span>
+      <span class="guide-badge guide-${escapeHtml(g.status.level)}">${escapeHtml(guideStatusWord(g.status))}</span></button></li>`).join("")}</ul>
+    <div class="guide-actions"><button type="button" data-guide-close>${escapeHtml(hT("Close"))}</button></div>
+  </div>`;
+  bindGuideDialog(dialog);
+  if (!dialog.open) dialog.showModal();
+}
+
+function showGuide(id) {
+  const guide = guideById(id);
+  if (!guide) return;
+  const dialog = guideDialog();
+  dialog.innerHTML = `<div class="guide-frame">
+    <p><button type="button" data-guide-back>&larr; ${escapeHtml(hT("All step-by-step guides"))}</button></p>
+    <h2>${escapeHtml(guideText(guide.title))}</h2>
+    ${guideBodyHtml(guide)}
+    <div class="guide-actions"><button type="button" data-guide-close>${escapeHtml(hT("Close"))}</button></div>
+  </div>`;
+  bindGuideDialog(dialog);
+  dialog.querySelector(".guide-frame").scrollTop = 0;
+  if (!dialog.open) dialog.showModal();
+}
+
+// Under the ladder: the picked target's own guide, and the list of all of them. Hidden when the CLI
+// sent none (an older CLI), so this never shows a button that opens an empty window.
+function renderGuideLinks(targets) {
+  if (!hostingState.targets || !(hostingState.targets.guides || []).length) return "";
+  const picked = pickedTargetOf(targets);
+  const own = picked && picked.guideId ? guideById(picked.guideId) : null;
+  return `<p class="rung-guides">
+    ${own ? `<button type="button" class="primary" data-guide-open="${escapeHtml(own.id)}">${escapeHtml(
+      hT("Step-by-step guide for {name}", { name: picked.label }))}</button>` : ""}
+    <button type="button" data-guide-list>${escapeHtml(hT("All step-by-step guides"))}</button>
+  </p>`;
+}
+
+function bindGuideLinks(el) {
+  el.querySelectorAll(".rung-guides [data-guide-open]").forEach((btn) =>
+    btn.addEventListener("click", () => showGuide(btn.dataset.guideOpen)));
+  const list = el.querySelector(".rung-guides [data-guide-list]");
+  if (list) list.addEventListener("click", showGuideList);
+}
+
 function renderLadder() {
   const el = document.getElementById("hosting-ladder");
   if (!hostingState.appDir) {
@@ -461,7 +618,9 @@ function renderLadder() {
       </div>
     `);
   }
-  el.innerHTML = `<div class="ladder">${groups.join("")}</div>${renderFactsBlock(hostingState.targets.targets || [])}`;
+  const allTargets = hostingState.targets.targets || [];
+  el.innerHTML = `<div class="ladder">${groups.join("")}</div>${renderFactsBlock(allTargets)}${renderGuideLinks(allTargets)}`;
+  bindGuideLinks(el);
   el.querySelectorAll(".rung:not(.disabled)").forEach((btn) => {
     btn.addEventListener("click", () => {
       const rung = Number(btn.dataset.rung);

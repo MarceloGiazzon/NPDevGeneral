@@ -172,6 +172,33 @@ class ExportTreeTest(unittest.TestCase):
             self.assertIn("render.yaml", taken)
 
     @unittest.skipUnless(_GIT, "git is not on PATH")
+    def test_a_crlf_file_of_the_signed_tree_reaches_git_byte_for_byte_even_with_autocrlf(self):
+        """Render, 2026-12-14: StrictExecutionValidator refused to boot ("content mismatch for ...Controller.java")
+        because `core.autocrlf=true` stored the CRLF files of npdev-generated/ as LF, so the host built different
+        bytes than the generator signed. The control proves the test can fail: without the attribute Git does convert."""
+        crlf = b"class A {\r\n  int x;\r\n}\r\n"
+        relative = "npdev-generated/src/main/java/com/npdev/generated/Crlf.java"
+
+        def stored(repo: Path) -> bytes:
+            _git(repo, "config", "core.autocrlf", "true")
+            _git(repo, "add", "-A")
+            return subprocess.run(["git", "-C", str(repo), "show", ":" + relative], capture_output=True, check=True).stdout
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _generated_app(Path(tmp))
+            (app / relative).write_bytes(crlf)
+            out = Path(tmp) / "t"
+            npdev_host.export_deploy_tree(app, out, _plan(app))
+            self.assertEqual((out / relative).read_bytes(), crlf, "the export itself must not touch the bytes")
+            _git(out, "init", "-q")
+            self.assertEqual(stored(out), crlf, "Git changed the bytes of a file the host's validator hashes")
+
+            control = Path(tmp) / "control"
+            shutil.copytree(out, control, ignore=shutil.ignore_patterns(".git", ".gitattributes"))
+            _git(control, "init", "-q")
+            self.assertNotEqual(stored(control), crlf, "negative control: without the attribute autocrlf must convert")
+
+    @unittest.skipUnless(_GIT, "git is not on PATH")
     def test_the_apps_own_gitignore_leaves_the_build_inputs_out_the_negative_control(self):
         """Red before H-2: a repository made straight from the app folder with the .gitignore every app ships."""
         with tempfile.TemporaryDirectory() as tmp:

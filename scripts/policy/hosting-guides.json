@@ -1,0 +1,434 @@
+{
+  "schemaVersion": "npdev-hosting-guides.v1",
+  "_comment": "Step-by-step guides for putting a generated app online. Read by NPDevCli/npdev_host_guide.py (`npdev host guide`) and, through `npdev host plan --list-targets --json`, by the Manager's Share screen. Every text is {en, pt}: a supported language is supported whole. Placeholders: {app} the generated app folder, {exportDir} the deploy folder `host export` writes, {port} the port the app listens on. A target with no guide here gets a generic one built from hosting-targets.json, marked not-proven. status.level: proven = NPDev ran these steps on the real provider and recorded it; docs-checked = the provider's own documentation was read on status.date but NPDev recorded no real run of the guide.",
+  "commonNote": {
+    "en": "Where this guide says `npdev`, type `.\\npdev.bat` in a terminal opened in the NPDev folder. Commands are for PowerShell.",
+    "pt": "Onde este guia diz `npdev`, digite `.\\npdev.bat` num terminal aberto na pasta do NPDev. Os comandos são para o PowerShell."
+  },
+  "guides": [
+    {
+      "id": "render-neon",
+      "kind": "external-host",
+      "targets": ["render-neon"],
+      "status": {
+        "level": "proven",
+        "date": "2026-12-14",
+        "note": {
+          "en": "NPDev ran these steps with one Render account and one Neon account: the app went online, sign-in worked, a record was created, survived a reload, and survived a 36 minute sleep (the wake-up took 124 seconds).",
+          "pt": "O NPDev executou estes passos com uma conta Render e uma conta Neon: o app foi ao ar, o login funcionou, um registro foi criado, sobreviveu a um reload e a um sono de 36 minutos (o despertar levou 124 segundos)."
+        }
+      },
+      "title": {
+        "en": "Put the app online on Render + Neon (free)",
+        "pt": "Colocar o app no ar no Render + Neon (grátis)"
+      },
+      "summary": {
+        "en": "Render runs the app, Neon keeps the PostgreSQL database. You make two accounts and a private GitHub repository. The app sleeps when nobody visits, so this is a demonstration, not a place for real work.",
+        "pt": "O Render executa o app e o Neon guarda o banco PostgreSQL. Você cria duas contas e um repositório privado no GitHub. O app dorme quando ninguém visita, então isto é uma demonstração, não um lugar para trabalho de verdade."
+      },
+      "card": {
+        "en": "In NPDev's run neither Neon nor Render asked for a card. Providers change this, and some Render sign-ups report being asked. If any screen asks for a card or shows an amount to pay, stop there.",
+        "pt": "Na execução do NPDev nem o Neon nem o Render pediram cartão. Os provedores mudam isso, e há relatos de cadastros no Render que pedem. Se qualquer tela pedir cartão ou mostrar um valor a pagar, pare ali."
+      },
+      "steps": [
+        {
+          "id": "prepare",
+          "title": { "en": "Choose Render + Neon for this app", "pt": "Escolher Render + Neon para este app" },
+          "body": {
+            "en": "The app must use the PostgreSQL engine, and its db.definition.json must say \"externallyProvisioned\": true (Neon creates the database; NPDev must not). The engine is fixed when the app is generated: if you change it, generate the app again.",
+            "pt": "O app precisa usar o motor PostgreSQL, e o db.definition.json dele precisa dizer \"externallyProvisioned\": true (o Neon cria o banco; o NPDev não deve). O motor é fixado quando o app é gerado: se você o mudar, gere o app de novo."
+          },
+          "commands": ["npdev host plan --app \"{app}\" --rung 3 --target render-neon --yes"]
+        },
+        {
+          "id": "export",
+          "title": { "en": "Make the folder Render will build", "pt": "Criar a pasta que o Render vai construir" },
+          "body": {
+            "en": "This writes the code, the Dockerfile, render.yaml and a .gitignore that keeps secrets out. It also writes a .gitattributes line the app needs: without it Git can change the line endings of the signed files and the app refuses to start on Render. Nothing secret is written. Run it again after every regeneration.",
+            "pt": "Isto grava o código, o Dockerfile, o render.yaml e um .gitignore que deixa os segredos de fora. Também grava uma linha de .gitattributes de que o app precisa: sem ela o Git pode trocar o fim de linha dos arquivos assinados e o app se recusa a iniciar no Render. Nada secreto é gravado. Rode de novo depois de cada regeneração."
+          },
+          "commands": ["npdev host export --app \"{app}\" --out \"{exportDir}\""]
+        },
+        {
+          "id": "github",
+          "title": { "en": "Put that folder in a private GitHub repository", "pt": "Colocar essa pasta num repositório privado do GitHub" },
+          "body": {
+            "en": "Create a free GitHub account if you have none, then a new PRIVATE repository, empty (no README). Render can read a private repository once you allow it. Then, in a terminal, send the folder from the step before:",
+            "pt": "Crie uma conta grátis no GitHub se não tiver, e depois um repositório novo PRIVADO, vazio (sem README). O Render lê repositório privado quando você autoriza. Depois, num terminal, envie a pasta do passo anterior:"
+          },
+          "links": [
+            { "label": { "en": "Create a GitHub account", "pt": "Criar conta no GitHub" }, "url": "https://github.com/signup" },
+            { "label": { "en": "Create a repository", "pt": "Criar um repositório" }, "url": "https://github.com/new" }
+          ],
+          "commands": [
+            "cd \"{exportDir}\"",
+            "git init",
+            "git add -A",
+            "git commit -m \"deploy\"",
+            "git branch -M main",
+            "git remote add origin https://github.com/<your-user>/<your-repository>.git",
+            "git push -u origin main"
+          ],
+          "warn": {
+            "en": "Check that the repository is Private before you push.",
+            "pt": "Confira que o repositório está como Private antes de enviar."
+          }
+        },
+        {
+          "id": "neon",
+          "title": { "en": "Create the database on Neon", "pt": "Criar o banco no Neon" },
+          "body": {
+            "en": "Sign up on Neon (Free plan), create a project, and pick a region near Render's. On the project, click Connect and turn Connection pooling OFF: you want the host that does NOT contain -pooler. Write down four values: the host, the database name (usually neondb), the user (usually neondb_owner) and the password.",
+            "pt": "Cadastre-se no Neon (plano Free), crie um projeto e escolha uma região perto da do Render. No projeto, clique em Connect e desligue o Connection pooling: você quer o host que NÃO contém -pooler. Anote quatro valores: o host, o nome do banco (em geral neondb), o usuário (em geral neondb_owner) e a senha."
+          },
+          "links": [
+            { "label": { "en": "Neon console", "pt": "Console do Neon" }, "url": "https://console.neon.tech" }
+          ],
+          "warn": {
+            "en": "If you signed up through Vercel, the New project button is disabled. Create an organization directly in Neon (Free plan) and make the project there.",
+            "pt": "Se você se cadastrou pela Vercel, o botão New project fica desabilitado. Crie uma organização direto no Neon (plano Free) e faça o projeto nela."
+          }
+        },
+        {
+          "id": "jdbc",
+          "title": { "en": "Write the database address (JDBC)", "pt": "Escrever o endereço do banco (JDBC)" },
+          "body": {
+            "en": "The app needs the address in this form. Put your host in place of <host> and your database name in place of <database>. Do not add channel_binding=require.",
+            "pt": "O app precisa do endereço neste formato. Troque <host> pelo seu host e <database> pelo nome do seu banco. Não acrescente channel_binding=require."
+          },
+          "snippets": ["jdbc:postgresql://<host>/<database>?sslmode=require"]
+        },
+        {
+          "id": "keys",
+          "title": { "en": "Make your two keys", "pt": "Gerar as suas duas chaves" },
+          "body": {
+            "en": "The first key is what you type on the app's sign-in screen. The second opens the app's control panel; Render only receives its hash. Keep both in a password manager, never in Git and never in a chat. The first command prints a random key (run it for the login key). The second prints a random key and then its hash.",
+            "pt": "A primeira chave é a que você digita na tela de login do app. A segunda abre o painel de controle do app; o Render recebe só o hash dela. Guarde as duas num gerenciador de senhas, nunca no Git e nunca num chat. O primeiro comando imprime uma chave aleatória (rode para a chave de login). O segundo imprime uma chave aleatória e depois o hash dela."
+          },
+          "commands": [
+            "python -c \"import secrets;print(secrets.token_hex(24))\"",
+            "$k = python -c \"import secrets;print(secrets.token_hex(24))\"; $k; $k | npdev admin hash-key"
+          ]
+        },
+        {
+          "id": "render",
+          "title": { "en": "Create the service on Render", "pt": "Criar o serviço no Render" },
+          "body": {
+            "en": "Sign up on Render (signing in with GitHub is fine). Choose New > Blueprint, connect the GitHub repository from the step above and allow Render to read it. Render reads render.yaml and asks for five values. Type them in:",
+            "pt": "Cadastre-se no Render (entrar com o GitHub serve). Escolha New > Blueprint, conecte o repositório do GitHub do passo acima e autorize o Render a lê-lo. O Render lê o render.yaml e pede cinco valores. Digite-os:"
+          },
+          "links": [
+            { "label": { "en": "Render dashboard", "pt": "Painel do Render" }, "url": "https://dashboard.render.com/" }
+          ],
+          "fields": [
+            { "name": "NPDEV_AUTH_APIKEYS", "value": { "en": "<login key>=dev:developer:admin", "pt": "<chave de login>=dev:developer:admin" } },
+            { "name": "SPRING_DATASOURCE_URL", "value": { "en": "the JDBC address from the step above", "pt": "o endereço JDBC do passo acima" } },
+            { "name": "SPRING_DATASOURCE_USERNAME", "value": { "en": "the Neon user (usually neondb_owner)", "pt": "o usuário do Neon (em geral neondb_owner)" } },
+            { "name": "SPRING_DATASOURCE_PASSWORD", "value": { "en": "the Neon password", "pt": "a senha do Neon" } },
+            { "name": "NPDEV_SUPERUSER_BOOTSTRAPKEYHASH", "value": { "en": "the hash printed by the keys step", "pt": "o hash impresso no passo das chaves" } }
+          ],
+          "warn": {
+            "en": "Keep the plan on Free. If any screen asks for a card or shows an amount to pay, stop and do not continue.",
+            "pt": "Mantenha o plano Free. Se qualquer tela pedir cartão ou mostrar um valor a pagar, pare e não continue."
+          }
+        },
+        {
+          "id": "wait",
+          "title": { "en": "Wait for it to start", "pt": "Esperar o app iniciar" },
+          "body": {
+            "en": "Render builds the image (several minutes) and starts the app. The log says \"Your service is live\" when it is ready, and the address is https://<service-name>.onrender.com. In NPDev's run Render restarted the deploy once after noticing the port the app opened; let it finish.",
+            "pt": "O Render constrói a imagem (vários minutos) e inicia o app. O log diz \"Your service is live\" quando está pronto, e o endereço é https://<nome-do-serviço>.onrender.com. Na execução do NPDev o Render reiniciou o deploy uma vez depois de notar a porta que o app abriu; deixe terminar."
+          }
+        },
+        {
+          "id": "check",
+          "title": { "en": "Check it from the outside", "pt": "Conferir de fora" },
+          "body": {
+            "en": "Every row should be OK. If the app is asleep the check cannot wake it: open the address in a browser, wait until the sign-in page shows (up to about 2 minutes), then run the check again. Then sign in with your login key.",
+            "pt": "Todas as linhas devem estar OK. Se o app estiver dormindo a conferência não consegue acordá-lo: abra o endereço num navegador, espere a tela de login aparecer (até uns 2 minutos) e rode a conferência de novo. Depois entre com a sua chave de login."
+          },
+          "commands": ["npdev host check --app \"{app}\" --target https://<service-name>.onrender.com"]
+        },
+        {
+          "id": "limits",
+          "title": { "en": "Know what this is", "pt": "Saber o que isto é" },
+          "body": {
+            "en": "A free Render service sleeps after 15 minutes without visits. NPDev measured the wake-up on Render itself on 2026-12-14: 81, 119, 113 and 124 seconds (four runs, one account). The data lives in Neon and survived the sleep. Use it to show the app, never for real work or real people's data.",
+            "pt": "Um serviço grátis do Render dorme depois de 15 minutos sem visitas. O NPDev mediu o despertar no próprio Render em 2026-12-14: 81, 119, 113 e 124 segundos (quatro execuções, uma conta). Os dados ficam no Neon e sobreviveram ao sono. Use para mostrar o app, nunca para trabalho de verdade nem dados de pessoas reais."
+          }
+        },
+        {
+          "id": "cleanup",
+          "title": { "en": "When you are done", "pt": "Quando terminar" },
+          "body": {
+            "en": "Delete the Render service and the Neon project if you do not need them. Never paste the database password in a chat or in a file that goes to Git; if it leaked, reset it in Neon.",
+            "pt": "Apague o serviço do Render e o projeto do Neon se não precisar mais deles. Nunca cole a senha do banco num chat nem num arquivo que vai para o Git; se vazou, redefina no Neon."
+          }
+        }
+      ],
+      "troubleshooting": [
+        {
+          "problem": { "en": "Render says the signed files changed (StrictExecutionViolationException)", "pt": "O Render diz que os arquivos assinados mudaram (StrictExecutionViolationException)" },
+          "fix": {
+            "en": "The deploy folder lost its .gitattributes line `npdev-generated/** -text`. Run `npdev host export` again and push the result.",
+            "pt": "A pasta de deploy perdeu a linha `npdev-generated/** -text` do .gitattributes. Rode `npdev host export` de novo e envie o resultado."
+          }
+        },
+        {
+          "problem": { "en": "A host command says host.definition.json was not found", "pt": "Um comando host diz que o host.definition.json não foi encontrado" },
+          "fix": {
+            "en": "Copy host.definition.json from the app's definition folder into the generated app folder (the one you pass in --app).",
+            "pt": "Copie o host.definition.json da pasta de definição do app para a pasta do app gerado (a que você passa em --app)."
+          }
+        },
+        {
+          "problem": { "en": "The app cannot connect to the database", "pt": "O app não conecta no banco" },
+          "fix": {
+            "en": "The host must not contain -pooler (turn Connection pooling off in Neon), and the address must end with ?sslmode=require.",
+            "pt": "O host não pode conter -pooler (desligue o Connection pooling no Neon) e o endereço precisa terminar com ?sslmode=require."
+          }
+        }
+      ]
+    },
+    {
+      "id": "cloudflare-quick",
+      "kind": "tunnel",
+      "targets": ["cloudflared"],
+      "status": {
+        "level": "docs-checked",
+        "date": "2026-12-16",
+        "note": {
+          "en": "Cloudflare's own Quick Tunnels page was read on 2026-12-16. NPDev has not recorded a real run of this guide.",
+          "pt": "A página Quick Tunnels da própria Cloudflare foi lida em 2026-12-16. O NPDev não registrou uma execução real deste guia."
+        }
+      },
+      "title": {
+        "en": "Keep the app on your computer and share it with a Cloudflare quick tunnel",
+        "pt": "Manter o app no seu computador e compartilhar com um túnel rápido da Cloudflare"
+      },
+      "summary": {
+        "en": "The app keeps running here. Cloudflare gives it a temporary https address that anyone with the link can open while your computer and the tunnel stay on. No account and no domain.",
+        "pt": "O app continua rodando aqui. A Cloudflare dá a ele um endereço https temporário que qualquer pessoa com o link abre enquanto o seu computador e o túnel ficarem ligados. Sem conta e sem domínio."
+      },
+      "card": {
+        "en": "Cloudflare's page says a quick tunnel needs no Cloudflare account and no domain, so there is nothing to sign up for and no card.",
+        "pt": "A página da Cloudflare diz que um túnel rápido não precisa de conta Cloudflare nem de domínio, então não há cadastro nenhum e não há cartão."
+      },
+      "steps": [
+        {
+          "id": "install",
+          "title": { "en": "Install cloudflared", "pt": "Instalar o cloudflared" },
+          "body": {
+            "en": "On Windows, download the Windows file from Cloudflare's downloads page, rename it cloudflared.exe and put it in a folder that is on your PATH (NPDev looks for it there). On macOS use `brew install cloudflared`; on Linux follow the downloads page. Then check that it answers:",
+            "pt": "No Windows, baixe o arquivo para Windows na página de downloads da Cloudflare, renomeie para cloudflared.exe e coloque numa pasta que esteja no PATH (o NPDev procura lá). No macOS use `brew install cloudflared`; no Linux siga a página de downloads. Depois confira que ele responde:"
+          },
+          "links": [
+            { "label": { "en": "cloudflared downloads", "pt": "Downloads do cloudflared" }, "url": "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/" }
+          ],
+          "commands": ["cloudflared --version"]
+        },
+        {
+          "id": "plan",
+          "title": { "en": "Choose the tunnel for this app", "pt": "Escolher o túnel para este app" },
+          "body": {
+            "en": "Rung 1 is \"shared by link\"; cloudflared is the default tunnel.",
+            "pt": "O degrau 1 é \"compartilhado por link\"; o cloudflared é o túnel padrão."
+          },
+          "commands": ["npdev host plan --app \"{app}\" --rung 1 --yes"]
+        },
+        {
+          "id": "start",
+          "title": { "en": "Start the app on this computer", "pt": "Iniciar o app neste computador" },
+          "body": {
+            "en": "Start it the way you always do (the Manager's Run screen, or this script).",
+            "pt": "Inicie como sempre (a tela Run do Manager, ou este script)."
+          },
+          "commands": ["& \"{app}\\_ops\\Start-App.ps1\""]
+        },
+        {
+          "id": "check",
+          "title": { "en": "Check what a visitor would hit", "pt": "Conferir o que um visitante encontraria" },
+          "body": {
+            "en": "Fix every FIX row before you share. `--fix` repairs what it can.",
+            "pt": "Corrija cada linha FIX antes de compartilhar. `--fix` conserta o que der."
+          },
+          "commands": ["npdev host check --app \"{app}\"", "npdev host check --app \"{app}\" --fix"]
+        },
+        {
+          "id": "share",
+          "title": { "en": "Open the tunnel", "pt": "Abrir o túnel" },
+          "body": {
+            "en": "NPDev prints the https address. Send it to whoever should see the app; they sign in with an API key you give them (`npdev host keys --app \"{app}\" --new` makes one).",
+            "pt": "O NPDev imprime o endereço https. Mande para quem deve ver o app; a pessoa entra com uma chave de API que você der (`npdev host keys --app \"{app}\" --new` cria uma)."
+          },
+          "commands": ["npdev host share --app \"{app}\""],
+          "warn": {
+            "en": "The link reaches every app the shared ingress routes on this computer, not only this one. Each app's own API key still applies.",
+            "pt": "O link alcança todos os apps que o ingress compartilhado roteia neste computador, não só este. A chave de API de cada app continua valendo."
+          }
+        },
+        {
+          "id": "stop",
+          "title": { "en": "Close it when you are done", "pt": "Fechar quando terminar" },
+          "body": {
+            "en": "Access ends for everyone when the tunnel stops. Next time the address will be different.",
+            "pt": "O acesso termina para todos quando o túnel para. Na próxima vez o endereço será outro."
+          },
+          "commands": ["npdev host down --app \"{app}\""]
+        }
+      ],
+      "limits": [
+        {
+          "en": "Cloudflare: quick tunnels are for testing and development, have no uptime guarantee, and the address changes every time.",
+          "pt": "Cloudflare: túneis rápidos são para teste e desenvolvimento, não têm garantia de disponibilidade, e o endereço muda a cada vez."
+        },
+        {
+          "en": "Cloudflare: each quick tunnel handles up to 200 requests at once (more get a 429) and does not support Server-Sent Events.",
+          "pt": "Cloudflare: cada túnel rápido atende até 200 requisições ao mesmo tempo (as demais recebem 429) e não suporta Server-Sent Events."
+        },
+        {
+          "en": "Visitors only get in while this computer is on and the tunnel is open.",
+          "pt": "Os visitantes só entram enquanto este computador estiver ligado e o túnel aberto."
+        }
+      ],
+      "troubleshooting": [
+        {
+          "problem": { "en": "`host share` says cloudflared is not installed", "pt": "O `host share` diz que o cloudflared não está instalado" },
+          "fix": {
+            "en": "Put cloudflared in a folder on your PATH, open a new terminal and run `cloudflared --version`.",
+            "pt": "Coloque o cloudflared numa pasta do PATH, abra um terminal novo e rode `cloudflared --version`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "cloudflare-named",
+      "kind": "own-domain",
+      "targets": [],
+      "status": {
+        "level": "docs-checked",
+        "date": "2026-12-16",
+        "note": {
+          "en": "Cloudflare's pages for a locally-managed tunnel were read on 2026-12-16. NPDev has not recorded a real run of this guide.",
+          "pt": "As páginas da Cloudflare sobre túnel gerenciado localmente foram lidas em 2026-12-16. O NPDev não registrou uma execução real deste guia."
+        }
+      },
+      "title": {
+        "en": "Keep the app on your computer behind your own domain (Cloudflare named tunnel)",
+        "pt": "Manter o app no seu computador atrás do seu próprio domínio (túnel nomeado da Cloudflare)"
+      },
+      "summary": {
+        "en": "Like the quick tunnel, but the address is yours and stays the same, for example https://app.your-domain.com. It needs a domain you own, added to Cloudflare.",
+        "pt": "Como o túnel rápido, mas o endereço é seu e não muda, por exemplo https://app.seu-dominio.com. Precisa de um domínio seu, adicionado à Cloudflare."
+      },
+      "card": {
+        "en": "A domain costs money to buy. Cloudflare's own Zero Trust sign-up page says it asks for payment details even on the Free plan (you are not charged); NPDev has not seen whether the tunnel pages ask. If a screen asks for a card and you do not want to give one, stop and use the quick tunnel guide instead.",
+        "pt": "Um domínio custa dinheiro para comprar. A página de cadastro do Zero Trust da própria Cloudflare diz que pede dados de pagamento mesmo no plano Free (sem cobrança); o NPDev não viu se as páginas de túnel pedem. Se uma tela pedir cartão e você não quiser dar, pare e use o guia do túnel rápido."
+      },
+      "steps": [
+        {
+          "id": "domain",
+          "title": { "en": "Add your domain to Cloudflare", "pt": "Adicionar o seu domínio à Cloudflare" },
+          "body": {
+            "en": "Add the domain as a website in your Cloudflare account, then change the domain's nameservers to the ones Cloudflare shows (at the place where you bought the domain). Wait until Cloudflare says the domain is active.",
+            "pt": "Adicione o domínio como site na sua conta da Cloudflare e depois troque os nameservers do domínio pelos que a Cloudflare mostrar (no lugar onde você comprou o domínio). Espere a Cloudflare dizer que o domínio está ativo."
+          },
+          "links": [
+            { "label": { "en": "Add a website to Cloudflare", "pt": "Adicionar um site à Cloudflare" }, "url": "https://developers.cloudflare.com/fundamentals/manage-domains/add-site/" },
+            { "label": { "en": "Change nameservers to Cloudflare", "pt": "Trocar os nameservers para a Cloudflare" }, "url": "https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/" }
+          ]
+        },
+        {
+          "id": "install",
+          "title": { "en": "Install cloudflared", "pt": "Instalar o cloudflared" },
+          "body": {
+            "en": "On Windows, download the Windows file from Cloudflare's downloads page, rename it cloudflared.exe and put it in a folder on your PATH. On macOS use `brew install cloudflared`; on Linux follow the downloads page.",
+            "pt": "No Windows, baixe o arquivo para Windows na página de downloads da Cloudflare, renomeie para cloudflared.exe e coloque numa pasta do PATH. No macOS use `brew install cloudflared`; no Linux siga a página de downloads."
+          },
+          "links": [
+            { "label": { "en": "cloudflared downloads", "pt": "Downloads do cloudflared" }, "url": "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/" }
+          ],
+          "commands": ["cloudflared --version"]
+        },
+        {
+          "id": "login",
+          "title": { "en": "Sign in to Cloudflare from cloudflared", "pt": "Entrar na Cloudflare pelo cloudflared" },
+          "body": {
+            "en": "A browser window opens: sign in and pick your domain. cloudflared saves a certificate (cert.pem) in its .cloudflared folder.",
+            "pt": "Uma janela do navegador abre: entre e escolha o seu domínio. O cloudflared guarda um certificado (cert.pem) na pasta .cloudflared dele."
+          },
+          "commands": ["cloudflared tunnel login"]
+        },
+        {
+          "id": "create",
+          "title": { "en": "Create the tunnel", "pt": "Criar o túnel" },
+          "body": {
+            "en": "Give it a name. The output shows the tunnel's UUID and the path of its credentials file: write both down.",
+            "pt": "Dê um nome. A saída mostra o UUID do túnel e o caminho do arquivo de credenciais: anote os dois."
+          },
+          "commands": ["cloudflared tunnel create npdev-app", "cloudflared tunnel list"]
+        },
+        {
+          "id": "config",
+          "title": { "en": "Write the configuration file", "pt": "Escrever o arquivo de configuração" },
+          "body": {
+            "en": "Create config.yml in your .cloudflared folder (on Windows: C:\\Users\\<you>\\.cloudflared). Use your app's port in the first line, your tunnel's UUID, and the real path of the credentials file (Cloudflare's example says /root/; use your own home folder).",
+            "pt": "Crie o config.yml na sua pasta .cloudflared (no Windows: C:\\Users\\<você>\\.cloudflared). Use a porta do seu app na primeira linha, o UUID do seu túnel e o caminho real do arquivo de credenciais (o exemplo da Cloudflare diz /root/; use a sua própria pasta pessoal)."
+          },
+          "snippets": [
+            "url: http://localhost:{port}\ntunnel: <Tunnel-UUID>\ncredentials-file: C:\\Users\\<you>\\.cloudflared\\<Tunnel-UUID>.json"
+          ]
+        },
+        {
+          "id": "route",
+          "title": { "en": "Point a name of your domain at the tunnel", "pt": "Apontar um nome do seu domínio para o túnel" },
+          "body": {
+            "en": "This creates the DNS record (a CNAME) for the name you choose.",
+            "pt": "Isto cria o registro DNS (um CNAME) para o nome que você escolher."
+          },
+          "commands": ["cloudflared tunnel route dns npdev-app app.your-domain.com"]
+        },
+        {
+          "id": "start",
+          "title": { "en": "Start the app and run the tunnel", "pt": "Iniciar o app e rodar o túnel" },
+          "body": {
+            "en": "Start the app the way you always do, then run the tunnel and leave that window open. To keep it running without a window, Cloudflare explains how to install it as a service.",
+            "pt": "Inicie o app como sempre e depois rode o túnel e deixe essa janela aberta. Para mantê-lo rodando sem janela, a Cloudflare explica como instalar como serviço."
+          },
+          "links": [
+            { "label": { "en": "Run as a service on Windows", "pt": "Rodar como serviço no Windows" }, "url": "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/as-a-service/windows/" }
+          ],
+          "commands": ["& \"{app}\\_ops\\Start-App.ps1\"", "cloudflared tunnel run npdev-app"]
+        },
+        {
+          "id": "check",
+          "title": { "en": "Check it from the outside", "pt": "Conferir de fora" },
+          "body": {
+            "en": "Every row should be OK. Then open the address and sign in with an API key. If you see a 502 error, the address in the first line of config.yml (http or https, and the port) does not match the app.",
+            "pt": "Todas as linhas devem estar OK. Depois abra o endereço e entre com uma chave de API. Se aparecer erro 502, o endereço da primeira linha do config.yml (http ou https, e a porta) não bate com o app."
+          },
+          "commands": ["npdev host check --app \"{app}\" --target https://app.your-domain.com"]
+        }
+      ],
+      "limits": [
+        {
+          "en": "The app is reachable only while this computer is on and the tunnel is running.",
+          "pt": "O app só é alcançável enquanto este computador estiver ligado e o túnel rodando."
+        },
+        {
+          "en": "Cloudflare Access can restrict who may open the address; NPDev's own API-key sign-in stays on either way.",
+          "pt": "O Cloudflare Access pode restringir quem abre o endereço; o login por chave de API do próprio NPDev continua ligado de qualquer forma."
+        }
+      ],
+      "troubleshooting": [
+        {
+          "problem": { "en": "cloudflared says it cannot find the credentials file", "pt": "O cloudflared diz que não acha o arquivo de credenciais" },
+          "fix": {
+            "en": "The credentials-file line in config.yml must hold the real path printed by `cloudflared tunnel create`.",
+            "pt": "A linha credentials-file do config.yml precisa ter o caminho real que o `cloudflared tunnel create` imprimiu."
+          }
+        }
+      ]
+    }
+  ]
+}

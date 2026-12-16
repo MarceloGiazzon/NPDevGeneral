@@ -87,7 +87,7 @@ public final class DockerDeploymentEmitter {
         // your repository and we will build it" (Render, Koyeb, Fly) rather than accepting a
         // pre-built image. The plain Dockerfile above stays the default -- building outside Docker
         // is faster and matches every other NPDev build step.
-        write(root.resolve("Dockerfile.build"), dockerfileSelfBuilding(jarName, serverPort));
+        write(root.resolve("Dockerfile.build"), dockerfileSelfBuilding(jarName, serverPort, readAppJavaVersion(root)));
         String compose = serverEngine ? dockerComposeServer(appId, serverPort, profile) : dockerComposeStandalone(appId, serverPort);
         // R9.9/R9.10: both the scheduled-backup profile (server-engine apps only -- there is no
         // `database` service to back up on a standalone/embedded engine) and the observability
@@ -251,14 +251,21 @@ public final class DockerDeploymentEmitter {
      * {@code npdevRuntimeHostLibsDir=libs/npdev-runtime} into {@code gradle.properties}, so a
      * Docker-internal {@code ./gradlew bootJar} needs nothing outside the copied source tree.
      */
-    private static String dockerfileSelfBuilding(String jarName, int serverPort) {
+    private static String dockerfileSelfBuilding(String jarName, int serverPort, int appJavaVersion) {
+        // The runtime stays on JRE 21 (it runs code compiled for 17); it only moves up when the app's
+        // own toolchain is newer than 21, because a JRE cannot run bytecode newer than itself.
+        int runtimeJavaVersion = Math.max(21, appJavaVersion);
         return """
                 # Hosting (P6): self-building variant of ../Dockerfile, for platforms that build from
                 # your repository (Render, Koyeb, Fly "connect your repo" onboarding) rather than
                 # accepting a pre-built image. Keep BOTH files -- the plain Dockerfile stays the
                 # default because building outside Docker is faster and matches every other NPDev
                 # build step; this one is additive, only for platforms that require it.
-                FROM eclipse-temurin:21-jdk-alpine AS build
+                # The build stage's JDK is the app's OWN Java toolchain (npdevAppJavaVersion in
+                # gradle.properties). A different JDK here makes Gradle try to download the one the app
+                # asks for, and that download fails on Alpine ("Unpacked JDK archive does not contain a
+                # Java home"), which is what Render's first build of this file hit.
+                FROM eclipse-temurin:%4$d-jdk-alpine AS build
                 WORKDIR /src
                 COPY . .
                 # `sh ./gradlew`, not `./gradlew`: a repository made on Windows stores gradlew without
@@ -266,7 +273,7 @@ public final class DockerDeploymentEmitter {
                 # would answer "permission denied" for the direct call.
                 RUN sh ./gradlew --no-daemon bootJar
 
-                FROM eclipse-temurin:21-jre-alpine
+                FROM eclipse-temurin:%5$d-jre-alpine
 
                 # A non-root runtime user: the image never needs root once the jar is copied in.
                 RUN addgroup -S npdev && adduser -S npdev -G npdev
@@ -299,7 +306,33 @@ public final class DockerDeploymentEmitter {
                 # environment-specific is baked into the image, so the same image promotes across
                 # environments unchanged.
                 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
-                """.formatted(jarName, serverPort, serverPort);
+                """.formatted(jarName, serverPort, serverPort, appJavaVersion, runtimeJavaVersion);
+    }
+
+    /**
+     * The Java version the generated app's Gradle build asks for: the last {@code npdevAppJavaVersion}
+     * line of the app's {@code gradle.properties} (the assembler appends it, and Gradle lets a later
+     * duplicate win), or 17 -- the fallback {@code build.gradle} itself uses -- when the file or the
+     * line is missing.
+     */
+    private static int readAppJavaVersion(Path root) {
+        Path props = root.resolve("gradle.properties");
+        if (Files.isRegularFile(props)) {
+            try {
+                Matcher m = Pattern.compile("(?m)^\\s*npdevAppJavaVersion\\s*=\\s*(\\d+)\\s*$")
+                        .matcher(Files.readString(props, StandardCharsets.UTF_8));
+                String last = null;
+                while (m.find()) {
+                    last = m.group(1);
+                }
+                if (last != null) {
+                    return Integer.parseInt(last);
+                }
+            } catch (java.io.IOException | NumberFormatException ignored) {
+                // fall through to the default
+            }
+        }
+        return 17;
     }
 
     /**

@@ -136,7 +136,9 @@
         "sources": [
           "https://render.com/docs/free",
           "https://render.com/pricing",
-          "https://neon.com/docs/introduction/plans"
+          "https://neon.com/docs/introduction/plans",
+          "https://neon.com/faqs/managed-postgres-databases-free-tier",
+          "https://render.com/articles/platforms-with-a-real-free-tier-for-developers-in-2026"
         ],
         "verified": [
           "appMemoryMb",
@@ -149,7 +151,7 @@
           "needsCard",
           "caveats"
         ],
-        "note": "Render's free instance (512 MB, 0.1 CPU, spins down after 15 minutes without traffic, about a minute to wake by Render's own count, ephemeral filesystem, plan name free) and Neon's free plan (1 GB per project, scale to zero after 5 minutes, 100 compute-unit hours a month) were read on their own pages. Neither page says a card is required, so needsCard stays unknown. The caveats about this app itself were not checked against any provider page, and Render's wait before it fails a deploy for a port that never opens is not stated in its docs."
+        "note": "Render's free instance (512 MB, 0.1 CPU, spins down after 15 minutes without traffic, about a minute to wake by Render's own count, ephemeral filesystem, plan name free) and Neon's free plan (1 GB per project, scale to zero after 5 minutes, 100 compute-unit hours a month) were read on their own pages. Render's docs pages do not say whether a card is required. Neon's FAQ says no card is needed for the free plan, and Render's own article (render.com/articles/platforms-with-a-real-free-tier-for-developers-in-2026) says the same for Render, but a Render feedback thread titled 'Credit card information is required while your public offer says it's not' (feedback.render.com, title seen in a search, thread not read) says some sign-ups are asked for one anyway. needsCard stays unknown until an account is made. The caveats about this app itself were not checked against any provider page, and Render's wait before it fails a deploy for a port that never opens is not stated in its docs."
       }
     },
     {
@@ -238,7 +240,7 @@
           "needsCard",
           "caveats"
         ],
-        "note": "Render's free instance (512 MB, 0.1 CPU, spins down after 15 minutes without traffic, ephemeral filesystem, plan name free) was read on Render's own pages. They do not say a card is required, so needsCard stays unknown. The caveats about this app itself were not checked against any provider page."
+        "note": "Render's free instance (512 MB, 0.1 CPU, spins down after 15 minutes without traffic, ephemeral filesystem, plan name free) was read on Render's own pages. They do not say whether a card is required. Render's own article (render.com/articles/platforms-with-a-real-free-tier-for-developers-in-2026) says none is, but a Render feedback thread titled 'Credit card information is required while your public offer says it's not' (title seen in a search, thread not read) says some sign-ups are asked for one anyway, so needsCard stays unknown until an account is made. The caveats about this app itself were not checked against any provider page."
       }
     },
     {

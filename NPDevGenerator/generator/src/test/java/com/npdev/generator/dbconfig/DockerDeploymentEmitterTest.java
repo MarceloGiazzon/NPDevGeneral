@@ -82,6 +82,45 @@ class DockerDeploymentEmitterTest {
     }
 
     @Test
+    void selfBuildingDockerfileBuildsWithTheJdkTheAppOwnToolchainAsksFor(@TempDir Path tempDir) throws Exception {
+        GeneratedDatabasePlan plan = loadPlan(tempDir, "Postgres", 5432);
+
+        // Hosting proof 2026-12-14 (Render): the build stage was fixed at JDK 21 while the app's
+        // build.gradle asks for Java 17; Gradle then tried to download a 17 and that failed on Alpine
+        // ("Unpacked JDK archive does not contain a Java home"). The build image must be the app's own.
+        String[][] cases = {
+                // gradle.properties text, expected build image, expected runtime image
+                {"npdevAppJavaVersion=17\n", "eclipse-temurin:17-jdk-alpine AS build", "eclipse-temurin:21-jre-alpine"},
+                {"org.gradle.jvmargs=-Xmx1g\nnpdevAppJavaVersion=21\n", "eclipse-temurin:21-jdk-alpine AS build",
+                        "eclipse-temurin:21-jre-alpine"},
+                // a JRE cannot run bytecode newer than itself, so the runtime follows a newer app
+                {"npdevAppJavaVersion=25\n", "eclipse-temurin:25-jdk-alpine AS build", "eclipse-temurin:25-jre-alpine"},
+                // the assembler appends, so a later line wins
+                {"npdevAppJavaVersion=17\nnpdevAppJavaVersion=21\n", "eclipse-temurin:21-jdk-alpine AS build",
+                        "eclipse-temurin:21-jre-alpine"},
+        };
+        int index = 0;
+        for (String[] c : cases) {
+            Path appRoot = tempDir.resolve("app" + index++);
+            Files.createDirectories(appRoot);
+            Files.writeString(appRoot.resolve("gradle.properties"), c[0]);
+
+            new DockerDeploymentEmitter().emit(null, appRoot, plan);
+
+            String dockerfile = Files.readString(appRoot.resolve("Dockerfile.build"));
+            assertTrue(dockerfile.lines().anyMatch(line -> line.equals("FROM " + c[1])), c[0] + " -> " + dockerfile);
+            assertTrue(dockerfile.lines().anyMatch(line -> line.equals("FROM " + c[2])), c[0] + " -> " + dockerfile);
+        }
+
+        // No gradle.properties (or no line): the same 17 build.gradle falls back to.
+        Path bare = tempDir.resolve("bare");
+        new DockerDeploymentEmitter().emit(null, bare, plan);
+        String dockerfile = Files.readString(bare.resolve("Dockerfile.build"));
+        assertTrue(dockerfile.lines().anyMatch(line -> line.equals("FROM eclipse-temurin:17-jdk-alpine AS build")),
+                dockerfile);
+    }
+
+    @Test
     void mySqlBackupAndRestoreUseTheMySqlClientToolsAgainstTheDatabaseService(@TempDir Path tempDir) throws Exception {
         GeneratedDatabasePlan plan = loadPlan(tempDir, "MySQL", 3306);
         Path appRoot = tempDir.resolve("app");

@@ -14743,7 +14743,7 @@ def _prompt_host_target(targets: list, engine: str | None) -> str | None:
     return raw or None
 
 
-def _run_host_plan_list_targets(engine: str | None, as_json: bool) -> int:
+def _run_host_plan_list_targets(engine: str | None, as_json: bool, app_dir: Path | None = None) -> int:
     """`npdev host plan --list-targets` -- the ladder's content (M5 of the Manager's Share screen).
     Reads nothing but `scripts/policy/hosting-targets.json`, annotates each target against THIS
     app's own engine, and writes nothing. `incompatibleReason` mirrors `_prompt_host_target`'s
@@ -14751,13 +14751,19 @@ def _run_host_plan_list_targets(engine: str | None, as_json: bool) -> int:
     out -- the Manager renders it verbatim rather than deciding hosting rules itself."""
     import npdev_host
 
+    import npdev_host_guide
+
     targets = npdev_host.load_targets().get("targets", [])
+    guide_doc = npdev_host_guide.load_guides()
+    all_guides = npdev_host_guide.all_guides(guide_doc, targets)
     annotated = []
     for target in targets:
         requires = target.get("requiresEngine")
         mismatch = bool(requires) and requires != engine
+        own_guide = next((g for g in all_guides if target["id"] in g.get("targets", [])), None)
         annotated.append({
             **target,
+            "guideId": own_guide["id"] if own_guide else None,
             **npdev_host.facts_status(target),
             **npdev_host.demo_status(target),
             "compatible": not mismatch,
@@ -14770,6 +14776,10 @@ def _run_host_plan_list_targets(engine: str | None, as_json: bool) -> int:
         print(json.dumps({
             "schemaVersion": "npdev-cli-result.v1", "command": "host plan", "ok": True,
             "engine": engine, "targets": annotated,
+            # The guides themselves (both languages, placeholders unfilled) and what the placeholders stand
+            # for, so the Manager can show a guide in its own language without another command.
+            "guides": all_guides, "guideContext": npdev_host_guide.guide_context(app_dir),
+            "guidesCommonNote": guide_doc.get("commonNote", {}),
         }, indent=2))
         return 0
 
@@ -14812,7 +14822,7 @@ def run_host_plan(args: argparse.Namespace) -> int:
     as_json = bool(getattr(args, "json", False))
 
     if getattr(args, "list_targets", False):
-        return _run_host_plan_list_targets(engine, as_json)
+        return _run_host_plan_list_targets(engine, as_json, app_dir)
 
     if not as_json:
         print(f"npdev host plan: {app_dir.name} -- engine {engine}, port {port}, database {db_name}")
@@ -14969,6 +14979,70 @@ def run_host_check(args: argparse.Namespace) -> int:
         print("Resolve the FIX rows above -- a remote check has no --fix; apply the fix locally, "
               "redeploy, then check again.")
     return 0 if all_clear else 1
+
+
+def run_host_guide(args: argparse.Namespace) -> int:
+    """`npdev host guide` -- the step-by-step way to put the app online. Reads
+    `scripts/policy/hosting-guides.json` (every text in English and Portuguese) and shows it as a page in
+    the browser, as terminal text (--text) or as JSON. Writes nothing but that one page, and decides
+    nothing about hosting: which targets are free, need a card or sleep is hosting-targets.json's call."""
+    import webbrowser
+
+    import npdev_host
+    import npdev_host_guide as guides
+
+    as_json = bool(getattr(args, "json", False))
+    lang = guides.pick_language(getattr(args, "lang", None))
+    app_dir = Path(args.app).expanduser().resolve() if getattr(args, "app", None) else None
+    doc = guides.load_guides()
+    targets = npdev_host.load_targets().get("targets", [])
+
+    if getattr(args, "list_guides", False):
+        rows = [{
+            "id": g["id"], "kind": g.get("kind"), "targets": g.get("targets", []),
+            "status": (g.get("status") or {}).get("level"),
+            "title": guides.localized(g.get("title"), lang),
+        } for g in guides.all_guides(doc, targets)]
+        if as_json:
+            print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "host guide", "ok": True,
+                               "guides": rows}, indent=2))
+        else:
+            for row in rows:
+                print(f"{row['id']} [{row['status']}] -- {row['title']}"
+                      + (f" (target: {', '.join(row['targets'])})" if row["targets"] else ""))
+        return 0
+
+    key = getattr(args, "guide", None)
+    if not key and app_dir is not None:
+        key = guides.target_key_from_definition(npdev_host.read_definition(app_dir))
+        if not key:
+            raise CliError("this app has no hosting target chosen yet (private, or no host.definition.json). "
+                           "Name a guide with --guide (see --list) or run `npdev host plan` first.")
+    if not key:
+        raise CliError("name a guide with --guide, or give --app so its chosen target picks one (see --list)")
+    guide = guides.find_guide(key, doc, targets)
+    if guide is None:
+        raise CliError(f"no guide or target named {key!r} -- see `npdev host guide --list`")
+
+    context = guides.guide_context(app_dir)
+    resolved = guides.resolve_guide(guide, lang, context, doc)
+
+    if as_json:
+        print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "host guide", "ok": True,
+                           "guide": resolved}, indent=2, ensure_ascii=False))
+        return 0
+    if getattr(args, "text", False):
+        sys.stdout.write(guides.render_text(resolved))
+        return 0
+
+    out = Path(args.out).expanduser() if getattr(args, "out", None) else guides.default_html_path(guide["id"], app_dir)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(guides.render_html(guide, context, lang, doc).encode("utf-8"))
+    print(f"Guide written: {out}")
+    if not getattr(args, "no_open", False):
+        if not webbrowser.open(out.as_uri()):
+            print("Could not open a browser; open that file yourself.")
+    return 0
 
 
 def run_host_explain(args: argparse.Namespace) -> int:
@@ -15482,6 +15556,8 @@ def _run_host(args: argparse.Namespace) -> int:
         return run_host_check(args)
     if command == "explain":
         return run_host_explain(args)
+    if command == "guide":
+        return run_host_guide(args)
     if command == "share":
         return run_host_share(args)
     if command == "down":
@@ -18399,6 +18475,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     host_explain.add_argument("--app", required=True)
     host_explain.add_argument("--json", action="store_true")
+
+    host_guide = host_sub.add_parser("guide",
+        help="Step-by-step guide to put the app online: create the accounts and deploy to an external host, "
+             "or keep the app here and open it with a Cloudflare tunnel. Opens a page in the browser "
+             "(--text prints it here, --list shows the guides).",
+    )
+    host_guide.add_argument("--app", default=None,
+                            help="the generated app folder: fills the guide's commands with its paths and "
+                                 "picks the guide for the target its host.definition.json chose")
+    host_guide.add_argument("--guide", default=None, metavar="ID_OR_TARGET",
+                            help="a guide id (render-neon, cloudflare-quick, cloudflare-named) or a target id "
+                                 "(see --list); default: the app's chosen target")
+    host_guide.add_argument("--lang", choices=["en", "pt"], default=None,
+                            help="language to show first (default: NPDEV_LANG or the machine's language)")
+    host_guide.add_argument("--list", dest="list_guides", action="store_true", help="list the guides and exit")
+    host_guide.add_argument("--text", action="store_true", help="print the guide in this terminal instead of a page")
+    host_guide.add_argument("--out", default=None, help="where to write the page (default: the app's _ops, or a temp folder)")
+    host_guide.add_argument("--no-open", dest="no_open", action="store_true", help="write the page but do not open it")
+    host_guide.add_argument("--json", action="store_true")
 
     # R9.5: deploy without the toolchain. `package` bundles an already-built app's runnable jar +
     # minimal `_ops` launcher; `upgrade` installs (or in-place upgrades) that bundle onto a target,

@@ -86,6 +86,35 @@ the tunnels, `shared-ingress`) is not labelled and its manifest gets no such lin
 - **`npdev host deploy --app <dir> --ssh user@host [--domain d --acme-email e] [--dry-run]`** — the
   `vps` target in one command: ships the built app to your own Linux server and starts it behind
   HTTPS (see "Deploying to your own server" below). No `npdev host plan` step needed.
+- **`npdev host guide [--app <dir>] [--guide <id or target>] [--lang en|pt] [--text|--json] [--list]`** —
+  the step-by-step way to put the app online: create the accounts and deploy to an external host, or
+  keep the app on this computer and open it with a Cloudflare tunnel. By default it writes one
+  self-contained page (English and Portuguese, a language switch, a copy button on every command)
+  into the app's `_ops/` and opens it in the browser; `--text` prints it in the terminal, `--json`
+  gives it to a program, `--list` names the guides. With `--app` it fills in that app's own paths and
+  port, and when no guide is named it picks the one for the target `host.definition.json` chose. See
+  "Step-by-step guides" below.
+
+## Step-by-step guides
+
+`npdev host guide --list` shows them; the Manager shows the same ones in its Share screen ("Step-by-step
+guide for ..." under the ladder, and "All step-by-step guides"), in the Manager's language.
+
+| Guide | What it covers | How far NPDev has taken it |
+|---|---|---|
+| `render-neon` | Accounts on GitHub, Neon and Render, the private repository, the five values Render asks for, the check from outside | **Run by NPDev on the real providers, 2026-12-14** (online, sign-in, create a record, reload, a 36 minute sleep and a 124 second wake-up) |
+| `cloudflare-quick` | Keep the app on this computer; Cloudflare gives it a temporary https address (`npdev host share`); no account, no domain | Cloudflare's own Quick Tunnels page read on 2026-12-16; no recorded real run |
+| `cloudflare-named` | Keep the app on this computer behind your own domain on Cloudflare (login, create, `config.yml`, route DNS, run) | Cloudflare's locally-managed tunnel pages read on 2026-12-16; no recorded real run |
+| `generic-<target>` | Any other target (ngrok, shared ingress, Koyeb, Render + H2, VPS): only NPDev's own commands and the provider's pages NPDev read | Built from `hosting-targets.json`; says on its first lines that NPDev has not run it |
+
+The guides are data, not code: `scripts/policy/hosting-guides.json`, every text in English and
+Portuguese. The CLI and the Manager only render them (`NPDevCli/npdev_host_guide.py`; the Manager gets
+them inside `npdev host plan --list-targets --json`). A guide may say `proven` only where a real run is
+recorded, and the tests refuse a text missing in either language, a link that is not https, and
+anything shaped like a secret. A new guide means a new entry there, nothing else. Two things to know when
+you follow one: Cloudflare's Zero Trust sign-up page says it asks for payment details even on the Free
+plan (a named tunnel needs a domain, which also costs money, so the quick tunnel is the card-free path),
+and a free host that sleeps is a demonstration, not a place for real work.
 
 ## The three files
 
