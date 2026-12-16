@@ -372,11 +372,11 @@
           "id": "config",
           "title": { "en": "Write the configuration file", "pt": "Escrever o arquivo de configuração" },
           "body": {
-            "en": "Create config.yml in your .cloudflared folder (on Windows: C:\\Users\\<you>\\.cloudflared). Use your app's port in the first line, your tunnel's UUID, and the real path of the credentials file (Cloudflare's example says /root/; use your own home folder).",
-            "pt": "Crie o config.yml na sua pasta .cloudflared (no Windows: C:\\Users\\<você>\\.cloudflared). Use a porta do seu app na primeira linha, o UUID do seu túnel e o caminho real do arquivo de credenciais (o exemplo da Cloudflare diz /root/; use a sua própria pasta pessoal)."
+            "en": "Create config.yml in your .cloudflared folder (on Windows it is inside your user folder: %USERPROFILE%\\.cloudflared). Use your app's port in the first line, your tunnel's UUID, and for credentials-file the exact path that the previous step printed (Cloudflare's example says /root/; do not copy that, and a variable such as %USERPROFILE% is not expanded inside this file).",
+            "pt": "Crie o config.yml na sua pasta .cloudflared (no Windows ela fica dentro da sua pasta de usuário: %USERPROFILE%\\.cloudflared). Use a porta do seu app na primeira linha, o UUID do seu túnel e, em credentials-file, o caminho exato que o passo anterior mostrou (o exemplo da Cloudflare diz /root/; não copie isso, e uma variável como %USERPROFILE% não é expandida dentro deste arquivo)."
           },
           "snippets": [
-            "url: http://localhost:{port}\ntunnel: <Tunnel-UUID>\ncredentials-file: C:\\Users\\<you>\\.cloudflared\\<Tunnel-UUID>.json"
+            "url: http://localhost:{port}\ntunnel: <Tunnel-UUID>\ncredentials-file: <full path of the Tunnel-UUID.json file that the previous step printed>"
           ]
         },
         {
