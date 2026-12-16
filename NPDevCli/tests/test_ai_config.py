@@ -109,6 +109,23 @@ class ShippedCatalogueTests(unittest.TestCase):
         self.assertTrue(config.synthetic_only("kilo"))
         self.assertIs(config.trains_on_prompts("kilo"), True)
 
+    def test_freellmapi_is_a_registered_laboratory_gateway_never_a_default_never_discovered(self):
+        """D28 (owner, 2026-12-16): the third-party gateway is in the catalogue so `--provider freellmapi` is allowlisted for the
+        bench, but it stays a laboratory tool: loopback only, synthetic data only, not an app vendor, reached by NO shipped preset
+        or binding, and absent from the discovery's list of known local servers (an automatic probe of /v1/models would flood
+        the catalogue with hundreds of models)."""
+        import npdev_ai_discovery
+        config = aicfg.load(use_mine=False)
+        provider = config.provider("freellmapi")
+        self.assertEqual(provider["baseUrl"], "http://127.0.0.1:3001/v1")           # loopback: the gateway has no multi-user login
+        self.assertEqual(provider["kind"], "free")                                    # not "local": the models live at hosted providers
+        self.assertTrue(config.synthetic_only("freellmapi"))
+        self.assertEqual(config.trains_on_prompts("freellmapi"), "unknown")
+        self.assertFalse(provider["appVendor"])                                        # a deployed app cannot reach a loopback address
+        self.assertEqual([m["id"] for (pid, _), m in config.models.items() if pid == "freellmapi"], ["auto"])
+        self.assertEqual([p["name"] for p in config.presets.values() if p["provider"] == "freellmapi"], [])
+        self.assertNotIn(3001, {s["port"] for s in npdev_ai_discovery.KNOWN_LOCAL_SERVERS})
+
     def test_no_shipped_binding_or_fallback_reaches_a_keyless_hosted_provider(self):
         """Design rule (2026-12-06): a prompt leaves the machine only for a provider the user keyed. A keyless hosted
         gateway (Kilo) answers anyone, so it is a preset to choose, never a default or a silent fallback."""

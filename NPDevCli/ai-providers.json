@@ -200,6 +200,22 @@
       "notes": "No account and no key. NPDev calls ONE model here, the alias `kilo-auto/free`, which Kilo itself rotates over its current free models (the answering model comes back in the reply and is logged as `resolvedModel`); a concrete `:free` id is not shipped because ids vanish without notice (one added on 2026-12-06 was gone a day later). Anonymous use is limited to 200 requests an hour per IP (Kilo's docs; the responses carry no rate-limit headers). The alias may answer with a reasoning model, so give it at least 1024 output tokens. Kilo's own model list marks every free model as one that may train on your prompts, so this provider is `dataUse: synthetic-only`: only bench, or a call that passes --synthetic-data, may use it. Never the last target of a chain (a 429 without headers waits about 15 minutes). Not an app vendor: a deployed app would share one IP-wide limit."
     },
     {
+      "id": "freellmapi",
+      "name": "FreeLLMAPI (local gateway, laboratory only)",
+      "kind": "free",
+      "trainsOnPrompts": "unknown",
+      "protocol": "openai-chat",
+      "baseUrl": "http://127.0.0.1:3001/v1",
+      "authStyle": "bearer",
+      "needsKey": true,
+      "keyEnvVar": "NPDEV_EXTERNALAI_FREELLMAPI_API_KEY",
+      "signupUrl": "https://github.com/tashfeenahmed/freellmapi",
+      "defaultModel": "auto",
+      "dataUse": "synthetic-only",
+      "appVendor": false,
+      "notes": "A third-party gateway YOU run on this machine (owner decision 2026-12-16: registered here, never installed or started by NPDev). It stacks several free tiers behind one local token and speaks the OpenAI protocol. NPDev has not run it end to end yet (a one-hour pilot is planned after the relay calibration), so treat it as an experiment. Which provider answers is the gateway's choice and some providers' terms call for caution, so this provider is `dataUse: synthetic-only`: only bench, or a call that passes --synthetic-data, may use it. The model `auto` is the gateway's own route: the answering model changes silently, so it is never a fair arm of a comparison; when the gateway names it in the `X-Routed-Via` response header NPDev logs it as `resolvedModel`. Listen on 127.0.0.1 only (the gateway has no multi-user login), use throwaway provider keys, and never let `npdev ai detect` or any automatic discovery add it: it is registered by hand. Not an app vendor: a deployed app cannot reach a loopback address."
+    },
+    {
       "id": "ollama",
       "name": "Ollama (local)",
       "kind": "local",
@@ -307,6 +323,7 @@
     { "provider": "gonka", "id": "zai-org/GLM-5.3-Flash", "contextTokens": 400000, "effortLevels": [], "price": { "in": 0, "out": 0 }, "enabled": true, "status": "available", "notes": "Billed against the monthly free grant." },
     { "provider": "gonka", "id": "MiniMaxAI/MiniMax-M2.7", "contextTokens": 204800, "effortLevels": [], "price": { "in": 0, "out": 0 }, "enabled": true, "status": "available", "notes": "Billed against the monthly free grant." },
     { "provider": "kilo", "id": "kilo-auto/free", "contextTokens": 256000, "maxOutputTokens": 32768, "tools": true, "effortLevels": [], "price": { "in": 0, "out": 0 }, "enabled": true, "status": "available" },
+    { "provider": "freellmapi", "id": "auto", "effortLevels": [], "price": { "in": 0, "out": 0 }, "enabled": true, "status": "available" },
     { "provider": "ollama", "id": "qwen2.5-coder:3b", "effortLevels": [], "price": { "in": 0, "out": 0 }, "enabled": true, "status": "available" },
     {
       "provider": "anthropic", "id": "claude-opus-5-5", "name": "Claude Opus 5.5",

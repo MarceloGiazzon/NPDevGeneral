@@ -138,12 +138,14 @@ provider's message; the relay keeps working either way.
 
 **3. A local gateway, for a laboratory only.** A third-party gateway such as FreeLLMAPI stacks several
 free tiers behind one local token and speaks the OpenAI protocol, so NPDev can call it like any provider.
-**NPDev has not run it end to end** (a one-hour pilot is planned), so treat this path as an experiment,
-never as part of a build or a seed. The rules that keep it safe:
+NPDev lists it in its catalogue as `freellmapi` (`http://127.0.0.1:3001/v1`, model `auto`) but never
+installs, starts or detects it, and no shipped preset or binding uses it: you install and start the
+gateway yourself, then add a preset. **NPDev has not run it end to end** (a one-hour pilot is planned),
+so treat this path as an experiment, never as part of a build or a seed. The rules that keep it safe:
 
 - Listen on `127.0.0.1` only. The gateway has no multi-user login: never expose it to a network.
-- Use throwaway keys, one per provider, none of them a key you use elsewhere, and revoke them when done.
-- Mark it `synthetic-only` in your overlay (`"dataUse": "synthetic-only"`): it hides which provider
+- Use throwaway keys, none of them a key you use elsewhere, and revoke them when done.
+- The catalogue marks it `synthetic-only` (`"dataUse": "synthetic-only"`): it hides which provider
   answered and some providers' terms call for caution, so only a call that declares its prompt carries
   no real data may use it.
 - Never use its automatic route (`auto`) in the benchmark or in a seed: the model that answers changes
@@ -151,11 +153,9 @@ never as part of a build or a seed. The rules that keep it safe:
   response header, NPDev logs it as `resolvedModel`.
 
 ```sh
-./npdev ai providers add freellmapi --name FreeLLMAPI --kind free --protocol openai-chat --base-url http://127.0.0.1:3001/v1 --auth-style bearer --no-app-vendor
-./npdev ai models add freellmapi auto --price-in 0 --price-out 0
 ./npdev ai presets add gateway --provider freellmapi --model auto --max-tokens 4096
 ./npdev providers add freellmapi      # the gateway's single token, at the hidden prompt
-./npdev ai test gateway               # then add "dataUse": "synthetic-only" to the provider in your overlay
+./npdev ai test gateway               # one fixed synthetic word through the gateway
 ```
 ## Validate from an online AI — npdev validator
 

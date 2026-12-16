@@ -62,6 +62,7 @@ older than a month deserves a second look.
 | `requesty` | free | yes | four chat models priced at zero (`nvidia/nemotron-3.5-lightning-30b-a3b`, `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `google/gemma-4-31b-it`) sharing 200 requests a day per organization, "free for now"; no card. Any other id is billed | no |
 | `gonka` | free | yes | at least 1M tokens a month on the 1st (unused ones expire; the broker may change or end it), a verified mobile number and no card. The network hosts that run the models are separate parties | no |
 | `kilo` | free | no | one model, the alias `kilo-auto/free`, which Kilo itself rotates over its current free models (200 requests an hour per IP). Every free Kilo model may train on prompts, so it takes synthetic data only | no |
+| `freellmapi` | free | yes | a third-party gateway YOU run on `127.0.0.1:3001` that stacks several free tiers behind one local token; NPDev never installs, starts or detects it, and no shipped preset or binding uses it. Which provider answers is the gateway's choice, so it takes synthetic data only, and its route `auto` is never a fair arm of a benchmark. NPDev has not run it end to end (a pilot is planned) | no |
 | `ollama` | local | no | your own machine | yes |
 | `anthropic`, `openai`, `cerebras` | paid | yes | nothing: a paid opt-in is needed. Cerebras ended its free tier in July 2026 (a one-time $5 credit, with a card, valid 30 days) | yes |
 | `deepseek` | paid | yes | nothing | no |
