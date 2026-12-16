@@ -1,26 +1,22 @@
 {
-  "closedAt": "2026-12-16T12:44:16.9222285Z",
+  "closedAt": "2026-12-16T16:06:01.1975441Z",
   "branch": "main",
-  "head": "14a2cb697",
-  "headSubject": "fix(model-map): the pack count and the dependency label meet the 4.5:1 contrast (49-concept page: axe 1 -> 0)",
-  "summary": "Owner pre-answered the open batch (D10 Pro account, D14 yes, D15 run experiment C, D28 yes, D27 and D30 still his, D26 after relay calibration, D2 ignore, K1 elsewhere), then went away: advance alone, minor decisions mine. Landed and pushed (HEAD 14a2cb697, CI on main all green for it): D28 freellmapi registered in the AI catalogue as a laboratory provider with a contract test (786199e28); D14 Pages workflow, Pages enabled with gh api and LIVE at https://marcelogiazzon.github.io/NPDevGeneral/ (eb64de28e); gate fixes: corpusRole for hosting-proof-render-neon plus the coverage ratchet (kernel 74.43 to 75.10, RuntimeHost 35.30 to 35.47) (29375c666); model-map contrast fix found by an axe sweep of the 49-concept dsl-conformance-max page, 1 serious violation to 0 (14a2cb697). T2 gates ran once: generator, runtimeHost, kernel green; aiKnowledge had 2 red checks, both fixed and rechecked one by one. Outside the repo: experiment C part 1 (summary is 23 percent of the model text at the median, 102 of 135 packs exceed the 2 KB plan target), Tabelas view design with one owner decision, Tarefas pilot checklist for the Pro account, Notebook bundle regenerated at 29375c666 in out-2026-12-16-r2 with the replace-list updated.",
-  "nextStep": "Ask the owner, in ONE AskUserQuestion batch with a recommendation first: (1) Tabelas view v1 scope: logical types plus physical names only (recommend yes, no SQL types per engine; design in OutsideRepo/tabelas-view-2026-12-16/DESENHO.md, about 1 day, schema+ModelMapGraph+viewer+i18n, needs the generator gate); (2) experiment C part 2: skip or run with a mid-size fixture of 15 KB or more (the 5 KB canary cannot show the saving); recommend run only when no seed job holds provider quota; (3) D27 and D30 are still his; (4) keep the coverage-baseline commit 29375c666 (a complete run, reportCount 48 vs 46). Then: wait for the owner-side items (Notebook source swap in out-2026-12-16-r2 plus the 5 round-3 questions, Tarefas 20-minute pilot with LEIA-ME-PILOTO.md, N3 blind test answers, REG-370 NPR publication, relay calibration for D26/D15). Do NOT touch NPDevCli/npdev_pack_populate.py and its test: they are the seeds session's uncommitted work. K1 runs in the seeds session.",
+  "head": "74bda4b3c",
+  "headSubject": "feat(model-map): a Tables view shows how each concept becomes a table (logical types + physical names)",
+  "summary": "Asked the owner the open batch (Tabelas v1 = logical types + physical names, experiment C part 2 only when no seed job holds provider quota, D30 no, D27 = keys and limits per profile/user as already decided, coverage baseline kept), then built and landed the model-map Tables view: graph keys table/column/refTable from SqlIdentifierSupport, new table-view.js, en+pt catalogue, BREAKING.md entry, dashboard node gr-database now present. Commit 74bda4b3c pushed to main, CI 7 of 7 workflows success.",
+  "nextStep": "Experiment C part 2 (D15, does the AI still succeed with the graph summary in the relay prompt): ONLY when ptrack list shows no seed or relay-dump job holding provider quota, build a mid-size fixture of 15 KB or more (the 5 KB canary cannot show the saving) and run the with/without-summary comparison; part 1 and the method are in D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\experimento-c-2026-12-16\\RESULTADO_PARTE_1.md. If a seed job is still running, do not wait on it: pick an owner-independent front from the plan instead and leave C for a later window. Tabelas v2 (SQL types per engine) is NOT next: it needs an architecture decision from the owner (STOR-1). Do NOT touch NPDevCli/npdev_pack_populate.py and its test (seeds session, uncommitted).",
   "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\analise-6-frentes-2026-12-13\\00_LEIA-ME.md",
-  "blocked": "Gradle and provider quota wait for the seeds session (ptrack job q8a97f was running at close). Owner-side: D27, D30, Tabelas scope, Notebook round 3, Tarefas pilot, N3 blind test, REG-370, relay calibration. Open risk, reported not hidden: I ran npdev generate app (it runs Gradle, 35 s) for the dsl-conformance-max sweep while a seed job had just started; no damage seen in that seed log.",
-  "verified": "T2 gates 2026-12-16: generator 1044s, runtimeHost 856s, kernel 614s passed; aiKnowledge 2 of 58 steps red (corpusRole, CRLF copy), fixed and rechecked individually (validate-corpus 85/85, check-executable-line-endings OK); GitHub CI on 14a2cb697: 7 of 7 workflows success; Pages workflow success and 3 public pages return 200; python AI tests 164 OK plus new catalogue test (red under mutation); test_model_map and test_pack_site OK; axe-core 0 violations on index and both graph pages and on the 49-concept model-map page at 1280/900/390. NOT run locally: generator Gradle tests for the contrast fix (CI ran them), the aiKnowledge stage as a whole after the fixes, experiment C part 2.",
-  "dirtyCount": 5,
+  "blocked": "Owner-side only: D26 after relay calibration, Notebook source swap in out-2026-12-16-r2 plus the 5 round-3 questions, Tarefas 20-minute pilot (LEIA-ME-PILOTO.md), N3 blind test answers, REG-370 NPR publication, Tabelas v2 architecture decision. Experiment C part 2 waits for a window with no seed job on the provider quota.",
+  "verified": "Gradle :generator:test ModelMapGraphTest 10 + ModelMapEmitterTest 5 green (new test pins table override, plural, long column, unknown ref); T1 fast gate passed (canary build+boot smoke, dsl-conformance-max-generate, dsl coverage, panel provenance, schema mirrors); run-ride-hailing 142/142 plus exposure matrix; check-ui-i18n, twin-pair (79 rules), doc-inventory, validate_dashboard_data 0 errors; unittest test_model_map 23 + test_pack_site 27; Playwright+axe check_tabelas.js 90 checks, 0 violations at 1280/900/390 in en and pt, run on a baked wmsoffice page whose table fields were injected by a Python port, not on a freshly generated app; GitHub CI on 74bda4b3c 7 of 7 success. NOT run locally: full T2 generator gate and the aiKnowledge stage (CI AI Knowledge Gate passed), experiment C part 2.",
+  "dirtyCount": 3,
   "dirtyFiles": [
     " M NPDevCli/npdev_pack_populate.py",
     " M NPDevCli/tests/test_pack_populate.py",
-    " M ledger/session-state/current.json",
-    " M ledger/session-state/history.jsonl",
     " M scripts/dashboard/validate_dashboard_data.py"
   ],
   "unpushed": 0,
   "landedCommits": [
-    "14a2cb697 fix(model-map): the pack count and the dependency label meet the 4.5:1 contrast (49-concept page: axe 1 -> 0)",
-    "29375c666 chore(gates): give the hosting-proof corpus app a role and ratchet the coverage baselines",
-    "eb64de28e ci(pages): publish the two contributor graph pages on GitHub Pages (D14)",
-    "786199e28 feat(ai): register the FreeLLMAPI gateway in the catalogue as a laboratory provider (D28)"
+    "74bda4b3c feat(model-map): a Tables view shows how each concept becomes a table (logical types + physical names)",
+    "dfb899d1b chore(session): handoff 2026-12-16 (D28, D14 live on Pages, gate fixes, model-map contrast, experiment C part 1)"
   ]
 }
