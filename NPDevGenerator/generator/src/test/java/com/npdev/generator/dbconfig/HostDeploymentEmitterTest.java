@@ -160,13 +160,22 @@ class HostDeploymentEmitterTest {
     /**
      * Owner decision D20 (2026-12-13): a manifest for a target that sleeps says so right under its first line, in
      * the SAME words the CLI's {@code npdev_host.demo_lines} writes (NPDevCli/tests/test_host_target_facts.py asserts
-     * the same three lines word for word; twin-pair rule {@code host-demo-wake-measurement}).
+     * the same lines word for word; twin-pair rule {@code host-demo-wake-measurement}). A target that was also woken
+     * up on the provider (render-neon, 2026-12-16 owner decision: show both numbers) leads with that range.
      */
-    private static void assertDemonstrationHeader(String yaml, int sleepsAfterMin) {
+    private static void assertDemonstrationHeader(String yaml, int sleepsAfterMin, boolean measuredOnProvider) {
         java.util.List<String> lines = yaml.lines().toList();
         assertTrue(lines.get(0).startsWith("# Hosting (H13): generated for target"), yaml);
         assertEquals("# Demonstration, not production: this host puts the app to sleep after " + sleepsAfterMin
                 + " minutes without traffic.", lines.get(1), yaml);
+        if (measuredOnProvider) {
+            assertEquals("# The first visit after that waited 81 to 124 seconds for the app to start, measured 4 times "
+                    + "on 2026-12-16 on Render's free plan with a Neon database, after the service had gone to sleep.",
+                    lines.get(2), yaml);
+            assertEquals("# A slower test measured about 4 minutes (247 seconds), once on 2026-12-13 in a container "
+                    + "limited to 0.1 CPU and 512 MB, not on the provider itself.", lines.get(3), yaml);
+            return;
+        }
         assertEquals("# The first visit after that waits about 4 minutes (247 seconds) for the app to start.",
                 lines.get(2), yaml);
         assertEquals("# Measured once on 2026-12-13 in a container limited to 0.1 CPU and 512 MB, "
@@ -184,7 +193,7 @@ class HostDeploymentEmitterTest {
 
             new HostDeploymentEmitter().emit(null, appRoot, plan, hostPlanPath);
 
-            assertDemonstrationHeader(Files.readString(appRoot.resolve("render.yaml")), 15);
+            assertDemonstrationHeader(Files.readString(appRoot.resolve("render.yaml")), 15, "render-neon".equals(targetId));
         }
     }
 
@@ -199,7 +208,7 @@ class HostDeploymentEmitterTest {
         new HostDeploymentEmitter().emit(null, appRoot, plan, hostPlanPath);
 
         String yaml = Files.readString(appRoot.resolve("koyeb.yaml"));
-        assertDemonstrationHeader(yaml, 60);
+        assertDemonstrationHeader(yaml, 60, false);
         assertTrue(yaml.contains("does not pick this file up"), "the reference-sheet note must stay: " + yaml);
     }
 
@@ -207,7 +216,7 @@ class HostDeploymentEmitterTest {
     void aTargetThatNeverSleepsHasNoDemonstrationLinesAndAnUnmeasuredOneSaysSo() {
         assertTrue(HostDeploymentEmitter.demoLines(HostTargetProfiles.of("vps").orElseThrow()).isEmpty());
         HostTargetProfile unmeasured = new HostTargetProfile("x", "x", 3, null, 512, 30, "ephemeral", false, null,
-                true, true, null, "demo-only", java.util.List.of(), null, null, null);
+                true, true, null, "demo-only", java.util.List.of(), null, null, null, null);
         assertEquals(java.util.List.of(
                 "Demonstration, not production: this host puts the app to sleep after 30 minutes without traffic.",
                 "Nobody has measured how long the first visit after that waits for the app to start."),

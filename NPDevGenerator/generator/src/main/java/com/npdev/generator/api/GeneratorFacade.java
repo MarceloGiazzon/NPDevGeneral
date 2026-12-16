@@ -512,6 +512,11 @@ public final class GeneratorFacade {
         // view; before the folder signature, so the signature covers it too.
         new com.npdev.generator.provenance.ConceptTraceEmitter().emit(model, outRoot);
 
+        // Every text file ends its lines with LF before the signature hashes the bytes: a template carries the
+        // line endings of the checkout it was built from, so the same model used to generate CRLF on a Windows
+        // checkout and LF on a Linux one, and a copy that went through Git autocrlf then failed the signature.
+        new com.npdev.generator.emitters.GeneratedLineEndingNormalizer().normalize(outRoot);
+
         new GeneratedFolderSignatureEmitter().emit(outRoot);
 
         // Path A / P0.2: the Stage 0 constitutional guardrail (never previously called from any

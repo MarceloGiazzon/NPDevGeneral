@@ -93,8 +93,36 @@ def _validate_or_raise(schema_name: str, instance: dict, what: str) -> None:
 def definition_path(app_dir: Path) -> Path:
     """The app DEFINITION directory -- where host.definition.json lives, beside
     db.definition.json. Reuses the platform's own detection rather than inventing a second
-    heuristic (H3 warning)."""
-    return _detect_definition_dir(Path(app_dir))
+    heuristic (H3 warning).
+
+    `--app` may be the GENERATED app (`<build>\\App`) instead of the AppGen app folder. The generator reads
+    host.definition.json from the definition it was built from, so a file written into `App` was never seen
+    (hosting proof 2026-12-14: it had to be copied by hand). The build report beside `App` names the folder
+    the app was built from; follow it, so plan, deploy, export and the guides all use the generator's file."""
+    app_dir = Path(app_dir)
+    detected = _detect_definition_dir(app_dir)
+    if detected != app_dir:
+        return detected
+    return _built_from_definition_dir(app_dir) or detected
+
+
+def _built_from_definition_dir(app_dir: Path) -> Path | None:
+    """The definition directory a generated app was built from, read from `build-app-report.json` next to the
+    `App` folder (written by Build-NpdevApp.ps1). None when `app_dir` is not that build's `App` folder, the
+    report does not name an existing folder, or there is no report (an app made by `npdev init`/`npdev dev`)."""
+    try:
+        report = _read_json_bytes(app_dir.parent / "build-app-report.json")
+    except (ValueError, OSError):  # a report that cannot be read is no reason to stop a host command
+        return None
+    if not isinstance(report, dict):
+        return None
+    generated, source = report.get("generatedAppRoot"), report.get("appFolder")
+    if not generated or not source:
+        return None
+    if os.path.normcase(os.path.abspath(generated)) != os.path.normcase(os.path.abspath(app_dir)):
+        return None
+    source_dir = Path(source)
+    return _detect_definition_dir(source_dir) if source_dir.is_dir() else None
 
 
 def read_definition(app_dir: Path) -> dict | None:
@@ -187,9 +215,18 @@ def demo_status(target: dict) -> dict:
     Manager words the structured fields, neither recomputes it."""
     sleeps = target.get("sleepsAfterMin")
     if not sleeps:
-        return {"demo": False, "demoSleepsAfterMin": None, "wakeSecondsMeasured": None, "demoNote": None}
+        return {"demo": False, "demoSleepsAfterMin": None, "wakeSecondsMeasured": None,
+                "wakeProviderSecondsMin": None, "wakeProviderSecondsMax": None, "wakeProviderRuns": None,
+                "wakeProviderMeasuredAt": None, "demoNote": None}
     wake = (target.get("wakeMeasurement") or {}).get("seconds")
+    provider = target.get("providerWakeMeasurement") or {}
+    low, high = provider.get("minSeconds"), provider.get("maxSeconds")
+    measured = bool(low and high)
     return {"demo": True, "demoSleepsAfterMin": sleeps, "wakeSecondsMeasured": wake or None,
+            "wakeProviderSecondsMin": low if measured else None,
+            "wakeProviderSecondsMax": high if measured else None,
+            "wakeProviderRuns": (provider.get("runs") or 1) if measured else None,
+            "wakeProviderMeasuredAt": provider.get("measuredAt") if measured else None,
             "demoNote": " ".join(demo_lines(target))}
 
 
@@ -211,15 +248,31 @@ def demo_lines(target: dict) -> list[str]:
     lines = [f"Demonstration, not production: this host puts the app to sleep after {sleeps} minutes without traffic."]
     measurement = target.get("wakeMeasurement") or {}
     seconds = measurement.get("seconds")
-    if seconds:
-        runs = measurement.get("runs") or 1
-        times = "once" if runs == 1 else f"{runs} times"
+    provider = target.get("providerWakeMeasurement") or {}
+    low, high = provider.get("minSeconds"), provider.get("maxSeconds")
+    if seconds and low and high:
+        # Measured on the provider itself (2026-12-16 owner decision: show both numbers). The provider's range
+        # leads because it is what a person will meet; the slower local test stays as the cautious bound.
+        spread = f"{low} seconds" if low == high else f"{low} to {high} seconds"
+        lines.append(f"The first visit after that waited {spread} for the app to start, measured "
+                     f"{_times(provider.get('runs'))} on {provider.get('measuredAt')} {provider.get('conditions')}.")
+        lines.append(f"A slower test measured about {wake_minutes(seconds)} minutes ({seconds} seconds), "
+                     f"{_times(measurement.get('runs'))} on {measurement.get('measuredAt')} "
+                     f"{measurement.get('conditions')}.")
+    elif seconds:
         lines.append(f"The first visit after that waits about {wake_minutes(seconds)} minutes ({seconds} seconds) "
                      "for the app to start.")
-        lines.append(f"Measured {times} on {measurement.get('measuredAt')} {measurement.get('conditions')}.")
+        lines.append(f"Measured {_times(measurement.get('runs'))} on {measurement.get('measuredAt')} "
+                     f"{measurement.get('conditions')}.")
     else:
         lines.append("Nobody has measured how long the first visit after that waits for the app to start.")
     return lines
+
+
+def _times(runs) -> str:
+    """\"once\" or \"N times\" (HostDeploymentEmitter.times is the Java twin)."""
+    runs = runs or 1
+    return "once" if runs == 1 else f"{runs} times"
 
 
 def _demo_header(target: dict) -> list[str]:

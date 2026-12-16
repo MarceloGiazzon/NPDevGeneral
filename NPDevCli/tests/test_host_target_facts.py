@@ -251,6 +251,30 @@ class DemoLabelTest(unittest.TestCase):
                 else:
                     self.assertNotIn("wakeMeasurement", target, "a target that never sleeps has no wake-up time")
 
+    def test_only_a_target_somebody_really_woke_up_carries_the_provider_measurement(self):
+        # Owner decision 2026-12-16: show both numbers. The provider's range is data NPDev measured on the provider
+        # itself (render-neon, 4 wake-ups); nothing else may claim one, and it never exceeds the cautious local test.
+        for target_id, target in _targets().items():
+            with self.subTest(target=target_id):
+                provider = target.get("providerWakeMeasurement")
+                if target_id != "render-neon":
+                    self.assertIsNone(provider, "nobody woke this target on the provider")
+                    continue
+                self.assertEqual((provider["minSeconds"], provider["maxSeconds"], provider["runs"]), (81, 124, 4))
+                self.assertLessEqual(provider["minSeconds"], provider["maxSeconds"])
+                self.assertLess(provider["maxSeconds"], target["wakeMeasurement"]["seconds"])
+                self.assertTrue(provider["conditions"])
+                self.assertLessEqual(date.fromisoformat(provider["measuredAt"]), date.today())
+                status = npdev_host.demo_status(target)
+                self.assertEqual((status["wakeProviderSecondsMin"], status["wakeProviderSecondsMax"],
+                                  status["wakeProviderRuns"], status["wakeProviderMeasuredAt"]),
+                                 (81, 124, 4, "2026-12-16"))
+                self.assertIn("waited 81 to 124 seconds", status["demoNote"])
+                self.assertIn("about 4 minutes (247 seconds)", status["demoNote"])
+        status = npdev_host.demo_status(_targets()["koyeb-tidb"])
+        self.assertIsNone(status["wakeProviderSecondsMin"])
+        self.assertNotIn("waited", status["demoNote"])
+
     def test_demo_status_labels_exactly_the_targets_that_sleep(self):
         for target_id, target in _targets().items():
             with self.subTest(target=target_id):
@@ -264,6 +288,7 @@ class DemoLabelTest(unittest.TestCase):
                 else:
                     self.assertIsNone(status["demoNote"])
                     self.assertIsNone(status["wakeSecondsMeasured"])
+                    self.assertIsNone(status["wakeProviderSecondsMin"])
 
     def test_a_sleeping_target_nobody_measured_says_so_instead_of_inventing_a_time(self):
         status = npdev_host.demo_status({"id": "x", "sleepsAfterMin": 30})
@@ -282,6 +307,9 @@ class DemoLabelTest(unittest.TestCase):
         # The SAME three lines are asserted word for word by HostDeploymentEmitterTest (twin-pair rule
         # host-demo-wake-measurement): a manifest reads the same whichever side wrote it.
         measured = "# Measured once on 2026-12-13 in a container limited to 0.1 CPU and 512 MB, not on the provider itself."
+        slower = "# A slower test measured about 4 minutes (247 seconds), once on 2026-12-13 in a container limited to 0.1 CPU and 512 MB, not on the provider itself."
+        waited = ("# The first visit after that waited 81 to 124 seconds for the app to start, measured 4 times on "
+                  "2026-12-16 on Render's free plan with a Neon database, after the service had gone to sleep.")
         for target_id, sleeps, writer in (
                 ("render-neon", 15, lambda t: npdev_host._render_yaml("myapp", t, {})),
                 ("render-h2", 15, lambda t: npdev_host._render_yaml("myapp", t, {})),
@@ -290,8 +318,12 @@ class DemoLabelTest(unittest.TestCase):
                 lines = writer(_targets()[target_id]).splitlines()
                 self.assertTrue(lines[0].startswith("# Hosting (H14): generated for target"), lines[0])
                 self.assertEqual(lines[1], f"# Demonstration, not production: this host puts the app to sleep after {sleeps} minutes without traffic.")
-                self.assertEqual(lines[2], "# The first visit after that waits about 4 minutes (247 seconds) for the app to start.")
-                self.assertEqual(lines[3], measured)
+                if target_id == "render-neon":  # woken up on the provider: its range leads, the local test follows
+                    self.assertEqual(lines[2], waited)
+                    self.assertEqual(lines[3], slower)
+                else:
+                    self.assertEqual(lines[2], "# The first visit after that waits about 4 minutes (247 seconds) for the app to start.")
+                    self.assertEqual(lines[3], measured)
         self.assertEqual(npdev_host._demo_header(_targets()["vps"]), [])
 
     def test_a_manifest_for_a_target_that_never_sleeps_has_no_demonstration_lines(self):
@@ -304,7 +336,7 @@ class DemoLabelTest(unittest.TestCase):
         policy = json.loads((root / "scripts" / "policy" / "hosting-targets.json").read_text(encoding="utf-8"))
         shipped = json.loads((root / "NPDevGenerator" / "generator" / "src" / "main" / "resources" / "npdev"
                               / "hosting-targets.json").read_text(encoding="utf-8"))
-        pick = lambda doc: {t["id"]: (t.get("sleepsAfterMin"), t.get("wakeMeasurement")) for t in doc["targets"]}  # noqa: E731
+        pick = lambda doc: {t["id"]: (t.get("sleepsAfterMin"), t.get("wakeMeasurement"), t.get("providerWakeMeasurement")) for t in doc["targets"]}  # noqa: E731
         self.assertEqual(pick(policy), pick(shipped))
 
     def test_list_targets_json_and_text_say_demonstration_for_sleeping_targets_only(self):
@@ -326,6 +358,22 @@ class DemoLabelTest(unittest.TestCase):
             self.assertIn("demonstration, wakes in about 4 min", lines["koyeb-tidb"])
             self.assertIn("demonstration, wakes in about 4 min", lines["render-h2"])
             self.assertNotIn("demonstration", lines["vps"])
+
+    def test_list_targets_text_gives_both_wake_numbers_for_a_target_woken_up_on_the_provider(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FactsCliTest._generated_app(tmp, "Postgres")
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                self.assertEqual(npdev_cli.main(["host", "plan", "--app", str(app), "--list-targets"]), 0)
+            lines = {line.split(" -- ")[0].strip(): line for line in buffer.getvalue().splitlines() if " -- " in line}
+            self.assertIn("demonstration, woke in 81 to 124 s on the provider (about 4 min in a small test)",
+                          lines["render-neon"])
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                self.assertEqual(npdev_cli.main(["host", "plan", "--app", str(app), "--list-targets", "--json"]), 0)
+            neon = {t["id"]: t for t in json.loads(buffer.getvalue())["targets"]}["render-neon"]
+            self.assertEqual((neon["wakeProviderSecondsMin"], neon["wakeProviderSecondsMax"]), (81, 124))
+            self.assertEqual(neon["wakeSecondsMeasured"], 247)
 
     def test_choosing_and_deploying_a_sleeping_target_prints_the_note(self):
         with tempfile.TemporaryDirectory() as tmp:

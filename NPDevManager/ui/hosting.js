@@ -345,9 +345,23 @@ function wakeMinutes(target) {
   return target.wakeSecondsMeasured ? Math.max(1, Math.round(target.wakeSecondsMeasured / 60)) : null;
 }
 
+// Owner decision 2026-12-16: when somebody also woke the target on the provider itself, show BOTH numbers --
+// the provider's range first (what a person will meet), the slower local test second. The fields come from the
+// CLI (npdev_host.demo_status: wakeProviderSecondsMin / Max / MeasuredAt); nothing is computed here.
+function providerWake(target) {
+  return target.wakeProviderSecondsMin && target.wakeProviderSecondsMax
+    ? { min: target.wakeProviderSecondsMin, max: target.wakeProviderSecondsMax, date: target.wakeProviderMeasuredAt }
+    : null;
+}
+
 function demoLine(target) {
   if (!target.demo) return "";
   const minutes = wakeMinutes(target);
+  const provider = providerWake(target);
+  if (minutes && provider) {
+    return hT("Demonstration: it sleeps when idle; woke in {min} to {max} s on the provider, about {minutes} min in a small test",
+      { min: provider.min, max: provider.max, minutes });
+  }
   return minutes
     ? hT("Demonstration: it sleeps when idle and takes about {minutes} min to wake", { minutes })
     : hT("Demonstration: it sleeps when idle");
@@ -356,6 +370,11 @@ function demoLine(target) {
 function demoDetail(target) {
   if (!target.demo) return "";
   const minutes = wakeMinutes(target);
+  const provider = providerWake(target);
+  if (minutes && provider) {
+    return hT("Not for real work. After {sleep} minutes without visits it sleeps. On the provider, the next visit waited {min} to {max} seconds (measured on {date}). In a test container the size of the free plan it waited about {minutes} min.",
+      { sleep: target.demoSleepsAfterMin, min: provider.min, max: provider.max, date: provider.date, minutes });
+  }
   return minutes
     ? hT("Not for real work. After {sleep} minutes without visits it sleeps, and the next visit waits about {minutes} min for it to start. That time was measured once in a test container the size of the free plan, not on the provider itself.",
       { sleep: target.demoSleepsAfterMin, minutes })

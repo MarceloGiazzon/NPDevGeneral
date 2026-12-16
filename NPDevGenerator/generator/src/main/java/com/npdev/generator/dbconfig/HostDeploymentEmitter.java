@@ -112,15 +112,32 @@ public final class HostDeploymentEmitter {
         lines.add("Demonstration, not production: this host puts the app to sleep after " + sleeps
                 + " minutes without traffic.");
         HostTargetProfile.WakeMeasurement wake = target.wakeMeasurement();
-        if (wake != null && wake.seconds() > 0) {
-            String times = wake.runs() == 1 ? "once" : wake.runs() + " times";
+        HostTargetProfile.ProviderWakeMeasurement provider = target.providerWakeMeasurement();
+        if (wake != null && wake.seconds() > 0 && provider != null
+                && provider.minSeconds() > 0 && provider.maxSeconds() > 0) {
+            // Measured on the provider itself (2026-12-16 owner decision: show both numbers); the provider's range
+            // leads and the slower local test stays as the cautious bound. Same words as npdev_host.demo_lines.
+            String spread = provider.minSeconds() == provider.maxSeconds()
+                    ? provider.minSeconds() + " seconds"
+                    : provider.minSeconds() + " to " + provider.maxSeconds() + " seconds";
+            lines.add("The first visit after that waited " + spread + " for the app to start, measured "
+                    + times(provider.runs()) + " on " + provider.measuredAt() + " " + provider.conditions() + ".");
+            lines.add("A slower test measured about " + wakeMinutes(wake.seconds()) + " minutes ("
+                    + wake.seconds() + " seconds), " + times(wake.runs()) + " on " + wake.measuredAt() + " "
+                    + wake.conditions() + ".");
+        } else if (wake != null && wake.seconds() > 0) {
             lines.add("The first visit after that waits about " + wakeMinutes(wake.seconds()) + " minutes ("
                     + wake.seconds() + " seconds) for the app to start.");
-            lines.add("Measured " + times + " on " + wake.measuredAt() + " " + wake.conditions() + ".");
+            lines.add("Measured " + times(wake.runs()) + " on " + wake.measuredAt() + " " + wake.conditions() + ".");
         } else {
             lines.add("Nobody has measured how long the first visit after that waits for the app to start.");
         }
         return lines;
+    }
+
+    /** "once" or "N times" (npdev_host._times is the twin). */
+    private static String times(int runs) {
+        return runs <= 1 ? "once" : runs + " times";
     }
 
     /** Whole minutes, half a minute rounds up, never below one (npdev_host.wake_minutes is the twin). */

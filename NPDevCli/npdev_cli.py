@@ -14790,8 +14790,17 @@ def _run_host_plan_list_targets(engine: str | None, as_json: bool, app_dir: Path
         else:
             checked = target["factsCheckedAt"]
             wake = target["wakeSecondsMeasured"]
-            demo = ("demonstration, wakes in about " + (f"{npdev_host.wake_minutes(wake)} min" if wake else "an unmeasured time")
-                    + "; ") if target["demo"] else ""
+            low, high = target.get("wakeProviderSecondsMin"), target.get("wakeProviderSecondsMax")
+            if not target["demo"]:
+                demo = ""
+            elif wake and low and high:
+                # Owner decision 2026-12-16: show both numbers (the provider's range, then the slower local test).
+                spread = f"{low} s" if low == high else f"{low} to {high} s"
+                demo = (f"demonstration, woke in {spread} on the provider "
+                        f"(about {npdev_host.wake_minutes(wake)} min in a small test); ")
+            else:
+                demo = ("demonstration, wakes in about "
+                        + (f"{npdev_host.wake_minutes(wake)} min" if wake else "an unmeasured time") + "; ")
             print(f"  {target['id']} -- {target['label']} ({target.get('fit')}; {demo}"
                   + (f"facts checked {checked}" if checked else "facts not checked")
                   + (", OLD" if checked and target["factsStale"] else "") + ")")

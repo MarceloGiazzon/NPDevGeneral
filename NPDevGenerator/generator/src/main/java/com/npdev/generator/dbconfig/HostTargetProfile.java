@@ -30,7 +30,8 @@ public record HostTargetProfile(
         List<String> caveats,
         String renderPlan,
         String jvmOptions,
-        WakeMeasurement wakeMeasurement
+        WakeMeasurement wakeMeasurement,
+        ProviderWakeMeasurement providerWakeMeasurement
 ) {
     /**
      * How long the first visit after a sleep waited for the app to start, as NPDev measured it (owner decision
@@ -38,6 +39,15 @@ public record HostTargetProfile(
      * measurement, not a fact read on the provider's pages, so it lives outside {@code verification}.
      */
     public record WakeMeasurement(int seconds, int runs, String measuredAt, String conditions) {
+    }
+
+    /**
+     * The same wait measured on the provider itself ({@code providerWakeMeasurement}, owner decision 2026-12-16:
+     * show both numbers): the shortest and the longest of {@code runs} wake-ups. Present only on a target someone
+     * really woke up; the local {@link WakeMeasurement} stays as the slower, cautious bound.
+     */
+    public record ProviderWakeMeasurement(int minSeconds, int maxSeconds, int runs, String measuredAt,
+                                          String conditions) {
     }
 
     /** Whether this app's own baked-in engine satisfies the target's requirement (null = any). */

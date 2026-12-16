@@ -78,8 +78,8 @@
           "id": "neon",
           "title": { "en": "Create the database on Neon", "pt": "Criar o banco no Neon" },
           "body": {
-            "en": "Sign up on Neon (Free plan), create a project, and pick a region near Render's. On the project, click Connect and turn Connection pooling OFF: you want the host that does NOT contain -pooler. Write down four values: the host, the database name (usually neondb), the user (usually neondb_owner) and the password.",
-            "pt": "Cadastre-se no Neon (plano Free), crie um projeto e escolha uma região perto da do Render. No projeto, clique em Connect e desligue o Connection pooling: você quer o host que NÃO contém -pooler. Anote quatro valores: o host, o nome do banco (em geral neondb), o usuário (em geral neondb_owner) e a senha."
+            "en": "Sign up on Neon (Free plan), create a project, and pick a region near Render's. If the form offers a Postgres version, choose 17: the migration tool inside the app lists 17 as the newest it knows, and on 18 the proof ran with only a warning in the log. On the project, click Connect and turn Connection pooling OFF: you want the host that does NOT contain -pooler. Write down four values: the host, the database name (usually neondb), the user (usually neondb_owner) and the password.",
+            "pt": "Cadastre-se no Neon (plano Free), crie um projeto e escolha uma região perto da do Render. Se o formulário oferecer a versão do Postgres, escolha 17: a ferramenta de migração dentro do app lista 17 como a mais nova que conhece, e na 18 a prova rodou só com um aviso no log. No projeto, clique em Connect e desligue o Connection pooling: você quer o host que NÃO contém -pooler. Anote quatro valores: o host, o nome do banco (em geral neondb), o usuário (em geral neondb_owner) e a senha."
           },
           "links": [
             { "label": { "en": "Neon console", "pt": "Console do Neon" }, "url": "https://console.neon.tech" }
@@ -153,8 +153,8 @@
           "id": "limits",
           "title": { "en": "Know what this is", "pt": "Saber o que isto é" },
           "body": {
-            "en": "A free Render service sleeps after 15 minutes without visits. NPDev measured the wake-up on Render itself on 2026-12-14: 81, 119, 113 and 124 seconds (four runs, one account). The data lives in Neon and survived the sleep. Use it to show the app, never for real work or real people's data.",
-            "pt": "Um serviço grátis do Render dorme depois de 15 minutos sem visitas. O NPDev mediu o despertar no próprio Render em 2026-12-14: 81, 119, 113 e 124 segundos (quatro execuções, uma conta). Os dados ficam no Neon e sobreviveram ao sono. Use para mostrar o app, nunca para trabalho de verdade nem dados de pessoas reais."
+            "en": "A free Render service sleeps after 15 minutes without visits. NPDev measured the wake-up on Render itself on 2026-12-16: 81, 119, 113 and 124 seconds (four runs, one account). The data lives in Neon and survived the sleep. Use it to show the app, never for real work or real people's data.",
+            "pt": "Um serviço grátis do Render dorme depois de 15 minutos sem visitas. O NPDev mediu o despertar no próprio Render em 2026-12-16: 81, 119, 113 e 124 segundos (quatro execuções, uma conta). Os dados ficam no Neon e sobreviveram ao sono. Use para mostrar o app, nunca para trabalho de verdade nem dados de pessoas reais."
           }
         },
         {

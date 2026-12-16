@@ -1308,7 +1308,8 @@
       "description": "A target that sleeps is labelled a demonstration, with the wake-up time NPDev measured: `wakeMeasurement` on the targets that have `sleepsAfterMin` in scripts/policy/hosting-targets.json (what the CLI reads) and its byte-identical build-time copy under NPDevGenerator/generator/src/main/resources/npdev/ (what the generator jar loads). The render.yaml and koyeb.yaml headers are written by TWO emitters, npdev_host._demo_header/demo_lines (CLI) and HostDeploymentEmitter.demoHeader/demoLines (fed by HostTargetProfiles.parse into HostTargetProfile.WakeMeasurement), and both must say the same words; NPDevCli/tests/test_host_target_facts.py and HostDeploymentEmitterTest assert the same three header lines literally, and test_host_deploy.py compares the two JSON copies byte for byte. A writer that stops reading the field, or a JSON copy that loses it, fails here.",
       "kind": "field-in-all-files",
       "trackedFields": [
-        "wakeMeasurement"
+        "wakeMeasurement",
+        "providerWakeMeasurement"
       ],
       "caseSensitive": true,
       "files": [

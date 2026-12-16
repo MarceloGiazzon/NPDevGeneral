@@ -25,14 +25,18 @@ checked" is a claim to confirm before you rely on it, not a measured fact. `need
 
 **A target that sleeps is a demonstration.** The first visit after a sleep waits for the whole boot, and
 at the free tier's 0.1 CPU that boot was measured at about 4 minutes (247 s, one run in a container limited
-to 0.1 CPU and 512 MB, 2026-12-13 — not measured on the provider itself). The rule is mechanical: a target
-with a `sleepsAfterMin` is labelled so, with the `wakeMeasurement` recorded next to it in
+to 0.1 CPU and 512 MB, 2026-12-13 — not measured on the provider itself). Where somebody also woke the
+service on the provider itself, both numbers are shown, the provider's first: on Render's free plan with a
+Neon database the first visit after a sleep waited 81 to 124 seconds (four wake-ups, 2026-12-16), and the
+slower local test stays as the cautious bound. The rule is mechanical: a target
+with a `sleepsAfterMin` is labelled so, with the `wakeMeasurement` (and, when measured on the provider, the
+`providerWakeMeasurement`) recorded next to it in
 `scripts/policy/hosting-targets.json`. `npdev host plan --list-targets`, the note `npdev host plan` and
 `npdev host deploy` print, and the Manager's Share screen all say it (`demo`, `wakeSecondsMeasured`,
-`demoNote` in the JSON). The generated `render.yaml` and `koyeb.yaml` open with the same three lines
-right under their first line (a demonstration and when it sleeps; the measured wake-up time; how and when
-it was measured), written by both emitters in the same words. A target that does not sleep (`vps`,
-the tunnels, `shared-ingress`) is not labelled and its manifest gets no such lines.
+`wakeProviderSecondsMin`/`Max`, `demoNote` in the JSON). The generated `render.yaml` and `koyeb.yaml` open
+with the same lines right under their first line (a demonstration and when it sleeps; the measured wake-up
+time; how and when it was measured), written by both emitters in the same words. A target that does not
+sleep (`vps`, the tunnels, `shared-ingress`) is not labelled and its manifest gets no such lines.
 
 ## The verbs
 
@@ -72,6 +76,7 @@ the tunnels, `shared-ingress`) is not labelled and its manifest gets no such lin
   `-XX:TieredStopAtLevel=1`, because a free host gives 0.1 CPU and the JVM's start-up is CPU-bound
   there. Measured in a container limited to 0.1 CPU and 512 MB: the app answered after about 4
   minutes and used about 240 MB (one run, 2026-12-13); a wake-up from sleep pays that boot again.
+  On Render itself the first visit after a sleep waited 81 to 124 seconds (four wake-ups, 2026-12-16).
   The value replaces the Dockerfile's, so it repeats the Dockerfile's options. A VPS and the tunnels
   keep the Dockerfile's default.
 - **`npdev host export --app <dir> --out <folder>`** — for the targets that build from a Git
@@ -102,7 +107,7 @@ guide for ..." under the ladder, and "All step-by-step guides"), in the Manager'
 
 | Guide | What it covers | How far NPDev has taken it |
 |---|---|---|
-| `render-neon` | Accounts on GitHub, Neon and Render, the private repository, the five values Render asks for, the check from outside | **Run by NPDev on the real providers, 2026-12-14** (online, sign-in, create a record, reload, a 36 minute sleep and a 124 second wake-up) |
+| `render-neon` | Accounts on GitHub, Neon and Render, the private repository, the five values Render asks for, the check from outside | **Run by NPDev on the real providers, 2026-12-14 to 2026-12-16** (online, sign-in, create a record, reload, a 36 minute sleep and a 124 second wake-up) |
 | `cloudflare-quick` | Keep the app on this computer; Cloudflare gives it a temporary https address (`npdev host share`); no account, no domain | Cloudflare's own Quick Tunnels page read on 2026-12-16; no recorded real run |
 | `cloudflare-named` | Keep the app on this computer behind your own domain on Cloudflare (login, create, `config.yml`, route DNS, run) | Cloudflare's locally-managed tunnel pages read on 2026-12-16; no recorded real run |
 | `generic-<target>` | Any other target (ngrok, shared ingress, Koyeb, Render + H2, VPS): only NPDev's own commands and the provider's pages NPDev read | Built from `hosting-targets.json`; says on its first lines that NPDev has not run it |
@@ -189,7 +194,10 @@ whatever it finds replaces this text.
 4. **Install Docker Engine and the Compose plugin** from Docker's apt repository (it picks the arm64
    packages by itself), removing a distribution `docker.io` first if there is one, and check
    `docker compose version`. The user that runs `npdev host deploy --ssh` must be able to run `docker`
-   without `sudo` (add it to the `docker` group and log in again).
+   without `sudo` (add it to the `docker` group and log in again). The image the VPS deploy uses
+   (`Dockerfile`) runs on `eclipse-temurin:21-jre-alpine`, which has an arm64 build. `Dockerfile.build`,
+   for hosts that build from a repository, builds with the app's own JDK, and `17-jdk-alpine` exists for
+   amd64 only (read in Docker's official image list, 2026-12-16): do not use it on this machine for a Java 17 app.
 5. From your machine: `npdev host deploy --app <dir> --ssh <user>@<public-ip> --dry-run` shows what would
    ship and the exact `ssh` command; run it again without `--dry-run`, with `--domain` and
    `--acme-email` once a DNS A record points at the VM.
@@ -218,6 +226,39 @@ consequences, both surfaced by `npdev host check`:
   erased on restart. `npdev host plan` will not let this pass silently — it records the
   acknowledgement in words in `host.definition.json`, and `npdev host check`/the publish gate block
   until it is there.
+
+## Render + Neon: what to know first
+
+What the real run on Render and Neon (2026-12-14 to 2026-12-16) taught, in the order you meet it:
+
+- **A managed database is not created by NPDev.** The app must use the PostgreSQL engine and its
+  `db.definition.json` must say `"externallyProvisioned": true` (`database` section): Neon creates the
+  database, so NPDev must not try. The engine is fixed when the app is generated; change it, generate again.
+- **`npdev host plan/deploy/export` work on the generated app or on the AppGen app folder.** When you pass
+  the generated `App` folder, `host.definition.json` is read and written in the definition the build
+  report beside it names (`build-app-report.json`, `appFolder`), because that is where the generator reads it.
+  Generate the app again after `host plan` so `_ops/host-plan.json` and the manifests pick it up.
+- **Neon's console may be tied to Vercel.** If you signed up through Vercel, "New project" is disabled:
+  create an organization directly in Neon (Free plan) and make the project there. Choose Postgres 17 when
+  the form offers a version: the migration tool inside the app names 17 as the newest it knows, and on
+  18 the proof ran with only a warning.
+- **Warnings in the first boot log**, none of them a failure of the host:
+  - *Flyway: PostgreSQL 18.x is newer than the supported 17* — see above; pick 17.
+  - *Two-step sign-in without an encryption key* — set `NPDEV_AUTH_MFA_SECRET_KEY` (Base64 of 32 random
+    bytes, `docs/CONFIGURATION.md`) before anyone turns on two-step sign-in, or authenticator secrets
+    are stored unencrypted.
+  - *The model declares no roles* — any signed-in user reads and writes everything. That is the model, not
+    the host; declare roles before the app holds real people's data.
+- **Line endings.** The generator writes every text file of `npdev-generated/` with LF, on any machine, before it
+  signs the folder (before this, a Windows checkout put CRLF into about 80 of them). The signature hashes
+  the raw bytes, so a copy that Git rewrote (`core.autocrlf`) used to fail at boot with "signature
+  mismatch"; `host export` also writes `npdev-generated/** -text` into the repository's `.gitattributes`.
+  Regenerate an app made before this to get the LF bytes.
+- **The port.** Render (and Koyeb) tell the app which port to listen on in `PORT`. `Dockerfile.build`
+  passes it on the command line (`--server.port=${PORT:-${SERVER_PORT}}`): an `ENV SERVER_PORT` baked
+  into an image outranks `application.properties`, so before this the app listened on its own port
+  (8082 in the proof) and Render restarted the deploy once it noticed. The plain `Dockerfile`, for docker
+  compose, keeps the port from `SERVER_PORT`.
 
 ## Relationship to `docs/DEPLOYMENT.md`
 

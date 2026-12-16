@@ -115,6 +115,7 @@
       "databaseKind": "managed",
       "databaseFreeStorageGb": 1,
       "wakeMeasurement": {"seconds": 247, "runs": 1, "measuredAt": "2026-12-13", "conditions": "in a container limited to 0.1 CPU and 512 MB, not on the provider itself"},
+      "providerWakeMeasurement": {"minSeconds": 81, "maxSeconds": 124, "runs": 4, "measuredAt": "2026-12-16", "conditions": "on Render's free plan with a Neon database, after the service had gone to sleep"},
       "renderPlan": "free",
       "jvmOptions": "-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError -Xss256k -XX:TieredStopAtLevel=1",
       "persistentDisk": false,
@@ -277,7 +278,7 @@
           "needsCard"
         ],
         "unverified": [],
-        "note": "The Oracle Cloud Always Free caveats and the sign-up card were read on Oracle's own pages. A VPS from another provider was not checked. The Alpine images the generated Dockerfiles use (eclipse-temurin 21-jre-alpine and 21-jdk-alpine) list amd64 and arm64v8 in docker-library/official-images, so the Ampere A1 (ARM64) can pull them; that was read in the list, not by pulling an image."
+        "note": "The Oracle Cloud Always Free caveats and the sign-up card were read on Oracle's own pages. A VPS from another provider was not checked. The plain Dockerfile, the one a VPS deploy uses, runs on eclipse-temurin 21-jre-alpine, which lists amd64 and arm64v8 in docker-library/official-images (read 2026-12-16), so the Ampere A1 (ARM64) can pull it. Dockerfile.build, for platforms that build from a repository, builds with the app's own JDK, and eclipse-temurin 17-jdk-alpine lists amd64 only in the same file: do not build a Java 17 app from Dockerfile.build on an ARM machine. Read in the list, not by pulling an image."
       }
     }
   ]

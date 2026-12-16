@@ -82,6 +82,30 @@ class DockerDeploymentEmitterTest {
     }
 
     @Test
+    void selfBuildingDockerfileListensOnThePortThePlatformInjectsNotTheBakedInOne(@TempDir Path tempDir)
+            throws Exception {
+        GeneratedDatabasePlan plan = loadPlan(tempDir, "Postgres", 5432);
+        Path appRoot = tempDir.resolve("app");
+
+        new DockerDeploymentEmitter().emit(null, appRoot, plan);
+
+        // Hosting proof 2026-12-14 (Render): `ENV SERVER_PORT=<plan port>` outranks application.properties'
+        // `${PORT:${SERVER_PORT:8080}}` (an environment variable beats a file), so the app listened on the baked-in
+        // port, Render saw "a new open port ... restarting deploy" and every deploy booted more than once. A
+        // command-line argument beats both, so the entrypoint must hand java $PORT when the platform sets it.
+        String dockerfile = Files.readString(appRoot.resolve("Dockerfile.build"));
+        assertTrue(dockerfile.lines().anyMatch(line -> line.equals(
+                "ENTRYPOINT [\"sh\", \"-c\", \"exec java -jar /app/app.jar --server.port=${PORT:-${SERVER_PORT}}\"]")),
+                dockerfile);
+        assertTrue(dockerfile.lines().anyMatch(line -> line.startsWith("ENV SERVER_PORT=")),
+                "the baked-in port stays as the fallback when the platform injects none: " + dockerfile);
+        // The plain Dockerfile is for docker compose, where nothing injects PORT: it keeps the exec form.
+        String plain = Files.readString(appRoot.resolve("Dockerfile"));
+        assertTrue(plain.lines().anyMatch(line -> line.equals("ENTRYPOINT [\"java\", \"-jar\", \"/app/app.jar\"]")),
+                plain);
+    }
+
+    @Test
     void selfBuildingDockerfileBuildsWithTheJdkTheAppOwnToolchainAsksFor(@TempDir Path tempDir) throws Exception {
         GeneratedDatabasePlan plan = loadPlan(tempDir, "Postgres", 5432);
 

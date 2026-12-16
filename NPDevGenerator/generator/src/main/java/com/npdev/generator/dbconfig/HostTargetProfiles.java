@@ -75,7 +75,20 @@ public final class HostTargetProfiles {
                 stringList(node.path("caveats")),
                 text(node, "renderPlan"),
                 text(node, "jvmOptions"),
-                wakeMeasurement(node.path("wakeMeasurement")));
+                wakeMeasurement(node.path("wakeMeasurement")),
+                providerWakeMeasurement(node.path("providerWakeMeasurement")));
+    }
+
+    private static HostTargetProfile.ProviderWakeMeasurement providerWakeMeasurement(JsonNode node) {
+        if (node == null || !node.isObject() || !node.hasNonNull("minSeconds") || !node.hasNonNull("maxSeconds")) {
+            return null;
+        }
+        return new HostTargetProfile.ProviderWakeMeasurement(
+                node.path("minSeconds").asInt(),
+                node.path("maxSeconds").asInt(),
+                node.path("runs").asInt(1),
+                text(node, "measuredAt"),
+                text(node, "conditions"));
     }
 
     private static HostTargetProfile.WakeMeasurement wakeMeasurement(JsonNode node) {

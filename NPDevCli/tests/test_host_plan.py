@@ -63,6 +63,52 @@ class DefinitionRoundTripTest(unittest.TestCase):
             npdev_host.write_definition(app_dir, {"schemaVersion": "npdev-host-definition.v1", "rung": 0})
             self.assertTrue((definition_dir / npdev_host.HOST_DEFINITION_FILENAME).is_file())
 
+    def test_a_generated_app_uses_the_definition_it_was_built_from(self):
+        # Hosting proof 2026-12-14: `--app <build>\App` wrote host.definition.json INTO App, but the generator reads
+        # it from the definition the build staged from. The build report beside App names that folder.
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "AppGen" / "apps" / "myapp"
+            _write_json(source / "definition" / "model.json", {"model": "myapp"})
+            build = root / "Build" / "generated-finalapps" / "myapp"
+            app_dir = build / "App"
+            _write_json(app_dir / "_ops" / "resolved-db-plan.json", _minimal_resolved_db_plan())
+            _write_json(build / "build-app-report.json",
+                        {"appFolder": str(source), "generatedAppRoot": str(app_dir)})
+            definition = {"schemaVersion": "npdev-host-definition.v1", "rung": 0}
+
+            written = npdev_host.write_definition(app_dir, definition)
+
+            self.assertEqual(written, source / "definition" / npdev_host.HOST_DEFINITION_FILENAME)
+            self.assertFalse((app_dir / npdev_host.HOST_DEFINITION_FILENAME).exists(), "nothing lands inside App")
+            self.assertEqual(npdev_host.read_definition(app_dir), definition)
+            # the AppGen folder itself keeps working
+            self.assertEqual(npdev_host.read_definition(source), definition)
+
+    def test_a_build_report_that_does_not_describe_this_app_changes_nothing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "src-app"
+            _write_json(source / "definition" / "model.json", {"model": "x"})
+            build = root / "build"
+            app_dir = build / "App"
+            app_dir.mkdir(parents=True)
+            cases = {
+                "report names another generated app": {"appFolder": str(source), "generatedAppRoot": str(build / "Other")},
+                "source folder is gone": {"appFolder": str(root / "gone"), "generatedAppRoot": str(app_dir)},
+                "report lacks the source": {"generatedAppRoot": str(app_dir)},
+            }
+            for label, report in cases.items():
+                with self.subTest(label):
+                    _write_json(build / "build-app-report.json", report)
+                    self.assertEqual(npdev_host.definition_path(app_dir), app_dir)
+            (build / "build-app-report.json").write_text("not json", encoding="utf-8")
+            self.assertEqual(npdev_host.definition_path(app_dir), app_dir)
+            (build / "build-app-report.json").unlink()
+            self.assertEqual(npdev_host.definition_path(app_dir), app_dir)
+
     def test_read_definition_is_none_when_absent(self):
         with self._temp_app_dir() as app_dir:
             self.assertIsNone(npdev_host.read_definition(app_dir))

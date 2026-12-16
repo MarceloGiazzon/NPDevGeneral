@@ -296,16 +296,23 @@ public final class DockerDeploymentEmitter {
                 EXPOSE %d
                 ENV SERVER_PORT=%d
                 # Hosting (P3): the JVM reads JAVA_TOOL_OPTIONS itself, so this works with the
-                # exec-form ENTRYPOINT below. A JAVA_OPTS variable would NOT -- there is no shell in
-                # the entrypoint to expand it, which is why the usual hosting advice silently does
-                # nothing here. 65%% of the container beats the 25%% default and fits a 512 MB free
+                # ENTRYPOINT below. A JAVA_OPTS variable would NOT -- the entrypoint never passes it
+                # to java, which is why the usual hosting advice silently does nothing here. 65%% of
+                # the container beats the 25%% default and fits a 512 MB free
                 # tier; override by setting JAVA_TOOL_OPTIONS in the environment.
                 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError -Xss256k"
 
                 # Config is entirely environment-variable-driven (see .env.example) -- nothing
                 # environment-specific is baked into the image, so the same image promotes across
                 # environments unchanged.
-                ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+                # The port is the one thing the PLATFORM decides: Render, Koyeb and the like inject PORT.
+                # `ENV SERVER_PORT` above would beat application.properties' ${PORT:${SERVER_PORT:8080}}
+                # (an environment variable outranks a file), so the app listened on %2$d while the host
+                # waited on $PORT, and Render restarted the deploy once it noticed the open port. A
+                # command-line argument outranks both, so the entrypoint hands the app the port to use:
+                # $PORT when the platform sets it, else SERVER_PORT. `exec` keeps java as PID 1 so it
+                # still receives the stop signal; JAVA_TOOL_OPTIONS is read by the JVM itself.
+                ENTRYPOINT ["sh", "-c", "exec java -jar /app/app.jar --server.port=${PORT:-${SERVER_PORT}}"]
                 """.formatted(jarName, serverPort, serverPort, appJavaVersion, runtimeJavaVersion);
     }
 
