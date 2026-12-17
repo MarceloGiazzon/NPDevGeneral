@@ -501,5 +501,51 @@ class RealCaseTests(unittest.TestCase):
         self.assertEqual(columns["approverRole"]["distinct"] > 1, True)
 
 
+class AcceptedConstantsTests(Base):
+    """Owner decision 2026-12-16: a constant column that is design (a year, an attachment, one channel) is listed in
+    seed-audit-accepted.json with its reason; the signal stays in the report as info and no longer turns the object AMBER."""
+
+    ROWS = [{"city": "Pelotas", "n": i} for i in range(6)]
+    PROPS = {"city": prop(), "n": prop("integer")}
+
+    def audited(self, accepted, obj_id="demo@1.0.0"):
+        run = self.ws.run({"demo__Thing": (self.PROPS, self.ROWS)}, obj_id=obj_id)
+        return audit.audit_run(run, accepted=accepted)
+
+    def test_without_an_exception_a_constant_column_is_amber(self):
+        r = self.audited({})
+        self.assertEqual((r["triage"], [s["severity"] for s in signals(r, "constant")]), ("AMBER", ["amber"]))
+
+    def test_an_accepted_constant_is_info_with_its_reason_and_the_object_turns_green(self):
+        r = self.audited({("demo__Thing", "city"): {"reason": "one city by design", "objects": []}})
+        sig = signals(r, "constant")[0]
+        self.assertEqual((r["triage"], sig["severity"], sig["accepted"]), ("GREEN", "info", "one city by design"))
+        self.assertEqual(audit.triage_line(r, True)["accepted"], 1)
+
+    def test_an_exception_scoped_to_other_objects_does_not_apply(self):
+        r = self.audited({("demo__Thing", "city"): {"reason": "x", "objects": ["other"]}})
+        self.assertEqual(r["triage"], "AMBER")
+        r = self.audited({("demo__Thing", "city"): {"reason": "x", "objects": ["demo"]}})
+        self.assertEqual(r["triage"], "GREEN")
+
+    def test_the_policy_file_may_only_accept_constants_and_every_entry_needs_a_reason(self):
+        folder = Path(tempfile.mkdtemp(prefix="seed-accepted-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        bad = folder / "bad.json"
+        for doc, needle in (({"state_mix": []}, "only `constant`"), ({"constant": [{"table": "t", "column": "c", "reason": " "}]}, "reason")):
+            bad.write_text(json.dumps(doc), encoding="utf-8")
+            with self.assertRaises(audit.AuditError) as caught:
+                audit.load_accepted(bad)
+            self.assertIn(needle, str(caught.exception))
+        self.assertEqual(audit.load_accepted(folder / "missing.json"), {})
+
+    def test_the_shipped_policy_is_valid_and_never_hides_state_or_empty_columns(self):
+        accepted = audit.load_accepted()
+        self.assertGreaterEqual(len(accepted), 20)
+        self.assertTrue(all(rule["reason"] for rule in accepted.values()))
+        doc = json.loads(audit.ACCEPTED_FILE.read_text(encoding="utf-8"))
+        self.assertEqual([k for k in doc if not k.startswith("_")], ["constant"])
+
+
 if __name__ == "__main__":
     unittest.main()

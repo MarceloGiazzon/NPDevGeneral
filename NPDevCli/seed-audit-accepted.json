@@ -1,0 +1,144 @@
+{
+  "_comment": "Constant columns the seed-audit accepts BY DESIGN: the signal stays in the report (severity info, with its reason) but no longer turns an object AMBER. Only `constant` may be listed here, never state_mix, all_null, sequence, duplicates, lorem or no_story. Every entry needs a reason that a reader can check against the pack or its seed override. Matching is by table + column, so a solution or sample app that carries the pack's table is covered too. Owner decision 2026-12-16. An entry with `objects` (ids without the version) applies to those objects only.",
+  "constant": [
+    {
+      "table": "documents__DocumentVersion",
+      "column": "file",
+      "reason": "an attachment column: a seed cannot upload a file, the value is the empty file reference {}"
+    },
+    {
+      "table": "e-signature__SignatureEvidence",
+      "column": "evidenceFile",
+      "reason": "an attachment column: a seed cannot upload a file, the value is the empty file reference {}"
+    },
+    {
+      "table": "boleto__BoletoReturnFile",
+      "column": "file",
+      "reason": "an attachment column: a seed cannot upload a file, the value is the empty file reference {}"
+    },
+    {
+      "table": "commissions__CommissionEntry",
+      "column": "periodYear",
+      "reason": "the demo describes one business year (2026); a year column is one value by design"
+    },
+    {
+      "table": "accounting-office__MonthlyObligation",
+      "column": "periodYear",
+      "reason": "the demo describes one business year (2026); a year column is one value by design"
+    },
+    {
+      "table": "school__ClassGroup",
+      "column": "schoolYear",
+      "reason": "the demo describes one school year (2026); a year column is one value by design"
+    },
+    {
+      "table": "tuition__TuitionPlan",
+      "column": "schoolYear",
+      "reason": "the demo describes one school year (2026); a year column is one value by design"
+    },
+    {
+      "table": "subscriptions__SubscriptionPlan",
+      "column": "billingInterval",
+      "reason": "a cycle has no interval column and lasts a month, so every plan is MONTHLY (seed-overrides/subscriptions.json)"
+    },
+    {
+      "table": "retail-store__SaleLine",
+      "column": "quantity",
+      "reason": "a Mockuper rollup sums one child column, never a product: every sale line is one unit so the header totals stay equal to the lines (seed-overrides/retail-store.json)"
+    },
+    {
+      "table": "retail-store__SaleLine",
+      "column": "discountPercent",
+      "reason": "no line is discounted, because the header total is the sum of the lines' prices (seed-overrides/retail-store.json)"
+    },
+    {
+      "table": "retail-store__StoreSale",
+      "column": "discountAmount",
+      "reason": "no line is discounted, so the sale has no discount amount (seed-overrides/retail-store.json)"
+    },
+    {
+      "table": "beauty-salon__SalonCommission",
+      "column": "commissionPercent",
+      "reason": "the pack invariant SalonCommissionNotAboveService ties the percent to the service's own 40 percent (seed-overrides/beauty-salon.json)"
+    },
+    {
+      "table": "beauty-salon__BeautyService",
+      "column": "commissionPercent",
+      "reason": "the pack invariant SalonCommissionNotAboveService ties the percent to the service's own 40 percent (seed-overrides/beauty-salon.json)"
+    },
+    {
+      "table": "tuition__TuitionInvoice",
+      "column": "discountAmount",
+      "reason": "most invoices carry no discount: the value 0.0 is the common case, the rest are empty"
+    },
+    {
+      "table": "condo__CondoFee",
+      "column": "discountAmount",
+      "reason": "most fees carry no discount: the value 0.0 is the common case, the rest are empty"
+    },
+    {
+      "table": "rentals__RentInvoice",
+      "column": "discountAmount",
+      "reason": "most rent invoices carry no discount: the value 0.0 is the common case, the rest are empty"
+    },
+    {
+      "table": "ratings__Rating",
+      "column": "authorAccount",
+      "reason": "the owner-scoped read rule: the demo user sees only their own ratings, so every rating belongs to demo-user (seed-overrides/ratings.json)"
+    },
+    {
+      "table": "contacts__Organization",
+      "column": "kind",
+      "reason": "the leads pack follows customer organizations: every organization of the leads demo is a CUSTOMER",
+      "objects": [
+        "leads",
+        "app-small-business-erp"
+      ]
+    },
+    {
+      "table": "messaging__MessageTemplate",
+      "column": "channel",
+      "reason": "the demo business talks to its customers on WhatsApp only; a conversation and its messages share that one channel",
+      "objects": [
+        "gym-sol",
+        "repair-shop-sol"
+      ]
+    },
+    {
+      "table": "messaging__Conversation",
+      "column": "channel",
+      "reason": "the demo business talks to its customers on WhatsApp only; a conversation and its messages share that one channel",
+      "objects": [
+        "gym-sol",
+        "repair-shop-sol"
+      ]
+    },
+    {
+      "table": "messaging__InboundMessage",
+      "column": "channel",
+      "reason": "the demo business talks to its customers on WhatsApp only; a conversation and its messages share that one channel",
+      "objects": [
+        "gym-sol",
+        "repair-shop-sol"
+      ]
+    },
+    {
+      "table": "staff__Employee",
+      "column": "jobTitle",
+      "reason": "the staff of the barbershop demo are its barbers, the commission-bearing role of the brief",
+      "objects": [
+        "barbershop-sol"
+      ]
+    },
+    {
+      "table": "tuition__TuitionPlan",
+      "column": "dueDay",
+      "reason": "the invoices of the demo fall due on day 10 of each month (TuitionInvoice.dueDate), so the plan's billing day is 10 (seed-overrides/tuition.json)"
+    },
+    {
+      "table": "tuition__TuitionPlan",
+      "column": "installments",
+      "reason": "the invoices of the demo carry installmentNumber 1 to 12, one per month of the school year, so every plan has 12 installments (seed-overrides/tuition.json)"
+    }
+  ]
+}

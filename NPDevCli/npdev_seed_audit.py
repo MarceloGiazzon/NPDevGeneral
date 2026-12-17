@@ -35,6 +35,7 @@ from pathlib import Path
 import npdev_pack_demo_draft as drafter   # DECISION_COLUMN: the ONE list of columns that record a decision (the draft writes `only_when` for them)
 
 SEED_QUALITY = "seed-quality"
+ACCEPTED_FILE = Path(__file__).with_name("seed-audit-accepted.json")   # constant columns that are design, each with its reason
 AUDIT_DIR, DIGEST_DIR, TRIAGE_FILE = "audit", "digest", "triage.json"
 DIGEST_LIMIT = 4096
 SCHEMA_VERSION = "npdev-seed-audit.v1"
@@ -630,8 +631,38 @@ def severity(signal: str, count: int, of: int, ctx: dict) -> str:
 
 # ---- the audit ----------------------------------------------------------------------------------------------------------
 
-def audit_run(run: Run, locale: str = "pt_BR", kind: str | None = None) -> dict:
+_ACCEPTED: dict | None = None
+
+
+def load_accepted(path: Path | None = None) -> dict[tuple[str, str], dict]:
+    """The constant columns accepted by design (seed-audit-accepted.json): {(table, column): {reason, objects}}. Only `constant` may be
+    listed (a state, an empty column, a duplicate or a missing story is never design) and every entry carries a written reason; an
+    entry with `objects` (ids without the version) applies to those objects only, otherwise to every object that has the table."""
+    try:
+        doc = json.loads((path or ACCEPTED_FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except ValueError as exc:
+        raise AuditError(f"{(path or ACCEPTED_FILE).name} is not valid JSON: {exc}")
+    other = sorted(k for k in doc if not k.startswith("_") and k != "constant")
+    if other:
+        raise AuditError(f"{ACCEPTED_FILE.name}: only `constant` signals can be accepted by design, found {other}")
+    accepted: dict[tuple[str, str], dict] = {}
+    for entry in doc.get("constant") or []:
+        table, column, reason = (entry.get(k) for k in ("table", "column", "reason"))
+        if not (table and column and str(reason or "").strip()):
+            raise AuditError(f"{ACCEPTED_FILE.name}: every entry needs a table, a column and a reason: {entry}")
+        accepted[(table, column)] = {"reason": str(reason).strip(), "objects": list(entry.get("objects") or [])}
+    return accepted
+
+
+def audit_run(run: Run, locale: str = "pt_BR", kind: str | None = None, accepted: dict | None = None) -> dict:
+    global _ACCEPTED
     kind = kind or run.kind
+    if accepted is None:
+        if _ACCEPTED is None:
+            _ACCEPTED = load_accepted()
+        accepted = _ACCEPTED
     by_table, by_id = load_rows(run)
     found: list[dict] = []
     tables: dict[str, dict] = {}
@@ -659,8 +690,13 @@ def audit_run(run: Run, locale: str = "pt_BR", kind: str | None = None) -> dict:
         reaching = chains[0]["anchors"] if chains else 0
         if reaching < 3:
             add(found, "no_story", "*", None, reaching, 3, " > ".join(chains[0]["path"]) if chains else "no cross-row chain")
+    stem = run.id.split("@")[0]
     for sig in found:
-        sig["severity"] = severity(sig["signal"], sig["count"], sig["of"], {"root": sig.pop("root", False), "kind": kind, "share": sig.pop("share", 0)})
+        rule = accepted.get((sig["table"], sig["column"])) if sig["signal"] == "constant" else None
+        if rule and (not rule["objects"] or stem in rule["objects"]):
+            sig["accepted"] = rule["reason"]   # design, not a defect: the signal stays in the report as info, with its reason
+        level = severity(sig["signal"], sig["count"], sig["of"], {"root": sig.pop("root", False), "kind": kind, "share": sig.pop("share", 0)})
+        sig["severity"] = "info" if sig.get("accepted") else level
     found.sort(key=lambda s: (SEVERITY_ORDER[s["severity"]], -s["count"], s["table"], s["column"] or "", s["signal"]))
     triage = "RED" if any(s["severity"] == "red" for s in found) else ("AMBER" if any(s["severity"] == "amber" for s in found) else "GREEN")
     refusals = (run.summary or {}).get("refusals")
@@ -773,6 +809,7 @@ def triage_line(audit: dict, latest: bool) -> dict:
     sig = audit["signals"]
     return {"id": audit["id"], "kind": audit["kind"], "stamp": audit["stamp"], "triage": audit["triage"], "rows": audit["rows"],
             "tables": len(audit["tables"]), "red": sum(s["severity"] == "red" for s in sig), "amber": sum(s["severity"] == "amber" for s in sig),
+            "accepted": sum(1 for s in sig if s.get("accepted")),
             "codes": sorted({s["defect"] for s in sig if s["severity"] in ("red", "amber")}),
             "signals": sorted({s["signal"] for s in sig if s["severity"] in ("red", "amber")}), "latestVersion": latest}
 
@@ -842,6 +879,10 @@ def render_map(lines: list[dict], listing: str | None) -> list[str]:
     hist = collections.Counter(s for l in lines for s in l["signals"])
     out.append("signals (objects): " + ", ".join(f"{s} {n}" for s, n in hist.most_common()))
     kinds = collections.Counter((l["kind"], l["triage"]) for l in lines)
+    accepted = [l for l in lines if l.get("accepted")]
+    if accepted:
+        out.append(f"accepted by design: {sum(l['accepted'] for l in accepted)} constant signal(s) in {len(accepted)} object(s) "
+                   f"(NPDevCli/{ACCEPTED_FILE.name}, each with its reason)")
     out.append("by kind: " + ", ".join(f"{k}/{t} {n}" for (k, t), n in sorted(kinds.items())))
     if listing:
         for l in sorted((x for x in lines if x["triage"] == listing.upper()), key=lambda x: (-x["red"], -x["amber"], x["id"])):
