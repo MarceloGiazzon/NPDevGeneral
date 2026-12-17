@@ -93,5 +93,48 @@ class ComposeTests(unittest.TestCase):
         self.assertLess(len(text.encode("utf-8")), 3500)
 
 
+BUNDLE = (
+    "# NPDev core authoring context\n...contract...\n"
+    "## Concepts\nkeep: concepts\n"
+    "## Totals, reports and reactions\ndrop: totals\n"
+    "## Use a published pack\ndrop: use a pack\n"
+    "## Pack catalog\ndrop: catalog\n"
+    "## Invariants\nkeep: invariants\n"
+    "## Golden example: one\ndrop: golden one\n{...}\n"
+    "## Golden example: two\ndrop: golden two\n"
+    "=== end of bundle ===\n"
+)
+
+
+class TrimForChangeTests(unittest.TestCase):
+    """Experiment C part 3 (2026-12-17, c3-1 and c3-2): cutting these four sections from a CHANGE prompt saved 30-37% of the
+    input tokens on three asks (theme; theme + page + menu + sample data; a new field) with 6 of 6 answers READY in round 1 and
+    no invariant lost. create, fix and pack were not measured, so they keep the whole bundle."""
+
+    def test_the_four_start_an_app_sections_go_and_nothing_else(self):
+        text = rp.trim_for_change(BUNDLE)
+        for dropped in ("drop: totals", "drop: use a pack", "drop: catalog", "drop: golden one", "drop: golden two"):
+            self.assertNotIn(dropped, text)
+        for kept in ("...contract...", "keep: concepts", "keep: invariants", "=== end of bundle ==="):
+            self.assertIn(kept, text)
+
+    def test_a_change_round_one_carries_the_trimmed_bundle_and_the_model(self):
+        text = rp.compose_round1(P, code="K7Q2", intent="change", ask="Add phone", language="English", knowledge=BUNDLE, model=MODEL)
+        self.assertNotIn("drop:", text)
+        self.assertIn("keep: invariants", text)
+        self.assertIn('"namespace": "t.x"', text)
+
+    def test_create_fix_and_pack_keep_the_whole_bundle(self):
+        cases = (("create", {}), ("fix", {"model": MODEL, "errors": "boom"}), ("pack", {}))
+        for intent, extra in cases:
+            text = rp.compose_round1(P, code="K7Q2", intent=intent, ask="A", language="English", knowledge=BUNDLE, **extra)
+            for kept in ("drop: totals", "drop: catalog", "drop: golden one"):
+                self.assertIn(kept, text, intent)
+
+    def test_a_bundle_without_those_sections_comes_back_unchanged(self):
+        plain = "# NPDev core authoring context\n...contract...\n## Concepts\nkeep: concepts\n=== end of bundle ===\n"
+        self.assertEqual(rp.trim_for_change(plain), plain)
+
+
 if __name__ == "__main__":
     unittest.main()

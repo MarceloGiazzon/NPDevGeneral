@@ -8,6 +8,12 @@ The knowledge text is the SAME compact bundle `npdev ai context` prints: get it 
 Round 1 always carries the knowledge. A same-chat follow-up never does (the chat already has it). A
 fresh-chat follow-up carries the SLIM knowledge (the bundle without golden examples), like the
 bench's stateless repair (scripts/ai/bench/author.py, slim_knowledge / stateless_repair_messages).
+
+A CHANGE round 1 (the model already exists and travels in the prompt) drops four sections of the bundle that
+teach how to START an app (golden examples, totals/reports/reactions, the published-pack guide and the pack
+catalog): -30% of the prompt, measured 2026-12-17 on three asks (theme, theme+page+menu+sample data, a new
+field) with 6 of 6 answers READY in round 1 and no invariant lost. create, fix and pack keep the whole bundle
+(not measured). See trim_for_change.
 """
 from __future__ import annotations
 
@@ -70,6 +76,24 @@ def slim(knowledge: str) -> str:
     return knowledge[: knowledge.index(GOLDEN_MARKER)].rstrip() + "\n" if GOLDEN_MARKER in knowledge else knowledge
 
 
+# `## ` sections of the knowledge bundle that a change to an EXISTING model does not use: they teach how to start an
+# app. Heading prefixes, so "## Golden example: <name>" matches every golden example.
+CHANGE_DROP_SECTIONS = ("## Golden example:", "## Totals, reports and reactions", "## Use a published pack", "## Pack catalog")
+
+
+def trim_for_change(knowledge: str) -> str:
+    """The bundle without the CHANGE_DROP_SECTIONS: each one runs from its heading line up to (not including) the next
+    `# `/`## ` heading or the closing `=== ` line. Everything else, the model itself included, is untouched, so nothing
+    the AI must keep is hidden (unlike the graph summary, which made it delete invariants it could not see)."""
+    kept, skipping = [], False
+    for line in knowledge.splitlines(keepends=True):
+        if re.match(r"(#{1,2} |=== )", line):
+            skipping = line.startswith(CHANGE_DROP_SECTIONS)
+        if not skipping:
+            kept.append(line)
+    return "".join(kept)
+
+
 def clip(text: str) -> str:
     text = text.strip()
     return text if len(text) <= ERRORS_CAP else text[:3000] + "\n...[truncated]...\n" + text[-2800:]
@@ -102,6 +126,8 @@ def compose_round1(p: dict, *, code: str, intent: str, ask: str, language: str, 
     to the one the bench measured. Only a NEW app can be asked to start small: a change or a fix must return the
     complete file, so a size limit there would contradict the format contract.
     extra: the phase-f4 briefing (compose_f4_files / compose_f4_upsert), appended last. Empty (the default) adds NOTHING."""
+    if intent == "change":
+        knowledge = trim_for_change(knowledge)
     values = dict(code=code, round=1, language=language, ask=ask.strip(), model=model.strip(),
                   errors=clip(errors), files_expected=2, knowledge=knowledge.strip())
     if intent == "pack":

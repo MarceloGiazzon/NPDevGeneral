@@ -29,9 +29,13 @@ KNOWLEDGE = "KNOWLEDGE-TEXT\n## Golden example: x\nEXAMPLE"
 MODEL = '{"m":1}'
 
 # sha256 of each prompt as composed before the answer-size feature (same inputs as below).
+# round1_change was RE-MEASURED on 2026-12-17 (it was 035688c25d201e79bc29e05f23afb429abd51476e4240b81b93ce0d4c85f0530): a change
+# round 1 now drops four start-an-app bundle sections (npdev_relay_prompts.trim_for_change). The relay f4 arm was re-run for it
+# (experiment C part 3, c3-1 and c3-2): 6 of 6 answers READY in round 1, no invariant lost, -30% to -37% input tokens. Every other
+# prompt below is still the original hash, which is what this test proves.
 MEASURED = {
     "round1_create": "d766fae8a375753b75178619075ef172157526aaa7bcd172351cec70f8a1be40",
-    "round1_change": "035688c25d201e79bc29e05f23afb429abd51476e4240b81b93ce0d4c85f0530",
+    "round1_change": "a6ffba7da81094cf3f6b1241f7b14800d4863ff8d1dd55ea0b778f9702b6a6c4",
     "round1_fix": "627756f48f482aa3312024c02475933022bf861836b8738fdbc0a47562d931a3",
     "same_TRUNCATED": "87c8e23d697f63ce80c0a2bb686132ec29753abf4a73a7b8bb84c37b1c2f1e96",
     "same_ELIDED": "c7a79fa89f92d910b690669fc1b376b37a0bf343aeca54f9a4545deefb951f8b",
