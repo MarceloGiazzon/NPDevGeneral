@@ -1,29 +1,21 @@
 {
-  "closedAt": "2026-12-17T08:12:16.9612882Z",
+  "closedAt": "2026-12-17T10:12:54.9973495Z",
   "branch": "main",
-  "head": "f9ea68ac3",
-  "headSubject": "chore(dashboard): H2 is partial until someone deploys by the Manager's Share guide unaided",
-  "summary": "Beta C6 evidence complete (26 of 26 producers, 35 of 35 reports, local gate candidateReady+releaseReady); fixed 3 real beta-gate defects (trusted-source flow affectedConcepts, boundary-lock scoped to com/finalexec/api, stale-report check before the provenance test) and pushed; CI run 49998916941: AI-only Beta 0 proof now SUCCESS, Docker job failed on a Maven Central 404 for jackson-databind 2.22.2 and json-schema-validator 1.5.6 (both exist now, 200, so transient). Owner decisions 2026-12-17: D15 adopt trim for intent change only (committed b576541a9, measured -30..37 percent input tokens, 6 of 6 READY), Notebook bundle regenerated at OutsideRepo gemini-front out-2026-12-17, H2 recorded partial (f9ea68ac3), Deploy to Cloud = Render AND Neon by API, token in the OS keychain read by the Manager native side only, may also delete (typed-name confirmation); NOT built. Dashboard: beta 79 percent capped by C1 T1 T3; B2 unmet because the last ai-beta-gate run on main is red; C6 shows the old betaRelease failure until the gate is recorded again. Owner pending list: OutsideRepo pendencias-do-dono-2026-12-17 PENDENCIAS_DO_DONO.md.",
-  "nextStep": "First ptrack list (STATE column): a seed job from another session may be running, then no Gradle, no cleanup, no provider quota. (1) Ask the owner OK, then gh run rerun 49998916941 --failed (Docker job, transient Maven 404) and watch it; a green run turns dashboard B2 met. (2) When no seed job runs and the workspace is clean (the seeds session own files NPDevCli/npdev_seed_audit.py, tests/test_seed_audit.py, seed-audit-accepted.json are NOT yours), run pwsh -NoProfile -File scripts/quality/run-beta-release-gate.ps1 -RunId beta-release-gate-20261216-c6 so C6 stops showing the 2026-11-22 failure; docker-linux-parity is imported from run 49993578355 and expires about 06:52 UTC 2026-12-18. (3) Deploy to Cloud: start with a short design (OutsideRepo, not the repo) then a Gradle-free provider-API client with a fake Render and Neon server for tests, OS keychain via the Manager Rust side, destructive calls need the typed service name; one real proof only on a throw-away account. Existing hosting code: NPDevCli/npdev_host.py, npdev_host_guide.py, scripts/policy/hosting-guides.json and hosting-targets.json. Do not touch the seeds session uncommitted files.",
-  "plan": "",
-  "blocked": "",
-  "verified": "none",
-  "dirtyCount": 5,
+  "head": "c3cc2dcbb",
+  "headSubject": "chore(session): handoff 2026-12-17 (C6 evidence, D15 trim, H2 partial, Deploy to Cloud design answers)",
+  "summary": "Beta C6 evidence complete (26 of 26 producers, 35 of 35 reports); fixed three real beta-gate defects (trusted-source flow affectedConcepts, boundary-lock scoped to com/finalexec/api, stale-report check before the provenance test) and pushed; GitHub is all green on main (ai-beta-gate 49998916941 and NPDev CI Validation 50007756875 both needed one re-run for a transient Maven Central 404; dashboard B2 met again, BACKEND 100 percent). Owner decisions 2026-12-17: D15 trim adopted for intent change only (b576541a9), Notebook bundle regenerated (out-2026-12-17), H2 recorded partial (f9ea68ac3), Deploy to Cloud = Render AND Neon by API, tokens in the OS keychain, may delete with a typed name, code reaches Render by BOTH path A (person repo URL + git push) and path B (GitHub token creates the repo); seeds PAUSED by the owner, focus is the plan. Design + 11-item multi-session plan written outside the repo; nothing of Deploy to Cloud is built yet.",
+  "nextStep": "Read D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\plano-proximas-sessoes-2026-12-17\\PLANO.md and start Block 1: (1.1) the seeds session own uncommitted files NPDevCli/npdev_seed_audit.py, NPDevCli/tests/test_seed_audit.py and NPDevCli/seed-audit-accepted.json are NOT yours, ask the owner to commit or park them; (1.2) pwsh -NoProfile -File scripts/hygiene/clean-workspace-state.ps1 with no running ptrack job; (1.3) reimport docker-linux-parity from the green ai-beta-gate run 49998916941 (valid until about 06:52 UTC 2026-12-18) and run python scripts/ai/run_digest.py --label betagate -- pwsh -NoProfile -File scripts/quality/run-beta-release-gate.ps1 -RunId beta-release-gate-20261216-c6 from the Bash tool with run_in_background; (1.4) rebuild the dashboard. Then Block 2 phase 2.0: freeze the Render, Neon and GitHub OpenAPI specs into fixtures and answer the three open questions in deploy-to-cloud-2026-12-17/DESIGN.md before writing any fake server.",
+  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\plano-proximas-sessoes-2026-12-17\\PLANO.md",
+  "blocked": "Owner-side: pilot of Gemini Tarefas, Notebook round 3 and blind test (files in gemini-front/out-2026-12-17), M3 judging, T3 outside tester, REG-370 NPR publication, throw-away Render/Neon/GitHub accounts for the real proof of Deploy to Cloud (phase 2.5). Release gate needs a clean git status: the seeds session files must be committed or parked first.",
+  "verified": "GitHub on main all green after one rerun each: ai-beta-gate 49998916941 (Docker + AI-only Beta 0 proof) and NPDev CI Validation 50007756875; relay tests 75 OK + bench test OK; dashboard validate 0 errors, full build beta 79 percent capped by C1 T1 T3, B2 met. NOT run: the local run-beta-release-gate.ps1 after the fixes (needs clean git status), any Deploy to Cloud code (design only).",
+  "dirtyCount": 3,
   "dirtyFiles": [
     " M NPDevCli/npdev_seed_audit.py",
     " M NPDevCli/tests/test_seed_audit.py",
-    " M ledger/session-state/current.json",
-    " M ledger/session-state/history.jsonl",
     "?? NPDevCli/seed-audit-accepted.json"
   ],
-  "unpushed": 2,
+  "unpushed": 0,
   "landedCommits": [
-    "f9ea68ac3 chore(dashboard): H2 is partial until someone deploys by the Manager's Share guide unaided",
-    "b576541a9 feat(relay): a change round 1 drops the four start-an-app bundle sections (D15, trim)",
-    "54d04fd47 fix(beta-gate): run the stale-report check before the provenance test in the final release chain",
-    "c641b0a73 fix(boundary-lock): classify only the controllers the supported-controllers manifest governs",
-    "b0eb4048e fix(beta-gate): the trusted-source proof flow declares affectedConcepts so the host accepts its class write",
-    "3ee5301d1 fix(dashboard): E3 reads the recorded aiKnowledge gate instead of a command that cannot finish in 120 s",
-    "16ad36e32 feat(workshop): give meta-pack consumers the time they need (replay 600 s, boot 900 s, ladder 1800 s)"
+    "c3cc2dcbb chore(session): handoff 2026-12-17 (C6 evidence, D15 trim, H2 partial, Deploy to Cloud design answers)"
   ]
 }
