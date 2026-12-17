@@ -607,7 +607,9 @@ function Write-GeneratedRuntimeModel {
                 steps = @(
                     [ordered]@{ name = "return-placeholder"; type = "return"; value = "trusted-source-runtime" }
                 )
-                metadata = [ordered]@{ beta0Surface = "trusted-source"; untrustedExtensionEntrypoint = "procedure/CreateUsersProcedure.java" }
+                # The host refuses a class write to a concept outside metadata.affectedConcepts (FLOW_CTX_CONCEPT_NOT_ALLOWED,
+                # BREAKING.md 2026-12): CreateUsersProcedure writes User, so the flow must say so.
+                metadata = [ordered]@{ beta0Surface = "trusted-source"; untrustedExtensionEntrypoint = "procedure/CreateUsersProcedure.java"; affectedConcepts = "User" }
             }
         )
         # D-1: root panels[] is gone -- a panel is a screens[] entry of kind "custom" with a `panel` block.
