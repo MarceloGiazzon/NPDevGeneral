@@ -629,8 +629,28 @@ def _fix_step_list(steps, base: str, note) -> None:
         if step.get("type") == "callFlow" and "procedure" in step and "flow" not in step:
             step["flow"] = step.pop("procedure")
             note("flow-step-procedure-to-flow", f"{path}.procedure", "procedure", "flow")
+        _fix_step_payloads(step, path, note)
         for nested in ("steps", "then", "else"):
             _fix_step_list(step.get(nested), f"{path}.{nested}", note)
+
+
+def _fix_step_payloads(step: dict, path: str, note) -> None:
+    """A step key that must be a ref or a name, written as an object: each has ONE other key that takes the object.
+    Measured on the expense-approval ask (c5-1, three arms): `emitEvent.from` and `updateConcept.input` as objects."""
+    kind = step.get("type")
+    payload = step.get("from")
+    if (kind == "emitEvent" and isinstance(payload, dict) and payload and "data" not in step
+            and all(isinstance(v, str) and v.strip() for v in payload.values())):
+        step["data"] = step.pop("from")  # `data`: event field -> literal or ref, which is what the object says
+        note("flow-step-emit-from-object", f"{path}.from", "from (object)", "data")
+    record = step.get("input")
+    if (kind == "updateConcept" and isinstance(record, dict) and "id" not in step and "set" not in step
+            and isinstance(record.get("id"), str) and record["id"].strip() and len(record) > 1):
+        # `input` is the state name of a whole record; an object with an id and fields is "change these fields of that row"
+        step["id"] = record["id"]
+        step["set"] = {k: v for k, v in record.items() if k != "id"}
+        del step["input"]
+        note("flow-step-update-input-to-id-set", f"{path}.input", "input (object)", "id + set")
 
 
 def summary_lines(fixes: list[dict], limit: int = 12) -> list[str]:

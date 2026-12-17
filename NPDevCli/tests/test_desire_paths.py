@@ -335,6 +335,45 @@ class RemovedRootKeyTests(unittest.TestCase):
             {"type": "sendNotification", "to": "$input.email", "message": "hi"}]}]))
         self.assertEqual(fixed["flows"][0]["steps"][0]["type"], "notify")
 
+    def test_emit_event_payload_object_becomes_data(self):
+        # real answer (c5-1, n-approval-steer round 1): the payload written as `from: {...}`
+        fixed, fixes = dp.fix_model(_model(flows=[{"name": "F", "steps": [
+            {"type": "emitEvent", "event": "ExpenseApproved",
+             "from": {"expenseRequestId": "$expense.id", "approvalId": "$approval.id"}}]}]))
+        self.assertEqual(fixed["flows"][0]["steps"][0], {
+            "type": "emitEvent", "event": "ExpenseApproved",
+            "data": {"expenseRequestId": "$expense.id", "approvalId": "$approval.id"}})
+        self.assertEqual(_rules(fixes), ["flow-step-emit-from-object"])
+
+    def test_emit_event_payload_is_left_alone_when_it_is_not_all_text_or_data_exists(self):
+        for step in ({"type": "emitEvent", "event": "E", "from": {"n": 1}},
+                     {"type": "emitEvent", "event": "E", "from": {"a": "$x.a"}, "data": {"b": "$x.b"}},
+                     {"type": "emitEvent", "event": "E", "from": {}},
+                     {"type": "emitEvent", "event": "E", "from": "$saved"}):
+            fixed, fixes = dp.fix_model(_model(flows=[{"name": "F", "steps": [dict(step)]}]))
+            self.assertEqual(fixed["flows"][0]["steps"][0], step)
+            self.assertEqual(fixes, [])
+
+    def test_update_concept_record_object_becomes_id_and_set(self):
+        # real answer (c5-1, n-approval-steer round 1), here inside a branch: `input` holds the id and the new fields
+        fixed, fixes = dp.fix_model(_model(flows=[{"name": "F", "steps": [{"type": "branch", "condition": "$x", "then": [
+            {"type": "updateConcept", "scope": "ExpenseRequest",
+             "input": {"id": "$expense.id", "status": "APPROVED"}, "output": "$updated"}]}]}]))
+        step = fixed["flows"][0]["steps"][0]["then"][0]
+        self.assertEqual(step, {"type": "updateConcept", "scope": "ExpenseRequest", "id": "$expense.id",
+                                "set": {"status": "APPROVED"}, "output": "$updated"})
+        self.assertEqual(_rules(fixes), ["flow-step-update-input-to-id-set"])
+
+    def test_update_concept_input_is_left_alone_unless_it_is_an_id_plus_fields(self):
+        for step in ({"type": "updateConcept", "scope": "E", "input": "$updated"},
+                     {"type": "updateConcept", "scope": "E", "input": {"id": "$e.id"}},
+                     {"type": "updateConcept", "scope": "E", "input": {"status": "X"}},
+                     {"type": "updateConcept", "scope": "E", "input": {"id": "$e.id", "status": "X"}, "id": "$o.id"},
+                     {"type": "createConcept", "scope": "E", "input": {"id": "$e.id", "status": "X"}}):
+            fixed, fixes = dp.fix_model(_model(flows=[{"name": "F", "steps": [json.loads(json.dumps(step))]}]))
+            self.assertEqual(fixed["flows"][0]["steps"][0], step)
+            self.assertEqual(fixes, [])
+
 
 class ExperienceTests(unittest.TestCase):
     """The shapes nemotron wrote for experiences[] in the 2026-12-17 create-from-scratch run (Build/ai-bench/relay-f4/c4-1)."""

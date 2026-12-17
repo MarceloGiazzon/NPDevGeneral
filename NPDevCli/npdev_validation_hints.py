@@ -38,9 +38,25 @@ def _objects() -> list[dict]:
     return _table
 
 
+_STEP_NESTING = re.compile(r"^(\$\.flows\[\]\.steps\[\])(?:\.(?:then|else|steps|onFailure|onTimeout)\[\])*(\.type)?$")
+
+
 def _entry_for(path: str) -> dict | None:
     pattern = _INDEX.sub("[]", path)
+    nested = _STEP_NESTING.match(pattern)  # a step inside a branch/loop is the same object as a top-level one
+    if nested:
+        pattern = nested.group(1) + (nested.group(2) or "")
     return next((o for o in _objects() if o.get("path") == pattern), None)
+
+
+def _for_step_type(entry: dict, path: str, model) -> dict:
+    """The entry's `byType[<step type>]` laid over it: a flow step's right example, note and keys depend on its `type`."""
+    by_type = entry.get("byType")
+    step = _walk(model, path) if by_type and model is not None else None
+    extra = by_type.get(step.get("type")) if isinstance(step, dict) and isinstance(step.get("type"), str) else None
+    if not extra:
+        return entry
+    return {**entry, **extra, "keyAliases": {**(entry.get("keyAliases") or {}), **(extra.get("keyAliases") or {})}}
 
 
 def _walk(model, path: str):
@@ -208,6 +224,7 @@ def hint_for(diagnostic: dict, model: dict | None = None, *, example: bool = Tru
     entry = _entry_for(path)
     if not entry:
         return _generic_hint(code, path, message, model, where)
+    entry = _for_step_type(entry, path, model)
     key = _QUOTED.search(message)
     key = key.group(1) if key else None
     aliases = entry.get("keyAliases") or {}

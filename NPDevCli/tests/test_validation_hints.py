@@ -119,6 +119,41 @@ class GenericHintTests(unittest.TestCase):
         enum = _diag("json_schema_enum", "$.flows[0].steps[0].type", "does not have a value in the enumeration []")
         self.assertIn("use 'createConcept'", vh.hint_for(enum, model))
 
+    def test_flow_step_hint_follows_the_step_type(self):
+        # real diagnostics of the expense-approval ask (c5-1): a `set` step written as if it edited a record, and an
+        # inline `expr` on invariantCheck. The createConcept example of the generic flowStep entry was wrong for both.
+        model = {"flows": [{"steps": [
+            {"type": "readConcept"},
+            {"type": "invariantCheck", "expr": "$existing.status == 'Submitted'"},
+            {"type": "set", "set": {"status": "Approved"}, "output": "$updated"}]}]}
+        expr = vh.hint_for(_diag("json_schema_additionalproperties", "$.flows[0].steps[1]",
+                                 "property 'expr' is not defined in the schema"), model)
+        self.assertIn("'expr' is not an invariantCheck step key. Keys: name, type, scope, invariants, checkpoint", expr)
+        self.assertIn("concepts[].invariants", expr)
+        self.assertNotIn("createConcept", expr)
+        missing = vh.hint_for(_diag("json_schema_required", "$.flows[0].steps[2]", "required property 'value' not found"), model)
+        self.assertIn("required 'value' is missing", missing)
+        self.assertIn('"type": "set", "value"', missing)
+        self.assertIn("updateConcept", missing)  # the note says where a record edit belongs
+        self.assertNotIn("createConcept", missing)
+        extra = vh.hint_for(_diag("json_schema_additionalproperties", "$.flows[0].steps[2]",
+                                  "property 'set' is not defined in the schema"), model)
+        self.assertIn("'set' is not a set step key. Keys: name, type, value, output", extra)
+
+    def test_flow_step_hint_reaches_steps_nested_in_a_branch_and_keeps_the_default(self):
+        model = {"flows": [{"steps": [{"type": "branch", "then": [{"type": "set", "set": {"a": "b"}}]},
+                                      {"type": "createConcept", "concept": "Order"}]}]}
+        nested = vh.hint_for(_diag("json_schema_required", "$.flows[0].steps[0].then[0]", "required property 'value' not found"), model)
+        self.assertIn("required 'value' is missing", nested)
+        self.assertIn('"type": "set", "value"', nested)
+        plain = vh.hint_for(_diag("json_schema_additionalproperties", "$.flows[0].steps[1]",
+                                  "property 'concept' is not defined in the schema"), model)
+        self.assertIn("use 'scope'", plain)  # a type with no byType entry still gets the whole-table behaviour
+        self.assertIn("createConcept", plain)
+        self.assertIn("use 'createConcept'", vh.hint_for(_diag(
+            "json_schema_enum", "$.flows[0].steps[0].then[0].type", "does not have a value in the enumeration []"),
+            {"flows": [{"steps": [{"type": "branch", "then": [{"type": "saveConcept"}]}]}]}))
+
     def test_unknown_path_has_no_generic_hint(self):
         self.assertIsNone(vh.hint_for(_diag("json_schema_additionalproperties", "$.nope[0]", "property 'x' is not defined")))
 

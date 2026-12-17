@@ -75,7 +75,26 @@
       "path": "$.flows[].steps[]",
       "keyAliases": { "concept": "scope" },
       "example": { "type": "createConcept", "scope": "Order" },
-      "note": "scope names the concept a createConcept/updateConcept step writes."
+      "note": "scope names the concept a createConcept/updateConcept step writes.",
+      "byType": {
+        "set": {
+          "label": "set step",
+          "canonicalKeys": ["name", "type", "value", "output"],
+          "example": { "type": "set", "value": "$input.amount", "output": "total" },
+          "note": "a set step assigns ONE expression (value) to a state name (output); it never edits a stored record. To change fields of a stored record use an updateConcept step: {\"type\": \"updateConcept\", \"scope\": \"ExpenseRequest\", \"id\": \"$input.id\", \"set\": {\"status\": \"Approved\"}}."
+        },
+        "invariantCheck": {
+          "label": "invariantCheck step",
+          "canonicalKeys": ["name", "type", "scope", "invariants", "checkpoint"],
+          "example": { "type": "invariantCheck", "scope": "ExpenseRequest", "invariants": ["LargeNeedsApproval"] },
+          "note": "invariants[] names rules declared under concepts[].invariants; there is no inline expression key. Declare the rule on the concept, or guard with a branch step ({\"type\": \"branch\", \"condition\": \"$existing.status == 'Submitted'\", \"then\": [...]})."
+        },
+        "updateConcept": {
+          "label": "updateConcept step",
+          "example": { "type": "updateConcept", "scope": "ExpenseRequest", "id": "$input.id", "set": { "status": "Approved" }, "output": "saved" },
+          "note": "id = the row to change, set = the fields to change (field name to a literal or a $ref); or input = the state name of a whole record."
+        }
+      }
     }
   ]
 }
