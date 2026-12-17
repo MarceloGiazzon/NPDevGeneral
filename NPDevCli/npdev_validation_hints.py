@@ -250,6 +250,43 @@ def hint_for(diagnostic: dict, model: dict | None = None, *, example: bool = Tru
     return None
 
 
+_ONEOF_NO_MATCH = re.compile(r"must be valid to one and only one schema, but 0 are valid")
+
+
+def drop_oneof_noise(report: dict) -> int:
+    """Remove the two generic lines a `oneOf` (step object | compact string) adds when the object alternative has its own,
+    specific errors: 'must be valid to one and only one schema, but 0 are valid' and the string alternative's 'object found,
+    string expected'. They carry no fix and were 26 of 56 flow-step error lines in the expense-approval runs (c4-1, c5-1).
+    Kept when nothing more specific is reported at or below that path. Returns how many were removed; `summary.errors` follows."""
+    diagnostics = report.get("diagnostics")
+    if not isinstance(diagnostics, list):
+        return 0
+    items = [d for d in diagnostics if isinstance(d, dict)]
+    wrapped = {str(d.get("path", "")) for d in items
+               if d.get("code") == "json_schema_oneof" and _ONEOF_NO_MATCH.search(str(d.get("message", "")))}
+
+    def noise(d: dict, at: str) -> bool:
+        return str(d.get("path", "")) == at and (d.get("code") == "json_schema_oneof" or (
+            d.get("code") == "json_schema_type" and "object found, string expected" in str(d.get("message", ""))))
+
+    drop: set[int] = set()
+    for at in wrapped:
+        specific = any(
+            d.get("severity", "error") == "error" and not noise(d, at)
+            and (str(d.get("path", "")) == at or str(d.get("path", "")).startswith((at + ".", at + "[")))
+            for d in items)
+        if specific:
+            drop.update(id(d) for d in items if noise(d, at))
+    if not drop:
+        return 0
+    removed = sum(1 for d in items if id(d) in drop and d.get("severity", "error") == "error")
+    report["diagnostics"] = [d for d in diagnostics if id(d) not in drop]
+    summary = report.get("summary")
+    if isinstance(summary, dict) and isinstance(summary.get("errors"), int):
+        summary["errors"] = max(0, summary["errors"] - removed)
+    return len(drop)
+
+
 def add_hints(report: dict, model: dict | None = None) -> dict:
     """Set diagnostic["hint"] on every diagnostic that has one. Several schema errors on one object
     repeat the same example, so only the first hint per path carries it; identical hints collapse."""

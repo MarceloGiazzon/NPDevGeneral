@@ -10851,11 +10851,12 @@ def run_validate_semantic(model_path: Path, report_out: Path | None, *, quiet: b
             model_doc = read_json(model)
         except (OSError, ValueError):
             model_doc = None
+        dropped = npdev_validation_hints.drop_oneof_noise(report)
         npdev_validation_hints.add_hints(report, model_doc)
         auto_fixable = _auto_fixable(report, model_doc, model)
         if auto_fixable:
             report["autoFixable"] = auto_fixable
-        if written_report and (auto_fixable or any(
+        if written_report and (dropped or auto_fixable or any(
                 "hint" in d for d in report.get("diagnostics") or [] if isinstance(d, dict))):
             written_report.write_text(json.dumps(report, indent=2), encoding="utf-8")
 

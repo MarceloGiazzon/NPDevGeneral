@@ -173,3 +173,57 @@ class GenericHintTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneOfNoiseTests(unittest.TestCase):
+    """The step | compact-string `oneOf` adds two lines with no fix (real shapes, expense-approval run c5-1)."""
+
+    ONEOF = "must be valid to one and only one schema, but 0 are valid"
+
+    def _d(self, code, path, message, severity="error"):
+        return {"code": code, "path": path, "severity": severity, "message": f"{path}: {message}"}
+
+    def _wrapped(self, path):
+        return [self._d("json_schema_oneof", path, self.ONEOF), self._d("json_schema_type", path, "object found, string expected")]
+
+    def test_wrapper_lines_go_when_the_object_alternative_has_its_own_error(self):
+        path = "$.flows[1].steps[1]"
+        report = {"summary": {"errors": 4, "warnings": 0}, "diagnostics": self._wrapped(path) + [
+            self._d("json_schema_additionalproperties", path, "property 'expr' is not defined"),
+            self._d("json_schema_required", path, "required property 'scope' not found")]}
+        self.assertEqual(vh.drop_oneof_noise(report), 2)
+        self.assertEqual([d["code"] for d in report["diagnostics"]], ["json_schema_additionalproperties", "json_schema_required"])
+        self.assertEqual(report["summary"], {"errors": 2, "warnings": 0})
+
+    def test_an_error_below_the_step_counts_as_specific(self):
+        path = "$.flows[0].steps[2]"
+        report = {"summary": {"errors": 3}, "diagnostics": self._wrapped(path) + [
+            self._d("json_schema_type", path + ".from", "object found, string expected")]}
+        self.assertEqual(vh.drop_oneof_noise(report), 2)
+        self.assertEqual([d["path"] for d in report["diagnostics"]], [path + ".from"])
+        self.assertEqual(report["summary"]["errors"], 1)
+
+    def test_nothing_is_dropped_when_the_wrapper_is_all_there_is(self):
+        report = {"summary": {"errors": 2}, "diagnostics": self._wrapped("$.flows[0].steps[0]")}
+        self.assertEqual(vh.drop_oneof_noise(report), 0)
+        self.assertEqual(len(report["diagnostics"]), 2)
+        self.assertEqual(report["summary"]["errors"], 2)
+
+    def test_errors_of_other_steps_do_not_justify_dropping(self):
+        report = {"summary": {"errors": 3}, "diagnostics": self._wrapped("$.flows[0].steps[1]") + [
+            self._d("json_schema_required", "$.flows[0].steps[10]", "required property 'value' not found")]}
+        self.assertEqual(vh.drop_oneof_noise(report), 0)  # steps[10] is not below steps[1]
+        self.assertEqual(len(report["diagnostics"]), 3)
+
+    def test_other_oneof_messages_and_type_errors_are_untouched(self):
+        path = "$.concepts[0].ui"
+        report = {"summary": {"errors": 3}, "diagnostics": [
+            self._d("json_schema_oneof", path, "must be valid to one and only one schema, but 2 are valid"),
+            self._d("json_schema_type", path + ".listColumn", "array found, boolean expected"),
+            self._d("json_schema_required", path, "required property 'x' not found")]}
+        self.assertEqual(vh.drop_oneof_noise(report), 0)
+        self.assertEqual(len(report["diagnostics"]), 3)
+
+    def test_a_report_without_diagnostics_is_fine(self):
+        self.assertEqual(vh.drop_oneof_noise({}), 0)
+        self.assertEqual(vh.drop_oneof_noise({"diagnostics": None}), 0)
