@@ -84,4 +84,5 @@ you already use, with no key to set up. (Or set up an AI key in **Settings › A
 
 - **Activity**: every app on this computer at a glance.
 - **My apps › Share**: give your app an address other people can open.
+- **My apps › Publish online**: put it online on Render and Neon from this window, on their free plans.
 - [The NPDev Manager, in plain words](MANAGER_GUIDE.md): what every place and every word in the Manager means.

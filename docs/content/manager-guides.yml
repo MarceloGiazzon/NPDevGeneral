@@ -273,8 +273,10 @@ guides:
           en: |
             - {place:activity}: every app on this computer at a glance.
             - {screen:apps/hosting}: give your app an address other people can open.
+            - {screen:apps/cloud}: put it online on Render and Neon from this window, on their free plans.
             - {guide:guide}: what every place and every word in the Manager means.
           pt: |
             - {place:activity}: todos os apps deste computador, num relance.
             - {screen:apps/hosting}: dê ao seu app um endereço que outras pessoas possam abrir.
+            - {screen:apps/cloud}: coloque-o na internet no Render e no Neon, sem sair desta janela, nos planos gratuitos.
             - {guide:guide}: o que significa cada lugar e cada palavra do Manager.

@@ -87,4 +87,5 @@ que você já usa, sem chave para configurar. (Ou configure uma chave de IA em *
 
 - **Atividade**: todos os apps deste computador, num relance.
 - **Meus apps › Compartilhar**: dê ao seu app um endereço que outras pessoas possam abrir.
+- **Meus apps › Publicar na nuvem**: coloque-o na internet no Render e no Neon, sem sair desta janela, nos planos gratuitos.
 - [O NPDev Manager, em palavras simples](MANAGER_GUIDE.pt.md): o que significa cada lugar e cada palavra do Manager.
