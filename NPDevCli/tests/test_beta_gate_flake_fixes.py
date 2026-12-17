@@ -202,7 +202,15 @@ class StaleReportCheckOrderTest(unittest.TestCase):
     def test_the_legacy_chain_runs_the_stale_check_after_its_last_producer(self):
         source = LEGACY_CHAIN.read_text(encoding="utf-8")
         self.assertIn("run-stale-report-check.ps1", source)
-        self.assertGreater(source.index("run-stale-report-check.ps1"), source.index("run-report-provenance-tests.ps1"))
+        # The schema-validation pass is the last producer of a required report; the stale check judges them all.
+        self.assertGreater(source.index("run-stale-report-check.ps1"), source.index('name = "report-schema-validation-final"'))
+
+    def test_the_provenance_test_runs_after_the_stale_check_whose_report_it_requires(self):
+        # run-report-provenance-tests.ps1 throws for a required report without a contentSha256, and that hash exists only
+        # once the file does. The chain stops at the first failed gate, so the provenance test placed BEFORE the stale
+        # check could never pass on a fresh checkout (2026-12-17 ai-beta-gate run: "missing contentSha256 ... stale-report-check").
+        source = LEGACY_CHAIN.read_text(encoding="utf-8")
+        self.assertLess(source.index("run-stale-report-check.ps1"), source.index("run-report-provenance-tests.ps1"))
 
 
 @unittest.skipUnless(PWSH, "pwsh is required")

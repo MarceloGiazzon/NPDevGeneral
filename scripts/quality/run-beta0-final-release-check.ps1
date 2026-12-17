@@ -158,10 +158,14 @@ $orderedGates = @(
     [pscustomobject]@{ name = "final-regression-coverage-audit-tests"; command = "scripts/quality/run-final-regression-coverage-audit-tests.ps1" },
     [pscustomobject]@{ name = "final-regression-coverage-audit"; command = "scripts/quality/run-final-regression-coverage-audit.ps1" },
     [pscustomobject]@{ name = "report-schema-validation-final"; command = "scripts/quality/run-report-schema-validation.ps1" },
-    [pscustomobject]@{ name = "report-provenance-tests"; command = "scripts/quality/run-report-provenance-tests.ps1" },
-    # Last of the producers: it judges the age of every required report, so it must run after all of them (REG-356 2a;
+    # Last of the report producers: it judges the age of every required report, so it must run after all of them (REG-356 2a;
     # run-expanded-beta0-evidence.ps1 used to write it mid-chain and measured reports the chain had not regenerated yet).
-    [pscustomobject]@{ name = "stale-report-check"; command = "scripts/quality/run-stale-report-check.ps1" }
+    # It runs BEFORE the provenance test, which needs this report on disk (it throws for any required report without a
+    # contentSha256, and that hash exists only once the file does) and is itself skipped by the stale check. The other
+    # order can never pass on a fresh checkout: the chain stops at the first failed gate, so the provenance test fails for
+    # a report the next gate would have written (the 2026-12-17 ai-beta-gate run).
+    [pscustomobject]@{ name = "stale-report-check"; command = "scripts/quality/run-stale-report-check.ps1" },
+    [pscustomobject]@{ name = "report-provenance-tests"; command = "scripts/quality/run-report-provenance-tests.ps1" }
 )
 
 try {
