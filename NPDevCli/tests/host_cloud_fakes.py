@@ -15,11 +15,16 @@ from __future__ import annotations
 import datetime
 import itertools
 import json
+import os
 import re
 import secrets
+import shutil
+import stat
+import subprocess
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 from host_cloud_contract import Contract, Operation
@@ -419,13 +424,17 @@ class FakeNeon(FakeProvider):
 class FakeGitHub(FakeProvider):
     provider = "github"
 
-    def __init__(self, token: str = "test-token", *, scopes: tuple[str, ...] = ("public_repo",), login: str = "octo-test") -> None:
+    def __init__(self, token: str = "test-token", *, scopes: tuple[str, ...] = ("public_repo",), login: str = "octo-test",
+                 git_root: Path | None = None) -> None:
         super().__init__(token)
         self.scopes = set(scopes)             # a CLASSIC token's scopes: public_repo / repo / delete_repo
         self.login = login
         self.repos: dict[str, dict] = {}
+        self.git_root = git_root              # when given, every created repository is a real BARE repository there: `git push` works offline
 
     def remote_url(self, owner: str, name: str) -> str:
+        if self.git_root is not None:
+            return str(Path(self.git_root) / owner / f"{name}.git")
         return f"https://github.example.invalid/{owner}/{name}.git"
 
     def _owner(self) -> dict:
@@ -464,6 +473,10 @@ class FakeGitHub(FakeProvider):
         record = {"id": len(self.repos) + 1, "owner": self.login, "name": body["name"], "private": private,
                   "description": body.get("description") or "", "created_at": self.iso()}
         self.repos[full] = record
+        if self.git_root is not None:
+            target = Path(self.remote_url(self.login, body["name"]))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["git", "init", "--bare", "-q", str(target)], check=True, capture_output=True)
         return 201, self._repo(record)
 
     def op_repos_get(self, params, query, body):
@@ -479,4 +492,9 @@ class FakeGitHub(FakeProvider):
         if "delete_repo" not in self.scopes:
             raise Reply(403, "Must have admin rights to Repository (the token needs the delete_repo scope).")
         del self.repos[full]
+        if self.git_root is not None:
+            def writable(function, path, _info):       # git objects are read-only files; Windows will not delete them otherwise
+                os.chmod(path, stat.S_IWRITE)
+                function(path)
+            shutil.rmtree(self.remote_url(params["owner"], params["repo"]), onerror=writable)
         return 204, None

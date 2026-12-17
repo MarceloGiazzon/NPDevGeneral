@@ -15499,6 +15499,11 @@ def run_host_deploy(args: argparse.Namespace) -> int:
         # OPS-9: the vps target ships the built app over SSH; it has no host.definition.json step.
         return _run_host_deploy_vps(args, app_dir)
 
+    if getattr(args, "api", False):
+        # Render + Neon by their APIs (docs/HOSTING.md): tokens come from the environment, the logic is in npdev_host_cloud_deploy.
+        import npdev_host_cloud_cli
+        return npdev_host_cloud_cli.run_api(args, app_dir)
+
     definition = npdev_host.read_definition(app_dir)
     if definition is None:
         raise CliError(f"no host.definition.json for {app_dir} -- run `npdev host plan` first. "
@@ -18457,7 +18462,25 @@ def build_parser() -> argparse.ArgumentParser:
     host_deploy.add_argument("--acme-email", dest="acme_email", default=None,
                              help="--ssh only: e-mail for the Let's Encrypt registration.")
     host_deploy.add_argument("--dry-run", dest="dry_run", action="store_true",
-                             help="--ssh only: print what would be shipped and run; touch nothing.")
+                             help="--ssh or --api: print what would be shipped/created and run; touch nothing, contact nothing.")
+    host_deploy.add_argument("--api", action="store_true",
+                             help="publish to Render (the web service) and Neon (the Postgres) through their APIs. Keys come from the "
+                                  "environment: NPDEV_RENDER_API_KEY, NPDEV_NEON_API_KEY and, to let NPDev create the repository, "
+                                  "NPDEV_GITHUB_TOKEN.")
+    host_deploy.add_argument("--action", choices=["deploy", "status", "suspend", "resume", "destroy"], default="deploy",
+                             help="--api only: what to do (default deploy; destroy needs --confirm-name).")
+    host_deploy.add_argument("--repo", default=None,
+                             help="--api only, path A: the address of an EMPTY repository you own; NPDev pushes the code there with the git login you already have.")
+    host_deploy.add_argument("--github-repo", dest="github_repo", default=None,
+                             help="--api only, path B: the name of the repository NPDev creates on GitHub (default: the app's name).")
+    host_deploy.add_argument("--public", action="store_true", help="--api only, path B: create a public repository (default private).")
+    host_deploy.add_argument("--out", default=None, help="--api only: the folder of the export (default: <app>-deploy next to the app).")
+    host_deploy.add_argument("--workspace", default=None, help="--api only: the Render workspace id, when the key sees more than one.")
+    host_deploy.add_argument("--region", default=None, help="--api only: the Render region (default oregon).")
+    host_deploy.add_argument("--keep-on-failure", dest="keep_on_failure", action="store_true",
+                             help="--api only: when a step fails, keep what was already created (default: undo it).")
+    host_deploy.add_argument("--confirm-name", dest="confirm_name", default=None,
+                             help="--api --action destroy: the app's name typed back, to confirm the deletion.")
 
     host_export = host_sub.add_parser("export",
         help="Write a clean deploy tree (code, Gradle wrapper, libs/npdev-runtime, npdev-generated, "

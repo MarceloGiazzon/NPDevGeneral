@@ -230,6 +230,15 @@ class NeonClient(ApiClient):
     def get_project(self, project_id: str) -> dict:
         return self.request("GET", f"/projects/{urllib.parse.quote(project_id, safe='')}", ok=(200,))[1]["project"]
 
+    def connection_parameters(self, project_id: str, *, database: str = "neondb", role: str = "neondb_owner") -> dict[str, str]:
+        """The database's host, name, role and password, read back from Neon (it keeps the password), so a run that lost them can go on."""
+        _, reply = self.request("GET", f"/projects/{urllib.parse.quote(project_id, safe='')}/connection_uri",
+                                query={"database_name": database, "role_name": role, "pooled": "false"}, ok=(200,))
+        parsed = urllib.parse.urlparse(reply["uri"])
+        password = urllib.parse.unquote(parsed.password or "")
+        self._known = (*self._known, password)
+        return {"host": parsed.hostname or "", "database": parsed.path.lstrip("/"), "role": urllib.parse.unquote(parsed.username or ""), "password": password}
+
     def delete_project(self, project_id: str) -> None:
         self.request("DELETE", f"/projects/{urllib.parse.quote(project_id, safe='')}", ok=(200,))
 
