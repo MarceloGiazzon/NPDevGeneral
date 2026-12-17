@@ -1,0 +1,56 @@
+{
+  "render": {
+    "url": "https://api-docs.render.com/v1.0/openapi/render-public-api-1.json",
+    "retrievedAt": "2026-12-17T10:31:36Z",
+    "fullDocumentSha256": "b6ba35a3010df466ba3678d4022ec6f1c92912f75a38096b69485a586d422048",
+    "fullDocumentBytes": 523123,
+    "specVersion": "1.0.0",
+    "operations": [
+      "GET /owners",
+      "GET /services",
+      "POST /services",
+      "GET /services/{serviceId}",
+      "PATCH /services/{serviceId}",
+      "DELETE /services/{serviceId}",
+      "POST /services/{serviceId}/suspend",
+      "POST /services/{serviceId}/resume",
+      "GET /services/{serviceId}/env-vars",
+      "PUT /services/{serviceId}/env-vars",
+      "GET /services/{serviceId}/deploys",
+      "POST /services/{serviceId}/deploys",
+      "GET /services/{serviceId}/deploys/{deployId}"
+    ],
+    "frozenBytes": 83450
+  },
+  "neon": {
+    "url": "https://neon.com/api_spec/release/v2.json",
+    "retrievedAt": "2026-12-17T10:31:36Z",
+    "fullDocumentSha256": "7fb2c55b2f0b921d4bb0ab39d2ac50e1432807693216eaf3a99c58378872799e",
+    "fullDocumentBytes": 964835,
+    "specVersion": "v2",
+    "operations": [
+      "GET /projects",
+      "POST /projects",
+      "GET /projects/{project_id}",
+      "DELETE /projects/{project_id}",
+      "POST /projects/{project_id}/recover",
+      "GET /projects/{project_id}/connection_uri",
+      "GET /projects/{project_id}/operations/{operation_id}"
+    ],
+    "frozenBytes": 78570
+  },
+  "github": {
+    "url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
+    "retrievedAt": "2026-12-17T10:31:36Z",
+    "fullDocumentSha256": "95d7f839c076b8cf60aff9b9718b5b0f9c8103a6f9c2bc406dcf7668db12223d",
+    "fullDocumentBytes": 14680193,
+    "specVersion": "1.1.4",
+    "operations": [
+      "GET /user",
+      "POST /user/repos",
+      "GET /repos/{owner}/{repo}",
+      "DELETE /repos/{owner}/{repo}"
+    ],
+    "frozenBytes": 76460
+  }
+}

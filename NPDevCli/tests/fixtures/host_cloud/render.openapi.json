@@ -1,0 +1,3456 @@
+{
+ "components": {
+  "parameters": {
+   "createdAfterParam": {
+    "description": "Filter for resources created after a certain time (specified as an ISO 8601 timestamp)",
+    "in": "query",
+    "name": "createdAfter",
+    "required": false,
+    "schema": {
+     "format": "date-time",
+     "type": "string"
+    }
+   },
+   "createdBeforeParam": {
+    "description": "Filter for resources created before a certain time (specified as an ISO 8601 timestamp)",
+    "in": "query",
+    "name": "createdBefore",
+    "required": false,
+    "schema": {
+     "format": "date-time",
+     "type": "string"
+    }
+   },
+   "cursorParam": {
+    "description": "The position in the result list to start from when fetching paginated results. For details, see [Pagination](https://api-docs.render.com/reference/pagination).",
+    "in": "query",
+    "name": "cursor",
+    "required": false,
+    "schema": {
+     "type": "string"
+    }
+   },
+   "deployIdParam": {
+    "description": "The ID of the deploy",
+    "in": "path",
+    "name": "deployId",
+    "required": true,
+    "schema": {
+     "type": "string"
+    }
+   },
+   "envParam": {
+    "deprecated": true,
+    "description": "Filter for environments (runtimes) of services (deprecated; use `runtime` instead)",
+    "explode": false,
+    "in": "query",
+    "name": "env",
+    "required": false,
+    "schema": {
+     "items": {
+      "$ref": "#/components/schemas/serviceRuntime"
+     },
+     "type": "array"
+    },
+    "style": "form"
+   },
+   "environmentIdParam": {
+    "description": "Filter for resources that belong to an environment",
+    "explode": false,
+    "in": "query",
+    "name": "environmentId",
+    "required": false,
+    "schema": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "style": "form"
+   },
+   "includePreviewsParam": {
+    "description": "Include previews in the response",
+    "in": "query",
+    "name": "includePreviews",
+    "required": false,
+    "schema": {
+     "default": true,
+     "type": "boolean"
+    }
+   },
+   "limitParam": {
+    "description": "The maximum number of items to return. For details, see [Pagination](https://api-docs.render.com/reference/pagination).",
+    "in": "query",
+    "name": "limit",
+    "required": false,
+    "schema": {
+     "default": 20,
+     "description": "Defaults to 20",
+     "maximum": 100,
+     "minimum": 1,
+     "type": "integer"
+    }
+   },
+   "nameParam": {
+    "description": "Filter by name",
+    "explode": false,
+    "in": "query",
+    "name": "name",
+    "required": false,
+    "schema": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "style": "form"
+   },
+   "ownerIdParam": {
+    "description": "The ID of the workspaces to return resources for",
+    "explode": false,
+    "in": "query",
+    "name": "ownerId",
+    "required": false,
+    "schema": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "style": "form"
+   },
+   "regionParam": {
+    "description": "Filter by resource region",
+    "explode": false,
+    "in": "query",
+    "name": "region",
+    "required": false,
+    "schema": {
+     "items": {
+      "$ref": "#/components/schemas/region"
+     },
+     "type": "array"
+    },
+    "style": "form"
+   },
+   "serviceIdParam": {
+    "description": "The ID of the service",
+    "in": "path",
+    "name": "serviceId",
+    "required": true,
+    "schema": {
+     "type": "string"
+    }
+   },
+   "serviceTypeParam": {
+    "description": "Filter for types of services",
+    "explode": false,
+    "in": "query",
+    "name": "type",
+    "required": false,
+    "schema": {
+     "items": {
+      "$ref": "#/components/schemas/serviceType"
+     },
+     "type": "array"
+    },
+    "style": "form"
+   },
+   "suspendedParam": {
+    "description": "Filter resources based on whether they're suspended or not suspended",
+    "explode": false,
+    "in": "query",
+    "name": "suspended",
+    "required": false,
+    "schema": {
+     "items": {
+      "enum": [
+       "suspended",
+       "not_suspended"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "style": "form"
+   },
+   "updatedAfterParam": {
+    "description": "Filter for resources updated after a certain time (specified as an ISO 8601 timestamp)",
+    "in": "query",
+    "name": "updatedAfter",
+    "required": false,
+    "schema": {
+     "format": "date-time",
+     "type": "string"
+    }
+   },
+   "updatedBeforeParam": {
+    "description": "Filter for resources updated before a certain time (specified as an ISO 8601 timestamp)",
+    "in": "query",
+    "name": "updatedBefore",
+    "required": false,
+    "schema": {
+     "format": "date-time",
+     "type": "string"
+    }
+   }
+  },
+  "responses": {
+   "400BadRequest": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "The request could not be understood by the server."
+   },
+   "401Unauthorized": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "Authorization information is missing or invalid."
+   },
+   "402PaymentRequired": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "You must enter payment information to perform this request."
+   },
+   "403Forbidden": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "You do not have permissions for the requested resource. If a scoped API token does not satisfy the endpoint's minimum scope requirements, the response has code insufficient_token_scope and its message lists all minimum required scopes. Broader scopes that include their permissions also satisfy the requirements. Passing this check does not guarantee access to the requested resource or to conditional operations."
+   },
+   "404NotFound": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "Unable to find the requested resource."
+   },
+   "406NotAcceptable": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "Unable to generate preferred media types as specified by Accept request header."
+   },
+   "409Conflict": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "The current state of the resource conflicts with this request."
+   },
+   "410Gone": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "The requested resource is no longer available."
+   },
+   "429RateLimit": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "Rate limit has been surpassed.\n\nRate-limited endpoints also return `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` on successful responses so clients can track their remaining quota.\n",
+    "headers": {
+     "RateLimit-Limit": {
+      "description": "Maximum number of requests allowed in the current window.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     "RateLimit-Remaining": {
+      "description": "Number of requests remaining in the current window. `0` when the request rate limit is exceeded; may be nonzero for capacity limits or temporary conflicts.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     "RateLimit-Reset": {
+      "description": "Seconds until the current rate limit window resets.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     "Retry-After": {
+      "description": "Seconds to wait before retrying the request.",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    }
+   },
+   "500InternalServerError": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "An unexpected server error has occurred."
+   },
+   "503ServiceUnavailable": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/error"
+      }
+     }
+    },
+    "description": "Server currently unavailable."
+   }
+  },
+  "schemas": {
+   "DeployMode": {
+    "default": "build_and_deploy",
+    "description": "Controls deployment behavior when triggering a deploy.\n\n- `deploy_only`: Deploy the last successful build without rebuilding (minimizes downtime)\n- `build_and_deploy`: Build new code and deploy it (default behavior when not specified)\n\n**Note:** `deployMode` cannot be combined with `buildId`. `deploy_only` cannot be combined with\n`commitId`, `imageUrl`, or `clearCache`, as those are build related fields.\n",
+    "enum": [
+     "deploy_only",
+     "build_and_deploy"
+    ],
+    "type": "string"
+   },
+   "autoDeploy": {
+    "default": "yes",
+    "deprecated": true,
+    "description": "Deprecated: use `autoDeployTrigger` instead. You can't set both `autoDeploy` and `autoDeployTrigger` in the same request.\n\n- `yes` is equivalent to `autoDeployTrigger: commit`.\n- `no` is equivalent to `autoDeployTrigger: off`.\n",
+    "enum": [
+     "yes",
+     "no"
+    ],
+    "type": "string"
+   },
+   "backgroundWorkerDetails": {
+    "properties": {
+     "autoscaling": {
+      "properties": {
+       "criteria": {
+        "properties": {
+         "cpu": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         },
+         "memory": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "cpu",
+         "memory"
+        ],
+        "type": "object"
+       },
+       "enabled": {
+        "default": false,
+        "type": "boolean"
+       },
+       "max": {
+        "description": "The maximum number of instances for the service",
+        "type": "integer"
+       },
+       "min": {
+        "description": "The minimum number of instances for the service",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "enabled",
+       "min",
+       "max",
+       "criteria"
+      ],
+      "type": "object"
+     },
+     "buildPlan": {
+      "$ref": "#/components/schemas/buildPlan"
+     },
+     "disk": {
+      "$ref": "#/components/schemas/webServiceDetails/properties/disk"
+     },
+     "env": {
+      "$ref": "#/components/schemas/serviceEnv"
+     },
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetails"
+     },
+     "maxShutdownDelaySeconds": {
+      "$ref": "#/components/schemas/maxShutdownDelaySeconds"
+     },
+     "numInstances": {
+      "description": "For a *manually* scaled service, this is the number of instances the service is scaled to. DOES NOT indicate the number of running instances for an *autoscaled* service.",
+      "type": "integer"
+     },
+     "parentServer": {
+      "$ref": "#/components/schemas/resource"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/plan"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "region": {
+      "$ref": "#/components/schemas/region"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime"
+     },
+     "sshAddress": {
+      "$ref": "#/components/schemas/sshAddress"
+     }
+    },
+    "required": [
+     "env",
+     "runtime",
+     "envSpecificDetails",
+     "plan",
+     "region",
+     "numInstances",
+     "buildPlan"
+    ],
+    "type": "object"
+   },
+   "backgroundWorkerDetailsPATCH": {
+    "properties": {
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetailsPATCH"
+     },
+     "maxShutdownDelaySeconds": {
+      "$ref": "#/components/schemas/maxShutdownDelaySeconds"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/paidPlan"
+     },
+     "preDeployCommand": {
+      "type": "string"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime"
+     }
+    },
+    "type": "object"
+   },
+   "backgroundWorkerDetailsPOST": {
+    "properties": {
+     "autoscaling": {
+      "properties": {
+       "criteria": {
+        "properties": {
+         "cpu": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         },
+         "memory": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "cpu",
+         "memory"
+        ],
+        "type": "object"
+       },
+       "enabled": {
+        "default": false,
+        "type": "boolean"
+       },
+       "max": {
+        "description": "The maximum number of instances for the service",
+        "type": "integer"
+       },
+       "min": {
+        "description": "The minimum number of instances for the service",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "enabled",
+       "min",
+       "max",
+       "criteria"
+      ],
+      "type": "object"
+     },
+     "buildSourceId": {
+      "type": "string"
+     },
+     "disk": {
+      "$ref": "#/components/schemas/serviceDisk"
+     },
+     "env": {
+      "$ref": "#/components/schemas/serviceEnv"
+     },
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetailsPOST"
+     },
+     "maxShutdownDelaySeconds": {
+      "$ref": "#/components/schemas/maxShutdownDelaySeconds"
+     },
+     "numInstances": {
+      "default": 1,
+      "description": "Defaults to 1",
+      "minimum": 1,
+      "type": "integer"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/paidPlan"
+     },
+     "preDeployCommand": {
+      "type": "string"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "region": {
+      "$ref": "#/components/schemas/region"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime",
+      "description": "Required unless `buildSourceId` is set, since the build source provides its own runtime.",
+      "x-go-type-skip-optional-pointer": true
+     }
+    },
+    "type": "object"
+   },
+   "buildFilter": {
+    "properties": {
+     "ignoredPaths": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "paths": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "paths",
+     "ignoredPaths"
+    ],
+    "type": "object"
+   },
+   "buildPlan": {
+    "default": "starter",
+    "enum": [
+     "starter",
+     "performance"
+    ],
+    "type": "string"
+   },
+   "cache": {
+    "properties": {
+     "profile": {
+      "default": "no-cache",
+      "enum": [
+       "no-cache",
+       "origin-controlled",
+       "origin-controlled-all"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "profile"
+    ],
+    "type": "object"
+   },
+   "cidrBlockAndDescription": {
+    "properties": {
+     "cidrBlock": {
+      "type": "string"
+     },
+     "description": {
+      "description": "User-provided description of the CIDR block",
+      "type": "string"
+     }
+    },
+    "required": [
+     "cidrBlock",
+     "description"
+    ],
+    "type": "object"
+   },
+   "cronJobDetails": {
+    "properties": {
+     "buildPlan": {
+      "$ref": "#/components/schemas/buildPlan"
+     },
+     "env": {
+      "$ref": "#/components/schemas/serviceEnv"
+     },
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetails"
+     },
+     "lastSuccessfulRunAt": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/plan"
+     },
+     "region": {
+      "$ref": "#/components/schemas/region"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime"
+     },
+     "schedule": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "env",
+     "runtime",
+     "envSpecificDetails",
+     "plan",
+     "region",
+     "schedule",
+     "buildPlan"
+    ],
+    "type": "object"
+   },
+   "cronJobDetailsPATCH": {
+    "properties": {
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetailsPATCH"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/paidPlan"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime"
+     },
+     "schedule": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "cronJobDetailsPOST": {
+    "properties": {
+     "buildSourceId": {
+      "type": "string"
+     },
+     "env": {
+      "$ref": "#/components/schemas/serviceEnv"
+     },
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetails"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/paidPlan"
+     },
+     "region": {
+      "$ref": "#/components/schemas/region"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime",
+      "description": "Required unless `buildSourceId` is set, since the build source provides its own runtime.",
+      "x-go-type-skip-optional-pointer": true
+     },
+     "schedule": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "schedule"
+    ],
+    "type": "object"
+   },
+   "cursor": {
+    "type": "string"
+   },
+   "deploy": {
+    "properties": {
+     "buildId": {
+      "description": "The ID of the build this deploy shipped. Only present for deploys of a build from a Build Source.",
+      "type": "string"
+     },
+     "commit": {
+      "properties": {
+       "createdAt": {
+        "format": "date-time",
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "createdAt": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "finishedAt": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "image": {
+      "description": "Image information used when creating the deploy. Not present for Git-backed deploys",
+      "properties": {
+       "ref": {
+        "description": "Image reference used when creating the deploy",
+        "type": "string"
+       },
+       "registryCredential": {
+        "description": "Name of credential used to pull the image, if provided",
+        "type": "string"
+       },
+       "sha": {
+        "description": "SHA that the image reference was resolved to when creating the deploy",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "startedAt": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "status": {
+      "$ref": "#/components/schemas/deployStatus"
+     },
+     "trigger": {
+      "enum": [
+       "api",
+       "blueprint_sync",
+       "deploy_hook",
+       "deployed_by_render",
+       "manual",
+       "other",
+       "new_commit",
+       "rollback",
+       "service_resumed",
+       "service_updated"
+      ],
+      "type": "string"
+     },
+     "updatedAt": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   },
+   "deployList": {
+    "items": {
+     "$ref": "#/components/schemas/deployWithCursor"
+    },
+    "type": "array"
+   },
+   "deployStatus": {
+    "enum": [
+     "created",
+     "queued",
+     "build_in_progress",
+     "update_in_progress",
+     "live",
+     "deactivated",
+     "build_failed",
+     "update_failed",
+     "canceled",
+     "pre_deploy_in_progress",
+     "pre_deploy_failed"
+    ],
+    "type": "string"
+   },
+   "deployWithCursor": {
+    "properties": {
+     "cursor": {
+      "$ref": "#/components/schemas/cursor"
+     },
+     "deploy": {
+      "$ref": "#/components/schemas/deploy"
+     }
+    },
+    "type": "object"
+   },
+   "dockerDetails": {
+    "properties": {
+     "dockerCommand": {
+      "type": "string"
+     },
+     "dockerContext": {
+      "type": "string"
+     },
+     "dockerfilePath": {
+      "type": "string"
+     },
+     "preDeployCommand": {
+      "type": "string"
+     },
+     "registryCredential": {
+      "$ref": "#/components/schemas/registryCredential"
+     }
+    },
+    "required": [
+     "dockerCommand",
+     "dockerContext",
+     "dockerfilePath"
+    ],
+    "type": "object"
+   },
+   "dockerDetailsPATCH": {
+    "properties": {
+     "dockerCommand": {
+      "type": "string"
+     },
+     "dockerContext": {
+      "type": "string"
+     },
+     "dockerfilePath": {
+      "type": "string"
+     },
+     "registryCredentialId": {
+      "description": "Optional reference to the registry credential for this build. Omit the field to leave the stored credential unchanged; send an empty string to clear it.",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "dockerDetailsPOST": {
+    "properties": {
+     "dockerCommand": {
+      "type": "string"
+     },
+     "dockerContext": {
+      "type": "string"
+     },
+     "dockerfilePath": {
+      "description": "Defaults to \"./Dockerfile\"",
+      "type": "string"
+     },
+     "registryCredentialId": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "envSpecificDetails": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/dockerDetails"
+     },
+     {
+      "$ref": "#/components/schemas/nativeEnvironmentDetails"
+     }
+    ]
+   },
+   "envSpecificDetailsPATCH": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/dockerDetailsPATCH"
+     },
+     {
+      "$ref": "#/components/schemas/nativeEnvironmentDetailsPATCH"
+     }
+    ]
+   },
+   "envSpecificDetailsPOST": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/dockerDetailsPOST"
+     },
+     {
+      "$ref": "#/components/schemas/nativeEnvironmentDetailsPOST"
+     }
+    ]
+   },
+   "envVar": {
+    "properties": {
+     "key": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "value"
+    ],
+    "type": "object"
+   },
+   "envVarWithCursor": {
+    "properties": {
+     "cursor": {
+      "$ref": "#/components/schemas/cursor"
+     },
+     "envVar": {
+      "$ref": "#/components/schemas/envVar"
+     }
+    },
+    "required": [
+     "envVar",
+     "cursor"
+    ],
+    "type": "object"
+   },
+   "error": {
+    "properties": {
+     "code": {
+      "description": "A stable, machine-readable identifier present on specific errors that clients can handle specially. Each endpoint documents the codes it can return. The errorCode schema lists the full vocabulary of codes.",
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "headerInput": {
+    "properties": {
+     "name": {
+      "description": "Header name",
+      "type": "string"
+     },
+     "path": {
+      "description": "The request path to add the header to. Wildcards will cause headers to be applied to all matching paths.",
+      "type": "string"
+     },
+     "value": {
+      "description": "Header value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "name",
+     "value"
+    ],
+    "type": "object"
+   },
+   "image": {
+    "properties": {
+     "imagePath": {
+      "description": "Path to the image used for this server (e.g docker.io/library/nginx:latest).",
+      "type": "string"
+     },
+     "ownerId": {
+      "description": "The ID of the owner for this image. This should match the owner of the service as well as the owner of any specified registry credential.",
+      "type": "string"
+     },
+     "registryCredentialId": {
+      "description": "Optional reference to the registry credential passed to the image repository to retrieve this image.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "imagePath",
+     "ownerId"
+    ],
+    "type": "object"
+   },
+   "maintenanceMode": {
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "uri": {
+      "description": "The page to be served when [maintenance mode](https://render.com/docs/maintenance-mode) is enabled. When empty, the default maintenance mode page is served.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "enabled",
+     "uri"
+    ],
+    "type": "object"
+   },
+   "maxShutdownDelaySeconds": {
+    "default": 30,
+    "description": "The maximum amount of time (in seconds) that Render waits for your application process to exit gracefully after sending it a SIGTERM signal.",
+    "maximum": 300,
+    "minimum": 1,
+    "type": "integer"
+   },
+   "nativeEnvironmentDetails": {
+    "properties": {
+     "buildCommand": {
+      "type": "string"
+     },
+     "preDeployCommand": {
+      "type": "string"
+     },
+     "startCommand": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "buildCommand",
+     "startCommand"
+    ],
+    "type": "object"
+   },
+   "nativeEnvironmentDetailsPATCH": {
+    "properties": {
+     "buildCommand": {
+      "type": "string"
+     },
+     "startCommand": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "nativeEnvironmentDetailsPOST": {
+    "description": "Fields for native environment (runtime) services",
+    "properties": {
+     "buildCommand": {
+      "type": "string"
+     },
+     "startCommand": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "buildCommand",
+     "startCommand"
+    ],
+    "type": "object"
+   },
+   "notifySetting": {
+    "enum": [
+     "default",
+     "notify",
+     "ignore"
+    ],
+    "type": "string"
+   },
+   "owner": {
+    "properties": {
+     "email": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "ipAllowList": {
+      "items": {
+       "$ref": "#/components/schemas/cidrBlockAndDescription"
+      },
+      "type": "array"
+     },
+     "name": {
+      "type": "string"
+     },
+     "twoFactorAuthEnabled": {
+      "description": "Whether two-factor authentication is enabled for the owner. Only present if `type` is `user`.",
+      "type": "boolean"
+     },
+     "type": {
+      "enum": [
+       "user",
+       "team"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "email",
+     "type"
+    ],
+    "type": "object"
+   },
+   "ownerWithCursor": {
+    "properties": {
+     "cursor": {
+      "$ref": "#/components/schemas/cursor"
+     },
+     "owner": {
+      "$ref": "#/components/schemas/owner"
+     }
+    },
+    "type": "object"
+   },
+   "paidPlan": {
+    "default": "0.5c-512mb",
+    "description": "Defaults to `0.5c-512mb` when creating a new service.",
+    "enum": [
+     "starter",
+     "standard",
+     "pro",
+     "pro_plus",
+     "pro_max",
+     "pro_ultra",
+     "0.5c-512mb",
+     "1c-2g",
+     "2c-4g",
+     "2c-8g",
+     "2c-16g",
+     "4c-8g",
+     "4c-16g",
+     "4c-32g",
+     "8c-16g",
+     "8c-32g",
+     "8c-64g",
+     "12c-24g",
+     "12c-48g",
+     "12c-96g"
+    ],
+    "type": "string"
+   },
+   "plan": {
+    "description": "The compute plan to use. Legacy variants (`*_legacy`) identify grandfathered plans no longer offered for new services. Note that base services on any paid compute plan can't create preview instances with the `free` plan.",
+    "enum": [
+     "starter",
+     "starter_plus",
+     "standard",
+     "standard_plus",
+     "pro",
+     "pro_plus",
+     "pro_max",
+     "pro_ultra",
+     "free",
+     "custom",
+     "starter_legacy",
+     "standard_legacy",
+     "standard_plus_legacy",
+     "pro_legacy",
+     "pro_plus_legacy",
+     "0.5c-512mb",
+     "1c-2g",
+     "2c-4g",
+     "2c-8g",
+     "2c-16g",
+     "4c-8g",
+     "4c-16g",
+     "4c-32g",
+     "8c-16g",
+     "8c-32g",
+     "8c-64g",
+     "12c-24g",
+     "12c-48g",
+     "12c-96g"
+    ],
+    "type": "string"
+   },
+   "previews": {
+    "properties": {
+     "generation": {
+      "default": "off",
+      "description": "Defaults to \"off\"",
+      "enum": [
+       "off",
+       "manual",
+       "automatic"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "privateServiceDetails": {
+    "properties": {
+     "autoscaling": {
+      "properties": {
+       "criteria": {
+        "properties": {
+         "cpu": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         },
+         "memory": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "cpu",
+         "memory"
+        ],
+        "type": "object"
+       },
+       "enabled": {
+        "default": false,
+        "type": "boolean"
+       },
+       "max": {
+        "description": "The maximum number of instances for the service",
+        "type": "integer"
+       },
+       "min": {
+        "description": "The minimum number of instances for the service",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "enabled",
+       "min",
+       "max",
+       "criteria"
+      ],
+      "type": "object"
+     },
+     "buildPlan": {
+      "$ref": "#/components/schemas/buildPlan"
+     },
+     "disk": {
+      "$ref": "#/components/schemas/webServiceDetails/properties/disk"
+     },
+     "env": {
+      "$ref": "#/components/schemas/serviceEnv"
+     },
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetails"
+     },
+     "maxShutdownDelaySeconds": {
+      "$ref": "#/components/schemas/maxShutdownDelaySeconds"
+     },
+     "numInstances": {
+      "description": "For a *manually* scaled service, this is the number of instances the service is scaled to. DOES NOT indicate the number of running instances for an *autoscaled* service.",
+      "type": "integer"
+     },
+     "openPorts": {
+      "items": {
+       "$ref": "#/components/schemas/serverPort"
+      },
+      "type": "array"
+     },
+     "parentServer": {
+      "$ref": "#/components/schemas/resource"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/plan"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "region": {
+      "$ref": "#/components/schemas/region"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime"
+     },
+     "sshAddress": {
+      "$ref": "#/components/schemas/sshAddress"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "env",
+     "runtime",
+     "envSpecificDetails",
+     "plan",
+     "region",
+     "numInstances",
+     "buildPlan",
+     "openPorts",
+     "url"
+    ],
+    "type": "object"
+   },
+   "privateServiceDetailsPATCH": {
+    "properties": {
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetailsPATCH"
+     },
+     "maxShutdownDelaySeconds": {
+      "$ref": "#/components/schemas/maxShutdownDelaySeconds"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/paidPlan"
+     },
+     "preDeployCommand": {
+      "type": "string"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime"
+     }
+    },
+    "type": "object"
+   },
+   "privateServiceDetailsPOST": {
+    "properties": {
+     "autoscaling": {
+      "properties": {
+       "criteria": {
+        "properties": {
+         "cpu": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         },
+         "memory": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "cpu",
+         "memory"
+        ],
+        "type": "object"
+       },
+       "enabled": {
+        "default": false,
+        "type": "boolean"
+       },
+       "max": {
+        "description": "The maximum number of instances for the service",
+        "type": "integer"
+       },
+       "min": {
+        "description": "The minimum number of instances for the service",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "enabled",
+       "min",
+       "max",
+       "criteria"
+      ],
+      "type": "object"
+     },
+     "buildSourceId": {
+      "type": "string"
+     },
+     "disk": {
+      "$ref": "#/components/schemas/serviceDisk"
+     },
+     "env": {
+      "$ref": "#/components/schemas/serviceEnv"
+     },
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetailsPOST"
+     },
+     "maxShutdownDelaySeconds": {
+      "$ref": "#/components/schemas/maxShutdownDelaySeconds"
+     },
+     "numInstances": {
+      "default": 1,
+      "description": "Defaults to 1",
+      "minimum": 1,
+      "type": "integer"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/paidPlan"
+     },
+     "preDeployCommand": {
+      "type": "string"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "region": {
+      "$ref": "#/components/schemas/region"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime",
+      "description": "Required unless `buildSourceId` is set, since the build source provides its own runtime.",
+      "x-go-type-skip-optional-pointer": true
+     }
+    },
+    "type": "object"
+   },
+   "pullRequestPreviewsEnabled": {
+    "default": "no",
+    "deprecated": true,
+    "description": "This field has been deprecated. previews.generation should be used in its place.",
+    "enum": [
+     "yes",
+     "no"
+    ],
+    "type": "string"
+   },
+   "region": {
+    "default": "oregon",
+    "description": "Defaults to \"oregon\"",
+    "enum": [
+     "frankfurt",
+     "oregon",
+     "ohio",
+     "singapore",
+     "virginia"
+    ],
+    "type": "string"
+   },
+   "registryCredential": {
+    "properties": {
+     "id": {
+      "description": "Unique identifier for this credential",
+      "type": "string"
+     },
+     "name": {
+      "description": "Descriptive name for this credential",
+      "type": "string"
+     },
+     "registry": {
+      "$ref": "#/components/schemas/registryCredentialRegistry"
+     },
+     "updatedAt": {
+      "description": "Last updated time for the credential",
+      "format": "date-time",
+      "type": "string"
+     },
+     "username": {
+      "description": "The username associated with the credential",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "username",
+     "registry",
+     "updatedAt"
+    ],
+    "type": "object"
+   },
+   "registryCredentialRegistry": {
+    "description": "The registry to use this credential with",
+    "enum": [
+     "GITHUB",
+     "GITLAB",
+     "DOCKER",
+     "GOOGLE_ARTIFACT",
+     "AWS_ECR"
+    ],
+    "type": "string"
+   },
+   "registryCredentialSummary": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "type": "object"
+   },
+   "renderSubdomainPolicy": {
+    "description": "Controls whether render.com subdomains are available for the service",
+    "enum": [
+     "enabled",
+     "disabled"
+    ],
+    "type": "string"
+   },
+   "resource": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "type": "object"
+   },
+   "routePost": {
+    "properties": {
+     "destination": {
+      "type": "string"
+     },
+     "priority": {
+      "description": "Redirect and Rewrite Rules are applied in priority order starting at 0. Defaults to last in the priority list.",
+      "type": "integer"
+     },
+     "source": {
+      "type": "string"
+     },
+     "type": {
+      "$ref": "#/components/schemas/routeType"
+     }
+    },
+    "required": [
+     "type",
+     "source",
+     "destination"
+    ],
+    "type": "object"
+   },
+   "routeType": {
+    "enum": [
+     "redirect",
+     "rewrite"
+    ],
+    "type": "string"
+   },
+   "serverPort": {
+    "properties": {
+     "port": {
+      "type": "integer"
+     },
+     "protocol": {
+      "enum": [
+       "TCP",
+       "UDP"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "port",
+     "protocol"
+    ],
+    "type": "object"
+   },
+   "service": {
+    "properties": {
+     "autoDeploy": {
+      "$ref": "#/components/schemas/autoDeploy"
+     },
+     "autoDeployTrigger": {
+      "$ref": "#/components/schemas/servicePOST/properties/autoDeployTrigger"
+     },
+     "branch": {
+      "type": "string"
+     },
+     "buildFilter": {
+      "$ref": "#/components/schemas/buildFilter"
+     },
+     "buildSourceId": {
+      "type": "string"
+     },
+     "createdAt": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "dashboardUrl": {
+      "description": "The URL to view the service in the Render Dashboard",
+      "type": "string"
+     },
+     "environmentId": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "imagePath": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "notifyOnFail": {
+      "$ref": "#/components/schemas/notifySetting"
+     },
+     "ownerId": {
+      "type": "string"
+     },
+     "registryCredential": {
+      "$ref": "#/components/schemas/registryCredentialSummary"
+     },
+     "repo": {
+      "type": "string"
+     },
+     "rootDir": {
+      "type": "string"
+     },
+     "serviceDetails": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/staticSiteDetails"
+       },
+       {
+        "$ref": "#/components/schemas/webServiceDetails"
+       },
+       {
+        "$ref": "#/components/schemas/privateServiceDetails"
+       },
+       {
+        "$ref": "#/components/schemas/backgroundWorkerDetails"
+       },
+       {
+        "$ref": "#/components/schemas/cronJobDetails"
+       }
+      ]
+     },
+     "slug": {
+      "type": "string"
+     },
+     "suspended": {
+      "enum": [
+       "suspended",
+       "not_suspended"
+      ],
+      "title": "serviceSuspendedState",
+      "type": "string"
+     },
+     "suspenders": {
+      "items": {
+       "$ref": "#/components/schemas/suspenderType"
+      },
+      "type": "array"
+     },
+     "type": {
+      "$ref": "#/components/schemas/serviceType"
+     },
+     "updatedAt": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "ownerId",
+     "type",
+     "createdAt",
+     "dashboardUrl",
+     "updatedAt",
+     "suspended",
+     "suspenders",
+     "autoDeploy",
+     "notifyOnFail",
+     "slug",
+     "serviceDetails",
+     "rootDir"
+    ],
+    "type": "object"
+   },
+   "serviceAndDeploy": {
+    "properties": {
+     "deployId": {
+      "type": "string"
+     },
+     "service": {
+      "$ref": "#/components/schemas/service"
+     }
+    },
+    "type": "object"
+   },
+   "serviceDisk": {
+    "properties": {
+     "mountPath": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "sizeGB": {
+      "description": "Defaults to 1",
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name",
+     "mountPath"
+    ],
+    "type": "object"
+   },
+   "serviceEnv": {
+    "deprecated": true,
+    "description": "This field has been deprecated, runtime should be used in its place.",
+    "enum": [
+     "docker",
+     "elixir",
+     "go",
+     "node",
+     "python",
+     "ruby",
+     "rust",
+     "image"
+    ],
+    "type": "string"
+   },
+   "serviceList": {
+    "items": {
+     "$ref": "#/components/schemas/serviceWithCursor"
+    },
+    "type": "array"
+   },
+   "servicePATCH": {
+    "properties": {
+     "autoDeploy": {
+      "$ref": "#/components/schemas/autoDeploy"
+     },
+     "autoDeployTrigger": {
+      "$ref": "#/components/schemas/servicePOST/properties/autoDeployTrigger"
+     },
+     "branch": {
+      "type": "string"
+     },
+     "buildFilter": {
+      "$ref": "#/components/schemas/buildFilter"
+     },
+     "buildSourceId": {
+      "type": "string"
+     },
+     "image": {
+      "$ref": "#/components/schemas/image"
+     },
+     "name": {
+      "type": "string"
+     },
+     "repo": {
+      "type": "string"
+     },
+     "rootDir": {
+      "type": "string"
+     },
+     "serviceDetails": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/staticSiteDetailsPATCH"
+       },
+       {
+        "$ref": "#/components/schemas/webServiceDetailsPATCH"
+       },
+       {
+        "$ref": "#/components/schemas/privateServiceDetailsPATCH"
+       },
+       {
+        "$ref": "#/components/schemas/backgroundWorkerDetailsPATCH"
+       },
+       {
+        "$ref": "#/components/schemas/cronJobDetailsPATCH"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "servicePOST": {
+    "properties": {
+     "autoDeploy": {
+      "$ref": "#/components/schemas/autoDeploy"
+     },
+     "autoDeployTrigger": {
+      "description": "Controls autodeploy behavior.\n\n- `commit`: Deploy each time a commit is pushed to the service's linked branch.\n- `checksPass`: Deploy each time a commit is pushed to the linked branch, but only after the commit's CI checks pass.\n- `off`: Disable autodeploys.\n",
+      "enum": [
+       "commit",
+       "off",
+       "checksPass"
+      ],
+      "type": "string"
+     },
+     "branch": {
+      "description": "The repo branch to pull, build, and deploy. If omitted, uses the repository's default branch.",
+      "type": "string"
+     },
+     "buildFilter": {
+      "$ref": "#/components/schemas/buildFilter"
+     },
+     "envVars": {
+      "items": {
+       "oneOf": [
+        {
+         "properties": {
+          "key": {
+           "type": "string"
+          },
+          "value": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "key",
+          "value"
+         ],
+         "type": "object"
+        },
+        {
+         "properties": {
+          "generateValue": {
+           "description": "If true, Render generates a strong random value for this environment variable on creation. Cannot be combined with `value`.",
+           "type": "boolean"
+          },
+          "key": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "key",
+          "generateValue"
+         ],
+         "type": "object"
+        }
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "environmentId": {
+      "description": "The ID of the environment the service belongs to, if any. Obtain an environment's ID from its Settings page in the Render Dashboard.",
+      "type": "string"
+     },
+     "image": {
+      "$ref": "#/components/schemas/image"
+     },
+     "name": {
+      "description": "The service's name. Must be unique within the workspace.",
+      "type": "string"
+     },
+     "ownerId": {
+      "description": "The ID of the workspace the service belongs to. Obtain your workspace's ID from its Settings page in the Render Dashboard.",
+      "type": "string"
+     },
+     "repo": {
+      "description": "The service's repository URL. Do not specify a branch in this string (use the `branch` parameter instead).",
+      "type": "string"
+     },
+     "rootDir": {
+      "type": "string"
+     },
+     "secretFiles": {
+      "items": {
+       "properties": {
+        "content": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "content"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "serviceDetails": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/staticSiteDetailsPOST"
+       },
+       {
+        "$ref": "#/components/schemas/webServiceDetailsPOST"
+       },
+       {
+        "$ref": "#/components/schemas/privateServiceDetailsPOST"
+       },
+       {
+        "$ref": "#/components/schemas/backgroundWorkerDetailsPOST"
+       },
+       {
+        "$ref": "#/components/schemas/cronJobDetailsPOST"
+       }
+      ]
+     },
+     "type": {
+      "$ref": "#/components/schemas/serviceType"
+     }
+    },
+    "required": [
+     "type",
+     "name",
+     "ownerId"
+    ],
+    "type": "object"
+   },
+   "serviceRuntime": {
+    "description": "Runtime",
+    "enum": [
+     "docker",
+     "elixir",
+     "go",
+     "node",
+     "python",
+     "ruby",
+     "rust",
+     "image"
+    ],
+    "type": "string"
+   },
+   "serviceType": {
+    "enum": [
+     "static_site",
+     "web_service",
+     "private_service",
+     "background_worker",
+     "cron_job"
+    ],
+    "type": "string"
+   },
+   "serviceWithCursor": {
+    "properties": {
+     "cursor": {
+      "$ref": "#/components/schemas/cursor"
+     },
+     "service": {
+      "$ref": "#/components/schemas/service"
+     }
+    },
+    "required": [
+     "service",
+     "cursor"
+    ],
+    "type": "object"
+   },
+   "sshAddress": {
+    "description": "The SSH address for the service. Only present for services that have SSH enabled.",
+    "type": "string"
+   },
+   "staticSiteDetails": {
+    "properties": {
+     "buildCommand": {
+      "type": "string"
+     },
+     "buildPlan": {
+      "$ref": "#/components/schemas/buildPlan"
+     },
+     "ipAllowList": {
+      "items": {
+       "$ref": "#/components/schemas/cidrBlockAndDescription"
+      },
+      "type": "array"
+     },
+     "parentServer": {
+      "$ref": "#/components/schemas/resource"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "publishPath": {
+      "type": "string"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "renderSubdomainPolicy": {
+      "$ref": "#/components/schemas/renderSubdomainPolicy"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "buildCommand",
+     "publishPath",
+     "url",
+     "buildPlan"
+    ],
+    "type": "object"
+   },
+   "staticSiteDetailsPATCH": {
+    "properties": {
+     "buildCommand": {
+      "type": "string"
+     },
+     "ipAllowList": {
+      "items": {
+       "$ref": "#/components/schemas/cidrBlockAndDescription"
+      },
+      "type": "array"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "publishPath": {
+      "type": "string"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "renderSubdomainPolicy": {
+      "$ref": "#/components/schemas/renderSubdomainPolicy"
+     }
+    },
+    "type": "object"
+   },
+   "staticSiteDetailsPOST": {
+    "properties": {
+     "buildCommand": {
+      "type": "string"
+     },
+     "headers": {
+      "items": {
+       "$ref": "#/components/schemas/headerInput"
+      },
+      "type": "array"
+     },
+     "ipAllowList": {
+      "items": {
+       "$ref": "#/components/schemas/cidrBlockAndDescription"
+      },
+      "type": "array"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "publishPath": {
+      "description": "Defaults to \"public\"",
+      "type": "string"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "renderSubdomainPolicy": {
+      "$ref": "#/components/schemas/renderSubdomainPolicy"
+     },
+     "routes": {
+      "items": {
+       "$ref": "#/components/schemas/routePost"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "suspenderType": {
+    "enum": [
+     "admin",
+     "billing",
+     "user",
+     "parent_service",
+     "stuck_crashlooping",
+     "hipaa_enablement",
+     "unknown"
+    ],
+    "type": "string"
+   },
+   "webServiceDetails": {
+    "properties": {
+     "autoscaling": {
+      "properties": {
+       "criteria": {
+        "properties": {
+         "cpu": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         },
+         "memory": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "cpu",
+         "memory"
+        ],
+        "type": "object"
+       },
+       "enabled": {
+        "default": false,
+        "type": "boolean"
+       },
+       "max": {
+        "description": "The maximum number of instances for the service",
+        "type": "integer"
+       },
+       "min": {
+        "description": "The minimum number of instances for the service",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "enabled",
+       "min",
+       "max",
+       "criteria"
+      ],
+      "type": "object"
+     },
+     "buildPlan": {
+      "$ref": "#/components/schemas/buildPlan"
+     },
+     "cache": {
+      "$ref": "#/components/schemas/cache"
+     },
+     "disk": {
+      "properties": {
+       "id": {
+        "pattern": "^dsk-[0-9a-z]{20}$",
+        "type": "string"
+       },
+       "mountPath": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "sizeGB": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "sizeGB",
+       "mountPath"
+      ],
+      "type": "object"
+     },
+     "env": {
+      "$ref": "#/components/schemas/serviceEnv"
+     },
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetails"
+     },
+     "healthCheckPath": {
+      "type": "string"
+     },
+     "ipAllowList": {
+      "items": {
+       "$ref": "#/components/schemas/cidrBlockAndDescription"
+      },
+      "type": "array"
+     },
+     "maintenanceMode": {
+      "$ref": "#/components/schemas/maintenanceMode"
+     },
+     "maxShutdownDelaySeconds": {
+      "$ref": "#/components/schemas/maxShutdownDelaySeconds"
+     },
+     "numInstances": {
+      "description": "For a *manually* scaled service, this is the number of instances the service is scaled to. DOES NOT indicate the number of running instances for an *autoscaled* service.",
+      "type": "integer"
+     },
+     "openPorts": {
+      "items": {
+       "$ref": "#/components/schemas/serverPort"
+      },
+      "type": "array"
+     },
+     "parentServer": {
+      "$ref": "#/components/schemas/resource"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/plan"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "region": {
+      "$ref": "#/components/schemas/region"
+     },
+     "renderSubdomainPolicy": {
+      "$ref": "#/components/schemas/renderSubdomainPolicy"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime"
+     },
+     "sshAddress": {
+      "$ref": "#/components/schemas/sshAddress"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "env",
+     "runtime",
+     "envSpecificDetails",
+     "plan",
+     "region",
+     "numInstances",
+     "buildPlan",
+     "healthCheckPath",
+     "openPorts",
+     "url"
+    ],
+    "type": "object"
+   },
+   "webServiceDetailsPATCH": {
+    "properties": {
+     "cache": {
+      "$ref": "#/components/schemas/cache"
+     },
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetailsPATCH"
+     },
+     "healthCheckPath": {
+      "type": "string"
+     },
+     "ipAllowList": {
+      "items": {
+       "$ref": "#/components/schemas/cidrBlockAndDescription"
+      },
+      "type": "array"
+     },
+     "maintenanceMode": {
+      "$ref": "#/components/schemas/maintenanceMode"
+     },
+     "maxShutdownDelaySeconds": {
+      "$ref": "#/components/schemas/maxShutdownDelaySeconds"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/plan"
+     },
+     "preDeployCommand": {
+      "type": "string"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "renderSubdomainPolicy": {
+      "$ref": "#/components/schemas/renderSubdomainPolicy"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime"
+     }
+    },
+    "type": "object"
+   },
+   "webServiceDetailsPOST": {
+    "properties": {
+     "autoscaling": {
+      "properties": {
+       "criteria": {
+        "properties": {
+         "cpu": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         },
+         "memory": {
+          "properties": {
+           "enabled": {
+            "default": false,
+            "type": "boolean"
+           },
+           "percentage": {
+            "description": "Determines when your service will be scaled. If the average resource utilization is significantly above/below the target, we will increase/decrease the number of instances.\n",
+            "type": "integer"
+           }
+          },
+          "required": [
+           "enabled",
+           "percentage"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "cpu",
+         "memory"
+        ],
+        "type": "object"
+       },
+       "enabled": {
+        "default": false,
+        "type": "boolean"
+       },
+       "max": {
+        "description": "The maximum number of instances for the service",
+        "type": "integer"
+       },
+       "min": {
+        "description": "The minimum number of instances for the service",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "enabled",
+       "min",
+       "max",
+       "criteria"
+      ],
+      "type": "object"
+     },
+     "buildSourceId": {
+      "type": "string"
+     },
+     "disk": {
+      "$ref": "#/components/schemas/serviceDisk"
+     },
+     "env": {
+      "$ref": "#/components/schemas/serviceEnv"
+     },
+     "envSpecificDetails": {
+      "$ref": "#/components/schemas/envSpecificDetailsPOST"
+     },
+     "healthCheckPath": {
+      "type": "string"
+     },
+     "ipAllowList": {
+      "items": {
+       "$ref": "#/components/schemas/cidrBlockAndDescription"
+      },
+      "type": "array"
+     },
+     "maintenanceMode": {
+      "$ref": "#/components/schemas/maintenanceMode"
+     },
+     "maxShutdownDelaySeconds": {
+      "$ref": "#/components/schemas/maxShutdownDelaySeconds"
+     },
+     "numInstances": {
+      "description": "Defaults to 1",
+      "minimum": 1,
+      "type": "integer"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/plan",
+      "default": "0.5c-512mb",
+      "description": "The compute plan to use. If omitted, defaults to `0.5c-512mb` when creating a new service."
+     },
+     "preDeployCommand": {
+      "type": "string"
+     },
+     "previews": {
+      "$ref": "#/components/schemas/previews"
+     },
+     "pullRequestPreviewsEnabled": {
+      "$ref": "#/components/schemas/pullRequestPreviewsEnabled"
+     },
+     "region": {
+      "$ref": "#/components/schemas/region"
+     },
+     "renderSubdomainPolicy": {
+      "$ref": "#/components/schemas/renderSubdomainPolicy"
+     },
+     "runtime": {
+      "$ref": "#/components/schemas/serviceRuntime",
+      "description": "Required unless `buildSourceId` is set, since the build source provides its own runtime.",
+      "x-go-type-skip-optional-pointer": true
+     }
+    },
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "BearerAuth": {
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "contact": {
+   "email": "support@render.com",
+   "name": "Render API",
+   "url": "https://community.render.com"
+  },
+  "description": "Manage everything about your Render services",
+  "title": "Render Public API",
+  "version": "1.0.0"
+ },
+ "openapi": "3.0.2",
+ "paths": {
+  "/owners": {
+   "get": {
+    "description": "List the workspaces that your API key has access to, optionally filtered by name or owner email address.\n",
+    "operationId": "list-owners",
+    "parameters": [
+     {
+      "description": "Only return workspaces with one of the provided names. Only exact matches are returned.",
+      "in": "query",
+      "name": "name",
+      "schema": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     {
+      "description": "Only return workspaces owned by one of the provided email addresses.",
+      "in": "query",
+      "name": "email",
+      "schema": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/cursorParam"
+     },
+     {
+      "$ref": "#/components/parameters/limitParam"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ownerWithCursor"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "List workspaces",
+    "tags": [
+     "Workspaces"
+    ]
+   }
+  },
+  "/services": {
+   "get": {
+    "description": "List services matching the provided filters. If no filters are provided, returns all services you have permissions to view.\n",
+    "operationId": "list-services",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/nameParam"
+     },
+     {
+      "$ref": "#/components/parameters/serviceTypeParam"
+     },
+     {
+      "$ref": "#/components/parameters/environmentIdParam"
+     },
+     {
+      "$ref": "#/components/parameters/envParam"
+     },
+     {
+      "$ref": "#/components/parameters/regionParam"
+     },
+     {
+      "$ref": "#/components/parameters/suspendedParam"
+     },
+     {
+      "$ref": "#/components/parameters/createdBeforeParam"
+     },
+     {
+      "$ref": "#/components/parameters/createdAfterParam"
+     },
+     {
+      "$ref": "#/components/parameters/updatedBeforeParam"
+     },
+     {
+      "$ref": "#/components/parameters/updatedAfterParam"
+     },
+     {
+      "$ref": "#/components/parameters/ownerIdParam"
+     },
+     {
+      "$ref": "#/components/parameters/includePreviewsParam"
+     },
+     {
+      "$ref": "#/components/parameters/cursorParam"
+     },
+     {
+      "$ref": "#/components/parameters/limitParam"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/serviceList"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "List services",
+    "tags": [
+     "Services"
+    ]
+   },
+   "post": {
+    "description": "Creates a new Render service in the specified workspace with the specified configuration.\n\n400 with `code: build_source_region_mismatch` if `buildSourceId` names a git-backed\nBuild Source in a different region than the service.\n",
+    "operationId": "create-service",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/servicePOST"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/serviceAndDeploy"
+        }
+       }
+      },
+      "description": "Created"
+     },
+     "400": {
+      "$ref": "#/components/responses/400BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "402": {
+      "$ref": "#/components/responses/402PaymentRequired"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "409": {
+      "$ref": "#/components/responses/409Conflict"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "Create service",
+    "tags": [
+     "Services"
+    ]
+   }
+  },
+  "/services/{serviceId}": {
+   "delete": {
+    "description": "Delete the service with the provided ID.\n",
+    "operationId": "delete-service",
+    "responses": {
+     "204": {
+      "description": "Service deleted"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "Delete service",
+    "tags": [
+     "Services"
+    ]
+   },
+   "get": {
+    "description": "Retrieve the service with the provided ID.\n",
+    "operationId": "retrieve-service",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/service"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "Retrieve service",
+    "tags": [
+     "Services"
+    ]
+   },
+   "parameters": [
+    {
+     "$ref": "#/components/parameters/serviceIdParam"
+    }
+   ],
+   "patch": {
+    "description": "Update the service with the provided ID.\n\n400 with `code: build_source_region_mismatch` if `buildSourceId` names a git-backed\nBuild Source in a different region than the service.\n",
+    "operationId": "update-service",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/servicePATCH"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/service"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "$ref": "#/components/responses/400BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "402": {
+      "$ref": "#/components/responses/402PaymentRequired"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "409": {
+      "$ref": "#/components/responses/409Conflict"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "Update service",
+    "tags": [
+     "Services"
+    ]
+   }
+  },
+  "/services/{serviceId}/deploys": {
+   "get": {
+    "description": "List deploys matching the provided filters. If no filters are provided, all deploys for the service are returned.\n",
+    "operationId": "list-deploys",
+    "parameters": [
+     {
+      "description": "Filter for deploys with the specified statuses",
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "items": {
+        "$ref": "#/components/schemas/deployStatus"
+       },
+       "type": "array"
+      }
+     },
+     {
+      "description": "Filter for deploys created before a certain time (specified as an ISO 8601 timestamp)",
+      "in": "query",
+      "name": "createdBefore",
+      "required": false,
+      "schema": {
+       "format": "date-time",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Filter for deploys created after a certain time (specified as an ISO 8601 timestamp)",
+      "in": "query",
+      "name": "createdAfter",
+      "required": false,
+      "schema": {
+       "format": "date-time",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Filter for deploys updated before a certain time (specified as an ISO 8601 timestamp)",
+      "in": "query",
+      "name": "updatedBefore",
+      "required": false,
+      "schema": {
+       "format": "date-time",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Filter for deploys updated after a certain time (specified as an ISO 8601 timestamp)",
+      "in": "query",
+      "name": "updatedAfter",
+      "required": false,
+      "schema": {
+       "format": "date-time",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Filter for deploys finished before a certain time (specified as an ISO 8601 timestamp)",
+      "in": "query",
+      "name": "finishedBefore",
+      "required": false,
+      "schema": {
+       "format": "date-time",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Filter for deploys finished after a certain time (specified as an ISO 8601 timestamp)",
+      "in": "query",
+      "name": "finishedAfter",
+      "required": false,
+      "schema": {
+       "format": "date-time",
+       "type": "string"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/cursorParam"
+     },
+     {
+      "$ref": "#/components/parameters/limitParam"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/deployList"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "List deploys",
+    "tags": [
+     "Deploys"
+    ]
+   },
+   "parameters": [
+    {
+     "$ref": "#/components/parameters/serviceIdParam"
+    }
+   ],
+   "post": {
+    "description": "Trigger a deploy for the service with the provided ID.\n",
+    "operationId": "create-deploy",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "buildId": {
+          "description": "The ID of the build to deploy. Cannot be combined with `commitId`, `imageUrl`, or `deployMode`.\n",
+          "type": "string"
+         },
+         "clearCache": {
+          "default": "do_not_clear",
+          "description": "If `clear`, Render clears the service's build cache before deploying. This can be useful if you're experiencing issues with your build.",
+          "enum": [
+           "clear",
+           "do_not_clear"
+          ],
+          "type": "string"
+         },
+         "commitId": {
+          "description": "The SHA of a specific Git commit to deploy for a service. Defaults to the latest commit on the service's connected branch. Cannot be combined with `buildId`, `imageUrl`, or `deployMode: deploy_only`.\n\nNote that deploying a specific commit with this endpoint does not disable autodeploys for the service.\n\nYou can toggle autodeploys for your service with the [Update service](https://api-docs.render.com/reference/update-service) endpoint or in the Render Dashboard.\n\nNot supported for cron jobs.\n",
+          "type": "string"
+         },
+         "deployMode": {
+          "$ref": "#/components/schemas/DeployMode",
+          "description": "Deployment mode controlling build and deploy behavior.\n\nDefaults to `build_and_deploy` when not specified.\n\n**Validation:** `deployMode` cannot be combined with `buildId`. `deploy_only` cannot be combined with `commitId`, `imageUrl`, or `clearCache`.\n"
+         },
+         "imageUrl": {
+          "description": "The URL of the image to deploy for an image-backed service. Cannot be combined with `buildId`, `commitId`, or `deployMode: deploy_only`.\n\nThe host, repository, and image name all must match the currently configured image for the service.\n",
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/deploy"
+        }
+       }
+      },
+      "description": "Created"
+     },
+     "202": {
+      "description": "Queued"
+     },
+     "400": {
+      "$ref": "#/components/responses/400BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "409": {
+      "$ref": "#/components/responses/409Conflict"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "Trigger deploy",
+    "tags": [
+     "Deploys"
+    ]
+   }
+  },
+  "/services/{serviceId}/deploys/{deployId}": {
+   "get": {
+    "description": "Retrieve the details of a particular deploy for a particular service.\n",
+    "operationId": "retrieve-deploy",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/deploy"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "Retrieve deploy",
+    "tags": [
+     "Deploys"
+    ]
+   },
+   "parameters": [
+    {
+     "$ref": "#/components/parameters/serviceIdParam"
+    },
+    {
+     "$ref": "#/components/parameters/deployIdParam"
+    }
+   ]
+  },
+  "/services/{serviceId}/env-vars": {
+   "get": {
+    "description": "List all environment variables for the service with the provided ID.\n",
+    "operationId": "get-env-vars-for-service",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/cursorParam"
+     },
+     {
+      "$ref": "#/components/parameters/limitParam"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/envVarWithCursor"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "List environment variables",
+    "tags": [
+     "Services"
+    ]
+   },
+   "parameters": [
+    {
+     "$ref": "#/components/parameters/serviceIdParam"
+    }
+   ],
+   "put": {
+    "description": "Replace all environment variables for a service with the provided list of environment variables.",
+    "operationId": "update-env-vars-for-service",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "items": {
+         "oneOf": [
+          {
+           "properties": {
+            "key": {
+             "type": "string"
+            },
+            "value": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "key",
+            "value"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "generateValue": {
+             "description": "If true, Render generates a strong random value for this environment variable on creation. Cannot be combined with `value`.",
+             "type": "boolean"
+            },
+            "key": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "key",
+            "generateValue"
+           ],
+           "type": "object"
+          }
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/envVarWithCursor"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "$ref": "#/components/responses/400BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "Update environment variables",
+    "tags": [
+     "Services"
+    ]
+   }
+  },
+  "/services/{serviceId}/resume": {
+   "parameters": [
+    {
+     "$ref": "#/components/parameters/serviceIdParam"
+    }
+   ],
+   "post": {
+    "description": "Resume the service with the provided ID (if it's currently suspended).\n",
+    "operationId": "resume-service",
+    "responses": {
+     "202": {
+      "description": "Service resumed successfully"
+     },
+     "400": {
+      "$ref": "#/components/responses/400BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "Resume service",
+    "tags": [
+     "Services"
+    ]
+   }
+  },
+  "/services/{serviceId}/suspend": {
+   "parameters": [
+    {
+     "$ref": "#/components/parameters/serviceIdParam"
+    }
+   ],
+   "post": {
+    "description": "Suspend the service with the provided ID.\n",
+    "operationId": "suspend-service",
+    "responses": {
+     "202": {
+      "description": "Service suspended successfully"
+     },
+     "400": {
+      "$ref": "#/components/responses/400BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/401Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/403Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/404NotFound"
+     },
+     "406": {
+      "$ref": "#/components/responses/406NotAcceptable"
+     },
+     "410": {
+      "$ref": "#/components/responses/410Gone"
+     },
+     "429": {
+      "$ref": "#/components/responses/429RateLimit"
+     },
+     "500": {
+      "$ref": "#/components/responses/500InternalServerError"
+     },
+     "503": {
+      "$ref": "#/components/responses/503ServiceUnavailable"
+     }
+    },
+    "summary": "Suspend service",
+    "tags": [
+     "Services"
+    ]
+   }
+  }
+ },
+ "security": [
+  {
+   "BearerAuth": []
+  }
+ ],
+ "servers": [
+  {
+   "url": "https://api.render.com/v1"
+  }
+ ]
+}

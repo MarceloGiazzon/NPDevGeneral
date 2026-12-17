@@ -1,0 +1,2187 @@
+{
+ "components": {
+  "parameters": {
+   "TimeoutParam": {
+    "description": "Specify an explicit timeout in milliseconds to limit response delay.\nAfter timing out, the incomplete list of project data fetched so far will be returned.\nProjects still being fetched when the timeout occurred are listed in the \"unavailable\" attribute of the response.\nIf not specified, an implicit implementation defined timeout is chosen with the same behaviour as above\n",
+    "in": "query",
+    "name": "timeout",
+    "schema": {
+     "maximum": 30000,
+     "minimum": 100,
+     "type": "integer"
+    }
+   }
+  },
+  "responses": {
+   "CreatedProject": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "allOf": [
+        {
+         "$ref": "#/components/schemas/ProjectResponse"
+        },
+        {
+         "$ref": "#/components/schemas/ConnectionURIsResponse"
+        },
+        {
+         "$ref": "#/components/schemas/RolesResponse"
+        },
+        {
+         "$ref": "#/components/schemas/DatabasesResponse"
+        },
+        {
+         "$ref": "#/components/schemas/OperationsResponse"
+        },
+        {
+         "$ref": "#/components/schemas/BranchResponse"
+        },
+        {
+         "$ref": "#/components/schemas/EndpointsResponse"
+        }
+       ]
+      }
+     }
+    },
+    "description": "Created a project.\nThe project includes a connection URI with a database, password, and role.\nAt least one non-protected role is created with a password.\nWait until the operations are finished before attempting to connect to a project database.\n"
+   },
+   "GeneralError": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/GeneralError"
+      }
+     }
+    },
+    "description": "General Error.\n\nHTTP `403` uses this shared envelope. Spending-limit denials return\n`code: SPENDING_LIMIT_EXCEEDED`; raise or disable the limit before retrying.\nNon-admin spending-limit writes return `code: INSUFFICIENT_ORG_PERMISSIONS`.\nBilling settings and recovery operations remain available during suspension.\n\nThe request may or may not be safe to retry, depending on the HTTP method, response status code,\nand whether a response was received.\n\n- If no response is returned from the API, a network error or timeout likely occurred.\n- In some cases, the request may have reached the server and been successfully processed, but the response failed to reach the client. As a result, retrying non-idempotent requests can lead to unintended results.\n\nThe following HTTP methods are considered non-idempotent: `POST`, `PATCH`, `DELETE`, and `PUT`. Retrying these methods is generally **not safe**.\nThe following methods are considered idempotent: `GET`, `HEAD`, and `OPTIONS`. Retrying these methods is **safe** in the event of a network error or timeout.\n\nAny request that returns a `503 Service Unavailable` response is always safe to retry.\n\nAny request that returns a `423 Locked` response is safe to retry. `423 Locked` indicates that the resource is temporarily locked, for example, due to another operation in progress.\n"
+   }
+  },
+  "schemas": {
+   "AllowedIps": {
+    "description": "A list of IP addresses that are allowed to connect to the compute endpoint.\nIf the list is empty or not set, all IP addresses are allowed.\nIf protected_branches_only is true, the list will be applied only to protected branches.\n",
+    "properties": {
+     "ips": {
+      "description": "A list of IP addresses that are allowed to connect to the endpoint.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "protected_branches_only": {
+      "description": "If true, the list will be applied only to protected branches.",
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "AnnotationValueData": {
+    "additionalProperties": {
+     "type": "string"
+    },
+    "description": "A free-form map of string key-value pairs for attaching metadata to a resource (for example, a git commit reference). Maximum 50 entries.",
+    "maxProperties": 50,
+    "type": "object",
+    "x-tags": [
+     "Branch"
+    ]
+   },
+   "ApplicationType": {
+    "description": "Type of application integration",
+    "enum": [
+     "vercel",
+     "github",
+     "datadog",
+     "opentelemetry"
+    ],
+    "type": "string"
+   },
+   "BillingSubscriptionType": {
+    "description": "Type of subscription to Neon Cloud.\nNotice that for users without billing account this will be \"UNKNOWN\"\n",
+    "enum": [
+     "UNKNOWN",
+     "direct_sales",
+     "direct_sales_v3",
+     "aws_marketplace",
+     "free_v2",
+     "free_v3",
+     "build",
+     "launch",
+     "launch_v3",
+     "scale",
+     "scale_v3",
+     "business",
+     "vercel_pg_legacy"
+    ],
+    "type": "string"
+   },
+   "Branch": {
+    "properties": {
+     "active_time_seconds": {
+      "description": "Total time this branch's compute has been active during the current billing period, in seconds (not weighted by compute size). Distinct from `compute_time_seconds`, which is CU-weighted.\nNot intended for billing or metering. For billing, use `/consumption_history/v2/branches`.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "compute_time_seconds": {
+      "description": "Total Postgres compute time consumed by this branch during the current billing period, in CU-seconds (weighted by compute size). Divide by 3600 for CU-hours.\nNot intended for billing or metering. For billing, use `/consumption_history/v2/branches`.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "cpu_used_sec": {
+      "deprecated": true,
+      "description": "Deprecated. Use `compute_time_seconds` instead. CPU seconds used by all of the branch's compute endpoints, including deleted ones. This value is reset at the beginning of each billing period.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "created_at": {
+      "description": "A timestamp indicating when the branch was created\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "created_by": {
+      "description": "The resolved user model that contains details of the user/org/integration/api_key used for branch creation. This field is filled only in listing/get/create/get/update/delete methods, if it is empty when calling other handlers, it does not mean that it is empty in the system.\n",
+      "properties": {
+       "image": {
+        "description": "The URL to the user's avatar image.",
+        "type": "string"
+       },
+       "name": {
+        "description": "Display name of the user who created the branch.",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "creation_source": {
+      "description": "The branch creation source\n",
+      "type": "string"
+     },
+     "current_state": {
+      "$ref": "#/components/schemas/BranchState"
+     },
+     "data_transfer_bytes": {
+      "description": "Total data transferred out of the branch, in bytes. Used as a consumption metric.\nNot intended for billing or metering. For billing, use `/consumption_history/v2/branches`.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "default": {
+      "description": "Whether the branch is the project's default branch\n",
+      "type": "boolean"
+     },
+     "expires_at": {
+      "description": "The timestamp when the branch is scheduled to expire and be automatically deleted. Must be set by the client following the [RFC 3339, section 5.6](https://tools.ietf.org/html/rfc3339#section-5.6) format with precision up to seconds (such as 2025-06-09T18:02:16Z). Deletion is performed by a background job and may not occur exactly at the specified time.\n\nAccess to this feature is currently limited to participants in the Early Access Program.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "description": "The branch ID. This value is generated when a branch is created. A `branch_id` value has a `br` prefix. For example: `br-small-term-683261`.\n",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "init_source": {
+      "description": "Source of initialization for the branch. `parent-data` (default) copies schema and data from the parent. `parent-schema` copies schema only from the parent. `schema-only` creates a root branch with schema only. `import` initializes from an external import.\n",
+      "type": "string"
+     },
+     "last_reset_at": {
+      "description": "A timestamp indicating when the branch was last reset\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "logical_size": {
+      "description": "The logical size of the branch, in bytes\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "name": {
+      "description": "The branch name\n",
+      "type": "string"
+     },
+     "parent_id": {
+      "description": "The `branch_id` of the parent branch\n",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "parent_lsn": {
+      "description": "The Log Sequence Number (LSN) on the parent branch from which this branch was created.\nWhen restoring a branch using the `POST /projects/{project_id}/branches/{branch_id}/restore` endpoint,\nthis value isn’t finalized until all operations related to the restore have completed successfully.\n",
+      "type": "string"
+     },
+     "parent_timestamp": {
+      "description": "The point in time on the parent branch from which this branch was created.\nWhen restoring a branch using the `POST /projects/{project_id}/branches/{branch_id}/restore` endpoint,\nthis value isn’t finalized until all operations related to the restore have completed successfully.\nAfter all the operations completed, this value might stay empty.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "pending_state": {
+      "$ref": "#/components/schemas/BranchState"
+     },
+     "primary": {
+      "deprecated": true,
+      "description": "Deprecated. Use the `default` field. Whether the branch is the project's primary branch.\n",
+      "type": "boolean"
+     },
+     "project_id": {
+      "description": "The ID of the project this branch belongs to.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "protected": {
+      "description": "Whether the branch is protected. Protected branches (and their computes) cannot be deleted, archived, or reset, and block deletion of the project.\n",
+      "type": "boolean"
+     },
+     "recovery": {
+      "$ref": "#/components/schemas/BranchRecoveryInfo"
+     },
+     "restore_status": {
+      "$ref": "#/components/schemas/BranchRestoreStatus"
+     },
+     "restored_as": {
+      "description": "ID of the target branch which was replaced when this branch was restored\n",
+      "type": "string"
+     },
+     "restored_from": {
+      "description": "ID of the snapshot that was the restore source for this branch\n",
+      "type": "string"
+     },
+     "restricted_actions": {
+      "description": "A list of actions that are currently restricted for this branch and the reason why.\n",
+      "items": {
+       "$ref": "#/components/schemas/BranchRestrictedAction"
+      },
+      "type": "array"
+     },
+     "state_changed_at": {
+      "description": "A UTC timestamp indicating when the `current_state` began\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "ttl_interval_seconds": {
+      "description": "The time-to-live (TTL) duration originally configured for the branch, in seconds. This read-only value represents the interval between the time `expires_at` was set and the expiration timestamp itself. It is preserved to ensure the same TTL duration is reapplied when resetting the branch from its parent, and only updates when a new `expires_at` value is set.\n\nAccess to this feature is currently limited to participants in the Early Access Program.\n",
+      "type": "integer"
+     },
+     "updated_at": {
+      "description": "A timestamp indicating when the branch was last updated\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "written_data_bytes": {
+      "description": "Data written by this branch during the current billing period, in bytes.\nNot intended for billing or metering. For billing, use `/consumption_history/v2/branches`.\n",
+      "format": "int64",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "name",
+     "current_state",
+     "state_changed_at",
+     "creation_source",
+     "created_at",
+     "updated_at",
+     "default",
+     "protected",
+     "cpu_used_sec",
+     "active_time_seconds",
+     "compute_time_seconds",
+     "written_data_bytes",
+     "data_transfer_bytes"
+    ],
+    "type": "object"
+   },
+   "BranchRecoveryInfo": {
+    "description": "Recovery information for a deleted branch. Only present when listing deleted branches\nwith `include_deleted=true`.\n\nThis is part of the Branch Recovery feature, which is in preview and not available to all users.\n",
+    "properties": {
+     "deleted_at": {
+      "description": "Timestamp when the branch was deleted\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "deletion_method": {
+      "description": "How the branch was deleted: 'user' for manual deletion, 'ttl' for TTL expiration\n",
+      "enum": [
+       "user",
+       "ttl"
+      ],
+      "type": "string"
+     },
+     "recoverable_until": {
+      "description": "Timestamp when the recovery window expires and the branch will be permanently deleted\n",
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "deleted_at",
+     "recoverable_until",
+     "deletion_method"
+    ],
+    "type": "object"
+   },
+   "BranchResponse": {
+    "properties": {
+     "branch": {
+      "$ref": "#/components/schemas/Branch",
+      "description": "Branch returned by the request."
+     }
+    },
+    "required": [
+     "branch"
+    ],
+    "type": "object"
+   },
+   "BranchRestoreStatus": {
+    "description": "Could be `restored`, `finalized` or `detaching`.\nA `restored` branch becomes permanently `finalized` when you call `finalizeRestoreBranch`\nA `restored` or `finalized` branch may begin `detaching` as a one-time performance optimisation, after which it will continue in its original state\n",
+    "type": "string"
+   },
+   "BranchRestrictedAction": {
+    "description": "An action that is currently restricted for the branch and the reason why.\n",
+    "properties": {
+     "name": {
+      "description": "The name of a restricted action on a branch. `restore`: the branch cannot be used as a restore target. `delete-rw-endpoint`: the read-write endpoint for the branch cannot be deleted.\n",
+      "type": "string"
+     },
+     "reason": {
+      "description": "A human-readable explanation of why the action is restricted.\n",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "reason"
+    ],
+    "type": "object"
+   },
+   "BranchState": {
+    "description": "The branch’s state, indicating if it is initializing, ready for use, or archived.\n  * 'init' - the branch is being created but is not available for querying.\n  * 'resetting' - the branch is being reset to a specific point in time or LSN and is not yet available for querying.\n  * 'ready' - the branch is fully operational and ready for querying. Expect normal query response times.\n  * 'archived' - the branch is stored in cost-effective archival Postgres storage. Expect slow query response times.\n",
+    "type": "string"
+   },
+   "BranchesResponse": {
+    "properties": {
+     "branches": {
+      "description": "Branches in the project. Each includes `id`, `name`, `current_state`, and `created_at`.",
+      "items": {
+       "$ref": "#/components/schemas/Branch"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "branches"
+    ],
+    "type": "object"
+   },
+   "ComputeUnit": {
+    "minimum": 0.25,
+    "type": "number"
+   },
+   "ConnectionDetails": {
+    "properties": {
+     "connection_parameters": {
+      "$ref": "#/components/schemas/ConnectionParameters",
+      "description": "Individual components of the connection URI (host, port, database, role, and password) as discrete fields, for programmatic use rather than parsing the sibling `connection_uri` string."
+     },
+     "connection_uri": {
+      "description": "The connection URI is defined as specified here: [Connection URIs](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING-URIS)\nThe connection URI can be used to connect to a Postgres database with psql or defined in a DATABASE_URL environment variable.\nWhen creating a branch from a parent with more than one role or database, the response body does not include a connection URI.\n",
+      "type": "string"
+     }
+    },
+    "required": [
+     "connection_uri",
+     "connection_parameters"
+    ],
+    "type": "object",
+    "x-sensitive": [
+     "connection_uri"
+    ]
+   },
+   "ConnectionParameters": {
+    "properties": {
+     "database": {
+      "description": "Name of the Postgres database used in the connection URI.\n",
+      "type": "string"
+     },
+     "host": {
+      "description": "Hostname of the compute endpoint. Use `pooler_host` for the pooled connection hostname.\n",
+      "type": "string"
+     },
+     "password": {
+      "description": "Authentication password for the role, used in the connection URI.\n",
+      "type": "string"
+     },
+     "pooler_host": {
+      "description": "PgBouncer (transaction mode) pooled host, the `-pooler` variant of `host`. Connect through it to work around the Postgres `max_connections` limit for serverless or connection-per-request workloads.\n",
+      "type": "string"
+     },
+     "role": {
+      "description": "Postgres role used to authenticate the database connection.\n",
+      "type": "string"
+     }
+    },
+    "required": [
+     "database",
+     "password",
+     "role",
+     "host",
+     "pooler_host"
+    ],
+    "type": "object",
+    "x-sensitive": [
+     "database",
+     "host",
+     "pooler_host",
+     "password"
+    ]
+   },
+   "ConnectionURIResponse": {
+    "properties": {
+     "uri": {
+      "description": "The connection URI.\n",
+      "type": "string"
+     }
+    },
+    "required": [
+     "uri"
+    ],
+    "type": "object"
+   },
+   "ConnectionURIsResponse": {
+    "properties": {
+     "connection_uris": {
+      "description": "Connection URIs for the project. Each entry contains credentials and should be treated as sensitive.",
+      "items": {
+       "$ref": "#/components/schemas/ConnectionDetails"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "connection_uris"
+    ],
+    "type": "object",
+    "x-sensitive": [
+     "connection_uris"
+    ]
+   },
+   "Database": {
+    "properties": {
+     "branch_id": {
+      "description": "The ID of the branch this database belongs to.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "created_at": {
+      "description": "A timestamp indicating when the database was created\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "description": "The database ID\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "name": {
+      "description": "The database name\n",
+      "type": "string"
+     },
+     "owner_name": {
+      "description": "The name of role that owns the database\n",
+      "type": "string"
+     },
+     "updated_at": {
+      "description": "A timestamp indicating when the database was last updated\n",
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "branch_id",
+     "name",
+     "owner_name",
+     "created_at",
+     "updated_at"
+    ],
+    "type": "object"
+   },
+   "DatabasesResponse": {
+    "properties": {
+     "databases": {
+      "description": "Databases on the branch. Each includes `id`, `name`, `owner_name`, and `created_at`.",
+      "items": {
+       "$ref": "#/components/schemas/Database"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "databases"
+    ],
+    "type": "object"
+   },
+   "DefaultEndpointSettings": {
+    "description": "A collection of settings for a Neon endpoint",
+    "properties": {
+     "autoscaling_limit_max_cu": {
+      "$ref": "#/components/schemas/ComputeUnit",
+      "description": "Default maximum number of Compute Units for endpoints created under this account. At least 0.25.\n"
+     },
+     "autoscaling_limit_min_cu": {
+      "$ref": "#/components/schemas/ComputeUnit",
+      "description": "Minimum number of Compute Units for this endpoint. At least 0.25 and no greater than `autoscaling_limit_max_cu`.\n"
+     },
+     "pg_settings": {
+      "$ref": "#/components/schemas/PgSettingsData"
+     },
+     "pgbouncer_settings": {
+      "$ref": "#/components/schemas/PgbouncerSettingsData",
+      "deprecated": true,
+      "description": "Deprecated. Use the endpoint-level connection pooler configuration instead. Removal scheduled for June 20, 2026.\n",
+      "x-sunset": "2026-06-20"
+     },
+     "suspend_timeout_seconds": {
+      "$ref": "#/components/schemas/SuspendTimeoutSeconds",
+      "description": "Scale-to-zero idle timeout, in seconds, before the compute suspends. `0` uses the plan default; `-1` disables scale-to-zero (never suspends). Minimum is plan-dependent (Scale: 60); maximum 604800 (one week). Free cannot change it; Launch can only enable or disable; Scale can set any value."
+     }
+    },
+    "type": "object"
+   },
+   "Endpoint": {
+    "properties": {
+     "autoscaling_limit_max_cu": {
+      "$ref": "#/components/schemas/ComputeUnit",
+      "description": "The maximum number of Compute Units\n"
+     },
+     "autoscaling_limit_min_cu": {
+      "$ref": "#/components/schemas/ComputeUnit",
+      "description": "The minimum number of Compute Units\n"
+     },
+     "branch_id": {
+      "description": "The ID of the branch this compute endpoint belongs to.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "compute_release_version": {
+      "description": "Attached compute's release version number.\n",
+      "type": "string"
+     },
+     "created_at": {
+      "description": "A timestamp indicating when the compute endpoint was created\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "creation_source": {
+      "description": "The compute endpoint creation source\n",
+      "type": "string"
+     },
+     "current_state": {
+      "$ref": "#/components/schemas/EndpointState"
+     },
+     "disabled": {
+      "description": "Whether to restrict connections to the compute endpoint.\nEnabling this option schedules a suspend compute operation.\nA disabled compute endpoint cannot be enabled by a connection or\nconsole action.\n",
+      "type": "boolean"
+     },
+     "host": {
+      "description": "The hostname of the compute endpoint. This is the hostname specified when connecting to a Neon database.\n",
+      "type": "string"
+     },
+     "id": {
+      "description": "The compute endpoint ID. Compute endpoint IDs have an `ep-` prefix. For example: `ep-little-smoke-851426`\n",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "last_active": {
+      "description": "A timestamp indicating when the compute endpoint was last active\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "name": {
+      "description": "Optional name of the compute endpoint\n",
+      "type": "string"
+     },
+     "passwordless_access": {
+      "description": "Whether to permit passwordless access to the compute endpoint\n",
+      "type": "boolean"
+     },
+     "pending_state": {
+      "$ref": "#/components/schemas/EndpointState",
+      "description": "Target state the compute endpoint is transitioning to. Omitted when no transition is in progress."
+     },
+     "pooler_enabled": {
+      "deprecated": true,
+      "description": "Deprecated. To use connection pooling, append `-pooler` to the endpoint ID in the connection string.\n",
+      "type": "boolean"
+     },
+     "pooler_mode": {
+      "$ref": "#/components/schemas/EndpointPoolerMode",
+      "deprecated": true,
+      "description": "Deprecated. The connection pooler mode. Removal scheduled for June 20, 2026.\n",
+      "x-sunset": "2026-06-20"
+     },
+     "project_id": {
+      "description": "The ID of the project this compute endpoint belongs to.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "provisioner": {
+      "$ref": "#/components/schemas/Provisioner",
+      "description": "Compute provisioner. `k8s-neonvm` (default) supports Autoscaling; `k8s-pod` is fixed-size compute. Also `docker` and `serverless-platform`."
+     },
+     "proxy_host": {
+      "description": "Deprecated. Use the `host` property instead.\n",
+      "type": "string"
+     },
+     "region_id": {
+      "description": "Cloud region where the resource's Postgres compute and storage reside (for example, `aws-us-east-1`). Valid values are returned by `GET /regions`.\n",
+      "type": "string"
+     },
+     "settings": {
+      "$ref": "#/components/schemas/EndpointSettingsData"
+     },
+     "started_at": {
+      "description": "A timestamp indicating when the compute endpoint was last started\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "suspend_timeout_seconds": {
+      "$ref": "#/components/schemas/SuspendTimeoutSeconds",
+      "description": "Scale-to-zero idle timeout, in seconds, before the compute suspends. `0` means the plan default applies; `-1` means scale-to-zero is disabled (never suspends)."
+     },
+     "suspended_at": {
+      "description": "A timestamp indicating when the compute endpoint was last suspended\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "type": {
+      "$ref": "#/components/schemas/EndpointType"
+     },
+     "updated_at": {
+      "description": "A timestamp indicating when the compute endpoint was last updated\n",
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "host",
+     "id",
+     "project_id",
+     "branch_id",
+     "region_id",
+     "autoscaling_limit_max_cu",
+     "autoscaling_limit_min_cu",
+     "type",
+     "current_state",
+     "pooler_enabled",
+     "pooler_mode",
+     "disabled",
+     "passwordless_access",
+     "creation_source",
+     "created_at",
+     "updated_at",
+     "settings",
+     "proxy_host",
+     "suspend_timeout_seconds",
+     "provisioner"
+    ],
+    "type": "object",
+    "x-sensitive": [
+     "host"
+    ]
+   },
+   "EndpointPoolerMode": {
+    "deprecated": true,
+    "description": "Deprecated. The connection pooler mode. Neon supports PgBouncer in `transaction` mode only. Removal scheduled for June 20, 2026.\n",
+    "enum": [
+     "transaction"
+    ],
+    "type": "string",
+    "x-sunset": "2026-06-20"
+   },
+   "EndpointSettingsData": {
+    "description": "A collection of settings for a compute endpoint",
+    "properties": {
+     "pg_settings": {
+      "$ref": "#/components/schemas/PgSettingsData"
+     },
+     "pgbouncer_settings": {
+      "$ref": "#/components/schemas/PgbouncerSettingsData",
+      "deprecated": true,
+      "description": "Deprecated. PgBouncer settings for the compute endpoint. Removal scheduled for June 20, 2026.\n",
+      "x-sunset": "2026-06-20"
+     },
+     "preload_libraries": {
+      "$ref": "#/components/schemas/PreloadLibraries"
+     }
+    },
+    "type": "object"
+   },
+   "EndpointState": {
+    "description": "Lifecycle state of the compute endpoint. `init`: being initialized. `active`: running and accepting connections. `idle`: suspended (scaled to zero).",
+    "enum": [
+     "init",
+     "active",
+     "idle"
+    ],
+    "type": "string"
+   },
+   "EndpointType": {
+    "description": "Compute endpoint type. `read_write`: the primary read-write endpoint (one per branch). `read_only`: a read replica endpoint (multiple allowed per branch).",
+    "enum": [
+     "read_only",
+     "read_write"
+    ],
+    "type": "string"
+   },
+   "EndpointsResponse": {
+    "properties": {
+     "endpoints": {
+      "description": "Compute endpoints in the project. Each includes `id`, `branch_id`, `host`, and `type`.",
+      "items": {
+       "$ref": "#/components/schemas/Endpoint"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "endpoints"
+    ],
+    "type": "object"
+   },
+   "ErrorCode": {
+    "default": "",
+    "type": "string"
+   },
+   "GeneralError": {
+    "properties": {
+     "code": {
+      "$ref": "#/components/schemas/ErrorCode",
+      "description": "Machine-readable code classifying the error type. See `message` for a human-readable explanation."
+     },
+     "message": {
+      "description": "Error message",
+      "type": "string"
+     },
+     "request_id": {
+      "description": "Unique identifier for the request, useful for debugging.\nYou can set this value manually by including an `X-Request-ID` header in the request. If not provided, the value will be generated automatically.\n",
+      "type": "string"
+     }
+    },
+    "required": [
+     "message",
+     "code"
+    ],
+    "type": "object"
+   },
+   "MaintenanceWindow": {
+    "description": "A maintenance window is a time period during which Neon may perform maintenance on the project's infrastructure.\nDuring this time, the project's compute endpoints may be unavailable and existing connections can be\ninterrupted.\n",
+    "properties": {
+     "end_time": {
+      "description": "End time of the maintenance window, in the format of \"HH:MM\". Uses UTC.\n",
+      "type": "string"
+     },
+     "start_time": {
+      "description": "Start time of the maintenance window, in the format of \"HH:MM\". Uses UTC.\n",
+      "type": "string"
+     },
+     "weekdays": {
+      "description": "A list of weekdays when the maintenance window is active.\nEncoded as ints, where 1 - Monday, and 7 - Sunday.\n",
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "weekdays",
+     "start_time",
+     "end_time"
+    ],
+    "type": "object"
+   },
+   "Operation": {
+    "description": "An asynchronous action Neon performs on your resources (for example, starting a compute or creating a branch). Fields such as `action`, `status`, and `total_duration_ms` describe the operation and its progress.",
+    "properties": {
+     "action": {
+      "$ref": "#/components/schemas/OperationAction"
+     },
+     "branch_id": {
+      "description": "The ID of the branch this operation ran on.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "created_at": {
+      "description": "A timestamp indicating when the operation was created",
+      "format": "date-time",
+      "type": "string"
+     },
+     "endpoint_id": {
+      "description": "The ID of the compute endpoint this operation ran on.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "error": {
+      "description": "Human-readable message describing why the operation failed.",
+      "type": "string"
+     },
+     "failures_count": {
+      "description": "The number of times the operation failed",
+      "format": "int32",
+      "type": "integer"
+     },
+     "id": {
+      "description": "The operation ID",
+      "format": "uuid",
+      "type": "string"
+     },
+     "project_id": {
+      "description": "The ID of the project this operation ran on.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "retry_at": {
+      "description": "A timestamp indicating when the operation was last retried",
+      "format": "date-time",
+      "type": "string"
+     },
+     "status": {
+      "$ref": "#/components/schemas/OperationStatus",
+      "description": "Current lifecycle state of the operation. On `failed`, see `failures_count` and `retry_at` for retry detail."
+     },
+     "total_duration_ms": {
+      "description": "The total duration of the operation in milliseconds",
+      "format": "int32",
+      "type": "integer"
+     },
+     "updated_at": {
+      "description": "A timestamp indicating when the operation status was last updated",
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "action",
+     "status",
+     "failures_count",
+     "created_at",
+     "updated_at",
+     "total_duration_ms"
+    ],
+    "type": "object"
+   },
+   "OperationAction": {
+    "description": "The action performed by the operation",
+    "enum": [
+     "create_compute",
+     "create_timeline",
+     "start_compute",
+     "suspend_compute",
+     "apply_config",
+     "check_availability",
+     "delete_timeline",
+     "create_branch",
+     "import_data",
+     "tenant_ignore",
+     "tenant_attach",
+     "tenant_detach",
+     "tenant_detach_safekeepers",
+     "tenant_attach_safekeepers",
+     "tenant_reattach",
+     "replace_safekeeper",
+     "disable_maintenance",
+     "apply_storage_config",
+     "prepare_secondary_pageserver",
+     "switch_pageserver",
+     "detach_parent_branch",
+     "timeline_archive",
+     "timeline_unarchive",
+     "start_reserved_compute",
+     "sync_dbs_and_roles_from_compute",
+     "apply_schema_from_branch",
+     "timeline_mark_invisible",
+     "timeline_update_protected_config",
+     "prewarm_replica",
+     "promote_replica",
+     "set_storage_non_dirty",
+     "swap_binding_id",
+     "finalize_migration",
+     "mark_migration_prepared",
+     "update_catalog",
+     "epc_sync",
+     "epc_endpoint_intent",
+     "upgrade_pg_version_precheck",
+     "upgrade_pg_version_fence",
+     "upgrade_pg_version_prepare",
+     "upgrade_pg_version_run",
+     "upgrade_pg_version_delete_worker",
+     "upgrade_pg_version_create_target",
+     "upgrade_pg_version_validate_target",
+     "upgrade_pg_version_cutover",
+     "upgrade_pg_version_restore",
+     "upgrade_pg_version_restart_compute",
+     "upgrade_pg_version_rollback",
+     "upgrade_pg_version_cleanup"
+    ],
+    "type": "string"
+   },
+   "OperationResponse": {
+    "properties": {
+     "operation": {
+      "$ref": "#/components/schemas/Operation"
+     }
+    },
+    "required": [
+     "operation"
+    ],
+    "type": "object"
+   },
+   "OperationStatus": {
+    "description": "Lifecycle state of the operation. `scheduling`: queued, not yet started. `running`: actively executing. `finished`: completed successfully. `failed`: ended with a failure. `error`: ended with a terminal error. `cancelling`: cancellation requested but not yet complete. `cancelled`: stopped before completion. `skipped`: bypassed without executing.",
+    "enum": [
+     "scheduling",
+     "running",
+     "finished",
+     "failed",
+     "error",
+     "cancelling",
+     "cancelled",
+     "skipped"
+    ],
+    "type": "string"
+   },
+   "OperationsResponse": {
+    "properties": {
+     "operations": {
+      "items": {
+       "$ref": "#/components/schemas/Operation"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "operations"
+    ],
+    "type": "object"
+   },
+   "Pagination": {
+    "description": "Cursor-based pagination. The `cursor` value reflects the endpoint's sort field (for example, an ID or timestamp), so pass it back unchanged.",
+    "properties": {
+     "cursor": {
+      "description": "Cursor marking the last item in this response. Pass it unchanged as the `cursor` query parameter to fetch the next page.",
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "cursor"
+    ],
+    "type": "object"
+   },
+   "PaginationResponse": {
+    "properties": {
+     "pagination": {
+      "$ref": "#/components/schemas/Pagination"
+     }
+    },
+    "type": "object"
+   },
+   "PgSettingsData": {
+    "additionalProperties": {
+     "type": "string"
+    },
+    "description": "A raw representation of Postgres settings",
+    "type": "object"
+   },
+   "PgVersion": {
+    "default": 18,
+    "description": "The major Postgres version number. Supported versions are `14`, `15`, `16`, `17`, and `18`. `19` is rolling out and is accepted only in regions where it is enabled; requesting it elsewhere returns an error.",
+    "maximum": 19,
+    "minimum": 14,
+    "type": "integer"
+   },
+   "PgbouncerSettingsData": {
+    "additionalProperties": {
+     "type": "string"
+    },
+    "deprecated": true,
+    "description": "Deprecated. A raw representation of PgBouncer settings. Removal scheduled for June 20, 2026.\n",
+    "type": "object",
+    "x-sunset": "2026-06-20"
+   },
+   "PreloadLibraries": {
+    "description": "The shared libraries to preload into the project's compute instances.\n",
+    "properties": {
+     "enabled_libraries": {
+      "description": "Names of shared preload libraries to enable for the project.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "use_defaults": {
+      "description": "When true, the project's preload libraries include the platform default set in addition to any libraries listed in `enabled_libraries`.",
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "Project": {
+    "properties": {
+     "active_time_seconds": {
+      "description": "Seconds. Control plane observed endpoints of this project being active this amount of wall-clock time.\nThe value has some lag.\nThe value is reset at the beginning of each billing period.\nNot intended for billing or metering. For billing, use `/consumption_history/v2/projects`.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "branch_logical_size_limit": {
+      "description": "The logical size limit for a branch. The value is in MiB.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "branch_logical_size_limit_bytes": {
+      "description": "The logical size limit for a branch. The value is in B.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "compute_last_active_at": {
+      "description": "The most recent time when any endpoint of this project was active.\n\nOmitted when observed no activity for endpoints of this project.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "compute_time_seconds": {
+      "description": "Seconds. The number of CPU seconds used by the project's compute endpoints, including compute endpoints that have been deleted.\nThe value has some lag. The value is reset at the beginning of each billing period.\nExamples:\n1. An endpoint that uses 1 CPU for 1 second is equal to `compute_time=1`.\n2. An endpoint that uses 2 CPUs simultaneously for 1 second is equal to `compute_time=2`.\nNot intended for billing or metering. For billing, use `/consumption_history/v2/projects`.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "consumption_period_end": {
+      "description": "A date-time indicating when Neon Cloud plans to stop measuring consumption for current consumption period.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "consumption_period_start": {
+      "description": "A date-time indicating when Neon Cloud started measuring consumption for current consumption period.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "cpu_used_sec": {
+      "deprecated": true,
+      "description": "Deprecated. Use `compute_time_seconds` instead.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "created_at": {
+      "description": "A timestamp indicating when the project was created\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "creation_source": {
+      "description": "The project creation source\n",
+      "type": "string"
+     },
+     "data_storage_bytes_hour": {
+      "deprecated": true,
+      "description": "Deprecated: always returns 0. Use the consumption history v2 endpoints (`/consumption_history/v2/projects`, `/consumption_history/v2/branches`) instead.\nBytes-Hour. Project consumed that much Postgres storage hourly during the billing period. The value has some lag.\nThe value is reset at the beginning of each billing period.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "data_transfer_bytes": {
+      "description": "Bytes. Egress traffic from the Neon cloud to the client for given project over the billing period.\nIncludes deleted endpoints. The value has some lag. The value is reset at the beginning of each billing period.\nNot intended for billing or metering. For billing, use `/consumption_history/v2/projects`.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "default_endpoint_settings": {
+      "$ref": "#/components/schemas/DefaultEndpointSettings"
+     },
+     "effective_project_permission": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/ProjectPermissionLevel"
+       }
+      ],
+      "nullable": true,
+      "type": "string"
+     },
+     "hipaa_enabled_at": {
+      "description": "A timestamp indicating when HIPAA was enabled for this project",
+      "format": "date-time",
+      "type": "string"
+     },
+     "history_retention_seconds": {
+      "description": "The number of seconds to retain the shared history for all branches in this project.\n",
+      "format": "int32",
+      "type": "integer"
+     },
+     "id": {
+      "description": "The Neon project ID. Use as the `project_id` path parameter in other endpoints.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "maintenance_scheduled_for": {
+      "description": "A timestamp indicating when project update begins. If set, computes might experience a brief restart around this time.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "maintenance_starts_at": {
+      "description": "A timestamp indicating when project maintenance begins. If set, the project is placed into maintenance mode at this time.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "name": {
+      "description": "The project name\n",
+      "type": "string"
+     },
+     "org_id": {
+      "description": "The Neon organization ID. Returned as `id` from `GET /users/me/organizations`.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "owner": {
+      "$ref": "#/components/schemas/ProjectOwnerData",
+      "description": "Ownership details for the project, including the owner's name and email."
+     },
+     "owner_id": {
+      "description": "ID of the organization that owns the project.",
+      "type": "string"
+     },
+     "pg_version": {
+      "$ref": "#/components/schemas/PgVersion"
+     },
+     "platform_id": {
+      "description": "The cloud platform identifier. Currently, only AWS is supported, for which the identifier is `aws`.\n",
+      "type": "string"
+     },
+     "provisioner": {
+      "$ref": "#/components/schemas/Provisioner",
+      "description": "Compute provisioner. `k8s-neonvm` (default) supports Autoscaling; `k8s-pod` is fixed-size compute. Also `docker` and `serverless-platform`."
+     },
+     "proxy_host": {
+      "description": "The proxy host for the project. This value combines the `region_id`, the `platform_id`, and the Neon domain (`neon.tech`).\n",
+      "type": "string"
+     },
+     "quota_reset_at": {
+      "deprecated": true,
+      "description": "Deprecated. Use the `consumption_period_end` field instead. A timestamp indicating when the project quota resets.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "region_id": {
+      "description": "Cloud region where the resource's Postgres compute and storage reside (for example, `aws-us-east-1`). Valid values are returned by `GET /regions`.\n",
+      "type": "string"
+     },
+     "settings": {
+      "$ref": "#/components/schemas/ProjectSettingsData",
+      "description": "Project-level settings, for example `quota`, `allowed_ips`, `enable_logical_replication`, and `maintenance_window`."
+     },
+     "store_passwords": {
+      "description": "Whether or not passwords are stored for roles in the Neon project. Storing passwords facilitates access to Neon features that require authorization.\n",
+      "type": "boolean"
+     },
+     "synthetic_storage_size": {
+      "deprecated": true,
+      "description": "Deprecated: always returns 0. Use the consumption history v2 endpoints (`/consumption_history/v2/projects`, `/consumption_history/v2/branches`) instead.\nThe current space occupied by the project in Postgres storage, in bytes. Synthetic Postgres storage size combines the logical data size and Write-Ahead Log (WAL) size for all branches in a project.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "updated_at": {
+      "description": "A timestamp indicating when the project was last updated\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "written_data_bytes": {
+      "description": "Bytes. Amount of WAL that travelled through Postgres storage for given project across all branches.\nThe value has some lag. The value is reset at the beginning of each billing period.\nNot intended for billing or metering. For billing, use `/consumption_history/v2/projects`.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "consumption_period_end",
+     "consumption_period_start",
+     "active_time_seconds",
+     "compute_time_seconds",
+     "written_data_bytes",
+     "data_transfer_bytes",
+     "data_storage_bytes_hour",
+     "id",
+     "platform_id",
+     "region_id",
+     "name",
+     "pg_version",
+     "proxy_host",
+     "branch_logical_size_limit",
+     "branch_logical_size_limit_bytes",
+     "store_passwords",
+     "cpu_used_sec",
+     "provisioner",
+     "creation_source",
+     "history_retention_seconds",
+     "created_at",
+     "updated_at",
+     "owner_id"
+    ],
+    "type": "object"
+   },
+   "ProjectAuditLogLevel": {
+    "enum": [
+     "base",
+     "extended",
+     "full"
+    ],
+    "type": "string"
+   },
+   "ProjectCreateRequest": {
+    "properties": {
+     "project": {
+      "description": "Configuration for the new project, including name, region, and Postgres compute and storage settings.",
+      "properties": {
+       "autoscaling_limit_max_cu": {
+        "$ref": "#/components/schemas/ComputeUnit",
+        "deprecated": true,
+        "description": "Deprecated. Use `default_endpoint_settings.autoscaling_limit_max_cu` instead.\n\nThe maximum number of Compute Units. See [Compute size and Autoscaling configuration](https://neon.com/docs/manage/endpoints#compute-size-and-autoscaling-configuration)\nfor more information.\n"
+       },
+       "autoscaling_limit_min_cu": {
+        "$ref": "#/components/schemas/ComputeUnit",
+        "deprecated": true,
+        "description": "Deprecated. Use `default_endpoint_settings.autoscaling_limit_min_cu` instead.\n\nThe minimum number of Compute Units. The minimum value is `0.25`.\nSee [Compute size and Autoscaling configuration](https://neon.com/docs/manage/endpoints#compute-size-and-autoscaling-configuration)\nfor more information.\n"
+       },
+       "branch": {
+        "description": "Configuration for the initial branch created with the project.",
+        "properties": {
+         "annotations": {
+          "$ref": "#/components/schemas/AnnotationValueData",
+          "description": "Arbitrary key-value metadata to attach to the branch.\n"
+         },
+         "database_name": {
+          "description": "The database name. If not specified, the default database name, `neondb`, will be used.\n",
+          "type": "string"
+         },
+         "name": {
+          "description": "The default branch name. If not specified, the default branch name, `main`, will be used.\n",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+         },
+         "role_name": {
+          "description": "The role name. If not specified, the default role name, `{database_name}_owner`, will be used.\n",
+          "type": "string"
+         }
+        },
+        "type": "object"
+       },
+       "default_endpoint_settings": {
+        "$ref": "#/components/schemas/DefaultEndpointSettings"
+       },
+       "history_retention_seconds": {
+        "description": "History window (point-in-time restore range) for all branches, in seconds. `0` disables it. Default 1 day (Free: 6 hours). Maximum depends on plan: Free 6 hours (21600), Launch 7 days (604800), Scale 30 days (2592000).\n",
+        "format": "int32",
+        "maximum": 2592000,
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "description": "The project name. If not specified, the name will be identical to the generated project ID",
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+       },
+       "org_id": {
+        "description": "ID of the organization that will own the project. If omitted when using an organization API key, it is inferred from the key.\n",
+        "pattern": "^[a-z0-9-]{1,60}$",
+        "type": "string"
+       },
+       "pg_version": {
+        "$ref": "#/components/schemas/PgVersion"
+       },
+       "provisioner": {
+        "$ref": "#/components/schemas/Provisioner",
+        "description": "Compute provisioner. `k8s-neonvm` (default) supports Autoscaling; `k8s-pod` is fixed-size compute. Also `docker` and `serverless-platform`."
+       },
+       "realtime": {
+        "$ref": "#/components/schemas/RealtimeOptions",
+        "description": "Enable Realtime for the default branch with these options."
+       },
+       "region_id": {
+        "description": "The region identifier. Refer to our [Regions](https://neon.com/docs/introduction/regions) documentation for supported regions. Values are specified in this format: `aws-us-east-1`\n",
+        "type": "string"
+       },
+       "settings": {
+        "$ref": "#/components/schemas/ProjectSettingsData",
+        "description": "Project-level settings applied at creation."
+       },
+       "store_passwords": {
+        "description": "Whether or not passwords are stored for roles in the Neon project. Storing passwords facilitates access to Neon features that require authorization.\n",
+        "type": "boolean"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "ProjectListItem": {
+    "description": "Essential data about the project. Full data is available at `GET /projects/{project_id}`.\n",
+    "properties": {
+     "active_time": {
+      "description": "Control plane observed endpoints of this project being active this amount of wall-clock time.\nNot intended for billing or metering. For billing, use `/consumption_history/v2/projects`.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "branch_logical_size_limit": {
+      "description": "The logical size limit for a branch. The value is in MiB.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "branch_logical_size_limit_bytes": {
+      "description": "The logical size limit for a branch. The value is in B.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "compute_last_active_at": {
+      "description": "The most recent time when any endpoint of this project was active.\n\nOmitted when observed no activity for endpoints of this project.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "cpu_used_sec": {
+      "deprecated": true,
+      "description": "Deprecated. Use `compute_time_seconds` from `GET /projects/{project_id}` instead.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "created_at": {
+      "description": "A timestamp indicating when the project was created\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "creation_source": {
+      "description": "The project creation source\n",
+      "type": "string"
+     },
+     "default_endpoint_settings": {
+      "$ref": "#/components/schemas/DefaultEndpointSettings"
+     },
+     "deleted_at": {
+      "description": "A timestamp indicating when the project was deleted",
+      "format": "date-time",
+      "type": "string"
+     },
+     "effective_project_permission": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/ProjectPermissionLevel"
+       }
+      ],
+      "nullable": true,
+      "type": "string"
+     },
+     "hipaa_enabled_at": {
+      "description": "A timestamp indicating when HIPAA was enabled for this project",
+      "format": "date-time",
+      "type": "string"
+     },
+     "history_retention_seconds": {
+      "description": "The number of seconds to retain the shared history for all branches in this project.\n",
+      "format": "int32",
+      "type": "integer"
+     },
+     "id": {
+      "description": "The Neon project ID. Use as the `project_id` path parameter in other endpoints.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "maintenance_starts_at": {
+      "description": "A timestamp indicating when project maintenance begins. If set, the project is placed into maintenance mode at this time.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "name": {
+      "description": "The project name\n",
+      "type": "string"
+     },
+     "org_id": {
+      "description": "ID of the organization that owns the project. Project permissions are granted to organization members as configured by the organization's admins, independent of which member created the project.\n",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "org_name": {
+      "description": "Name of the organization that owns the project.\n",
+      "type": "string"
+     },
+     "owner_id": {
+      "description": "ID of the organization that owns the project.",
+      "type": "string"
+     },
+     "pg_version": {
+      "$ref": "#/components/schemas/PgVersion"
+     },
+     "platform_id": {
+      "description": "The cloud platform identifier. Currently, only AWS is supported, for which the identifier is `aws`.\n",
+      "type": "string"
+     },
+     "provisioner": {
+      "$ref": "#/components/schemas/Provisioner",
+      "description": "Compute provisioner. `k8s-neonvm` (default) supports Autoscaling; `k8s-pod` is fixed-size compute. Also `docker` and `serverless-platform`."
+     },
+     "proxy_host": {
+      "description": "The proxy host for the project. This value combines the `region_id`, the `platform_id`, and the Neon domain (`neon.tech`).\n",
+      "type": "string"
+     },
+     "quota_reset_at": {
+      "deprecated": true,
+      "description": "Deprecated. Use `consumption_period_end` from `GET /projects/{project_id}` instead. A timestamp indicating when the project quota resets.\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "recoverable_until": {
+      "description": "A timestamp indicating the project will be recoverable until this date and time.",
+      "format": "date-time",
+      "type": "string"
+     },
+     "region_id": {
+      "description": "Cloud region where the project's Postgres compute and storage reside (for example, `aws-us-east-2`). Valid values are returned by `GET /regions`.\n",
+      "type": "string"
+     },
+     "settings": {
+      "$ref": "#/components/schemas/ProjectSettingsData",
+      "description": "Project-level settings, for example `quota`, `allowed_ips`, `enable_logical_replication`, and `maintenance_window`."
+     },
+     "store_passwords": {
+      "description": "Whether or not passwords are stored for roles in the Neon project. Storing passwords facilitates access to Neon features that require authorization.\n",
+      "type": "boolean"
+     },
+     "synthetic_storage_size": {
+      "deprecated": true,
+      "description": "Deprecated: always returns 0. Use the consumption history v2 endpoints (`/consumption_history/v2/projects`, `/consumption_history/v2/branches`) instead.\nThe current space occupied by the project in Postgres storage, in bytes. Synthetic Postgres storage size combines the logical data size and Write-Ahead Log (WAL) size for all branches in a project.\n",
+      "format": "int64",
+      "type": "integer"
+     },
+     "updated_at": {
+      "description": "A timestamp indicating when the project was last updated\n",
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "active_time",
+     "id",
+     "platform_id",
+     "region_id",
+     "name",
+     "pg_version",
+     "proxy_host",
+     "branch_logical_size_limit",
+     "branch_logical_size_limit_bytes",
+     "provisioner",
+     "store_passwords",
+     "cpu_used_sec",
+     "creation_source",
+     "created_at",
+     "updated_at",
+     "owner_id"
+    ],
+    "type": "object"
+   },
+   "ProjectOwnerData": {
+    "properties": {
+     "branches_limit": {
+      "description": "Maximum number of branches the owner is allowed to create across their projects.",
+      "type": "integer"
+     },
+     "email": {
+      "description": "Email address of the project owner.",
+      "format": "email",
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+     },
+     "name": {
+      "description": "Display name of the project owner.",
+      "type": "string"
+     },
+     "subscription_type": {
+      "$ref": "#/components/schemas/BillingSubscriptionType"
+     }
+    },
+    "required": [
+     "email",
+     "name",
+     "branches_limit",
+     "subscription_type"
+    ],
+    "type": "object",
+    "x-sensitive": [
+     "email",
+     "name"
+    ]
+   },
+   "ProjectPermissionLevel": {
+    "description": "The caller's effective permission for a project when\nper-project permissions are enabled. `VIEWER` grants read access,\n`EDITOR` adds update access, and `ADMIN` grants full management.\nOmitted for personal projects, flag-off organizations, and non-user\nsubjects.\n",
+    "enum": [
+     "VIEWER",
+     "EDITOR",
+     "ADMIN"
+    ],
+    "type": "string"
+   },
+   "ProjectQuota": {
+    "description": "Per-project consumption quotas. If a quota is exceeded, all active computes\nare automatically suspended and cannot be started via API calls or incoming connections.\n\nThe exception is `logical_size_bytes`, which is enforced per branch.\nIf a branch exceeds its `logical_size_bytes` quota, computes can still be started,\nbut write operations will fail—allowing data to be deleted to free up space.\nComputes on other branches are not affected.\n\nSetting `logical_size_bytes` overrides any lower value set by the `neon.max_cluster_size` Postgres setting.\n\nQuotas are enforced using per-project consumption metrics with the same names.\nThese metrics reset at the start of each billing period. `logical_size_bytes`\nis also an exception—it reflects the total data stored in a branch and does not reset.\n\nA zero or empty quota value means “unlimited.”\n",
+    "properties": {
+     "active_time_seconds": {
+      "description": "The total amount of wall-clock time allowed to be spent by the project's compute endpoints.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "compute_time_seconds": {
+      "description": "The total amount of CPU seconds allowed to be spent by the project's compute endpoints.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "data_transfer_bytes": {
+      "description": "Total amount of data transferred from all of a project's branches using the proxy.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "logical_size_bytes": {
+      "description": "Limit on the logical size of every project's branch.\n\nIf a branch exceeds its `logical_size_bytes` quota, computes can still be started,\nbut write operations will fail—allowing data to be deleted to free up space.\nComputes on other branches are not affected.\n\nSetting `logical_size_bytes` overrides any lower value set by the `neon.max_cluster_size` Postgres setting.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "written_data_bytes": {
+      "description": "Total amount of data written to all of a project's branches.\n",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "ProjectRecoverResponse": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ProjectResponse"
+     },
+     {
+      "$ref": "#/components/schemas/BranchesResponse"
+     }
+    ]
+   },
+   "ProjectResponse": {
+    "properties": {
+     "project": {
+      "$ref": "#/components/schemas/Project",
+      "description": "Full details of the project, including configuration, consumption metrics, and ownership."
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "ProjectSettingsData": {
+    "properties": {
+     "allowed_ips": {
+      "$ref": "#/components/schemas/AllowedIps"
+     },
+     "audit_log_level": {
+      "$ref": "#/components/schemas/ProjectAuditLogLevel",
+      "description": "Audit logging level, set only on HIPAA-enabled organizations (absent otherwise). Values: `base`, `extended`, `full`; HIPAA defaults to `extended`. Cannot be lowered back to `base` once `extended` or `full`."
+     },
+     "block_public_connections": {
+      "description": "When set, connections from the public internet\nare disallowed. This supersedes the AllowedIPs list.\nThis parameter is under active development and its semantics may change in the future.\n",
+      "type": "boolean"
+     },
+     "block_vpc_connections": {
+      "description": "When set, connections using VPC endpoints are disallowed.\nThis parameter is under active development and its semantics may change in the future.\n",
+      "type": "boolean"
+     },
+     "enable_logical_replication": {
+      "description": "Sets wal_level=logical for all compute endpoints in this project.\nAll active endpoints will be suspended.\nOnce enabled, logical replication cannot be disabled.\n",
+      "type": "boolean"
+     },
+     "hipaa": {
+      "description": "Enables HIPAA compliance mode for the project, including audit logging.",
+      "type": "boolean"
+     },
+     "maintenance_window": {
+      "$ref": "#/components/schemas/MaintenanceWindow"
+     },
+     "postgres_telemetry_enabled": {
+      "description": "Postgres telemetry preference for the project. Saving this preference in a project update restarts active computes, even when the value is unchanged.",
+      "type": "boolean"
+     },
+     "preload_libraries": {
+      "$ref": "#/components/schemas/PreloadLibraries"
+     },
+     "quota": {
+      "$ref": "#/components/schemas/ProjectQuota"
+     }
+    },
+    "type": "object"
+   },
+   "ProjectsApplicationsMapResponse": {
+    "description": "A map where key is a project ID and a value is a list of installed applications.\n",
+    "properties": {
+     "applications": {
+      "additionalProperties": {
+       "items": {
+        "$ref": "#/components/schemas/ApplicationType",
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "description": "Map of project IDs to their installed applications. Each key is a project ID; each value is an array of application types (for example, `vercel`, `github`).",
+      "type": "object"
+     }
+    },
+    "required": [
+     "applications"
+    ],
+    "type": "object",
+    "x-tags": [
+     "Project"
+    ]
+   },
+   "ProjectsIntegrationsMapResponse": {
+    "description": "A map where key is a project ID and a value is a list of installed integrations.\n",
+    "properties": {
+     "integrations": {
+      "additionalProperties": {
+       "items": {
+        "$ref": "#/components/schemas/ApplicationType"
+       },
+       "type": "array"
+      },
+      "description": "Map of project IDs to their associated integration details.",
+      "type": "object"
+     }
+    },
+    "required": [
+     "integrations"
+    ],
+    "type": "object",
+    "x-tags": [
+     "Project"
+    ]
+   },
+   "ProjectsResponse": {
+    "properties": {
+     "projects": {
+      "description": "List of projects accessible to the caller. Projects that exist but could not be retrieved are identified in `unavailable_project_ids`.",
+      "items": {
+       "$ref": "#/components/schemas/ProjectListItem"
+      },
+      "type": "array"
+     },
+     "unavailable_project_ids": {
+      "description": "A list of project IDs indicating which projects are known to exist, but whose details could not\nbe fetched within the requested (or implicit) time limit\n",
+      "items": {
+       "pattern": "^[a-z0-9-]{1,60}$",
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "projects"
+    ],
+    "type": "object"
+   },
+   "Provisioner": {
+    "description": "",
+    "type": "string"
+   },
+   "RealtimeOptions": {
+    "additionalProperties": false,
+    "properties": {
+     "allowed_origins": {
+      "description": "The browser origins allowed to connect, each `http` or `https` with a host and optional port\nand no path. An empty list, or `*` alone, allows any origin. Omitted keeps the current or\ninherited value.\n",
+      "items": {
+       "maxLength": 2048,
+       "minLength": 1,
+       "pattern": "^(\\*|https?://[^/?#@,*\\s]+)$",
+       "type": "string"
+      },
+      "maxItems": 16,
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "Role": {
+    "properties": {
+     "authentication_method": {
+      "description": "Authentication method configured for this role: `password`, `oauth`, `oidc`, or `no_login`.\n",
+      "type": "string"
+     },
+     "branch_id": {
+      "description": "The ID of the branch this role belongs to.",
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     },
+     "created_at": {
+      "description": "A timestamp indicating when the role was created\n",
+      "format": "date-time",
+      "type": "string"
+     },
+     "name": {
+      "description": "Postgres role name within the branch.\n",
+      "type": "string"
+     },
+     "password": {
+      "description": "The role password\n",
+      "type": "string"
+     },
+     "protected": {
+      "description": "Whether or not the role is system-protected\n",
+      "type": "boolean"
+     },
+     "updated_at": {
+      "description": "A timestamp indicating when the role was last updated\n",
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "branch_id",
+     "name",
+     "created_at",
+     "updated_at"
+    ],
+    "type": "object",
+    "x-sensitive": [
+     "password"
+    ]
+   },
+   "RolesResponse": {
+    "properties": {
+     "roles": {
+      "description": "Roles belonging to the branch. Each role includes fields such as `branch_id`, `name`, `protected`, `created_at`, and `updated_at`.\n",
+      "items": {
+       "$ref": "#/components/schemas/Role"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "roles"
+    ],
+    "type": "object",
+    "x-sensitive": [
+     "roles"
+    ]
+   },
+   "SuspendTimeoutSeconds": {
+    "description": "Duration of inactivity in seconds after which the compute endpoint is\nautomatically suspended. The value `0` means use the default value.\nThe value `-1` means never suspend. The default value is `300` seconds (5 minutes).\nThe minimum value is `60` seconds (1 minute).\nThe maximum value is `604800` seconds (1 week). For more information, see\n[Scale to zero configuration](https://neon.com/docs/manage/endpoints#scale-to-zero-configuration).\n",
+    "format": "int64",
+    "maximum": 604800,
+    "minimum": -1,
+    "type": "integer"
+   }
+  },
+  "securitySchemes": {
+   "BearerAuth": {
+    "description": "The Neon API requires an API key to authorize your requests, which you can enter below.\nRefer to our documentation to find out how to generate and use [API keys](https://neon.com/docs/manage/api-keys).\n",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "CookieAuth": {
+    "in": "cookie",
+    "name": "zenith",
+    "type": "apiKey"
+   },
+   "TokenCookieAuth": {
+    "in": "cookie",
+    "name": "keycloak_token",
+    "type": "apiKey"
+   },
+   "VercelResourceTokenAuth": {
+    "bearerFormat": "JWT",
+    "description": "A Vercel Marketplace resource token, distinct from Marketplace management and deployment identity tokens.",
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "contact": {
+   "email": "help@databricks.com"
+  },
+  "description": "The Neon API is the management API for Neon. Use it to provision, configure, and manage resources such as projects, branches, databases, roles, functions, and object storage.\n\nSee the [Neon API reference](https://neon.com/docs/reference/api) for details, and [Manage API keys](https://neon.com/docs/manage/api-keys/) to create and use API keys.",
+  "license": {
+   "name": "Proprietary"
+  },
+  "title": "Neon API",
+  "version": "v2"
+ },
+ "openapi": "3.0.3",
+ "paths": {
+  "/projects": {
+   "get": {
+    "description": "Retrieves a list of projects for the specified organization.\nIf using a personal API key, include the `org_id` parameter to specify which organization to work with.\nIf using an org API key, `org_id` is automatically inferred from the key.\nFor more information, see [Manage organizations using the Neon API](https://neon.com/docs/manage/orgs-api)\nand [Manage projects](https://neon.com/docs/manage/projects/).\n",
+    "operationId": "listProjects",
+    "parameters": [
+     {
+      "description": "Specify the cursor value from the previous response to retrieve the next batch of projects.",
+      "in": "query",
+      "name": "cursor",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "Specify a value from 1 to 400 to limit number of projects in the response.",
+      "in": "query",
+      "name": "limit",
+      "schema": {
+       "default": 10,
+       "maximum": 400,
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     {
+      "description": "Search by project `name` or `id`. You can specify partial `name` or `id` values to filter results.",
+      "in": "query",
+      "name": "search",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "Search for projects by `org_id`.",
+      "in": "query",
+      "name": "org_id",
+      "schema": {
+       "pattern": "^[a-z0-9-]{1,60}$",
+       "type": "string"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/TimeoutParam"
+     },
+     {
+      "description": "Show only deleted projects within the recovery window.\n",
+      "in": "query",
+      "name": "recoverable",
+      "schema": {
+       "default": false,
+       "type": "boolean"
+      },
+      "x-stability-level": "beta"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "allOf": [
+          {
+           "$ref": "#/components/schemas/ProjectsResponse"
+          },
+          {
+           "$ref": "#/components/schemas/PaginationResponse"
+          },
+          {
+           "$ref": "#/components/schemas/ProjectsApplicationsMapResponse"
+          },
+          {
+           "$ref": "#/components/schemas/ProjectsIntegrationsMapResponse"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Returned a list of projects for the Neon account"
+     },
+     "default": {
+      "$ref": "#/components/responses/GeneralError"
+     }
+    },
+    "summary": "List projects",
+    "tags": [
+     "Project"
+    ]
+   },
+   "post": {
+    "description": "Creates a Neon project within an organization.\nIf using a personal API key, include the `org_id` parameter to specify which organization to create the project in.\nIf using an org API key, `org_id` is automatically inferred from the key.\nPlan limits define how many projects you can create.\nFor more information, see [Manage projects](https://neon.com/docs/manage/projects/).\n\nYou can specify a region and Postgres version in the request body.\nNeon supports Postgres 14 through 18, with 19 rolling out to enabled regions.\nFor supported regions and `region_id` values, see [Regions](https://neon.com/docs/introduction/regions/).\n",
+    "operationId": "createProject",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProjectCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "$ref": "#/components/responses/CreatedProject"
+     },
+     "default": {
+      "$ref": "#/components/responses/GeneralError"
+     }
+    },
+    "summary": "Create project",
+    "tags": [
+     "Project"
+    ]
+   }
+  },
+  "/projects/{project_id}": {
+   "delete": {
+    "description": "Deletes the specified project and all its endpoints, branches, databases, and users.\nDeleted projects can be recovered within 7 days using `POST /projects/{project_id}/recover`.\nTo list recoverable projects, use `GET /projects?recoverable=true`.\n",
+    "operationId": "deleteProject",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectResponse"
+        }
+       }
+      },
+      "description": "Deleted the specified project"
+     },
+     "default": {
+      "$ref": "#/components/responses/GeneralError"
+     }
+    },
+    "summary": "Delete project",
+    "tags": [
+     "Project"
+    ]
+   },
+   "get": {
+    "description": "Retrieves information about the specified project.\nReturned details include the project settings, compute configuration, history retention, owner information, and current usage metrics.\nThe usage metrics are not intended for billing or metering. For billing, use `/consumption_history/v2/projects`.\n",
+    "operationId": "getProject",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectResponse"
+        }
+       }
+      },
+      "description": "Returned information about the specified project"
+     },
+     "default": {
+      "$ref": "#/components/responses/GeneralError"
+     }
+    },
+    "summary": "Retrieve project details",
+    "tags": [
+     "Project"
+    ]
+   },
+   "parameters": [
+    {
+     "description": "The Neon project ID",
+     "in": "path",
+     "name": "project_id",
+     "required": true,
+     "schema": {
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     }
+    }
+   ]
+  },
+  "/projects/{project_id}/connection_uri": {
+   "get": {
+    "description": "Retrieves a connection URI for the specified database.\nThe URI uses the standard PostgreSQL connection string format. Set `pooled=true` to include the `-pooler` suffix for a connection pooler URI.\n",
+    "operationId": "getConnectionURI",
+    "parameters": [
+     {
+      "description": "The Neon project ID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[a-z0-9-]{1,60}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The branch ID. Defaults to your project's default `branch_id` if not specified.",
+      "in": "query",
+      "name": "branch_id",
+      "required": false,
+      "schema": {
+       "pattern": "^[a-z0-9-]{1,60}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The endpoint ID. Defaults to the read-write `endpoint_id` associated with the `branch_id` if not specified.",
+      "in": "query",
+      "name": "endpoint_id",
+      "required": false,
+      "schema": {
+       "pattern": "^[a-z0-9-]{1,60}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The database name",
+      "in": "query",
+      "name": "database_name",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "The role name",
+      "in": "query",
+      "name": "role_name",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "Adds the `-pooler` option to the connection URI when set to `true`, creating a pooled connection URI.",
+      "in": "query",
+      "name": "pooled",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConnectionURIResponse"
+        }
+       }
+      },
+      "description": "Returned the connection URI"
+     },
+     "default": {
+      "$ref": "#/components/responses/GeneralError"
+     }
+    },
+    "summary": "Retrieve connection URI",
+    "tags": [
+     "Project"
+    ]
+   }
+  },
+  "/projects/{project_id}/operations/{operation_id}": {
+   "get": {
+    "description": "Retrieves details for the specified operation.\nAn operation is an action performed on a Neon project resource.\n",
+    "operationId": "getProjectOperation",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OperationResponse"
+        }
+       }
+      },
+      "description": "Returned details for the specified operation"
+     },
+     "default": {
+      "$ref": "#/components/responses/GeneralError"
+     }
+    },
+    "summary": "Retrieve operation details",
+    "tags": [
+     "Operation"
+    ]
+   },
+   "parameters": [
+    {
+     "description": "The Neon project ID",
+     "in": "path",
+     "name": "project_id",
+     "required": true,
+     "schema": {
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     }
+    },
+    {
+     "description": "The operation ID",
+     "in": "path",
+     "name": "operation_id",
+     "required": true,
+     "schema": {
+      "format": "uuid",
+      "type": "string"
+     }
+    }
+   ]
+  },
+  "/projects/{project_id}/recover": {
+   "parameters": [
+    {
+     "description": "The Neon project ID",
+     "in": "path",
+     "name": "project_id",
+     "required": true,
+     "schema": {
+      "pattern": "^[a-z0-9-]{1,60}$",
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "description": "Recovers a deleted project within the 7-day deletion recovery period.\nRestores branches, endpoints, settings, and connection strings.\nSome integrations require manual reconfiguration after recovery.\nTo list recoverable projects, use `GET /projects?recoverable=true`.\n",
+    "operationId": "recoverProject",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectRecoverResponse"
+        }
+       }
+      },
+      "description": "Returned the recovered project"
+     },
+     "default": {
+      "$ref": "#/components/responses/GeneralError"
+     }
+    },
+    "summary": "Recover a deleted project",
+    "tags": [
+     "Project"
+    ],
+    "x-stability-level": "beta"
+   }
+  }
+ },
+ "security": [
+  {
+   "BearerAuth": []
+  },
+  {
+   "CookieAuth": []
+  },
+  {
+   "TokenCookieAuth": []
+  }
+ ],
+ "servers": [
+  {
+   "url": "https://console.neon.tech/api/v2"
+  }
+ ]
+}
