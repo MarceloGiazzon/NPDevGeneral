@@ -336,5 +336,136 @@ class RemovedRootKeyTests(unittest.TestCase):
         self.assertEqual(fixed["flows"][0]["steps"][0]["type"], "notify")
 
 
+class ExperienceTests(unittest.TestCase):
+    """The shapes nemotron wrote for experiences[] in the 2026-12-17 create-from-scratch run (Build/ai-bench/relay-f4/c4-1)."""
+
+    def test_for_written_as_a_string_becomes_a_one_role_list(self):
+        fixed, fixes = dp.fix_model(_model(experiences=[{"name": "owner-experience", "for": "Owner", "home": "MessageList"}]))
+        self.assertEqual(fixed["experiences"][0]["for"], ["Owner"])
+        self.assertEqual(fixes, [{"rule": "experience-for-string", "path": "$.experiences[0].for", "wrote": "Owner", "now": ["Owner"]}])
+
+    def test_role_is_the_for_key_and_an_existing_for_wins(self):
+        fixed, fixes = dp.fix_model(_model(experiences=[
+            {"name": "visitor", "role": "Visitor"}, {"name": "owner", "role": "Owner", "for": ["Boss"]}]))
+        self.assertEqual(fixed["experiences"][0], {"name": "visitor", "for": ["Visitor"]})
+        self.assertEqual(fixed["experiences"][1], {"name": "owner", "role": "Owner", "for": ["Boss"]}, "two answers: left for the validator")
+        self.assertEqual(_rules(fixes), ["experience-role-to-for"])
+
+    def test_a_comma_separated_string_is_not_guessed(self):
+        model = _model(experiences=[{"name": "staff", "for": "Visitor, Owner"}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed["experiences"], model["experiences"])
+        self.assertEqual(fixes, [])
+
+    def test_name_becomes_the_url_segment(self):
+        names = ["VisitorExperience", "Factory Manager", "technician_view", "HRPortal", "already-fine"]
+        fixed, fixes = dp.fix_model(_model(experiences=[{"name": n} for n in names]))
+        self.assertEqual([e["name"] for e in fixed["experiences"]],
+                         ["visitor-experience", "factory-manager", "technician-view", "hr-portal", "already-fine"])
+        self.assertEqual(_rules(fixes), ["experience-name-kebab"] * 4)
+
+    def test_a_name_that_collides_or_cannot_be_a_segment_is_left_alone(self):
+        model = _model(experiences=[{"name": "owner"}, {"name": "Owner"}, {"name": "123"}, {"name": "!!"}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual([e["name"] for e in fixed["experiences"]], ["owner", "Owner", "123", "!!"])
+        self.assertEqual(fixes, [])
+
+    def test_navigation_strings_and_titles(self):
+        fixed, fixes = dp.fix_model(_model(experiences=[{
+            "name": "tech", "navigation": ["Dashboard", {"screen": "Late", "title": "Late orders"}, {"screen": "A", "label": "A", "title": "x"}],
+            "admin": {"navigation": [{"title": "Orders", "target": "orders"}, {"label": "Keep", "title": "no"}]}}]))
+        nav = fixed["experiences"][0]["navigation"]
+        self.assertEqual(nav, [{"screen": "Dashboard"}, {"screen": "Late", "label": "Late orders"}, {"screen": "A", "label": "A", "title": "x"}])
+        self.assertEqual(fixed["experiences"][0]["admin"]["navigation"],
+                         [{"label": "Orders", "target": "orders"}, {"label": "Keep", "title": "no"}])
+        self.assertEqual(_rules(fixes), ["experience-navigation-string", "experience-navigation-title-to-label",
+                                         "experience-navigation-title-to-label"])
+
+    def test_canonical_experience_is_untouched(self):
+        model = _model(experiences=[{"name": "owner", "for": ["Owner"], "home": "M", "navigation": [{"screen": "M", "label": "Messages"}]}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed, model)
+        self.assertEqual(fixes, [])
+
+
+class FlowInputConceptTests(unittest.TestCase):
+    def test_input_without_concept_takes_the_concept_of_its_flow(self):
+        """n-approval-trim round 2: `concept: Expense` on the flow, `input: {mode: update}` with no concept."""
+        fixed, fixes = dp.fix_model(_model(flows=[{"name": "ApproveExpense", "concept": "WorkOrder", "input": {"mode": "update"}}]))
+        self.assertEqual(fixed["flows"][0]["input"], {"mode": "update", "concept": "WorkOrder"})
+        self.assertEqual(fixes, [{"rule": "flow-input-concept", "path": "$.flows[0].input",
+                                  "wrote": {"mode": "update"}, "now": {"mode": "update", "concept": "WorkOrder"}}])
+
+    def test_nothing_to_infer_or_already_there_stays_untouched(self):
+        flows = [{"name": "A", "input": {"mode": "update"}},                                         # the flow names no concept
+                 {"name": "B", "concept": "WorkOrder", "input": {"concept": "Customer", "mode": "update"}},   # input already says
+                 {"name": "C", "concept": "WorkOrder"}]                                              # no input at all
+        fixed, fixes = dp.fix_model(_model(flows=flows))
+        self.assertEqual(fixed["flows"], flows)
+        self.assertEqual(fixes, [])
+
+
+class ScreenTests(unittest.TestCase):
+    def test_ui_title_moves_to_the_screen_and_an_empty_ui_goes(self):
+        """The answer that reached READY wrote `title` on the screen; the round before had `ui: {title}`."""
+        fixed, fixes = dp.fix_model(_model(screens=[
+            {"name": "MessageList", "kind": "list", "concept": "WorkOrder", "ui": {"title": "Contact Messages"}}]))
+        self.assertEqual(fixed["screens"][0], {"name": "MessageList", "kind": "list", "concept": "WorkOrder", "title": "Contact Messages"})
+        self.assertEqual(_rules(fixes), ["screen-ui-title"])
+
+    def test_ui_keys_without_a_home_stay_and_an_existing_title_wins(self):
+        fixed, fixes = dp.fix_model(_model(screens=[
+            {"name": "F", "kind": "form", "concept": "WorkOrder", "ui": {"title": "Send", "submitLabel": "Go"}},
+            {"name": "G", "kind": "form", "concept": "WorkOrder", "title": "Mine", "ui": {"title": "Theirs"}}]))
+        self.assertEqual(fixed["screens"][0], {"name": "F", "kind": "form", "concept": "WorkOrder", "title": "Send", "ui": {"submitLabel": "Go"}})
+        self.assertEqual(fixed["screens"][1]["title"], "Mine")
+        self.assertEqual(fixed["screens"][1]["ui"], {"title": "Theirs"})
+        self.assertEqual(_rules(fixes), ["screen-ui-title"])
+
+    def test_panel_data_sources_object_becomes_a_named_list(self):
+        fixed, fixes = dp.fix_model(_model(screens=[{"name": "P", "kind": "custom", "panel": {"dataSources": {
+            "report": {"query": "ApprovedByCategory"}, "orders": {"name": "orders", "concept": "WorkOrder"}}}}]))
+        self.assertEqual(fixed["screens"][0]["panel"]["dataSources"],
+                         [{"name": "report", "query": "ApprovedByCategory"}, {"name": "orders", "concept": "WorkOrder"}])
+        self.assertEqual(_rules(fixes), ["panel-datasources-object"])
+
+    def test_data_sources_that_do_not_read_one_way_are_left_alone(self):
+        for sources in ({"a": {"name": "b", "query": "Q"}}, {"a": "Q"}, {}, [{"name": "a", "query": "Q"}]):
+            model = _model(screens=[{"name": "P", "kind": "custom", "panel": {"dataSources": sources}}])
+            fixed, fixes = dp.fix_model(model)
+            self.assertEqual(fixed, model, sources)
+            self.assertEqual(fixes, [], sources)
+
+
+class LifecycleStateKeyTests(unittest.TestCase):
+    def test_state_name_is_its_value(self):
+        fixed, fixes = dp.fix_model(_model(concepts=[{"name": "WorkOrder", "lifecycle": {"statusField": "status", "states": [
+            {"name": "open"}, {"name": "done", "terminal": True}], "transitions": [{"from": "open", "to": "done", "event": "Finished"}]}}]))
+        self.assertEqual(fixed["concepts"][0]["lifecycle"]["states"], [{"value": "open"}, {"value": "done", "terminal": True}])
+        self.assertEqual(_rules(fixes), ["lifecycle-state-name", "lifecycle-state-name"])
+
+    def test_a_state_with_both_name_and_value_is_left_alone(self):
+        lifecycle = {"statusField": "status", "states": [{"name": "Open", "value": "open"}], "transitions": []}
+        fixed, fixes = dp.fix_model(_model(concepts=[{"name": "WorkOrder", "lifecycle": dict(lifecycle)}]))
+        self.assertEqual(fixed["concepts"][0]["lifecycle"], lifecycle)
+        self.assertEqual(fixes, [])
+
+    def test_transitions_inside_a_state_are_dropped_only_when_they_repeat_the_top_level_ones(self):
+        """The real answer of n-workorder-trim round 1: states carried `transitions: ["start"]` AND the lifecycle had the same events."""
+        lifecycle = {"states": [{"name": "open", "transitions": ["start"]}, {"name": "inProgress", "transitions": ["complete"]}, {"name": "done"}],
+                     "transitions": [{"from": "open", "to": "inProgress", "event": "start"},
+                                     {"from": "inProgress", "to": "done", "event": "complete"}], "statusField": "status"}
+        fixed, fixes = dp.fix_model(_model(concepts=[{"name": "WorkOrder", "lifecycle": lifecycle}]))
+        self.assertEqual(fixed["concepts"][0]["lifecycle"]["states"], [{"value": "open"}, {"value": "inProgress"}, {"value": "done"}])
+        self.assertEqual(_rules(fixes), ["lifecycle-state-name", "lifecycle-state-transitions-redundant"] * 2 + ["lifecycle-state-name"])
+
+    def test_transitions_inside_a_state_that_say_something_new_stay_for_the_validator(self):
+        lifecycle = {"statusField": "status", "states": [{"value": "open", "transitions": ["reopen"]}, {"value": "done"}],
+                     "transitions": [{"from": "open", "to": "done", "event": "Finished"}]}
+        fixed, fixes = dp.fix_model(_model(concepts=[{"name": "WorkOrder", "lifecycle": lifecycle}]))
+        self.assertEqual(fixed["concepts"][0]["lifecycle"], lifecycle)
+        self.assertEqual(fixes, [])
+
+
 if __name__ == "__main__":
     unittest.main()

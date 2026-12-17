@@ -85,8 +85,11 @@ def fix_model(model: Any) -> tuple[Any, list[dict]]:
     _fix_removed_root_keys(model, note)
     concepts = _Concepts(model)
     _fix_flow_modes(model, note)
+    _fix_flow_input_concept(model, note)
     _fix_roles(model, concepts, note)
     _fix_lifecycles(model, note)
+    _fix_experiences(model, note)
+    _fix_screens(model, note)
     _fix_data_sources(model, concepts, note)
     _fix_queries(model, note)
     _fix_rollups(model, note)
@@ -172,6 +175,18 @@ def _fix_flow_modes(model: dict, note) -> None:
         if canonical:
             inp["mode"] = canonical
             note("flow-input-mode", f"$.flows[{i}].input.mode", written, canonical)
+
+
+def _fix_flow_input_concept(model: dict, note) -> None:
+    """`input` needs `concept`; a flow that already names its `concept` and wrote `input: {mode}` alone means that same concept."""
+    for i, flow in enumerate(model.get("flows") or []):
+        if not isinstance(flow, dict) or not isinstance(flow.get("input"), dict):
+            continue
+        concept = flow.get("concept")
+        if "concept" not in flow["input"] and isinstance(concept, str) and concept.strip():
+            wrote = dict(flow["input"])
+            flow["input"]["concept"] = concept
+            note("flow-input-concept", f"$.flows[{i}].input", wrote, dict(flow["input"]))
 
 
 def _fix_roles(model: dict, concepts: _Concepts, note) -> None:
@@ -293,6 +308,7 @@ def _fix_lifecycles(model: dict, note) -> None:
         if isinstance(states, list) and any(isinstance(s, str) for s in states):
             lc["states"] = [{"value": s} if isinstance(s, str) else s for s in states]
             note("lifecycle-states-strings", f"{base}.states", states, "objects")
+        _fix_state_keys(lc, base, transitions, note)
         initial = lc.pop("initial", None) if not isinstance(lc.get("initial"), bool) else None
         terminal: list = []
         for alias in ("final", "terminal", "finalStates", "terminalStates"):
@@ -322,6 +338,102 @@ def _fix_lifecycles(model: dict, note) -> None:
                 state["initial"] = True
             if state.get("value") in terminal:
                 state["terminal"] = True
+
+
+def _fix_state_keys(lc: dict, base: str, transitions: list, note) -> None:
+    """A state is `{value, label?, initial?, terminal?, allowedActions?}`. Two measured misspellings with one reading each:
+    `name` is the state's `value`; and `transitions: ["start"]` INSIDE a state repeats what the top-level `transitions[]`
+    already says (same `from` state, same `event`), so it is dropped only then, never when it would lose information."""
+    states = lc.get("states")
+    if not isinstance(states, list):
+        return
+    for si, state in enumerate(states):
+        if not isinstance(state, dict):
+            continue
+        path = f"{base}.states[{si}]"
+        if isinstance(state.get("name"), str) and "value" not in state:
+            state["value"] = state.pop("name")
+            note("lifecycle-state-name", f"{path}.name", "name", "value")
+        inside = state.get("transitions")
+        if isinstance(inside, list) and inside and all(isinstance(e, str) for e in inside):
+            events_from_here = {t.get("event") for t in transitions if isinstance(t, dict) and t.get("from") == state.get("value")}
+            if all(e in events_from_here for e in inside):
+                del state["transitions"]
+                note("lifecycle-state-transitions-redundant", f"{path}.transitions", inside, "(already in transitions[])")
+
+
+_EXPERIENCE_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
+
+
+def _kebab(name: str) -> str:
+    """`VisitorExperience` / `Visitor Experience` / `visitor_experience` -> `visitor-experience`; `HRPortal` -> `hr-portal`."""
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "-", name.strip())
+    return re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-").lower()
+
+
+def _fix_experiences(model: dict, note) -> None:
+    """experiences[]: `for` is a LIST of role names (a lone string is wrapped; `role` is the same key spelled the way people say it),
+    `name` is a URL segment (lower-case kebab), a navigation entry is `{screen, label?}` (a bare string is the screen; `title` is
+    the `label`). Every one has a single reading; anything else is left to the validator."""
+    experiences = model.get("experiences")
+    if not isinstance(experiences, list):
+        return
+    names = [e.get("name") for e in experiences if isinstance(e, dict)]
+    for ei, exp in enumerate(experiences):
+        if not isinstance(exp, dict):
+            continue
+        base = f"$.experiences[{ei}]"
+        if isinstance(exp.get("role"), str) and "for" not in exp and "," not in exp["role"]:
+            exp["for"] = [exp.pop("role")]
+            note("experience-role-to-for", f"{base}.role", "role", "for")
+        elif isinstance(exp.get("for"), str) and "," not in exp["for"]:
+            written = exp["for"]
+            exp["for"] = [written]
+            note("experience-for-string", f"{base}.for", written, [written])
+        name = exp.get("name")
+        if isinstance(name, str) and not _EXPERIENCE_NAME.match(name):
+            kebab = _kebab(name)
+            if _EXPERIENCE_NAME.match(kebab) and kebab not in names:
+                exp["name"] = kebab
+                names.append(kebab)
+                note("experience-name-kebab", f"{base}.name", name, kebab)
+        _fix_navigation(exp.get("navigation"), f"{base}.navigation", "screen", note)
+        admin = exp.get("admin")
+        if isinstance(admin, dict):
+            _fix_navigation(admin.get("navigation"), f"{base}.admin.navigation", None, note)
+
+
+def _fix_navigation(items, base: str, bare_key: str | None, note) -> None:
+    """`title` -> `label` on a navigation entry; for an experience (not the admin one) a bare string is `{screen: <it>}`."""
+    if not isinstance(items, list):
+        return
+    for ni, item in enumerate(items):
+        path = f"{base}[{ni}]"
+        if isinstance(item, str) and bare_key:
+            items[ni] = {bare_key: item}
+            note("experience-navigation-string", path, item, {bare_key: item})
+        elif isinstance(item, dict) and isinstance(item.get("title"), str) and "label" not in item:
+            item["label"] = item.pop("title")
+            note("experience-navigation-title-to-label", f"{path}.title", "title", "label")
+
+
+def _fix_screens(model: dict, note) -> None:
+    """screens[]: the title lives on the screen (`title`), not in a `ui` block (the answer that reached READY moved it itself); a panel's
+    `dataSources` is a list of `{name, ...}`, so an object keyed by name is the same list written the other way round."""
+    for si, screen in enumerate(model.get("screens") or []):
+        if not isinstance(screen, dict):
+            continue
+        ui = screen.get("ui")
+        if isinstance(ui, dict) and isinstance(ui.get("title"), str) and "title" not in screen:
+            screen["title"] = ui.pop("title")
+            if not ui:
+                del screen["ui"]
+            note("screen-ui-title", f"$.screens[{si}].ui.title", "ui.title", "title")
+        panel = screen.get("panel")
+        sources = panel.get("dataSources") if isinstance(panel, dict) else None
+        if isinstance(sources, dict) and sources and all(isinstance(v, dict) and v.get("name", k) == k for k, v in sources.items()):
+            panel["dataSources"] = [{"name": k, **{a: b for a, b in v.items() if a != "name"}} for k, v in sources.items()]
+            note("panel-datasources-object", f"$.screens[{si}].panel.dataSources", "object keyed by name", "list of {name, ...}")
 
 
 def _fix_data_sources(model: dict, concepts: _Concepts, note) -> None:
