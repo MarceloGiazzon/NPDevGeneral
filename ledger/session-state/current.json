@@ -1,21 +1,23 @@
 {
-  "closedAt": "2026-12-17T10:12:54.9973495Z",
+  "closedAt": "2026-12-17T12:06:29.8404522Z",
   "branch": "main",
-  "head": "c3cc2dcbb",
-  "headSubject": "chore(session): handoff 2026-12-17 (C6 evidence, D15 trim, H2 partial, Deploy to Cloud design answers)",
-  "summary": "Beta C6 evidence complete (26 of 26 producers, 35 of 35 reports); fixed three real beta-gate defects (trusted-source flow affectedConcepts, boundary-lock scoped to com/finalexec/api, stale-report check before the provenance test) and pushed; GitHub is all green on main (ai-beta-gate 49998916941 and NPDev CI Validation 50007756875 both needed one re-run for a transient Maven Central 404; dashboard B2 met again, BACKEND 100 percent). Owner decisions 2026-12-17: D15 trim adopted for intent change only (b576541a9), Notebook bundle regenerated (out-2026-12-17), H2 recorded partial (f9ea68ac3), Deploy to Cloud = Render AND Neon by API, tokens in the OS keychain, may delete with a typed name, code reaches Render by BOTH path A (person repo URL + git push) and path B (GitHub token creates the repo); seeds PAUSED by the owner, focus is the plan. Design + 11-item multi-session plan written outside the repo; nothing of Deploy to Cloud is built yet.",
-  "nextStep": "Read D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\plano-proximas-sessoes-2026-12-17\\PLANO.md and start Block 1: (1.1) the seeds session own uncommitted files NPDevCli/npdev_seed_audit.py, NPDevCli/tests/test_seed_audit.py and NPDevCli/seed-audit-accepted.json are NOT yours, ask the owner to commit or park them; (1.2) pwsh -NoProfile -File scripts/hygiene/clean-workspace-state.ps1 with no running ptrack job; (1.3) reimport docker-linux-parity from the green ai-beta-gate run 49998916941 (valid until about 06:52 UTC 2026-12-18) and run python scripts/ai/run_digest.py --label betagate -- pwsh -NoProfile -File scripts/quality/run-beta-release-gate.ps1 -RunId beta-release-gate-20261216-c6 from the Bash tool with run_in_background; (1.4) rebuild the dashboard. Then Block 2 phase 2.0: freeze the Render, Neon and GitHub OpenAPI specs into fixtures and answer the three open questions in deploy-to-cloud-2026-12-17/DESIGN.md before writing any fake server.",
-  "plan": "D:\\WorkSpace\\NPDev\\NPDev_General__OutsideRepo\\plano-proximas-sessoes-2026-12-17\\PLANO.md",
-  "blocked": "Owner-side: pilot of Gemini Tarefas, Notebook round 3 and blind test (files in gemini-front/out-2026-12-17), M3 judging, T3 outside tester, REG-370 NPR publication, throw-away Render/Neon/GitHub accounts for the real proof of Deploy to Cloud (phase 2.5). Release gate needs a clean git status: the seeds session files must be committed or parked first.",
-  "verified": "GitHub on main all green after one rerun each: ai-beta-gate 49998916941 (Docker + AI-only Beta 0 proof) and NPDev CI Validation 50007756875; relay tests 75 OK + bench test OK; dashboard validate 0 errors, full build beta 79 percent capped by C1 T1 T3, B2 met. NOT run: the local run-beta-release-gate.ps1 after the fixes (needs clean git status), any Deploy to Cloud code (design only).",
-  "dirtyCount": 3,
-  "dirtyFiles": [
-    " M NPDevCli/npdev_seed_audit.py",
-    " M NPDevCli/tests/test_seed_audit.py",
-    "?? NPDevCli/seed-audit-accepted.json"
-  ],
+  "head": "8d32f7808",
+  "headSubject": "docs(manager): the Manager guide names the Publish online screen (phase 2.4)",
+  "summary": "Deploy to Cloud phases 2.0 to 2.4 done and pushed (a17a65936, 9b2852493, 8aaf598ce, a74cab5b1, 8d32f7808): frozen OpenAPI slices, Render/Neon/GitHub clients with contract-validating fakes, npdev host deploy --api (paths A and B, status/suspend/resume/destroy, --json), Manager 0.13.60 Publish online screen (Rust cloud.rs + ui/cloud.js, keys in the OS store, env-only to the CLI), docs. Verified: host tests 281 OK, cargo test 160 OK, render harness 557/557, real-window tour in fake mode 30/30 (OutsideRepo/cloud-tour). Beta gate C6 closed (26/26 producers, gate PASSED), seeds-session audit files committed. NOT proven: any real provider account and the real OS key store (plan item 2.5).",
+  "nextStep": "Item 2.5 needs the OWNER: read OutsideRepo/plano-proximas-sessoes-2026-12-17/PROVA_REAL_2_5.md with them (throwaway GitHub/Render/Neon accounts created by the owner, Manager build at Build/manager-target/release/npdev-manager.exe), run paths A and B, record the two proofs with host and date, only then may H2 move to cumprido (and only if a person follows the flow unaided). If the owner is away: Block 3.1 of PLANO.md (measure D15 trim for create-from-scratch, free AI quota ok while seeds are paused).",
+  "plan": "",
+  "blocked": "",
+  "verified": "none",
+  "dirtyCount": 0,
+  "dirtyFiles": [],
   "unpushed": 0,
   "landedCommits": [
-    "c3cc2dcbb chore(session): handoff 2026-12-17 (C6 evidence, D15 trim, H2 partial, Deploy to Cloud design answers)"
+    "8d32f7808 docs(manager): the Manager guide names the Publish online screen (phase 2.4)",
+    "a74cab5b1 feat(manager): \"Publish online\" screen and Rust wrappers for `npdev host deploy --api` (phase 2.3, Manager 0.13.60)",
+    "8aaf598ce feat(host): `npdev host deploy --api` publishes to Render + Neon by their APIs (phase 2.2)",
+    "9b2852493 feat(host-cloud): Render, Neon and GitHub clients with contract-validating fake servers (phase 2.1)",
+    "a17a65936 test(host-cloud): freeze the Render, Neon and GitHub OpenAPI slices the deploy flow talks to (phase 2.0)",
+    "6f37d3195 feat(seed-audit): constant columns accepted by design stay in the report as info, with their reason",
+    "fa7ee36c2 chore(session): handoff 2026-12-17 close (multi-session plan, Deploy to Cloud decisions, seeds paused)"
   ]
 }
