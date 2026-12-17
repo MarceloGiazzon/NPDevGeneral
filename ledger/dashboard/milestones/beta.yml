@@ -217,7 +217,8 @@ criteria:
     weight: 1
     blocking: false
     actor: ai
-    verifier: {kind: command, argv: [python, scripts/quality/check-extension-inventory.py], timeoutSec: 60}
+    notes: check-extension-inventory.py generates three real fixtures (2m36s on a warm Gradle cache), more than the 120 s a command verifier may take, so as a command it read "unknown" forever. It is a step of the aiKnowledge gate (run-ai-knowledge-gate.ps1), so the recorded gate result is the evidence; a red aiKnowledge for another reason also shows here, and the gate log names the step.
+    verifier: {kind: gate-cadence, gates: [aiKnowledge], maxAgeDays: 7}
 
   # ---------------------------------------------------------------- 8 packs
   - id: K1
