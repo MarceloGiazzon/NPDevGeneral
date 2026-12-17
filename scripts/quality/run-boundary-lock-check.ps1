@@ -38,6 +38,11 @@ function Get-SourceControllerNames {
     return @(
         @(Get-ChildItem -LiteralPath $controllerRoot -Recurse -File -Filter "*Controller.java") +
         @(Get-ChildItem -LiteralPath $controllerRootCore -Recurse -File -Filter "*Controller.java") |
+            # runtime-supported-controllers.json governs ONLY com.finalexec.api (SUBSYSTEM_CONTRACTS.md, "The agent proxy":
+            # the compile-exclusion, the bean removal and run-runtime-surface-evidence.ps1 all key on that package). The
+            # auth / controlpanel / review / seed controllers are always-on core, not an allowlisted surface; listing them
+            # in the manifest would fail the RuntimeHost gate.
+            Where-Object { $_.DirectoryName -match '[\\/]com[\\/]finalexec[\\/]api($|[\\/])' } |
             ForEach-Object { $_.BaseName } |
             Sort-Object -Unique
     )
