@@ -443,6 +443,25 @@
         "en": "Apply an edit",
         "pt": "Aplicar uma edição"
       }
+    },
+    {
+      "operation": "publish-online",
+      "intent": "put the app online on Render and Neon, using the account keys saved on this computer",
+      "commands": [
+        "host_cloud_run",
+        "host_cloud_deploy_start"
+      ],
+      "glossary": [],
+      "commonCauses": [
+        "a key is missing or was revoked",
+        "the repository is not empty",
+        "the provider's free plan has no room left",
+        "no internet"
+      ],
+      "label": {
+        "en": "Publish online",
+        "pt": "Publicar na nuvem"
+      }
     }
   ]
 }

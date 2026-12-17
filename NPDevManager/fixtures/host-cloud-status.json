@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "npdev-cli-result.v1",
+  "command": "host deploy",
+  "ok": true,
+  "action": "status",
+  "deployed": true,
+  "recordedStatus": "live",
+  "url": "https://myapp.onrender.com",
+  "render": {
+    "suspended": "not_suspended"
+  },
+  "neon": {
+    "present": true
+  }
+}

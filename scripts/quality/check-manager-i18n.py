@@ -105,7 +105,7 @@ def static_strings() -> dict:
 
 # Scripts whose text is translated another way: `{en, pt}` objects of their own (t(...)), or whole-block help popups
 # (help.js, checked separately below).
-BILINGUAL_SCRIPTS = {"help.js", "appearance.js", "jobs.js", "home.js", "support.js", "workspace.js", "nav.js", "i18n.js", "theme-engine.js"}
+BILINGUAL_SCRIPTS = {"help.js", "appearance.js", "jobs.js", "home.js", "support.js", "workspace.js", "nav.js", "i18n.js", "theme-engine.js", "cloud.js"}
 _LIT = re.compile(
     r'"((?:[^"\\\n]|\\.)*)"' + "|" + r"'((?:[^'\\\n]|\\.)*)'" + "|" + r"`((?:[^`\\]|\\.)*)`")
 

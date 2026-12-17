@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "npdev-cli-result.v1",
+  "command": "host deploy",
+  "ok": false,
+  "exitCode": 1,
+  "error": {
+    "code": "NAME_MISMATCH",
+    "message": "this deletes 3 thing(s); to go on, type the app's name: myapp",
+    "fix": "run again with --confirm-name <the app's name>",
+    "details": {
+      "plan": {
+        "appName": "myapp",
+        "items": [
+          {
+            "kind": "render",
+            "what": "the Render service myapp",
+            "undoable": false,
+            "warning": "Render cannot restore a deleted service"
+          },
+          {
+            "kind": "neon",
+            "what": "the Neon project myapp with ALL the app's data",
+            "undoable": true,
+            "warning": "Neon keeps a deleted project for 7 days, then it is gone"
+          },
+          {
+            "kind": "github",
+            "what": "the GitHub repository octo-test/myapp",
+            "undoable": false,
+            "warning": "needs a token with the delete_repo scope; otherwise delete it on github.com"
+          }
+        ]
+      }
+    }
+  }
+}

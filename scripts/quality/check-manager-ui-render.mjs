@@ -286,6 +286,32 @@ window.__TAURI__ = {
         case "packs_workspace": return window.__myParts ? "D:\\Parts" : "";
         case "my_parts": return window.__myParts || [];
         case "pack_push": window.__packPushes = (window.__packPushes || []).concat([args]); return window.__packPushAnswer || { ok: false, problems: [] };
+        // Publish online (cloud.js). The key commands record WHAT they were asked and never the key itself (only its length);
+        // host_cloud_run answers from window.__cloudAnswers by action ("plan" = a dry run, "destroyConfirmed" = destroy with a name);
+        // host_cloud_deploy_start only says "started": the narration and the end arrive as cloud-event, fired by the check.
+        case "cloud_keys_status":
+          if (window.__cloudKeysFail) throw window.__cloudKeysFail;
+          return Object.assign({ render: false, neon: false, github: false }, window.__cloudKeys || {});
+        case "cloud_key_save":
+          (window.__cloudCalls = window.__cloudCalls || []).push({ cmd: name, provider: args.provider, keyLength: String(args.value || "").length });
+          if (window.__cloudHold) await new Promise((r) => { window.__cloudRelease = r; });
+          if (window.__cloudSaveError) throw window.__cloudSaveError;
+          window.__cloudKeys = Object.assign({}, window.__cloudKeys, { [args.provider]: true });
+          return { ok: true };
+        case "cloud_key_delete":
+          (window.__cloudCalls = window.__cloudCalls || []).push({ cmd: name, provider: args.provider });
+          window.__cloudKeys = Object.assign({}, window.__cloudKeys, { [args.provider]: false });
+          return { ok: true };
+        case "host_cloud_run": {
+          (window.__cloudCalls = window.__cloudCalls || []).push(Object.assign({ cmd: name }, args));
+          if (window.__cloudRunThrows) throw window.__cloudRunThrows;
+          const key = args.action === "destroy" && args.confirmName ? "destroyConfirmed" : args.action === "deploy" && args.dryRun ? "plan" : args.action;
+          return (window.__cloudAnswers || {})[key] || { ok: false, exitCode: 1, error: { code: "MANAGER_ERROR", message: "the stub has no answer for " + key, fix: "", details: {} } };
+        }
+        case "host_cloud_deploy_start":
+          (window.__cloudCalls = window.__cloudCalls || []).push(Object.assign({ cmd: name }, args));
+          if (window.__cloudStartError) throw window.__cloudStartError;
+          return { started: true };
         default: return {};
       }
     },
@@ -352,6 +378,8 @@ await page.addInitScript({
     packs: { list: fixture("pack-list.json"), why: fixture("pack-why.json"), search: fixture("pack-search.json"),
       done: fixture("pack-change-done.json"), notInCatalog: fixture("pack-change-not-in-catalog.json"), invalid: fixture("pack-change-invalid.json") },
     dbProvision: fixture("db-provision.json"),
+    cloud: { status: fixture("host-cloud-status.json"), plan: fixture("host-cloud-plan.json"), done: fixture("host-cloud-done.json"),
+      needsOwner: fixture("host-cloud-error-needs-owner.json"), destroyName: fixture("host-cloud-destroy-name.json") },
     catalogue: (() => {
       const dir = path.join(REPO, "NPDevManager", "fixtures", "theme-catalogue");
       const index = JSON.parse(readFileSync(path.join(dir, "index.json"), "utf8"));
@@ -3091,6 +3119,378 @@ await page.evaluate(() => { window.__jobsEmpty = false; });
   await page.evaluate(() => NPDevI18n.setLang("en")); await page.waitForTimeout(300);
   await page.evaluate(() => { window.__engines = []; window.__detect = null; window.__wsl = undefined; NPDevDbSetup.stop(); window.__npdevShowScreen("apps"); });
   await page.evaluate(() => refreshEngineMatrix());
+}
+
+// ---- Publish online (cloud.js): keys, ready, running, owner, error, online, delete ------------------------------------
+// One real walk through the screen, against the real `npdev host deploy` documents (host-cloud-*.json) and a stub of the
+// five Rust commands. The rules it holds the screen to: ONE card at a time with ONE main button, every fold closed until
+// the person opens it, a key is typed into a masked box that is emptied at once and never shows up anywhere in the page,
+// no code and no path in the card's own text, and the same screen again in Portuguese with nothing left in English.
+{
+  const APP = "D:\\Apps\\myapp";
+  const OTHER = "D:\\Apps\\other";
+  const SECRET = "rnd_TEST_not_a_real_key_0123456789";
+  const FX = await page.evaluate(() => window.__FIXTURES__.cloud);
+  const NOT_DEPLOYED = { ok: true, action: "status", deployed: false };
+  const cloudKept = await page.evaluate(() => window.NPDevWorkspace.current());
+  const settle = (ms = 250) => page.waitForTimeout(ms);
+  const calls = () => page.evaluate(() => window.__cloudCalls || []);
+  const callsOf = async (cmd, pick) => (await calls()).filter((c) => c.cmd === cmd && (!pick || pick(c)));
+  const answers = (a) => page.evaluate((x) => { window.__cloudAnswers = Object.assign(window.__cloudAnswers || {}, x); }, a);
+  const fire = (payload) => page.evaluate((p) => { (window.__listeners["cloud-event"] || []).forEach((f) => f({ payload: p })); }, payload);
+  const narrate = (l) => fire({ appDir: APP, kind: "narration", line: l });
+  const cards = () => page.$$eval("#screen-cloud .cloud-card", (c) => c.filter((x) => x.getClientRects().length).map((x) => x.dataset.card));
+  const cardText = () => page.evaluate(() => { const c = document.querySelector("#screen-cloud .cloud-card"); return c ? c.innerText.replace(/\s+/g, " ").trim() : ""; });
+  const openFolds = () => page.$$eval("#screen-cloud details", (d) => d.filter((x) => x.open).length);
+  const mains = () => page.$$eval("#screen-cloud .cloud-main", (b) => b.filter((x) => x.getClientRects().length).map((x) => `${x.textContent}${x.disabled ? " (disabled)" : ""}`));
+  const steps = () => page.$$eval("#cloud-run-steps .cloud-step", (l) => l.map((x) => x.dataset.status).join(","));
+  const noSecret = () => page.evaluate((s) => {
+    const inputs = [...document.querySelectorAll("input, textarea")].map((i) => i.value);
+    return !document.documentElement.outerHTML.includes(s) && !document.body.innerText.includes(s) && !inputs.some((v) => v.includes(s))
+      && !JSON.stringify(localStorage).includes(s) && !JSON.stringify(sessionStorage).includes(s);
+  }, SECRET);
+  // Every visible piece of text on the screen, one string per text node, for the English-versus-Portuguese comparison.
+  const leaves = () => page.evaluate(() => {
+    const out = [];
+    const walker = document.createTreeWalker(document.getElementById("screen-cloud"), NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      const s = n.textContent.replace(/\s+/g, " ").trim();
+      const p = n.parentElement;
+      if (!s || !p || p.closest("code, [aria-hidden='true'], #cloud-run-note") || !(p.offsetParent || p.getClientRects().length)) continue; // the raw CLI line is data
+      // text inside a CLOSED fold is not on screen (only its summary is)
+      const summary = p.closest("summary");
+      let hidden = false;
+      for (let d = p.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) if (!d.open && !(summary && summary.parentElement === d)) hidden = true;
+      if (!hidden) out.push(s);
+    }
+    return out;
+  });
+  const KEEP = /^(Render|Neon|GitHub|myapp)$|myapp|:\/\/|workspace|\.env|^[A-Z_]+$/i; // names and data, not sentences
+  const ptPass = async (label, shot) => {
+    const en = await leaves();
+    await page.evaluate(() => NPDevI18n.setLang("pt"));
+    await settle(350);
+    const pt = await leaves();
+    if (shot) await page.screenshot({ path: path.join(OUT, shot), fullPage: true });
+    await page.evaluate(() => NPDevI18n.setLang("en"));
+    await settle(350);
+    const same = pt.filter((s) => en.includes(s) && /[A-Za-z]{3}/.test(s) && !KEEP.test(s));
+    check(`publish online (pt): ${label}: no sentence is left in English`, pt.length > 0 && same.length === 0, JSON.stringify(same.slice(0, 8)));
+  };
+  const axeCloud = async (label, selector = "#screen-cloud") => {
+    await settle(350);
+    if (!(await page.evaluate(() => typeof window.axe !== "undefined"))) await page.addScriptTag({ content: AXE_SRC });
+    const bad = await page.evaluate(async (sel) => {
+      const r = await window.axe.run(document.querySelector(sel), { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] } });
+      return r.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => `${v.id}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
+    }, selector);
+    check(`publish online: axe finds no critical or serious problem on ${label}`, bad.length === 0, JSON.stringify(bad));
+  };
+  const shot = (name) => page.screenshot({ path: path.join(OUT, name), fullPage: true });
+  const select = (dir, name) => page.evaluate((a) => window.NPDevWorkspace.select(a), { name, appDir: dir });
+
+  await page.evaluate(() => {
+    window.__cloudCalls = []; window.__cloudKeys = {}; window.__cloudAnswers = {}; window.__opened = null; window.__clip = null;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => { window.__clip = t; } } });
+  });
+  await answers({ status: NOT_DEPLOYED, plan: FX.plan });
+  await select(APP, "myapp");
+
+  // -- where it lives: a tab of My apps, right after Share
+  await page.click('.tabs .place[data-place="apps"]');
+  const tabs = await page.$$eval(".place-strip:not([hidden]) .tab", (t) => t.map((x) => [x.dataset.screen, x.textContent.trim()]));
+  const iShare = tabs.findIndex((t) => t[0] === "hosting");
+  check("publish online: it is a tab of My apps right after Share, named Publish online", iShare >= 0 && tabs[iShare + 1] && tabs[iShare + 1][0] === "cloud" && tabs[iShare + 1][1] === "Publish online", JSON.stringify(tabs));
+  await page.click('.place-strip:not([hidden]) .tab[data-screen="cloud"]');
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="keys"]', { timeout: 3000 });
+
+  // -- card 1: no key yet
+  check("publish online: it opens with a short title and ONE plain sentence", (await page.textContent("#cloud-title")) === "Publish online"
+    && /^Put your app on the internet/.test((await page.textContent("#cloud-lead")).trim()) && (await page.textContent("#cloud-lead")).split(".").length <= 2, await page.textContent("#cloud-lead"));
+  check("publish online: with no key yet there is exactly ONE card, asking to connect the accounts", JSON.stringify(await cards()) === '["keys"]' && /^Connect your accounts/.test(await cardText()), JSON.stringify(await cards()));
+  const rows = await page.$$eval(".cloud-keyrow", (r) => r.map((x) => [x.dataset.provider, x.innerText.replace(/\s+/g, " ").trim()]));
+  check("publish online: Render and Neon are required, GitHub is optional, and each row offers Add key",
+    rows.length === 3 && rows.map((r) => r[0]).join() === "render,neon,github" && /Render.*Required.*Add key/.test(rows[0][1]) && /Neon.*Required.*Add key/.test(rows[1][1]) && /GitHub.*Optional.*Add key/.test(rows[2][1]), JSON.stringify(rows));
+  check("publish online: the page starts with every fold closed", (await openFolds()) === 0, `${await openFolds()} open`);
+  check("publish online: the card has ONE main button, and it names the next step", JSON.stringify(await mains()) === '["Add the Render key"]', JSON.stringify(await mains()));
+  check("publish online: the card's own text has no path, address or command", !/[A-Za-z]:\\|https?:|\bnpdev [a-z]|--[a-z]|[A-Z]{2,}_[A-Z_]+/.test(await cardText()), await cardText());
+  check("publish online: the progress announcer is a polite live region", (await page.getAttribute("#cloud-announce", "aria-live")) === "polite" && (await page.getAttribute("#cloud-announce", "role")) === "status", "");
+  await axeCloud("the keys card");
+  await shot("cloud-keys.png");
+
+  // keyboard: Add key opens the form and puts the cursor in the box
+  await page.focus('.cloud-keyrow[data-provider="render"] button');
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#cloud-key-render");
+  check("publish online: Add key (by keyboard) opens ONE masked box with the cursor in it and its help still closed",
+    (await page.$eval("#cloud-key-render", (i) => i.type)) === "password" && (await page.$$(".cloud-keyform")).length === 1
+    && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === "cloud-key-render"
+    && (await page.$eval('details[data-fold="keyhelp-render"]', (d) => d.open)) === false, "");
+  await page.click('details[data-fold="keyhelp-render"] > summary');
+  const helpSteps = await page.$$eval('details[data-fold="keyhelp-render"] li', (l) => l.length);
+  check("publish online: the help is three plain steps and a button to the provider's key page", helpSteps === 3, `${helpSteps}`);
+  await page.click('details[data-fold="keyhelp-render"] button');
+  await settle(100);
+  check("publish online: that button opens the Render key page", (await page.evaluate(() => window.__opened)) === "https://dashboard.render.com/u/settings#api-keys", String(await page.evaluate(() => window.__opened)));
+  await ptPass("the keys card with a form and its help open", "cloud-keys-pt.png");
+
+  // save, with the answer held back: the box must already be empty
+  await page.evaluate(() => { window.__cloudHold = true; });
+  await page.fill("#cloud-key-render", SECRET);
+  await page.click('.cloud-keyform button[type="submit"]');
+  await settle(150);
+  check("publish online: the box is emptied the moment Save is pressed, before the answer comes back",
+    (await page.$eval("#cloud-key-render", (i) => i.value)) === "" && (await noSecret()), "");
+  check("publish online: Save sends the provider and the key to the Rust command", JSON.stringify((await callsOf("cloud_key_save")).map((c) => [c.provider, c.keyLength])) === JSON.stringify([["render", SECRET.length]]), JSON.stringify(await callsOf("cloud_key_save")));
+  await page.evaluate(() => { window.__cloudHold = false; window.__cloudRelease(); });
+  await settle(300);
+  const renderRow = await page.$eval('.cloud-keyrow[data-provider="render"]', (r) => r.innerText.replace(/\s+/g, " ").trim());
+  check("publish online: the saved key shows Connected, never the key, and the next step moves on to Neon",
+    /Connected ✓/.test(renderRow) && /Key saved\. It will not be shown again\./.test(renderRow) && JSON.stringify(await mains()) === '["Add the Neon key"]' && (await noSecret()), renderRow);
+
+  // a refused key: the reason is shown, the form stays, the key is not echoed
+  await page.click('.cloud-keyrow[data-provider="neon"] button');
+  await page.evaluate(() => { window.__cloudSaveError = "Neon refused that key (401)"; });
+  await page.fill("#cloud-key-neon", SECRET + "x");
+  await page.press("#cloud-key-neon", "Enter");
+  await settle(300);
+  const neonMsg = await page.$eval('.cloud-keyrow[data-provider="neon"] .cloud-msg.bad', (m) => [m.textContent, m.getAttribute("role")]).catch(() => null);
+  check("publish online: a key the Rust side refuses shows the reason in an alert, keeps the form, and still never echoes the key",
+    neonMsg && /Neon refused that key/.test(neonMsg[0]) && neonMsg[1] === "alert" && (await page.$("#cloud-key-neon")) !== null
+    && (await page.$eval("#cloud-key-neon", (i) => i.value)) === "" && (await noSecret()), JSON.stringify(neonMsg));
+  await page.evaluate(() => { window.__cloudSaveError = null; });
+  await page.fill("#cloud-key-neon", SECRET);
+  await page.click('.cloud-keyform button[type="submit"]');
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="ready"]', { timeout: 3000 });
+  check("publish online: with the second key saved the status is read and the card becomes Ready to publish",
+    (await callsOf("host_cloud_run", (c) => c.action === "status" && c.appDir === APP)).length >= 1 && (await noSecret()), "");
+
+  // -- card 2: ready
+  check("publish online: Ready is ONE card with ONE enabled main button, Publish", JSON.stringify(await cards()) === '["ready"]' && JSON.stringify(await mains()) === '["Publish"]' && /^Ready to publish/.test(await cardText()), await cardText());
+  check("publish online: Ready starts with every fold closed (More options, How does this work?)", (await openFolds()) === 0, `${await openFolds()} open`);
+  await axeCloud("the ready card");
+  await page.click("#cloud-main");
+  await settle(200);
+  check("publish online: Publish without a repository address asks for it, in an alert, and starts nothing",
+    /Type the address of your empty repository first\./.test(await page.textContent("#cloud-root .cloud-msg.bad")) && (await callsOf("host_cloud_deploy_start")).length === 0 && (await page.$("#cloud-repo")) !== null, "");
+  await page.fill("#cloud-repo", "https://github.com/me/myapp");
+  check("publish online: typing the address answers the reminder, which goes away", (await page.$("#cloud-root .cloud-msg.bad")) === null, "");
+  await page.click("#cloud-plan-btn");
+  await page.waitForSelector(".cloud-planlist li", { timeout: 3000 });
+  const dry = await callsOf("host_cloud_run", (c) => c.dryRun === true);
+  const planRows = await page.$$eval(".cloud-planlist li", (l) => l.map((x) => x.textContent));
+  check("publish online: Show what will happen asks the CLI for a dry run with the repository and lists plain-word steps",
+    dry.length === 1 && dry[0].action === "deploy" && dry[0].repo === "https://github.com/me/myapp" && planRows.length === FX.plan.steps.length
+    && planRows[0] === "Create a private repository on GitHub" && planRows.every((r) => !/[a-z]+-[a-z]+/.test(r)), JSON.stringify([dry, planRows]));
+  await shot("cloud-ready.png");
+  await ptPass("the ready card with More options and the plan open", "cloud-ready-pt.png");
+  // with a GitHub key the default is "create a repository for me", private unless the box is ticked
+  await page.evaluate(async () => { window.__cloudKeys.github = true; await window.__npdevRefreshCloud(); });
+  await settle(250);
+  check("publish online: with a GitHub key the repository is created for the person and is private unless Public is ticked",
+    (await page.$("#cloud-repo")) === null && (await page.$eval("#cloud-public", (c) => c.checked)) === false && (await page.$eval("#cloud-code-create", (r) => r.checked)), "");
+  await page.check("#cloud-public");
+  await page.click("#cloud-plan-btn");
+  await settle(300);
+  const dry2 = await callsOf("host_cloud_run", (c) => c.dryRun === true);
+  check("publish online: the dry run now carries public:true and no repository address", dry2.length === 2 && dry2[1].public === true && !("repo" in dry2[1]), JSON.stringify(dry2[1]));
+
+  // -- card 3: running (events), then the owner question, then errors, then online
+  await page.evaluate(() => {
+    window.__announceChanges = 0;
+    new MutationObserver(() => { window.__announceChanges++; }).observe(document.getElementById("cloud-announce"), { childList: true, characterData: true, subtree: true });
+  });
+  await page.click("#cloud-main");
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="running"]', { timeout: 3000 });
+  const start1 = await callsOf("host_cloud_deploy_start");
+  check("publish online: Publish starts the deploy with the app folder and the public choice only", start1.length === 1 && start1[0].appDir === APP && start1[0].public === true && !("repo" in start1[0]), JSON.stringify(start1));
+  check("publish online: running is ONE card, with a disabled main button and the technical log folded",
+    JSON.stringify(await cards()) === '["running"]' && JSON.stringify(await mains()) === '["Publishing… (disabled)"]'
+    && (await page.$eval('details[data-fold="log"]', (d) => d.open)) === false && (await page.$$("#cloud-run-steps .cloud-step")).length === 6 && (await steps()) === "running,pending,pending,pending,pending,pending", await steps());
+  for (const l of [
+    "exported 214 files to D:\\x\\deploy",
+    "creating the repository myapp on GitHub",
+    "putting the code on the repository (git push)",
+    "the Neon database already exists: reusing it",
+  ]) await narrate("npdev: " + l);
+  await settle(100);
+  check("publish online: the real narration lines move the six steps, in order", (await steps()) === "done,done,done,running,pending,pending", await steps());
+  check("publish online: a step that was already there says so", /already there/.test(await page.textContent('#cloud-run-steps [data-step="database"]')), "");
+  await narrate("npdev: creating the Render service (free plan)");
+  await narrate("npdev: something this screen has never heard of");
+  await settle(100);
+  check("publish online: the Render step starts, the database step is done, and an unknown line is kept as a plain note",
+    (await steps()) === "done,done,done,done,running,pending" && (await page.textContent("#cloud-run-note")) === "something this screen has never heard of", `${await steps()} / ${await page.textContent("#cloud-run-note")}`);
+  // leave the screen and come back while it runs: the card is still the running card, and what happened meanwhile is kept
+  await page.evaluate(() => window.__npdevShowScreen("monitor"));
+  await narrate("npdev: waiting for Render to build and start the app (a few minutes)");
+  const statusCallsBefore = (await callsOf("host_cloud_run", (c) => c.action === "status")).length;
+  await page.evaluate(() => window.__npdevShowScreen("cloud"));
+  await settle(300);
+  check("publish online: leaving and coming back shows the same running card, with what happened meanwhile",
+    JSON.stringify(await cards()) === '["running"]' && (await steps()) === "done,done,done,done,done,running", await steps());
+  check("publish online: while it runs the screen does not ask the CLI for a status", (await callsOf("host_cloud_run", (c) => c.action === "status")).length === statusCallsBefore, "");
+  const logText = await page.textContent("#cloud-run-log");
+  check("publish online: every line, even the unknown one, is in the technical log", /exported 214 files/.test(logText) && /something this screen has never heard of/.test(logText) && /waiting for Render/.test(logText), logText);
+  check("publish online: the screen reader hears at most one progress update in this burst (throttled)", (await page.evaluate(() => window.__announceChanges)) <= 2, `${await page.evaluate(() => window.__announceChanges)}`);
+  await axeCloud("the running card");
+  await shot("cloud-running.png");
+  await ptPass("the running card", "cloud-running-pt.png");
+
+  // the deploy needs to know which Render workspace
+  await fire({ appDir: APP, kind: "done", result: FX.needsOwner });
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="owner"]', { timeout: 3000 });
+  const owners = await page.$$eval('input[name="cloud-owner"]', (r) => r.map((x) => [x.value, x.checked, x.closest("label").textContent.trim()]));
+  check("publish online: NEEDS_OWNER becomes a picker of the workspaces, the first chosen, with no code shown",
+    JSON.stringify(await cards()) === '["owner"]' && JSON.stringify(owners) === JSON.stringify([["tea-fake0001", true, "Fake workspace"], ["tea-fake0002", false, "Second workspace"]])
+    && JSON.stringify(await mains()) === '["Continue"]' && !/NEEDS_OWNER|--workspace/.test(await cardText()), JSON.stringify(owners));
+  await shot("cloud-owner.png");
+  await ptPass("the workspace picker", "cloud-owner-pt.png");
+  await page.check('input[name="cloud-owner"][value="tea-fake0002"]');
+  await page.click("#cloud-main");
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="running"]', { timeout: 3000 });
+  const start2 = await callsOf("host_cloud_deploy_start");
+  check("publish online: Continue starts the deploy again with the chosen workspace", start2.length === 2 && start2[1].workspace === "tea-fake0002" && start2[1].public === true, JSON.stringify(start2[1]));
+  check("publish online: a second run starts from a clean list of steps", (await steps()) === "running,pending,pending,pending,pending,pending", await steps());
+
+  // a rate limit: friendly words, Try again, and the code only inside a closed fold
+  const providerError = (status) => ({ ok: false, exitCode: 1, error: { code: "PROVIDER_ERROR", message: `render answered ${status}`, fix: "wait and run it again",
+    details: { provider: "render", status, undone: [{ kind: "neon", ok: true }], leftBehind: [] } } });
+  await fire({ appDir: APP, kind: "done", result: providerError(429) });
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="error"]', { timeout: 3000 });
+  check("publish online: an error is ONE card with plain words and a main button, and the code stays inside a closed fold",
+    JSON.stringify(await cards()) === '["error"]' && /^Too many requests/.test(await cardText()) && !/PROVIDER_ERROR|429/.test(await cardText())
+    && JSON.stringify(await mains()) === '["Try again"]' && (await page.$eval('details[data-fold="errdetails"]', (d) => !d.open && /PROVIDER_ERROR/.test(d.textContent))), await cardText());
+  check("publish online: what NPDev undid is told in plain words", /Neon database/.test(await cardText()), await cardText());
+  await shot("cloud-error.png");
+  await ptPass("the error card", "cloud-error-pt.png");
+  await page.click("#cloud-main");
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="running"]', { timeout: 3000 });
+  check("publish online: Try again starts the deploy again with the same choices", (await callsOf("host_cloud_deploy_start")).length === 3, "");
+  await fire({ appDir: APP, kind: "done", result: providerError(401) });
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="error"]', { timeout: 3000 });
+  check("publish online: a refused key says so and offers to replace that key", /^Render refused the key/.test(await cardText()) && JSON.stringify(await mains()) === '["Replace the Render key"]', await cardText());
+  await page.click("#cloud-err-close");
+  await settle(200);
+  check("publish online: Close puts the screen back on Ready", JSON.stringify(await cards()) === '["ready"]', JSON.stringify(await cards()));
+
+  // -- the same app again, to the end
+  await page.click("#cloud-main");
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="running"]', { timeout: 3000 });
+  await fire({ appDir: APP, kind: "done", result: FX.done });
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="online"]', { timeout: 3000 });
+  check("publish online: a finished deploy shows the address, large, with Open and Copy",
+    JSON.stringify(await cards()) === '["online"]' && /^Your app is online/.test(await cardText()) && (await page.textContent("#cloud-url")) === FX.done.url
+    && JSON.stringify(await mains()) === '["Open"]' && (await page.$("#cloud-copy")) !== null, await cardText());
+  check("publish online: the screen reader is told when it is online", /Your app is online\./.test(await page.textContent("#cloud-announce")), await page.textContent("#cloud-announce"));
+  // fresh folds: another app and back (the folds belong to the app on screen)
+  await answers({ status: FX.status });
+  await select(OTHER, "other");
+  await settle(300);
+  await select(APP, "myapp");
+  await page.waitForSelector('#screen-cloud .cloud-card[data-card="online"]', { timeout: 3000 });
+  check("publish online: coming back to the app shows the online card again with every fold closed", (await openFolds()) === 0 && /^Your app is online/.test(await cardText()), `${await openFolds()} open`);
+  await axeCloud("the online card");
+  await shot("cloud-online.png");
+  await page.click("#cloud-main");
+  await settle(100);
+  check("publish online: Open opens the address in the browser", (await page.evaluate(() => window.__opened)) === FX.done.url, String(await page.evaluate(() => window.__opened)));
+  await page.click("#cloud-copy");
+  await settle(100);
+  check("publish online: Copy address puts the address on the clipboard", (await page.evaluate(() => window.__clip)) === FX.done.url && /Copied/.test(await page.textContent("#cloud-flash")), String(await page.evaluate(() => window.__clip)));
+  check("publish online: it says the login key is saved here without showing a path first",
+    /Your login key is saved on this computer\./.test(await cardText()) && !/host-cloud-keys/.test(await cardText()), await cardText());
+  await page.click("#cloud-showpath");
+  const pathText = await page.textContent(".cloud-path code");
+  check("publish online: Show where reveals only the keys-file path, never a key", pathText === FX.done.keysFile && !/NPDEV_CLOUD_LOGIN_KEY/.test(await page.textContent("#cloud-root")), pathText);
+  await page.click("#cloud-showpath");
+  // the guide, by hand
+  await page.evaluate(() => { window.__guideShown = null; window.__guideReal = [window.guideById, window.showGuide]; window.guideById = () => ({ id: "render-neon" }); window.showGuide = (id) => { window.__guideShown = id; }; });
+  await page.click("#cloud-guide");
+  await settle(100);
+  check("publish online: the quiet guide link opens the render-neon step-by-step guide", (await page.evaluate(() => window.__guideShown)) === "render-neon", String(await page.evaluate(() => window.__guideShown)));
+  await page.evaluate(() => { [window.guideById, window.showGuide] = window.__guideReal; });
+  await page.click("#cloud-guide");
+  await settle(200);
+  check("publish online: with no guide loaded the link still lands on the Share screen", (await page.evaluate(() => window.__npdevCurrentScreen)) === "hosting", String(await page.evaluate(() => window.__npdevCurrentScreen)));
+  await page.evaluate(() => window.__npdevShowScreen("cloud"));
+  await settle(300);
+
+  // pause, resume, and an app that is still starting
+  await page.click('details[data-fold="more"] > summary');
+  await answers({ suspend: { ok: true, status: "suspended" }, resume: { ok: true, status: "live" } });
+  await ptPass("the online card with More options open", "cloud-online-pt.png");
+  await page.click("#cloud-pause");
+  await settle(300);
+  check("publish online: Pause the app asks the CLI to suspend and the card says it is paused, with Resume as the main button",
+    (await callsOf("host_cloud_run", (c) => c.action === "suspend")).length === 1 && /^Your app is paused/.test(await cardText()) && JSON.stringify(await mains()) === '["Resume"]', await cardText());
+  await page.click("#cloud-main");
+  await settle(300);
+  check("publish online: Resume brings it back online", (await callsOf("host_cloud_run", (c) => c.action === "resume")).length === 1 && /^Your app is online/.test(await cardText()), await cardText());
+  await answers({ status: Object.assign({}, FX.status, { recordedStatus: "unhealthy" }) });
+  await page.evaluate(() => window.__npdevRefreshCloud());
+  await settle(300);
+  check("publish online: an app that is still starting offers Check again", /^Almost online/.test(await cardText()) && JSON.stringify(await mains()) === '["Check again"]', await cardText());
+  await answers({ status: FX.status });
+  await page.click("#cloud-main");
+  await settle(300);
+  check("publish online: Check again reads the status and finds it online", /^Your app is online/.test(await cardText()), await cardText());
+
+  // -- delete: the plan first, the name typed, then the real call
+  const destroyOk = { ok: true, status: "destroyed", results: [{ kind: "render", ok: true }, { kind: "neon", ok: true }, { kind: "github", ok: true }], plan: FX.destroyName.error.details.plan };
+  await answers({ destroy: FX.destroyName, destroyConfirmed: destroyOk });
+  if (!(await page.$eval('details[data-fold="more"]', (d) => d.open))) await page.click('details[data-fold="more"] > summary');
+  await page.click("#cloud-delete");
+  await page.waitForSelector("#cloud-delete-dialog[open]", { timeout: 3000 });
+  const destroy1 = await callsOf("host_cloud_run", (c) => c.action === "destroy");
+  check("publish online: Delete first asks the CLI for the plan, without a name", destroy1.length === 1 && !("confirmName" in destroy1[0]), JSON.stringify(destroy1));
+  const delItems = await page.$$eval("#cloud-delete-dialog .cloud-delitems li", (l) => l.map((x) => x.textContent));
+  check("publish online: the dialog lists everything that goes, with its warning, and the red button waits for the name",
+    delItems.length === 3 && /Render/.test(delItems[0]) && /cannot be restored/.test(delItems[0]) && /Neon/.test(delItems[1]) && /7 days/.test(delItems[1]) && /GitHub/.test(delItems[2])
+    && (await page.$eval("#cloud-del-go", (b) => b.disabled)) && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === "cloud-del-name", JSON.stringify(delItems));
+  check("publish online: the dialog holds its own sentences only (no stray 'null' or 'undefined')", !/null|undefined/.test(await page.textContent("#cloud-delete-dialog")), await page.textContent("#cloud-delete-dialog"));
+  await page.fill("#cloud-del-name", "mya");
+  check("publish online: a wrong or partial name keeps the red button disabled", await page.$eval("#cloud-del-go", (b) => b.disabled), "");
+  await shot("cloud-delete.png");
+  await axeCloud("the delete dialog", "#cloud-delete-dialog");
+  await ptPass("the delete dialog", "cloud-delete-pt.png");
+  await page.keyboard.press("Escape");
+  await settle(150);
+  check("publish online: Escape closes the dialog and deletes nothing", (await page.$("#cloud-delete-dialog[open]")) === null && (await callsOf("host_cloud_run", (c) => c.confirmName)).length === 0, "");
+  await page.click("#cloud-delete");
+  await page.waitForSelector("#cloud-delete-dialog[open]", { timeout: 3000 });
+  await page.fill("#cloud-del-name", "myapp");
+  check("publish online: typing the app name enables the red button", !(await page.$eval("#cloud-del-go", (b) => b.disabled)), "");
+  await answers({ destroyConfirmed: providerError(429) });
+  await page.click("#cloud-del-go");
+  await settle(400);
+  check("publish online: a delete the provider refuses keeps the dialog open, says why in an alert, and keeps the typed name",
+    (await page.$("#cloud-delete-dialog[open]")) !== null && /slow down/.test(await page.textContent("#cloud-delete-dialog .cloud-msg.bad"))
+    && (await page.$eval("#cloud-del-name", (i) => i.value)) === "myapp" && !(await page.$eval("#cloud-del-go", (b) => b.disabled)), "");
+  await answers({ destroyConfirmed: destroyOk, status: NOT_DEPLOYED });
+  await page.click("#cloud-del-go");
+  await settle(500);
+  const confirmed = await callsOf("host_cloud_run", (c) => c.confirmName);
+  check("publish online: the red button repeats destroy with the typed name (the refused try and the good one)", confirmed.length === 2 && confirmed.every((c) => c.confirmName === "myapp" && c.action === "destroy"), JSON.stringify(confirmed));
+  check("publish online: after deleting, the dialog is gone, the screen says so, and it is back to Ready",
+    (await page.$("#cloud-delete-dialog[open]")) === null && /The online app was deleted\. Your keys stay saved\./.test(await page.textContent("#cloud-root")) && JSON.stringify(await cards()) === '["ready"]', JSON.stringify(await cards()));
+
+  // -- the Manager itself fails (no key store): a plain headline, the message, and Try again
+  await page.evaluate(() => { window.__cloudKeysFail = "the key store is locked"; });
+  await page.evaluate(() => window.__npdevRefreshCloud());
+  await settle(300);
+  check("publish online: a Manager failure shows a plain headline with the message under it and Try again",
+    JSON.stringify(await cards()) === '["error"]' && /^Something went wrong/.test(await cardText()) && /the key store is locked/.test(await cardText()) && JSON.stringify(await mains()) === '["Try again"]', await cardText());
+  await page.evaluate(() => { window.__cloudKeysFail = null; });
+  await page.click("#cloud-main");
+  await settle(300);
+  check("publish online: Try again recovers once the Manager can answer", JSON.stringify(await cards()) === '["ready"]', JSON.stringify(await cards()));
+  check("publish online: no key value ever reached the page, in any card", await noSecret(), "");
+
+  await page.evaluate(() => { window.__cloudKeysFail = null; window.__cloudSaveError = null; window.__cloudHold = false; });
+  if (cloudKept && cloudKept.appDir) await page.evaluate((a) => window.NPDevWorkspace.select(a), cloudKept);
+  else await page.evaluate(() => window.NPDevWorkspace.clear());
+  await page.evaluate(() => window.__npdevShowScreen("monitor"));
 }
 
 // ---- I18N-1: the whole window follows the language picker ---------------------------------------------------

@@ -23,8 +23,8 @@
         "pt": "Colocar o app no ar no Render + Neon (grátis)"
       },
       "summary": {
-        "en": "Render runs the app, Neon keeps the PostgreSQL database. You make two accounts and a private GitHub repository. The app sleeps when nobody visits, so this is a demonstration, not a place for real work.",
-        "pt": "O Render executa o app e o Neon guarda o banco PostgreSQL. Você cria duas contas e um repositório privado no GitHub. O app dorme quando ninguém visita, então isto é uma demonstração, não um lugar para trabalho de verdade."
+        "en": "Render runs the app, Neon keeps the PostgreSQL database. You make two accounts and a private GitHub repository. The app sleeps when nobody visits, so this is a demonstration, not a place for real work. This guide is the by-hand way, the one NPDev has run on the real providers; the Publish online screen of the Manager (npdev host deploy --api) does the same by their APIs, but has not been run on real accounts yet.",
+        "pt": "O Render executa o app e o Neon guarda o banco PostgreSQL. Você cria duas contas e um repositório privado no GitHub. O app dorme quando ninguém visita, então isto é uma demonstração, não um lugar para trabalho de verdade. Este guia é o caminho manual, o que o NPDev já executou nos provedores de verdade; a tela Publicar na nuvem do Manager (npdev host deploy --api) faz o mesmo pelas APIs deles, mas ainda não foi executada em contas reais."
       },
       "card": {
         "en": "In NPDev's run neither Neon nor Render asked for a card. Providers change this, and some Render sign-ups report being asked. If any screen asks for a card or shows an amount to pay, stop there.",

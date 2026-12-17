@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "npdev-cli-result.v1",
+  "command": "host deploy",
+  "ok": false,
+  "exitCode": 1,
+  "error": {
+    "code": "NEEDS_OWNER",
+    "message": "this Render token sees more than one workspace; choose one",
+    "fix": "choose one workspace and run again with --workspace <id>",
+    "details": {
+      "workspaces": [
+        {
+          "id": "tea-fake0001",
+          "name": "Fake workspace"
+        },
+        {
+          "id": "tea-fake0002",
+          "name": "Second workspace"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "npdev-cli-result.v1",
+  "command": "host deploy",
+  "ok": true,
+  "action": "deploy",
+  "dryRun": true,
+  "name": "myapp",
+  "codePath": "B",
+  "ownerId": null,
+  "known": false,
+  "steps": [
+    {
+      "step": "github-create-repo",
+      "name": "myapp",
+      "private": true
+    },
+    {
+      "step": "git-push",
+      "to": "the repository created above",
+      "branch": "main"
+    },
+    {
+      "step": "neon-create-project",
+      "name": "myapp",
+      "pgVersion": 17
+    },
+    {
+      "step": "render-create-service",
+      "name": "myapp",
+      "runtime": "docker",
+      "plan": "free",
+      "dockerfile": "./Dockerfile.build"
+    },
+    {
+      "step": "wait-live",
+      "then": "health check on /actuator/health"
+    }
+  ],
+  "export": "D:\\Apps\\myapp-deploy",
+  "env": [
+    "JAVA_TOOL_OPTIONS",
+    "NPDEV_AUTH_APIKEYS",
+    "NPDEV_RUNTIME_MODE",
+    "NPDEV_STORAGE_MODE",
+    "NPDEV_SUPERUSER_BOOTSTRAPKEYHASH",
+    "SPRING_DATASOURCE_PASSWORD",
+    "SPRING_DATASOURCE_URL",
+    "SPRING_DATASOURCE_USERNAME",
+    "SPRING_PROFILES_ACTIVE"
+  ]
+}

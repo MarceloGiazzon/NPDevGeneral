@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="app.css" />
 <link rel="stylesheet" href="monitor.css" />
 <link rel="stylesheet" href="hosting.css" />
+<link rel="stylesheet" href="cloud.css" />
 <link rel="stylesheet" href="verification.css" />
 <link rel="stylesheet" href="packs.css" />
 <link rel="stylesheet" href="provenance.css" />
@@ -427,6 +428,14 @@
       <div id="hosting-offer" hidden></div>
       <div id="hosting-deploy" hidden></div>
       <div id="hosting-actions"></div>
+    </section>
+
+    <!-- Publish online (cloud.js): the whole screen is drawn by script, in the language of the picker. -->
+    <section id="screen-cloud" class="screen" hidden>
+      <h1 id="cloud-title" translate="no"></h1>
+      <p id="cloud-lead" class="subtitle" translate="no"></p>
+      <div id="cloud-root" translate="no"></div>
+      <div id="cloud-announce" class="np-sr-only" role="status" aria-live="polite" translate="no"></div>
     </section>
 
     <!-- Versions -->
@@ -1666,6 +1675,7 @@
   <script src="jobs.js"></script>
   <script src="monitor.js"></script>
   <script src="hosting.js"></script>
+  <script src="cloud.js"></script>
   <script src="scrap.js"></script>
   <script src="prompter.js"></script>
   <script src="browserai.js"></script>

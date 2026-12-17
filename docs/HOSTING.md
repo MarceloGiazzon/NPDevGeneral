@@ -91,6 +91,9 @@ sleep (`vps`, the tunnels, `shared-ingress`) is not labelled and its manifest ge
 - **`npdev host deploy --app <dir> --ssh user@host [--domain d --acme-email e] [--dry-run]`** — the
   `vps` target in one command: ships the built app to your own Linux server and starts it behind
   HTTPS (see "Deploying to your own server" below). No `npdev host plan` step needed.
+- **`npdev host deploy --app <dir> --api [--action deploy|status|suspend|resume|destroy] [--repo <url> | --github-repo <name> [--public]] [--workspace <id>] [--region <r>] [--keep-on-failure] [--confirm-name <app>] [--dry-run] [--json]`**
+  — the `render-neon` target by the providers' own APIs, with no clicking on their pages (see
+  "Render + Neon by API" below). The Manager's **Publish online** screen runs exactly this.
 - **`npdev host guide [--app <dir>] [--guide <id or target>] [--lang en|pt] [--text|--json] [--list]`** —
   the step-by-step way to put the app online: create the accounts and deploy to an external host, or
   keep the app on this computer and open it with a Cloudflare tunnel. By default it writes one
@@ -259,6 +262,37 @@ What the real run on Render and Neon (2026-12-14 to 2026-12-16) taught, in the o
   into an image outranks `application.properties`, so before this the app listened on its own port
   (8082 in the proof) and Render restarted the deploy once it noticed. The plain `Dockerfile`, for docker
   compose, keeps the port from `SERVER_PORT`.
+
+## Render + Neon by API
+
+`npdev host deploy --app <dir> --api` does by the providers' APIs what the `render-neon` guide has you do by
+hand: creates the Neon database, the Render service (always the **free** plan; the command has no way to ask for
+another), gives the service the nine values it needs, waits until `/actuator/health` answers and prints the
+address. **Status: proven only against fake servers** that check every request and every answer against the
+providers' own OpenAPI documents (frozen in `NPDevCli/tests/fixtures/host_cloud/`); it has not yet been run by
+NPDev on real Render, Neon and GitHub accounts, so the by-hand guide above stays the path that was proven. A
+real run is the next step (plan item 2.5).
+
+- **The keys come from the environment only**, never from a flag, so they are not on any process listing and
+  not in a shell history: `NPDEV_RENDER_API_KEY`, `NPDEV_NEON_API_KEY` and, for the repository path below,
+  `NPDEV_GITHUB_TOKEN`. Nothing prints them; error text from a provider is scrubbed of them. The Manager keeps
+  them in the operating system's key store and puts them in the child's environment itself.
+- **Two ways for the code to reach Render.** *A:* `--repo <https url>` — you made an empty repository; NPDev pushes
+  the exported deploy tree to it with the git login already on this computer (a token never goes in the URL or in
+  `.git/config`), and refuses a repository that already has commits unless NPDev pushed them. *B:*
+  `--github-repo <name>` — NPDev creates the repository with `NPDEV_GITHUB_TOKEN` (a classic token with the
+  `repo` scope, plus `delete_repo` if you want `destroy` to remove it); private unless `--public`.
+- **`--dry-run` prints the plan and contacts nobody.** A deploy that fails undoes what this run created, in
+  reverse order, and says what it could not undo (`--keep-on-failure` leaves it for you to look at). Deploying
+  again updates the same service instead of making a second one.
+- **`--action status|suspend|resume`** read or change the service; **`--action destroy`** deletes the Render
+  service, the Neon project and the repository NPDev made, and refuses until you type the app's name
+  (`--confirm-name <app>`): without it, it prints what would go and which parts cannot be restored.
+- **What stays on this computer**: `<app>/data/host-cloud-state.json` (ids and addresses, nothing secret) and
+  `<app>/secrets/host-cloud-keys.env` (the app's own login key and super-user key, which the command never prints).
+- **For a program**: with `--json`, stdout is one JSON document and the progress lines go to stderr. A refusal is
+  `{"ok": false, "error": {"code", "message", "fix", "details"}}` with a stable `code` (for example `NO_TOKEN`,
+  `NEEDS_OWNER`, `REPO_NOT_EMPTY`, `NAME_MISMATCH`, `PROVIDER_ERROR`).
 
 ## Relationship to `docs/DEPLOYMENT.md`
 

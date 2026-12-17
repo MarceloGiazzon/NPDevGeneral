@@ -218,7 +218,7 @@ impl OutputRecorded for Command {
     }
 }
 
-fn build_command(python_exe: &Path, npdev_cli: &Path, args: &[&str], java_home: Option<&str>, cwd: Option<&Path>) -> Command {
+pub(crate) fn build_command(python_exe: &Path, npdev_cli: &Path, args: &[&str], java_home: Option<&str>, cwd: Option<&Path>) -> Command {
     let mut cmd = Command::new(python_exe);
     cmd.arg(npdev_cli);
     for a in args {
@@ -313,7 +313,7 @@ fn version_too_old_message(stderr: &str, label: &str) -> Option<String> {
     ))
 }
 
-fn parse_single_json(stdout: &[u8], stderr: &[u8], label: &str) -> Result<Value, String> {
+pub(crate) fn parse_single_json(stdout: &[u8], stderr: &[u8], label: &str) -> Result<Value, String> {
     let text = String::from_utf8_lossy(stdout);
     let trimmed = text.trim();
     if trimmed.is_empty() {

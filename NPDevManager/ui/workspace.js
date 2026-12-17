@@ -37,7 +37,7 @@
     packs: { selects: ["#packs-app-picker"] },
   };
   // The workspace tabs of navigation.json's apps place, by the tab ids a caller may ask for.
-  const TAB_SCREEN = { overview: "run", edit: "studio", "ask-ai": "browserai", "ask-ai-key": "prompter", data: "dbio", share: "hosting", checks: "scrap", inside: "provenance" };
+  const TAB_SCREEN = { overview: "run", edit: "studio", "ask-ai": "browserai", "ask-ai-key": "prompter", data: "dbio", share: "hosting", publish: "cloud", checks: "scrap", inside: "provenance" };
 
   const TEXT = {
     app: { en: "App", pt: "App" },

@@ -45,6 +45,8 @@ function showScreen(name) {
   // down while this tab is not the one showing -- re-asking `host status` on entry is the same
   // reasoning as install/run above.
   if (name === "hosting" && window.__npdevRefreshHosting) window.__npdevRefreshHosting();
+  // Publish online: the keys and the app's online state can change while the screen is not showing.
+  if (name === "cloud" && window.__npdevRefreshCloud) window.__npdevRefreshCloud();
   // A run can finish (or a new one start from a terminal) while this tab is not the one showing --
   // same reasoning as verification above.
   if (name === "evals" && window.__npdevRefreshEvals) window.__npdevRefreshEvals();

@@ -1,0 +1,104 @@
+/* Publish online (cloud.js). One card at a time, one main button. Colours from --t-* tokens only; a state is a word AND a mark. */
+#screen-cloud { max-width: 760px; }
+#screen-cloud .cloud-card {
+  background: var(--t-surface);
+  border: 1px solid var(--t-border);
+  border-radius: var(--t-radius);
+  padding: 18px 20px;
+  margin: 0 0 14px;
+}
+#screen-cloud .cloud-card h2 { margin: 0 0 8px; font-size: 18px; }
+#screen-cloud .cloud-card p { margin: 6px 0 12px; }
+#screen-cloud .cloud-muted { color: var(--t-text-muted); font-size: 12px; }
+#screen-cloud .cloud-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+#screen-cloud .cloud-main { padding: 8px 18px; font-size: 14px; margin-top: 6px; }
+#screen-cloud .cloud-ok { color: var(--t-positive); font-weight: 600; white-space: nowrap; }
+#screen-cloud .cloud-msg { font-size: 12px; margin: 6px 0 0; color: var(--t-text-muted); }
+#screen-cloud .cloud-msg.bad { color: var(--t-negative); }
+#screen-cloud .cloud-quiet { margin: 12px 0 0; }
+
+/* A button that reads as a link: the quiet way out to the manual guide, and "Show where". */
+#screen-cloud .cloud-link {
+  background: none; border: none; padding: 0; margin: 0;
+  color: var(--t-accent); text-decoration: underline; cursor: pointer; font: inherit;
+}
+
+#screen-cloud .cloud-fold { margin: 12px 0 0; }
+#screen-cloud .cloud-fold > summary { cursor: pointer; color: var(--t-text-muted); margin-bottom: 8px; }
+#screen-cloud .cloud-fold ul, #screen-cloud .cloud-fold ol { margin: 6px 0 8px 18px; padding: 0; }
+#screen-cloud .cloud-fold li { margin: 3px 0; }
+#screen-cloud .cloud-act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0; }
+#screen-cloud .cloud-act .destructive { margin-left: 0; }
+
+/* The keys: a row per provider, the form under the row only when it was asked for. */
+#screen-cloud .cloud-keys { margin: 8px 0 12px; }
+#screen-cloud .cloud-keyrow {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 12px;
+  padding: 8px 0; border-top: 1px solid var(--t-border);
+}
+#screen-cloud .cloud-keyname { display: flex; flex-direction: column; gap: 2px; }
+#screen-cloud .cloud-keyactions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: flex-end; }
+#screen-cloud .cloud-keyform, #screen-cloud .cloud-keyrow > .cloud-msg { grid-column: 1 / -1; }
+#screen-cloud .cloud-keyinput { width: 100%; box-sizing: border-box; }
+#screen-cloud .cloud-keyrow button.destructive { margin-left: 0; }
+
+/* Where the code goes. */
+#screen-cloud .cloud-code { border: 1px solid var(--t-border); border-radius: var(--t-radius); padding: 8px 12px; margin: 8px 0; }
+#screen-cloud .cloud-code legend { padding: 0 6px; color: var(--t-text-muted); font-size: 12px; }
+#screen-cloud .cloud-opt { display: block; margin: 6px 0; }
+#screen-cloud .cloud-sub { display: block; margin: 4px 0 6px 24px; }
+#screen-cloud .cloud-repo { width: calc(100% - 24px); box-sizing: border-box; }
+#screen-cloud .cloud-plan { margin: 10px 0; }
+#screen-cloud .cloud-planlist { margin: 6px 0 0 18px; padding: 0; }
+
+/* Progress: the six steps. */
+#screen-cloud .cloud-runhead { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+#screen-cloud .cloud-steps { list-style: none; margin: 8px 0; padding: 0; }
+#screen-cloud .cloud-step {
+  display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 10px;
+  padding: 6px 10px; font-size: 13px;
+}
+#screen-cloud .cloud-step .mark { font-weight: 700; text-align: center; color: var(--t-text-muted); }
+#screen-cloud .cloud-step[data-status="done"] .mark { color: var(--t-positive); }
+#screen-cloud .cloud-step[data-status="error"] .mark { color: var(--t-negative); }
+#screen-cloud .cloud-step[data-status="running"] .name { font-weight: 600; }
+#screen-cloud .cloud-step[data-status="skipped"] { opacity: 0.55; }
+#screen-cloud .cloud-spinner {
+  display: inline-block; width: 16px; height: 16px; box-sizing: border-box;
+  border: 2px solid var(--t-border); border-top-color: var(--t-accent); border-radius: 50%;
+  animation: cloud-spin 1s linear infinite;
+}
+@keyframes cloud-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #screen-cloud .cloud-spinner { animation: none; } }
+html[data-np-motion="reduce"] #screen-cloud .cloud-spinner { animation: none; }
+#screen-cloud .cloud-log {
+  background: var(--t-bg-sunken); border: 1px solid var(--t-border); border-radius: var(--t-radius);
+  padding: 8px; max-height: 220px; overflow: auto; font-family: var(--t-font-mono); font-size: 11px; white-space: pre-wrap; word-break: break-word;
+}
+
+/* Online. */
+#screen-cloud .cloud-url { font-family: var(--t-font-mono); font-size: 20px; word-break: break-all; margin: 6px 0 10px; }
+#screen-cloud .cloud-login { color: var(--t-text-muted); font-size: 13px; }
+#screen-cloud .cloud-path { font-size: 12px; word-break: break-all; }
+#screen-cloud .cloud-notice { border: 1px solid var(--t-border); border-radius: var(--t-radius); padding: 4px 14px; margin: 0 0 12px; background: var(--t-surface); }
+#screen-cloud .cloud-notice.ok { border-color: var(--t-positive-edge); background: var(--t-positive-tint); }
+#screen-cloud .cloud-notice.warn { border-color: var(--t-warning-edge); background: var(--t-warning-tint); }
+#screen-cloud .cloud-notice p { margin: 8px 0; }
+#screen-cloud .cloud-errtext { white-space: pre-line; }
+#screen-cloud .cloud-extras { margin: 6px 0 10px; font-size: 13px; }
+
+/* The delete dialog lives in the section but is shown in the top layer, so it carries its own class. */
+dialog.cloud-dialog {
+  max-width: 520px; width: calc(100% - 40px); box-sizing: border-box;
+  background: var(--t-surface); color: var(--t-text); border: 1px solid var(--t-negative-edge); border-radius: var(--t-radius); padding: 18px 20px;
+}
+dialog.cloud-dialog::backdrop { background: color-mix(in srgb, var(--t-bg) 70%, transparent); }
+dialog.cloud-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+dialog.cloud-dialog .cloud-muted { color: var(--t-text-muted); font-size: 12px; }
+dialog.cloud-dialog .cloud-msg.bad { color: var(--t-negative); font-size: 12px; }
+dialog.cloud-dialog .cloud-delitems { list-style: none; padding: 0; margin: 8px 0; }
+dialog.cloud-dialog .cloud-delitems li { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-top: 1px solid var(--t-border); }
+dialog.cloud-dialog .cloud-deltype { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
+dialog.cloud-dialog .cloud-deltype input { box-sizing: border-box; width: 100%; }
+dialog.cloud-dialog .cloud-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+dialog.cloud-dialog button.destructive { margin-left: 0; }

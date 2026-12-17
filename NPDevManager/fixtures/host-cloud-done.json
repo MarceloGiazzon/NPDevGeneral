@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "npdev-cli-result.v1",
+  "command": "host deploy",
+  "ok": true,
+  "action": "deploy",
+  "status": "live",
+  "url": "https://myapp.onrender.com",
+  "healthy": true,
+  "health": {
+    "ok": true,
+    "status": 200
+  },
+  "serviceId": "srv-0001",
+  "dashboardUrl": "https://dashboard.render.com/web/srv-0001",
+  "projectId": "fake-project-0001",
+  "repo": "https://github.com/octo-test/myapp",
+  "created": [
+    "github",
+    "neon",
+    "render"
+  ],
+  "commit": "1e7d9f9d4b963098de45dd9b1b0e1c50086179a7",
+  "checks": {
+    "counts": {
+      "ok": 1,
+      "warn": 1
+    },
+    "toFix": []
+  },
+  "keysFile": "D:\\Apps\\myapp\\secrets\\host-cloud-keys.env",
+  "loginHint": "your login key is in D:\\Apps\\myapp\\secrets\\host-cloud-keys.env (NPDEV_CLOUD_LOGIN_KEY)"
+}
