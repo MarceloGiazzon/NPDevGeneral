@@ -276,7 +276,7 @@ criteria:
     weight: 3
     blocking: false
     actor: owner
-    verifier: {kind: manual, judgedBy: owner, state: unknown, date: 2026-12-11, note: "Owner records the host and the date when done.", maxAgeDays: 120}
+    verifier: {kind: manual, judgedBy: owner, state: partial, date: 2026-12-17, note: "Owner decision 2026-12-17: the Render + Neon proof of 2026-12-14..16 (no card; 5 host checks OK, login, write, sleep and wake) followed the assistant's instructions, not the Manager's Share guide alone, so it counts as partial. Becomes met when someone deploys by that guide without help; record the host and the date then.", maxAgeDays: 120}
 
   # ---------------------------------------------------------------- 12 third-user
   - id: T1
