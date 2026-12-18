@@ -506,5 +506,224 @@ class LifecycleStateKeyTests(unittest.TestCase):
         self.assertEqual(fixes, [])
 
 
+def _idempotent(test: unittest.TestCase, fixed: dict) -> None:
+    again, fixes = dp.fix_model(fixed)
+    test.assertEqual(fixes, [], "a fixed model fires nothing the second time")
+    test.assertEqual(again, fixed)
+
+
+WORK = {"name": "WorkOrder", "fields": [{"name": "status", "type": "string"}, {"name": "dueDate", "type": "date"},
+                                        {"name": "assignedTechnician", "type": "string"}]}
+
+
+class QueryAliasTests(unittest.TestCase):
+    """c4-1 n-approval-trim round 2 / n-workorder-trim round 1 (nemotron): `filter` for `where`, `{field, desc: true}` for orderBy."""
+
+    def test_filter_object_and_string_become_where_and_the_object_then_reads_as_text(self):
+        model = _model(queries=[
+            {"name": "ApprovedExpensesByCategory", "concept": "Expense", "filter": {"field": "status", "op": "eq", "value": "Approved"},
+             "groupBy": ["category"], "orderBy": [{"field": "totalApproved", "desc": True}]},
+            {"name": "Late", "concept": "WorkOrder", "filter": "status != 'done' && dueDate < today()"}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed["queries"][0]["where"], "status == 'Approved'")
+        self.assertNotIn("filter", fixed["queries"][0])
+        self.assertEqual(fixed["queries"][0]["orderBy"], ["totalApproved desc"])
+        self.assertEqual(fixed["queries"][1]["where"], "status != 'done' && dueDate < today()")
+        self.assertEqual(_rules(fixes), ["query-key-alias", "query-where-object", "query-orderby-object", "query-key-alias"])
+        self.assertEqual(fixes[0], {"rule": "query-key-alias", "path": "$.queries[0].filter", "wrote": "filter", "now": "where"})
+        _idempotent(self, fixed)
+
+    def test_order_by_desc_flag_both_ways_and_the_unclear_shapes_stay(self):
+        fixed, fixes = dp.fix_model(_model(queries=[{"name": "Q", "orderBy": [
+            {"field": "a", "desc": True}, {"field": "b", "desc": False}]}]))
+        self.assertEqual(fixed["queries"][0]["orderBy"], ["a desc", "b"])
+        _idempotent(self, fixed)
+        keep = _model(queries=[{"name": "Q", "orderBy": [{"field": "a", "desc": "yes"}, {"field": "b", "desc": True, "direction": "asc"},
+                                                          {"field": "c", "desc": True, "nulls": "last"}]}])
+        left, none = dp.fix_model(keep)
+        self.assertEqual((left, none), (keep, []))
+
+    def test_an_existing_where_wins_over_filter_and_an_odd_filter_stays(self):
+        model = _model(queries=[{"name": "A", "where": "a == 1", "filter": "b == 2"},
+                                {"name": "B", "filter": ["a", "b"]}, {"name": "C", "filter": 5}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual((fixed, fixes), (model, []))
+
+
+class ScreenColumnTests(unittest.TestCase):
+    """c5-1 rep2 n-approval-vocab round 1: eight columns written `{name, label}`."""
+
+    def test_name_and_field_become_value_keeping_the_other_keys_and_their_order(self):
+        model = _model(screens=[{"name": "EmployeeExpenseList", "kind": "list", "concept": "WorkOrder", "columns": [
+            {"name": "category", "label": "Category"}, {"label": "Amount", "field": "amount", "format": "money"}, "status",
+            {"value": "submittedAt", "label": "Date"}]}])
+        fixed, fixes = dp.fix_model(model)
+        columns = fixed["screens"][0]["columns"]
+        self.assertEqual(columns, [{"value": "category", "label": "Category"}, {"label": "Amount", "value": "amount", "format": "money"},
+                                   "status", {"value": "submittedAt", "label": "Date"}])
+        self.assertEqual(list(columns[1]), ["label", "value", "format"])
+        self.assertEqual(fixes, [
+            {"rule": "screen-column-value-alias", "path": "$.screens[0].columns[0].name", "wrote": "name", "now": "value"},
+            {"rule": "screen-column-value-alias", "path": "$.screens[0].columns[1].field", "wrote": "field", "now": "value"}])
+        _idempotent(self, fixed)
+
+    def test_value_already_there_or_two_candidates_or_no_text_stay_for_the_validator(self):
+        columns = [{"value": "a", "name": "b"}, {"name": "a", "field": "b"}, {"name": 5}, {"name": ""}, {"label": "L"}]
+        model = _model(screens=[{"name": "L", "kind": "list", "concept": "WorkOrder", "columns": columns}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual((fixed, fixes), (model, []))
+
+
+class ConceptUiPluralTests(unittest.TestCase):
+    """c4-1 n-intake-trim / n-sales-trim round 1 (nemotron): `ui: {label, pluralLabel}` on every concept."""
+
+    def test_plural_label_is_dropped_when_label_names_the_concept(self):
+        ui = {"label": "Contact Message", "pluralLabel": "Contact Messages", "list": {"columns": ["name", "email"]}}
+        model = _model(concepts=[{"name": "ContactMessage", "ui": dict(ui)}, {"name": "Customer", "ui": {"label": "Customer", "pluralLabel": "Customers"}}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed["concepts"][0]["ui"], {"label": "Contact Message", "list": {"columns": ["name", "email"]}})
+        self.assertEqual(fixed["concepts"][1]["ui"], {"label": "Customer"})
+        self.assertEqual(_rules(fixes), ["concept-ui-plural-label"] * 2)
+        self.assertEqual(fixes[1]["path"], "$.concepts[1].ui.pluralLabel")
+        self.assertEqual(model["concepts"][0]["ui"], ui, "the input model is not mutated")
+        _idempotent(self, fixed)
+
+    def test_a_lone_plural_label_is_not_turned_into_the_singular_label(self):
+        for ui in ({"pluralLabel": "Customers"}, {"label": "", "pluralLabel": "Customers"}, {"label": 3, "pluralLabel": "Customers"}):
+            model = _model(concepts=[{"name": "Customer", "ui": ui}])
+            fixed, fixes = dp.fix_model(model)
+            self.assertEqual((fixed, fixes), (model, []), ui)
+
+
+class WhereDialectTests(unittest.TestCase):
+    """c4-1 n-workorder-with round 3, c5-1 rep1 n-workorder-vocab / n-workorder-with round 1: the failed `where` strings."""
+
+    def _where(self, where, concept=WORK, query_concept="WorkOrder"):
+        fixed, fixes = dp.fix_model(_model(concepts=[concept], queries=[{"name": "Q", "concept": query_concept, "where": where}]))
+        return fixed["queries"][0]["where"], fixes
+
+    def test_and_or_user_and_clock_spellings_become_the_grammars_own(self):
+        now, fixes = self._where("status != 'Done' AND status != 'Cancelled' AND dueDate < now()")
+        self.assertEqual(now, "status != 'Done' && status != 'Cancelled' && dueDate < now()")
+        self.assertEqual(fixes, [{"rule": "query-where-dialect", "path": "$.queries[0].where",
+                                  "wrote": "status != 'Done' AND status != 'Cancelled' AND dueDate < now()", "now": now}])
+        self.assertEqual(self._where("assignedTechnician == $currentUser.id")[0], "assignedTechnician == $user.id")
+        self.assertEqual(self._where("status != 'DONE' && status != 'CANCELLED' && dueDate < currentDate()")[0],
+                         "status != 'DONE' && status != 'CANCELLED' && dueDate < today()")
+        self.assertEqual(self._where("status != 'Done' && dueDate < today")[0], "status != 'Done' && dueDate < today()")
+        self.assertEqual(self._where("status == 'A' or status == 'B'")[0], "status == 'A' || status == 'B'")
+        self.assertEqual(self._where("(status == 'A')And(dueDate < Now)")[0], "(status == 'A')&&(dueDate < Now)", "Now is not the clock word")
+        self.assertEqual(self._where("dueDate < now AND assignedTechnician == $currentUser.actorId")[0],
+                         "dueDate < now() && assignedTechnician == $user.actorId")
+        self.assertEqual(self._where("assignedTechnician == $currentUser")[0], "assignedTechnician == $user.id")
+        self.assertEqual(self._where("dueDate < CURRENT_DATE")[0], "dueDate < today()")
+        self.assertEqual(self._where("dueDate < current_date()")[0], "dueDate < today()")
+
+    def test_text_inside_quotes_is_never_touched(self):
+        where = "status == 'Done AND dispatched or today' && note != \"$currentUser.id and currentDate()\""
+        self.assertEqual(self._where(where), (where, []))
+        mixed = "status == 'a AND b' AND dueDate < today"
+        self.assertEqual(self._where(mixed)[0], "status == 'a AND b' && dueDate < today()")
+
+    def test_an_unterminated_quote_leaves_the_whole_where_alone(self):
+        where = "status == 'Done AND dueDate < today"
+        self.assertEqual(self._where(where), (where, []))
+
+    def test_a_declared_field_named_like_a_clock_word_or_operator_is_a_field(self):
+        concept = {"name": "WorkOrder", "fields": [{"name": "today", "type": "boolean"}, {"name": "or", "type": "boolean"}]}
+        self.assertEqual(self._where("today == true AND now == false", concept)[0], "today == true && now() == false", "`now` is not a field here")
+        self.assertEqual(self._where("today == true or status == 'x'", concept), ("today == true or status == 'x'", []))
+        cased = {"name": "WorkOrder", "fields": [{"name": "Now", "type": "boolean"}]}
+        self.assertEqual(self._where("now == true", cased), ("now == true", []), "a field spelled `Now` is close enough to keep hands off")
+
+    def test_bare_clock_words_are_skipped_when_the_concept_cannot_be_read(self):
+        self.assertEqual(self._where("dueDate < today", WORK, "Nowhere"), ("dueDate < today", []))
+        self.assertEqual(self._where("a == 1 AND dueDate < now", WORK, "Nowhere")[0], "a == 1 && dueDate < now")
+
+    def test_already_canonical_and_look_alike_text_stays(self):
+        for where in ("status == 'Open' && dueDate < today()", "assignedTechnician == $user.id || x == $params.today",
+                      "a == $currentUser.username", "andrew == 1 || orbit == 2", "x.or == 1 && y.and == 2 && todayTotal > 1",
+                      "dueDate < now ()", "dueDate < addDays(today(), -7)", "dueDate < currentDate(7)"):
+            self.assertEqual(self._where(where), (where, []), where)
+
+    def test_the_fixed_where_is_stable(self):
+        fixed, _ = dp.fix_model(_model(concepts=[WORK], queries=[
+            {"name": "Q", "concept": "WorkOrder", "where": "status != 'Done' AND assignedTechnician == $currentUser.id AND dueDate < today"}]))
+        self.assertEqual(fixed["queries"][0]["where"], "status != 'Done' && assignedTechnician == $user.id && dueDate < today()")
+        _idempotent(self, fixed)
+
+
+APPROVAL = {"name": "ExpenseRequest", "fields": [
+    {"name": "category", "type": "string", "required": True, "enumValues": ["Travel", "Food", "Equipment"]},
+    {"name": "status", "type": "string", "required": True, "enumValues": ["PENDING", "APPROVED", "REJECTED"]}]}
+
+
+class EnumFieldTests(unittest.TestCase):
+    """c5-1 rep2 n-approval-vocab round 2 (enumValues on string fields), c4-1 n-approval-with rounds 1-3 and c5-1 rep1
+    n-approval-vocab round 1 (a lifecycle on a string `status`)."""
+
+    def test_enum_values_on_a_text_field_make_it_an_enum(self):
+        model = _model(concepts=[json.loads(json.dumps(APPROVAL))])
+        model["concepts"][0]["fields"].append({"name": "note", "type": "text", "enumValues": ["a"]})
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual([f["type"] for f in fixed["concepts"][0]["fields"]], ["enum", "enum", "enum"])
+        self.assertEqual(fixed["concepts"][0]["fields"][0]["enumValues"], ["Travel", "Food", "Equipment"])
+        self.assertEqual(fixes[0], {"rule": "field-enum-values-type", "path": "$.concepts[0].fields[0].type", "wrote": "string", "now": "enum"})
+        self.assertEqual(_rules(fixes), ["field-enum-values-type"] * 3)
+        _idempotent(self, fixed)
+
+    def test_enum_values_on_other_types_or_empty_stay_for_the_validator(self):
+        fields = [{"name": "a", "type": "array", "enumValues": ["x"]}, {"name": "b", "type": "int", "enumValues": ["x"]},
+                  {"name": "c", "type": "string", "enumValues": []}, {"name": "d", "enumValues": ["x"]},
+                  {"name": "e", "type": "enum", "enumValues": ["x"]}, {"name": "f", "type": "string"}]
+        model = _model(concepts=[{"name": "T", "fields": fields}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual((fixed, fixes), (model, []))
+
+    def test_a_status_field_of_a_lifecycle_becomes_the_enum_of_its_states(self):
+        concept = {"name": "ExpenseRequest", "fields": [{"name": "id", "type": "uuid"}, {"name": "status", "type": "string", "required": True}],
+                   "lifecycle": {"statusField": "status", "states": [
+                       {"value": "Submitted", "initial": True}, {"value": "Approved", "terminal": True}, {"value": "Rejected", "terminal": True}],
+                       "transitions": [{"from": "Submitted", "to": "Approved", "event": "ExpenseApproved"}]}}
+        fixed, fixes = dp.fix_model(_model(concepts=[concept]))
+        self.assertEqual(fixed["concepts"][0]["fields"][1],
+                         {"name": "status", "type": "enum", "required": True, "enumValues": ["Submitted", "Approved", "Rejected"]})
+        self.assertEqual(fixes, [{"rule": "lifecycle-status-field-enum", "path": "$.concepts[0].fields[1]", "wrote": {"type": "string"},
+                                  "now": {"type": "enum", "enumValues": ["Submitted", "Approved", "Rejected"]}}])
+        _idempotent(self, fixed)
+
+    def test_states_written_as_plain_strings_still_fill_the_enum_once_lifecycle_rules_made_them_objects(self):
+        concept = {"name": "Expense", "fields": [{"name": "status", "type": "text", "default": "PENDING"}],
+                   "lifecycle": {"statusField": "status", "states": ["PENDING", "APPROVED"], "transitions": []}}
+        fixed, fixes = dp.fix_model(_model(concepts=[concept]))
+        self.assertEqual(fixed["concepts"][0]["fields"][0],
+                         {"name": "status", "type": "enum", "default": "PENDING", "enumValues": ["PENDING", "APPROVED"]})
+        self.assertEqual(_rules(fixes), ["lifecycle-states-strings", "lifecycle-status-field-enum"])
+        _idempotent(self, fixed)
+
+    def test_lifecycle_cases_with_more_than_one_reading_stay(self):
+        states = [{"value": "Open"}, {"value": "Done"}]
+        cases = {
+            "already enum-typed": ({"name": "status", "type": "enum"}, "status", states),
+            "enum with its own values": ({"name": "status", "type": "enum", "enumValues": ["Open", "Done", "Late"]}, "status", states),
+            "not text": ({"name": "status", "type": "int"}, "status", states),
+            "derived": ({"name": "status", "type": "string", "derivedExpression": "x"}, "status", states),
+            "default is not a state": ({"name": "status", "type": "string", "default": "Draft"}, "status", states),
+            "no such field": ({"name": "state", "type": "string"}, "status", states),
+            "duplicate state": ({"name": "status", "type": "string"}, "status", states + [{"value": "Open"}]),
+            "no states": ({"name": "status", "type": "string"}, "status", []),
+            "state without a value": ({"name": "status", "type": "string"}, "status", [{"value": "Open"}, {"label": "x"}]),
+        }
+        for label, (field, status_field, lc_states) in cases.items():
+            model = _model(concepts=[{"name": "T", "fields": [field], "lifecycle": {"statusField": status_field, "states": lc_states}}])
+            fixed, fixes = dp.fix_model(model)
+            self.assertEqual((fixed, fixes), (model, []), label)
+        twice = _model(concepts=[{"name": "T", "fields": [{"name": "status", "type": "string"}, {"name": "status", "type": "string"}],
+                                  "lifecycle": {"statusField": "status", "states": states}}])
+        self.assertEqual(dp.fix_model(twice), (twice, []), "two fields named like the status field")
+        absent = _model(concepts=[{"name": "T", "fields": [{"name": "status", "type": "string"}], "lifecycle": {"states": states}}])
+        self.assertEqual(dp.fix_model(absent), (absent, []), "no statusField written: the author decides")
+
+
 if __name__ == "__main__":
     unittest.main()

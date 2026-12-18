@@ -231,8 +231,11 @@ def hint_for(diagnostic: dict, model: dict | None = None, *, example: bool = Tru
     canonical = entry.get("canonicalKeys") or []
 
     if code == "json_schema_additionalproperties" and key:
+        dropped = entry.get("droppedKeys") or {}
         if key in aliases:
             head = f"{where}: '{key}' is not {_a(entry)} key -- use '{aliases[key]}'."
+        elif key in dropped:  # a spelling with no equivalent: "did you mean" would point at the wrong key
+            head = f"{where}: '{key}' is not {_a(entry)} key and has no equivalent -- remove it. {dropped[key]}"
         elif not canonical:
             return _generic_hint(code, path, message, model, where)
         else:

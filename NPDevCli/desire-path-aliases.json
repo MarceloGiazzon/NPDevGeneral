@@ -95,6 +95,30 @@
           "note": "id = the row to change, set = the fields to change (field name to a literal or a $ref); or input = the state name of a whole record."
         }
       }
+    },
+    {
+      "id": "query",
+      "label": "query",
+      "path": "$.queries[]",
+      "keyAliases": { "filter": "where" },
+      "example": { "name": "LateOrders", "concept": "Order", "where": "status != 'Done' && dueDate < today()", "orderBy": ["dueDate desc"] },
+      "note": "where is ONE string (&& || ! and parentheses; $params.<name>, $user.id, today(), now()); orderBy is a list of strings, \"field\" or \"field desc\"."
+    },
+    {
+      "id": "screenColumn",
+      "label": "screen column",
+      "path": "$.screens[].columns[]",
+      "keyAliases": { "name": "value", "field": "value" },
+      "example": { "value": "amount", "label": "Amount", "format": "money" },
+      "note": "value = the field name (or an expression) the column shows; a bare string is the same as {value}."
+    },
+    {
+      "id": "conceptUi",
+      "label": "concept ui",
+      "path": "$.concepts[].ui",
+      "droppedKeys": {
+        "pluralLabel": "There is no plural slot: ui.label is the one display name (write it in the singular)."
+      }
     }
   ]
 }

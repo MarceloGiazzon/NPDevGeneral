@@ -154,6 +154,34 @@ class GenericHintTests(unittest.TestCase):
             "json_schema_enum", "$.flows[0].steps[0].then[0].type", "does not have a value in the enumeration []"),
             {"flows": [{"steps": [{"type": "branch", "then": [{"type": "saveConcept"}]}]}]}))
 
+    def test_query_filter_and_screen_column_name_come_from_the_table(self):
+        # real diagnostics of c4-1 n-approval-trim round 2 and c5-1 rep2 n-approval-vocab round 1
+        filt = vh.hint_for(_diag("json_schema_additionalproperties", "$.queries[0]",
+                                 "property 'filter' is not defined in the schema and the schema does not allow additional properties"))
+        self.assertIn("queries[0]: 'filter' is not a query key -- use 'where'.", filt)
+        self.assertIn("&&", filt)
+        select = vh.hint_for(_diag("json_schema_additionalproperties", "$.queries[0]", "property 'select' is not defined in the schema"))
+        self.assertNotIn("is not a query key", select)  # no alias, no canonical list: the schema's own allowed keys speak
+        self.assertIn("Allowed here:", select)
+        model = {"screens": [{"columns": [{"name": "category", "label": "Category"}]}]}
+        extra = vh.hint_for(_diag("json_schema_additionalproperties", "$.screens[0].columns[0]",
+                                  "property 'name' is not defined in the schema and the schema does not allow additional properties"), model)
+        self.assertIn("'name' is not a screen column key -- use 'value'", extra)
+        missing = vh.hint_for(_diag("json_schema_required", "$.screens[0].columns[0]", "required property 'value' not found"), model)
+        self.assertIn("rename 'name' to 'value'", missing)
+        self.assertIn('"value": "amount"', missing)
+
+    def test_a_plural_label_is_not_a_misspelled_label(self):
+        # real diagnostic of c4-1 n-sales-trim round 1: the generic hint said "did you mean 'label'?"
+        plural = vh.hint_for(_diag("json_schema_additionalproperties", "$.concepts[1].ui",
+                                   "property 'pluralLabel' is not defined in the schema and the schema does not allow additional properties"))
+        self.assertIn("'pluralLabel' is not a concept ui key and has no equivalent -- remove it.", plural)
+        self.assertIn("There is no plural slot", plural)
+        self.assertNotIn("did you mean", plural)
+        other = vh.hint_for(_diag("json_schema_additionalproperties", "$.concepts[1].ui", "property 'listFeilds' is not defined in the schema"))
+        self.assertNotIn("has no equivalent", other)
+        self.assertIn("Allowed here:", other)
+
     def test_unknown_path_has_no_generic_hint(self):
         self.assertIsNone(vh.hint_for(_diag("json_schema_additionalproperties", "$.nope[0]", "property 'x' is not defined")))
 

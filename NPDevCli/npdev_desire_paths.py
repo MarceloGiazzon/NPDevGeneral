@@ -88,8 +88,11 @@ def fix_model(model: Any) -> tuple[Any, list[dict]]:
     _fix_flow_input_concept(model, note)
     _fix_roles(model, concepts, note)
     _fix_lifecycles(model, note)
+    _fix_enum_fields(model, note)
+    _fix_concept_ui(model, note)
     _fix_experiences(model, note)
     _fix_screens(model, note)
+    _fix_screen_columns(model, note)
     _fix_data_sources(model, concepts, note)
     _fix_queries(model, note)
     _fix_rollups(model, note)
@@ -362,6 +365,77 @@ def _fix_state_keys(lc: dict, base: str, transitions: list, note) -> None:
                 note("lifecycle-state-transitions-redundant", f"{path}.transitions", inside, "(already in transitions[])")
 
 
+def _is_string_type(written) -> bool:
+    """`string`, or a spelling the field-type table maps to it (text, varchar, ...)."""
+    key = written.strip().lower() if isinstance(written, str) else ""
+    return key == "string" or FIELD_TYPE_ALIASES.get(key) == "string"
+
+
+def _fix_enum_fields(model: dict, note) -> None:
+    """A text field that lists `enumValues` IS an enum (the validator refuses enumValues on any other type), and a lifecycle's
+    `statusField` must be an enum whose values are the states (it refuses a text field there). Both have one reading.
+    Left alone: a non-text type (an array/reference/number with enumValues is a different mistake), a field that already has
+    values, a derived one, a default that is not a state, a duplicated state, or a statusField that names no/two fields."""
+    for ci, concept in enumerate(model.get("concepts") or []):
+        if not isinstance(concept, dict) or not isinstance(concept.get("fields"), list):
+            continue
+        fields = concept["fields"]
+        for fi, field in enumerate(fields):
+            values = field.get("enumValues") if isinstance(field, dict) else None
+            if isinstance(values, list) and values and _is_string_type(field.get("type")):
+                written = field["type"]
+                field["type"] = "enum"
+                note("field-enum-values-type", f"$.concepts[{ci}].fields[{fi}].type", written, "enum")
+        lifecycle = concept.get("lifecycle")
+        status = lifecycle.get("statusField") if isinstance(lifecycle, dict) else None
+        if not isinstance(status, str) or not status.strip() or not isinstance(lifecycle.get("states"), list):
+            continue
+        states = [s.get("value") if isinstance(s, dict) else s for s in lifecycle["states"]]
+        if not states or not all(isinstance(s, str) and s.strip() for s in states) or len(set(states)) != len(states):
+            continue
+        hits = [fi for fi, f in enumerate(fields) if isinstance(f, dict) and f.get("name") == status.strip()]
+        if len(hits) != 1:
+            continue
+        field = fields[hits[0]]
+        if (not _is_string_type(field.get("type")) or field.get("enumValues") or "derivedExpression" in field
+                or "defaultExpression" in field or (field.get("default") is not None and field["default"] not in states)):
+            continue
+        written = field["type"]
+        field["type"] = "enum"
+        field["enumValues"] = list(states)
+        note("lifecycle-status-field-enum", f"$.concepts[{ci}].fields[{hits[0]}]", {"type": written},
+             {"type": "enum", "enumValues": list(states)})
+
+
+def _fix_concept_ui(model: dict, note) -> None:
+    """`ui.pluralLabel` has no slot in the schema; when `ui.label` already names the concept the plural is simply dropped
+    (a lone `pluralLabel` stays: turning it into `label` would put a plural where the singular goes)."""
+    for ci, concept in enumerate(model.get("concepts") or []):
+        ui = concept.get("ui") if isinstance(concept, dict) else None
+        if not isinstance(ui, dict) or not isinstance(ui.get("label"), str) or not ui["label"].strip():
+            continue
+        for key in CONCEPT_UI_DROPPED_KEYS:
+            if key in ui:
+                note("concept-ui-plural-label", f"$.concepts[{ci}].ui.{key}", f"{key}: {ui.pop(key)}",
+                     "(dropped, ui.label is the one display name)")
+
+
+def _fix_screen_columns(model: dict, note) -> None:
+    """screens[].columns[] objects are `{value, label?, format?, ...}`; `name` / `field` is the `value` (the field the column shows).
+    Both written at once is ambiguous and stays."""
+    for si, screen in enumerate(model.get("screens") or []):
+        columns = screen.get("columns") if isinstance(screen, dict) else None
+        if not isinstance(columns, list):
+            continue
+        for ci, column in enumerate(columns):
+            if not isinstance(column, dict) or "value" in column:
+                continue
+            hits = [a for a in COLUMN_KEY_ALIASES if isinstance(column.get(a), str) and column[a].strip()]
+            if len(hits) == 1 and not any(a in column for a in COLUMN_KEY_ALIASES if a != hits[0]):
+                columns[ci] = {("value" if k == hits[0] else k): v for k, v in column.items()}
+                note("screen-column-value-alias", f"$.screens[{si}].columns[{ci}].{hits[0]}", hits[0], "value")
+
+
 _EXPERIENCE_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
@@ -471,10 +545,69 @@ def _where_literal(value) -> str | None:
     return None
 
 
+# A query `where` is the expression grammar (QueryPredicateGrammar): `&&` `||` `!`, fields, literals, `$params.<name>`,
+# `$user.id|actorId|tenantId`, and the clock functions `today()` / `now()`. SQL-minded authors write `AND`, `$currentUser.id`,
+# `currentDate()` or a bare `today`; each has exactly one reading. Text inside a quoted literal is never touched.
+_WHERE_WORD_OPS = ((re.compile(r"(?<![\w$.])and(?![\w.])", re.IGNORECASE), "&&"),
+                   (re.compile(r"(?<![\w$.])or(?![\w.])", re.IGNORECASE), "||"))
+_WHERE_USER = re.compile(r"\$currentUser(?:\.(id|actorId|tenantId))?(?![\w.])")
+_WHERE_DATE = re.compile(r"(?<![\w$.])(?:currentDate|current_date)(?:\s*\(\s*\))?(?![\w.(])", re.IGNORECASE)
+_WHERE_CLOCK_WORD = re.compile(r"(?<![\w$.])(today|now)(?![\w.])(?!\s*\()")
+
+
+def _where_chunks(text: str) -> list[tuple[bool, str]] | None:
+    """`text` split into (is_quoted_literal, chunk); `'` or `"` opens a literal the same char closes (no escapes, as the
+    expression lexer reads it). None when a quote is never closed -- then nothing is rewritten."""
+    chunks: list[tuple[bool, str]] = []
+    start = 0
+    i = 0
+    while i < len(text):
+        if text[i] in "'\"":
+            end = text.find(text[i], i + 1)
+            if end < 0:
+                return None
+            if i > start:
+                chunks.append((False, text[start:i]))
+            chunks.append((True, text[i:end + 1]))
+            start = i = end + 1
+        else:
+            i += 1
+    if start < len(text):
+        chunks.append((False, text[start:]))
+    return chunks
+
+
+def _where_dialect(where: str, fields: set[str] | None) -> str:
+    """`where` with the SQL-flavoured spellings turned into the grammar's own, outside quoted literals only.
+    `fields` = the lower-cased field names of the query's concept; a word that is one of them is a field, never rewritten.
+    None = the concept is unknown, so the bare `today` / `now` rewrite (which a field of that name would make wrong) is skipped."""
+    chunks = _where_chunks(where)
+    if chunks is None:
+        return where
+    taken = fields or set()
+    out = []
+    for quoted, chunk in chunks:
+        if not quoted:
+            for pattern, symbol in _WHERE_WORD_OPS:
+                chunk = pattern.sub(lambda m, s=symbol: m.group(0) if m.group(0).lower() in taken else s, chunk)
+            chunk = _WHERE_USER.sub(lambda m: "$user." + (m.group(1) or "id"), chunk)
+            chunk = _WHERE_DATE.sub(lambda m: m.group(0) if m.group(0).lower().rstrip("() ") in taken else "today()", chunk)
+            if fields is not None:
+                chunk = _WHERE_CLOCK_WORD.sub(lambda m: m.group(0) if m.group(1) in taken else m.group(1) + "()", chunk)
+        out.append(chunk)
+    return "".join(out)
+
+
 def _fix_queries(model: dict, note) -> None:
+    concept_fields = {c["name"]: {str(f["name"]).lower() for f in c.get("fields") or [] if isinstance(f, dict) and isinstance(f.get("name"), str)}
+                      for c in model.get("concepts") or [] if isinstance(c, dict) and isinstance(c.get("name"), str)}
     for qi, query in enumerate(model.get("queries") or []):
         if not isinstance(query, dict):
             continue
+        for alias, canonical in QUERY_KEY_ALIASES.items():
+            if alias in query and canonical not in query and isinstance(query[alias], (str, dict)):
+                query[canonical] = query.pop(alias)
+                note("query-key-alias", f"$.queries[{qi}].{alias}", alias, canonical)
         where = query.get("where")
         if isinstance(where, dict) and set(where) <= {"field", "op", "operator", "value"} and "field" in where:
             op = WHERE_OPS.get(str(where.get("op", where.get("operator", "eq"))).strip().lower())
@@ -483,10 +616,20 @@ def _fix_queries(model: dict, note) -> None:
                 now = f"{where['field']} {op} {literal}"
                 query["where"] = now
                 note("query-where-object", f"$.queries[{qi}].where", where, now)
+        where = query.get("where")
+        if isinstance(where, str):
+            dialect = _where_dialect(where, concept_fields.get(query.get("concept")) if isinstance(query.get("concept"), str) else None)
+            if dialect != where:
+                query["where"] = dialect
+                note("query-where-dialect", f"$.queries[{qi}].where", where, dialect)
         order = query.get("orderBy")
         if isinstance(order, list):
             for oi, item in enumerate(order):
                 if not isinstance(item, dict) or "field" not in item or not isinstance(item["field"], str):
+                    continue
+                if set(item) == {"field", "desc"} and isinstance(item["desc"], bool):  # {field, desc: true} -- measured, c4-1 approval
+                    order[oi] = item["field"] + (" desc" if item["desc"] else "")
+                    note("query-orderby-object", f"$.queries[{qi}].orderBy[{oi}]", item, order[oi])
                     continue
                 direction = str(item.get("direction", item.get("dir", item.get("order", "asc")))).strip().lower()
                 if set(item) <= {"field", "direction", "dir", "order"} and direction in ORDER_DIRECTIONS:
@@ -509,6 +652,9 @@ FIELD_TYPE_ALIASES = _ALIASES["fieldType"]["valueAliases"]
 FIELD_DERIVED_ALIASES = _ALIASES["fieldDerived"]["keyAliases"]
 FLOW_STEP_TYPE_ALIASES = _ALIASES["flowStepType"]["valueAliases"]
 FLOW_STEP_KEY_ALIASES = _ALIASES["flowStep"]["keyAliases"]
+QUERY_KEY_ALIASES = _ALIASES["query"]["keyAliases"]
+COLUMN_KEY_ALIASES = _ALIASES["screenColumn"]["keyAliases"]
+CONCEPT_UI_DROPPED_KEYS = _ALIASES["conceptUi"]["droppedKeys"]
 SCOPED_STEP_TYPES = {"createConcept", "updateConcept"}
 FIELD_TYPES = {"string", "uuid", "int", "integer", "long", "decimal", "boolean", "date", "datetime",
                "enum", "reference", "object", "array", "file"}
