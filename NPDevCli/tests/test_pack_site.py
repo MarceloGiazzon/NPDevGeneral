@@ -230,6 +230,24 @@ class SiteTest(unittest.TestCase):
         self.assertNotIn("gh-pages", body)
         self.assertNotIn("secrets.", body)                      # nothing in it reads a secret
 
+    def test_the_pages_workflow_template_uses_the_same_pinned_actions_as_the_one_already_proven_on_github(self):
+        # `.github/workflows/pages-graphs.yml` deploys this repo's contributor pages the same way and last ran green;
+        # the NPR template has never run in the NPR, so what it can borrow from that proof it must copy exactly.
+        template = (site.ASSET_SOURCE / "pages-workflow.yml").read_text(encoding="utf-8")
+        proven = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "pages-graphs.yml").read_text(encoding="utf-8")
+
+        def pins(text: str) -> dict[str, str]:
+            found = (line.split("uses:", 1)[1].strip().split("@") for line in text.splitlines()
+                     if not line.lstrip().startswith("#") and "uses:" in line)
+            return {name: ref for name, ref in found if name.startswith(("actions/configure-pages", "actions/upload-pages-artifact",
+                                                                         "actions/deploy-pages"))}
+
+        self.assertEqual(sorted(pins(template)), ["actions/configure-pages", "actions/deploy-pages", "actions/upload-pages-artifact"])
+        self.assertEqual(pins(template), pins(proven))
+        for needed in ("timeout-minutes: 10", "id-token: write", "name: github-pages", "cancel-in-progress: false"):
+            self.assertIn(needed, template)
+            self.assertIn(needed, proven)
+
     def test_a_solutions_boot_summary_travels_as_a_raw_file_beside_its_evidence(self):
         folder = self.stage("gamma", "1.0.0", concepts=False)
         write(folder / "evidence" / "app-run.json", {"packsInModel": 3})
