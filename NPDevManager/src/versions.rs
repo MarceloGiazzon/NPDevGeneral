@@ -89,6 +89,26 @@ fn write_cache(tags: &[TagInfo]) {
 /// `beta1.5` alongside `npdev-official-beta-20260428-062512`, so name-sorting would be wrong).
 /// Cached for an hour; pass `force_refresh` to bypass the cache (e.g. a manual "Refresh" button).
 pub async fn list_tags(force_refresh: bool) -> Result<Vec<TagInfo>, String> {
+    list_tags_with_token(force_refresh, None).await
+}
+
+/// A GET to the GitHub API. `token` lifts the 60-requests-per-hour-per-IP limit; only the CI selftest
+/// passes one (`selftest.rs`, from `NPDEV_SELFTEST_GITHUB_TOKEN`) -- the app a person runs never reads the
+/// environment, so a stale shell token cannot turn a working unauthenticated list into a 401. `bearer_auth`
+/// marks the header sensitive: reqwest redacts it from `Debug` output, so it cannot reach a log or an error.
+fn github_get(client: &reqwest::Client, url: String, token: Option<&str>) -> reqwest::RequestBuilder {
+    let request = client
+        .get(url)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28");
+    match token.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => request.bearer_auth(t),
+        None => request,
+    }
+}
+
+/// `list_tags` with an optional GitHub token (see `github_get`).
+pub async fn list_tags_with_token(force_refresh: bool, token: Option<&str>) -> Result<Vec<TagInfo>, String> {
     if !force_refresh {
         if let Some(cache) = read_cache() {
             return Ok(cache.tags);
@@ -106,8 +126,7 @@ pub async fn list_tags(force_refresh: bool) -> Result<Vec<TagInfo>, String> {
     // a message that sends the reader looking for a schema bug instead of at the actual cause.
     // Found in CI (beta1.12's Manager harness), and a real user behind a shared IP or corporate NAT
     // hits the same 60-requests-per-hour unauthenticated limit.
-    let response = client
-        .get(format!("https://api.github.com/repos/{REPO}/tags"))
+    let response = github_get(&client, format!("https://api.github.com/repos/{REPO}/tags"), token)
         .send()
         .await
         .map_err(|e| format!("tag list request failed: {e}"))?;
@@ -118,6 +137,8 @@ pub async fn list_tags(force_refresh: bool) -> Result<Vec<TagInfo>, String> {
             " -- GitHub's unauthenticated API allows 60 requests per hour per IP, and this machine \
              has reached it. It resets within the hour; the version list is cached, so an earlier \
              list may still be shown."
+        } else if status.as_u16() == 401 {
+            " -- GitHub rejected the token it was given."
         } else {
             ""
         };
@@ -150,10 +171,13 @@ pub async fn list_tags(force_refresh: bool) -> Result<Vec<TagInfo>, String> {
         // nicety; the tag name is the thing a user picks. So a failed lookup DEGRADES rather than
         // failing the whole listing: previously one rate-limited commit call made the Manager show
         // no versions at all.
-        let committed_at = match client
-            .get(format!("https://api.github.com/repos/{REPO}/commits/{}", tag.commit.sha))
-            .send()
-            .await
+        let committed_at = match github_get(
+            &client,
+            format!("https://api.github.com/repos/{REPO}/commits/{}", tag.commit.sha),
+            token,
+        )
+        .send()
+        .await
         {
             Ok(r) if r.status().is_success() => match r.json::<GhCommit>().await {
                 Ok(commit) => commit.commit.committer.date,
@@ -360,4 +384,32 @@ pub fn set_current_version(app_state: &state::AppState, tag: &str) -> Result<(),
     }
     manager.current_version = Some(tag.to_string());
     manager.save().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::github_get;
+
+    const URL: &str = "https://api.github.com/repos/x/y/tags";
+
+    #[test]
+    fn a_token_becomes_a_sensitive_bearer_header_that_debug_output_does_not_show() {
+        let request = github_get(&reqwest::Client::new(), URL.to_string(), Some("  ghs_secret_value  "))
+            .build()
+            .expect("request builds");
+        let auth = request.headers().get("authorization").expect("authorization header");
+        assert_eq!(auth.to_str().unwrap(), "Bearer ghs_secret_value", "the token is trimmed");
+        assert!(auth.is_sensitive(), "reqwest must redact the header from Debug output");
+        assert!(!format!("{request:?}").contains("ghs_secret_value"), "the token leaked into Debug output");
+        assert_eq!(request.headers().get("x-github-api-version").unwrap(), "2022-11-28");
+        assert_eq!(request.headers().get("accept").unwrap(), "application/vnd.github+json");
+    }
+
+    #[test]
+    fn no_token_or_a_blank_one_sends_no_authorization_header() {
+        for token in [None, Some(""), Some("   ")] {
+            let request = github_get(&reqwest::Client::new(), URL.to_string(), token).build().expect("request builds");
+            assert!(request.headers().get("authorization").is_none(), "{token:?} must stay anonymous");
+        }
+    }
 }

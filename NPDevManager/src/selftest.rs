@@ -614,7 +614,12 @@ async fn resolve_npdev_step(app_state: &state::AppState) -> Result<std::path::Pa
             return Ok(cli);
         }
     }
-    let tags = versions::list_tags(false).await.map_err(|e| ("5/10 list NPDev tags", e))?;
+    // CI hands its job token in so the selftest does not spend the shared runner IP's 60-requests-per-hour
+    // unauthenticated budget (the bare-container job failed on a 403 here). Only this selftest reads it.
+    let token = std::env::var("NPDEV_SELFTEST_GITHUB_TOKEN").ok();
+    let tags = versions::list_tags_with_token(false, token.as_deref())
+        .await
+        .map_err(|e| ("5/10 list NPDev tags", e))?;
     let newest = tags
         .first()
         .ok_or_else(|| ("5/10 list NPDev tags", "the repository has no tags to install".to_string()))?;

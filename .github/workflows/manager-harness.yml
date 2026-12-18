@@ -50,8 +50,14 @@ jobs:
       - name: Build the harness image
         run: docker build -f scripts/quality/manager-harness/Dockerfile -t npdev-manager-harness .
 
+      # NPDEV_SELFTEST_GITHUB_TOKEN: the selftest's tag-list step calls api.github.com, and every runner
+      # shares an IP with other jobs, so the 60-requests-per-hour ANONYMOUS limit ran out (HTTP 403 at
+      # step 5/10, 2026-12-18). The job's own token lifts it. `-e NAME` without a value passes the variable
+      # by name, so the secret never appears on the command line. Only the selftest reads it.
       - name: Run --selftest in the bare container
-        run: docker run --rm npdev-manager-harness
+        env:
+          NPDEV_SELFTEST_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker run --rm -e NPDEV_SELFTEST_GITHUB_TOKEN npdev-manager-harness
 
   # ---------------------------------------------------------------------------------------------
   # ROUND2_START_PLAN.md section 2: the DB toolbox and Test connection had ZERO coverage.
@@ -129,6 +135,7 @@ jobs:
       - name: Run --selftest with the database steps enabled
         env:
           NPDEV_SELFTEST_DB: '1'
+          NPDEV_SELFTEST_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TARGET_DIR="$(cd NPDevManager && cargo metadata --format-version 1 --no-deps \
             | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
