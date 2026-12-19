@@ -597,7 +597,12 @@ def _where_literal(value) -> str | None:
 # `currentDate()` or a bare `today`; each has exactly one reading. Text inside a quoted literal is never touched.
 _WHERE_WORD_OPS = ((re.compile(r"(?<![\w$.])and(?![\w.])", re.IGNORECASE), "&&"),
                    (re.compile(r"(?<![\w$.])or(?![\w.])", re.IGNORECASE), "||"))
-_WHERE_USER = re.compile(r"\$currentUser(?:\.(id|actorId|tenantId))?(?![\w.])")
+_WHERE_USER = re.compile(r"\$(?:currentUser|me)(?:\.(id|actorId|tenantId))?(?![\w.])")
+# `status IN ('Open', 'Done')` (SQL) -> `status in ['Open', 'Done']`; only a plain field and quoted literals, so NOT IN stays.
+_WHERE_IN_LIST = re.compile(r"(?<![\w$.])(?!not\b)([A-Za-z_]\w*)\s+in\s*\(\s*(\x00\d+\x00(?:\s*,\s*\x00\d+\x00)*)\s*\)", re.IGNORECASE)
+# `dueDate < new Date()` -> today() for a `date` field, now() for a `datetime` one; any other field type has two readings.
+_WHERE_NEW_DATE = re.compile(r"(?<![\w$.])([A-Za-z_]\w*)(\s*(?:<=|>=|<|>|==|!=)\s*)new\s+Date\s*\(\s*\)")
+_WHERE_CLOCK_FOR_TYPE = {"date": "today()", "datetime": "now()"}
 _WHERE_DATE = re.compile(r"(?<![\w$.])(?:currentDate|current_date)(?:\s*\(\s*\))?(?![\w.(])", re.IGNORECASE)
 _WHERE_CLOCK_WORD = re.compile(r"(?<![\w$.])(today|now)(?![\w.])(?!\s*\()")
 
@@ -624,10 +629,34 @@ def _where_chunks(text: str) -> list[tuple[bool, str]] | None:
     return chunks
 
 
-def _where_dialect(where: str, fields: set[str] | None) -> str:
+def _where_in_lists(where: str) -> str:
+    """`field IN ('a', 'b')` -> `field in ['a', 'b']`. The quoted literals are lifted out first so the list can be matched
+    as one piece; text inside them is never touched."""
+    chunks = _where_chunks(where)
+    if chunks is None or not any(quoted for quoted, _ in chunks):
+        return where
+    literals: list[str] = []
+    parts = []
+    for quoted, chunk in chunks:
+        if quoted:
+            parts.append(f"\x00{len(literals)}\x00")
+            literals.append(chunk)
+        else:
+            parts.append(chunk)
+    def as_list(m) -> str:
+        ids = re.findall(r"\x00(\d+)\x00", m.group(2))
+        return m.group(1) + " in [" + ", ".join("\x00" + i + "\x00" for i in ids) + "]"
+
+    masked = _WHERE_IN_LIST.sub(as_list, "".join(parts))
+    return re.sub(r"\x00(\d+)\x00", lambda m: literals[int(m.group(1))], masked)
+
+
+def _where_dialect(where: str, fields: set[str] | None, types: dict[str, str] | None = None) -> str:
     """`where` with the SQL-flavoured spellings turned into the grammar's own, outside quoted literals only.
     `fields` = the lower-cased field names of the query's concept; a word that is one of them is a field, never rewritten.
-    None = the concept is unknown, so the bare `today` / `now` rewrite (which a field of that name would make wrong) is skipped."""
+    None = the concept is unknown, so the bare `today` / `now` rewrite (which a field of that name would make wrong) is skipped.
+    `types` = lower-cased field name -> lower-cased type, for the `new Date()` rewrite."""
+    where = _where_in_lists(where)
     chunks = _where_chunks(where)
     if chunks is None:
         return where
@@ -635,6 +664,10 @@ def _where_dialect(where: str, fields: set[str] | None) -> str:
     out = []
     for quoted, chunk in chunks:
         if not quoted:
+            if types:
+                chunk = _WHERE_NEW_DATE.sub(
+                    lambda m: m.group(0) if m.group(1).lower() not in types or types[m.group(1).lower()] not in _WHERE_CLOCK_FOR_TYPE
+                    else m.group(1) + m.group(2) + _WHERE_CLOCK_FOR_TYPE[types[m.group(1).lower()]], chunk)
             for pattern, symbol in _WHERE_WORD_OPS:
                 chunk = pattern.sub(lambda m, s=symbol: m.group(0) if m.group(0).lower() in taken else s, chunk)
             chunk = _WHERE_USER.sub(lambda m: "$user." + (m.group(1) or "id"), chunk)
@@ -648,6 +681,9 @@ def _where_dialect(where: str, fields: set[str] | None) -> str:
 def _fix_queries(model: dict, note) -> None:
     concept_fields = {c["name"]: {str(f["name"]).lower() for f in c.get("fields") or [] if isinstance(f, dict) and isinstance(f.get("name"), str)}
                       for c in model.get("concepts") or [] if isinstance(c, dict) and isinstance(c.get("name"), str)}
+    concept_types = {c["name"]: {str(f["name"]).lower(): str(f.get("type", "")).lower() for f in c.get("fields") or []
+                                 if isinstance(f, dict) and isinstance(f.get("name"), str)}
+                     for c in model.get("concepts") or [] if isinstance(c, dict) and isinstance(c.get("name"), str)}
     for qi, query in enumerate(model.get("queries") or []):
         if not isinstance(query, dict):
             continue
@@ -665,7 +701,8 @@ def _fix_queries(model: dict, note) -> None:
                 note("query-where-object", f"$.queries[{qi}].where", where, now)
         where = query.get("where")
         if isinstance(where, str):
-            dialect = _where_dialect(where, concept_fields.get(query.get("concept")) if isinstance(query.get("concept"), str) else None)
+            of = query.get("concept") if isinstance(query.get("concept"), str) else None
+            dialect = _where_dialect(where, concept_fields.get(of) if of else None, concept_types.get(of) if of else None)
             if dialect != where:
                 query["where"] = dialect
                 note("query-where-dialect", f"$.queries[{qi}].where", where, dialect)
@@ -688,6 +725,9 @@ def _fix_queries(model: dict, note) -> None:
                 if isinstance(item, dict) and set(item) == {"field"} and isinstance(item["field"], str):
                     group[gi] = item["field"]
                     note("query-groupby-object", f"$.queries[{qi}].groupBy[{gi}]", item, group[gi])
+        elif isinstance(group, str) and _IDENT.fullmatch(group.strip()):  # `queries[].groupBy` is always a list (only screens take a string)
+            query["groupBy"] = [group.strip()]
+            note("query-groupby-string", f"$.queries[{qi}].groupBy", group, query["groupBy"])
 
 
 # Spellings of rollups / field types, shared with

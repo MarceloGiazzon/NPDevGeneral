@@ -725,6 +725,62 @@ class EnumFieldTests(unittest.TestCase):
         self.assertEqual(dp.fix_model(absent), (absent, []), "no statusField written: the author decides")
 
 
+class WhereResidualTests(unittest.TestCase):
+    """c5-glm-1 first drafts, re-ingested with the rules of 2026-12-19: the `where` spellings still refused afterwards
+    (`status IN (...)`, `$me.id`, `dueDate < new Date()`), plus a `groupBy` written as one string."""
+
+    CONCEPT = {"name": "WorkOrder", "fields": [{"name": "status", "type": "string"}, {"name": "dueDate", "type": "date"},
+                                               {"name": "openedAt", "type": "datetime"}, {"name": "note", "type": "string"}]}
+
+    def _where(self, where):
+        fixed, fixes = dp.fix_model(_model(concepts=[self.CONCEPT], queries=[{"name": "Q", "concept": "WorkOrder", "where": where}]))
+        return fixed["queries"][0]["where"], fixes
+
+    def test_a_sql_in_list_of_quoted_literals_becomes_the_grammars_in_list(self):
+        self.assertEqual(self._where("status IN ('Open', 'InProgress') && dueDate < today()")[0],
+                         "status in ['Open', 'InProgress'] && dueDate < today()")
+        self.assertEqual(self._where("status in('Open')")[0], "status in ['Open']")
+        self.assertEqual(self._where('status IN ("Open","Done")')[0], 'status in ["Open", "Done"]')
+        now, fixes = self._where("status IN ('Open', 'Done')")
+        self.assertEqual(_rules(fixes), ["query-where-dialect"])
+        _idempotent(self, dp.fix_model(_model(concepts=[self.CONCEPT], queries=[{"name": "Q", "concept": "WorkOrder", "where": now}]))[0])
+
+    def test_in_lists_with_more_than_one_reading_stay(self):
+        for where in ("status NOT IN ('Open', 'Done')", "status IN (1, 2)", "status IN ('a', b)", "status IN (SELECT x FROM y)",
+                      "status in ['Open', 'Done']", "note == 'x IN (\\'a\\')'"):
+            self.assertEqual(self._where(where)[0], where, where)
+
+    def test_text_inside_a_literal_is_never_read_as_an_in_list(self):
+        where = "note == 'status IN (''a'')'"
+        self.assertEqual(self._where(where)[0], where)
+
+    def test_me_is_the_current_user(self):
+        self.assertEqual(self._where("status == 'Open' && technicianId == $me.id")[0], "status == 'Open' && technicianId == $user.id")
+        self.assertEqual(self._where("technicianId == $me")[0], "technicianId == $user.id")
+        self.assertEqual(self._where("technicianId == $me.tenantId")[0], "technicianId == $user.tenantId")
+        self.assertEqual(self._where("technicianId == $params.me")[0], "technicianId == $params.me")
+
+    def test_new_date_follows_the_type_of_the_field_it_is_compared_with(self):
+        self.assertEqual(self._where("status != 'DONE' && dueDate < new Date()")[0], "status != 'DONE' && dueDate < today()")
+        self.assertEqual(self._where("openedAt >= new Date()")[0], "openedAt >= now()")
+        for where in ("note < new Date()", "unknownField < new Date()", "status != 'x' && new Date() > dueDate"):
+            self.assertEqual(self._where(where)[0], where, where)
+
+    def test_new_date_stays_when_the_concept_is_unknown(self):
+        model = _model(queries=[{"name": "Q", "concept": "Nope", "where": "dueDate < new Date()"}])
+        self.assertEqual(dp.fix_model(model), (model, []))
+
+    def test_a_group_by_written_as_one_name_becomes_a_list(self):
+        model = _model(concepts=[self.CONCEPT], queries=[{"name": "Q", "concept": "WorkOrder", "groupBy": "status"}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed["queries"][0]["groupBy"], ["status"])
+        self.assertEqual(fixes, [{"rule": "query-groupby-string", "path": "$.queries[0].groupBy", "wrote": "status", "now": ["status"]}])
+        _idempotent(self, fixed)
+        for stays in ("status, dueDate", "", "two words", 3):
+            keep = _model(concepts=[self.CONCEPT], queries=[{"name": "Q", "concept": "WorkOrder", "groupBy": stays}])
+            self.assertEqual(dp.fix_model(keep), (keep, []), repr(stays))
+
+
 SALES = "git+https://github.com/MarceloGiazzon/NPR.git//packs/sales@sales-3.0.0"
 CONTACTS = "git+https://github.com/MarceloGiazzon/NPR.git//packs/contacts@contacts-2.0.0"
 
