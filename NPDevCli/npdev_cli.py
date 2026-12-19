@@ -9647,11 +9647,47 @@ def run_pack_publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def _decode_child_output(data) -> str:
+    """What a child process wrote, as text, and NEVER an exception. Strict UTF-8 first; failing that the Windows ANSI
+    page (`mbcs`), where Gradle/cmd/git print their localized messages ("não pode encontrar o caminho"); failing that
+    replacement characters. Newlines are translated as `text=True` did.
+
+    Why not `text=True`: it decodes in a reader thread with the interpreter's encoding, so a single byte it cannot read
+    (UTF-8 mode on, a pt-BR Windows message in cp1252) kills the thread, the whole stream is lost and `run` still returns
+    -- with `stdout None`. `pack update` then read that as "exit 0, no report" and a missing dependency (REG-332) reached
+    the AI as "could not download the pack ... never invent a pack"."""
+    if data is None:
+        return ""
+    if isinstance(data, str):
+        return data
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = None
+        if os.name == "nt":
+            try:
+                text = data.decode("mbcs")
+            except (UnicodeDecodeError, LookupError):
+                text = None
+        if text is None:
+            text = data.decode("utf-8", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _run_captured(command, **kwargs) -> subprocess.CompletedProcess:
+    """`subprocess.run(command, capture_output=True, text=True)` that cannot lose the child's output to a decoding error:
+    the bytes are captured and decoded here by `_decode_child_output`. `stdout` / `stderr` come back as `str`."""
+    completed = subprocess.run(command, capture_output=True, **kwargs)
+    completed.stdout = _decode_child_output(completed.stdout)
+    completed.stderr = _decode_child_output(completed.stderr)
+    return completed
+
+
 def _run_git(args: list[str], cwd: Path, *, check: bool = True) -> subprocess.CompletedProcess:
     """Runs `git <args>` in `cwd` (a catalog repo, never THIS repo -- see this module's own R8.5
     doc). Captured, never inherited, so a caller can fold a failure into the same structured
     CliError convention every other pack command already uses."""
-    completed = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True)
+    completed = _run_captured(["git", *args], cwd=str(cwd))
     if check and completed.returncode != 0:
         raise CliError(
             f"git {' '.join(args)} failed in {cwd} (exit {completed.returncode}): "
@@ -9974,9 +10010,8 @@ def _fetch_pack_signature(from_coordinate: str, digest: str) -> dict | None:
     digest_hex = digest.split(":", 1)[1] if ":" in digest else digest
     with tempfile.TemporaryDirectory(prefix="npdev-pack-sig-fetch-") as temp_dir:
         dest = Path(temp_dir) / "clone"
-        completed = subprocess.run(
+        completed = _run_captured(
             ["git", "clone", "--quiet", "--branch", tag, "--depth", "1", full_url, str(dest)],
-            capture_output=True, text=True,
         )
         if completed.returncode != 0:
             raise CliError(
@@ -10267,7 +10302,7 @@ def _run_authoring_gate(args: argparse.Namespace, archive_dir: Path | None) -> d
     ]
     if os.name == "nt" and wrapper.suffix.lower() == ".bat":
         command = ["cmd.exe", "/c"] + command
-    completed = subprocess.run(command, cwd=generator_root, check=False, capture_output=True, text=True)
+    completed = _run_captured(command, cwd=generator_root, check=False)
 
     if not decision_report.exists():
         detail = (completed.stderr or completed.stdout or "").strip()
@@ -10835,7 +10870,7 @@ def run_validate_semantic(model_path: Path, report_out: Path | None, *, quiet: b
         # report FILE is the channel we read, and the CLI is the single stdout authority (printing
         # captured output too would emit two JSON docs). On failure, surface it in the error.
         started = time.perf_counter()
-        completed = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True)
+        completed = _run_captured(command, cwd=root, check=False)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         if not report_target.exists():
             detail = (completed.stderr or completed.stdout or "").strip()
@@ -10904,7 +10939,7 @@ def _run_pack_gradle_task_raw(
         gradle_args.append(f"-P{key}={value}")
     if os.name == "nt" and wrapper.suffix.lower() == ".bat":
         gradle_args = ["cmd.exe", "/c"] + gradle_args
-    completed = subprocess.run(gradle_args, cwd=root, check=False, capture_output=True, text=True)
+    completed = _run_captured(gradle_args, cwd=root, check=False)
     stdout = (completed.stdout or "").strip()
     if completed.returncode not in (0, 2):
         detail = (completed.stderr or "").strip()

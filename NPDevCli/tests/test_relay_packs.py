@@ -147,6 +147,55 @@ class ResolvePacksTests(unittest.TestCase):
                 files_mod.resolve_packs(self.model_path, self.model)
 
 
+# What Gradle's `packUpdate` really prints on a Portuguese Windows when a dependency is missing: JSON whose message is in
+# the ANSI page ("não" = 0xe3). 0x81 is a byte NEITHER UTF-8 nor cp1252 can decode, so the old `text=True` read failed on
+# every machine (a dying reader thread loses the whole stream, the exit code then read as 0 and the answer was told
+# "could not download ... never invent a pack" instead of "needs contacts as well").
+LOCALIZED_CHILD = ('import sys; sys.stdout.buffer.write(b\'{"status":"failed","error":"C:/x/packs/contacts/pack.json '
+                   '(O sistema n\\xe3o pode encontrar o caminho \\x81)"}\')')
+
+
+def gradle_that_prints_localized_bytes():
+    real_run = subprocess.run
+
+    def run(args, **kwargs):
+        return real_run([sys.executable, "-c", LOCALIZED_CHILD], **kwargs)
+    return run
+
+
+class ChildOutputDecodingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.model_path = Path(self.tmp.name) / "model.json"
+        self.model = json.loads(model_with_packs({"from": COORD.replace("contacts", "sales").replace("1.0.0", "2.0.0")}))
+        self.model_path.write_text(json.dumps(self.model), encoding="utf-8")
+
+    def test_a_failure_report_in_the_ansi_page_is_still_read_as_a_failure(self):
+        with mock.patch.object(subprocess, "run", side_effect=gradle_that_prints_localized_bytes()):
+            code, report, raw = npdev_cli._run_pack_gradle_task_raw("packUpdate", self.model_path)
+        self.assertEqual(code, 2, "an unreadable stream used to come back as exit code 0 (success)")
+        self.assertEqual(report.get("status"), "failed")
+        self.assertIn("packs/contacts/pack.json", report.get("error", ""))
+        self.assertIn("pack.json", raw, "the raw stream is kept whole, whatever its encoding")
+
+    def test_the_answer_is_told_which_pack_it_forgot_and_not_that_the_download_failed(self):
+        with mock.patch.object(subprocess, "run", side_effect=gradle_that_prints_localized_bytes()):
+            with self.assertRaises(files_mod.PackError) as raised:
+                files_mod.resolve_packs(self.model_path, self.model)
+        message = str(raised.exception)
+        self.assertIn("contacts", message)
+        self.assertIn("as well", message)
+        self.assertNotIn("could not download", message)
+
+    def test_decoding_never_raises_and_keeps_utf8_text(self):
+        self.assertEqual(npdev_cli._decode_child_output(None), "")
+        self.assertEqual(npdev_cli._decode_child_output("já texto"), "já texto")
+        self.assertEqual(npdev_cli._decode_child_output("não".encode("utf-8")), "não")
+        self.assertEqual(npdev_cli._decode_child_output(b"a\r\nb\rc"), "a\nb\nc", "text mode used to translate newlines")
+        self.assertIsInstance(npdev_cli._decode_child_output(b"\xe3\x81 \xff"), str)
+
+
 class RelayPackTests(EngineCase):
     def test_an_answer_with_an_npr_pack_is_ready_and_carries_the_lock(self):
         code = self.start()["code"]
