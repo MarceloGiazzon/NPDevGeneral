@@ -139,6 +139,11 @@
       "table": "tuition__TuitionPlan",
       "column": "installments",
       "reason": "the invoices of the demo carry installmentNumber 1 to 12, one per month of the school year, so every plan has 12 installments (seed-overrides/tuition.json)"
+    },
+    {
+      "table": "e-signature__SignatureRequest",
+      "column": "expiresInDays",
+      "reason": "every request of the demo expires 30 days after it was sent (expiresAt = sentAt + 30 days, seed-overrides/e-signature.json); Mockuper has no date arithmetic to vary the two columns together, so the policy value is the same on every row"
     }
   ]
 }
