@@ -97,6 +97,52 @@ class PathTests(unittest.TestCase):
                 self.assertEqual(ri.check_path(raw, POLICY, phase)[1], "denied")
 
 
+class JsonErrorDetailTests(unittest.TestCase):
+    """2026-12-18, clean glm run: 3 of 3 BAD_JSON cells wrote `"text" + $ref` and repeated it through all fix rounds,
+    because the finding said only 'line 172 column 42' (an AI cannot count to a line of its own answer)."""
+
+    CONCAT = '{\n  "step": {\n    "message": "New message from " + $saved.name + ": " + $saved.message\n  }\n}'
+
+    def _error(self, body):
+        value, _repairs, error = ri.parse_json_lenient(body)
+        self.assertIsNone(value)
+        return error
+
+    def test_names_the_offending_line_and_explains_concatenation(self):
+        detail = ri.json_error_detail(self.CONCAT, self._error(self.CONCAT))
+        self.assertIn('"New message from " + $saved.name', detail["near"])
+        self.assertIn("ONE literal", detail["hint"])
+
+    def test_every_measured_concatenation_shape_gets_the_hint(self):
+        for line in ('"title": "Expense: " + $savedExpense.description,',
+                     '"invoiceNumber": "INV-" + $savedOrder.id,',
+                     '"a": $x + "text",'):
+            with self.subTest(line=line):
+                body = '{\n  ' + line + '\n  "z": 1\n}'
+                self.assertIn("hint", ri.json_error_detail(body, self._error(body)))
+
+    def test_an_ordinary_syntax_error_gets_the_line_but_no_hint(self):
+        body = '{\n  "a": 1\n  "b": 2\n}'
+        detail = ri.json_error_detail(body, self._error(body))
+        self.assertEqual(detail, {"near": '"b": 2'})
+
+    def test_long_line_is_cut_and_a_missing_position_gives_nothing(self):
+        body = '{\n  "a": "' + "x" * 300 + '" "b": 1\n}'
+        near = ri.json_error_detail(body, self._error(body))["near"]
+        self.assertLessEqual(len(near), 140)
+        self.assertTrue(near.endswith("..."))
+        self.assertEqual(ri.json_error_detail("{}", None), {})
+        self.assertEqual(ri.json_error_detail("{}", "Expecting value at line 99 column 1"), {})
+
+    def test_the_finding_the_ai_reads_carries_it(self):
+        answer = "```json\n" + self.CONCAT + "\n```"
+        result = ri.ingest_text(answer, session="K7Q2", expected_round=1, policy=POLICY)
+        self.assertEqual(result["outcome"], ri.BAD_JSON)
+        detail = next(f for f in result["findings"] if f["code"] == "json-parse-error")["detail"]
+        self.assertIn("near", detail)
+        self.assertIn("hint", detail)
+
+
 class SessionCodeTests(unittest.TestCase):
     def test_codes_use_the_unambiguous_alphabet(self):
         for _ in range(200):

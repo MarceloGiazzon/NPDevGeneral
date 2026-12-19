@@ -321,6 +321,31 @@ def parse_json_lenient(body: str) -> tuple[object | None, list[str], str | None]
     return None, [], first
 
 
+_JSON_ERROR_AT = re.compile(r"at line (\d+) column (\d+)")
+# `"text " + $saved.name`, `"a" + "b"`, `$x + "text"`: an expression where JSON wants one value
+_JSON_CONCAT = re.compile(r'"\s*\+\s*[$"A-Za-z_(]|[$\w)\]]\s*\+\s*"')
+_JSON_CONCAT_HINT = ("JSON cannot join strings with + or hold a bare variable. A flow-step value is ONE literal "
+                     "or ONE quoted reference such as \"$saved.name\" (no concatenation): write each field as a single quoted string.")
+
+
+def json_error_detail(body: str, error: str | None) -> dict:
+    """What the AI needs to find its own mistake: the offending line's text (it cannot count to 'line 172' in its own
+    answer) plus, for the one shape measured to repeat across fix rounds (string concatenation with +, 2026-12-18,
+    3 of 3 BAD_JSON cells of the clean glm run), a hint. Never guesses a repair."""
+    match = _JSON_ERROR_AT.search(error or "")
+    if not match:
+        return {}
+    lines = body.split("\n")
+    number = int(match.group(1))
+    if not 1 <= number <= len(lines):
+        return {}
+    text = lines[number - 1].strip()
+    detail = {"near": text if len(text) <= 140 else text[:137] + "..."}
+    if _JSON_CONCAT.search(text):
+        detail["hint"] = _JSON_CONCAT_HINT
+    return detail
+
+
 # ----------------------------------------------------------------------------------------------
 # Identification and path safety
 # ----------------------------------------------------------------------------------------------
@@ -497,7 +522,7 @@ def ingest_text(raw: str, *, session: str, expected_round: int, policy: dict, ph
                     ctx.add("unbalanced-json", "error", label=b.label, depthLeft=depth)
                 else:
                     bad_json = True
-                    ctx.add("json-parse-error", "error", label=b.label, error=error)
+                    ctx.add("json-parse-error", "error", label=b.label, error=error, **json_error_detail(b.body, error))
                 continue
             kind = sniff_kind(value)
             name = b.label or kind
