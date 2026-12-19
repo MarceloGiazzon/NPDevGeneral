@@ -725,5 +725,64 @@ class EnumFieldTests(unittest.TestCase):
         self.assertEqual(dp.fix_model(absent), (absent, []), "no statusField written: the author decides")
 
 
+SALES = "git+https://github.com/MarceloGiazzon/NPR.git//packs/sales@sales-3.0.0"
+CONTACTS = "git+https://github.com/MarceloGiazzon/NPR.git//packs/contacts@contacts-2.0.0"
+
+
+class PackProvidesTests(unittest.TestCase):
+    """`provides` is the APP's, so only the model root takes it; AIs write it inside the `packs[]` entry it serves
+    (glm-4.7-flash c5 bench: 18 of 31 stored pack models), and the validator then says the app binds none of the pack's roles."""
+
+    def test_provides_written_inside_a_pack_entry_moves_to_the_model_root(self):
+        bindings = {"accountant": "Accountant", "salesManager": "Manager", "salesRep": "SalesRep"}
+        model = _model(packs=[{"from": CONTACTS}, {"from": SALES, "provides": {"roleBindings": dict(bindings)}}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed["packs"], [{"from": CONTACTS}, {"from": SALES}])
+        self.assertEqual(fixed["provides"], {"roleBindings": bindings})
+        self.assertEqual(fixes, [{"rule": "pack-provides-to-root", "path": "$.packs[1].provides",
+                                  "wrote": "packs[1].provides", "now": "$.provides (the app's own, at the model root)"}])
+        _idempotent(self, fixed)
+
+    def test_entries_merge_into_the_root_provides_and_into_each_other(self):
+        model = _model(provides={"roles": ["Admin"], "roleBindings": {"approver": "Boss"}},
+                       packs=[{"from": CONTACTS, "provides": {"roles": ["Admin", "Clerk"], "roleBindings": {"requester": "Staff"}}},
+                              {"$ref": "./x.pack.json", "provides": {"capabilities": ["mail"], "roleBindings": {"approver": "Boss"}}}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed["provides"], {"roles": ["Admin", "Clerk"], "roleBindings": {"approver": "Boss", "requester": "Staff"},
+                                             "capabilities": ["mail"]})
+        self.assertEqual(fixed["packs"], [{"from": CONTACTS}, {"$ref": "./x.pack.json"}])
+        self.assertEqual(_rules(fixes), ["pack-provides-to-root", "pack-provides-to-root"])
+        _idempotent(self, fixed)
+
+    def test_cases_with_more_than_one_reading_stay_for_the_author(self):
+        cases = {
+            "one role bound to two app roles": _model(provides={"roleBindings": {"a": "X"}},
+                                                      packs=[{"from": SALES, "provides": {"roleBindings": {"a": "Y"}}}]),
+            "a key the schema does not know": _model(packs=[{"from": SALES, "provides": {"roleBinding": {"a": "X"}}}]),
+            "roleBindings that is a list": _model(packs=[{"from": SALES, "provides": {"roleBindings": ["a"]}}]),
+            "a binding to a non-text role": _model(packs=[{"from": SALES, "provides": {"roleBindings": {"a": 1}}}]),
+            "roles that are not texts": _model(packs=[{"from": SALES, "provides": {"roles": [1]}}]),
+            "an empty provides": _model(packs=[{"from": SALES, "provides": {}}]),
+            "a provides that is not an object": _model(packs=[{"from": SALES, "provides": ["a"]}]),
+            "a root provides that is not an object": _model(provides="x", packs=[{"from": SALES, "provides": {"roles": ["A"]}}]),
+            "root roles that are not a list": _model(provides={"roles": "A"}, packs=[{"from": SALES, "provides": {"roles": ["B"]}}]),
+        }
+        for label, model in cases.items():
+            self.assertEqual(dp.fix_model(model), (model, []), label)
+
+    def test_a_clear_entry_still_moves_when_another_one_has_more_than_one_reading(self):
+        model = _model(packs=[{"from": CONTACTS, "provides": {"roleBindings": {"a": "X"}}},
+                              {"from": SALES, "provides": {"roleBindings": {"a": "Y"}}}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed["provides"], {"roleBindings": {"a": "X"}})
+        self.assertEqual(fixed["packs"][0], {"from": CONTACTS})
+        self.assertEqual(fixed["packs"][1], {"from": SALES, "provides": {"roleBindings": {"a": "Y"}}})
+        self.assertEqual([f["path"] for f in fixes], ["$.packs[0].provides"])
+
+    def test_a_model_without_packs_or_with_a_root_provides_only_is_untouched(self):
+        for model in (_model(), _model(packs=[{"from": SALES}], provides={"roleBindings": {"a": "X"}}), _model(packs="x")):
+            self.assertEqual(dp.fix_model(model), (model, []))
+
+
 if __name__ == "__main__":
     unittest.main()

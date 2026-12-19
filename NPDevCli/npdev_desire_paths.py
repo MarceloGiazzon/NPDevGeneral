@@ -83,6 +83,7 @@ def fix_model(model: Any) -> tuple[Any, list[dict]]:
         fixes.append({"rule": rule, "path": path, "wrote": wrote, "now": now})
 
     _fix_removed_root_keys(model, note)
+    _fix_pack_provides(model, note)
     concepts = _Concepts(model)
     _fix_flow_modes(model, note)
     _fix_flow_input_concept(model, note)
@@ -130,6 +131,52 @@ def _fix_removed_root_keys(model: dict, note) -> None:
         note("root-rule-profiles-removed", "$.ruleProfiles", "ruleProfiles", "(removed, it never changed behaviour)")
     if isinstance(model.get("bindings"), list):
         _fix_bindings(model, note)
+
+
+# What the app satisfies for a pack (`provides`) belongs to the APP, so the schema only accepts it at the model root; a pack
+# entry (`packs[]`) takes `from`/`$ref`, `as` and `allowSideBySide`. AIs write it next to the pack it serves anyway (18 of 31
+# stored pack models, c5 bench 2026-12-19) and the validator then says the app binds none of the pack's roles.
+_PROVIDES_LISTS = ("roles", "capabilities", "network")
+
+
+def _merge_provides(root: dict, nested: dict) -> dict | None:
+    """`root` with `nested` merged in, or None when the merge has more than one reading: a key the schema does not know,
+    a value of the wrong shape, or one role bound to two different app roles."""
+    out = dict(root)
+    for key, value in nested.items():
+        if key in _PROVIDES_LISTS:
+            current = out.get(key, [])
+            if not (isinstance(value, list) and all(isinstance(x, str) and x for x in value) and isinstance(current, list)):
+                return None
+            out[key] = current + [x for x in value if x not in current]
+        elif key == "roleBindings":
+            current = out.get(key, {})
+            if not (isinstance(value, dict) and all(isinstance(k, str) and isinstance(v, str) and v for k, v in value.items())
+                    and isinstance(current, dict)):
+                return None
+            if any(k in current and current[k] != v for k, v in value.items()):
+                return None
+            out[key] = {**current, **value}
+        else:
+            return None
+    return out
+
+
+def _fix_pack_provides(model: dict, note) -> None:
+    packs = model.get("packs")
+    root = model.get("provides")
+    if not isinstance(packs, list) or not (root is None or isinstance(root, dict)):
+        return
+    for i, entry in enumerate(packs):
+        nested = entry.get("provides") if isinstance(entry, dict) else None
+        if not isinstance(nested, dict) or not nested:
+            continue
+        merged = _merge_provides(root or {}, nested)
+        if merged is None:
+            continue  # more than one reading: the author decides, the validator still says what is wrong
+        root = model["provides"] = merged
+        del entry["provides"]
+        note("pack-provides-to-root", f"$.packs[{i}].provides", f"packs[{i}].provides", "$.provides (the app's own, at the model root)")
 
 
 def _fix_bindings(model: dict, note) -> None:
