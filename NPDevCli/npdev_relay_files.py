@@ -228,8 +228,19 @@ def _pack_failure(entries: list, text: str, beside=None) -> PackError:
     if needed:
         # REG-332: a pack's own `packs[]` dependencies resolve only beside the importing model, never from the catalog, so
         # an answer must list every pack it needs too. Name them: this is a fix the AI can make in one round.
-        return PackError(f"packs[] - the pack(s) {names} need {', '.join(needed)} as well: add each to this model's "
-                         "packs[] with its own `from` coordinate copied from the list in the briefing")
+        # And they must come BEFORE the pack that needs them (c5-glm-1, 2 of 32 first drafts listed contacts, products and
+        # sales, sales first, and were told to "add" contacts, which they had already written): say that, not "add".
+        listed = {pack_name(e) for e in entries} | {pack_name({"from": e["from"]}) for e in entries}
+        present = [n for n in needed if n in listed]
+        if len(present) == len(needed):
+            return PackError(f"packs[] - the pack(s) {names} need {', '.join(needed)} to come BEFORE them in packs[] "
+                             "(dependencies first): reorder packs[] so each dependency is listed above the pack that needs it")
+        text = (f"packs[] - the pack(s) {names} need {', '.join(needed)} as well: add each to this model's "
+                "packs[] with its own `from` coordinate copied from the list in the briefing")
+        if present:
+            text += (f" (and list {', '.join(present)} before the pack that needs {'it' if len(present) == 1 else 'them'}: "
+                     "dependencies first)")
+        return PackError(text)
     if "unsigned" in lowered or "unknown_signer" in lowered or "bad_signature" in lowered:
         return PackError(f"packs[] - pack {names} is not signed by a key NPDev trusts - import only packs from the "
                          "list in the briefing, or model those concepts yourself")

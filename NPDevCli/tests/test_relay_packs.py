@@ -147,6 +147,57 @@ class ResolvePacksTests(unittest.TestCase):
                 files_mod.resolve_packs(self.model_path, self.model)
 
 
+def coord(pack: str) -> str:
+    return COORD.replace("contacts", pack).replace("1.0.0", "2.0.0")
+
+
+class DependencyOrderMessageTests(unittest.TestCase):
+    """A pack's dependencies resolve only from packs listed BEFORE it. An answer that lists them AFTER it (c5-glm-1: sales,
+    products, contacts) used to be told to "add" what it had already written; now it is told to reorder."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.model_path = Path(self.tmp.name) / "model.json"
+        self.model_path.write_text("{}", encoding="utf-8")
+
+    def refused(self, entries: list, *missing: str) -> str:
+        model = json.loads(model_with_packs(*entries))
+        failure = npdev_cli.CliError("; ".join(f"C:\\x\\packs\\{name}\\pack.json (O sistema nao pode encontrar o caminho)"
+                                               for name in missing))
+        with mock.patch.object(npdev_cli, "run_pack_update", side_effect=failure):
+            with self.assertRaises(files_mod.PackError) as raised:
+                files_mod.resolve_packs(self.model_path, model)
+        return str(raised.exception)
+
+    def test_dependencies_that_are_listed_but_after_the_pack_are_told_to_come_first(self):
+        message = self.refused([{"from": coord("sales")}, {"from": coord("products")}, {"from": coord("contacts")}],
+                               "contacts", "products")
+        self.assertIn("BEFORE", message)
+        self.assertIn("dependencies first", message)
+        self.assertIn("contacts, products", message)
+        self.assertNotIn("add each", message, "they ARE listed: telling the AI to add them again cannot be followed")
+        self.assertNotIn("could not download", message)
+
+    def test_a_dependency_that_is_not_listed_is_still_told_to_be_added(self):
+        message = self.refused([{"from": coord("sales")}], "contacts")
+        self.assertIn("need contacts as well", message)
+        self.assertIn("add each", message)
+        self.assertNotIn("BEFORE", message)
+        self.assertNotIn("dependencies first", message)
+
+    def test_one_listed_and_one_missing_gets_both_hints(self):
+        message = self.refused([{"from": coord("sales")}, {"from": coord("contacts")}], "contacts", "products")
+        self.assertIn("need contacts, products as well", message)
+        self.assertIn("add each", message)
+        self.assertIn("list contacts before the pack that needs it", message)
+
+    def test_an_alias_does_not_hide_that_the_pack_is_listed(self):
+        message = self.refused([{"from": coord("sales")}, {"from": coord("contacts"), "as": "people"}], "contacts")
+        self.assertIn("BEFORE", message)
+        self.assertNotIn("add each", message)
+
+
 # What Gradle's `packUpdate` really prints on a Portuguese Windows when a dependency is missing: JSON whose message is in
 # the ANSI page ("não" = 0xe3). 0x81 is a byte NEITHER UTF-8 nor cp1252 can decode, so the old `text=True` read failed on
 # every machine (a dying reader thread loses the whole stream, the exit code then read as 0 and the answer was told
