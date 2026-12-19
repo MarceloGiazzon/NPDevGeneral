@@ -126,6 +126,57 @@ class PackTransitiveDependencyResolutionTest {
         }
     }
 
+    /** A pack's bare dependency resolves to the model's own direct import of that pack wherever it sits in packs[]: the
+     *  dependent listed BEFORE its dependency used to fall through to packs/user/pack.json beside the model (absent here,
+     *  the dependency lives under vendor/), and only the dependency-first order resolved (c5-glm-1 bench, REG-332). */
+    @Test
+    void aDependencyListedAfterItsDependentResolvesLikeOneListedBefore() throws Exception {
+        write("vendor/user/pack.json", """
+                {
+                  "dslVersion": "3.0.0",
+                  "pack": "user",
+                  "version": "2.5.0",
+                  "concepts": [
+                    { "name": "Account", "fields": [
+                      { "name": "id", "type": "uuid", "id": true, "required": true }
+                    ] }
+                  ]
+                }
+                """);
+        write("packs/crm/pack.json", """
+                {
+                  "dslVersion": "3.0.0",
+                  "pack": "crm",
+                  "version": "1.0.0",
+                  "packs": [ { "pack": "user", "version": "^2.0" } ],
+                  "concepts": [
+                    { "name": "Lead", "fields": [
+                      { "name": "id", "type": "uuid", "id": true, "required": true },
+                      { "name": "ownerAccount", "type": "reference", "reference": "user::Account" }
+                    ] }
+                  ]
+                }
+                """);
+        writeValidLock(Map.of("user", "vendor/user/pack.json", "crm", "packs/crm/pack.json"));
+
+        java.util.List<String> namesByOrder = new java.util.ArrayList<>();
+        for (String packs : new String[] {
+                "{ \"$ref\": \"packs/crm/pack.json\" }, { \"$ref\": \"vendor/user/pack.json\" }",
+                "{ \"$ref\": \"vendor/user/pack.json\" }, { \"$ref\": \"packs/crm/pack.json\" }"}) {
+            Path model = write("model.json", "{ \"namespace\": \"order.test\", \"dslVersion\": \"3.0.0\", "
+                    + "\"version\": \"1.0\", \"packs\": [ " + packs + " ] }");
+            JsonNode concepts = new ModelSourceResolver().resolve(model).resolvedRoot().get("concepts");
+            java.util.List<String> names = new java.util.ArrayList<>();
+            for (JsonNode concept : concepts) {
+                names.add(concept.get("name").asText());
+            }
+            java.util.Collections.sort(names);
+            namesByOrder.add(String.join(",", names));
+        }
+        assertEquals("crm::Lead,user::Account", namesByOrder.get(0), "dependent listed first must resolve");
+        assertEquals(namesByOrder.get(0), namesByOrder.get(1), "either order must resolve to the same concepts");
+    }
+
     @Test
     void crossMajorConstraintsOnTheSamePackRefuseNamingBothPaths() throws Exception {
         write("packs/user/pack.json", """

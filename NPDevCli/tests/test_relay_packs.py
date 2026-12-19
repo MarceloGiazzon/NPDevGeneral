@@ -152,8 +152,9 @@ def coord(pack: str) -> str:
 
 
 class DependencyOrderMessageTests(unittest.TestCase):
-    """A pack's dependencies resolve only from packs listed BEFORE it. An answer that lists them AFTER it (c5-glm-1: sales,
-    products, contacts) used to be told to "add" what it had already written; now it is told to reorder."""
+    """The loader binds a pack's dependency to the model's own import of it wherever packs[] lists it (c5-glm-1: sales,
+    products, contacts used to fail on the order alone), so a dependency the failure names is one the answer lacks: it is
+    told to add it, and never to reorder."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -170,32 +171,18 @@ class DependencyOrderMessageTests(unittest.TestCase):
                 files_mod.resolve_packs(self.model_path, model)
         return str(raised.exception)
 
-    def test_dependencies_that_are_listed_but_after_the_pack_are_told_to_come_first(self):
-        message = self.refused([{"from": coord("sales")}, {"from": coord("products")}, {"from": coord("contacts")}],
-                               "contacts", "products")
-        self.assertIn("BEFORE", message)
-        self.assertIn("dependencies first", message)
-        self.assertIn("contacts, products", message)
-        self.assertNotIn("add each", message, "they ARE listed: telling the AI to add them again cannot be followed")
-        self.assertNotIn("could not download", message)
-
-    def test_a_dependency_that_is_not_listed_is_still_told_to_be_added(self):
+    def test_a_dependency_that_is_not_listed_is_told_to_be_added(self):
         message = self.refused([{"from": coord("sales")}], "contacts")
         self.assertIn("need contacts as well", message)
         self.assertIn("add each", message)
         self.assertNotIn("BEFORE", message)
         self.assertNotIn("dependencies first", message)
+        self.assertNotIn("could not download", message)
 
-    def test_one_listed_and_one_missing_gets_both_hints(self):
-        message = self.refused([{"from": coord("sales")}, {"from": coord("contacts")}], "contacts", "products")
+    def test_every_missing_dependency_is_named_in_one_message(self):
+        message = self.refused([{"from": coord("sales")}, {"from": coord("contacts")}], "products", "contacts")
         self.assertIn("need contacts, products as well", message)
-        self.assertIn("add each", message)
-        self.assertIn("list contacts before the pack that needs it", message)
-
-    def test_an_alias_does_not_hide_that_the_pack_is_listed(self):
-        message = self.refused([{"from": coord("sales")}, {"from": coord("contacts"), "as": "people"}], "contacts")
-        self.assertIn("BEFORE", message)
-        self.assertNotIn("add each", message)
+        self.assertNotIn("reorder", message)
 
 
 # What Gradle's `packUpdate` really prints on a Portuguese Windows when a dependency is missing: JSON whose message is in

@@ -78,6 +78,10 @@ final class PackDependencyGraphWalker {
      *  -- needed so a {@code role('logicalName')} refusal can name "via a -> b -> c" the same way the
      *  existing {@code requires.roles} presence refusal already does. */
     private final Map<String, List<String>> pathByPackId = new LinkedHashMap<>();
+    /** The model's own direct imports by REAL pack id (never an alias; side-by-side copies excluded), filled by the first
+     *  pass of {@link #run} before any discovery: a bare dependency of one pack resolves to a sibling import wherever it is
+     *  listed in packs[] (order-independent), instead of only to ones already discovered. */
+    private final Map<String, DirectImport> directImportByRealId = new LinkedHashMap<>();
     private boolean anyRemoteDirectImport = false;
     private final NetworkPolicy networkPolicy;
     /** PACK-9: the app's root {@code provides} object -- {@code null} for the CLI-only paths
@@ -281,8 +285,12 @@ final class PackDependencyGraphWalker {
                 throw ModelSourceResolver.error(modelFile, path + "/as", "Duplicate pack namespace alias: " + qualifier);
             }
             boolean allowSideBySide = packRef.has("allowSideBySide") && packRef.get("allowSideBySide").asBoolean(false);
-            directImports.add(new DirectImport(
-                    path, packFile, packNode, realPackId, qualifier, allowSideBySide, packRef.has("as"), fromCoordinate));
+            DirectImport direct = new DirectImport(
+                    path, packFile, packNode, realPackId, qualifier, allowSideBySide, packRef.has("as"), fromCoordinate);
+            directImports.add(direct);
+            if (!allowSideBySide) {
+                directImportByRealId.putIfAbsent(realPackId, direct);
+            }
             index++;
         }
 
@@ -502,6 +510,24 @@ final class PackDependencyGraphWalker {
                 + "never touches the network");
     }
 
+    /** True when the model's own packs[] directly imports {@code packId} (not side by side) and that copy satisfies the
+     *  dependent's version constraint (blank = any). */
+    private boolean siblingSatisfies(String packId, String constraintText) {
+        DirectImport sibling = directImportByRealId.get(packId);
+        if (sibling == null) {
+            return false;
+        }
+        if (constraintText.isBlank()) {
+            return true;
+        }
+        try {
+            return PackVersionConstraint.parse(constraintText)
+                    .satisfies(PackVersion.parse(ModelSourceResolver.textOrBlank(sibling.packNode().get("version"))));
+        } catch (IllegalArgumentException malformed) {
+            return false; // the caller's own parse of this constraint reports it, by name
+        }
+    }
+
     /**
      * Default file-discovery convention for a transitive dependency (PK-3: "still local files
      * only", no registry yet): {@code <rootDirectory>/packs/<packId>/pack.json}. Safe to build
@@ -573,16 +599,30 @@ final class PackDependencyGraphWalker {
                     }
                     Path childFile;
                     String childFromCoordinate = "";
+                    ObjectNode childNode = null;
                     if (hasChildFrom) {
                         childFromCoordinate = childFromNode.asText().trim();
                         String depPath = "/packs/" + childPackId + "/from";
                         childFile = resolveRemotePackFile(childFromCoordinate, depPath, packFile);
                     } else if (hasChildRef) {
                         childFile = ModelSourceResolver.resolvePackPath(childRefNode.asText(), packFile, rootDirectory);
+                    } else if (siblingSatisfies(childPackId, constraintText)) {
+                        // The model's own packs[] already imports this dependency at a version the dependent accepts: use
+                        // THAT file, wherever it sits in the array. Without this a bare dependency resolved from the other
+                        // direct imports only when they were listed BEFORE the pack that needs it, and otherwise fell
+                        // through to packs/<id>/pack.json beside the model (c5-glm-1: 2 of 32 first drafts listed contacts,
+                        // products, sales with sales first). A sibling at a version the dependent REFUSES is not bound here:
+                        // the old path then reports the collision with its allowSideBySide remedy.
+                        DirectImport sibling = directImportByRealId.get(childPackId);
+                        childFile = sibling.packFile();
+                        childFromCoordinate = sibling.from();
+                        childNode = sibling.packNode();
                     } else {
                         childFile = defaultPackFile(childPackId);
                     }
-                    ObjectNode childNode = loadAndResolvePack(childFile, depth + 1);
+                    if (childNode == null) {
+                        childNode = loadAndResolvePack(childFile, depth + 1);
+                    }
                     if (!childFromCoordinate.isEmpty()) {
                         fromByPackId.put(childPackId, childFromCoordinate);
                     }
