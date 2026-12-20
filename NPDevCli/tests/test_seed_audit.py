@@ -335,6 +335,34 @@ class StoryTests(Base):
         self.assertEqual(signals(r, "no_story")[0]["defect"], "D09")
         self.assertEqual(r["triage"], "AMBER")
 
+    def hub_run(self, spread: bool):
+        """One vehicle row that trips AND position pings point at: no descending chain is longer than 2 tables."""
+        ref = prop(format="uuid", **{"x-npdev-ref": "fleet__Vehicle"})
+        pings = "tracking__Ping" if spread else "rides__Ping"
+        tables = {
+            "fleet__Vehicle": ({"plate": prop()}, [{"plate": f"ABC-100{i}"} for i in range(4)]),
+            "rides__Trip": ({"vehicle": ref, "km": prop("number")}, [{"vehicle": rid("fleet__Vehicle", i), "km": 10 + i} for i in range(4)]),
+            pings: ({"vehicle": ref, "speed": prop("number")}, [{"vehicle": rid("fleet__Vehicle", i), "speed": 30 + i} for i in range(4)]),
+        }
+        return audit.audit_run(self.ws.run(tables, members=["fleet", "rides", "tracking"] if spread else ["fleet", "rides"]))
+
+    def test_a_row_seen_from_two_other_packs_is_a_story_no_single_chain_shows(self):
+        r = self.hub_run(True)
+        chain = r["chains"][0]
+        self.assertEqual(signals(r, "no_story"), [])
+        self.assertEqual((chain["packs"], chain["anchors"]), (3, 4))
+        self.assertEqual(len({t.split("__")[0] for t in chain["path"]}), 2)        # the descending chain alone is still 2 packs
+        self.assertEqual(set(chain["around"]), {"fleet__Vehicle", "rides__Trip", "tracking__Ping"})
+
+    def test_the_same_hub_with_both_neighbours_in_one_pack_is_still_no_story(self):
+        r = self.hub_run(False)
+        self.assertEqual(signals(r, "no_story")[0]["defect"], "D09")
+        self.assertEqual(r["chains"][0]["packs"], 2)
+        self.assertNotIn("around", r["chains"][0])
+
+    def test_a_descending_chain_that_already_reaches_three_packs_carries_no_neighbourhood(self):
+        self.assertNotIn("around", self.chain_run(True)["chains"][0])
+
     def test_a_plain_pack_has_no_chain_check(self):
         r = audit.audit_run(self.ws.run({"leads__Lead": ({"name": prop()}, [{"name": "Ana"}])}))
         self.assertEqual((r["kind"], r["chains"], signals(r, "no_story")), ("pack", [], []))

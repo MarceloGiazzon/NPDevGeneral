@@ -76,7 +76,7 @@ SIGNALS = {
     "state_mix": ("D05", "one lifecycle state in (almost) every row"),
     "empty_table": ("D07", "a table of the pack with no row"),
     "thin": ("D10", "many tables with fewer than 3 rows"),
-    "no_story": ("D09", "fewer than 3 chains crossing 3 packs (apps and solutions)"),
+    "no_story": ("D09", "fewer than 3 stories crossing 3 packs (apps and solutions): a descending chain, or rows linked within 2 references"),
 }
 SEVERITY_ORDER = {"red": 0, "amber": 1, "info": 2}
 BUILTIN_PACKS = {"identity", "workspace", "tracing"}   # the administrator's tables: no seed of their own by design
@@ -552,12 +552,22 @@ def check_table(found, table, schema, rows, locale) -> dict:
     return {"rows": len(rows), "columns": columns}
 
 
+HUB_RADIUS = 2      # references, in EITHER direction, from an anchor that still belong to its story
+
+
 def story(by_table, by_id, schemas) -> list[dict]:
     """The chains of an app: from rows no other row of the seed points at (anchors), down through the rows that point at them.
 
-    Returns up to 3 chains, one per anchor table: {anchor, path (tables), packs (distinct), anchors (rows that reach >= 3 packs)}."""
+    A row also belongs to the story of an anchor when it is linked to it through at most HUB_RADIUS references in either direction:
+    a vehicle seen with its trips AND its position pings, or a document with the signature request AND the accountant's request that
+    both point at it, is a story no single descending chain shows. An anchor reaches when its descending chain or its neighbourhood
+    spans >= 3 packs, so nothing that was a story by the chain alone stops being one.
+
+    Returns up to 3 chains, one per anchor table: {anchor, path (tables), packs (distinct), anchors (rows that reach >= 3 packs)},
+    plus "around" (the tables of the neighbourhood, nearest first) when the neighbourhood spans more packs than the path."""
     parents_of: dict[str, set] = collections.defaultdict(set)
     children: dict[str, set] = collections.defaultdict(set)
+    linked: dict[str, set] = collections.defaultdict(set)
     for row in (r for rows in by_table.values() for r in rows):
         if not row["id"]:
             continue
@@ -565,6 +575,8 @@ def story(by_table, by_id, schemas) -> list[dict]:
             if isinstance(value, str) and value in by_id and by_id[value] is not row:
                 children[value].add(row["id"])
                 parents_of[row["id"]].add(value)
+                linked[value].add(row["id"])
+                linked[row["id"]].add(value)
     memo: dict[str, list[str]] = {}
 
     def path(row_id: str, seen: frozenset) -> list[str]:
@@ -583,16 +595,33 @@ def story(by_table, by_id, schemas) -> list[dict]:
     def packs_of(tables: list[str]) -> int:
         return len({t.split("__")[0] for t in tables})
 
+    def around(anchor: str) -> list[str]:
+        seen, frontier, tables = {anchor}, [anchor], [by_id[anchor]["table"]]
+        for _ in range(HUB_RADIUS):
+            following: list[str] = []
+            for row_id in frontier:
+                for other in sorted(linked[row_id]):
+                    if other not in seen:
+                        seen.add(other)
+                        following.append(other)
+                        tables.append(by_id[other]["table"])
+            frontier = following
+        return list(dict.fromkeys(tables))
+
     anchors = [i for i in by_id if i not in parents_of]
     result: dict[str, dict] = {}
     reaching = 0
     for anchor in anchors:
         p = path(anchor, frozenset())
-        if packs_of(p) >= 3:
+        near = around(anchor)
+        entry = {"anchor": by_id[anchor]["table"], "path": p, "packs": packs_of(p)}
+        if packs_of(near) > packs_of(p):
+            entry["packs"], entry["around"] = packs_of(near), near
+        if entry["packs"] >= 3:
             reaching += 1
-        table = by_id[anchor]["table"]
-        if table not in result or (packs_of(p), len(p)) > (result[table]["packs"], len(result[table]["path"])):
-            result[table] = {"anchor": table, "path": p, "packs": packs_of(p)}
+        table = entry["anchor"]
+        if table not in result or (entry["packs"], len(p)) > (result[table]["packs"], len(result[table]["path"])):
+            result[table] = entry
     ordered = sorted(result.values(), key=lambda c: (-c["packs"], -len(c["path"]), c["anchor"]))[:3]
     for chain in ordered:
         chain["anchors"] = reaching
@@ -777,7 +806,8 @@ def digest_of(audit: dict, schemas: dict, limit: int = DIGEST_LIMIT, watch: list
                         for s in audit["signals"][:n_signals]]
         d["signalsTotal"] = len(audit["signals"])
         if audit["chains"]:
-            d["chains"] = [{"path": c["path"], "packs": c["packs"]} for c in audit["chains"][:2]]
+            d["chains"] = [{"path": c["path"], "packs": c["packs"], **({"around": c["around"][:6]} if c.get("around") else {})}
+                           for c in audit["chains"][:2]]
         samples = {}
         for t in biggest[:n_tables]:
             rows = rows_by_table[t]
