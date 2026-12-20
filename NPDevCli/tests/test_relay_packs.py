@@ -165,7 +165,7 @@ class DependencyOrderMessageTests(unittest.TestCase):
 
     def refused(self, entries: list, *missing: str) -> str:
         model = json.loads(model_with_packs(*entries))
-        failure = npdev_cli.CliError("; ".join(f"C:\\x\\packs\\{name}\\pack.json (O sistema nao pode encontrar o caminho)"
+        failure = npdev_cli.CliError("; ".join(f"x\\packs\\{name}\\pack.json (O sistema nao pode encontrar o caminho)"
                                                for name in missing))
         with mock.patch.object(npdev_cli, "run_pack_update", side_effect=failure):
             with self.assertRaises(files_mod.PackError) as raised:
@@ -190,7 +190,7 @@ class DependencyOrderMessageTests(unittest.TestCase):
 # the ANSI page ("não" = 0xe3). 0x81 is a byte NEITHER UTF-8 nor cp1252 can decode, so the old `text=True` read failed on
 # every machine (a dying reader thread loses the whole stream, the exit code then read as 0 and the answer was told
 # "could not download ... never invent a pack" instead of "needs contacts as well").
-LOCALIZED_CHILD = ('import sys; sys.stdout.buffer.write(b\'{"status":"failed","error":"C:/x/packs/contacts/pack.json '
+LOCALIZED_CHILD = ('import sys; sys.stdout.buffer.write(b\'{"status":"failed","error":"x/packs/contacts/pack.json '
                    '(O sistema n\\xe3o pode encontrar o caminho \\x81)"}\')')
 
 
