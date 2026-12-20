@@ -84,6 +84,7 @@ def fix_model(model: Any) -> tuple[Any, list[dict]]:
 
     _fix_removed_root_keys(model, note)
     _fix_pack_provides(model, note)
+    _fix_provides_named_items(model, note)
     concepts = _Concepts(model)
     _fix_flow_modes(model, note)
     _fix_flow_input_concept(model, note)
@@ -177,6 +178,26 @@ def _fix_pack_provides(model: dict, note) -> None:
         root = model["provides"] = merged
         del entry["provides"]
         note("pack-provides-to-root", f"$.packs[{i}].provides", f"packs[{i}].provides", "$.provides (the app's own, at the model root)")
+
+
+def _fix_provides_named_items(model: dict, note) -> None:
+    """`provides.roles|capabilities|network` are plain lists of names (`["sendMail"]`). An AI writes each item as an
+    object (`{"name": "sendMail", "type": "email"}`), the resolver does not see the name, and the pack then "requires
+    capability 'sendMail'" three rounds in a row (n-intake, c5-glm-2). An object whose `name` is a non-empty text has ONE
+    reading -- that name; the schema has no place for the other keys, so only they are dropped. A missing, non-text or
+    empty name, or any other item, has more than one reading and stays for the author."""
+    provides = model.get("provides")
+    if not isinstance(provides, dict):
+        return
+    for key in _PROVIDES_LISTS:
+        items = provides.get(key)
+        if not isinstance(items, list) or not any(isinstance(item, dict) for item in items):
+            continue
+        names = [item.get("name") if isinstance(item, dict) else item for item in items]
+        if not all(isinstance(name, str) and name for name in names):
+            continue
+        provides[key] = list(dict.fromkeys(names))
+        note("provides-items-to-names", f"$.provides.{key}", f"{key}[{{name, ...}}]", f"{key}[names only]")
 
 
 def _fix_bindings(model: dict, note) -> None:

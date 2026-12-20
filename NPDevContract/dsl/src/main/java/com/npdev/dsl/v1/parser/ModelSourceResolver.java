@@ -650,9 +650,9 @@ public final class ModelSourceResolver {
         if (requirements.isEmpty()) {
             return;
         }
-        Set<String> providedRoles = textSetOf(provides, "roles");
-        Set<String> providedCapabilities = textSetOf(provides, "capabilities");
-        Set<String> providedNetwork = textSetOf(provides, "network");
+        Set<String> providedRoles = providedNames(provides, "roles", modelFile);
+        Set<String> providedCapabilities = providedNames(provides, "capabilities", modelFile);
+        Set<String> providedNetwork = providedNames(provides, "network", modelFile);
         for (PackRequirementEntry entry : requirements) {
             checkRequirementKind(entry, "roles", providedRoles, modelFile);
             checkRequirementKind(entry, "capabilities", providedCapabilities, modelFile);
@@ -676,6 +676,32 @@ public final class ModelSourceResolver {
                         + "', which the app does not declare in provides." + kind);
             }
         }
+    }
+
+    /** The names the app declares in {@code provides.<field>} (roles, capabilities, network). The schema says each item
+     *  is a plain name, but it only runs after this resolver, which used to drop an item that is not text without a word
+     *  -- an author who wrote {@code {"name":"sendMail","type":"email"}} was then told the pack "requires capability
+     *  'sendMail'" and never why. A non-text item is now an error that names the expected shape. */
+    private static Set<String> providedNames(JsonNode provides, String field, Path modelFile) throws IOException {
+        if (provides == null || !provides.isObject()) {
+            return Set.of();
+        }
+        JsonNode array = provides.get(field);
+        if (array == null || !array.isArray()) {
+            return Set.of();
+        }
+        Set<String> out = new LinkedHashSet<>();
+        int index = 0;
+        for (JsonNode value : array) {
+            if (!value.isTextual()) {
+                throw error(modelFile, "/provides/" + field, "provides." + field
+                        + " must be a list of plain names such as [\"sendMail\"], but item " + index
+                        + " is not text (found " + value.getNodeType().name().toLowerCase(Locale.ROOT) + ")");
+            }
+            out.add(value.asText());
+            index++;
+        }
+        return out;
     }
 
     private static Set<String> textSetOf(JsonNode object, String field) {

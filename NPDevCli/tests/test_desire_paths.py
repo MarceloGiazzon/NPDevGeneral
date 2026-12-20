@@ -785,6 +785,40 @@ SALES = "git+https://github.com/MarceloGiazzon/NPR.git//packs/sales@sales-3.0.0"
 CONTACTS = "git+https://github.com/MarceloGiazzon/NPR.git//packs/contacts@contacts-2.0.0"
 
 
+class ProvidesNamedItemsTests(unittest.TestCase):
+    """`provides.roles|capabilities|network` take plain names; an AI wrote `{"name": "sendMail", "type": "email"}` in three
+    rounds in a row (c5-glm-2 n-intake/with) and the pack kept "requiring" a capability the app had in fact declared."""
+
+    def test_objects_with_a_name_become_the_names(self):
+        model = _model(provides={"capabilities": [{"name": "sendMail", "type": "email"}, "audit"],
+                                 "network": [{"name": "smtp.example.com"}]}, packs=[{"from": CONTACTS}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed["provides"], {"capabilities": ["sendMail", "audit"], "network": ["smtp.example.com"]})
+        self.assertEqual(_rules(fixes), ["provides-items-to-names", "provides-items-to-names"])
+        self.assertEqual([f["path"] for f in fixes], ["$.provides.capabilities", "$.provides.network"])
+        _idempotent(self, fixed)
+
+    def test_a_name_written_twice_is_kept_once(self):
+        model = _model(provides={"roles": [{"name": "Admin"}, "Admin", {"name": "Clerk", "x": 1}]})
+        fixed, _ = dp.fix_model(model)
+        self.assertEqual(fixed["provides"], {"roles": ["Admin", "Clerk"]})
+
+    def test_cases_with_more_than_one_reading_stay_for_the_author(self):
+        cases = {
+            "an object without a name": _model(provides={"capabilities": [{"type": "email"}]}),
+            "a name that is not text": _model(provides={"capabilities": [{"name": 1}]}),
+            "an empty name": _model(provides={"capabilities": [{"name": ""}]}),
+            "one item that is a number among objects": _model(provides={"roles": [{"name": "A"}, 1]}),
+            "an item that is a list": _model(provides={"roles": [["A"]]}),
+            "a list that is already plain names": _model(provides={"capabilities": ["sendMail"]}),
+            "a list that is not a list": _model(provides={"capabilities": {"name": "sendMail"}}),
+            "a provides that is not an object": _model(provides="sendMail"),
+            "roleBindings is not a names list": _model(provides={"roleBindings": {"a": "B"}}),
+        }
+        for label, model in cases.items():
+            self.assertEqual(dp.fix_model(model), (model, []), label)
+
+
 class PackProvidesTests(unittest.TestCase):
     """`provides` is the APP's, so only the model root takes it; AIs write it inside the `packs[]` entry it serves
     (glm-4.7-flash c5 bench: 18 of 31 stored pack models), and the validator then says the app binds none of the pack's roles."""

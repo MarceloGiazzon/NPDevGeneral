@@ -109,6 +109,36 @@ class PackRequiresBindingTest {
     }
 
     @Test
+    void aProvidesListWithObjectsInsteadOfNamesIsRefusedAndTheErrorSaysWhatToWrite() throws Exception {
+        write("packs/notifier/pack.json", """
+                {
+                  "dslVersion": "3.0.0",
+                  "pack": "notifier",
+                  "version": "1.0.0",
+                  "requires": { "capabilities": ["sendMail"] },
+                  "concepts": [ { "name": "Notification", "fields": [
+                    { "name": "id", "type": "uuid", "id": true, "required": true }
+                  ] } ]
+                }
+                """);
+        Path model = write("model.json", """
+                {
+                  "namespace": "requires.objects.test",
+                  "dslVersion": "3.0.0",
+                  "version": "1.0",
+                  "provides": { "capabilities": [ { "name": "sendMail", "type": "email" } ] },
+                  "packs": [ { "$ref": "packs/notifier/pack.json" } ]
+                }
+                """);
+
+        IOException thrown = assertThrows(IOException.class, () -> new ModelSourceResolver().resolve(model));
+        String message = thrown.getMessage();
+        assertTrue(message.contains("provides.capabilities must be a list of plain names"), "got: " + message);
+        assertTrue(message.contains("[\"sendMail\"]"), "got: " + message);
+        assertTrue(message.contains("item 0 is not text (found object)"), "got: " + message);
+    }
+
+    @Test
     void requiresOnAFragmentIsForbidden() throws Exception {
         write("packs/withFragment/fragment.json", """
                 {
