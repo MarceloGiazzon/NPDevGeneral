@@ -22,6 +22,13 @@ Use it instead of `ptrack list` / `tail seed-ledger.jsonl` / separate `seed-audi
   If `.claude/settings.json` sets them in `env`, do not repeat them on the command line.
 - **Nothing heavy alongside.** No Gradle run (a parallel Gradle starves the per-pack app boot: false "consumer not booted"
   at SECURE) and no cleanup under `Build/generated-finalapps` while a seed job is in `ptrack list`.
+- **Sample app (`--app app-X`): check the plan offline before the ~8 min replay.** Once the author dump says NOTHING PENDING (the AI cache is
+  complete), `python -B scripts/ai/seed_invariant_check.py app-X` dry-runs the whole app from the cache (no token, no lock, ~10 s) and prints
+  `VIOLATED` (a pack invariant, HTTP 422 invariant_failed), `SCHEMA` (date-time/date/enum/maxLength/minimum, 422 schema_validation) and
+  `BOND-SCOPE SUSPECT` (a non-admin POST filling another pack's reference, 422 bond_target_not_found: give the table `as {"<table>": {"admin": 1}}`).
+  Exit 0 = launch the real seed; 1 = fix the override first; 2 = the cache is incomplete (run the next dump round). It needs `NPDEV_MOCKUPER_CMD`
+  and finds the Mockuper project's `providers.yaml` by itself (`--providers FILE` otherwise). Changing a column's `values` in an override changes
+  the AI prompts that quote it: expect one more dump round.
 - **Which mode** (each pack id is `<packId>@<version>`):
 
 | Situation | Flags |
