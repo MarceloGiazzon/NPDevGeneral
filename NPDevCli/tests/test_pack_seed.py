@@ -256,9 +256,17 @@ class TextRuleTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(seed.SeedRefused):
                     seed.apply_overrides(self.ROOTED, {"unique": bad})
-        multiline = "seed: 7\ntables:\n  a__Plan:\n    rows: 8\n    unique:\n    - code\n"
+        nested = "seed: 7\ntables:\n  a__Plan:\n    rows: 8\n    unique:\n    - - kind\n      - code\n"
         with self.assertRaises(seed.SeedRefused):                                       # a draft this code cannot read is never rewritten blind
-            seed.apply_overrides(multiline, {"unique": {"a__Plan": ["name"]}})
+            seed.apply_overrides(nested, {"unique": {"a__Plan": ["name"]}})
+
+    def test_override_unique_adds_to_a_block_list_of_plain_names(self):
+        # a re-dumped draft writes `unique:` as a block list (construction Supplier: organizationId + code); the group is added, the names stay
+        block = "seed: 7\ntables:\n  a__Plan:\n    rows: 8\n    unique:\n    - orgId\n    - code\n    columns:\n      code: {strategy: local, faker: ean8}\n"
+        out = seed.apply_overrides(block, {"unique": {"a__Plan": ["days"]}})
+        self.assertIn('    unique: ["orgId", "code", "days"]   # author override\n    columns:', out)
+        self.assertNotIn("    - orgId", out, "the block lines are replaced, not left behind")
+        self.assertEqual(seed.apply_overrides(block, {"unique": {"a__Plan": ["code"]}}), block, "asking for one already there changes nothing")
 
     def test_override_adds_a_sentence_to_the_demand_once(self):
         # delivery 1.0.3: the AI plan read "a proof exists only for delivered orders" while the pack's write rule refuses a proof on a delivered order

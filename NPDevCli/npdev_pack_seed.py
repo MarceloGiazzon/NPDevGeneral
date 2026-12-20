@@ -323,6 +323,7 @@ def _set_rows(lines: list[str], table: str, count) -> None:
 
 
 UNIQUE_LINE = re.compile(r"^    unique: (\[.*\])\s*(?:#.*)?$")      # the drafter writes the list on ONE line, as JSON
+BLOCK_UNIQUE_ITEM = re.compile(r"^    - ([A-Za-z_][A-Za-z0-9_]*)\s*(?:#.*)?$")   # one plain name of a block-style `unique:`
 
 
 def _set_unique(lines: list[str], table: str, spec) -> None:
@@ -337,12 +338,20 @@ def _set_unique(lines: list[str], table: str, spec) -> None:
     head, end = _table_span(lines, table)
     at = next((i for i in range(head + 1, end) if lines[i].startswith("    unique:")), None)
     groups: list = []
+    block_end = at
     if at is not None:
         m = UNIQUE_LINE.match(lines[at])
         try:
             groups = json.loads(m.group(1)) if m else None
         except ValueError:
             groups = None
+        if groups is None and lines[at].rstrip() == "    unique:":   # a block list of plain names ("    - code"), as a re-dumped draft has it
+            names, i = [], at + 1
+            while i < end and (item := BLOCK_UNIQUE_ITEM.match(lines[i])):
+                names.append(item.group(1))
+                i += 1
+            if names:
+                groups, block_end = names, i - 1
         if not isinstance(groups, list):
             raise SeedRefused(f"{table}: the draft's `unique:` is not a one-line JSON list, so there is nothing safe to add to")
 
@@ -355,7 +364,7 @@ def _set_unique(lines: list[str], table: str, spec) -> None:
         return
     new = f"    unique: {json.dumps(groups + added, ensure_ascii=False)}{AUTHOR_MARK}"
     if at is not None:
-        lines[at] = new
+        lines[at:block_end + 1] = [new]
         return
     size = next((i for i in range(head + 1, end) if lines[i].startswith(("    per_parent:", "    rows:"))), None)
     lines.insert(head + 1 if size is None else size + 1 + _entry_tail(lines, size, 4), new)

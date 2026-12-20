@@ -2,6 +2,60 @@
   "_comment": "Constant columns the seed-audit accepts BY DESIGN: the signal stays in the report (severity info, with its reason) but no longer turns an object AMBER. Only `constant` may be listed here, never state_mix, all_null, sequence, duplicates, lorem or no_story. Every entry needs a reason that a reader can check against the pack or its seed override. Matching is by table + column, so a solution or sample app that carries the pack's table is covered too. Owner decision 2026-12-16. An entry with `objects` (ids without the version) applies to those objects only.",
   "constant": [
     {
+      "table": "scheduling__Resource",
+      "column": "type",
+      "reason": "the demo's resources are the firm's staff (the brief's cast: two partners, three lawyers, a paralegal and two accountants): every one of them is a PERSON",
+      "objects": ["app-legal-and-accounting-office"]
+    },
+    {
+      "table": "grades__SchoolAssessment",
+      "column": "maxScore",
+      "reason": "the school grades on one 0-10 scale (the brief: grades 0-10), so the top mark of every assessment is the same 10 by design",
+      "objects": ["app-school-management"]
+    },
+    {
+      "table": "grades__Grade",
+      "column": "maxScore",
+      "reason": "a grade carries the top mark of its assessment (copied from it), and the school grades on one 0-10 scale, so the value is 10 by design",
+      "objects": ["app-school-management"]
+    },
+    {
+      "table": "food-delivery__FoodOrder",
+      "column": "merchantName",
+      "reason": "the app is ONE restaurant (Cantina Bom Sabor) with its own delivery, so every food order has the same merchant by design",
+      "objects": ["app-delivery-marketplace"]
+    },
+    {
+      "table": "food-delivery__FoodOrder",
+      "column": "merchantUserId",
+      "reason": "the app is ONE restaurant (Cantina Bom Sabor) with its own delivery, so every food order has the same merchant user id by design",
+      "objects": ["app-delivery-marketplace"]
+    },
+    {
+      "table": "field-service__WorkOrder",
+      "column": "uf",
+      "reason": "the company works in Curitiba (PR) only (the brief), so the state of every work order is PR by design",
+      "objects": ["app-field-service-crm"]
+    },
+    {
+      "table": "receivables__Installment",
+      "column": "number",
+      "reason": "the seed makes one installment per receivable (a single-payment charge), so the installment number is 1 by design",
+      "objects": ["app-construction-and-condo"]
+    },
+    {
+      "table": "products__Product",
+      "column": "kind",
+      "reason": "a small factory sells physical goods only (the brief has no service product), so every product is a GOOD by design",
+      "objects": ["app-small-factory"]
+    },
+    {
+      "table": "contacts__Address",
+      "column": "region",
+      "reason": "every city of the brief (Serra Gaúcha, Porto Alegre, Pelotas...) is in Rio Grande do Sul, so the state is RS wherever it is filled",
+      "objects": ["app-small-factory"]
+    },
+    {
       "table": "documents__DocumentVersion",
       "column": "file",
       "reason": "an attachment column: a seed cannot upload a file, the value is the empty file reference {}"
