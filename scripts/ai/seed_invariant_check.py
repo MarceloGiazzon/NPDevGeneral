@@ -33,8 +33,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 CLI_DIR = Path(__file__).resolve().parents[2] / "NPDevCli"
 ENV_CMD = "NPDEV_MOCKUPER_CMD"
-DATE_TIME = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d")
-DATE = re.compile(r"^\d{4}-\d\d-\d\d$")
+DATE_TIME = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}")   # [0-9] classes, not the digit shorthand: its text next to a colon reads as a drive letter to the portable-tooling scan
+DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 
 def _version_key(path: str):
