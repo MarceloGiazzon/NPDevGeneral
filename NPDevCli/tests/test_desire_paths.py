@@ -819,6 +819,47 @@ class ProvidesNamedItemsTests(unittest.TestCase):
             self.assertEqual(dp.fix_model(model), (model, []), label)
 
 
+class NestedRoleBindingsTests(unittest.TestCase):
+    """`provides.roleBindings` is flat (pack role -> the app's own role). An AI wrote it grouped by pack in 3 rounds of 2 cells
+    (c5-glm-1 rep2 n-sales-steer, c5-glm-3 rep1 n-sales-with) and the app then bound none of the pack roles."""
+
+    def test_roles_grouped_by_pack_are_merged_into_one_flat_object(self):
+        model = _model(provides={"roleBindings": {
+            "sales": {"accountant": "ShopAccountant", "salesManager": "ShopManager"},
+            "contacts": {"contactManager": "ShopContacts"}}}, packs=[{"from": SALES}, {"from": CONTACTS}])
+        fixed, fixes = dp.fix_model(model)
+        self.assertEqual(fixed["provides"]["roleBindings"],
+                         {"accountant": "ShopAccountant", "salesManager": "ShopManager", "contactManager": "ShopContacts"})
+        self.assertEqual(fixes, [{"rule": "role-bindings-flatten", "path": "$.provides.roleBindings",
+                                  "wrote": "roleBindings{pack: {role: appRole}}", "now": "roleBindings{role: appRole}"}])
+        _idempotent(self, fixed)
+
+    def test_the_same_role_bound_to_the_same_app_role_under_two_packs_is_fine(self):
+        model = _model(provides={"roleBindings": {"sales": {"admin": "Boss"}, "contacts": {"admin": "Boss", "clerk": "Staff"}}})
+        fixed, _ = dp.fix_model(model)
+        self.assertEqual(fixed["provides"]["roleBindings"], {"admin": "Boss", "clerk": "Staff"})
+
+    def test_cases_with_more_than_one_reading_stay_for_the_author(self):
+        cases = {
+            "a role bound to two different app roles": {"sales": {"admin": "A"}, "contacts": {"admin": "B"}},
+            "a flat object": {"admin": "Boss"},
+            "flat and grouped entries mixed": {"admin": "Boss", "sales": {"clerk": "Staff"}},
+            "an empty group": {"sales": {}},
+            "a binding to a non-text role": {"sales": {"admin": 1}},
+            "a binding to an empty role": {"sales": {"admin": ""}},
+            "a group inside a group": {"sales": {"x": {"admin": "Boss"}}},
+            "an empty roleBindings": {},
+        }
+        for label, bindings in cases.items():
+            model = _model(provides={"roleBindings": bindings})
+            self.assertEqual(dp.fix_model(model), (model, []), label)
+
+    def test_a_provides_without_role_bindings_or_not_an_object_is_left_alone(self):
+        for provides in ({"roles": ["A"]}, "x", ["a"], None):
+            model = _model(provides=provides)
+            self.assertEqual(dp.fix_model(model), (model, []), repr(provides))
+
+
 class PackProvidesTests(unittest.TestCase):
     """`provides` is the APP's, so only the model root takes it; AIs write it inside the `packs[]` entry it serves
     (glm-4.7-flash c5 bench: 18 of 31 stored pack models), and the validator then says the app binds none of the pack's roles."""

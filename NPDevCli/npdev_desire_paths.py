@@ -85,6 +85,7 @@ def fix_model(model: Any) -> tuple[Any, list[dict]]:
     _fix_removed_root_keys(model, note)
     _fix_pack_provides(model, note)
     _fix_provides_named_items(model, note)
+    _fix_nested_role_bindings(model, note)
     concepts = _Concepts(model)
     _fix_flow_modes(model, note)
     _fix_flow_input_concept(model, note)
@@ -198,6 +199,30 @@ def _fix_provides_named_items(model: dict, note) -> None:
             continue
         provides[key] = list(dict.fromkeys(names))
         note("provides-items-to-names", f"$.provides.{key}", f"{key}[{{name, ...}}]", f"{key}[names only]")
+
+
+def _fix_nested_role_bindings(model: dict, note) -> None:
+    """`provides.roleBindings` is FLAT: each role an imported pack uses maps to one of the app's own roles
+    (`{"accountant": "ShopAccountant"}`). An AI groups it by pack (`{"sales": {"accountant": "ShopAccountant"}}`), the
+    app then binds no pack role at all and the same refusal comes back in every round (c5-glm-1 rep2 n-sales-steer and
+    c5-glm-3 rep1 n-sales-with: 6 stored answers, 3 rounds each, never self-corrected). When EVERY value is a non-empty
+    object of text -> text and no role is bound to two different app roles, there is one reading: merge the inner objects.
+    A mix of flat and nested entries, a non-text value or a role bound twice differently stays for the author."""
+    provides = model.get("provides")
+    bindings = provides.get("roleBindings") if isinstance(provides, dict) else None
+    if not isinstance(bindings, dict) or not bindings:
+        return
+    if not all(isinstance(inner, dict) and inner for inner in bindings.values()):
+        return
+    flat: dict = {}
+    for inner in bindings.values():
+        for role, app_role in inner.items():
+            if not (isinstance(role, str) and role and isinstance(app_role, str) and app_role):
+                return
+            if flat.setdefault(role, app_role) != app_role:
+                return
+    provides["roleBindings"] = flat
+    note("role-bindings-flatten", "$.provides.roleBindings", "roleBindings{pack: {role: appRole}}", "roleBindings{role: appRole}")
 
 
 def _fix_bindings(model: dict, note) -> None:
