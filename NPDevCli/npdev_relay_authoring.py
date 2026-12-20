@@ -77,6 +77,7 @@ ITEM_LABELS = {
     "properties": ("setting", "settings"),
     "propertyScopes": ("setting level", "setting levels"),
     "modules": ("area", "areas"),
+    "packs": ("pack", "packs"),
 }
 
 # English text for every preview line. The Manager translates by `code`, filling the same `params`.
@@ -935,6 +936,22 @@ def is_split_root(model) -> bool:
 
 
 
+NOT_AN_APP_MODEL = ("model.json - it is not an app model (it has no `concepts` list and imports no `packs`) - "
+                    "send the complete model.json")
+
+
+def is_app_model(model) -> bool:
+    """An app model carries its own `concepts` list, or imports packs whose concepts arrive when they resolve.
+
+    A model made only of `packs[]` (roles, pages, access rules, no concept of its own) is a real app. This is asked
+    AFTER the Java validator ran, and that one reads the RESOLVED model, so a model whose packs bring no concept at all
+    is already refused there. An empty `packs: []` is not an import."""
+    if not isinstance(model, dict):
+        return False
+    packs = model.get("packs")
+    return isinstance(model.get("concepts"), list) or (isinstance(packs, list) and bool(packs))
+
+
 def evaluate_create(session, candidate_model_text, ai_manifest, *, work_dir=None, extra_files=None) -> dict:
     """Create intent: there is nothing to diff against, so no gate and no base. Same result shape.
 
@@ -957,8 +974,8 @@ def evaluate_create(session, candidate_model_text, ai_manifest, *, work_dir=None
         except files_mod.TreeError as exc:
             return _result("NEEDS_FIX", findings, errors=[f"{exc} - send the complete model.json and every file it points at"],
                            candidateModelText=candidate_model_text, next={"kind": "copy-prompt", "messageId": "NEEDS_FIX"})
-    if not isinstance(candidate, dict) or not isinstance(candidate.get("concepts"), list):
-        return _result("NEEDS_FIX", findings, errors=["model.json - it is not an app model (no concepts list) - send the complete model.json"],
+    if not is_app_model(candidate):
+        return _result("NEEDS_FIX", findings, errors=[NOT_AN_APP_MODEL],
                        candidateModelText=candidate_model_text, next={"kind": "copy-prompt", "messageId": "NEEDS_FIX"})
     return _result("READY", findings, preview=build_create_preview(candidate, ai_manifest),
                    candidateModelText=candidate_model_text, next={"kind": "apply", "messageId": "READY"})
@@ -982,8 +999,8 @@ def _evaluate(session, candidate_model_text, ai_manifest, work_dir, app_model_pa
         return _result("NEEDS_FIX", findings, errors=[f"model.json - not valid JSON ({exc}) - send the complete model.json"],
                        candidateModelText=candidate_model_text, next=needs_fix)
     split_answer = bool(extra_files) or is_split_root(candidate)
-    if not isinstance(candidate, dict) or (not split_answer and not isinstance(candidate.get("concepts"), list)):
-        return _result("NEEDS_FIX", findings, errors=["model.json - it is not an app model (no concepts list) - send the complete model.json"],
+    if not isinstance(candidate, dict) or (not split_answer and not is_app_model(candidate)):
+        return _result("NEEDS_FIX", findings, errors=[NOT_AN_APP_MODEL],
                        candidateModelText=candidate_model_text, next=needs_fix)
 
     model_path = Path(app_model_path) if app_model_path else resolve_model_path(session.get("appDir"))
@@ -1028,8 +1045,8 @@ def _evaluate(session, candidate_model_text, ai_manifest, work_dir, app_model_pa
         except files_mod.TreeError as exc:
             return _result("NEEDS_FIX", findings, errors=[f"{exc} - send the complete model.json and every file it points at"],
                            candidateModelText=candidate_model_text, next=needs_fix)
-        if not isinstance(candidate.get("concepts"), list):
-            return _result("NEEDS_FIX", findings, errors=["model.json - it is not an app model (no concepts list) - send the complete model.json"],
+        if not is_app_model(candidate):
+            return _result("NEEDS_FIX", findings, errors=[NOT_AN_APP_MODEL],
                            candidateModelText=candidate_model_text, next=needs_fix)
     else:
         base_copy = work / "base-model.json"

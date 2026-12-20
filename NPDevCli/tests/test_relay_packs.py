@@ -25,6 +25,7 @@ sys.path.insert(0, str(HERE))
 
 import npdev_cli  # noqa: E402
 import npdev_relay_apply as apply_mod  # noqa: E402
+import npdev_relay_authoring as authoring  # noqa: E402
 import npdev_relay_engine as engine  # noqa: E402
 import npdev_relay_files as files_mod  # noqa: E402
 from test_relay_engine import SEED_MODEL, EngineCase, answer  # noqa: E402
@@ -243,6 +244,32 @@ class RelayPackTests(EngineCase):
         lock = [f for f in result["files"] if f["path"] == "npdev.lock"]
         self.assertEqual([f["status"] for f in lock], ["generated"])
         self.assertEqual(files_mod.answer_files(result)[0], {"npdev.lock": LOCK})
+
+    def test_a_model_made_only_of_packs_is_ready_and_its_preview_counts_the_pack(self):
+        # The pack brings the concepts when it resolves, so the answer carries none of its own. The Java validator
+        # (stubbed to PASSED here, as in every engine test) reads the resolved model; the relay must not refuse it first.
+        code = self.start()["code"]
+        model = json.loads(SEED_MODEL)
+        model.pop("concepts")
+        model["packs"] = [{"from": COORD}]
+        with mock.patch.object(npdev_cli, "run_pack_update", side_effect=writes_lock()):
+            result = engine.ingest(code, answer(code, 1, json.dumps(model, indent=2)), source="paste")
+        self.assertEqual(result["outcome"], "READY", result.get("errorLines"))
+        self.assertIn("1 pack", result["preview"]["sentences"][0])
+        self.assertNotIn("0 kinds", result["preview"]["sentences"][0])
+
+    def test_a_model_with_neither_concepts_nor_packs_is_still_refused_and_the_sentence_says_what_to_add(self):
+        for label, packs in (("no packs key", None), ("an empty packs list", [])):
+            with self.subTest(label):
+                code = self.start()["code"]
+                model = json.loads(SEED_MODEL)
+                model.pop("concepts")
+                if packs is not None:
+                    model["packs"] = packs
+                result = engine.ingest(code, answer(code, 1, json.dumps(model, indent=2)), source="paste")
+                self.assertEqual(result["outcome"], "NEEDS_FIX")
+                self.assertEqual(result["errorLines"], [authoring.NOT_AN_APP_MODEL])
+                self.assertIn("`packs`", result["errorLines"][0])
 
     def test_apply_writes_the_lock_beside_the_new_model(self):
         code = self.start()["code"]

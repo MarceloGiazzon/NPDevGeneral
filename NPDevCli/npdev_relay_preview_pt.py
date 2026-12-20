@@ -32,6 +32,7 @@ ITEM_PT = {
     "properties": ("configuração", "configurações", "f"),
     "propertyScopes": ("nível de configuração", "níveis de configuração", "m"),
     "modules": ("área", "áreas", "f"),
+    "packs": ("pacote", "pacotes", "m"),
     "capabilities": ("serviço de que precisa", "serviços de que precisa", "m"),
 }
 
