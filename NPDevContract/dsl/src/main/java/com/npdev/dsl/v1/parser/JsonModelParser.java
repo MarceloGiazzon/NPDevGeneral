@@ -962,6 +962,8 @@ public final class JsonModelParser {
         // FORM P5-T9b: ModelAst derives its documents from the document screens on every call; parse them once
         // here so a malformed band/column/logo is a parse error now, never a surprise in a later getDocuments().
         parseDocumentScreens(screens);
+        // DATA-IMPORT: declared import recipes, opaque like screens; ImportValidation checks them.
+        List<JsonNode> dataImports = parseOpaqueObjects(root.get("dataImports"), "dataImports");
 
         ModelAst ast = new ModelAst(
                 namespace,
@@ -991,7 +993,8 @@ public final class JsonModelParser {
                 appShell,
                 agentAccess,
                 experiences,
-                screens
+                screens,
+                dataImports
         );
         // One aggregated note, not one per concept: a model of forty concepts must not bury its findings.
         if (!implicitIdConcepts.isEmpty()) {

@@ -199,7 +199,10 @@ try {
         # THIS checkout's own root -- pass it explicitly so the external script's bad default can
         # never win, regardless of where this repo is checked out.
         Write-Stage "Step 2/3: refreshing generator-runtime -> $GeneratorRuntimeRoot (source: $repoRoot)"
-        & $prepare -ProductRepo $repoRoot -RuntimeRoot $GeneratorRuntimeRoot
+        # Same bad default for -GradleUserHome ('D:\WorkSpace\...\gradle-cache'): on a machine with no D: drive
+        # New-Item fails before anything is built. Pass the outside-repo sibling of THIS checkout instead.
+        $gradleUserHome = Join-Path (Join-Path (Split-Path -Parent $repoRoot) 'NPDev_General__OutsideRepo') 'gradle-cache'
+        & $prepare -ProductRepo $repoRoot -RuntimeRoot $GeneratorRuntimeRoot -GradleUserHome $gradleUserHome
         if ($LASTEXITCODE -ne 0) { throw "prepare-npdev-generator-runtime failed (exit $LASTEXITCODE)" }
     }
 

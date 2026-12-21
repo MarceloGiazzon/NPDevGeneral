@@ -33,7 +33,9 @@ public class RequestResponseLoggingFilter extends OncePerRequestFilter {
         String uri = request.getRequestURI();
         // FORM P5-T5: GET /api/live is a server-sent-events stream; ContentCachingResponseWrapper would buffer it until the
         // request ended, so it is never wrapped.
-        return uri == null || !uri.startsWith("/api/") || "/api/live".equals(uri);
+        // DATA-IMPORT: an import upload can be hundreds of megabytes streamed straight to disk, and a rejected-rows
+        // download as large; ContentCachingRequestWrapper would copy every byte into memory, so neither is wrapped.
+        return uri == null || !uri.startsWith("/api/") || "/api/live".equals(uri) || uri.startsWith("/api/imports");
     }
 
     @Override

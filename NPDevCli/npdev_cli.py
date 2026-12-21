@@ -457,6 +457,8 @@ MODEL_ARRAY_KEYS = {
     # NOT pack-qualified there -- see the comment on that set; compose_qualified below skips them too).
     "experiences",
     "screens",
+    # DATA-IMPORT: declared import recipes (model.schema.json $defs/dataImport); pack-qualified like other kinds.
+    "dataImports",
 }
 UNQUALIFIED_NAME_KEYS = ("experiences", "screens")
 PACK_PAGES_KEY = "__packBackOfficePages"  # transient: pack-contributed back-office pages awaiting the root admin experience

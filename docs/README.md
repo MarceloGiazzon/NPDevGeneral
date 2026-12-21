@@ -46,6 +46,7 @@ One file per built-in feature.
 
 [AGENT_ACCESS.md](reference/AGENT_ACCESS.md) ·
 [CSV_EXPORT.md](reference/CSV_EXPORT.md) ·
+[DATA_IMPORTS.md](reference/DATA_IMPORTS.md) ·
 [EMAIL_NOTIFICATIONS.md](reference/EMAIL_NOTIFICATIONS.md) ·
 [HAND_MADE_PAGES.md](reference/HAND_MADE_PAGES.md) ·
 [HTTP_CONNECTORS.md](reference/HTTP_CONNECTORS.md) ·

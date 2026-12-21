@@ -1,0 +1,7 @@
+{
+  "$comment": "Written reasons for the capabilities catalogue (docs/DSL_CAPABILITIES.html), batch 13, 2026-12-21: the model-root key of DATA-IMPORT. Its 22 inner slots have the five-answer admission record scripts/policy/dsl-keyword-admissions/data-imports.json; the root array that holds them is the one slot that record does not list. Same rules as batch 12: one reason per keyword, the need and why no lower rung can do it.",
+  "schemaVersion": "npdev-keyword-reasons.v1",
+  "reasons": {
+    "root:dataImports": "Getting rows from a file into a concept needs the file shape, the field mapping, the match key and the undo trail declared together, so the app can show the recipe, check it against the concept at compile time and run it in the background; a flow step or hand-written loader script would have to rebuild all of that and would leave nothing the screen can describe or undo."
+  }
+}

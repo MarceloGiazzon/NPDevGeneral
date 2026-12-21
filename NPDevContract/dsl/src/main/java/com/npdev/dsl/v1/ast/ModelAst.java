@@ -38,6 +38,7 @@ public final class ModelAst {
     private final AgentAccessAst agentAccess;
     private final List<JsonNode> experiences;
     private final List<JsonNode> screens;
+    private final List<JsonNode> dataImports;
 
     public ModelAst(String namespace, String version, List<? extends EntityAst> entities) {
         this(namespace, DEFAULT_DSL_VERSION, version, entities, List.of(), List.of(), List.of(), List.of(), List.of());
@@ -527,6 +528,44 @@ public final class ModelAst {
             List<JsonNode> experiences,
             List<JsonNode> screens
     ) {
+        this(namespace, dslVersion, version, entities, domainTypes, capabilities, events, flows, queries, panels,
+                guidePages, aggregates, autoPanels, parserWarnings, externalAi, settings, roles, propertyScopes,
+                properties, contexts, conversions, physicalQualifierByConceptName, sequences, seeds, appShell,
+                agentAccess, experiences, screens, List.of());
+    }
+
+    /** DATA-IMPORT: adds {@code dataImports} (declared data-import recipes -- see {@link #getDataImports()}). */
+    public ModelAst(
+            String namespace,
+            String dslVersion,
+            String version,
+            List<? extends EntityAst> entities,
+            List<DomainTypeAst> domainTypes,
+            List<CapabilityAst> capabilities,
+            List<EventAst> events,
+            List<FlowAst> flows,
+            List<QueryAst> queries,
+            List<PanelAst> panels,
+            List<GuidePageAst> guidePages,
+            List<AggregateAst> aggregates,
+            List<AutoPanelAst> autoPanels,
+            List<String> parserWarnings,
+            ExternalAiAst externalAi,
+            SettingsAst settings,
+            List<RoleAst> roles,
+            List<PropertyScopeAst> propertyScopes,
+            List<PropertyAst> properties,
+            List<ContextAst> contexts,
+            List<ConversionAst> conversions,
+            Map<String, String> physicalQualifierByConceptName,
+            List<SequenceAst> sequences,
+            List<SeedAst> seeds,
+            AppShellAst appShell,
+            AgentAccessAst agentAccess,
+            List<JsonNode> experiences,
+            List<JsonNode> screens,
+            List<JsonNode> dataImports
+    ) {
         this.namespace = namespace;
         this.dslVersion = dslVersion;
         this.version = version;
@@ -556,6 +595,7 @@ public final class ModelAst {
         this.agentAccess = agentAccess;
         this.experiences = experiences == null ? new ArrayList<>() : new ArrayList<>(experiences);
         this.screens = screens == null ? new ArrayList<>() : new ArrayList<>(screens);
+        this.dataImports = dataImports == null ? new ArrayList<>() : new ArrayList<>(dataImports);
     }
 
     /**
@@ -571,6 +611,16 @@ public final class ModelAst {
     /** FORM P5-T1: the model's {@code screens[]} (the archetype screens experiences navigate to), opaque JSON; never null. */
     public List<JsonNode> getScreens() {
         return Collections.unmodifiableList(screens);
+    }
+
+    /**
+     * DATA-IMPORT: the model's {@code dataImports[]} -- declared recipes that load rows from an outside file
+     * (CSV, TSV, JSON Lines, optionally gzip) into one concept, exactly as authored: opaque JSON objects,
+     * like {@link #getScreens()}, read by {@code ImportValidation} at compile time and by the runtime
+     * import engine ({@code com.finalexec.dataimport}). Never null.
+     */
+    public List<JsonNode> getDataImports() {
+        return Collections.unmodifiableList(dataImports);
     }
 
     public String getNamespace() { return namespace; }

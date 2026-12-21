@@ -114,7 +114,10 @@ public final class ModelResolver {
                 // FORM P5-T1: whole-list pass-through of the opaque experiences/screens JSON -- nothing here
                 // for this resolver to expand or rename (pack composition already qualified references).
                 source.getExperiences(),
-                source.getScreens()
+                source.getScreens(),
+                // DATA-IMPORT: whole-list pass-through of the opaque import recipes; pack composition
+                // already qualified each recipe's concept (ModelSourceResolver's "dataImports" branch).
+                source.getDataImports()
         );
         return ResolvedModel.from(resolvedAst);
     }

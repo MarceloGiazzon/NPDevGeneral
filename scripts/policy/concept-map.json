@@ -46,6 +46,7 @@
     {"key": "sequences", "fate": "KEEP_AS_PART", "noun": "Concept", "phase": "-", "note": "numbering counters used by defaultExpression nextNumber()"},
     {"key": "fieldConventions", "fate": "KEEP_AS_PART", "noun": "Concept", "phase": "-", "note": "naming rules that type a field with no `type` (*Dt is a date); consumed at composition time, never compiled"},
     {"key": "seeds", "fate": "KEEP_AS_PART", "noun": "Concept", "phase": "-", "note": "initial rows"},
+    {"key": "dataImports", "fate": "KEEP_AS_PART", "noun": "Concept", "phase": "-", "note": "declared file imports into a concept (DATA-IMPORT)"},
     {
       "key": "aggregates",
       "fate": "MERGE",

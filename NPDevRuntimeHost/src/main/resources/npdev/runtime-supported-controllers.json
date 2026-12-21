@@ -41,6 +41,7 @@
     "CredentialAdminController",
     "WebhookDeliveryAdminController",
     "FileUploadController",
+    "DataImportController",
     "DocumentRenderController",
     "SemanticBehaviorWriteBackController",
     "ModelSyncStatusController",

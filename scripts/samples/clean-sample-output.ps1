@@ -50,8 +50,10 @@ function Remove-NPDevGeneratedTree {
 function Assert-PathInsideRoot([string]$RootPath, [string]$TargetPath) {
     $root = Normalize-NPDevPath $RootPath
     $target = Normalize-NPDevPath $TargetPath
-    if (-not $root.EndsWith("\")) {
-        $root += "\"
+    # The platform's own separator: a literal backslash made every target look outside the root on Linux.
+    $separator = [System.IO.Path]::DirectorySeparatorChar
+    if (-not $root.EndsWith([string]$separator)) {
+        $root += $separator
     }
 
     if (-not $target.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {

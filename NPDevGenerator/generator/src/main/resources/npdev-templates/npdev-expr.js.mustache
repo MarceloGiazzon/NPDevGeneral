@@ -528,6 +528,15 @@
     length: function (a) { return a.length === 1 && a[0] !== null ? String(a[0]).length : null; },
     contains: function (a) { return a.length !== 2 ? null : sText(a[0]) !== null && sText(a[1]) !== null && sText(a[0]).indexOf(sText(a[1])) >= 0; },
     startsWith: function (a) { return a.length !== 2 ? null : sText(a[0]) !== null && sText(a[1]) !== null && sText(a[0]).indexOf(sText(a[1])) === 0; },
+    replace: function (a) {
+      return a.length !== 3 || sText(a[0]) === null || sText(a[1]) === null || sText(a[1]) === "" || sText(a[2]) === null
+        ? null : sText(a[0]).split(sText(a[1])).join(sText(a[2]));
+    },
+    unaccent: function (a) { return a.length === 1 && a[0] !== null ? String(a[0]).normalize("NFD").replace(/\p{M}+/gu, "").normalize("NFC") : null; },
+    sortChars: function (a) {
+      return a.length === 1 && a[0] !== null
+        ? Array.from(String(a[0])).sort(function (x, y) { return x.codePointAt(0) - y.codePointAt(0); }).join("") : null;
+    },
     round: function (a) {
       var x = a.length === 2 ? sNum(a[0]) : null, n = a.length === 2 ? sWhole(a[1]) : null;
       return x === null || n === null || Math.abs(n) > 100 ? null : roundHalfUp(x, n);

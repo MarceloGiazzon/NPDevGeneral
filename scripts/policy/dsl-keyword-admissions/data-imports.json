@@ -1,0 +1,60 @@
+{
+ "$comment": "DATA-IMPORT: dataImports[] declares a file import into one concept. 22 slots: the recipe (14), its source (7) and the pack's dataImports array.",
+ "schemaVersion": "npdev-keyword-admission.v1",
+ "keyword": "dataImports[]",
+ "slots": [
+  "dataImport.name",
+  "dataImport.label",
+  "dataImport.description",
+  "dataImport.concept",
+  "dataImport.source",
+  "dataImport.fields",
+  "dataImport.where",
+  "dataImport.key",
+  "dataImport.mode",
+  "dataImport.updateFields",
+  "dataImport.references",
+  "dataImport.runField",
+  "dataImport.batchSize",
+  "dataImport.provenance",
+  "dataImportSource.format",
+  "dataImportSource.delimiter",
+  "dataImportSource.header",
+  "dataImportSource.columns",
+  "dataImportSource.encoding",
+  "dataImportSource.skipLines",
+  "dataImportSource.url",
+  "pack:dataImports"
+ ],
+ "rung": 0,
+ "date": "2026-12-21",
+ "answers": {
+  "declarative": {
+   "value": true,
+   "why": "a recipe states WHAT a file means (its format, which column becomes which field, what identifies a row, which fields a re-run refreshes); the server owns streaming, batching, lookups, recording and undo"
+  },
+  "notLower": {
+   "value": true,
+   "why": "the browser's Import CSV posts one row at a time and holds the whole file in memory, so it cannot load a dictionary of hundreds of thousands of lines. A flow has no file source. Hand-written code would repeat the reader, the key matching, the run record and undo in every app."
+  },
+  "twice": {
+   "value": true,
+   "apps": [
+    "NPDevSamples/dsl-conformance-max (WidgetSuppliersCsv: csv/windows-1252 upsert; WidgetPriceListJsonl: jsonl with a reference lookup and undo)",
+    "AppGen/apps/word-lab-h2local (FrequencyWordsPt: the pt_br word-frequency list on H2Local, the base of the planned words pack)"
+   ]
+  },
+  "enforced": {
+   "value": true,
+   "probe": "NPDevSamples/dsl-conformance-max/behavior-probes/107-data-import.json"
+  },
+  "taught": {
+   "value": true,
+   "bundleLine": "Data import | dataImports[] | A file loaded into one concept on the server: {\"name\":\"Words\",\"concept\":\"Word\",\"source\":{\"format\":\"csv\",\"delimiter\":\" \",\"header\":false,\"columns\":[\"word\",\"count\"]},\"fields\":{\"text\":\"lower(trim(word))\",\"occurrences\":\"count\"},\"key\":[\"text\"],\"mode\":\"upsert\",\"runField\":\"importRun\"}; run it from the concept's Imports button or POST /api/imports/Words/runs."
+  }
+ },
+ "replaces": [
+  "one-off loader scripts that POST a file row by row through the REST API"
+ ],
+ "budgetDelta": 22
+}

@@ -150,6 +150,15 @@ public final class StdlibFunctions {
                     && text(args.get(0)).contains(text(args.get(1))) : null;
             case "startswith" -> args.size() == 2 ? text(args.get(0)) != null && text(args.get(1)) != null
                     && text(args.get(0)).startsWith(text(args.get(1))) : null;
+            // DATA-IMPORT: text clean-up an import recipe (or any value expression) needs.
+            case "replace" -> args.size() == 3 && text(args.get(0)) != null && text(args.get(1)) != null
+                    && !text(args.get(1)).isEmpty() && text(args.get(2)) != null
+                    ? text(args.get(0)).replace(text(args.get(1)), text(args.get(2))) : null;
+            case "unaccent" -> args.size() == 1 && args.get(0) != null ? unaccent(String.valueOf(args.get(0))) : null;
+            case "sortchars" -> args.size() == 1 && args.get(0) != null
+                    ? String.valueOf(args.get(0)).codePoints().sorted()
+                            .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString()
+                    : null;
             case "round" -> round(args);
             case "floor" -> unary(args, RoundingMode.FLOOR);
             case "ceil" -> unary(args, RoundingMode.CEILING);
@@ -182,6 +191,14 @@ public final class StdlibFunctions {
             }
             default -> null;
         };
+    }
+
+    private static final java.util.regex.Pattern COMBINING_MARKS = java.util.regex.Pattern.compile("\\p{M}+");
+
+    /** NFD, drop every combining mark, back to NFC -- the same three steps npdev-expr.js takes. */
+    private static String unaccent(String value) {
+        String decomposed = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD);
+        return java.text.Normalizer.normalize(COMBINING_MARKS.matcher(decomposed).replaceAll(""), java.text.Normalizer.Form.NFC);
     }
 
     private static String text(Object v) {

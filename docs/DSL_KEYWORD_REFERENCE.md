@@ -4,7 +4,7 @@
 
 The complete list of keywords an NPDev model (`model.json`) or pack (`pack.json`) may use: what each one means, where it may appear, whether it is required, and which values it accepts. Every keyword of the DSL is here; a key that is not here is rejected by the schema (`additionalProperties: false`).
 
-Schema version `1.0.0`, DSL version `3.0.0`. **720 keywords** are documented: 683 declared by the model schema (100 object kinds) and 37 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
+Schema version `1.0.0`, DSL version `3.0.0`. **742 keywords** are documented: 704 declared by the model schema (102 object kinds) and 38 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
 
 ## How to read this reference
 
@@ -17,7 +17,7 @@ Schema version `1.0.0`, DSL version `3.0.0`. **720 keywords** are documented: 68
 ## Contents
 
 - [0. Model root and pack file](#0-model-root-and-pack-file)
-- [1. Concept](#1-concept): [`concept`](#concept), [`field`](#field), [`fieldConvention`](#fieldconvention), [`domainType`](#domaintype), [`enumOption`](#enumoption), [`referenceDefinition`](#referencedefinition), [`schemaObject`](#schemaobject), [`localizableLabel`](#localizablelabel), [`presentationMetadata`](#presentationmetadata), [`uiField`](#uifield), [`conceptAccess`](#conceptaccess), [`index`](#index), [`invariant`](#invariant), [`lifecycle`](#lifecycle), [`lifecycleState`](#lifecyclestate), [`lifecycleTransition`](#lifecycletransition), [`actionMetadata`](#actionmetadata), [`composition`](#composition), [`aggregateCollection`](#aggregatecollection), [`aggregateCollectionLookupField`](#aggregatecollectionlookupfield), [`aggregateInvariant`](#aggregateinvariant), [`aggregateBalance`](#aggregatebalance), [`sequence`](#sequence), [`seed`](#seed)
+- [1. Concept](#1-concept): [`concept`](#concept), [`field`](#field), [`fieldConvention`](#fieldconvention), [`domainType`](#domaintype), [`enumOption`](#enumoption), [`referenceDefinition`](#referencedefinition), [`schemaObject`](#schemaobject), [`localizableLabel`](#localizablelabel), [`presentationMetadata`](#presentationmetadata), [`uiField`](#uifield), [`conceptAccess`](#conceptaccess), [`index`](#index), [`invariant`](#invariant), [`lifecycle`](#lifecycle), [`lifecycleState`](#lifecyclestate), [`lifecycleTransition`](#lifecycletransition), [`actionMetadata`](#actionmetadata), [`composition`](#composition), [`aggregateCollection`](#aggregatecollection), [`aggregateCollectionLookupField`](#aggregatecollectionlookupfield), [`aggregateInvariant`](#aggregateinvariant), [`aggregateBalance`](#aggregatebalance), [`sequence`](#sequence), [`seed`](#seed), [`dataImport`](#dataimport), [`dataImportSource`](#dataimportsource)
 - [2. Query](#2-query): [`query`](#query), [`queryLookup`](#querylookup), [`queryComputedColumn`](#querycomputedcolumn), [`groupByField`](#groupbyfield), [`aggregateFunction`](#aggregatefunction), [`queryParameter`](#queryparameter)
 - [3. Flow](#3-flow): [`flow`](#flow), [`flowInput`](#flowinput), [`flowSchedule`](#flowschedule), [`flowHook`](#flowhook), [`flowStep`](#flowstep), [`awaitMatch`](#awaitmatch), [`humanTask`](#humantask)
 - [4. Event](#4-event): [`event`](#event), [`eventPayloadField`](#eventpayloadfield)
@@ -64,6 +64,7 @@ A model file is one JSON object. `namespace` and `concepts` are required in ever
 | `experiences` | array of [`experience`](#experience) | optional | Experiences per role -- who lands where, on which device. Order matters: a signed-in user lands in the first experience whose `for` contains one of their roles. See screens[]. |
 | `screens` | array of [`screen`](#screen) | optional | The screens experiences navigate to, each one archetype from a closed set (list, detail, form, status, inbox, board, map, dashboard, workbench, document, picker, custom). Screen names are unique across the model. |
 | `seeds` | array of [`seed`](#seed) | optional | model/pack-declared seed rows, reusing the existing app-level seed record shape (NPDevContract/schemas/seed.schema.json's $defs/record). Applied once, automatically, at first boot through the same governed ConceptGateway.save path every other write uses (see com.finalexec.seed.ModelSeedRunner in NPDevRuntimeHost); regenerating/restarting the app does not duplicate rows. A pack/context-declared seed's concept must name a concept the SAME pack/context owns -- rewritten to its pack-qualified form at composition time, and a seed naming a concept the pack does not own is a compile error (see ModelSourceResolver's seeds handling and SeedValidation). |
+| `dataImports` | array of [`dataImport`](#dataimport) | optional | DATA-IMPORT: declared data-import recipes. Each one loads rows from an outside file (CSV, TSV or JSON Lines, optionally gzip-compressed) into ONE concept: it names the source columns, maps them to the concept's fields with expressions, filters rows, and inserts or upserts by a natural key. Runs are server-side jobs started from the generated Imports dialog or POST /api/imports/{name}/runs; every row is saved through the same governed ConceptGateway.save path a form uses (validation, invariants, row-level write rules, audit). A pack-declared import may only target a concept the SAME pack owns (the seeds rule). See docs/reference/DATA_IMPORTS.md. |
 | `agentAccess` | [`agentAccess`](#agentaccess) | optional | What AI agents are offered and on which channels. |
 
 ### Pack file keys
@@ -94,6 +95,7 @@ A pack file (`pack.json`) is a named, versioned bundle of the same kinds of memb
 | `experiences` | array of [`experience`](#experience) or [`localModelRef`](#localmodelref) | optional | A pack may declare experiences/screens alongside its other members. Their `name` is never namespace-qualified by pack composition (see model.schema.json's experiences property); references out of them (roles, concept, query, flow) are. |
 | `screens` | array of [`screen`](#screen) or [`localModelRef`](#localmodelref) | optional | A pack may declare experiences/screens alongside its other members. Their `name` is never namespace-qualified by pack composition (see model.schema.json's experiences property); references out of them (roles, concept, query, flow) are. |
 | `seeds` | array of [`seed`](#seed) or [`localModelRef`](#localmodelref) | optional | A pack may declare first-boot seed rows alongside its other members. `concept` MUST name a concept this SAME pack declares -- rewritten to its pack-qualified form by pack composition, and a seed naming a concept the pack does not own is a compile error (see model.schema.json's seed $def and ModelSourceResolver's seeds handling). |
+| `dataImports` | array of [`dataImport`](#dataimport) or [`localModelRef`](#localmodelref) | optional | DATA-IMPORT: a pack may ship import recipes alongside its other members -- the recipe, never the data. `concept` MUST name a concept this SAME pack declares (the seeds rule); the recipe's name is pack-qualified. |
 | `propertyScopes` | array of [`propertyScope`](#propertyscope) or [`localModelRef`](#localmodelref) | optional | Property scopes the pack contributes. |
 | `properties` | array of [`property`](#property) or [`localModelRef`](#localmodelref) | optional | Properties the pack contributes. |
 | `imports` | array of `string` | optional | The other bounded contexts this context fragment may reference via context::Concept (D1). An unlisted context named in a context::Concept reference is a compile error, never a silent resolve-to-nothing (D3, X0). The import graph must be acyclic -- a cycle is a compile error, not a warning. |
@@ -112,7 +114,7 @@ A pack file (`pack.json`) is a named, versioned bundle of the same kinds of memb
 
 ## 1. Concept
 
-A kind of record the app stores: its fields, lifecycle, invariants and who may read or write it. This section also holds everything that belongs to describing data: field types, reusable domain types, numbering sequences, first-boot seed rows, row and field level access, presentation hints and aggregates (a root concept that owns child collections read and saved as one unit).
+A kind of record the app stores: its fields, lifecycle, invariants and who may read or write it. This section also holds everything that belongs to describing data: field types, reusable domain types, numbering sequences, first-boot seed rows, declared file imports (data imports), row and field level access, presentation hints and aggregates (a root concept that owns child collections read and saved as one unit).
 
 ### `concept`
 
@@ -730,6 +732,93 @@ Example:
     "code": "BR",
     "name": "Brazil"
   }
+}
+```
+
+### `dataImport`
+
+A named recipe for loading a file into one concept: how to read it (source), how each row becomes a record (fields, where), and how a row is matched to an existing record (key, mode). An admin runs it from the concept's Imports dialog or POST /api/imports/&lt;name&gt;/runs; the run is recorded, its rejected rows download as CSV, and with a runField it can be undone.
+
+**Used in:** `dataImports` (model root and pack file)
+
+| Keyword | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | `string` (pattern `^([A-Za-z][A-Za-z0-9_-]*::)?[A-Za-z][A-Za-z0-9_]*$`) | required | The recipe's name, unique in the model; it is the {name} in /api/imports/{name}/runs. Pack-qualified by composition (words::FrequencyWords). |
+| `concept` | `string` (min length 1) | required | The concept the rows are written to. A pack may only name a concept it declares itself. |
+| `label` | `string` (min length 1) | optional | What the Imports dialog shows; defaults to the name. |
+| `description` | `string` | optional | One or two sentences for the person running the import: what the file is and where to get it. |
+| `source` | [`dataImportSource`](#dataimportsource) | required | How the file is read: its format, delimiter, header or column names, encoding and optional https address (see `dataImportSource`). |
+| `fields` | map of name to `string` | required | Concept field name -&gt; expression over the source row, in the unified expression language. Source columns are its variables: `trim(lower(word))`, `count`, `'pt-BR'` for a constant. The result is converted to the field's type (text to integer, decimal, boolean, date, enum); a value that does not convert rejects the row. |
+| `where` | `string` (min length 1) | optional | Optional boolean expression over the source row; a row for which it is not true is skipped (counted as filtered, never saved). |
+| `key` | array of `string` (min items 1) | optional | The natural key: the mapped fields that identify an existing row (e.g. ["language", "text"]). Required by mode upsert and update. |
+| `mode` | one of `insert`, `upsert`, `update` | optional | Insert (default without a key): every accepted row is created. upsert (default with a key): a row whose key matches an existing one updates it, any other is created. update: only rows that match are updated, the rest are skipped -- the mode for enriching data another import created. |
+| `updateFields` | array of `string` (min items 1) | optional | Which mapped fields an update writes; defaults to every mapped field. Lets two sources fill different columns of the same row without overwriting each other. |
+| `references` | map of name to object | optional | For reference fields: map a natural value instead of an id. {"organizationId": {"by": "taxId"}} means the expression for organizationId yields a tax id.<br>Keys written inside it:<br>`by` (`string`; required; min length 1): A field of the referenced concept, ideally unique: the mapped value is looked up there and replaced by the found row's id. No match rejects the row. |
+| `runField` | `string` (min length 1) | optional | Optional text field of the concept that records the id of the run that CREATED the row. With it a run can be undone (its created rows deleted) and every row traced to the file it came from. |
+| `batchSize` | `integer` (min 1; max 5000) | optional | Rows read, looked up and saved per step (default 500). Progress and cancellation are checked between steps. |
+| `provenance` | object | optional | Where the data comes from and under which license; shown in the Imports dialog and stored with every run, so the attribution a license demands travels with the data.<br>Keys written inside it:<br>`source` (`string`; optional): Where the data comes from, in words (a corpus, a provider, an old system).<br>`url` (`string`; optional): The address where the data and its terms are published.<br>`license` (`string`; optional): The data's licence, for example an SPDX id such as CC-BY-SA-4.0.<br>`attribution` (`string`; optional): The credit the licence requires, shown with the recipe. |
+
+Example:
+
+```json
+{
+  "name": "FrequencyWords",
+  "concept": "Word",
+  "source": {
+    "format": "tsv",
+    "header": false,
+    "columns": [
+      "word",
+      "count"
+    ]
+  },
+  "fields": {
+    "text": "lower(trim(word))",
+    "occurrences": "count",
+    "language": "'pt'"
+  },
+  "where": "length(trim(word)) > 1",
+  "key": [
+    "language",
+    "text"
+  ],
+  "mode": "upsert",
+  "updateFields": [
+    "occurrences"
+  ],
+  "runField": "importRun",
+  "provenance": {
+    "source": "FrequencyWords (OpenSubtitles 2018)",
+    "license": "MIT"
+  }
+}
+```
+
+### `dataImportSource`
+
+How a data import reads its file: the format (csv, tsv or jsonl), the CSV delimiter, whether the first line is a header or the columns are named here, the character encoding, lines to skip, and optionally the https address the Super User may fetch it from. A gzip file is detected by itself.
+
+**Used in:** `dataImport.source`
+
+| Keyword | Type | Required | Meaning |
+|---|---|---|---|
+| `format` | one of `csv`, `tsv`, `jsonl` | required | Csv: delimited text with RFC 4180 quoting; tsv: tab-separated, no quoting; jsonl: one JSON object per line, whose keys (and dotted paths) are the columns. |
+| `delimiter` | `string` (min length 1; max length 1) | optional | Csv only: the column separator (default ","). A space reads files like `word 1234`. |
+| `header` | `boolean` | optional | csv/tsv: the first line names the columns (default true). |
+| `columns` | array of `string` (min items 1) | optional | csv/tsv: the column names, in order. Required when header is false; when the file has a header too, these names replace it. |
+| `encoding` | one of `UTF-8`, `ISO-8859-1`, `windows-1252` | optional | Text encoding (default UTF-8; a UTF-8 byte-order mark is skipped). |
+| `skipLines` | `integer` (min 0) | optional | Lines to skip before the header or the first row (default 0). |
+| `url` | `string` (pattern `^https://`) | optional | Optional https address the file can be fetched from by the server (Super User only), instead of uploading it. |
+
+Example:
+
+```json
+{
+  "format": "csv",
+  "delimiter": ";",
+  "header": true,
+  "encoding": "windows-1252",
+  "skipLines": 0
 }
 ```
 
@@ -2152,7 +2241,7 @@ Example:
 
 A pointer to a local JSON file that holds one item (for example one concept). It may be written wherever a model array accepts an object kind. The path is relative, ends in `.json` and may not climb out of the model's folder.
 
-**Used in:** `backOffice.pages`, `concepts` (model root and pack file), `domainTypes` (model root and pack file), `capabilities` (model root and pack file), `events` (model root and pack file), `flows` (model root and pack file), `queries` (model root and pack file), `conversions` (model root and pack file), `roles` (pack file), `sequences` (pack file), `functions` (pack file), `experiences` (pack file), `screens` (pack file), `seeds` (pack file), `propertyScopes` (pack file), `properties` (pack file), `fragments` (pack file)
+**Used in:** `backOffice.pages`, `concepts` (model root and pack file), `domainTypes` (model root and pack file), `capabilities` (model root and pack file), `events` (model root and pack file), `flows` (model root and pack file), `queries` (model root and pack file), `conversions` (model root and pack file), `roles` (pack file), `sequences` (pack file), `functions` (pack file), `experiences` (pack file), `screens` (pack file), `seeds` (pack file), `dataImports` (pack file), `propertyScopes` (pack file), `properties` (pack file), `fragments` (pack file)
 
 | Keyword | Type | Required | Meaning |
 |---|---|---|---|
@@ -2331,7 +2420,7 @@ The app's opt-in to delegating work to an outside AI. Absent means denied: no co
 
 ## Coverage
 
-- Keywords documented: 720 (683 model + 37 pack), the same set the keyword budget freezes.
-- Meaning taken from the schema's own `description`: 260.
-- Meaning written in `scripts/policy/dsl-keyword-meanings/`: 460.
+- Keywords documented: 742 (704 model + 38 pack), the same set the keyword budget freezes.
+- Meaning taken from the schema's own `description`: 281.
+- Meaning written in `scripts/policy/dsl-keyword-meanings/`: 461.
 - `scripts/quality/check-dsl-keyword-reference.py` fails when a keyword has no meaning, when the meanings data names a keyword the schema no longer has, or when this page is stale against the schema.

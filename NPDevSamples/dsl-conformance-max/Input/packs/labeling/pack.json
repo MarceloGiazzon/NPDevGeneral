@@ -180,5 +180,30 @@
         "color": "gray"
       }
     }
+  ],
+  "dataImports": [
+    {
+      "name": "LabelListCsv",
+      "label": "Labels (CSV)",
+      "concept": "Label",
+      "description": "DATA-IMPORT pack fixture: a label list exported with a two-line preamble above the header; a re-run refreshes the colours.",
+      "source": {
+        "format": "csv",
+        "delimiter": ",",
+        "header": true,
+        "skipLines": 2
+      },
+      "fields": {
+        "text": "trim(label)",
+        "color": "lower(trim(colour))"
+      },
+      "key": [
+        "text"
+      ],
+      "mode": "upsert",
+      "updateFields": [
+        "color"
+      ]
+    }
   ]
 }

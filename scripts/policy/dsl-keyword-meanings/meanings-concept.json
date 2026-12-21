@@ -182,6 +182,50 @@
           "name": "Brazil"
         }
       }
+    },
+    "dataImport": {
+      "summary": "A named recipe for loading a file into one concept: how to read it (source), how each row becomes a record (fields, where), and how a row is matched to an existing record (key, mode). An admin runs it from the concept's Imports dialog or POST /api/imports/<name>/runs; the run is recorded, its rejected rows download as CSV, and with a runField it can be undone.",
+      "example": {
+        "name": "FrequencyWords",
+        "concept": "Word",
+        "source": {
+          "format": "tsv",
+          "header": false,
+          "columns": [
+            "word",
+            "count"
+          ]
+        },
+        "fields": {
+          "text": "lower(trim(word))",
+          "occurrences": "count",
+          "language": "'pt'"
+        },
+        "where": "length(trim(word)) > 1",
+        "key": [
+          "language",
+          "text"
+        ],
+        "mode": "upsert",
+        "updateFields": [
+          "occurrences"
+        ],
+        "runField": "importRun",
+        "provenance": {
+          "source": "FrequencyWords (OpenSubtitles 2018)",
+          "license": "MIT"
+        }
+      }
+    },
+    "dataImportSource": {
+      "summary": "How a data import reads its file: the format (csv, tsv or jsonl), the CSV delimiter, whether the first line is a header or the columns are named here, the character encoding, lines to skip, and optionally the https address the Super User may fetch it from. A gzip file is detected by itself.",
+      "example": {
+        "format": "csv",
+        "delimiter": ";",
+        "header": true,
+        "encoding": "windows-1252",
+        "skipLines": 0
+      }
     }
   },
   "slots": {
@@ -347,7 +391,8 @@
     "aggregateCollection.orderBy": "Field the collection's rows are ordered by.",
     "aggregateCollection.collections": "Nested child collections (a second level, such as lines and their positions).",
     "fieldConvention.match": "Which field names the rule types: an exact name (`name`) or a camelCase ending (`*Dt`). An ending matches when the field's LAST camelCase word is that text, so `*Name` matches `clientName` and `shippingAddressName` but not `name` (that is an exact rule) and not `hasToRename`. An exact rule beats an ending, a longer ending beats a shorter one.",
-    "fieldConvention.defaults": "What a matching field takes when it leaves the property out: always a `type`, optionally the size and constraint keys listed under it. A field that declares its own `type` is never touched."
+    "fieldConvention.defaults": "What a matching field takes when it leaves the property out: always a `type`, optionally the size and constraint keys listed under it. A field that declares its own `type` is never touched.",
+    "dataImport.source": "How the file is read: its format, delimiter, header or column names, encoding and optional https address (see `dataImportSource`)."
   },
   "inline": {
     "seed.repeatOver.vars": "Index variables: a map from variable name to the inclusive integer range it takes.",
@@ -375,6 +420,10 @@
     "fieldConvention.defaults.required": "Whether the field must be present.",
     "fieldConvention.defaults.unique": "Whether no two rows may share the value.",
     "fieldConvention.defaults.sensitive": "Marks the field as sensitive (omitted from reads and logs unless granted).",
-    "fieldConvention.defaults.domainType": "Name of a `domainTypes[]` entry the field takes, so one ending brings type, size and the domain type's validation; the domain type must exist or the field is an error."
+    "fieldConvention.defaults.domainType": "Name of a `domainTypes[]` entry the field takes, so one ending brings type, size and the domain type's validation; the domain type must exist or the field is an error.",
+    "dataImport.provenance.source": "Where the data comes from, in words (a corpus, a provider, an old system).",
+    "dataImport.provenance.url": "The address where the data and its terms are published.",
+    "dataImport.provenance.license": "The data's licence, for example an SPDX id such as CC-BY-SA-4.0.",
+    "dataImport.provenance.attribution": "The credit the licence requires, shown with the recipe."
   }
 }

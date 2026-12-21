@@ -57,6 +57,7 @@
   "app.toolbar.exportCsv": "Export CSV",
   "app.toolbar.exportExcel": "Export Excel",
   "app.toolbar.importCsv": "Import CSV",
+  "app.toolbar.dataImports": "Imports",
   "app.toolbar.print": "Print",
   "app.toolbar.more": "More",
   "app.report.downloadPdf": "Download PDF",

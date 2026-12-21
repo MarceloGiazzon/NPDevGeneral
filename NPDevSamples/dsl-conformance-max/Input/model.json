@@ -1763,6 +1763,13 @@
           "ui": {
             "label": "Valid to"
           }
+        },
+        {
+          "name": "importRun",
+          "type": "string",
+          "ui": {
+            "label": "Import run"
+          }
         }
       ]
     },
@@ -3247,6 +3254,60 @@
           "type": "string"
         }
       ]
+    }
+  ],
+  "dataImports": [
+    {
+      "name": "WidgetSuppliersCsv",
+      "label": "Widget suppliers (CSV)",
+      "concept": "WidgetSupplier",
+      "description": "DATA-IMPORT fixture: a semicolon-separated supplier list with a header, upserted by supplier code; a second run only refreshes display names.",
+      "source": {
+        "format": "csv",
+        "delimiter": ";",
+        "header": true,
+        "encoding": "windows-1252"
+      },
+      "fields": {
+        "supplierCode": "upper(trim(code))",
+        "displayName": "trim(name)",
+        "listedOn": "listed"
+      },
+      "where": "length(trim(code)) > 0",
+      "key": [
+        "supplierCode"
+      ],
+      "mode": "upsert",
+      "updateFields": [
+        "displayName"
+      ],
+      "batchSize": 200,
+      "provenance": {
+        "source": "Conformance fixture",
+        "license": "CC0-1.0",
+        "attribution": "NPDev"
+      }
+    },
+    {
+      "name": "WidgetPriceListJsonl",
+      "concept": "WidgetPriceListEntry",
+      "source": {
+        "format": "jsonl",
+        "url": "https://example.org/npdev/price-list.jsonl"
+      },
+      "fields": {
+        "productCode": "product.code",
+        "catalogEntryId": "product.sku",
+        "amount": "price",
+        "validFrom": "from",
+        "validTo": "to"
+      },
+      "references": {
+        "catalogEntryId": {
+          "by": "sku"
+        }
+      },
+      "runField": "importRun"
     }
   ],
   "seeds": [

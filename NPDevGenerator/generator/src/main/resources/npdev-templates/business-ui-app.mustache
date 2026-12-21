@@ -1938,6 +1938,10 @@
     // independently atomic single-row POSTs to the SAME create endpoint the New/Edit form already
     // uses, not one multi-row transaction. See openImportDialog.
     actions.appendChild(button(platformString("app.toolbar.importCsv", "Import CSV"), "", function () { openImportDialog(concept); }));
+    // DATA-IMPORT: the model's declared dataImports[] for this concept, run on the server (data-imports.js).
+    if (dataImportsFor(concept).length) {
+      actions.appendChild(button(platformString("app.toolbar.dataImports", "Imports"), "", function () { openDataImportsDialog(concept); }));
+    }
     // LNCH-10 slice 2 (REG-12): prints exactly the currently loaded page -- the same filtered/sorted
     // rows on screen, not a full-table export (Export CSV already owns "every matching row").
     actions.appendChild(button(platformString("app.toolbar.print", "Print"), "", function () { printPanel(concept); }));
@@ -5434,6 +5438,7 @@
       // rest of bootstrap on an admin-only lookup an ordinary user's roles will just skip.
       if (canManageSeeds()) {
         loadAvailableSeeds();
+        loadDataImportCatalog();
       }
     }
     // Delegates all chrome (header, nav tree, right rail) to the shared shell -- same runtime as
@@ -5670,6 +5675,7 @@
   const { loadStore, renderStorePanel, loadBoxView, renderBoxViewPanel, loadPromotion, renderPromotionPanel } = NPDevViews.module("adminPanels", { BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, notify, openModal, render, renderReadFailure, sectionId, setStatus, state, text, textCell, visibleConcepts });
   const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution });
   const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, reloadAfterMutation, setStatus, text, visibleFields });
+  const { loadDataImportCatalog, dataImportsFor, openDataImportsDialog } = NPDevViews.module("dataImports", { button, fetchJson, headers, notify, openModal, reloadAfterMutation, onCatalogLoaded: function () { render(); } });
   const { createInput, createReferenceCombobox, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fetchReferenceOptionRows, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, referenceOptionsTruncatedText, renderReadFailure, setStatus, state, text, whereExpression });
   const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
   const { homeEntry, homeHasDashboard, loadHomeTasks, renderHomeSection, resetDashboard } = NPDevViews.module("home", { HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, openRecordById, panelSectionRef, refreshHome, sectionId, state });

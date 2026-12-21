@@ -1,0 +1,29 @@
+{
+  "$comment": "Everyday stories, noun Data import (dataImports[]: a declared file import into one concept), one part. Same style rules as stories-pilot.json. Owner reviews each part.",
+  "schemaVersion": "npdev-keyword-stories.v1",
+  "stories": {
+    "root:dataImports": "A school secretary gets the new pupils as a spreadsheet every January. Typing them in by hand takes a week. Data imports lists the files the app knows how to take in, so a person drops the file and the app creates the rows.",
+    "pack:dataImports": "A shop installs a ready-made catalogue pack and wants to load its supplier's price list. The pack can bring its own import recipes, so the import arrives with the pack and the shop does not have to write it.",
+    "dataImport.name": "A clinic has two imports: one for patients and one for appointments. The name is the fixed word each import is known by, in the screen, the history and the address the app answers on.",
+    "dataImport.label": "The office manager sees 'Supplier list (CSV)' and knows which file to drop. The label is the friendly title shown for the import, instead of its technical name.",
+    "dataImport.description": "A new clerk opens the import window and wonders which file goes here. The description explains in a sentence where the file comes from and what a re-run does, right above the place to drop it.",
+    "dataImport.concept": "A library gets a list of new books. The concept says which kind of record the import fills, here the books, so every line of the file becomes one book.",
+    "dataImport.source": "An old system exports its customers with semicolons and an odd character set. The source describes the file itself, its format and how it is written, so the app reads it the way it was made.",
+    "dataImport.fields": "The supplier's file calls the price 'PVP' and writes the code in lower case. Fields say which record field gets which value from the file, with small clean-ups such as trimming or upper case on the way.",
+    "dataImport.where": "A price list ends with a few blank lines and a 'Total' line. The where condition keeps only the lines that are real rows, so the rest is counted as filtered and never stored.",
+    "dataImport.key": "A gym imports its member list every month. The key says which fields identify a member, such as the card number, so a member already in the app is found again instead of created twice.",
+    "dataImport.mode": "One file brings only new products, another only fixes prices of products the shop already has. The mode says whether the import creates rows, updates existing ones, or does both.",
+    "dataImport.updateFields": "A shop's own product descriptions are better than the supplier's. Update fields name what a re-run may change, here only the price, so the shop's own texts are never overwritten.",
+    "dataImport.references": "An order file names the customer by e-mail, but the app links orders to customer records. References look the customer up by that e-mail, so each order is linked to the right person.",
+    "dataImport.runField": "A teacher imports a class list by mistake twice. The run field writes on each row which import created it, so the wrong import can be undone and only its own rows are removed.",
+    "dataImport.batchSize": "A word list has fifty thousand lines. The batch size says how many lines the app handles in one step, so a big file goes in smoothly instead of all at once.",
+    "dataImport.provenance": "A word list comes from a public project with its own licence. Provenance records where the data comes from, its licence and who to credit, and the import window shows it to every person who uses it.",
+    "dataImportSource.format": "One partner sends spreadsheets saved as CSV, another sends one JSON record per line. The format says which of the two the file is, so the app knows how to cut it into rows.",
+    "dataImportSource.delimiter": "In Brazil spreadsheets often separate columns with a semicolon, because the comma is the decimal mark. The delimiter says which character separates the columns in this file.",
+    "dataImportSource.header": "Some files start with a line of column titles and some go straight to the data. Header says whether the first line holds the titles, so it is not imported as a row.",
+    "dataImportSource.columns": "A frequency list is just 'word count' on each line, with no titles. Columns give the names of the columns in order, so the fields can refer to them.",
+    "dataImportSource.encoding": "An old Windows program writes 'ação' in a character set that shows up as strange symbols elsewhere. The encoding names the character set the file was saved in, so accents arrive intact.",
+    "dataImportSource.skipLines": "A bank statement export starts with two lines saying when and by whom it was made. Skip lines says how many lines to jump over before the real content starts.",
+    "dataImportSource.url": "A public word list lives at a fixed web address and is updated every year. The URL says where the server can fetch the file itself, so nobody has to download and upload it by hand."
+  }
+}

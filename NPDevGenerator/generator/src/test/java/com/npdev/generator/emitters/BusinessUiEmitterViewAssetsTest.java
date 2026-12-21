@@ -266,6 +266,7 @@ public class BusinessUiEmitterViewAssetsTest {
             {"admin-panels.js", "adminPanels"},
             {"declared-panels.js", "declaredPanels"},
             {"csv-io.js", "csvIo"},
+            {"data-imports.js", "dataImports"},
             {"form-inputs.js", "formInputs"},
             {"bulk-actions.js", "bulkActions"},
             {"home.js", "home"}

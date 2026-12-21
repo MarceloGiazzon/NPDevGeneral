@@ -264,6 +264,13 @@
       },
       "description": "R8.8: model/pack-declared seed rows, reusing the existing app-level seed record shape (NPDevContract/schemas/seed.schema.json's $defs/record). Applied once, automatically, at first boot through the same governed ConceptGateway.save path every other write uses (see com.finalexec.seed.ModelSeedRunner in NPDevRuntimeHost); regenerating/restarting the app does not duplicate rows. A pack/context-declared seed's concept must name a concept the SAME pack/context owns -- rewritten to its pack-qualified form at composition time, and a seed naming a concept the pack does not own is a compile error (see ModelSourceResolver's seeds handling and SeedValidation)."
     },
+    "dataImports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dataImport"
+      },
+      "description": "DATA-IMPORT: declared data-import recipes. Each one loads rows from an outside file (CSV, TSV or JSON Lines, optionally gzip-compressed) into ONE concept: it names the source columns, maps them to the concept's fields with expressions, filters rows, and inserts or upserts by a natural key. Runs are server-side jobs started from the generated Imports dialog or POST /api/imports/{name}/runs; every row is saved through the same governed ConceptGateway.save path a form uses (validation, invariants, row-level write rules, audit). A pack-declared import may only target a concept the SAME pack owns (the seeds rule). See docs/reference/DATA_IMPORTS.md."
+    },
     "agentAccess": {
       "$ref": "#/$defs/agentAccess"
     }
@@ -1012,6 +1019,186 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4
+        }
+      }
+    },
+    "dataImport": {
+      "type": "object",
+      "required": [
+        "name",
+        "concept",
+        "source",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "description": "DATA-IMPORT: one import recipe -- where the rows come from (source), how a source row becomes a concept row (fields, where, references) and what happens when the row already exists (key, mode, updateFields).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^([A-Za-z][A-Za-z0-9_-]*::)?[A-Za-z][A-Za-z0-9_]*$",
+          "description": "The recipe's name, unique in the model; it is the {name} in /api/imports/{name}/runs. Pack-qualified by composition (words::FrequencyWords)."
+        },
+        "concept": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The concept the rows are written to. A pack may only name a concept it declares itself."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the Imports dialog shows; defaults to the name."
+        },
+        "description": {
+          "type": "string",
+          "description": "One or two sentences for the person running the import: what the file is and where to get it."
+        },
+        "source": {
+          "$ref": "#/$defs/dataImportSource"
+        },
+        "fields": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Concept field name -> expression over the source row, in the unified expression language (docs/EXPRESSIONS.md). Source columns are its variables: `trim(lower(word))`, `count`, `'pt-BR'` for a constant. The result is converted to the field's type (text to integer, decimal, boolean, date, enum); a value that does not convert rejects the row."
+        },
+        "where": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional boolean expression over the source row; a row for which it is not true is skipped (counted as filtered, never saved)."
+        },
+        "key": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The natural key: the mapped fields that identify an existing row (e.g. [\"language\", \"text\"]). Required by mode upsert and update."
+        },
+        "mode": {
+          "enum": [
+            "insert",
+            "upsert",
+            "update"
+          ],
+          "description": "insert (default without a key): every accepted row is created. upsert (default with a key): a row whose key matches an existing one updates it, any other is created. update: only rows that match are updated, the rest are skipped -- the mode for enriching data another import created."
+        },
+        "updateFields": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Which mapped fields an update writes; defaults to every mapped field. Lets two sources fill different columns of the same row without overwriting each other."
+        },
+        "references": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "by"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "by": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A field of the referenced concept, ideally unique: the mapped value is looked up there and replaced by the found row's id. No match rejects the row."
+              }
+            }
+          },
+          "description": "For reference fields: map a natural value instead of an id. {\"organizationId\": {\"by\": \"taxId\"}} means the expression for organizationId yields a tax id."
+        },
+        "runField": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional text field of the concept that records the id of the run that CREATED the row. With it a run can be undone (its created rows deleted) and every row traced to the file it came from."
+        },
+        "batchSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000,
+          "description": "Rows read, looked up and saved per step (default 500). Progress and cancellation are checked between steps."
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "license": {
+              "type": "string"
+            },
+            "attribution": {
+              "type": "string"
+            }
+          },
+          "description": "Where the data comes from and under which license; shown in the Imports dialog and stored with every run, so the attribution a license demands travels with the data."
+        }
+      }
+    },
+    "dataImportSource": {
+      "type": "object",
+      "required": [
+        "format"
+      ],
+      "additionalProperties": false,
+      "description": "DATA-IMPORT: the shape of the input file. gzip is detected from the content, never declared.",
+      "properties": {
+        "format": {
+          "enum": [
+            "csv",
+            "tsv",
+            "jsonl"
+          ],
+          "description": "csv: delimited text with RFC 4180 quoting; tsv: tab-separated, no quoting; jsonl: one JSON object per line, whose keys (and dotted paths) are the columns."
+        },
+        "delimiter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1,
+          "description": "csv only: the column separator (default \",\"). A space reads files like `word 1234`."
+        },
+        "header": {
+          "type": "boolean",
+          "description": "csv/tsv: the first line names the columns (default true)."
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "description": "csv/tsv: the column names, in order. Required when header is false; when the file has a header too, these names replace it."
+        },
+        "encoding": {
+          "enum": [
+            "UTF-8",
+            "ISO-8859-1",
+            "windows-1252"
+          ],
+          "description": "Text encoding (default UTF-8; a UTF-8 byte-order mark is skipped)."
+        },
+        "skipLines": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Lines to skip before the header or the first row (default 0)."
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://",
+          "description": "Optional https address the file can be fetched from by the server (Super User only), instead of uploading it."
         }
       }
     },

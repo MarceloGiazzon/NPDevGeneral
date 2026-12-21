@@ -166,7 +166,8 @@ public final class CompiledModelCanonicalJsonReader {
                 appShell,
                 agentAccess,
                 opaqueObjects(root, "experiences"),
-                opaqueObjects(root, "screens")
+                opaqueObjects(root, "screens"),
+                opaqueObjects(root, "dataImports")
         );
     }
 

@@ -1899,6 +1899,50 @@ button.modal-close:hover {
   outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
   outline-offset: 2px;
 }
+/* DATA-IMPORT: the Imports dialog for declared dataImports[] (openDataImportsDialog in data-imports.js). */
+.data-import-body {
+  display: grid;
+  gap: 12px;
+}
+.data-import-description,
+.data-import-provenance,
+.data-import-facts {
+  margin: 0;
+  color: var(--np-text-muted);
+  font-size: var(--np-text-sm, 12.5px);
+}
+.data-import-facts {
+  padding-left: 18px;
+}
+.data-import-progress {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius-lg, 8px);
+  background: var(--np-surface);
+}
+.data-import-progress:empty {
+  display: none;
+}
+.data-import-run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.data-import-history {
+  display: grid;
+  gap: 4px;
+  font-size: var(--np-text-sm, 12.5px);
+  color: var(--np-text-muted);
+}
+.data-import-row-reject td {
+  color: var(--np-danger, #b42318);
+}
+.data-import-row-filtered td,
+.data-import-row-unchanged td,
+.data-import-row-skip td {
+  color: var(--np-text-muted);
+}
 .import-template-link {
   justify-self: start;
   min-height: 0;

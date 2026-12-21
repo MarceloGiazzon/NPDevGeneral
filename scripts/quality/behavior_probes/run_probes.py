@@ -36,7 +36,8 @@ sample's Input/ with that revision's addField/removeField ops applied>}, see mod
 {"contains": x} checks list/string/dict membership. A step may carry "retry": {"attempts": N, "delaySeconds": S}: it is re-sent until its expectations hold (for asynchronous effects such as a
 scheduler tick); the last attempt's result is the one reported. A step may carry "sleepBeforeSeconds": S to wait S seconds before it is sent (REG-340: park a flow, outlive the 2 s resume sweep, then resume it). Json rule ops also include {"secondsFromNow": [lo, hi]} (an ISO timestamp lo..hi seconds ahead) and a `[??k=v]` path selector
 that returns every matching array element (count them with {"len": n}). A step may send "multipart": {"fields": {...}, "file": {"field",
-"filename", "contentType", "content" | "repeatBytes"}} instead of a JSON body. ENF-1 batch C: a probe with
+"filename", "contentType", "content" | "repeatBytes"}} instead of a JSON body. Or "rawBody": {"content", "contentType", "encoding"}: that text,
+encoded, is the whole request body (a file upload that is not multipart). ENF-1 batch C: a probe with
 "requires": ["restart"] and "restartRevision": {"file", "revision"} spans TWO boots (run-behavior-probes.ps1
 -RestartRevisionVariant): --phase beforeRestart runs its steps not marked "phase": "afterRestart" and writes saved
 values/failures to --state-file; the app is regenerated from that revision (--materialize-revision) into the same
@@ -252,6 +253,13 @@ class Probe:
             boundary = "----enf1" + uuid.uuid4().hex
             data = self.build_multipart(step["multipart"], boundary)
             headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+        elif "rawBody" in step:
+            # DATA-IMPORT: {"rawBody": {"content": "text with ${placeholders}", "contentType": "application/octet-stream",
+            # "encoding": "windows-1252"}} -- the file itself as the request body (POST /api/imports/{name}/runs), encoded
+            # as the recipe declares, so a probe can prove the server decodes a legacy charset.
+            raw = step["rawBody"]
+            data = self.subst(raw.get("content", "")).encode(raw.get("encoding", "utf-8"))
+            headers["Content-Type"] = raw.get("contentType", "application/octet-stream")
         elif "body" in step:
             data = json.dumps(self.subst(step["body"])).encode("utf-8")
             headers["Content-Type"] = "application/json"

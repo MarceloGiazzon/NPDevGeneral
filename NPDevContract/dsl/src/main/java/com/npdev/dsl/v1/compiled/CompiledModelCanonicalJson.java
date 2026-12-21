@@ -79,6 +79,10 @@ public final class CompiledModelCanonicalJson {
         if (!model.getScreens().isEmpty()) {
             root.set("screens", toOpaqueObjects(model.getScreens(), true));
         }
+        // DATA-IMPORT: same rule -- written only when declared, sorted by name like screens.
+        if (!model.getDataImports().isEmpty()) {
+            root.set("dataImports", toOpaqueObjects(model.getDataImports(), true));
+        }
         return root;
     }
 

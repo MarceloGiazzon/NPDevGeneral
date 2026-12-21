@@ -1,0 +1,307 @@
+{
+  "probes": [
+    {
+      "id": "cf-data-import-csv-upsert",
+      "keywords": [
+        "dataImport.name",
+        "dataImport.label",
+        "dataImport.description",
+        "dataImport.concept",
+        "dataImport.source",
+        "dataImport.fields",
+        "dataImport.where",
+        "dataImport.key",
+        "dataImport.mode",
+        "dataImport.updateFields",
+        "dataImport.batchSize",
+        "dataImport.provenance"
+      ],
+      "description": "DATA-IMPORT: WidgetSuppliersCsv is a semicolon-separated windows-1252 file with a header, mapped by expressions (upper(trim(code))), filtered by where (blank codes), upserted by supplierCode and refreshing only displayName. The catalogue serves the recipe with its label, description, batchSize and provenance, and refuses a USER (403). A preview writes nothing and shows the decoded accents. A run counts created / filtered / rejected (a non-ISO date), and its rejected rows download as CSV. A second run of the same keys updates the changed name and creates the row that is now valid. A third run changes only listedOn, which is not in updateFields, so every row is unchanged.",
+      "steps": [
+        {
+          "name": "a fresh token so this probe's supplier codes are its own",
+          "method": "POST",
+          "path": "/api/widget_catalog_entries",
+          "body": {
+            "sku": "IMP-${rand}",
+            "displayName": "data import probe",
+            "unitPrice": 2,
+            "discontinued": false
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "token": "$.sku"
+          }
+        },
+        {
+          "name": "the catalogue serves the declared recipe",
+          "method": "GET",
+          "path": "/api/imports",
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.imports[??name=WidgetSuppliersCsv]": {
+                "len": 1
+              }
+            },
+            "text": [
+              "Widget suppliers (CSV)",
+              "CC0-1.0",
+              "\"batchSize\":200",
+              "a semicolon-separated supplier list"
+            ]
+          }
+        },
+        {
+          "name": "a USER may not import",
+          "apiKey": "${key_alice}",
+          "method": "GET",
+          "path": "/api/imports",
+          "expect": {
+            "status": 403
+          }
+        },
+        {
+          "name": "preview: decoded accents, trimmed and upper-cased code, one row filtered, one rejected, nothing written",
+          "method": "POST",
+          "path": "/api/imports/WidgetSuppliersCsv/preview?rows=20",
+          "rawBody": {
+            "encoding": "windows-1252",
+            "content": "code;name;listed\n ${token}a ;Café Ação;2024-01-31\n ;blank code;2024-01-01\n${token}b;Beta;31/01/2024\n"
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.counts.read": 3,
+              "$.counts.filtered": 1,
+              "$.counts.rejected": 1,
+              "$.rows[0].data.displayName": "Café Ação",
+              "$.rows[0].data.supplierCode": {
+                "matches": "^IMP-[0-9A-F]{8}A$"
+              }
+            }
+          }
+        },
+        {
+          "name": "first run",
+          "method": "POST",
+          "path": "/api/imports/WidgetSuppliersCsv/runs?fileName=suppliers.csv",
+          "rawBody": {
+            "encoding": "windows-1252",
+            "content": "code;name;listed\n ${token}a ;Café Ação;2024-01-31\n ;blank code;2024-01-01\n${token}b;Beta;31/01/2024\n"
+          },
+          "expect": {
+            "status": 202
+          },
+          "save": {
+            "run1": "$.id"
+          }
+        },
+        {
+          "name": "first run: one created, one filtered, one rejected",
+          "method": "GET",
+          "path": "/api/imports/runs/${run1}",
+          "retry": {
+            "attempts": 30,
+            "delaySeconds": 1
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "SUCCEEDED",
+              "$.counts.created": 1,
+              "$.counts.filtered": 1,
+              "$.counts.rejected": 1,
+              "$.sourceBytes": {
+                "gt": 0
+              }
+            },
+            "text": "is not an ISO date"
+          }
+        },
+        {
+          "name": "the rejected row downloads as CSV with its source values",
+          "method": "GET",
+          "path": "/api/imports/runs/${run1}/rejected.csv",
+          "expect": {
+            "status": 200,
+            "headers": {
+              "Content-Type": "text/csv"
+            },
+            "text": "31/01/2024"
+          }
+        },
+        {
+          "name": "second run: the name changed and the second row is now valid",
+          "method": "POST",
+          "path": "/api/imports/WidgetSuppliersCsv/runs",
+          "rawBody": {
+            "encoding": "windows-1252",
+            "content": "code;name;listed\n${token}a;Café Novo;2024-01-31\n${token}b;Beta;2024-01-31\n"
+          },
+          "expect": {
+            "status": 202
+          },
+          "save": {
+            "run2": "$.id"
+          }
+        },
+        {
+          "name": "second run: one updated (by key), one created",
+          "method": "GET",
+          "path": "/api/imports/runs/${run2}",
+          "retry": {
+            "attempts": 30,
+            "delaySeconds": 1
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "SUCCEEDED",
+              "$.counts.updated": 1,
+              "$.counts.created": 1,
+              "$.counts.rejected": 0
+            }
+          }
+        },
+        {
+          "name": "third run: only listedOn differs, which updateFields leaves alone",
+          "method": "POST",
+          "path": "/api/imports/WidgetSuppliersCsv/runs",
+          "rawBody": {
+            "encoding": "windows-1252",
+            "content": "code;name;listed\n${token}a;Café Novo;2030-12-31\n${token}b;Beta;2030-12-31\n"
+          },
+          "expect": {
+            "status": 202
+          },
+          "save": {
+            "run3": "$.id"
+          }
+        },
+        {
+          "name": "third run: both rows unchanged",
+          "method": "GET",
+          "path": "/api/imports/runs/${run3}",
+          "retry": {
+            "attempts": 30,
+            "delaySeconds": 1
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "SUCCEEDED",
+              "$.counts.unchanged": 2,
+              "$.counts.created": 0,
+              "$.counts.updated": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "cf-data-import-jsonl-references-undo",
+      "keywords": [
+        "dataImport.references",
+        "dataImport.runField",
+        "dataImport.source",
+        "dataImport.fields"
+      ],
+      "description": "DATA-IMPORT: WidgetPriceListJsonl reads nested JSON lines (product.sku), resolves catalogEntryId by the catalog entry's sku (references.by), and rejects a line whose sku matches no entry. The created row carries the run id in importRun (runField), and undo deletes exactly the rows that run created.",
+      "steps": [
+        {
+          "name": "a catalog entry for the price list to reference",
+          "method": "POST",
+          "path": "/api/widget_catalog_entries",
+          "body": {
+            "sku": "PL-${rand}",
+            "displayName": "price list probe",
+            "unitPrice": 3,
+            "discontinued": false
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "entry": "$.id",
+            "sku": "$.sku"
+          }
+        },
+        {
+          "name": "run: one line resolves its sku, the other names no entry",
+          "method": "POST",
+          "path": "/api/imports/WidgetPriceListJsonl/runs?fileName=prices.jsonl",
+          "rawBody": {
+            "content": "{\"product\":{\"code\":\"P-${sku}\",\"sku\":\"${sku}\"},\"price\":\"9.90\",\"from\":\"2025-01-01\",\"to\":\"2025-12-31\"}\n{\"product\":{\"code\":\"Q-${sku}\",\"sku\":\"NOPE-${sku}\"},\"price\":\"1\",\"from\":\"2025-01-01\",\"to\":\"2025-12-31\"}\n"
+          },
+          "expect": {
+            "status": 202
+          },
+          "save": {
+            "run": "$.id"
+          }
+        },
+        {
+          "name": "one created, one rejected for the unknown sku; the run is undoable",
+          "method": "GET",
+          "path": "/api/imports/runs/${run}",
+          "retry": {
+            "attempts": 30,
+            "delaySeconds": 1
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "SUCCEEDED",
+              "$.counts.created": 1,
+              "$.counts.rejected": 1,
+              "$.undoable": true
+            },
+            "text": "no WidgetCatalogEntry has sku = 'NOPE-${sku}'"
+          }
+        },
+        {
+          "name": "the created row points at the entry and carries the run id",
+          "method": "GET",
+          "path": "/api/widget_price_list_entries?size=200",
+          "expect": {
+            "status": 200,
+            "text": [
+              "${entry}",
+              "${run}"
+            ]
+          }
+        },
+        {
+          "name": "undo deletes what the run created",
+          "method": "POST",
+          "path": "/api/imports/runs/${run}/undo",
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "UNDONE",
+              "$.undoneRows": 1
+            }
+          }
+        },
+        {
+          "name": "the row is gone",
+          "method": "GET",
+          "path": "/api/widget_price_list_entries?size=200",
+          "expect": {
+            "status": 200,
+            "notText": "${run}"
+          }
+        }
+      ]
+    }
+  ]
+}

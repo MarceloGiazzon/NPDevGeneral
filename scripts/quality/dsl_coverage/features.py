@@ -79,6 +79,9 @@ FEATURE_DETECTORS = {
     # R5.3 (Roadmap Collection 2026-08-18): model-declared document-numbering counters -- a new
     # top-level array, allocated by field.defaultExpression: nextNumber('name').
     "sequences": lambda m: _nonempty(m, "sequences"),
+    "dataImports": lambda m: _nonempty(m, "dataImports"),
+    "dataImport.references": lambda m: any(isinstance(d, dict) and d.get("references") for d in (m.get("dataImports", None) or [])),
+    "dataImport.upsert": lambda m: any(isinstance(d, dict) and d.get("key") for d in (m.get("dataImports", None) or [])),
     # FORM P5-T1: who lands where on which device (experiences[]) and the closed set of screen archetypes
     # they navigate to (screens[]) -- two new top-level arrays, validated by ExperienceValidation.
     "experiences": lambda m: _nonempty(m, "experiences"),

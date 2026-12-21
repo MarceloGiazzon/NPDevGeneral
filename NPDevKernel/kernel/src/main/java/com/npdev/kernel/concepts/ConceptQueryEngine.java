@@ -193,7 +193,7 @@ public final class ConceptQueryEngine {
         if (value instanceof Number number) {
             return new BigDecimal(number.toString());
         }
-        if (value instanceof String text && !text.isBlank()) {
+        if (value instanceof String text && !text.isBlank() && couldBeNumber(text)) {
             try {
                 return new BigDecimal(text.trim());
             } catch (NumberFormatException ignored) {
@@ -201,5 +201,24 @@ public final class ConceptQueryEngine {
             }
         }
         return null;
+    }
+
+    /**
+     * A cheap pre-check so plain text never reaches {@code new BigDecimal}: a thrown-and-caught
+     * NumberFormatException per comparison made an IN filter of a few hundred words over a few
+     * thousand rows take tens of seconds (DATA-IMPORT). It only rejects strings BigDecimal would
+     * refuse anyway -- a BigDecimal literal holds nothing but digits, sign, point and exponent.
+     */
+    private static boolean couldBeNumber(String text) {
+        boolean digit = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isDigit(c)) {
+                digit = true;
+            } else if (c != '+' && c != '-' && c != '.' && c != 'e' && c != 'E' && !Character.isWhitespace(c)) {
+                return false;
+            }
+        }
+        return digit;
     }
 }

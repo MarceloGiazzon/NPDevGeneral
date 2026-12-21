@@ -224,6 +224,20 @@
       },
       "description": "R8.8: a pack may declare first-boot seed rows alongside its other members. `concept` MUST name a concept this SAME pack declares -- rewritten to its pack-qualified form by pack composition, and a seed naming a concept the pack does not own is a compile error (see model.schema.json's seed $def and ModelSourceResolver's seeds handling)."
     },
+    "dataImports": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "model.schema.json#/$defs/dataImport"
+          },
+          {
+            "$ref": "model.schema.json#/$defs/localModelRef"
+          }
+        ]
+      },
+      "description": "DATA-IMPORT: a pack may ship import recipes alongside its other members -- the recipe, never the data. `concept` MUST name a concept this SAME pack declares (the seeds rule); the recipe's name is pack-qualified."
+    },
     "propertyScopes": {
       "type": "array",
       "items": {

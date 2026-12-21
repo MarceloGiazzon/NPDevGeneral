@@ -653,7 +653,9 @@ public final class ModelCompiler {
                 toCompiledAgentAccess(modelAst.getAgentAccess()),
                 // FORM P5-T1: opaque JSON, copied through untouched -- the AST already holds the validated shape.
                 modelAst.getExperiences(),
-                modelAst.getScreens()
+                modelAst.getScreens(),
+                // DATA-IMPORT: opaque JSON, copied through untouched -- ImportValidation already checked it.
+                modelAst.getDataImports()
         );
     }
 

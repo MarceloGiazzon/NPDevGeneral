@@ -341,6 +341,7 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             "bulk-actions.js",
             "form-inputs.js",
             "csv-io.js",
+            "data-imports.js",
             "declared-panels.js",
             "home.js",
             "views.css"

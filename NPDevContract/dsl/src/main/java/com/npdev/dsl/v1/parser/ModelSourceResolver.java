@@ -132,7 +132,13 @@ public final class ModelSourceResolver {
             // rewriteKnownMemberReferenceFields -- otherwise a pack-contributed screen over a pack-qualified concept
             // would compose and then fail validation.
             "experiences",
-            "screens"
+            "screens",
+            // DATA-IMPORT: declared import recipes. Name-qualified like every kind above (a pack's recipe is
+            // `words::FrequencyWords`), but its `concept` follows the SEEDS ownership rule, not the generic
+            // walker: an import writes rows in bulk, so a pack may only import into a concept it declares
+            // itself (rewriteSeedConceptOwnership), and the recipe's `fields` map -- business field names
+            // and expressions, not DSL structure -- must never be visited by the reference rewriter.
+            "dataImports"
     );
     private static final Set<String> ROOT_SCALAR_KEYS = orderedSet(
             "$schema",
@@ -980,7 +986,7 @@ public final class ModelSourceResolver {
             // field names like `conceptRef`/`domainType` to rewrite. A root-declared seed needs no
             // pass here either: root concepts are never namespace-qualified, so there is nothing to
             // resolve.
-            if ("seeds".equals(kind)) {
+            if ("seeds".equals(kind) || "dataImports".equals(kind)) {
                 continue;
             }
             JsonNode array = resolved.get(kind);
@@ -1122,9 +1128,10 @@ public final class ModelSourceResolver {
                         ((ObjectNode) rewritten).put("name", qualifierId + "::" + localName);
                     }
                 }
-                if ("seeds".equals(key)) {
+                if ("seeds".equals(key) || "dataImports".equals(key)) {
                     // R8.8: deliberately bypasses rewritePackLocalConceptReferencesInPlace below --
-                    // see rewriteSeedConceptOwnership's own javadoc for why.
+                    // see rewriteSeedConceptOwnership's own javadoc for why. DATA-IMPORT: an import
+                    // recipe writes rows in bulk too, so the same own-concept-only rule applies.
                     rewriteSeedConceptOwnership(kindLabel, qualifierId, rewritten, mapFor(rewriteMaps, "concepts"), sourceFile, key);
                 } else {
                     rewritePackLocalConceptReferencesInPlace(rewritten, rewriteMaps, ambiguousNames, key, qualifiedReferenceValidator);
@@ -1187,10 +1194,11 @@ public final class ModelSourceResolver {
         String authored = seedRecord.get("concept").asText();
         String qualified = localConcepts.get(authored);
         if (qualified == null) {
-            throw error(sourceFile, "/" + key, kindLabel + " '" + qualifierId + "' declares a seed for concept '"
-                    + authored + "', which it does not own -- a seed may only target a concept declared by the "
+            String what = "dataImports".equals(key) ? "an import" : "a seed";
+            throw error(sourceFile, "/" + key, kindLabel + " '" + qualifierId + "' declares " + what + " for concept '"
+                    + authored + "', which it does not own -- " + what + " may only target a concept declared by the "
                     + "SAME " + kindLabel.toLowerCase(Locale.ROOT) + " (declare '" + authored + "' in "
-                    + qualifierId + "'s own concepts[], or remove this seed)");
+                    + qualifierId + "'s own concepts[], or remove this " + ("dataImports".equals(key) ? "import" : "seed") + ")");
         }
         ((ObjectNode) seedRecord).put("concept", qualified);
     }

@@ -23,7 +23,7 @@
     },
     "labeling" : {
       "resolvedVersion" : "1.1.0",
-      "digest" : "sha256:a2367491b72463fec46b5bc6b4eb310774463f5203e4a79ca3b6faa7828a866d",
+      "digest" : "sha256:46c16a25bdf5da2e727bd7a23684cebc6f2d3a748476f68ba8043b8beab23d5b",
       "sourcePath" : "packs/labeling/pack.json"
     }
   }

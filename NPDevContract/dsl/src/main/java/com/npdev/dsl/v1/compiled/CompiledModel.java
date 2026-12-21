@@ -35,6 +35,7 @@ public final class CompiledModel {
     private final CompiledAgentAccess agentAccess;
     private final List<JsonNode> experiences;
     private final List<JsonNode> screens;
+    private final List<JsonNode> dataImports;
 
     public CompiledModel(String namespace, String version, Map<String, ? extends CompiledEntity> entitiesByName) {
         this(namespace, ModelAst.DEFAULT_DSL_VERSION, version, entitiesByName, List.of(), List.of(), List.of(), List.of(), List.of());
@@ -537,6 +538,46 @@ public final class CompiledModel {
             List<JsonNode> experiences,
             List<JsonNode> screens
     ) {
+        this(namespace, dslVersion, version, entitiesByName, domainTypes, capabilities, bindings, events, flows,
+                queries, panels, guidePages, aggregates, autoPanels, documents, externalAi, settings, roles,
+                propertyScopes, properties, contexts, conversions, webhooks, sequences, seeds, appShell,
+                agentAccess, experiences, screens, List.of());
+    }
+
+    /** DATA-IMPORT: canonical constructor, adds {@code dataImports} -- opaque import recipes (see
+     *  {@link #getDataImports()}); a null list means none. */
+    public CompiledModel(
+            String namespace,
+            String dslVersion,
+            String version,
+            Map<String, ? extends CompiledEntity> entitiesByName,
+            List<CompiledDomainType> domainTypes,
+            List<CompiledCapability> capabilities,
+            List<CompiledCapabilityBinding> bindings,
+            List<CompiledEvent> events,
+            List<CompiledFlow> flows,
+            List<CompiledQuery> queries,
+            List<CompiledPanel> panels,
+            List<CompiledGuidePage> guidePages,
+            List<CompiledAggregate> aggregates,
+            List<CompiledAutoPanel> autoPanels,
+            List<CompiledDocument> documents,
+            CompiledExternalAi externalAi,
+            CompiledSettings settings,
+            List<CompiledRole> roles,
+            List<CompiledPropertyScope> propertyScopes,
+            List<CompiledProperty> properties,
+            List<CompiledContext> contexts,
+            List<CompiledConversion> conversions,
+            List<CompiledWebhook> webhooks,
+            List<CompiledSequence> sequences,
+            List<CompiledSeed> seeds,
+            CompiledAppShell appShell,
+            CompiledAgentAccess agentAccess,
+            List<JsonNode> experiences,
+            List<JsonNode> screens,
+            List<JsonNode> dataImports
+    ) {
         this.namespace = namespace;
         this.dslVersion = dslVersion;
         this.version = version;
@@ -570,6 +611,7 @@ public final class CompiledModel {
         this.agentAccess = agentAccess;
         this.experiences = experiences == null ? List.of() : List.copyOf(experiences);
         this.screens = screens == null ? List.of() : List.copyOf(screens);
+        this.dataImports = dataImports == null ? List.of() : List.copyOf(dataImports);
     }
 
     /** FORM P5-T1: the model's {@code experiences[]} as authored (opaque JSON objects, never null). The
@@ -581,6 +623,12 @@ public final class CompiledModel {
     /** FORM P5-T1: the model's {@code screens[]} as authored (opaque JSON objects, never null). */
     public List<JsonNode> getScreens() {
         return screens;
+    }
+
+    /** DATA-IMPORT: the model's {@code dataImports[]} as authored (opaque JSON objects, never null); the runtime
+     *  import engine ({@code com.finalexec.dataimport}) reads them. See {@code ModelAst#getDataImports()}. */
+    public List<JsonNode> getDataImports() {
+        return dataImports;
     }
 
     public String getNamespace() { return namespace; }
