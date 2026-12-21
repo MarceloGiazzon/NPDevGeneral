@@ -12,9 +12,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 CLI_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CLI_DIR))
+import npdev_pack_evidence as evidence  # noqa: E402
 import npdev_pack_populate as pop  # noqa: E402
 
 URL = "http://127.0.0.1:18080"
@@ -189,9 +191,11 @@ class PopulateTest(unittest.TestCase):
         self.run.mkdir()
         self.store = {"/api/leads": 2, "/api/notes": 0, "/api/reports": 5}   # the fake app: rows per route
         self.calls = []
+        self.reads = []         # every read-back the rung made: (key, path)
+        self.can_read = None    # (key, path) -> bool: who may read which row back; None = nobody (the old behaviour)
 
     # the fake Mockuper: writes what a real run leaves behind and changes the fake app accordingly
-    def runner(self, code=0, made=None, stderr="", lie=False, stranger=False, quiet=False):
+    def runner(self, code=0, made=None, stderr="", lie=False, stranger=False, quiet=False, urls=False):
         made = made if made is not None else {"Lead": ("/api/leads", ["rep1", "rep1", "mgr"]), "Note": ("/api/notes", ["mgr"])}
 
         def run(args, env, cwd, timeout):
@@ -205,7 +209,8 @@ class PopulateTest(unittest.TestCase):
                     for i, owner in enumerate(owners):
                         owner = "ghost" if stranger else owner
                         requests.append({"table": table, "method": "POST", "path": path, "body": {"n": i}, "as": owner})
-                        created.append({"table": table, "local_key": [i], "remote_id": f"{table}-{i}", "delete": None, "as": owner})
+                        item = f"{path.rstrip('/')}/item-{i}" if urls else None   # what Mockuper records as the row's own URL
+                        created.append({"table": table, "local_key": [i], "remote_id": f"{table}-{i}", "delete": item, "as": owner})
                     route = path.rstrip("/")   # the app has ONE route however the config spells it
                     if not lie and self.store[route] is not None:
                         self.store[route] += len(owners)
@@ -218,7 +223,11 @@ class PopulateTest(unittest.TestCase):
         return pop.populate(self.demo, self.run, url, dict(KEYS),
                             fetch=fetch or (lambda base, key: json.dumps(API_DOCS).encode("utf-8")),
                             count=lambda base, key, path: self.store.get(path),
-                            runner=runner or self.runner(), environ=ENVIRON, **extra)
+                            read=self.read_back, runner=runner or self.runner(), environ=ENVIRON, **extra)
+
+    def read_back(self, base, key, path):
+        self.reads.append((key, path))
+        return bool(self.can_read and self.can_read(key, path))
 
     def files_text(self):
         return {p.name: p.read_text(encoding="utf-8", errors="ignore") for p in self.run.rglob("*") if p.is_file()}
@@ -366,6 +375,222 @@ class PopulateTest(unittest.TestCase):
         self.assertIn("1 note(s)", result["detail"])
         self.assertTrue(any("/api/leads: the reader sees 1 new row(s) of the 3 created" in line for line in result["feedback"]))
 
+    # ---- an owner-scoped route: the reader cannot count it, the authors can read their rows back (ratings, REG: populate rung) ----
+
+    def hidden_leads(self, owners=("rep1", "rep1", "mgr"), **kw):
+        """A run whose only table lives on a route the reader's count never sees grow (an owner-scoped read rule)."""
+        return self.runner(made={"Lead": ("/api/leads", list(owners))}, lie=True, **kw)
+
+    def test_an_owner_scoped_route_is_proved_by_reading_the_rows_back_as_the_identity_that_created_them(self):
+        self.can_read = lambda key, path: True
+        result = self.go(runner=self.hidden_leads(urls=True))
+        self.assertEqual(result["result"], "pass", result)
+        self.assertIn("1 note(s)", result["detail"])
+        summary = json.loads((self.run / "populate" / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["countsConfirmed"], 1)
+        self.assertEqual(summary["countsChecked"]["/api/leads"], {"table": "Lead", "before": 2, "after": 2, "created": 3, "readBack": 3})
+        self.assertTrue(any("read back one by one by the identity that created them" in line for line in result["feedback"]), result["feedback"])
+        # each row is read with the key of ITS creator, at the row's own URL; the sample takes one row of every creator in turn
+        self.assertEqual(self.reads, [(KEYS["demo-rep1"], "/api/leads/item-0"), (KEYS["demo-mgr"], "/api/leads/item-2"),
+                                      (KEYS["demo-rep1"], "/api/leads/item-1")])
+        self.assertIn("so 3 of them were read back one by one", " ".join(result["feedback"]))
+
+    def test_without_a_recorded_url_the_row_is_read_at_route_slash_remote_id(self):
+        self.can_read = lambda key, path: True
+        self.go(runner=self.hidden_leads(owners=("rep1",)))
+        self.assertEqual(self.reads, [(KEYS["demo-rep1"], "/api/leads/Lead-0")])
+
+    def test_one_row_that_cannot_be_read_back_proves_nothing_and_the_rung_stays_skipped(self):
+        self.can_read = lambda key, path: not path.endswith("item-1")
+        result = self.go(runner=self.hidden_leads(urls=True))
+        self.assertEqual(result["result"], "skipped")
+        self.assertIn("did not confirm", result["detail"])
+        self.assertIn("a read rule may hide the rest", result["feedback"][0])
+        summary = json.loads((self.run / "populate" / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["countsConfirmed"], 0)
+        self.assertNotIn("readBack", summary["countsChecked"]["/api/leads"])
+
+    def test_only_the_first_rows_of_a_route_are_read_back(self):
+        self.can_read = lambda key, path: True
+        self.go(runner=self.hidden_leads(owners=("rep1",) * 5, urls=True))
+        self.assertEqual(len(self.reads), pop.READ_BACK_SAMPLE)
+        self.assertEqual([path for _, path in self.reads], ["/api/leads/item-0", "/api/leads/item-1", "/api/leads/item-2"])
+
+    def test_nothing_is_read_back_when_the_count_already_proves_the_rows(self):
+        self.can_read = lambda key, path: True
+        self.assertEqual(self.go()["result"], "pass")
+        self.assertEqual(self.reads, [])
+
+    def test_a_row_with_no_creator_or_no_key_cannot_be_read_back(self):
+        self.can_read = lambda key, path: True
+        result = self.go(runner=self.hidden_leads(owners=(None,)))   # the run recorded no identity for the row
+        self.assertEqual(result["result"], "skipped")
+        self.assertEqual(self.reads, [])
+
+    def test_no_time_left_stops_the_read_backs_and_proves_nothing(self):
+        from unittest import mock
+        clock = [1000.0]
+
+        def slow(key, path):
+            clock[0] += 1000   # the first read burns the whole count budget
+            return True
+        self.can_read = slow
+        with mock.patch.object(pop.time, "monotonic", lambda: clock[0]):
+            result = self.go(runner=self.hidden_leads(urls=True))
+        self.assertEqual(result["result"], "skipped")
+        self.assertEqual(len(self.reads), 1)
+
+    def test_a_read_back_never_leaves_a_key_in_a_file(self):
+        self.can_read = lambda key, path: True
+        self.go(runner=self.hidden_leads(urls=True))
+        for name, text in self.files_text().items():
+            for key in KEYS.values():
+                self.assertNotIn(key, text, name)
+
+    def test_a_route_the_config_spells_with_a_trailing_slash_is_still_read_back(self):
+        self.can_read = lambda key, path: True
+        result = self.go(runner=self.runner(made={"Lead": ("/api/leads/", ["rep1", "mgr"])}, lie=True, urls=True))
+        self.assertEqual(result["result"], "pass", result)
+        self.assertEqual(len(self.reads), 2)
+
+    def test_readback_records_how_many_rows_were_read_not_how_many_were_created(self):
+        self.can_read = lambda key, path: True
+        self.go(runner=self.hidden_leads(owners=("rep1",) * 5, urls=True))
+        summary = json.loads((self.run / "populate" / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["countsChecked"]["/api/leads"]["created"], 5)
+        self.assertEqual(summary["countsChecked"]["/api/leads"]["readBack"], pop.READ_BACK_SAMPLE)
+
+    def test_only_the_rows_of_the_hidden_route_are_read_back(self):
+        self.can_read = lambda key, path: True
+        original = self.runner(made={"Note": ("/api/notes", ["mgr", "mgr"]), "Lead": ("/api/leads", ["rep1", "rep1", "mgr"])}, urls=True)
+
+        def hide_leads(args, env, cwd, timeout):
+            out = original(args, env, cwd, timeout)
+            self.store["/api/leads"] -= 3   # the notes are counted fine; the leads are hidden from the reader
+            return out
+        result = self.go(runner=hide_leads)
+        self.assertEqual(result["result"], "pass", result)
+        self.assertTrue(self.reads)
+        self.assertTrue(all(path.startswith("/api/leads/") for _, path in self.reads), self.reads)
+
+    def test_the_sample_meets_every_creator_before_it_meets_one_twice(self):
+        self.can_read = lambda key, path: True
+        self.go(runner=self.hidden_leads(owners=("rep1", "rep1", "rep1", "rep1", "mgr"), urls=True))
+        self.assertIn(KEYS["demo-mgr"], [key for key, _ in self.reads])
+        self.assertEqual(len(self.reads), pop.READ_BACK_SAMPLE)
+
+    def test_a_sample_smaller_than_it_should_be_because_rows_have_no_creator_proves_nothing(self):
+        self.can_read = lambda key, path: True
+        # 5 rows, 4 of them with no recorded creator: one readable row must not turn the whole route green
+        result = self.go(runner=self.hidden_leads(owners=(None, None, None, None, "rep1"), urls=True))
+        self.assertEqual(result["result"], "skipped")
+        self.assertEqual(self.reads, [])
+
+    def test_slow_read_backs_never_starve_the_counts_of_the_other_routes(self):
+        from unittest import mock
+        clock = [1000.0]
+
+        def slow(key, path):
+            clock[0] += 1000   # every read burns the whole budget
+            return True
+        self.can_read = slow
+        made = {"Lead": ("/api/leads", ["rep1", "rep1"]), "Note": ("/api/notes", ["mgr", "mgr"])}
+        with mock.patch.object(pop.time, "monotonic", lambda: clock[0]):
+            self.go(runner=self.runner(made=made, lie=True, urls=True))
+        summary = json.loads((self.run / "populate" / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["countsUnchecked"], [])           # both counts were read before any read-back started
+        self.assertEqual(sorted(summary["countsChecked"]), ["/api/leads", "/api/notes"])
+
+    def test_a_failed_read_back_names_the_row_that_was_not_returned(self):
+        self.can_read = lambda key, path: not path.endswith("item-1")
+        result = self.go(runner=self.hidden_leads(urls=True))
+        self.assertIn("reading a row back as its own author at /api/leads/item-1 did not return the row either", result["feedback"][0])
+
+    def test_once_the_read_budget_is_spent_no_other_route_is_read_at_all(self):
+        clock = [1000.0]
+
+        def slow(key, path):
+            clock[0] += 1000   # the first read burns the whole read budget
+            return True
+        self.can_read = slow
+        made = {"Lead": ("/api/leads", ["rep1"]), "Note": ("/api/notes", ["mgr"])}
+        with mock.patch.object(pop.time, "monotonic", lambda: clock[0]):
+            result = self.go(runner=self.runner(made=made, lie=True, urls=True))
+        self.assertEqual(len(self.reads), 1, self.reads)           # /api/leads only: the budget is checked BEFORE a read, never after
+        self.assertEqual(result["result"], "pass", result)         # the first route was proved by its single read
+
+    def test_slow_counts_do_not_eat_the_read_backs_budget(self):
+        clock = [1000.0]
+
+        class Slow(dict):
+            def get(self, k, d=None):
+                clock[0] += 30   # every count read takes 30 s: the counts together outlast their own 45 s budget
+                return super().get(k, d)
+        self.store = Slow(self.store)
+        self.can_read = lambda key, path: True
+        made = {"Lead": ("/api/leads", ["rep1"]), "Note": ("/api/notes", ["mgr"])}
+        with mock.patch.object(pop.time, "monotonic", lambda: clock[0]):
+            result = self.go(runner=self.runner(made=made, lie=True, urls=True))
+        self.assertEqual(result["result"], "pass", result)
+        self.assertEqual(len(self.reads), 2, self.reads)           # the read-backs started a budget of their own AFTER the last count
+
+    def test_the_sample_meets_every_table_of_a_shared_route(self):
+        self.can_read = lambda key, path: True
+        made = {"Lead": ("/api/leads", ["rep1"] * 4), "Note": ("/api/leads", ["rep1"] * 2)}   # two tables, one route, one creator
+        self.go(runner=self.runner(made=made, lie=True))
+        self.assertTrue(any("Note-" in path for _, path in self.reads), self.reads)
+
+    def test_a_plus_in_a_recorded_query_is_not_turned_into_a_percent_2b(self):
+        url = "/r/a:b@c?x=a+b,c;d"
+        self.assertEqual(pop._item_path("/r", {"delete": url}), url)
+
+    def test_the_default_read_is_a_get_that_must_answer_200(self):
+        from unittest import mock
+        import npdev_pack_probe
+        with mock.patch.object(npdev_pack_probe, "http_call", return_value=(200, {"id": "1"})) as call:
+            self.assertTrue(pop.default_read(URL, "k", "/api/leads/1"))
+            call.assert_called_once_with(URL, "k", "GET", "/api/leads/1", None)
+        with mock.patch.object(npdev_pack_probe, "http_call", return_value=(404, {"id": "1"})):
+            self.assertFalse(pop.default_read(URL, "k", "/api/leads/1"))
+        # a 200 that carries no row (an empty body, a list: some other route answering) proves nothing
+        page = {"content": [], "totalElements": 0, "page": 0}   # a list route answering a query with an empty page
+        for payload in ({}, [], [{"id": "1"}], None, "ok", page):
+            with mock.patch.object(npdev_pack_probe, "http_call", return_value=(200, payload)):
+                self.assertFalse(pop.default_read(URL, "k", "/api/leads/1"), payload)
+
+    def test_a_url_the_client_cannot_send_or_a_dropped_connection_is_no_row_and_never_an_exception(self):
+        from unittest import mock
+        import http.client
+        import npdev_pack_probe
+        for error in (OSError("refused"), http.client.InvalidURL("URL can't contain control characters"),
+                      http.client.BadStatusLine("x"), UnicodeEncodeError("ascii", "é", 0, 1, "ordinal not in range")):
+            with mock.patch.object(npdev_pack_probe, "http_call", side_effect=error):
+                self.assertFalse(pop.default_read(URL, "k", "/api/leads/Rua Nova 1é"), error)
+
+    def test_a_reader_that_raises_proves_nothing_and_the_rung_still_writes_its_evidence(self):
+        def boom(key, path):
+            raise RuntimeError("the app went away")
+        self.can_read = boom
+        result = self.go(runner=self.hidden_leads(urls=True))
+        self.assertEqual(result["result"], "skipped")
+        self.assertTrue((self.run / "populate" / "summary.json").is_file())
+
+    def test_the_row_url_is_the_recorded_one_only_when_it_is_a_local_path(self):
+        self.assertEqual(pop._item_path("/api/x/", {"delete": "/api/x/9", "remote_id": "1"}), "/api/x/9")
+        self.assertEqual(pop._item_path("/api/x/", {"delete": "http://evil.example/9", "remote_id": "a b"}), "/api/x/a%20b")
+        self.assertEqual(pop._item_path("/api/x", {"delete": None, "remote_id": 7}), "/api/x/7")
+        self.assertIsNone(pop._item_path("/api/x", {"delete": None, "remote_id": ""}))
+        self.assertIsNone(pop._item_path("/api/x", {"delete": None, "remote_id": True}))
+        self.assertIsNone(pop._item_path("/api/x", {}))
+        # Mockuper puts raw values in a path: a space or an accent is encoded here, an existing %XX is kept
+        self.assertEqual(pop._item_path("/r", {"delete": "/r/Rua Nova 1é"}), "/r/Rua%20Nova%201%C3%A9")
+        self.assertEqual(pop._item_path("/r", {"delete": "/r/a%20b?x=1&y=2"}), "/r/a%20b?x=1&y=2")
+        # a relative url, or one that names another host inside it, is not trusted: the row is read at route/remote_id
+        self.assertEqual(pop._item_path("/api/x", {"delete": "api/x/9", "remote_id": "9"}), "/api/x/9")
+        self.assertEqual(pop._item_path("/api/x", {"delete": "/go?next=http://e.example/9", "remote_id": 1}), "/api/x/1")
+        # a slash inside an id must not become a path step
+        self.assertEqual(pop._item_path("/api/x", {"remote_id": "a/../b"}), "/api/x/a%2F..%2Fb")
+
     def test_more_new_rows_than_created_is_a_note_not_a_failure(self):
         store = self.store
         original = self.runner()
@@ -417,6 +642,34 @@ class PopulateTest(unittest.TestCase):
     def test_only_routes_that_can_be_created_and_listed_are_counted(self):
         self.assertEqual(pop.creatable_paths(API_DOCS), ["/api/leads", "/api/notes"])
         self.assertEqual(pop.creatable_paths({}), [])
+
+
+
+class EvidencePageTest(unittest.TestCase):
+    """The page the workshop writes (and the public pack pages reuse) for the demo's counts."""
+
+    def page(self, counts):
+        demo = {"line": "12 row(s) in 2 table(s) by 1 identity, 0 refusals", "countsChecked": counts, "byIdentity": {"user": 12}}
+        return evidence.render("ratings", "1.0.1", "20261221-000000", "d", {"status": "populated", "steps": []}, [], None, [], [],
+                               {"rung": "populated", "line": "x", "warnings": []}, demo)
+
+    def test_a_route_proved_by_reading_rows_back_is_ok_and_says_how(self):
+        html = self.page({"/api/r": {"table": "Rating", "before": 0, "after": 0, "created": 10, "readBack": 3}})
+        self.assertIn("<td class=ok>0 <span class=muted>(a read rule hides the rest; 3 row(s) read back by their author)</span></td>", html)
+
+    def test_a_route_whose_count_grew_by_less_and_was_not_read_back_stays_bad(self):
+        html = self.page({"/api/q": {"table": "Q", "before": 0, "after": 1, "created": 2}})
+        self.assertIn("<td class=bad>1</td>", html)
+        self.assertNotIn("read back", html)
+
+    def test_a_read_back_of_zero_rows_or_a_boolean_is_not_a_proof(self):
+        for value in (0, True, None, "3"):
+            html = self.page({"/api/q": {"table": "Q", "before": 0, "after": 1, "created": 2, "readBack": value}})
+            self.assertIn("<td class=bad>1</td>", html, value)
+
+    def test_a_route_whose_count_grew_by_exactly_what_was_created_is_ok_with_no_note(self):
+        html = self.page({"/api/q": {"table": "Q", "before": 2, "after": 5, "created": 3}})
+        self.assertIn("<td class=ok>5</td>", html)
 
 
 if __name__ == "__main__":

@@ -292,9 +292,14 @@ def render(pack_id: str, version: str, stamp: str, description: str, verdict: di
         by_identity = demo.get("byIdentity") or {}
         out.append("<table><tr><th>route</th><th>table</th><th>created</th><th>count before</th><th>count after</th></tr>")
         for path, row in sorted(counts.items()):
-            ok = row["after"] - row["before"] == row["created"]
+            # an owner-scoped route shows the reader less than was created: it counts as proved when a sample of its rows was read
+            # back one by one by the identity that created each (summary.json `readBack` = how many)
+            back = row.get("readBack")
+            read_back = isinstance(back, int) and not isinstance(back, bool) and back > 0
+            ok = row["after"] - row["before"] == row["created"] or read_back
+            note = f" <span class=muted>(a read rule hides the rest; {_e(back)} row(s) read back by their author)</span>" if read_back else ""
             out.append(f"<tr><td><code>{_e(path)}</code></td><td>{_e(row['table'])}</td><td>{_e(row['created'])}</td>"
-                       f"<td>{_e(row['before'])}</td><td class={'ok' if ok else 'bad'}>{_e(row['after'])}</td></tr>")
+                       f"<td>{_e(row['before'])}</td><td class={'ok' if ok else 'bad'}>{_e(row['after'])}{note}</td></tr>")
         out.append("</table>")
         if by_identity:
             out.append("<p class=muted>Rows created per identity: " + ", ".join(f"{_e(k)} {_e(v)}" for k, v in sorted(by_identity.items())) + "</p>")

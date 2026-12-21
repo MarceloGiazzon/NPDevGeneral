@@ -37,7 +37,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 DEMO_DIR = "demo"
 IDENTITIES_FILE = "identities.json"
@@ -51,6 +51,7 @@ PART_SECONDS = 10             # a meta-pack replays one part per member in ONE r
 MAX_REPLAY_SECONDS = 600      # a META-pack (many parts) may take up to 10 minutes. Owner decision 2026-12-16 (it was 290, the 5-minute rule): farm-management,
                               # pet-care-network, small-business-erp and app-clinic-suite (30-47 members) did not fit. A single pack stays at BUDGET_SECONDS.
 COUNT_BUDGET_SECONDS = 45     # for ALL the count reads before the load, and again for those after it
+READ_BACK_SAMPLE = 3          # rows per route read back one by one as their author when the reader's count cannot see them
 ENV_COMMAND = "NPDEV_MOCKUPER_CMD"
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "NPDevContract" / "schemas" / "pack-workshop" / "demo.schema.json"
@@ -187,6 +188,32 @@ def default_count(base_url: str, key: str, path: str) -> int | None:
     return npdev_pack_probe._row_count(payload) if status == 200 else None
 
 
+def default_read(base_url: str, key: str, path: str) -> bool:
+    """True when GET <path> answers 200 to `key` with a row (a non-empty JSON object that is not a page of a list): one created row,
+    read back by an identity the pack lets see it. A URL the client cannot even send (a space, an accent: InvalidURL,
+    UnicodeEncodeError) is no row either."""
+    import http.client
+    import npdev_pack_probe
+    try:
+        status, payload = npdev_pack_probe.http_call(base_url, key, "GET", path, None)
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    # a list route that answers a query (`?id=7`) with an empty page is a non-empty object too, but it is not the row
+    return status == 200 and isinstance(payload, dict) and bool(payload) and npdev_pack_probe._row_count(payload) is None
+
+
+def _item_path(route: str, row: dict) -> str | None:
+    """Where one created row lives: the `delete` path Mockuper recorded (it is the row's own URL), else <route>/<remote_id>.
+    Mockuper does not URL-encode the values it puts in a path, so the recorded one is encoded here (existing %XX stay)."""
+    given = row.get("delete")
+    if isinstance(given, str) and given.startswith("/") and "://" not in given:
+        return quote(given, safe="/%?&=:@+,;~")
+    remote = row.get("remote_id")
+    if isinstance(remote, (str, int)) and not isinstance(remote, bool) and str(remote).strip():
+        return f"{route.rstrip('/')}/{quote(str(remote), safe='')}"
+    return None
+
+
 def _kill_tree(proc: subprocess.Popen) -> None:
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
@@ -298,10 +325,11 @@ def _result(result: str, detail: str, feedback: list[str] | None = None, evidenc
 
 
 def populate(demo: dict, run: Path, base_url: str, keys: dict[str, str], *, fetch=None, count=None, runner=None,
-             environ=None, which=shutil.which) -> dict:
+             environ=None, which=shutil.which, read=None) -> dict:
     """Climb the rung against the booted app. Returns {"result": pass|fail|skipped, "detail", "feedback", "evidence"}.
     Never raises for anything the machine or the demo can cause."""
     fetch, count, runner = fetch or default_fetch, count or default_count, runner or default_runner
+    read = read or default_read
     host = urlparse(base_url).hostname
     if host not in LOCAL_HOSTS:
         return _result("skipped", f"refusing to send demo data to {host!r}: only the throwaway app on this machine is ever filled")
@@ -380,6 +408,9 @@ def populate(demo: dict, run: Path, base_url: str, keys: dict[str, str], *, fetc
         if row.get("as"):
             per_identity[row["as"]] = per_identity.get(row["as"], 0) + 1
     table_path = {r["table"]: r["path"] for r in requests if r.get("method") == "POST" and r.get("table") and r.get("path")}
+    rows_by_route: dict[str, list[dict]] = {}
+    for row in created:
+        rows_by_route.setdefault(_norm(table_path.get(row["table"], "")), []).append(row)
     declared = {i["name"] for i in demo["identities"]}
     strangers = sorted(set(per_identity) - declared)
     problems: list[tuple[str, str]] = []   # (what the verdict says, the line for the author)
@@ -398,6 +429,40 @@ def populate(demo: dict, run: Path, base_url: str, keys: dict[str, str], *, fetc
         made_by_route[key] = made_by_route.get(key, 0) + made
         tables_by_route.setdefault(key, []).append(table)
     deadline = time.monotonic() + COUNT_BUDGET_SECONDS
+
+    def read_back(key: str) -> tuple[int, str | None]:
+        """(rows read back, the path that did not answer a row). The rows of this route are read one by one by the identity that
+        created each. The sample is READ_BACK_SAMPLE rows taken in turn from every (table, creator) group, so each identity and table
+        that wrote to the route is met before any is met twice. No proof (0 rows) when ONE read does not answer a row, when the sample is
+        smaller than min(rows, READ_BACK_SAMPLE) (a row with no creator or no key cannot be read back), or when time runs out."""
+        rows = rows_by_route.get(key, [])
+        groups: dict[tuple, list[tuple[str, str]]] = {}
+        for row in rows:
+            who = keys.get(user_name(row["as"])) if isinstance(row.get("as"), str) else None
+            path = _item_path(routes[key], row)
+            if who and path:
+                groups.setdefault((row.get("table"), row["as"]), []).append((who, path))
+        sample: list[tuple[str, str]] = []
+        queues = list(groups.values())
+        while queues and len(sample) < READ_BACK_SAMPLE:
+            for queue in queues:
+                if len(sample) < READ_BACK_SAMPLE:
+                    sample.append(queue.pop(0))
+            queues = [queue for queue in queues if queue]
+        if len(sample) < min(len(rows), READ_BACK_SAMPLE):
+            return 0, None
+        for who, path in sample:
+            if time.monotonic() >= read_deadline:
+                return 0, None
+            try:
+                answered = read(base_url, who, path)
+            except Exception:   # a reader that cannot even ask proves nothing; it must never lose the rung's evidence
+                answered = False
+            if not answered:
+                return 0, path
+        return len(sample), None
+
+    short: list[tuple[str, int, int, str]] = []   # routes whose count grew by less than was created: (route key, growth, made, tables)
     for key, made in sorted(made_by_route.items()):
         names = ", ".join(tables_by_route[key])
         after = timed_count(routes[key])
@@ -408,13 +473,26 @@ def populate(demo: dict, run: Path, base_url: str, keys: dict[str, str], *, fetc
         checked[routes[key]] = {"table": names, "before": before[key], "after": after, "created": made}
         # The reader goes through the SAME access rules as everyone (ADMIN is not a row-level bypass), so a route whose read rule
         # is owner-scoped may show it less than was created, and a flow or trigger may add rows of its own. Growth of at least
-        # `made` PROVES the rows were stored; less than that proves nothing either way, so it is a note, never a rejection.
+        # `made` PROVES the rows were stored; less than that proves nothing either way, so it is a note, never a rejection. A route
+        # the reader cannot see at all (an owner-scoped read rule: ratings) is then proved the other way round, once every count is
+        # in: a sample of its rows is read back one by one, each as the identity that created it, and the app must return every one.
         if growth >= made:
             confirmed += 1
             if growth > made:
                 notes.append(f"{routes[key]}: the app shows {growth - made} more new row(s) of {names} than Mockuper created (a flow or trigger of the pack)")
         else:
-            notes.append(f"{routes[key]}: the reader sees {growth} new row(s) of the {made} created for {names} (a read rule may hide the rest)")
+            short.append((key, growth, made, names))
+    read_deadline = time.monotonic() + COUNT_BUDGET_SECONDS   # the read-backs get a budget of their own, once every count is in
+    for key, growth, made, names in short:
+        proved, refused = read_back(key)
+        if proved:
+            confirmed += 1
+            checked[routes[key]]["readBack"] = proved
+            notes.append(f"{routes[key]}: the reader sees {growth} new row(s) of the {made} created for {names} (a read rule hides the rest), "
+                         f"so {proved} of them were read back one by one by the identity that created them, and the app returned each")
+        else:
+            why = f"; reading a row back as its own author at {refused} did not return the row either" if refused else ""
+            notes.append(f"{routes[key]}: the reader sees {growth} new row(s) of the {made} created for {names} (a read rule may hide the rest{why})")
     if strangers:
         problems.append((f"Mockuper created rows as {strangers}, which demo/{IDENTITIES_FILE} does not declare",
                          f"demo/{IDENTITIES_FILE} - Mockuper created rows as {strangers}, names this file does not declare - make "
