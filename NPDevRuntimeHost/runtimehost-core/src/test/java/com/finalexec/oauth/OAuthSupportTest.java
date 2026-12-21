@@ -65,6 +65,33 @@ class OAuthSupportTest {
     }
 
     @Test
+    void aRejectedNonBlankUrlIsWarnedAboutWithoutLoggingItAndAcceptedOrBlankOnesAreSilent() {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(PublicBaseUrl.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> events =
+                new ch.qos.logback.core.read.ListAppender<>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            new PublicBaseUrl(null);
+            new PublicBaseUrl("");
+            new PublicBaseUrl("   ");
+            new PublicBaseUrl("https://rides.example.com");
+            assertEquals(0, events.list.size(), "blank or valid values must not warn");
+
+            new PublicBaseUrl("https://user:secretpw@rides.example.com");
+            assertEquals(1, events.list.size());
+            String message = events.list.get(0).getFormattedMessage();
+            assertEquals(ch.qos.logback.classic.Level.WARN, events.list.get(0).getLevel());
+            assertTrue(message.contains("NPDEV_PUBLIC_BASE_URL") && message.contains("B38"), message);
+            assertFalse(message.contains("secretpw") || message.contains("rides.example.com"),
+                    "the rejected value must not be logged: " + message);
+        } finally {
+            logger.detachAppender(events);
+        }
+    }
+
+    @Test
     void theChallengeUrlPointsAtThePathSuffixedProtectedResourceDocument() {
         assertEquals("https://rides.example.com/.well-known/oauth-protected-resource/api/mcp",
                 PublicBaseUrl.resourceMetadataUrl("https://rides.example.com"));

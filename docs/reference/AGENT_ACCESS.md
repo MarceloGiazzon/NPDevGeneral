@@ -185,11 +185,12 @@ With OAuth there is no token to copy. The app is its own authorization server fo
 person who adds the connector signs in to the app, and Claude then acts as that person. It needs
 `auth.mode: jwt` and the identity pack.
 
-The app must really *run* in JWT mode. `"defaults": { "auth.mode": "jwt" }` in `config.json` is not
-enough on the `dev` Spring profile, because `application-dev.yml` sets `apikey` and wins. Start the
-app with `NPDEV_AUTH_MODE=jwt` plus the JWT key paths, or use a profile that sets them (the
-Pigmentampas and WmsOffice profiles are the ready examples). In API-key mode `/api/mcp` answers
-`401 missing_api_key` and never sends the OAuth challenge.
+The app must really *run* in JWT mode: `"defaults": { "auth.mode": "jwt" }` in `config.json` does it on
+every Spring profile, and the app also needs the JWT key paths (`NPDEV_AUTH_JWT_PUBLIC_KEY_PATH` and
+`NPDEV_AUTH_JWT_PRIVATE_KEY_PATH`, or a profile that sets them; the Pigmentampas and WmsOffice
+profiles are the ready examples). Before 2026-12-21 the `dev` and `prod` profiles pinned `apikey` and
+won over the config (gap V-8), so an app built earlier needs a regeneration. In API-key mode `/api/mcp`
+answers `401 missing_api_key` and never sends the OAuth challenge.
 
 ```json
 "agentAccess": { "channels": { "mcp": {

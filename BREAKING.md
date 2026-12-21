@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-21 - a model that sets `auth.mode: jwt` now really runs JWT on the `dev` and `prod` profiles (gap V-8)
+
+`application-dev.yml` and `application-prod.properties` pinned `npdev.auth.mode=apikey`, and Spring Boot ranks the generated `application-npdev-auth.properties` (imported by `application.yml`) below every profile file, so `"defaults": {"auth.mode": "jwt"}` was silently ignored on those profiles (found in the live Claude-surfaces proof; the `ride-hailing` and `journeys` harnesses worked around it with `NPDEV_AUTH_MODE=jwt`). Both pins are removed; a missing mode already means apikey in every consumer, so a model that chose nothing behaves as before. A model that did choose jwt and ran on dev or prod now needs the identity pack and the JWT key paths, as the other profiles always did. Guarded by `AuthModeProfilePrecedenceTest`.
+
 ## 2026-12-21 - the `inception` provider is gone; `fast` gains a fifth door (`fast-requesty`); Mistral leaves the free key slots
 
 Inception's API ends on 2026-12-28, so its provider and its three Mercury models are removed from the shipped catalogue, from `docs/AI_PROVIDERS.md`, from the seeder template `pack-seed-providers.template.yaml`, from `ai-keys-import.sample.json` and from `npdev_ai_keys.MOCKUPER_ENV_VARS` (an old key file's EMPTY `inception` slot is skipped; a filled one is refused as "retired"). `mistral` moves in that map to the "paid at the provider" group and out of the seeder's free slots in the sample file (the vault slot stays: Mistral is still in the catalogue, as paid). The `fast` chain is again five providers deep: the new preset `fast-requesty` (Requesty, `google/gemma-4-31b-it`, free for now, 200 requests a day) is its last fallback. Mockuper's own `providers.yaml` still lists both; that is for the owner to change. No codemod: pre-users.

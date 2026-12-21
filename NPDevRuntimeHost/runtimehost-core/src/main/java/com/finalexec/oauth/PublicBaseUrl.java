@@ -1,6 +1,8 @@
 package com.finalexec.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -23,10 +25,20 @@ public class PublicBaseUrl implements OAuthServerController.BaseUrl {
     /** The path of the MCP endpoint, which is also the {@code resource} identifier. */
     public static final String MCP_PATH = "/api/mcp";
 
+    private static final Logger LOG = LoggerFactory.getLogger(PublicBaseUrl.class);
+
     private final String configured;
 
     public PublicBaseUrl(@Value("${NPDEV_PUBLIC_BASE_URL:}") String configured) {
         this.configured = normalizeConfigured(configured);
+        if (this.configured == null && configured != null && !configured.isBlank()) {
+            // Owner decision 2026-12-21 (boundary B38): a rejected override must not be silent, because the
+            // fallback is the request's own Host header. The value is NOT logged: a malformed URL may carry
+            // credentials in its user-info part.
+            LOG.warn("NPDEV_PUBLIC_BASE_URL is set but is not an absolute http(s) URL with a host and no query, "
+                    + "fragment or user info; it is ignored and the OAuth and MCP discovery documents use the "
+                    + "request's own Host header instead (boundary B38)");
+        }
     }
 
     @Override

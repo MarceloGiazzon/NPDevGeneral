@@ -3450,8 +3450,8 @@
     },
     "428be656cc57": {
       "rule": "swallowed-security-exception",
-      "where": "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/oauth/PublicBaseUrl.java:72",
-      "why": "SURF-8: normalizeConfigured returns null for an NPDEV_PUBLIC_BASE_URL that is blank or not a valid absolute http(s) URL, and null means 'no usable override' -- the caller then derives the base from the request, exactly as the class javadoc says. It is not an allow/deny verdict and nothing is granted by it. KNOWN LIMIT, not hidden by this entry: a malformed override is silently ignored, so the app falls back to the request's own Host (the NPDEV_PUBLIC_BASE_URL Host-reflection question that is an open owner decision of the Claude surfaces plan); a startup WARN on a rejected non-blank value is the cheap remedy if the owner wants one. Triaged 2026-12-21."
+      "where": "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/oauth/PublicBaseUrl.java:84",
+      "why": "SURF-8: normalizeConfigured returns null for an NPDEV_PUBLIC_BASE_URL that is blank or not a valid absolute http(s) URL, and null means 'no usable override' -- the caller then derives the base from the request, exactly as the class javadoc says. It is not an allow/deny verdict and nothing is granted by it. KNOWN LIMIT, not hidden by this entry: a rejected override means the app falls back to the request's own Host (boundary B38, recorded 2026-12-21 by owner decision); the constructor now logs one WARNING when a non-blank value is rejected (the value itself is never logged). Triaged 2026-12-21."
     },
     "c4f5c88e60f7": {
       "rule": "swallowed-security-exception",

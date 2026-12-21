@@ -1,0 +1,17 @@
+id: B38
+title: "Without a valid NPDEV_PUBLIC_BASE_URL the app's public address is the request's own Host header (SURF-8)"
+codeLinked: false
+codeLinkedNote: >-
+  2026-12-21 (SURF-8, owner decision: record it as a boundary and warn at startup). POSTURAL -- a real limit
+  with nothing to hit: no request is refused, the public address is simply taken from the request.
+
+  The app's OAuth server and the 401 challenge of /api/mcp name the app's own origin in the issuer, the
+  discovery documents, the resource identifier and the WWW-Authenticate resource_metadata URL. That origin is
+  NPDEV_PUBLIC_BASE_URL when it is an absolute http(s) URL with a host and no query, fragment or user info;
+  otherwise it is the scheme, host and port of the request itself (PublicBaseUrl). So an app run without the
+  variable, or with a malformed one, publishes whatever Host a caller sent, and the token endpoint's resource
+  check compares against that same derived address, so it does not protect against it. The metadata
+  responses send Vary: Host so a cache keeps them apart. A non-blank value that is rejected now logs one
+  WARNING at startup (the value itself is not logged, a malformed URL can carry credentials).
+ref: "docs/ACCEPTED_BOUNDARIES.md#B38 -- ledger/items/SURF-8.yml"
+classification: POSTURAL
