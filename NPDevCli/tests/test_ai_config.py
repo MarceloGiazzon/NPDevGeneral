@@ -90,10 +90,20 @@ class ShippedCatalogueTests(unittest.TestCase):
             self.assertTrue(provider["trainsOnPrompts"] in (True, False, "unknown"), provider["id"])
             if provider["kind"] == "local":
                 self.assertIs(provider["trainsOnPrompts"], False, provider["id"])
-        # the two free tiers whose own terms say they use prompts (Google's free tier, Mistral's Experiment plan)
+        # the free tiers whose own terms say they use prompts (Google's free tier, Kilo's free models)
         self.assertIs(config.trains_on_prompts("gemini"), True)
-        self.assertIs(config.trains_on_prompts("mistral"), True)
         self.assertIs(config.trains_on_prompts("kilo"), True)   # Kilo's /models marks every free model mayTrainOnYourPrompts (2026-12-07)
+
+    def test_mistral_has_no_free_api_tier_so_it_is_paid_unpriced_and_in_no_free_fallback_chain(self):
+        """Mistral's Free mode includes only Vibe usage: an API call answers HTTP 402 (code 2314). Owner, 2026-12-20: not used.
+        Paid means refused without an opt-in; an UNKNOWN price means a monthly cap refuses it instead of counting it as free;
+        and no preset of a free chain may send a call to it (every such call would be a wasted request)."""
+        config = aicfg.load(use_mine=False)
+        self.assertTrue(config.is_paid("mistral", "mistral-small-latest"))
+        self.assertEqual(config.price("mistral", "mistral-small-latest"), (None, None))
+        self.assertEqual(config.trains_on_prompts("mistral"), "unknown")
+        for name, preset in config.presets.items():
+            self.assertNotEqual(preset.get("provider"), "mistral", name)
 
     def test_kilo_is_called_only_through_its_rotating_free_alias_and_only_for_synthetic_data(self):
         """Kilo rotates its free ids without notice (one added on 2026-12-06 was gone a day later), so the catalogue ships the
@@ -158,7 +168,9 @@ class ShippedChainTests(unittest.TestCase):
         """The point of a chain is a quota each: two targets on one provider share the limit that just ran out."""
         providers = self.chain("fast")
         self.assertEqual(len(providers), len(set(providers)), providers)
-        self.assertGreaterEqual(len(providers), 5, providers)
+        # four doors since 2026-12-20: Mistral has no free API (HTTP 402 / code 2314) and left the chain, so a fifth
+        # free provider has to be found and verified before this number goes back up
+        self.assertGreaterEqual(len(providers), 4, providers)
 
     def test_the_deep_chain_has_a_second_door_to_the_same_strong_model(self):
         providers = self.chain("deep")

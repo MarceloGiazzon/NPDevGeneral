@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-20 - the shipped AI catalogue marks Mistral as PAID; the `fast-mistral` preset is gone
+
+Mistral's Free mode includes only Vibe usage and a chat-completions call answers HTTP 402 (code 2314) until pay-as-you-go credit or a paid plan exists, so `mistral` is now `kind: paid` (refused without a paid opt-in), its model price is unknown (`null`, so a monthly cap refuses it), `trainsOnPrompts` is `"unknown"`, the `fast-mistral` preset is removed and `fast` no longer falls back to it (`fast-or` is now the fourth free provider), and the seeder's `pack-seed-providers.template.yaml` no longer lists it. Mistral stays an `appVendor` like Anthropic. No codemod: pre-users. See `docs/AI_PROVIDERS.md`.
+
 ## 2026-12-20 - an AI call is paid by exactly ONE account: a profile with several users no longer pays for its role "in turn"
 
 `npdev_users.resolve_accounts` used to return every user of the profile that owns a role, and the AI client tried each preset with each of them, so a user past its quota handed the call to the next user. That is the key rotation the providers forbid (owner rule of 2026-12-08, widened 2026-12-20): it now raises `UserError` for a profile with more than one user, naming them and the way out (`NPDEV_AI_USER=<user>`, `npdev ai users use <user>` or `--account <user>`). Every real profile had one user, so nothing changes for them; the "every user of that profile pays for it in turn" sentence of the 2026-12 `npdev ai profiles` entry below no longer holds. See `docs/AI_PROVIDERS.md`, "One task, one account". No codemod: pre-users.

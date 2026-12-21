@@ -100,21 +100,6 @@ providers:
         trains_on_prompts: unknown
         checked_at: "2026-12-06"
 
-  - name: mistral
-    base_url: "https://api.mistral.ai/v1"
-    api_key_env: MISTRAL_API_KEY
-    models:
-      - id: mistral-small-latest
-        rpm: 1000000
-        tpm: 1000000000
-        rpd: 1000000000
-        tpd: 1000000000000
-        roles: [classifier, simples, medio]
-        priority: {classifier: 84, simples: 84, medio: 84}
-        cost: free
-        trains_on_prompts: true   # plano Experiment: os pedidos podem treinar os modelos (help.mistral.ai, 2026-12-06)
-        checked_at: "2026-12-06"
-
   - name: nvidia
     base_url: "https://integrate.api.nvidia.com/v1"
     api_key_env: NVIDIA_API_KEY

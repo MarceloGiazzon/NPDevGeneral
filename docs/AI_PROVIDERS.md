@@ -55,7 +55,6 @@ older than a month deserves a second look.
 | `groq` | free | yes | `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`, with per-minute and per-day token limits | yes |
 | `nvidia` | free | yes | the developer tier; a model that `/models` lists can still answer 404 for your account. A key needs a verified phone number, and the forum shows verification failing for several countries (help@build.nvidia.com does it by hand) | yes |
 | `openrouter` | free | yes | only model ids ending `:free` | yes |
-| `mistral` | free | yes | the Experiment plan, while no billing is attached. One verified phone number per plan, and Mistral says the requests may be used to train its models | yes |
 | `zai` | free | yes | GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash; an id not ending `-flash` is billed | yes |
 | `cohere` | free | yes | a trial key: 1,000 calls a month, and Cohere forbids production use of it | no |
 | `inception` | free | yes | a one-time grant of 100M tokens per new account (Mercury models), no card until it runs low. It may train on prompts unless the account turns off "Improve the model for everyone" | no |
@@ -64,7 +63,7 @@ older than a month deserves a second look.
 | `kilo` | free | no | one model, the alias `kilo-auto/free`, which Kilo itself rotates over its current free models (200 requests an hour per IP). Every free Kilo model may train on prompts, so it takes synthetic data only | no |
 | `freellmapi` | free | yes | a third-party gateway YOU run on `127.0.0.1:3001` that stacks several free tiers behind one local token; NPDev never installs, starts or detects it, and no shipped preset or binding uses it. Which provider answers is the gateway's choice, so it takes synthetic data only, and its route `auto` is never a fair arm of a benchmark. NPDev has not run it end to end (a pilot is planned) | no |
 | `ollama` | local | no | your own machine | yes |
-| `anthropic`, `openai`, `cerebras` | paid | yes | nothing: a paid opt-in is needed. Cerebras ended its free tier in July 2026 (a one-time $5 credit, with a card, valid 30 days) | yes |
+| `anthropic`, `openai`, `cerebras`, `mistral` | paid | yes | nothing: a paid opt-in is needed. Cerebras ended its free tier in July 2026 (a one-time $5 credit, with a card, valid 30 days). Mistral has no free API: its Free mode includes only Vibe usage, and an API call answers HTTP 402 (code 2314, "You need a subscription to access this API") until pay-as-you-go credit or a paid plan exists; the old Experiment plan is no longer documented (checked 2026-12-20). NPDev does not use Mistral (owner, 2026-12-20) | yes |
 | `deepseek` | paid | yes | nothing | no |
 
 A provider that needs no key (`kilo`) is never in a shipped binding or fallback chain: a prompt leaves your machine
@@ -81,7 +80,7 @@ rate-limit headers would be waited out for about 15 minutes.
 ### Does the provider train on your prompts?
 
 Every provider in the catalogue carries `trainsOnPrompts`: `true` when its own terms say it uses prompts (Google's free
-tier, Mistral's Experiment plan and Kilo's free models: Kilo's own model list marks every free model
+tier and Kilo's free models: Kilo's own model list marks every free model
 `mayTrainOnYourPrompts`), `false` when they say it does not (the paid Anthropic and OpenAI APIs, and anything
 on your own machine), and `"unknown"` when NPDev has not read a clear answer. **Treat `"unknown"` as `true`.** A
 provider you add yourself and leave without the field is `"unknown"`, except a local one, which is `false`. The Manager
