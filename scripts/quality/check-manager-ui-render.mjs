@@ -1171,7 +1171,7 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
   const toggleText = () => page.$eval("#providers-paid-toggle", (b) => b.textContent.trim()).catch(() => null);
   const mainRows = await rowIds();
   check("AI providers: paid providers you have no key for are hidden by default, and one button says how many",
-    !mainRows.includes("cerebras") && !mainRows.includes("openai") && mainRows.includes("gemini") && (await toggleText()) === "Show paid providers (4)",
+    !mainRows.includes("cerebras") && !mainRows.includes("openai") && mainRows.includes("gemini") && (await toggleText()) === "Show paid providers (5)",
     `${mainRows.join(",")} / ${await toggleText()}`);
   await pick("pack-builder");
   const packRows = [await badge("gemini"), await badge("groq"), await badge("nvidia")];
@@ -1185,30 +1185,30 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
     }), "");
   const ordered = await rowIds();
   check("AI providers: providers that already have a key come first, then the free ones, paid ones still hidden",
-    ordered.join(",") === "gemini,groq,mistral,nvidia,openrouter" && (await toggleText()) === "Show paid providers (4)", ordered.join(","));
+    ordered.join(",") === "gemini,groq,nvidia,openrouter" && (await toggleText()) === "Show paid providers (5)", ordered.join(","));
   const formOptions = await page.$$eval("#providers-form-id option", (o) => o.map((x) => x.value));
   const formStart = await page.$eval("#providers-form-id", (s) => s.value);
   check("AI providers: the key form lists providers in the same order and starts on a free one, never on a paid one",
-    formOptions.join(",").startsWith("gemini,groq,mistral,nvidia,openrouter") && formOptions.slice(-4).join(",") === "anthropic,cerebras,deepseek,openai" && formStart === "mistral",
+    formOptions.join(",").startsWith("gemini,groq,nvidia,openrouter") && formOptions.slice(-5).join(",") === "anthropic,cerebras,deepseek,mistral,openai" && formStart === "nvidia",
     `${formOptions.join(",")} / ${formStart}`);
   await page.screenshot({ path: path.join(OUT, "ai-keys.png"), fullPage: true });
   await page.click("#providers-paid-toggle");
   const withPaid = await rowIds();
   check("AI providers: Show paid providers lists them last, and the button turns into Hide",
-    withPaid.join(",") === "gemini,groq,mistral,nvidia,openrouter,anthropic,cerebras,deepseek,openai" && (await toggleText()) === "Hide paid providers", withPaid.join(","));
+    withPaid.join(",") === "gemini,groq,nvidia,openrouter,anthropic,cerebras,deepseek,mistral,openai" && (await toggleText()) === "Hide paid providers", withPaid.join(","));
   const trainChips = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#providers-list tbody tr")].map((tr) => {
     const b = tr.querySelector("[data-providers-pick], [data-providers-test]");
     return [b ? (b.dataset.providersPick || b.dataset.providersTest) : "", (tr.querySelector(".providers-train") || {}).textContent || ""];
   })));
   check("AI providers: each row says in a small chip whether the provider may train on your prompts (known yes, unknown, known no)",
-    trainChips.gemini === "may train on prompts" && trainChips.mistral === "may train on prompts" && trainChips.groq === "training unknown"
+    trainChips.gemini === "may train on prompts" && trainChips.mistral === "training unknown" && trainChips.groq === "training unknown"
       && trainChips.anthropic === "no training" && trainChips.ollama === "no training", JSON.stringify(trainChips));
   await page.click("#providers-paid-toggle");
-  check("AI providers: Hide paid providers puts them away again", !(await rowIds()).includes("cerebras") && (await toggleText()) === "Show paid providers (4)", "");
+  check("AI providers: Hide paid providers puts them away again", !(await rowIds()).includes("cerebras") && (await toggleText()) === "Show paid providers (5)", "");
   await page.evaluate(() => { providersUsers.find((u) => u.user === "pack-builder").services.find((s) => s.provider === "cerebras").keySource = "vault"; providersRenderTable(); });
   const paidWithKey = await rowIds();
   check("AI providers: a paid provider you DO have a key for stays visible, among the first",
-    paidWithKey[0] === "cerebras" && (await toggleText()) === "Show paid providers (3)", `${paidWithKey.join(",")} / ${await toggleText()}`);
+    paidWithKey[0] === "cerebras" && (await toggleText()) === "Show paid providers (4)", `${paidWithKey.join(",")} / ${await toggleText()}`);
   await page.evaluate(() => { providersUsers.find((u) => u.user === "pack-builder").services.find((s) => s.provider === "cerebras").keySource = "missing"; providersRenderTable(); });
   check("AI providers: the form says whose key it will store", (await text("#providers-form-for")).includes("Pack builder only"), await text("#providers-form-for"));
   check("AI providers: the export of the main keys is not offered for a person", !(await shown("#providers-export-block")) && (await shown("#providers-export-user-note")), "");
@@ -1263,7 +1263,7 @@ check("opening a place shows its first screen", settingsScreen === "screen-provi
   const ptWhose = `${ptTop[0].text} / ${ptTop[ptTop.length - 1].text} / ${await text("#users-detail-name")} / ${await text("#users-detail-sub")}`;
   check("AI providers: the top-bar user select and the picked user's card read in Portuguese",
     ptWhose === "(usuário padrão) / + Novo usuário… / Pack builder / Pack builder", ptWhose);
-  check("AI providers: the paid-providers button reads in Portuguese", (await toggleText()) === "Mostrar provedores pagos (4)", await toggleText());
+  check("AI providers: the paid-providers button reads in Portuguese", (await toggleText()) === "Mostrar provedores pagos (5)", await toggleText());
   await page.selectOption("#lang-picker", "en");
   await page.waitForTimeout(200);
   await pick("");

@@ -63,7 +63,7 @@
         },
         {
           "provider": "mistral",
-          "kind": "free",
+          "kind": "paid",
           "keySource": "missing",
           "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_APP_BUILDER_API_KEY",
           "models": []
@@ -162,7 +162,7 @@
         },
         {
           "provider": "mistral",
-          "kind": "free",
+          "kind": "paid",
           "keySource": "missing",
           "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_CHECKER_API_KEY",
           "models": []
@@ -251,7 +251,7 @@
         },
         {
           "provider": "mistral",
-          "kind": "free",
+          "kind": "paid",
           "keySource": "missing",
           "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_GUEST_API_KEY",
           "models": []
@@ -353,7 +353,7 @@
         },
         {
           "provider": "mistral",
-          "kind": "free",
+          "kind": "paid",
           "keySource": "missing",
           "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_PACK_BUILDER_API_KEY",
           "models": []
@@ -443,7 +443,7 @@
         },
         {
           "provider": "mistral",
-          "kind": "free",
+          "kind": "paid",
           "keySource": "missing",
           "keyEnvVar": "NPDEV_EXTERNALAI_MISTRAL_API_KEY",
           "models": []

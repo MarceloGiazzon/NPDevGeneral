@@ -162,15 +162,16 @@
       "id": "mistral-small-latest",
       "effortLevels": [],
       "price": {
-        "in": 0,
-        "out": 0
+        "in": null,
+        "out": null
       },
       "enabled": true,
       "status": "available",
+      "notes": "Price not verified: left unknown on purpose, so a monthly cap refuses it instead of counting it as free.",
       "source": "shipped",
       "overrides": {},
       "active": true,
-      "paid": false
+      "paid": true
     },
     {
       "provider": "nvidia",
