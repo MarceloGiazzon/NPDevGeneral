@@ -414,7 +414,7 @@ public final class CompiledModelCanonicalJsonReader {
         JsonNode channelsNode = node.get("channels");
         if (channelsNode != null && !channelsNode.isNull()) {
             channels = new CompiledAgentAccessChannels(
-                    toAgentAccessChannel(channelsNode.get("mcp")),
+                    toAgentAccessMcpChannel(channelsNode.get("mcp")),
                     toAgentAccessChannel(channelsNode.get("telegram")),
                     toAgentAccessChannel(channelsNode.get("whatsapp")));
         }
@@ -424,6 +424,8 @@ public final class CompiledModelCanonicalJsonReader {
                     optionalText(exposureNode, "concept"),
                     optionalText(exposureNode, "flow"),
                     optionalText(exposureNode, "aggregate"),
+                    optionalText(exposureNode, "dashboard"),
+                    booleanValue(exposureNode, "tasks"),
                     toStringList(exposureNode.get("operations")),
                     toStringList(exposureNode.get("fields")),
                     toStringList(exposureNode.get("roles")),
@@ -455,6 +457,31 @@ public final class CompiledModelCanonicalJsonReader {
             return new CompiledAgentAccessChannel(false);
         }
         return new CompiledAgentAccessChannel(booleanValue(node, "enabled"));
+    }
+
+    /** SURF-3: the mcp channel -- {@code enabled} plus the optional {@code oauth} / {@code apps} options. */
+    private static CompiledAgentAccessChannel toAgentAccessMcpChannel(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return new CompiledAgentAccessChannel(false);
+        }
+        JsonNode oauthNode = node.get("oauth");
+        JsonNode appsNode = node.get("apps");
+        boolean hasOauth = oauthNode != null && !oauthNode.isNull();
+        boolean hasApps = appsNode != null && !appsNode.isNull();
+        if (!hasOauth && !hasApps) {
+            return new CompiledAgentAccessChannel(booleanValue(node, "enabled"));
+        }
+        CompiledAgentAccessMcpOptions options = new CompiledAgentAccessMcpOptions(
+                hasOauth && booleanValue(oauthNode, "enabled"),
+                hasOauth && oauthNode.hasNonNull("accessTokenMinutes")
+                        ? oauthNode.get("accessTokenMinutes").asInt()
+                        : CompiledAgentAccessMcpOptions.DEFAULT_ACCESS_TOKEN_MINUTES,
+                hasOauth && oauthNode.hasNonNull("refreshTokenDays")
+                        ? oauthNode.get("refreshTokenDays").asInt()
+                        : CompiledAgentAccessMcpOptions.DEFAULT_REFRESH_TOKEN_DAYS,
+                hasOauth ? toStringList(oauthNode.get("extraRedirectUris")) : List.of(),
+                hasApps && booleanValue(appsNode, "enabled"));
+        return new CompiledAgentAccessChannel(booleanValue(node, "enabled"), options);
     }
 
     private static CompiledDocument toDocument(JsonNode node) {

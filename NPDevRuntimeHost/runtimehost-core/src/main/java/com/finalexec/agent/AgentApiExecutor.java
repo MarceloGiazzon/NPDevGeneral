@@ -1,5 +1,6 @@
 package com.finalexec.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.net.URI;
@@ -9,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -80,12 +82,17 @@ public final class AgentApiExecutor {
     }
 
     public Outcome execute(AgentToolCatalog.AgentTool tool, Map<String, Object> args, Credentials credentials) {
+        if (tool.kind() == AgentToolCatalog.Kind.DASHBOARD) {
+            return dashboardOutcome(tool, credentials);
+        }
         try {
             HttpRequest request = switch (tool.kind()) {
                 case CONCEPT -> conceptRequest(tool, args, credentials);
                 case FLOW -> json(base() + "/api/v1/flows/" + enc(tool.flowName()) + "/execute", "POST", args,
                         credentials).build();
                 case AGGREGATE -> aggregateRequest(tool, args, credentials);
+                case TASKS -> taskRequest(tool, args, credentials);
+                case DASHBOARD -> throw new IllegalStateException("dashboard tools are answered before this switch");
             };
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             String body = response.body();
@@ -99,6 +106,54 @@ public final class AgentApiExecutor {
             return new Outcome(502, "{\"error\":\"the app's own API could not be reached: "
                     + failed.getClass().getSimpleName() + "\"}");
         }
+    }
+
+    /**
+     * SURF-5: a dashboard tool is not one request but a few. The plan's expressions go to the app's own
+     * {@code POST /api/x/eval} as the caller (at most 25 per call, so chunked), the answers are merged, and the
+     * plan turns them into the {@code npdev-widget-feed.v1} object. A refusal from the app (401/403/...) is
+     * returned unchanged -- the caller sees exactly what the app said.
+     */
+    private Outcome dashboardOutcome(AgentToolCatalog.AgentTool tool, Credentials credentials) {
+        if (!(tool.plan() instanceof DashboardFeedPlan plan)) {
+            return new Outcome(500, "{\"error\":\"dashboard tool without a plan\"}");
+        }
+        try {
+            Map<String, Object> values = new LinkedHashMap<>();
+            for (Map<String, String> chunk : plan.chunks()) {
+                Outcome answer = postJson("/api/x/eval", Map.of("expressions", chunk), credentials, false);
+                if (!answer.ok()) {
+                    return answer;
+                }
+                JsonNode returned = mapper.readTree(answer.body()).path("values");
+                if (!returned.isObject()) {
+                    return new Outcome(502, "{\"error\":\"the app's eval answer had no values\"}");
+                }
+                returned.fields().forEachRemaining(
+                        entry -> values.put(entry.getKey(), mapper.convertValue(entry.getValue(), Object.class)));
+            }
+            return new Outcome(200, mapper.writeValueAsString(plan.toFeed(values, Instant.now())));
+        } catch (Exception unreadable) {
+            return new Outcome(502, "{\"error\":\"the app's eval answer could not be read: "
+                    + unreadable.getClass().getSimpleName() + "\"}");
+        }
+    }
+
+    /** SURF-6: the three task tools over the app's own {@code /api/tasks}; the app decides what the caller may see. */
+    private HttpRequest taskRequest(AgentToolCatalog.AgentTool tool, Map<String, Object> args, Credentials creds) {
+        String tasks = base() + "/api/tasks";
+        return switch (tool.operation()) {
+            case "list" -> get(tasks, creds);
+            case "get" -> get(tasks + "/" + enc(requireText(args, "executionId")), creds);
+            case "complete" -> {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("stepName", requireText(args, "stepName"));
+                body.put("outcome", requireText(args, "outcome"));
+                body.put("values", args.get("values") instanceof Map<?, ?> values ? values : Map.of());
+                yield json(tasks + "/" + enc(requireText(args, "executionId")) + "/complete", "POST", body, creds).build();
+            }
+            default -> throw new IllegalArgumentException("unknown operation " + tool.operation());
+        };
     }
 
     /** P8: POST a JSON body to one of this app's own paths (e.g. an aggregate procedure invoke or a
@@ -282,6 +337,14 @@ public final class AgentApiExecutor {
             throw new IllegalArgumentException("id is required");
         }
         return String.valueOf(id);
+    }
+
+    private static String requireText(Map<String, Object> args, String key) {
+        Object value = args == null ? null : args.get(key);
+        if (value == null || String.valueOf(value).isBlank()) {
+            throw new IllegalArgumentException(key + " is required");
+        }
+        return String.valueOf(value);
     }
 
     private HttpRequest get(String url, Credentials creds) {

@@ -3,6 +3,7 @@ package com.npdev.dsl.v1.compiler;
 import com.npdev.dsl.v1.ast.AgentAccessAssistantAst;
 import com.npdev.dsl.v1.ast.AgentAccessAst;
 import com.npdev.dsl.v1.ast.AgentAccessExposureAst;
+import com.npdev.dsl.v1.ast.AgentAccessMcpOptionsAst;
 import com.npdev.dsl.v1.ast.AppShellAst;
 import com.npdev.dsl.v1.ast.AppShellNavItemAst;
 import com.npdev.dsl.v1.ast.ConceptAst;
@@ -86,6 +87,7 @@ import com.npdev.dsl.v1.compiled.CompiledAgentAccessAssistant;
 import com.npdev.dsl.v1.compiled.CompiledAgentAccessChannel;
 import com.npdev.dsl.v1.compiled.CompiledAgentAccessChannels;
 import com.npdev.dsl.v1.compiled.CompiledAgentAccessExposure;
+import com.npdev.dsl.v1.compiled.CompiledAgentAccessMcpOptions;
 import com.npdev.dsl.v1.compiled.CompiledAppShell;
 import com.npdev.dsl.v1.compiled.CompiledHumanTask;
 import com.npdev.dsl.v1.compiled.CompiledAppShellNavItem;
@@ -674,8 +676,17 @@ public final class ModelCompiler {
         }
         CompiledAgentAccessChannels channels = null;
         if (agentAccessAst.getChannels() != null) {
+            AgentAccessMcpOptionsAst mcpSource = agentAccessAst.getChannels().getMcpOptions();
+            CompiledAgentAccessMcpOptions mcpOptions = mcpSource == null ? null : new CompiledAgentAccessMcpOptions(
+                    Boolean.TRUE.equals(mcpSource.getOauthEnabled()),
+                    mcpSource.getAccessTokenMinutes() == null
+                            ? CompiledAgentAccessMcpOptions.DEFAULT_ACCESS_TOKEN_MINUTES : mcpSource.getAccessTokenMinutes(),
+                    mcpSource.getRefreshTokenDays() == null
+                            ? CompiledAgentAccessMcpOptions.DEFAULT_REFRESH_TOKEN_DAYS : mcpSource.getRefreshTokenDays(),
+                    mcpSource.getExtraRedirectUris(),
+                    Boolean.TRUE.equals(mcpSource.getAppsEnabled()));
             channels = new CompiledAgentAccessChannels(
-                    new CompiledAgentAccessChannel(agentAccessAst.getChannels().isMcp()),
+                    new CompiledAgentAccessChannel(agentAccessAst.getChannels().isMcp(), mcpOptions),
                     new CompiledAgentAccessChannel(agentAccessAst.getChannels().isTelegram()),
                     new CompiledAgentAccessChannel(agentAccessAst.getChannels().isWhatsapp()));
         }
@@ -683,9 +694,14 @@ public final class ModelCompiler {
         for (AgentAccessExposureAst exposure : agentAccessAst.getExpose()) {
             List<String> operations = exposure.getOperations();
             boolean isAggregate = exposure.getAggregate() != null && !exposure.getAggregate().isBlank();
+            boolean isDashboard = exposure.getDashboard() != null && !exposure.getDashboard().isBlank();
+            boolean isTasks = Boolean.TRUE.equals(exposure.getTasks());
             if (isAggregate && operations.isEmpty()) {
                 operations = List.of("get");
-            } else if ((exposure.getFlow() == null || exposure.getFlow().isBlank()) && operations.isEmpty()) {
+            } else if (isTasks && operations.isEmpty()) {
+                // SURF-3: the human-task inbox offers all three tools unless the model narrows them.
+                operations = List.of("list", "get", "complete");
+            } else if (!isDashboard && (exposure.getFlow() == null || exposure.getFlow().isBlank()) && operations.isEmpty()) {
                 operations = List.of("list", "get");
             }
             boolean confirmWrites = exposure.getConfirmWrites() == null || exposure.getConfirmWrites();
@@ -693,6 +709,8 @@ public final class ModelCompiler {
                     exposure.getConcept(),
                     exposure.getFlow(),
                     exposure.getAggregate(),
+                    exposure.getDashboard(),
+                    isTasks,
                     operations,
                     exposure.getFields(),
                     exposure.getRoles(),

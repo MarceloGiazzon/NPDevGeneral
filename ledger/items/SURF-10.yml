@@ -1,0 +1,28 @@
+id: SURF-10
+title: 'MCP Apps views for tasks and dashboards'
+type: FEATURE
+severity: MEDIUM
+status: DONE
+opened: 2026-12-21
+closed: '2026-12-21'
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: runtimehost/agent-mcp
+detail: |
+  With channels.mcp.apps.enabled, Claude shows a card for task results (the tasks and their outcome buttons; pressing a
+  button calls complete_task through the host and shows the result) and a card for dashboard results (tiles as big
+  numbers, expression charts as bars).
+resolution: >-
+  With channels.mcp.apps the app advertises resources and the io.modelcontextprotocol/ui extension, puts
+  _meta.ui.resourceUri on list_my_tasks, get_task and get_dashboard_*, and serves the task card and dashboard card
+  at ui://npdev/* with strings inlined in English or Portuguese. Seen live through the MCP smoke; the cards were
+  driven in a host harness in headless Chrome (task card sends complete_task, dashboard renders tiles). Showing
+  them inside claude.ai is the owner's step.
+verification: LOCAL_PROOF_DONE
+guard:
+  kind: test
+  ref: NPDevRuntimeHost/src/test/java/com/finalexec/api/AgentMcpControllerTest.java
+  asserts: >-
+    Capabilities only when apps are on; _meta only on tools with a view and never on complete_task; resources/list
+    and resources/read shapes with mimeType text/html;profile=mcp-app; the i18n placeholder is replaced; pt strings
+    by language; -32002 for an unknown uri; -32601 when apps are off.
+  provenRed: true

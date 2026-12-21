@@ -1,0 +1,27 @@
+id: SURF-9
+title: 'agent-link page: Connect to Claude section'
+type: FEATURE
+severity: MEDIUM
+status: DONE
+opened: 2026-12-21
+closed: '2026-12-21'
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: runtimehost/agent-link
+detail: |
+  The signed-in Agent access page shows a Connect to Claude section: the URL to paste (<base>/api/mcp) with a Copy
+  button and three short steps, shown only when OAuth is enabled. It also lists the user's connected apps with a
+  Disconnect action, and labels the existing token button as for tools that use a fixed token.
+resolution: >-
+  /agent-link.html shows Connect to Claude (URL, copy button, steps, Claude Code line) and the Connected apps list
+  with Disconnect when OAuth is on, a fixed-token section when it is off, and the existing MCP token under For
+  tools that use a fixed token. English and Portuguese texts in the catalogue.
+verification: UNIT_TESTED
+guard:
+  kind: test
+  ref: NPDevGenerator/generator/src/test/java/com/npdev/generator/emitters/AgentLinkPageEmitterTest.java
+  asserts: >-
+    With MCP and OAuth on the page has the connect and connected-apps sections and not the static one; with OAuth
+    off only the static section; with MCP off none.
+  provenRed: false
+note: >-
+  2026-12-21: not looked at in a browser yet; the page was not driven against the live app.

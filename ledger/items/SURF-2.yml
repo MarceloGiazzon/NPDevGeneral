@@ -1,0 +1,28 @@
+id: SURF-2
+title: 'Generated app usable from claude.ai with a static MCP token (401 shape + docs)'
+type: FEATURE
+severity: MEDIUM
+status: DONE
+opened: 2026-12-21
+closed: '2026-12-21'
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: runtimehost/agent-mcp
+detail: |
+  An app owner adds the generated app to claude.ai as a custom connector using the MCP token from /agent-link.html,
+  sent as a request header. The app must answer the way Claude expects (a 401 with the right challenge shape),
+  and the steps are documented. A static token makes every user of that connector act as the token's user.
+resolution: >-
+  No production change was needed: an unauthenticated POST /api/mcp already answers 401 in jwt mode
+  (missing_bearer_token) and in apikey mode (missing_api_key), pinned by a test proven red by mutation.
+  docs/reference/AGENT_ACCESS.md section 5 part A explains the fixed-header connection, says a static token makes
+  everyone act as its owner, and that Bearer needs jwt mode (apikey mode uses X-Api-Key). Live: Authorization
+  Bearer against a regenerated app answered initialize and tools/list. Adding the connector in claude.ai is the
+  owner's step.
+verification: LOCAL_PROOF_DONE
+guard:
+  kind: test
+  ref: NPDevRuntimeHost/src/test/java/com/finalexec/config/JwtBearerAuthFilterMcpNoCredentialTest.java
+  asserts: >-
+    In a jwt-mode filter POST /api/mcp with no credential, a Basic scheme, a garbage Bearer or only X-Api-Key
+    answers HTTP 401 and the chain is never reached.
+  provenRed: true

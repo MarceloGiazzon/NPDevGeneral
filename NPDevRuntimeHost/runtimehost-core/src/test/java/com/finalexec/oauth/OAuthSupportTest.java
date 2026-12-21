@@ -1,0 +1,146 @@
+package com.finalexec.oauth;
+
+import com.npdev.kernel.audit.AuditRecord;
+import com.npdev.kernel.ports.AuditLogStore;
+import com.npdev.kernel.ports.AuditQuery;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.mock.web.MockHttpServletRequest;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** SURF-8: the base URL helper, the audit adapter and the wiring's failure modes. */
+class OAuthSupportTest {
+
+    // ------------------------------------------------------------------ PublicBaseUrl
+
+    private static MockHttpServletRequest request(String scheme, String host, int port) {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+        request.setScheme(scheme);
+        request.setServerName(host);
+        request.setServerPort(port);
+        return request;
+    }
+
+    @Test
+    void theConfiguredPublicBaseUrlWinsAndLosesItsTrailingSlash() {
+        PublicBaseUrl base = new PublicBaseUrl("https://rides.example.com/");
+        assertEquals("https://rides.example.com", base.of(request("http", "10.0.0.5", 8080)));
+        assertEquals("https://rides.example.com:8443", new PublicBaseUrl(" https://rides.example.com:8443// ")
+                .of(request("http", "10.0.0.5", 8080)));
+    }
+
+    @Test
+    void withoutAConfiguredUrlTheRequestsOwnOriginIsUsedAndDefaultPortsAreOmitted() {
+        PublicBaseUrl base = new PublicBaseUrl("");
+        assertEquals("http://localhost:8080", base.of(request("http", "localhost", 8080)));
+        assertEquals("https://rides.example.com", base.of(request("https", "rides.example.com", 443)));
+        assertEquals("http://rides.example.com", base.of(request("http", "rides.example.com", 80)));
+        assertEquals("https://rides.example.com:80", base.of(request("https", "rides.example.com", 80)));
+        assertEquals("http://rides.example.com", base.of(request("http", "rides.example.com", 0)));
+    }
+
+    @Test
+    void anInvalidConfiguredUrlIsIgnoredNotTrusted() {
+        for (String bad : new String[]{null, "", "   ", "rides.example.com", "ftp://rides.example.com",
+                "javascript:alert(1)", "https://", "https://rides.example.com/?x=1", "https://rides.example.com/#f",
+                "https://user:pw@rides.example.com", "https://exa mple.com"}) {
+            assertEquals("http://app.local:9000", new PublicBaseUrl(bad).of(request("http", "app.local", 9000)), bad);
+        }
+    }
+
+    @Test
+    void theChallengeUrlPointsAtThePathSuffixedProtectedResourceDocument() {
+        assertEquals("https://rides.example.com/.well-known/oauth-protected-resource/api/mcp",
+                PublicBaseUrl.resourceMetadataUrl("https://rides.example.com"));
+        assertEquals("/api/mcp", PublicBaseUrl.MCP_PATH);
+    }
+
+    // ------------------------------------------------------------------ audit adapter
+
+    private static final class CapturingStore implements AuditLogStore {
+        final List<AuditRecord> records = new ArrayList<>();
+
+        @Override
+        public void append(AuditRecord record) {
+            records.add(record);
+        }
+
+        @Override
+        public List<AuditRecord> search(AuditQuery query) {
+            return List.copyOf(records);
+        }
+    }
+
+    @Test
+    void auditRecordsCarryTheEventTheUserTheClientAndNeverASecret() {
+        CapturingStore store = new CapturingStore();
+        AuditLogOAuthAudit audit = new AuditLogOAuthAudit(() -> store);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("clientId", "client-1");
+        details.put("grant", "authorization_code");
+        details.put("code", "SECRET-CODE");
+        details.put("refresh_token", "SECRET-REFRESH");
+        details.put("Code_Verifier", "SECRET-VERIFIER");
+        details.put("note", null);
+        audit.record("oauth.token.issued", "acme", "ana", details);
+
+        assertEquals(1, store.records.size());
+        AuditRecord record = store.records.get(0);
+        assertEquals("oauth.token.issued", record.action());
+        assertEquals("acme", record.tenantId());
+        assertEquals("ana", record.actorId());
+        assertEquals("oauthClient", record.resourceType());
+        assertEquals("client-1", record.resourceId());
+        assertEquals("success", record.outcome());
+        assertEquals(Map.of("clientId", "client-1", "grant", "authorization_code"), record.meta());
+        assertTrue(!record.toString().contains("SECRET"));
+    }
+
+    @Test
+    void deniedAndReuseEventsAreRecordedAsDeniedAndAnAnonymousRegistrationGetsDefaults() {
+        CapturingStore store = new CapturingStore();
+        AuditLogOAuthAudit audit = new AuditLogOAuthAudit(() -> store);
+        audit.record("oauth.consent.denied", "acme", "ana", Map.of("clientId", "c"));
+        audit.record("oauth.refresh.reuse_detected", "acme", "ana", Map.of("clientId", "c", "familyId", "f"));
+        audit.record("oauth.client.registered", null, null, Map.of("clientId", "c", "clientName", "Claude"));
+        assertEquals(List.of("denied", "denied", "success"), store.records.stream().map(AuditRecord::outcome).toList());
+        assertEquals("default", store.records.get(2).tenantId());
+        assertEquals("anonymous", store.records.get(2).actorId());
+    }
+
+    @Test
+    void anAuditOutageOrAMissingStoreNeverBreaksAnOAuthStep() {
+        AuditLogStore failing = new AuditLogStore() {
+            @Override
+            public void append(AuditRecord record) {
+                throw new IllegalStateException("audit down");
+            }
+
+            @Override
+            public List<AuditRecord> search(AuditQuery query) {
+                return List.of();
+            }
+        };
+        new AuditLogOAuthAudit(() -> failing).record("oauth.revoked", "acme", "ana", Map.of("clientId", "c"));
+        new AuditLogOAuthAudit(() -> null).record("oauth.revoked", "acme", "ana", Map.of("clientId", "c"));
+        new AuditLogOAuthAudit(() -> failing).record("oauth.revoked", "acme", "ana", null);
+    }
+
+    // ------------------------------------------------------------------ wiring
+
+    @Test
+    void anAppWithoutADataSourceStillBootsAndOnlyFailsWhenTheStoreIsUsed() {
+        DefaultListableBeanFactory factory = new DefaultListableBeanFactory();
+        OAuthStore store = new OAuthWiring().oauthStore(factory.getBeanProvider(javax.sql.DataSource.class));
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> store.countClients());
+        assertTrue(failure.getMessage().contains("DataSource"), failure.getMessage());
+    }
+}

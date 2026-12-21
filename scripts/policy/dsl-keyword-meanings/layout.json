@@ -44,7 +44,7 @@
       "id": "role",
       "title": "Role",
       "intro": "A kind of user and what that kind may do. Roles are the anchor of default-deny authorization. This section also holds `agentAccess`, which decides what an AI agent acting for a user is offered (an access rule set documented next to roles).",
-      "defs": ["role", "agentAccess", "agentAccessChannel", "agentAccessExposure"]
+      "defs": ["role", "agentAccess", "agentAccessChannel", "agentAccessMcpChannel", "agentAccessExposure"]
     },
     {
       "id": "experience",

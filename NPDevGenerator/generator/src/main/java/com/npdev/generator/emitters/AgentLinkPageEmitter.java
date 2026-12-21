@@ -1,5 +1,6 @@
 package com.npdev.generator.emitters;
 
+import com.npdev.dsl.v1.compiled.CompiledAgentAccessChannel;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.generator.output.GeneratedSourceWriter;
 import com.npdev.generator.templates.TemplateEngine;
@@ -29,9 +30,17 @@ public final class AgentLinkPageEmitter extends AbstractEmitter {
         }
         String appName = model.getNamespace() == null || model.getNamespace().isBlank()
                 ? "NPDev Generated App" : model.getNamespace().trim();
+        // "Connect to Claude" (SURF-9): the MCP channel decides whether the section shows at all; OAuth
+        // decides between the connect steps + Connected apps and the static-token instructions.
+        CompiledAgentAccessChannel mcp = model.getAgentAccess().getChannels() == null
+                ? null : model.getAgentAccess().getChannels().getMcp();
+        boolean mcpEnabled = mcp != null && mcp.isEnabled();
+        boolean oauthEnabled = mcpEnabled && mcp.getMcpOptions().isOauthEnabled();
         writer.writeRelative(RELATIVE_PATH, render(Map.of(
                 "appName", appName,
-                "i18nJson", PageI18n.inlineJson(model))));
+                "i18nJson", PageI18n.inlineJson(model),
+                "mcpEnabled", mcpEnabled,
+                "oauthEnabled", oauthEnabled)));
     }
 
     private String render(Map<String, Object> view) {

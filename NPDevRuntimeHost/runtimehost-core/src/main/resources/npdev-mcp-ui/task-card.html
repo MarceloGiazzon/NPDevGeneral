@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task</title>
+<!--
+  SURF-10: MCP Apps view ui://npdev/task-card. Copy to
+  NPDevRuntimeHost/runtimehost-core/src/main/resources/npdev-mcp-ui/task-card.html.
+  Generic for every app: renders list_my_tasks ({items,count}) or get_task ({executionId, fields, outcomes, ...}).
+  Rules: no network, no external assets, every value via textContent/value, never innerHTML.
+  The server replaces the placeholder in STRINGS with the mcpapps.* catalogue for the user's language.
+-->
+<style>
+  :root { --ink: #1f2430; --muted: #6b7280; --line: #e2e5ea; --accent: #0b5fff; --bg: #ffffff;
+          --error: #b91c1c; --error-bg: #fef2f2; --ok: #15803d; --ok-bg: #f0fdf4; --warn: #b45309; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e5e7eb; --muted: #9ca3af; --line: #374151; --accent: #6b9bff; --bg: #111827;
+            --error: #fca5a5; --error-bg: #3b1212; --ok: #86efac; --ok-bg: #0f2e1b; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px 16px; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 4px; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; margin-left: 6px;
+           background: var(--error-bg); color: var(--error); vertical-align: 1px; }
+  ul.list { list-style: none; margin: 8px 0 0; padding: 0; }
+  ul.list li { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+               padding: 9px 0; border-top: 1px solid var(--line); }
+  .desc { margin: 6px 0 10px; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 10px 0 3px; }
+  input[type=text], input[type=number], input[type=date], textarea, select {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: transparent;
+    color: var(--ink); font: inherit; }
+  textarea { min-height: 60px; resize: vertical; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  button { padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line); background: transparent;
+           color: var(--ink); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  .banner { margin-top: 12px; padding: 8px 10px; border-radius: 7px; font-size: 13px; }
+  .banner.error { background: var(--error-bg); color: var(--error); }
+  .banner.ok { background: var(--ok-bg); color: var(--ok); }
+  .hidden { display: none; }
+  a.link { color: var(--accent); cursor: pointer; font-size: 12.5px; text-decoration: underline; }
+</style>
+</head>
+<body>
+<div id="root"><p class="muted" id="loading"></p></div>
+<script>
+(function () {
+  "use strict";
+  var STRINGS = /*__NPDEV_I18N__*/{};
+  var FALLBACK = {
+    "mcpapps.common.loading": "Loading…",
+    "mcpapps.common.noData": "Nothing to show.",
+    "mcpapps.common.error": "The app refused: {code}",
+    "mcpapps.task.listTitle": "Your tasks ({count})",
+    "mcpapps.task.empty": "No open tasks. You are up to date.",
+    "mcpapps.task.open": "Open",
+    "mcpapps.task.overdue": "Overdue",
+    "mcpapps.task.due": "Due {date}",
+    "mcpapps.task.waitingSince": "Waiting since {date}",
+    "mcpapps.task.startedBy": "Started by {user}",
+    "mcpapps.task.required": "Required",
+    "mcpapps.task.fillRequired": "Fill the required fields first.",
+    "mcpapps.task.sending": "Sending…",
+    "mcpapps.task.done": "Answered: {outcome}",
+    "mcpapps.task.doneMessage": "Task \"{title}\" answered: {outcome}.",
+    "mcpapps.task.back": "Back to the list",
+    "mcpapps.task.yes": "Yes",
+    "mcpapps.task.no": "No"
+  };
+  function t(key, vars) {
+    var s = Object.prototype.hasOwnProperty.call(STRINGS, key) ? STRINGS[key] : FALLBACK[key] || key;
+    return String(s).replace(/\{(\w+)\}/g, function (m, k) { return vars && k in vars ? String(vars[k]) : m; });
+  }
+  var LOCALE = undefined;
+  function fmtDate(ms) {
+    if (typeof ms !== "number" || !isFinite(ms)) { return ""; }
+    try { return new Date(ms).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }); }
+    catch (e) { return new Date(ms).toISOString(); }
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined && text !== null) { e.textContent = String(text); }
+    return e;
+  }
+
+  // ---------------------------------------------------------------- host bridge (JSON-RPC over postMessage)
+  var nextId = 1;
+  var pending = {};
+  function send(msg) { window.parent.postMessage(msg, "*"); }
+  function request(method, params) {
+    var id = nextId++;
+    send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
+    return new Promise(function (resolve, reject) { pending[id] = { resolve: resolve, reject: reject }; });
+  }
+  function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
+  function resized() {
+    notify("ui/notifications/size-changed", {
+      width: document.documentElement.scrollWidth,
+      height: document.documentElement.scrollHeight
+    });
+  }
+  window.addEventListener("message", function (ev) {
+    if (ev.source !== window.parent) { return; }
+    var m = ev.data;
+    if (!m || m.jsonrpc !== "2.0") { return; }
+    if (m.id !== undefined && pending[m.id] && (m.result !== undefined || m.error !== undefined)) {
+      var p = pending[m.id];
+      delete pending[m.id];
+      if (m.error) { p.reject(m.error); } else { p.resolve(m.result); }
+      return;
+    }
+    if (m.method === "ui/notifications/tool-result") { render(payloadOf(m.params)); return; }
+    if (m.method === "ui/resource-teardown" && m.id !== undefined) { send({ jsonrpc: "2.0", id: m.id, result: {} }); return; }
+  });
+  function payloadOf(result) {
+    if (!result) { return { isError: true, data: null }; }
+    var data = result.structuredContent;
+    if (data === undefined && Array.isArray(result.content) && result.content[0] && typeof result.content[0].text === "string") {
+      try { data = JSON.parse(result.content[0].text); } catch (e) { data = null; }
+    }
+    return { isError: result.isError === true, data: data };
+  }
+
+  // ---------------------------------------------------------------- rendering
+  var root = document.getElementById("root");
+  var lastList = null;
+
+  function clear() { while (root.firstChild) { root.removeChild(root.firstChild); } }
+
+  function render(p) {
+    clear();
+    var d = p.data;
+    if (p.isError) { root.appendChild(errorBanner(d)); resized(); return; }
+    if (d && Array.isArray(d.items)) { lastList = d; renderList(d); }
+    else if (d && typeof d.executionId === "string") { renderTask(d); }
+    else { root.appendChild(el("p", "muted", t("mcpapps.common.noData"))); }
+    resized();
+  }
+
+  function errorBanner(d) {
+    var code = d && (d.error || d.code) ? String(d.error || d.code) : "?";
+    var b = el("div", "banner error", t("mcpapps.common.error", { code: code }));
+    if (d && d.message) { b.appendChild(el("div", null, String(d.message))); }
+    return b;
+  }
+
+  function renderList(d) {
+    root.appendChild(el("h1", null, t("mcpapps.task.listTitle", { count: d.items.length })));
+    if (d.items.length === 0) { root.appendChild(el("p", "muted", t("mcpapps.task.empty"))); return; }
+    var ul = el("ul", "list");
+    d.items.forEach(function (item) {
+      var li = el("li");
+      var left = el("div");
+      var title = el("div", null, item.title || item.stepName || item.executionId);
+      if (item.overdue === true) { title.appendChild(el("span", "badge", t("mcpapps.task.overdue"))); }
+      left.appendChild(title);
+      var meta = [];
+      if (typeof item.dueAtEpochMs === "number") { meta.push(t("mcpapps.task.due", { date: fmtDate(item.dueAtEpochMs) })); }
+      else if (typeof item.waitingSinceEpochMs === "number") { meta.push(t("mcpapps.task.waitingSince", { date: fmtDate(item.waitingSinceEpochMs) })); }
+      if (item.startedBy) { meta.push(t("mcpapps.task.startedBy", { user: item.startedBy })); }
+      left.appendChild(el("div", "muted", meta.join(" · ")));
+      var open = el("button", null, t("mcpapps.task.open"));
+      open.addEventListener("click", function () {
+        open.disabled = true;
+        request("tools/call", { name: "get_task", arguments: { executionId: String(item.executionId) } })
+          .then(function (res) { render(payloadOf(res)); })
+          .catch(function (err) { open.disabled = false; clear(); root.appendChild(errorBanner({ error: err && err.message })); resized(); });
+      });
+      li.appendChild(left);
+      li.appendChild(open);
+      ul.appendChild(li);
+    });
+    root.appendChild(ul);
+  }
+
+  function inputFor(f) {
+    var type = String(f.type || "text").toLowerCase();
+    var input;
+    if (Array.isArray(f.options) && f.options.length) {
+      input = document.createElement("select");
+      input.appendChild(el("option", null, ""));
+      f.options.forEach(function (o) {
+        var opt = el("option", null, o && typeof o === "object" ? (o.label || o.value) : o);
+        opt.value = String(o && typeof o === "object" ? o.value : o);
+        input.appendChild(opt);
+      });
+    } else if (type === "boolean") {
+      input = document.createElement("select");
+      [["", ""], ["true", t("mcpapps.task.yes")], ["false", t("mcpapps.task.no")]].forEach(function (pair) {
+        var opt = el("option", null, pair[1]); opt.value = pair[0]; input.appendChild(opt);
+      });
+    } else if (type === "text" && (f.maxLength || 0) > 200 || type === "longtext") {
+      input = document.createElement("textarea");
+    } else {
+      input = document.createElement("input");
+      input.type = (type === "integer" || type === "decimal" || type === "number") ? "number" : (type === "date" ? "date" : "text");
+    }
+    if (f.maxLength && input.tagName !== "SELECT") { input.maxLength = f.maxLength; }
+    input.name = String(f.name);
+    input.dataset.type = type;
+    return input;
+  }
+
+  function readValue(input) {
+    var v = input.value;
+    if (v === "") { return undefined; }
+    var type = input.dataset.type;
+    if (type === "boolean") { return v === "true"; }
+    if (type === "integer") { return parseInt(v, 10); }
+    if (type === "decimal" || type === "number") { return parseFloat(v); }
+    return v;
+  }
+
+  function renderTask(task) {
+    if (lastList) {
+      var back = el("a", "link", t("mcpapps.task.back"));
+      back.addEventListener("click", function () { clear(); renderList(lastList); resized(); });
+      root.appendChild(back);
+    }
+    var h = el("h1", null, task.title || task.stepName);
+    if (task.overdue === true) { h.appendChild(el("span", "badge", t("mcpapps.task.overdue"))); }
+    root.appendChild(h);
+    if (task.description) { root.appendChild(el("p", "desc", task.description)); }
+    var inputs = [];
+    (Array.isArray(task.fields) ? task.fields : []).forEach(function (f) {
+      if (!f || !f.name) { return; }
+      var label = el("label", null, (f.label || f.name) + (f.required ? " · " + t("mcpapps.task.required") : ""));
+      var input = inputFor(f);
+      input.required = f.required === true;
+      root.appendChild(label);
+      root.appendChild(input);
+      inputs.push(input);
+    });
+    var buttons = el("div", "buttons");
+    var banner = el("div", "banner hidden");
+    (Array.isArray(task.outcomes) ? task.outcomes : []).forEach(function (o, i) {
+      var b = el("button", i === 0 ? "primary" : null, o.label || o.value);
+      b.addEventListener("click", function () { answer(task, o, inputs, buttons, banner); });
+      buttons.appendChild(b);
+    });
+    root.appendChild(buttons);
+    root.appendChild(banner);
+  }
+
+  function setBanner(banner, kind, text) {
+    banner.className = "banner " + kind;
+    banner.textContent = text;
+  }
+
+  function answer(task, outcome, inputs, buttons, banner) {
+    var values = {};
+    for (var i = 0; i < inputs.length; i++) {
+      var v = readValue(inputs[i]);
+      if (v === undefined && inputs[i].required) { setBanner(banner, "error", t("mcpapps.task.fillRequired")); resized(); return; }
+      if (v !== undefined) { values[inputs[i].name] = v; }
+    }
+    Array.prototype.forEach.call(buttons.children, function (b) { b.disabled = true; });
+    setBanner(banner, "ok", t("mcpapps.task.sending"));
+    resized();
+    request("tools/call", { name: "complete_task", arguments: {
+      executionId: String(task.executionId), stepName: String(task.stepName), outcome: String(outcome.value), values: values
+    } }).then(function (res) {
+      var p = payloadOf(res);
+      if (p.isError) {
+        var d = p.data || {};
+        setBanner(banner, "error", t("mcpapps.common.error", { code: String(d.error || d.code || "?") }));
+        Array.prototype.forEach.call(buttons.children, function (b) { b.disabled = false; });
+      } else {
+        var label = String(outcome.label || outcome.value);
+        setBanner(banner, "ok", t("mcpapps.task.done", { outcome: label }));
+        inputs.forEach(function (inp) { inp.disabled = true; });
+        request("ui/message", { role: "user", content: { type: "text",
+          text: t("mcpapps.task.doneMessage", { title: String(task.title || task.stepName), outcome: label }) } })
+          .catch(function () { /* optional */ });
+      }
+      resized();
+    }).catch(function (err) {
+      setBanner(banner, "error", t("mcpapps.common.error", { code: String(err && err.message || "?") }));
+      Array.prototype.forEach.call(buttons.children, function (b) { b.disabled = false; });
+      resized();
+    });
+  }
+
+  // ---------------------------------------------------------------- start
+  document.getElementById("loading").textContent = t("mcpapps.common.loading");
+  request("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appCapabilities: {},
+    clientInfo: { name: "npdev-task-card", version: "1" }
+  }).then(function (init) {
+    var ctx = init && init.hostContext;
+    if (ctx && typeof ctx.locale === "string") { LOCALE = ctx.locale; }
+    notify("ui/notifications/initialized", {});
+    resized();
+  }).catch(function () { notify("ui/notifications/initialized", {}); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+{
+ "$comment": "SURF-3 admission (claude-surfaces plan, 2026-12-21): the five slots that let a generated app be used from claude.ai -- agentAccess.expose[].dashboard (the dashboard as the read-only tool get_dashboard_<screen>), agentAccess.expose[].tasks (the caller's human-task inbox as list_my_tasks, get_task, complete_task; operation value complete is valid only there) and agentAccess.channels.mcp, which became its own definition (agentAccessMcpChannel: enabled, oauth, apps) so telegram and whatsapp keep agentAccessChannel and cannot declare oauth or apps. One record for the five slots (the scripts/ file-count limit). Written by the work package that added the keywords; the owner confirms the admission.",
+ "schemaVersion": "npdev-keyword-admission.v1",
+ "keyword": "agentAccess Claude surfaces: expose[].dashboard, expose[].tasks, channels.mcp.enabled / .oauth / .apps",
+ "slots": [
+  "agentAccessExposure.dashboard",
+  "agentAccessExposure.tasks",
+  "agentAccessMcpChannel.enabled",
+  "agentAccessMcpChannel.oauth",
+  "agentAccessMcpChannel.apps"
+ ],
+ "rung": 0,
+ "adr": "docs/adr/ADR-0013-twelve-nouns.md",
+ "date": "2026-12-21",
+ "answers": {
+  "declarative": {
+   "value": true,
+   "why": "names one existing dashboard screen; the numbers come from the expressions the screen already declares, so no logic or ordering is added | the constant true plus the existing operations and roles keys; the tasks themselves are declared by the flows' humanTask steps, nothing new is ordered or computed here | two switches and three numbers/lists (token lifetimes, extra redirect URIs); no logic and no ordering"
+  },
+  "notLower": {
+   "value": true,
+   "why": "an exposure is how the generated MCP tool catalogue is built; an expression or function cannot register a tool, and the catalogue must know at generation time which dashboards are offered and under which names | the human-task inbox is platform plumbing (the durable task table of the flow engine); an expression, function or step cannot publish it as agent tools, and the tool catalogue is fixed when the app is generated | whether the generated app becomes an OAuth authorization server for its own /api/mcp, and whether it serves ui:// views, is decided when the app is generated and mounted; a Property is resolved at runtime and no expression, function or step can add an endpoint or change which routes are emitted"
+  },
+  "twice": {
+   "value": true,
+   "apps": [
+    "NPDevSamples/dsl-conformance-max",
+    "NPDevSamples/ride-hailing",
+    "NPDevSamples/pigmentampas"
+   ],
+   "note": "today only dsl-conformance-max declares these keywords in the repo (oauth disabled there: no identity pack); ride-hailing and pigmentampas receive them from the claude-surfaces plan's ride-hailing-agentaccess and pigmentampas-agentaccess patches, which validate with 0 errors and were run live (2026-12-21) but are not committed into those samples"
+  },
+  "enforced": {
+   "value": true,
+   "probe": "NPDevContract/dsl/src/test/java/com/npdev/dsl/v1/validation/AgentAccessSurfacesTest.java",
+   "note": "a test, not a booted probe: negative fixtures V-1 (unknown screen), V-2 (not a dashboard), V-3/V-3b (operations or fields given), V-4/V-4b (twice, or two screens with one tool name), V-6 (nothing numeric to read) and S-1 (two kinds in one exposure) fail; the round trip through the canonical IR keeps the name. The runtime behaviour is enforced by the later work packages' tests. | a test, not a booted probe: negative fixtures V-5 (an operation outside list/get/complete), V-5b (exposed twice), V-5c (fields given), V-7 (complete on a concept exposure) and S-1/S-2 (two kinds in one exposure; tasks:false) fail; the compiler default [list, get, complete] and the canonical IR round trip are asserted. The runtime behaviour is enforced by the later work packages' tests. | a test, not a booted probe: it fails if oauth/apps stop parsing, compiling or round-tripping through the canonical IR, and if oauth.enabled or apps.enabled is accepted while channels.mcp.enabled is false (negative fixtures V-9, V-9b, S-3, S-4). The runtime behaviour is enforced by the later work packages' tests."
+  },
+  "taught": {
+   "value": true,
+   "bundleLine": "`agentAccess.expose[]` `{\"dashboard\":\"<screen name>\"}` -- offers a kind:dashboard screen as the read-only tool get_dashboard_<name> (its tiles and expression charts, computed as the caller); takes no operations or fields; the screen must have a tile or a chart whose value is an object or an array of expressions `agentAccess.expose[]` `{\"tasks\":true}` -- offers the caller's own pending human tasks as list_my_tasks, get_task and complete_task (operations list/get/complete, default all three; `complete` is valid only here); takes no fields; at most one per app; `false` is a schema error `agentAccess.channels.mcp`: `{\"enabled\":true,\"oauth\":{\"enabled\":true},\"apps\":{\"enabled\":true}}` -- `oauth` lets each person connect claude.ai as themselves (needs auth.mode jwt and the identity pack; optional accessTokenMinutes 60, refreshTokenDays 30, extraRedirectUris https only); `apps` shows task and dashboard results as cards in the chat; both need `enabled` true on the channel"
+  }
+ },
+ "replaces": [],
+ "budgetDelta": 5
+}

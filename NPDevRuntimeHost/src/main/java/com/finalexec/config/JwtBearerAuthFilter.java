@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 public class JwtBearerAuthFilter extends OncePerRequestFilter {
     private static final TypeReference<LinkedHashMap<String, Object>> MAP_TYPE = new TypeReference<>() {
@@ -43,12 +44,29 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
      */
     public static final String CSRF_HEADER = "X-NPDev-Request";
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
+    /** SURF-8: see the exemption in {@link #shouldNotFilter}. Exact paths, nothing broader. */
+    static final Set<String> MCP_OAUTH_PUBLIC_PATHS = Set.of(
+            "/.well-known/oauth-protected-resource",
+            "/.well-known/oauth-protected-resource/api/mcp",
+            "/.well-known/oauth-authorization-server",
+            "/oauth/register",
+            "/oauth/authorize",
+            "/oauth/token",
+            "/oauth/revoke",
+            "/oauth-consent.html");
+    private static final String MCP_PATH = "/api/mcp";
 
     private final ObjectMapper objectMapper;
     private final ResourceLoader resourceLoader;
     private final String issuer;
     private final String audience;
     private final String publicKeyPath;
+    /**
+     * SURF-8: for a request to the MCP endpoint, the protected-resource-metadata URL to advertise in
+     * {@code WWW-Authenticate} (RFC 9728), or {@code null}/blank when OAuth is not enabled. Evaluated per
+     * 401 so a model reload that flips OAuth applies at once; never consulted for any other path.
+     */
+    private final Function<HttpServletRequest, String> mcpResourceMetadataUrl;
 
     public JwtBearerAuthFilter(
             ObjectMapper objectMapper,
@@ -57,11 +75,23 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
             String audience,
             String publicKeyPath
     ) {
+        this(objectMapper, resourceLoader, issuer, audience, publicKeyPath, null);
+    }
+
+    public JwtBearerAuthFilter(
+            ObjectMapper objectMapper,
+            ResourceLoader resourceLoader,
+            String issuer,
+            String audience,
+            String publicKeyPath,
+            Function<HttpServletRequest, String> mcpResourceMetadataUrl
+    ) {
         this.objectMapper = objectMapper;
         this.resourceLoader = resourceLoader;
         this.issuer = normalize(issuer);
         this.audience = normalize(audience);
         this.publicKeyPath = normalize(publicKeyPath);
+        this.mcpResourceMetadataUrl = mcpResourceMetadataUrl;
     }
 
     @Override
@@ -127,6 +157,15 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
         }
         if (isOauthAuthorizeOrCallbackPath(uri)) {
             return normalize(request.getHeader("Authorization")) == null && sessionCookieValue(request) == null;
+        }
+        // SURF-8: the MCP connector's OAuth 2.1 endpoints are public by design -- discovery documents,
+        // dynamic client registration, authorize (its browser round trip may carry a STALE session cookie,
+        // which would otherwise be answered with a JSON 401 instead of reaching the consent page), token and
+        // revoke (the code / refresh token / PKCE verifier is the credential) -- exact paths only. The consent
+        // PAGE is a static shell; the data behind it is /api/oauth/consent/*, which stays authenticated. The
+        // controllers answer 404 unless the model enables oauth, so exempting them widens nothing otherwise.
+        if (MCP_OAUTH_PUBLIC_PATHS.contains(uri)) {
+            return true;
         }
         // R6.2: an inbound webhook door has its OWN independent authentication -- an HMAC-SHA256
         // signature WebhookInboundController itself verifies, using a secret named per-webhook in
@@ -203,7 +242,7 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
         boolean cookieCredential = false;
         if (authorization != null) {
             if (!authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
-                unauthorized(response, "missing_bearer_token");
+                reject(request, response, "missing_bearer_token", false);
                 return;
             }
             token = normalize(authorization.substring(7));
@@ -216,7 +255,7 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
             cookieCredential = token != null;
         }
         if (token == null) {
-            unauthorized(response, "missing_bearer_token");
+            reject(request, response, "missing_bearer_token", false);
             return;
         }
         // SEC-1: an ambient (cookie) credential must not authorize a state-changing request unless
@@ -231,8 +270,34 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
             request.setAttribute(RuntimeApiKeyAuthFilter.CLAIMS_ATTRIBUTE, claims);
             filterChain.doFilter(request, response);
         } catch (JwtValidationException ex) {
-            unauthorized(response, ex.errorCode());
+            reject(request, response, ex.errorCode(), true);
         }
+    }
+
+    /**
+     * 401 with the usual JSON body; for the MCP endpoint, when OAuth is enabled, ALSO the RFC 9728 challenge
+     * Claude needs to start the connection ({@code WWW-Authenticate: Bearer resource_metadata="..."}).
+     * {@code invalidToken} (a bearer token WAS presented and failed validation) adds
+     * {@code error="invalid_token"}, as RFC 6750 asks; no credential at all, or an unsupported scheme, does not.
+     */
+    private void reject(HttpServletRequest request, HttpServletResponse response, String code, boolean invalidToken)
+            throws IOException {
+        String challenge = mcpChallenge(request, invalidToken);
+        if (challenge != null) {
+            response.setHeader("WWW-Authenticate", challenge);
+        }
+        unauthorized(response, code);
+    }
+
+    private String mcpChallenge(HttpServletRequest request, boolean invalidToken) {
+        if (mcpResourceMetadataUrl == null || !MCP_PATH.equals(request.getRequestURI())) {
+            return null;
+        }
+        String url = mcpResourceMetadataUrl.apply(request);
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        return "Bearer " + (invalidToken ? "error=\"invalid_token\", " : "") + "resource_metadata=\"" + url + "\"";
     }
 
     private Map<String, Object> validateAndExtractClaims(String token) {

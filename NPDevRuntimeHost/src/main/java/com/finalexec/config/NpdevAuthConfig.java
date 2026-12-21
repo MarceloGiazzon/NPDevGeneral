@@ -6,6 +6,8 @@ import com.finalexec.auth.TenantStatusFilter;
 import com.finalexec.controlpanel.SuperUserCredentialAuthFilter;
 import com.finalexec.npdev.service.CredentialRegistryService;
 import com.finalexec.npdev.service.TenantRegistryService;
+import com.finalexec.oauth.OAuthServerController;
+import com.finalexec.oauth.PublicBaseUrl;
 import com.npdev.adapters.authcontext.jwt.JwtAuthenticatedContextResolver;
 import com.npdev.adapters.authz.defaultpolicy.DefaultExecutionAuthorizationPolicy;
 import com.npdev.adapters.authz.defaultpolicy.DefaultTenantIsolationPolicy;
@@ -214,9 +216,19 @@ public class NpdevAuthConfig {
             ResourceLoader resourceLoader,
             @Value("${npdev.auth.jwt.issuer:}") String issuer,
             @Value("${npdev.auth.jwt.audience:}") String audience,
-            @Value("${npdev.auth.jwt.public-key-path:}") String publicKeyPath
+            @Value("${npdev.auth.jwt.public-key-path:}") String publicKeyPath,
+            org.springframework.beans.factory.ObjectProvider<OAuthServerController.Settings> oauthSettings,
+            org.springframework.beans.factory.ObjectProvider<PublicBaseUrl> publicBaseUrl
     ) {
-        return new JwtBearerAuthFilter(objectMapper, resourceLoader, issuer, audience, publicKeyPath);
+        // SURF-8: when the MCP channel's OAuth is enabled, a 401 on /api/mcp carries the RFC 9728 challenge that
+        // starts Claude's connection flow; read per request so a model reload that flips OAuth applies at once.
+        // Providers, not beans: a context without the OAuth wiring simply sends no challenge.
+        return new JwtBearerAuthFilter(objectMapper, resourceLoader, issuer, audience, publicKeyPath, request -> {
+            OAuthServerController.Settings settings = oauthSettings.getIfAvailable();
+            PublicBaseUrl base = publicBaseUrl.getIfAvailable();
+            return settings != null && base != null && settings.enabled()
+                    ? PublicBaseUrl.resourceMetadataUrl(base.of(request)) : null;
+        });
     }
 
     @Bean

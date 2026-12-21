@@ -1,0 +1,52 @@
+{
+  "$expect": "takes no operations",
+  "namespace": "neg.demo",
+  "dslVersion": "3.0.0",
+  "version": "1.0",
+  "concepts": [
+    {
+      "name": "Order",
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "status",
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "name": "board",
+      "title": "Board",
+      "kind": "dashboard",
+      "widgets": [
+        {
+          "kind": "tile",
+          "title": "Open",
+          "value": "count('Order', status == 'OPEN')"
+        }
+      ]
+    }
+  ],
+  "agentAccess": {
+    "channels": {
+      "mcp": {
+        "enabled": true
+      }
+    },
+    "expose": [
+      {
+        "dashboard": "board",
+        "operations": [
+          "list"
+        ]
+      }
+    ]
+  }
+}

@@ -34,7 +34,9 @@ final class NpdevInternalTablesSourceOfTruthTest {
             "npdev_cron_fire_claim",
             "npdev_sequence_counter",
             "npdev_record_comment",
-            "npdev_notification"
+            "npdev_notification",
+            "npdev_oauth_client",
+            "npdev_oauth_refresh_token"
     );
 
     // npdev_tenant was previously future-scope; it is now in scope as the backbone of the runtime

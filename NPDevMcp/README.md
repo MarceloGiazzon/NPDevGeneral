@@ -85,10 +85,15 @@ says why) and answers `npdev-validation-service.v1` (`schemas/ai/npdev-validatio
 
 - **Path A** (any AI that drives a browser, and you): `GET /` is a self-contained page,
   `POST /api/validate` the REST call, `GET /api/health`, `GET /api/schema/model`, `GET /api/schema/pack`. A body with a top-level string `pack` is a pack.json, not a model: it gets the checks the Manager gives a pack a browser AI writes (static rules, then a probe application that imports it) and the answer says `"kind": "pack"` (REG-352). Binds `127.0.0.1`.
-- **Path B** (`--mcp`): stateless Streamable HTTP at `/mcp/<secret>` with a six-tool **read-only allowlist**
+- **Path B** (`--mcp`): stateless Streamable HTTP with a six-tool **read-only allowlist**
   (`npdev_validate`, `npdev_core_context`, `npdev_search_examples`, `npdev_search_fix`,
   `npdev_check_support`, `npdev_get_schema`) -- never the stdio tool table. The secret is in
-  `<Build>/validation-service/token.txt` (`npdev validator rotate-token`). To reach it from the internet:
+  `<Build>/validation-service/token.txt` (`npdev validator rotate-token`). **Connector form (recommended):** in
+  claude.ai add the custom connector with URL `https://<domain>/mcp`, authentication "request header", header
+  `Authorization`, value `Bearer <token from token.txt>`; the secret then stays out of the URL. A wrong or missing
+  bearer answers 401 `{"error":"unauthorized"}` with `WWW-Authenticate: Bearer realm="npdev-validator"`.
+  **Still accepted:** the path form `https://<domain>/mcp/<secret>` (no authentication; a wrong secret answers 404).
+  A header and a path that differ are refused with 401. The header value is never logged. To reach it from the internet:
   `pwsh -NoProfile -File scripts/ai/Start-ValidatorTunnel.ps1 -NgrokDomain <your free ngrok domain>` (ngrok: one
   fixed address, remembered in `tunnel.json`, so the connector is added once; without a domain it falls back to a
   cloudflared quick tunnel whose address changes every run; the script never downloads a tunnel program and only

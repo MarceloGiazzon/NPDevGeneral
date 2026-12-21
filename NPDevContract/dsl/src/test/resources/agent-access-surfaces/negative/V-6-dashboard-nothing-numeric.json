@@ -1,0 +1,52 @@
+{
+  "$expect": "has no tile",
+  "namespace": "neg.demo",
+  "dslVersion": "3.0.0",
+  "version": "1.0",
+  "concepts": [
+    {
+      "name": "Order",
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "status",
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "name": "board",
+      "kind": "dashboard",
+      "widgets": [
+        {
+          "kind": "table",
+          "screen": "orders"
+        }
+      ]
+    },
+    {
+      "name": "orders",
+      "kind": "list",
+      "concept": "Order"
+    }
+  ],
+  "agentAccess": {
+    "channels": {
+      "mcp": {
+        "enabled": true
+      }
+    },
+    "expose": [
+      {
+        "dashboard": "board"
+      }
+    ]
+  }
+}

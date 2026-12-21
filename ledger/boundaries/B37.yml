@@ -1,0 +1,15 @@
+id: B37
+title: "OAuth authorization codes are in-memory: a code must be redeemed on the instance that issued it (SURF-7)"
+codeLinked: false
+codeLinkedNote: >-
+  2026-12-21 (SURF-7, WP-07 OAuth storage). POSTURAL -- a real limit with nothing to hit: no diagnostic
+  fires, a code redeemed on another instance simply answers invalid_grant.
+
+  The app's own OAuth authorization server (what a claude.ai custom connector signs in through) keeps
+  authorization codes (60 s) and pending consents (10 min) in a per-process ConcurrentHashMap
+  (OAuthEphemeralStore), not in a table. Clients and refresh tokens ARE persisted (npdev_oauth_client,
+  npdev_oauth_refresh_token), so a restart only costs the sign-ins that were in flight; but behind a load
+  balancer with several instances and no sticky sessions, the token request can land on an instance that
+  never saw the code, and the connector sign-in fails with invalid_grant.
+ref: "docs/ACCEPTED_BOUNDARIES.md#B37 -- ledger/items/SURF-7.yml"
+classification: POSTURAL

@@ -1,14 +1,18 @@
 package com.npdev.dsl.v1.validation;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.npdev.dsl.v1.ast.AgentAccessAssistantAst;
 import com.npdev.dsl.v1.ast.AgentAccessAst;
+import com.npdev.dsl.v1.ast.AgentAccessChannelsAst;
 import com.npdev.dsl.v1.ast.AgentAccessExposureAst;
+import com.npdev.dsl.v1.ast.AgentAccessMcpOptionsAst;
 import com.npdev.dsl.v1.ast.AgentAccessPhotoIntakeAst;
 import com.npdev.dsl.v1.ast.AggregateAst;
 import com.npdev.dsl.v1.ast.ConceptAst;
 import com.npdev.dsl.v1.ast.FieldAst;
 import com.npdev.dsl.v1.ast.FlowAst;
 import com.npdev.dsl.v1.ast.ModelAst;
+import com.npdev.dsl.v1.compiled.AgentAccessNames;
 import com.npdev.dsl.v1.compiler.AiCatalogueProfiles;
 
 import java.util.HashMap;
@@ -27,6 +31,10 @@ import static com.npdev.dsl.v1.validation.SemanticValidator.normalize;
  * exposure, an aggregate exposure only offers {@code get}/{@code save}, and no concept or aggregate
  * is exposed twice. {@code roles} is deliberately never validated here: app roles are data (identity
  * pack {@code Role} rows), not model declarations.
+ *
+ * <p>SURF-3 adds: a {@code dashboard} exposure names a real {@code kind: dashboard} screen with something readable
+ * and takes no operations/fields; a {@code tasks} exposure offers only list/get/complete and appears once;
+ * {@code complete} is tasks-only; {@code channels.mcp.oauth}/{@code apps} need the mcp channel on.
  */
 final class AgentAccessValidation {
 
@@ -49,18 +57,53 @@ final class AgentAccessValidation {
             aggregateNames.add(normalize(aggregate.name()));
         }
 
+        validateMcpOptions(agentAccess.getChannels(), errors);
+        Map<String, JsonNode> screensByName = new HashMap<>();
+        Map<String, JsonNode> screensByLower = new HashMap<>();
+        for (JsonNode screen : modelAst.getScreens()) {
+            String screenName = screen.path("name").asText("");
+            if (hasText(screenName)) {
+                screensByName.putIfAbsent(screenName.trim(), screen);
+                screensByLower.putIfAbsent(normalize(screenName), screen);
+            }
+        }
+        DashboardExposures dashboards = new DashboardExposures(screensByName, screensByLower);
+
         Set<String> conceptsSeen = new HashSet<>();
         Set<String> aggregatesSeen = new HashSet<>();
+        boolean tasksSeen = false;
         int index = 0;
         for (AgentAccessExposureAst exposure : agentAccess.getExpose()) {
             String here = "agentAccess.expose[" + index + "]";
             boolean hasConcept = hasText(exposure.getConcept());
             boolean hasFlow = hasText(exposure.getFlow());
             boolean hasAggregate = hasText(exposure.getAggregate());
-            if ((hasConcept ? 1 : 0) + (hasFlow ? 1 : 0) + (hasAggregate ? 1 : 0) != 1) {
-                errors.add(here + ": exactly one of concept / flow / aggregate must be set");
+            boolean hasDashboard = hasText(exposure.getDashboard());
+            boolean hasTasks = Boolean.TRUE.equals(exposure.getTasks());
+            if ((hasConcept ? 1 : 0) + (hasFlow ? 1 : 0) + (hasAggregate ? 1 : 0) + (hasDashboard ? 1 : 0)
+                    + (hasTasks ? 1 : 0) != 1) {
+                errors.add(here + ": exactly one of concept / flow / aggregate / dashboard / tasks must be set");
                 index++;
                 continue;
+            }
+            if (hasDashboard) {
+                validateDashboardExposure(exposure, here, dashboards, errors);
+                index++;
+                continue;
+            }
+            if (hasTasks) {
+                if (tasksSeen) {
+                    errors.add(here + ": tasks is exposed twice"
+                            + " -- suggestedFix: Keep one { \"tasks\": true } entry in agentAccess.expose.");
+                }
+                tasksSeen = true;
+                validateTasksExposure(exposure, here, errors);
+                index++;
+                continue;
+            }
+            if (exposure.getOperations().contains("complete")) {
+                errors.add(here + ": operation 'complete' is not valid here -- complete is only for tasks"
+                        + " -- suggestedFix: Remove 'complete', or expose { \"tasks\": true } for the human-task inbox.");
             }
             if (hasAggregate) {
                 validateAggregateExposure(exposure, here, aggregateNames, aggregatesSeen, errors);
@@ -154,7 +197,8 @@ final class AgentAccessValidation {
                     + " -- suggestedFix: Merge the duplicate exposures of this aggregate into one entry.");
         }
         for (String operation : exposure.getOperations()) {
-            if (!operation.equals("get") && !operation.equals("save")) {
+            // 'complete' is already reported as tasks-only by the caller.
+            if (!operation.equals("get") && !operation.equals("save") && !operation.equals("complete")) {
                 errors.add(here + ": operation '" + operation + "' is not valid on an aggregate exposure (get, save)"
                         + " -- suggestedFix: Use 'get' and/or 'save', or expose the root concept for list/create/update/delete.");
             }
@@ -162,6 +206,120 @@ final class AgentAccessValidation {
         if (!exposure.getFields().isEmpty()) {
             errors.add(here + ": fields is concept-only, not valid on an aggregate exposure"
                     + " -- suggestedFix: Remove 'fields' from this aggregate exposure.");
+        }
+    }
+
+    /** SURF-3: {@code oauth} and {@code apps} only mean something on an mcp channel that is switched on. */
+    private static void validateMcpOptions(AgentAccessChannelsAst channels, List<String> errors) {
+        if (channels == null || channels.isMcp() || channels.getMcpOptions() == null) {
+            return;
+        }
+        AgentAccessMcpOptionsAst options = channels.getMcpOptions();
+        if (Boolean.TRUE.equals(options.getOauthEnabled())) {
+            errors.add("agentAccess.channels.mcp: oauth.enabled needs channels.mcp.enabled -- OAuth signs people in to the MCP endpoint"
+                    + " -- suggestedFix: Set channels.mcp.enabled to true, or set oauth.enabled to false.");
+        }
+        if (Boolean.TRUE.equals(options.getAppsEnabled())) {
+            errors.add("agentAccess.channels.mcp: apps.enabled needs channels.mcp.enabled -- interactive views are served by the MCP endpoint"
+                    + " -- suggestedFix: Set channels.mcp.enabled to true, or set apps.enabled to false.");
+        }
+    }
+
+    /** SURF-5: a dashboard exposure names a real {@code kind: dashboard} screen that has something numeric to read,
+     *  takes no concept-only keys, and is neither exposed twice nor given a tool name another dashboard already has. */
+    private static void validateDashboardExposure(AgentAccessExposureAst exposure, String here,
+            DashboardExposures dashboards, List<String> errors) {
+        String name = exposure.getDashboard().trim();
+        JsonNode screen = dashboards.byName.get(name);
+        if (screen == null) {
+            screen = dashboards.byLower.get(normalize(name));
+        }
+        if (screen == null) {
+            errors.add(here + ": dashboard '" + name + "' names no screen in screens[]"
+                    + " -- suggestedFix: Name a screen declared in screens[] with kind \"dashboard\", or remove this exposure.");
+            return;
+        }
+        String screenName = screen.path("name").asText("").trim();
+        if (!"dashboard".equals(screen.path("kind").asText(""))) {
+            errors.add(here + ": dashboard '" + name + "' is not a dashboard -- screen '" + screenName + "' has kind '"
+                    + screen.path("kind").asText("") + "'"
+                    + " -- suggestedFix: Expose a screen with kind \"dashboard\", or change that screen's kind.");
+        }
+        if (!exposure.getOperations().isEmpty()) {
+            errors.add(here + ": dashboard '" + name + "' takes no operations -- it is a read-only snapshot"
+                    + " -- suggestedFix: Remove 'operations' from this dashboard exposure.");
+        }
+        if (!exposure.getFields().isEmpty()) {
+            errors.add(here + ": dashboard '" + name + "' takes no fields"
+                    + " -- suggestedFix: Remove 'fields' from this dashboard exposure.");
+        }
+        if (exposure.getConfirmWrites() != null) {
+            errors.add(here + ": dashboard '" + name + "' takes no confirmWrites -- it never writes"
+                    + " -- suggestedFix: Remove 'confirmWrites' from this dashboard exposure.");
+        }
+        if (!dashboards.seenScreens.add(screenName)) {
+            errors.add(here + ": dashboard '" + name + "' is exposed twice"
+                    + " -- suggestedFix: Keep one exposure per dashboard screen.");
+        } else {
+            String tool = AgentAccessNames.dashboardToolName(screenName);
+            String other = dashboards.toolOwners.putIfAbsent(tool, screenName);
+            if (other != null) {
+                errors.add(here + ": dashboard '" + name + "' would get the same tool name '" + tool
+                        + "' as dashboard '" + other + "'"
+                        + " -- suggestedFix: Rename one of the two screens so their names differ by more than case or punctuation.");
+            }
+        }
+        if ("dashboard".equals(screen.path("kind").asText("")) && !hasReadableWidget(screen)) {
+            errors.add(here + ": dashboard '" + name + "' has no tile widget and no chart whose points are expressions"
+                    + " -- suggestedFix: Add a tile widget (e.g. count('Order')) or a chart whose value is an object or an array of"
+                    + " {label, value} expressions; tables and lists are not readable by an agent.");
+        }
+    }
+
+    /** SURF-5: a tile, or a chart whose {@code value} is an object {label: expression} / an array of points. */
+    private static boolean hasReadableWidget(JsonNode screen) {
+        JsonNode widgets = screen.get("widgets");
+        if (widgets == null || !widgets.isArray()) {
+            return false;
+        }
+        for (JsonNode widget : widgets) {
+            String kind = widget.path("kind").asText("");
+            if ("tile".equals(kind)) {
+                return true;
+            }
+            JsonNode value = widget.get("value");
+            if ("chart".equals(kind) && value != null && (value.isObject() || value.isArray())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** SURF-6: the human-task inbox offers list / get / complete only, and takes no field list. */
+    private static void validateTasksExposure(AgentAccessExposureAst exposure, String here, List<String> errors) {
+        for (String operation : exposure.getOperations()) {
+            if (!operation.equals("list") && !operation.equals("get") && !operation.equals("complete")) {
+                errors.add(here + ": tasks operations may only be list, get or complete -- '" + operation
+                        + "' is not offered by the task inbox"
+                        + " -- suggestedFix: Use list, get and/or complete (default: all three).");
+            }
+        }
+        if (!exposure.getFields().isEmpty()) {
+            errors.add(here + ": tasks takes no fields"
+                    + " -- suggestedFix: Remove 'fields' from this tasks exposure.");
+        }
+    }
+
+    /** Per-model lookup tables and the running "already exposed" state shared by every dashboard exposure. */
+    private static final class DashboardExposures {
+        final Map<String, JsonNode> byName;
+        final Map<String, JsonNode> byLower;
+        final Set<String> seenScreens = new HashSet<>();
+        final Map<String, String> toolOwners = new HashMap<>();
+
+        DashboardExposures(Map<String, JsonNode> byName, Map<String, JsonNode> byLower) {
+            this.byName = byName;
+            this.byLower = byLower;
         }
     }
 

@@ -104,6 +104,10 @@
       "invocation": "manual-runbook",
       "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md"
     },
+    "scripts/ai/build_health_snapshot.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "scripts/ai/build_health_snapshot.py"
+    },
     "scripts/ai/build_knowledge.py": {
       "invocation": "ci-gate"
     },
@@ -144,6 +148,10 @@
     "scripts/ai/run_digest.py": {
       "invocation": "manual-runbook",
       "documentedIn": "CLAUDE.md"
+    },
+    "scripts/ai/test_build_health_snapshot.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "scripts/ai/build_health_snapshot.py"
     },
     "scripts/ai/test_run_digest.py": {
       "invocation": "ci-gate"

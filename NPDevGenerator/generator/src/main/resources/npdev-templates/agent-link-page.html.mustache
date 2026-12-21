@@ -53,6 +53,39 @@
   <h1 data-i18n="pages.agentLink.heading">Agent access</h1>
   <p class="sub" id="subLine">Connect a chat app or an AI coding agent to your account on {{appName}}.</p>
 
+  {{#mcpEnabled}}
+  {{#oauthEnabled}}
+  <section class="card" id="claudeConnectSection">
+    <h2 data-i18n="pages.agentLink.claudeHeading">Connect to Claude</h2>
+    <p class="note" data-i18n="pages.agentLink.claudeIntro">Use this app from claude.ai, the Claude apps or Claude Code. You sign in here once; Claude then acts as you, with your permissions.</p>
+    <p class="note" data-i18n="pages.agentLink.claudeUrlLabel">Connector URL:</p>
+    <div class="token-box" id="claudeUrl" data-mcp-url></div>
+    <button class="secondary copy-url" id="claudeCopyUrl" type="button" data-copy-target="#claudeUrl" data-i18n="pages.agentLink.copyUrl">Copy URL</button>
+    <ol class="note">
+      <li data-i18n="pages.agentLink.claudeStep1">In Claude, open Settings → Connectors → Add custom connector.</li>
+      <li data-i18n="pages.agentLink.claudeStep2">Paste the URL above and add it. Leave the credentials empty.</li>
+      <li data-i18n="pages.agentLink.claudeStep3">Claude opens this app: sign in and choose Allow.</li>
+    </ol>
+    <p class="note"><!-- i18n-ignore: product name and command -->Claude Code: <code>claude mcp add --transport http npdev <span data-mcp-url></span></code></p>
+  </section>
+
+  <section class="card hidden" id="connectedAppsSection">
+    <h2 data-i18n="pages.agentLink.connectedAppsHeading">Connected apps</h2>
+    <p class="note hidden" id="connectedAppsEmpty" data-i18n="pages.agentLink.connectedAppsEmpty">No app is connected with your account.</p>
+    <ul id="connectedAppsList" class="note" style="padding-left:1.2rem"></ul>
+    <p id="connectedAppsError" class="banner error hidden"></p>
+  </section>
+  {{/oauthEnabled}}
+  {{^oauthEnabled}}
+  <section class="card" id="claudeStaticSection">
+    <h2 data-i18n="pages.agentLink.claudeStaticHeading">Connect to Claude with a token</h2>
+    <p class="note" data-i18n="pages.agentLink.claudeStaticIntro">This app uses a fixed token for Claude. Create a token below, then in Claude: Settings → Connectors → Add custom connector, paste the URL, and add the header Authorization with the value Bearer followed by the token.</p>
+    <div class="token-box" id="claudeStaticUrl" data-mcp-url></div>
+    <button class="secondary copy-url" id="claudeStaticCopyUrl" type="button" data-copy-target="#claudeStaticUrl" data-i18n="pages.agentLink.copyUrl">Copy URL</button>
+  </section>
+  {{/oauthEnabled}}
+  {{/mcpEnabled}}
+
   <section class="card" id="telegramCard">
     <h2>Telegram</h2><!-- i18n-ignore: product name -->
     <p class="note" id="telegramIntro" data-i18n="pages.agentLink.telegramIntro">Connect your Telegram account so you can chat with this app.</p>
@@ -93,6 +126,7 @@
 
   <section class="card">
     <h2 data-i18n="pages.agentLink.mcpHeading">MCP (Claude Code / Claude Desktop / any MCP agent)</h2>
+    <p class="note" data-i18n="pages.agentLink.fixedTokenLabel">For tools that use a fixed token</p>
     <p class="note" data-i18n="pages.agentLink.mcpNote">Create a token this app's MCP endpoint accepts as your own login. Shown once -- copy it now.</p>
     <button class="primary" id="mcpCreateBtn" type="button" data-i18n="pages.agentLink.createMcpToken">Create MCP token</button>
     <div id="mcpResult" class="hidden">
@@ -128,6 +162,18 @@
     }
     return null;
   }
+
+  // The connector URL is this page's own origin (no extra endpoint needed for it).
+  var MCP_URL = location.origin + "/api/mcp";
+  document.querySelectorAll("[data-mcp-url]").forEach(function (el) { el.textContent = MCP_URL; });
+  document.querySelectorAll(".copy-url").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var text = document.querySelector(btn.getAttribute("data-copy-target")).textContent;
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = NPDevI18n.t("pages.agentLink.copied", "Copied");
+      });
+    });
+  });
 
   var token = currentToken();
 
@@ -188,6 +234,56 @@
     });
   }
 
+  function formatDate(iso) {
+    var d = new Date(iso);
+    return isNaN(d.getTime()) ? "" : d.toLocaleDateString();
+  }
+
+  // Connected apps: GET /api/oauth/connections. Any failure (including "no such endpoint") hides the list.
+  function refreshConnectedApps() {
+    var section = document.getElementById("connectedAppsSection");
+    var list = document.getElementById("connectedAppsList");
+    var empty = document.getElementById("connectedAppsEmpty");
+    authedFetch("/api/oauth/connections").then(function (res) {
+      if (res.status !== 200) { section.classList.add("hidden"); return; }
+      var conns = Array.isArray(res.body) ? res.body : (res.body.connections || []);
+      list.textContent = "";
+      empty.classList.toggle("hidden", conns.length > 0);
+      conns.forEach(function (c) { list.appendChild(connectedAppRow(c)); });
+      section.classList.remove("hidden");
+    }).catch(function () { section.classList.add("hidden"); });
+  }
+
+  function connectedAppRow(c) {
+    var li = document.createElement("li");
+    li.style.marginBottom = ".6rem";
+    var name = document.createElement("strong");
+    name.textContent = c.clientName || c.name || c.clientId;
+    var since = document.createElement("div");
+    since.textContent = NPDevI18n.t("pages.agentLink.connectedSince", "Connected {date}", { date: formatDate(c.connectedAt) });
+    var used = document.createElement("div");
+    used.textContent = c.lastUsedAt
+      ? NPDevI18n.t("pages.agentLink.lastUsed", "Last used {date}", { date: formatDate(c.lastUsedAt) })
+      : NPDevI18n.t("pages.agentLink.neverUsed", "Not used yet");
+    var btn = document.createElement("button");
+    btn.className = "secondary";
+    btn.type = "button";
+    btn.textContent = NPDevI18n.t("pages.agentLink.disconnect", "Disconnect");
+    btn.addEventListener("click", function () {
+      authedFetch("/api/oauth/connections/" + encodeURIComponent(c.clientId), { method: "DELETE" }).then(function (res) {
+        if (res.status >= 200 && res.status < 300) { refreshConnectedApps(); }
+        else { showError("connectedAppsError", NPDevI18n.t("pages.agentLink.disconnectFailed", "Could not disconnect. Try again.")); }
+      }).catch(function () {
+        showError("connectedAppsError", NPDevI18n.t("pages.agentLink.disconnectFailed", "Could not disconnect. Try again."));
+      });
+    });
+    li.appendChild(name);
+    li.appendChild(since);
+    li.appendChild(used);
+    li.appendChild(btn);
+    return li;
+  }
+
   if (!token) {
     ["telegramError", "whatsappError", "mcpError"].forEach(function (id) {
       showError(id, NPDevI18n.t("pages.agentLink.signInFirst", "Sign in first to connect agent access."));
@@ -196,6 +292,7 @@
     refreshLinks();
     wireUnlink("telegram");
     wireUnlink("whatsapp");
+    if (document.getElementById("connectedAppsSection")) { refreshConnectedApps(); }
 
     document.getElementById("telegramConnectBtn").addEventListener("click", function () {
       authedFetch("/api/agent/link-code", { method: "POST" }).then(function (res) {

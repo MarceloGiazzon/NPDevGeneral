@@ -4,7 +4,7 @@
 
 The complete list of keywords an NPDev model (`model.json`) or pack (`pack.json`) may use: what each one means, where it may appear, whether it is required, and which values it accepts. Every keyword of the DSL is here; a key that is not here is rejected by the schema (`additionalProperties: false`).
 
-Schema version `1.0.0`, DSL version `3.0.0`. **715 keywords** are documented: 678 declared by the model schema (99 object kinds) and 37 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
+Schema version `1.0.0`, DSL version `3.0.0`. **720 keywords** are documented: 683 declared by the model schema (100 object kinds) and 37 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
 
 ## How to read this reference
 
@@ -23,7 +23,7 @@ Schema version `1.0.0`, DSL version `3.0.0`. **715 keywords** are documented: 67
 - [4. Event](#4-event): [`event`](#event), [`eventPayloadField`](#eventpayloadfield)
 - [5. Function](#5-function): [`function`](#function)
 - [6. Capability](#6-capability): [`capability`](#capability), [`capabilityOperation`](#capabilityoperation), [`capabilityContractSchemaRef`](#capabilitycontractschemaref), [`capabilityPolicy`](#capabilitypolicy), [`failureClassification`](#failureclassification), [`capabilityOperationError`](#capabilityoperationerror), [`capabilityAuth`](#capabilityauth), [`httpConnector`](#httpconnector), [`httpConnectorAuth`](#httpconnectorauth), [`httpConnectorOperation`](#httpconnectoroperation), [`inboundDoor`](#inbounddoor)
-- [7. Role](#7-role): [`role`](#role), [`agentAccess`](#agentaccess), [`agentAccessChannel`](#agentaccesschannel), [`agentAccessExposure`](#agentaccessexposure)
+- [7. Role](#7-role): [`role`](#role), [`agentAccess`](#agentaccess), [`agentAccessChannel`](#agentaccesschannel), [`agentAccessMcpChannel`](#agentaccessmcpchannel), [`agentAccessExposure`](#agentaccessexposure)
 - [8. Experience](#8-experience): [`experience`](#experience), [`backOffice`](#backoffice), [`appShellNavItem`](#appshellnavitem), [`guidePage`](#guidepage), [`guidePageRegions`](#guidepageregions), [`guidePageRegion`](#guidepageregion), [`guidePageTheme`](#guidepagetheme), [`guidePageGadget`](#guidepagegadget)
 - [9. Screen](#9-screen): [`screen`](#screen), [`column`](#column), [`screenAction`](#screenaction), [`mapSpec`](#mapspec), [`widget`](#widget), [`documentColumn`](#documentcolumn), [`documentBand`](#documentband), [`documentLogo`](#documentlogo), [`screenPanel`](#screenpanel), [`panelDataSource`](#paneldatasource), [`panelLayout`](#panellayout), [`panelWidget`](#panelwidget), [`panelSlot`](#panelslot), [`panelFieldBinding`](#panelfieldbinding), [`panelAction`](#panelaction), [`autoPanel`](#autopanel), [`autoPanelSurface`](#autopanelsurface), [`autoPanelDataSource`](#autopaneldatasource), [`workbenchAction`](#workbenchaction), [`workbenchActionApplyTo`](#workbenchactionapplyto), [`workbenchBandPicker`](#workbenchbandpicker), [`regionMount`](#regionmount), [`cellGrid`](#cellgrid), [`transactionHooks`](#transactionhooks), [`transactionDerivedField`](#transactionderivedfield), [`transactionUiState`](#transactionuistate)
 - [10. Pack](#10-pack): [`packRef`](#packref), [`localModelRef`](#localmodelref)
@@ -1406,8 +1406,8 @@ What an AI agent may see and do in this app, and on which channels (MCP, Telegra
 | Keyword | Type | Required | Meaning |
 |---|---|---|---|
 | `assistant` | object | optional | How the built-in assistant (Telegram/WhatsApp) behaves. Not used by the MCP endpoint, where the connecting agent brings its own model.<br>Keys written inside it:<br>`name` (`string`; optional; min length 1): Shown in greetings, e.g. 'Pizza Bot'.<br>`instructions` (`string`; optional; min length 1): Plain-language guidance added to the system prompt, e.g. 'Answer in Portuguese. Staff manage stock; customers order pizzas.'<br>`language` (`string`; optional; min length 2): Default reply language tag, e.g. 'pt-BR'. Optional.<br>`profile` (`string`; optional; min length 1): The NPDev AI catalogue preset the assistant chats with (e.g. 'fast', 'claude'; `npdev ai presets`): its provider, model and effort. NPDEV_AGENT_VENDOR / NPDEV_AGENT_MODEL still override it on a running app. Absent: the first externalAi.vendors entry and its default model.<br>`effort` (one of `low`, `medium`, `high`; optional): How hard the assistant's model should think; overrides the profile's. Sent only to a vendor with such a setting (Anthropic). |
-| `channels` | object | optional | Which channels are on: `mcp`, `telegram`, `whatsapp`, each an `agentAccessChannel`. All are off by default.<br>Keys written inside it:<br>`mcp` ([`agentAccessChannel`](#agentaccesschannel); optional): Switch for the MCP endpoint.<br>`telegram` ([`agentAccessChannel`](#agentaccesschannel); optional): Switch for the Telegram bot.<br>`whatsapp` ([`agentAccessChannel`](#agentaccesschannel); optional): Switch for the WhatsApp bot. |
-| `expose` | array of [`agentAccessExposure`](#agentaccessexposure) (min items 1) | required | The concepts, flows and aggregates offered to agents, at least one. |
+| `channels` | object | optional | Which channels are on: `mcp` (an `agentAccessMcpChannel`), `telegram` and `whatsapp` (each an `agentAccessChannel`). All are off by default.<br>Keys written inside it:<br>`mcp` ([`agentAccessMcpChannel`](#agentaccessmcpchannel); optional): Switch for the MCP endpoint.<br>`telegram` ([`agentAccessChannel`](#agentaccesschannel); optional): Switch for the Telegram bot.<br>`whatsapp` ([`agentAccessChannel`](#agentaccesschannel); optional): Switch for the WhatsApp bot. |
+| `expose` | array of [`agentAccessExposure`](#agentaccessexposure) (min items 1) | required | The concepts, flows, aggregates, dashboards and task inbox offered to agents, at least one. |
 | `photoIntake` | object | optional | What a photo sent to the bot (Telegram/WhatsApp) becomes. The image is uploaded into imageField of a new concept row; the optional flow named by `procedure` runs over that draft first (through an aggregate rooted at the concept, e.g. AI identification) and its answer pre-fills the row; captionField receives the photo caption; defaults fill the rest ("$user.username" = the linked user). The user confirms before the row is created; every step runs through the app REST API as that user.<br>Keys written inside it:<br>`concept` (`string`; required; min length 1): The concept a photo becomes a row of.<br>`imageField` (`string`; required; min length 1): A type:file field of concept.<br>`captionField` (`string`; optional; min length 1): A string field that receives the photo caption. Optional.<br>`procedure` (`string`; optional; min length 1): A flow run over the draft {captionField, imageField} before confirmation; returned keys naming concept fields pre-fill the row. Optional.<br>`defaults` (map of name to `string` or `number` or `boolean`; optional): Field -&gt; value for the new row; "$user.username" is the linked user.<br>`description` (`string`; optional): A sentence shown to the user describing what the photo creates. |
 
 Example:
@@ -1445,22 +1445,36 @@ One channel switch (`mcp`, `telegram` or `whatsapp`).
 |---|---|---|---|
 | `enabled` | `boolean` | required | Off by default. telegram/whatsapp also need auth.mode=jwt and the identity pack (account linking uses identity::ExternalIdentity). |
 
+### `agentAccessMcpChannel`
+
+The MCP channel: the on/off switch plus its two optional sub-blocks, `oauth` (each person signs in as themselves) and `apps` (interactive cards in the client's chat).
+
+**Used in:** not referenced by another schema node (reachable only through the parent noted above).
+
+| Keyword | Type | Required | Meaning |
+|---|---|---|---|
+| `enabled` | `boolean` | required | Switches the MCP endpoint `/api/mcp` on. Off by default; `oauth` and `apps` need it on. |
+| `oauth` | object | optional | SURF-7/8: per-user sign-in for MCP clients such as claude.ai (Dynamic Client Registration, PKCE S256, rotating refresh tokens).<br>Keys written inside it:<br>`enabled` (`boolean`; required): Lets each person sign in to the MCP endpoint as themselves (OAuth 2.1). Off by default; needs `channels.mcp.enabled`, `auth.mode` jwt and the identity pack.<br>`accessTokenMinutes` (`integer`; optional; min 5; max 1440): Lifetime of the access token (the app's own JWT). Default 60.<br>`refreshTokenDays` (`integer`; optional; min 1; max 365): Lifetime of a refresh token since the user consented. Default 30.<br>`extraRedirectUris` (array of `string`; optional): Redirect URIs accepted besides https://claude.ai/api/mcp/auth_callback and loopback (http://localhost\|127.0.0.1:&lt;any port&gt;/callback). Exact match, https only. |
+| `apps` | object | optional | SURF-10: interactive cards in the client's chat (MCP Apps). The task tools and dashboard tools then point at ui://npdev/task-card and ui://npdev/dashboard-card.<br>Keys written inside it:<br>`enabled` (`boolean`; required): Shows task and dashboard results as interactive cards in the client's chat. Off by default; needs `channels.mcp.enabled`. |
+
 ### `agentAccessExposure`
 
-One concept, flow or aggregate offered to agents. Exactly one of `concept`, `flow` or `aggregate`.
+One concept, flow, aggregate, dashboard or task inbox offered to agents. Exactly one of `concept`, `flow`, `aggregate`, `dashboard` or `tasks`.
 
 **Used in:** `agentAccess.expose`
 
 **Conditional rules:**
 
-- Exactly one of `concept`, `flow`, `aggregate` must be present.
+- Exactly one of `concept`, `flow`, `aggregate`, `dashboard`, `tasks` must be present.
 
 | Keyword | Type | Required | Meaning |
 |---|---|---|---|
 | `concept` | `string` (min length 1) | optional | Offer this concept's records as tools. |
 | `flow` | `string` (min length 1) | optional | Offer this flow as a tool. |
+| `dashboard` | `string` (min length 1) | optional | SURF-5: a screens[] name of kind "dashboard". Offers get_dashboard_&lt;name&gt;: the current values of its tile widgets and of its charts whose points are expressions, as an npdev-widget-feed.v1 object, computed as the caller through /api/x/eval. |
+| `tasks` | fixed `true` | optional | SURF-6: offers the caller's human-task inbox: list_my_tasks, get_task, complete_task (operations list/get/complete, default all three). complete_task is a write: confirmWrites applies on chat channels. |
 | `aggregate` | `string` (min length 1) | optional | An aggregate (root + owned collections) read and saved WHOLE in one tool call, through the same commit the workbench's Save uses. operations: get and/or save (default ["get"]); save replaces the tree -- children left out are deleted. |
-| `operations` | array of one of `list`, `get`, `create`, `update`, `delete`, `save` (min items 1; items one of `list`, `get`, `create`, `update`, `delete`, `save`) | optional | Concept: list/get/create/update/delete, default ["list", "get"] (read-only). aggregate: get/save, default ["get"]. |
+| `operations` | array of one of `list`, `get`, `create`, `update`, `delete`, `save`, `complete` (min items 1; items one of `list`, `get`, `create`, `update`, `delete`, `save`, `complete`) | optional | Concept: list/get/create/update/delete, default ["list", "get"] (read-only). aggregate: get/save, default ["get"]. tasks: list/get/complete, default all three (complete is tasks-only). dashboard takes none. |
 | `fields` | array of `string` | optional | Concept only. Allow-list of fields the agent sees and may set. Default: every non-sensitive field. A `sensitive: true` field is NEVER exposed, even if listed here (validation error). |
 | `roles` | array of `string` | optional | Offer these tools only to users holding at least one of these roles. Absent = every linked user. This filters the OFFER; the app's permissions still enforce every call. |
 | `description` | `string` (min length 1) | optional | Plain-language hint for the AI, e.g. 'Pizza ingredients and how much of each is in stock.' |
@@ -2317,7 +2331,7 @@ The app's opt-in to delegating work to an outside AI. Absent means denied: no co
 
 ## Coverage
 
-- Keywords documented: 715 (678 model + 37 pack), the same set the keyword budget freezes.
-- Meaning taken from the schema's own `description`: 256.
-- Meaning written in `scripts/policy/dsl-keyword-meanings/`: 459.
+- Keywords documented: 720 (683 model + 37 pack), the same set the keyword budget freezes.
+- Meaning taken from the schema's own `description`: 260.
+- Meaning written in `scripts/policy/dsl-keyword-meanings/`: 460.
 - `scripts/quality/check-dsl-keyword-reference.py` fails when a keyword has no meaning, when the meanings data names a keyword the schema no longer has, or when this page is stale against the schema.

@@ -11,6 +11,7 @@ import com.npdev.generator.emitters.BusinessUiEmitter;
 import com.npdev.generator.emitters.SeedFilesEmitter;
 import com.npdev.generator.emitters.CompanionPagesMenuEmitter;
 import com.npdev.generator.emitters.AgentLinkPageEmitter;
+import com.npdev.generator.emitters.OAuthConsentPageEmitter;
 import com.npdev.generator.emitters.ChangePasswordPageEmitter;
 import com.npdev.generator.emitters.InviteUserPageEmitter;
 import com.npdev.generator.emitters.ResetPasswordPageEmitter;
@@ -440,6 +441,9 @@ public final class GeneratorFacade {
             // only when the model declares an agentAccess block at all.
             new AgentLinkPageEmitter(templates, writer).emit(
                     model, jwtMode);
+            // SURF-8: the consent screen of the MCP connector's OAuth flow, only with mcp.oauth.enabled in jwt mode.
+            new OAuthConsentPageEmitter(templates, writer).emit(
+                    model, jwtMode, settingResolver.value(NpdevSettings.AUTH_LOGIN_PATH, SettingTarget.app()));
             // Phase 7: provenance/store/box-view admin surfaces ride along with the business UI,
             // since they are only reachable through its super-user admin nav.
             // P3.3: also computes and attaches each specialized concept's lineage (parent,

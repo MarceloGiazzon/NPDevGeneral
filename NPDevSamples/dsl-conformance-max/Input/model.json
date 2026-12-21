@@ -145,7 +145,18 @@
     },
     "channels": {
       "mcp": {
-        "enabled": true
+        "enabled": true,
+        "oauth": {
+          "enabled": false,
+          "accessTokenMinutes": 60,
+          "refreshTokenDays": 30,
+          "extraRedirectUris": [
+            "https://mcp-client.example.com/oauth/callback"
+          ]
+        },
+        "apps": {
+          "enabled": true
+        }
       }
     },
     "expose": [
@@ -176,6 +187,22 @@
           "WarehouseManager"
         ],
         "description": "A shelf map and every one of its slots, read or saved whole in one call."
+      },
+      {
+        "dashboard": "ops-dashboard",
+        "roles": [
+          "WarehouseManager"
+        ],
+        "description": "Today's order numbers."
+      },
+      {
+        "tasks": true,
+        "operations": [
+          "list",
+          "get",
+          "complete"
+        ],
+        "description": "Approvals waiting for you."
       }
     ]
   },
@@ -5826,6 +5853,11 @@
           "label": "Tips",
           "icon": "bell",
           "badge": "count('WidgetSupplier', listedOn >= today())"
+        },
+        {
+          "screen": "ops-dashboard",
+          "label": "Today",
+          "icon": "chart"
         }
       ]
     },
@@ -6734,6 +6766,32 @@
           }
         ]
       }
+    },
+    {
+      "name": "ops-dashboard",
+      "title": "Operations today",
+      "kind": "dashboard",
+      "widgets": [
+        {
+          "kind": "tile",
+          "title": "New orders",
+          "value": "count('WidgetOrder', status == 'NEW')"
+        },
+        {
+          "kind": "tile",
+          "title": "Suppliers",
+          "value": "count('WidgetSupplier')"
+        },
+        {
+          "kind": "chart",
+          "chart": "bar",
+          "title": "Orders by status",
+          "value": {
+            "New": "count('WidgetOrder', status == 'NEW')",
+            "Shipped": "count('WidgetOrder', status == 'SHIPPED')"
+          }
+        }
+      ]
     }
   ],
   "metadata": {

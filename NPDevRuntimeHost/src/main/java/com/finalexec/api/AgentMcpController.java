@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.agent.AgentApiExecutor;
 import com.finalexec.agent.AgentToolCatalog;
+import com.finalexec.agent.McpUiResources;
 import com.finalexec.config.ModelHolder;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
@@ -21,6 +22,7 @@ import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -44,13 +46,15 @@ public class AgentMcpController {
     private final ModelHolder modelHolder;
     private final AgentApiExecutor executor;
     private final ObjectMapper mapper;
+    private final McpUiResources uiResources;
 
     public AgentMcpController(RuntimeContextService runtimeContextService, ModelHolder modelHolder,
-            AgentApiExecutor executor, ObjectMapper mapper) {
+            AgentApiExecutor executor, ObjectMapper mapper, McpUiResources uiResources) {
         this.runtimeContextService = runtimeContextService;
         this.modelHolder = modelHolder;
         this.executor = executor;
         this.mapper = mapper;
+        this.uiResources = uiResources;
     }
 
     @GetMapping
@@ -88,6 +92,10 @@ public class AgentMcpController {
             case "ping" -> result(id, Map.of());
             case "tools/list" -> result(id, Map.of("tools", toolList(context)));
             case "tools/call" -> callTool(id, params, context, request);
+            case "resources/list" -> appsEnabled() ? result(id, Map.of("resources", uiResources.list()))
+                    : error(id, -32601, "Method not found: " + method);
+            case "resources/read" -> appsEnabled() ? readResource(id, params, request)
+                    : error(id, -32601, "Method not found: " + method);
             default -> error(id, -32601, "Method not found: " + method);
         });
     }
@@ -97,7 +105,14 @@ public class AgentMcpController {
         var model = modelHolder.get();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("protocolVersion", SUPPORTED_VERSIONS.contains(asked) ? asked : LATEST);
-        out.put("capabilities", Map.of("tools", Map.of("listChanged", false)));
+        Map<String, Object> capabilities = new LinkedHashMap<>();
+        capabilities.put("tools", Map.of("listChanged", false));
+        if (appsEnabled()) {
+            // SURF-10: MCP Apps -- the two ui:// views this app serves, and the extension id clients look for.
+            capabilities.put("resources", Map.of("listChanged", false));
+            capabilities.put("extensions", Map.of("io.modelcontextprotocol/ui", Map.of()));
+        }
+        out.put("capabilities", capabilities);
         out.put("serverInfo", Map.of("name", model.getNamespace(), "version", String.valueOf(model.getVersion())));
         var access = model.getAgentAccess();
         if (access != null && access.getAssistant() != null && access.getAssistant().getInstructions() != null) {
@@ -107,6 +122,7 @@ public class AgentMcpController {
     }
 
     private List<Map<String, Object>> toolList(ExecutionContext context) {
+        boolean apps = appsEnabled();
         return AgentToolCatalog.toolsFor(modelHolder.get(), context.roles()).stream()
                 .map(tool -> {
                     Map<String, Object> t = new LinkedHashMap<>();
@@ -114,8 +130,25 @@ public class AgentMcpController {
                     t.put("title", tool.title());
                     t.put("description", tool.description());
                     t.put("inputSchema", tool.inputSchema());
+                    if (apps) {
+                        // SURF-10: the view that renders this tool's result; null (no _meta) for tools without one.
+                        String uri = McpUiResources.resourceUriFor(tool);
+                        if (uri != null) {
+                            t.put("_meta", Map.of("ui", Map.of("resourceUri", uri)));
+                        }
+                    }
                     return t;
                 }).toList();
+    }
+
+    /** SURF-10: {@code resources/read} for one of the app's own {@code ui://npdev/*} views, in the model's language
+     *  (assistant.language), else the caller's Accept-Language, else English. */
+    private Map<String, Object> readResource(JsonNode id, JsonNode params, HttpServletRequest request) {
+        String uri = params.path("uri").asText("");
+        String language = McpUiResources.languageFor(modelHolder.get(), request.getHeader("Accept-Language"));
+        return uiResources.read(uri, language)
+                .<Map<String, Object>>map(content -> result(id, Map.of("contents", List.of(content))))
+                .orElseGet(() -> error(id, -32002, "Resource not found: " + uri));
     }
 
     private Map<String, Object> callTool(
@@ -131,9 +164,35 @@ public class AgentMcpController {
                 ? mapper.convertValue(params.get("arguments"), Map.class) : Map.of();
         AgentApiExecutor.Outcome outcome = executor.execute(tool.get(), args, forwardedCredentials(request));
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("content", List.of(Map.of("type", "text", "text", outcome.body() == null ? "" : outcome.body())));
+        String text = outcome.body() == null ? "" : outcome.body();
+        body.put("content", List.of(Map.of("type", "text", "text", text)));
+        structured(text).ifPresent(value -> body.put("structuredContent", value));
         body.put("isError", !outcome.ok());
         return result(id, body);
+    }
+
+    /**
+     * SURF-4: the loopback body as MCP {@code structuredContent}, so an MCP Apps view or an artifact
+     * page reads data without parsing the text block. A JSON object goes as it is; a JSON array is
+     * wrapped as {@code {"items": [...]}} because structuredContent must be an object; anything else
+     * (empty, a scalar, not JSON) has none and the key is left out. The text block is never changed.
+     */
+    private Optional<Object> structured(String text) {
+        if (text == null || text.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            JsonNode node = mapper.readTree(text);
+            if (node != null && node.isObject()) {
+                return Optional.of(mapper.convertValue(node, Map.class));
+            }
+            if (node != null && node.isArray()) {
+                return Optional.of(Map.of("items", mapper.convertValue(node, List.class)));
+            }
+        } catch (Exception notJson) {
+            // not JSON: no structuredContent, the text block still carries the body
+        }
+        return Optional.empty();
     }
 
     /** The MCP client's own credentials, forwarded to the loopback call -- the agent acts exactly
@@ -153,6 +212,14 @@ public class AgentMcpController {
     private boolean mcpEnabled() {
         var access = modelHolder.get().getAgentAccess();
         return access != null && access.getChannels() != null && access.getChannels().getMcp().isEnabled();
+    }
+
+    /** SURF-10: {@code channels.mcp.apps.enabled} (only meaningful while MCP itself is on). */
+    private boolean appsEnabled() {
+        var access = modelHolder.get().getAgentAccess();
+        return access != null && access.getChannels() != null
+                && access.getChannels().getMcp().isEnabled()
+                && access.getChannels().getMcp().getMcpOptions().hasApps();
     }
 
     /** MCP spec: validate Origin to stop DNS-rebinding attacks from a browser page. */

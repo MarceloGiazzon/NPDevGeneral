@@ -1,0 +1,33 @@
+id: SURF-1
+title: 'Validator reachable as a claude.ai connector with header auth'
+type: FEATURE
+severity: MEDIUM
+status: PARTIAL
+opened: 2026-12-21
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: npdevmcp/validation-service
+detail: |
+  Make the NPDevValidate validator usable as a claude.ai custom connector. The validation service must accept
+  Authorization: Bearer <token> on POST /mcp, so the connector is added with a header and no secret sits in the URL.
+  The public endpoint must answer the MCP handshake again (it currently fails to connect).
+resolution: >-
+  POST /mcp now takes Authorization: Bearer (401 + WWW-Authenticate when missing or wrong, a header and path that
+  differ give 401, the path form still works, the access log never holds the token); README and tunnel script show
+  the header form first. The 404 that claude.ai reported was not diagnosed here: it needs the owner machine.
+verification: UNIT_TESTED
+guard:
+  kind: test
+  ref: NPDevMcp/tests/test_validation_service.py
+  asserts: >-
+    POST /mcp with a right bearer lists the six tools; wrong or missing bearer gives 401 with WWW-Authenticate; the
+    path form still works; header and path that differ give 401; the access log never holds the token or the
+    Authorization value.
+  provenRed: true
+actor: owner
+blocker:
+  type: owner-act
+  ref: scripts/ai/Start-ValidatorTunnel.ps1
+  since: 2026-12-21
+  note: >-
+    Find why the ngrok address answered 404 (service or tunnel not running), restart it, and re-add the
+    NPDevValidate connector in claude.ai with the header form.

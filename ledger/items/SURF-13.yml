@@ -1,0 +1,31 @@
+id: SURF-13
+title: 'NPDev health snapshot script and widget'
+type: FEATURE
+severity: MEDIUM
+status: PARTIAL
+opened: 2026-12-21
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: scripts/ai
+detail: |
+  scripts/ai/build_health_snapshot.py writes an npdev-health-snapshot.v1 JSON (CI status on main, ledger counts, branches,
+  validator status, next step from the last session). A scheduled task runs it and republishes the health widget's data.json.
+resolution: >-
+  scripts/ai/build_health_snapshot.py writes npdev-health-snapshot.v1 (CI, ledger counts, branches, validator,
+  next step) without reading any markdown, is registered in the script policies and tested. The health widget and
+  the scheduled task that republishes its data.json are claude.ai actions for the owner.
+verification: UNIT_TESTED
+guard:
+  kind: test
+  ref: scripts/ai/test_build_health_snapshot.py
+  asserts: >-
+    A no-network run gives unknown ci, branches and validator with an error and exit 0; ledger counts by status; the
+    output has the v1 shape; an MCP secret path is refused; no markdown is read.
+  provenRed: false
+actor: owner
+blocker:
+  type: owner-act
+  ref: scripts/ai/build_health_snapshot.py
+  since: 2026-12-21
+  note: >-
+    Build the health widget with Claude's widget builder and create the scheduled task that runs the script and
+    republishes data.json.

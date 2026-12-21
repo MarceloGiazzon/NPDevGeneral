@@ -156,6 +156,23 @@ public final class CompiledModelCanonicalJson {
             ObjectNode channels = JsonNodeFactory.instance.objectNode();
             ObjectNode mcp = JsonNodeFactory.instance.objectNode();
             mcp.put("enabled", agentAccess.getChannels().getMcp().isEnabled());
+            // SURF-3: only when the model declared oauth / apps, so a model without them keeps its canonical JSON (and hash).
+            if (agentAccess.getChannels().getMcp().hasMcpOptions()) {
+                CompiledAgentAccessMcpOptions options = agentAccess.getChannels().getMcp().getMcpOptions();
+                ObjectNode oauth = JsonNodeFactory.instance.objectNode();
+                oauth.put("enabled", options.isOauthEnabled());
+                oauth.put("accessTokenMinutes", options.getAccessTokenMinutes());
+                oauth.put("refreshTokenDays", options.getRefreshTokenDays());
+                ArrayNode redirectUris = JsonNodeFactory.instance.arrayNode();
+                for (String uri : options.getExtraRedirectUris()) {
+                    redirectUris.add(safe(uri));
+                }
+                oauth.set("extraRedirectUris", redirectUris);
+                mcp.set("oauth", oauth);
+                ObjectNode apps = JsonNodeFactory.instance.objectNode();
+                apps.put("enabled", options.hasApps());
+                mcp.set("apps", apps);
+            }
             channels.set("mcp", mcp);
             ObjectNode telegram = JsonNodeFactory.instance.objectNode();
             telegram.put("enabled", agentAccess.getChannels().getTelegram().isEnabled());
@@ -176,6 +193,12 @@ public final class CompiledModelCanonicalJson {
             }
             if (exposure.getAggregate() != null) {
                 exposureNode.put("aggregate", safe(exposure.getAggregate()));
+            }
+            if (exposure.getDashboard() != null) {
+                exposureNode.put("dashboard", safe(exposure.getDashboard()));
+            }
+            if (exposure.isTasks()) {
+                exposureNode.put("tasks", true);
             }
             ArrayNode operations = JsonNodeFactory.instance.arrayNode();
             for (String operation : exposure.getOperations()) {

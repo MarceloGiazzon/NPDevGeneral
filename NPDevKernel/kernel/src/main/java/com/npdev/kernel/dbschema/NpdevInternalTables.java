@@ -27,7 +27,9 @@ public final class NpdevInternalTables {
                 NpdevCronFireClaimTable.definition(),
                 NpdevSequenceCounterTable.definition(),
                 NpdevRecordCommentTable.definition(),
-                NpdevNotificationTable.definition()
+                NpdevNotificationTable.definition(),
+                NpdevOAuthClientTable.definition(),
+                NpdevOAuthRefreshTokenTable.definition()
         );
     }
 }

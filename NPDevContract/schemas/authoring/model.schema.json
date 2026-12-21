@@ -1293,7 +1293,7 @@
         "channels": {
           "type": "object",
           "properties": {
-            "mcp": { "$ref": "#/$defs/agentAccessChannel" },
+            "mcp": { "$ref": "#/$defs/agentAccessMcpChannel" },
             "telegram": { "$ref": "#/$defs/agentAccessChannel" },
             "whatsapp": { "$ref": "#/$defs/agentAccessChannel" }
           },
@@ -1330,17 +1330,59 @@
       "required": ["enabled"],
       "additionalProperties": false
     },
+    "agentAccessMcpChannel": {
+      "type": "object",
+      "description": "SURF-3: the MCP channel. Off by default. `oauth` makes the app an OAuth 2.1 authorization server for its own /api/mcp so each person connects as themselves (needs auth.mode jwt and the identity pack). `apps` serves interactive views (MCP Apps, ui:// resources) for task and dashboard tools.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "oauth": {
+          "type": "object",
+          "description": "SURF-7/8: per-user sign-in for MCP clients such as claude.ai (Dynamic Client Registration, PKCE S256, rotating refresh tokens).",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "accessTokenMinutes": { "type": "integer", "minimum": 5, "maximum": 1440, "description": "Lifetime of the access token (the app's own JWT). Default 60." },
+            "refreshTokenDays": { "type": "integer", "minimum": 1, "maximum": 365, "description": "Lifetime of a refresh token since the user consented. Default 30." },
+            "extraRedirectUris": {
+              "type": "array",
+              "description": "Redirect URIs accepted besides https://claude.ai/api/mcp/auth_callback and loopback (http://localhost|127.0.0.1:<any port>/callback). Exact match, https only.",
+              "items": { "type": "string", "pattern": "^https://[^\\s#]+$" },
+              "uniqueItems": true
+            }
+          },
+          "required": ["enabled"],
+          "additionalProperties": false
+        },
+        "apps": {
+          "type": "object",
+          "description": "SURF-10: interactive cards in the client's chat (MCP Apps). The task tools and dashboard tools then point at ui://npdev/task-card and ui://npdev/dashboard-card.",
+          "properties": { "enabled": { "type": "boolean" } },
+          "required": ["enabled"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["enabled"],
+      "additionalProperties": false
+    },
     "agentAccessExposure": {
       "type": "object",
-      "description": "One concept, flow or aggregate offered to agents. Exactly one of concept / flow / aggregate.",
+      "description": "One concept, flow, aggregate, dashboard or task inbox offered to agents. Exactly one of concept / flow / aggregate / dashboard / tasks.",
       "properties": {
         "concept": { "type": "string", "minLength": 1 },
         "flow": { "type": "string", "minLength": 1 },
+        "dashboard": {
+          "type": "string",
+          "minLength": 1,
+          "description": "SURF-5: a screens[] name of kind \"dashboard\". Offers get_dashboard_<name>: the current values of its tile widgets and of its charts whose points are expressions, as an npdev-widget-feed.v1 object, computed as the caller through /api/x/eval."
+        },
+        "tasks": {
+          "const": true,
+          "description": "SURF-6: offers the caller's human-task inbox: list_my_tasks, get_task, complete_task (operations list/get/complete, default all three). complete_task is a write: confirmWrites applies on chat channels."
+        },
         "aggregate": { "type": "string", "minLength": 1, "description": "An aggregate (root + owned collections) read and saved WHOLE in one tool call, through the same commit the workbench's Save uses. operations: get and/or save (default [\"get\"]); save replaces the tree -- children left out are deleted." },
         "operations": {
           "type": "array",
-          "description": "concept: list/get/create/update/delete, default [\"list\", \"get\"] (read-only). aggregate: get/save, default [\"get\"].",
-          "items": { "type": "string", "enum": ["list", "get", "create", "update", "delete", "save"] },
+          "description": "concept: list/get/create/update/delete, default [\"list\", \"get\"] (read-only). aggregate: get/save, default [\"get\"]. tasks: list/get/complete, default all three (complete is tasks-only). dashboard takes none.",
+          "items": { "type": "string", "enum": ["list", "get", "create", "update", "delete", "save", "complete"] },
           "uniqueItems": true,
           "minItems": 1
         },
@@ -1360,9 +1402,11 @@
         "confirmWrites": { "type": "boolean", "description": "Chat channels only: ask the user to confirm create/update/delete/flow runs before executing. Default true." }
       },
       "oneOf": [
-        { "required": ["concept"], "not": { "anyOf": [{ "required": ["flow"] }, { "required": ["aggregate"] }] } },
-        { "required": ["flow"], "not": { "anyOf": [{ "required": ["concept"] }, { "required": ["aggregate"] }] } },
-        { "required": ["aggregate"], "not": { "anyOf": [{ "required": ["concept"] }, { "required": ["flow"] }] } }
+        { "required": ["concept"],   "not": { "anyOf": [ { "required": ["flow"] }, { "required": ["aggregate"] }, { "required": ["dashboard"] }, { "required": ["tasks"] } ] } },
+        { "required": ["flow"],      "not": { "anyOf": [ { "required": ["concept"] }, { "required": ["aggregate"] }, { "required": ["dashboard"] }, { "required": ["tasks"] } ] } },
+        { "required": ["aggregate"], "not": { "anyOf": [ { "required": ["concept"] }, { "required": ["flow"] }, { "required": ["dashboard"] }, { "required": ["tasks"] } ] } },
+        { "required": ["dashboard"], "not": { "anyOf": [ { "required": ["concept"] }, { "required": ["flow"] }, { "required": ["aggregate"] }, { "required": ["tasks"] } ] } },
+        { "required": ["tasks"],     "not": { "anyOf": [ { "required": ["concept"] }, { "required": ["flow"] }, { "required": ["aggregate"] }, { "required": ["dashboard"] } ] } }
       ],
       "additionalProperties": false
     },

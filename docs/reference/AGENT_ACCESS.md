@@ -155,7 +155,125 @@ Or point the **MCP Inspector** (`npx @modelcontextprotocol/inspector`) or Claude
 `mcp-remote`) at the same `/api/mcp` URL with the same bearer token. `tools/list` returns exactly the
 tools the token's own roles are offered; `tools/call` executes through the app's real API.
 
-## 5. What the assistant can never do
+## 5. Use your app from claude.ai
+
+Claude (claude.ai, the desktop and mobile apps, Claude Code) can use the app as a **connector**: the
+same tools as any MCP agent. The app must be reachable over **public HTTPS** for claude.ai (a tunnel is
+fine for a test). Claude Code also works with `http://localhost`.
+
+### Fixed token (works today)
+
+1. In the app, open `/agent-link.html` and press **Create MCP token**.
+2. In Claude: **Settings → Connectors → Add custom connector**. URL: `https://<your-app>/api/mcp`.
+   Under advanced settings, add the header `Authorization` with the value `Bearer <token>` (one space
+   after `Bearer`).
+3. Claude Code: `claude mcp add --transport http my-app https://<your-app>/api/mcp --header "Authorization: Bearer <token>"`.
+
+A static token makes **everyone who uses that connector act as the token's owner**, with that user's
+roles and data. Use it for yourself; do not share a token-based connector with other people. Never put
+the token in the URL: send it only in the header.
+
+The token works only in apps with `auth.mode: jwt` (the mode where `/agent-link.html` creates MCP tokens).
+An app in the default `apikey` mode takes its key in the header `X-Api-Key: <key>` instead.
+
+If claude.ai reports 401 for every call, the header is missing or mistyped, or the token was revoked:
+create a new token and update the connector.
+
+### B. Sign in with OAuth (each person as themselves)
+
+With OAuth there is no token to copy. The app is its own authorization server for `/api/mcp`: each
+person who adds the connector signs in to the app, and Claude then acts as that person. It needs
+`auth.mode: jwt` and the identity pack.
+
+The app must really *run* in JWT mode. `"defaults": { "auth.mode": "jwt" }` in `config.json` is not
+enough on the `dev` Spring profile, because `application-dev.yml` sets `apikey` and wins. Start the
+app with `NPDEV_AUTH_MODE=jwt` plus the JWT key paths, or use a profile that sets them (the
+Pigmentampas and WmsOffice profiles are the ready examples). In API-key mode `/api/mcp` answers
+`401 missing_api_key` and never sends the OAuth challenge.
+
+```json
+"agentAccess": { "channels": { "mcp": {
+  "enabled": true,
+  "oauth": { "enabled": true, "accessTokenMinutes": 60, "refreshTokenDays": 30 }
+} } }
+```
+
+- `enabled` — turns OAuth on for the MCP channel.
+- `accessTokenMinutes` — how long an access token lasts (default 60).
+- `refreshTokenDays` — how long a refresh token lasts (default 30).
+- `extraRedirectUris` — extra redirect addresses to allow, beyond claude.ai and Claude Code.
+
+To connect:
+
+1. In Claude: **Settings → Connectors → Add custom connector**, URL `https://<your-app>/api/mcp`, no credentials.
+2. Claude opens the app: sign in, read what Claude will be able to do, press **Allow**.
+3. Claude Code: `claude mcp add --transport http my-app https://<your-app>/api/mcp` (it opens the browser).
+
+Claude acts with that person's roles and `access` rules, so two people see different numbers and
+tasks. To disconnect: `/agent-link.html` → **Connected apps** → **Disconnect**. Claude can no longer
+renew its access, so it stops working when the current access token runs out (at most
+`accessTokenMinutes`). Resetting a password or disabling a user also cuts Claude off for that user.
+
+Set `NPDEV_PUBLIC_BASE_URL=https://<your-app>` on any app that is reachable from the internet, and
+always behind a proxy. The discovery documents carry that address; without it the app builds the
+address from the `Host` header of the request.
+
+What the app serves when OAuth is on (every route answers 404 when it is off):
+
+| Route | Purpose |
+|---|---|
+| `/.well-known/oauth-protected-resource/api/mcp`, `/.well-known/oauth-authorization-server` | Discovery documents |
+| `POST /oauth/register` | Claude registers itself (JSON; 20 per minute per address) |
+| `GET /oauth/authorize` → `/oauth-consent.html` | Sign-in and consent page of the app |
+| `POST /oauth/token` | Code and refresh exchange (form-encoded only, JSON gets 415; 300 per minute per address) |
+| `POST /oauth/revoke` | Revoke a refresh token |
+| `GET /api/oauth/connections`, `DELETE /api/oauth/connections/{clientId}` | The signed-in person's connections (the Connected apps list) |
+
+A request to `/api/mcp` with no credential gets `401` with
+`WWW-Authenticate: Bearer resource_metadata="<base>/.well-known/oauth-protected-resource/api/mcp"`;
+that header is what makes Claude start the sign-in. Refresh tokens rotate on every use, and a refresh
+token used twice cuts off that whole connection.
+
+### C. Dashboards, tasks, cards and widgets
+
+Two new `expose` entries give Claude tools:
+
+```json
+"expose": [
+  { "dashboard": "dispatch-board", "description": "Today's ride numbers." },
+  { "tasks": true, "description": "Your pending approvals." }
+]
+```
+
+- `{ "dashboard": "<screen>" }` → tool `get_dashboard_<screen>`, with `-` turned into `_`
+  (`dispatch-board` → `get_dashboard_dispatch_board`). It returns the screen's tiles as
+  `npdev-widget-feed.v1`. The values are computed as the caller, through the same `/api/x/eval` the
+  app uses. A tile whose expression the caller's experience does not contain comes back with
+  `value: null`. Only screens of `kind: "dashboard"` are offered.
+- `{ "tasks": true }` → `list_my_tasks`, `get_task` and `complete_task`: the caller's open human tasks.
+  On chat channels, completing a task asks for a human Confirm unless `confirmWrites` is `false`.
+- `channels.mcp.apps: { "enabled": true }` → in Claude, task results and dashboard tiles show as
+  **interactive cards** (a task with its buttons; tiles as numbers and bars). Other clients still get
+  the plain text.
+
+A report page or a phone widget built on the connector shows the numbers of the person whose connector
+it uses. A scheduled task that refreshes a widget runs as **that person**, so the widget's data holds
+their numbers. Sharing the widget shares those numbers.
+
+### Troubleshooting (Claude)
+
+| Symptom | Likely cause |
+|---|---|
+| claude.ai says it cannot reach the server | The URL is not public HTTPS, or the tunnel address changed. |
+| Connector added with a token, every call fails with 401 | Header typed wrong (`Authorization`, value `Bearer <token>` with one space), or the token was revoked or expired — create a new one. A missing credential gets HTTP 401 with `{"error":"missing_bearer_token"}` (jwt mode) or `{"error":"missing_api_key"}` (apikey mode). Today the 401 has no `WWW-Authenticate` header. With OAuth on (part B) it carries `WWW-Authenticate: Bearer resource_metadata="<base>/.well-known/oauth-protected-resource/api/mcp"`, which starts sign-in. |
+| OAuth: "redirect URI not allowed" | The client is not claude.ai, Claude Code (loopback) or listed in `oauth.extraRedirectUris`. |
+| OAuth: Claude keeps asking to reconnect | The refresh token was revoked (Disconnect, reuse detection) or expired (`refreshTokenDays`). Reconnect. |
+| Discovery documents show `http://` or an internal host | Set `NPDEV_PUBLIC_BASE_URL`. |
+| App refuses to generate, naming `channels.mcp.oauth` | OAuth needs `auth.mode: jwt` and the identity pack. |
+| Dashboard tool missing | The screen is not `kind: "dashboard"`, has no tile or expression chart, or the caller's roles do not reach it. |
+| Cards do not appear, only text | `apps.enabled` is off, or the client does not support MCP Apps (text is the normal fallback). |
+
+## 6. What the assistant can never do
 
 - More than the authenticated/linked user could do by hand in the web UI — the generated controller's
   permission checks, row-level `access` rules and audit trail run on every call, unchanged.

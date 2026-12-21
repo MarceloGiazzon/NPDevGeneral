@@ -1,0 +1,25 @@
+id: SURF-11
+title: 'Validator artifact page template'
+type: FEATURE
+severity: MEDIUM
+status: PARTIAL
+opened: 2026-12-21
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: npdevmcp/validation-service
+detail: |
+  A reusable claude.ai artifact page where someone pastes a model.json. The page calls the NPDevValidate connector as the
+  viewer and shows each diagnostic with its suggested fix; an Ask Claude action explains a diagnostic. The template
+  must pass the same argument names the validator tools declare.
+resolution: >-
+  The validator page template is ready in the plan pack and its tool arguments were checked against
+  NPDevMcp/validation_service.py. Publishing it as a claude.ai artifact page and declaring the mcp and sample
+  capabilities is the owner's step (needs the NPDevValidate connector working, SURF-1).
+verification: NOT_VERIFIED
+actor: owner
+blocker:
+  type: owner-act
+  ref: SURF-1
+  since: 2026-12-21
+  note: >-
+    Publish the validator page on claude.ai and declare its capabilities once the NPDevValidate connector answers
+    again.

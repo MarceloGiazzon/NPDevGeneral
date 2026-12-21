@@ -235,6 +235,8 @@
     "column.value": "The field name or expression to show.",
     "column.unitScale": "A factor applied before display, for example 0.01 for an amount stored in cents.",
     "agentAccess.channels.mcp": "Switch for the MCP endpoint.",
+    "agentAccessMcpChannel.oauth.enabled": "Lets each person sign in to the MCP endpoint as themselves (OAuth 2.1). Off by default; needs `channels.mcp.enabled`, `auth.mode` jwt and the identity pack.",
+    "agentAccessMcpChannel.apps.enabled": "Shows task and dashboard results as interactive cards in the client's chat. Off by default; needs `channels.mcp.enabled`.",
     "agentAccess.channels.telegram": "Switch for the Telegram bot.",
     "agentAccess.channels.whatsapp": "Switch for the WhatsApp bot.",
     "agentAccess.photoIntake.concept": "The concept a photo becomes a row of.",

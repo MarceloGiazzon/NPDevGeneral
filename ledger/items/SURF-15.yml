@@ -1,0 +1,12 @@
+id: SURF-15
+title: 'OAuth client-id metadata documents (CIMD), optional'
+type: FEATURE
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-21
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: runtimehost/oauth
+detail: |
+  Accept a client_id that is an HTTPS URL pointing to a client metadata document, as Claude does when the authorization server
+  advertises client_id_metadata_document_supported true and token_endpoint_auth_methods_supported contains none. Optional:
+  DCR (SURF-8) already covers the connection; this only adds the metadata-document route.

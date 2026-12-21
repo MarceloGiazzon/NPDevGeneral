@@ -15,7 +15,9 @@ Two doors on ONE core:
 
   Path B -- MCP over Streamable HTTP, STATELESS (only with --mcp; needs a public tunnel to be seen
       from an online chat AI):
-      POST /mcp/<token>       JSON-RPC; a read-only allowlist of tools, never server.TOOL_HANDLERS
+      POST /mcp               JSON-RPC, token in `Authorization: Bearer <token>` (the connector form)
+      POST /mcp/<token>       the same, token in the path (still accepted)
+                              a read-only allowlist of tools, never server.TOOL_HANDLERS
 
 Run:  python NPDevMcp/validation_service.py [--mcp] [--port N]      (or `npdev validator serve`)
 
@@ -334,6 +336,17 @@ def media_type_ok(content_type: "str | None") -> bool:
         return True
     base = content_type.split(";", 1)[0].strip().lower()
     return base in ("application/json", "text/plain", "text/json") or base.endswith("+json")
+
+
+def bearer_token(value: "str | None") -> "str | None":
+    """The token of an `Authorization: Bearer <token>` header (scheme case-insensitive, spaces trimmed),
+    or None when the header is missing, is not Bearer, or carries no token. Never logged."""
+    if not value:
+        return None
+    scheme, _, rest = value.strip().partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    return rest.strip() or None
 
 
 def origin_allowed(origin: "str | None") -> bool:
@@ -1179,12 +1192,31 @@ class ValidatorHandler(BaseHTTPRequestHandler):
         status, payload = self.service.validate_raw(body, max_diagnostics=max_diag, severity=severity, full=full)
         self._send_payload(status, payload, cors=True, pretty=pretty)
 
+    def _unauthorized(self) -> None:
+        # WP-01 part B: a header-form refusal says 401 (the connector shows it); the path form keeps its 404.
+        self._send(401, _dump({"error": "unauthorized"}),
+                   headers={"WWW-Authenticate": 'Bearer realm="npdev-validator"'})
+
     def _route_mcp(self, method: str, route: str) -> None:
         service = self.service
-        token = route[len("/mcp/"):].strip("/") if route.startswith("/mcp/") else ""
-        if not service.mcp_enabled or not token or not service.tokens.matches(token):
+        if not service.mcp_enabled:
             self._reject(404, "not_found", "Unknown address.", cors=False)  # not 401: no confirmation
             return
+        header_token = bearer_token(self.headers.get("Authorization"))
+        if route == "/mcp":
+            # Header form: `Authorization: Bearer <token>`. The token is never logged (route is logged as /mcp/***).
+            if not header_token or not service.tokens.matches(header_token):
+                self._unauthorized()
+                return
+        else:
+            token = route[len("/mcp/"):].strip("/") if route.startswith("/mcp/") else ""
+            if header_token is not None and not hmac.compare_digest(header_token.encode("utf-8"),
+                                                                    token.encode("utf-8")):
+                self._unauthorized()  # a header and a path that differ: refuse, whichever one is right
+                return
+            if not token or not service.tokens.matches(token):
+                self._reject(404, "not_found", "Unknown address.", cors=False)  # not 401: no confirmation
+                return
         if method != "POST":
             self._send(405, b"", headers={"Allow": "POST"})
             return

@@ -1,0 +1,25 @@
+id: SURF-7
+title: 'OAuth storage: internal tables for clients and refresh tokens'
+type: FEATURE
+severity: MEDIUM
+status: DONE
+opened: 2026-12-21
+closed: '2026-12-21'
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: kernel/dbschema
+detail: |
+  Two internal tables, defined the NPDev way (Java dbschema), hold OAuth clients and refresh tokens, plus a small store
+  class used by the OAuth endpoints. Must work on every supported engine: H2, PostgreSQL, MySQL and SQL Server.
+resolution: >-
+  npdev_oauth_client and npdev_oauth_refresh_token are Java dbschema classes registered in NpdevInternalTables,
+  with JdbcOAuthStore (atomic markRotated, family revoke, connections) and an in-memory OAuthEphemeralStore for
+  codes and parked consents. Boundary B37 records that codes live in one instance. Used live by the OAuth flow of
+  SURF-8.
+verification: LOCAL_PROOF_DONE
+guard:
+  kind: test
+  ref: NPDevRuntimeHost/runtimehost-core/src/test/java/com/finalexec/oauth/JdbcOAuthStoreH2Test.java
+  asserts: >-
+    Client and refresh round trips; markRotated is true once and exactly one of 8 racing threads wins; revokeFamily,
+    revokeUserClient, connectionsOf and deleteStaleClients; UTC instants; bounds enforced.
+  provenRed: true

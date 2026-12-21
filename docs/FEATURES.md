@@ -77,6 +77,7 @@ processes, screens, permissions, and how it all changes over time.
 | **`permissionRequirements` per query** | a query carries its own access rule, so it cannot be exposed by accident |
 | **Audit trail** | every concept create/update/delete/restore is logged automatically with actor, timestamp and a field-level before/after diff — not opt-in, not a model setting |
 | **Picker screens** (`screens[]` kind `picker`, named by `picker.selectorRef`) | reusable pickers/lookups shared across screens: searchable, single or multi-select, with a declared return mapping |
+| **KPI tools** (`agentAccess.expose` `{ "dashboard": "<screen>" }`) | a dashboard's tiles offered to Claude and other MCP agents as `get_dashboard_<screen>`, returning structured numbers (`npdev-widget-feed.v1`) computed as the calling user, so their roles and `access` rules still apply |
 
 ## 4. Business logic
 
@@ -86,6 +87,7 @@ processes, screens, permissions, and how it all changes over time.
 | **Durable execution** | a flow **survives a process restart** and resumes where it stopped. Long-running approvals do not evaporate on a deploy |
 | **`awaitEvent`** | pause a process until something happens — an approval, a delivery, a webhook — for as long as it takes |
 | **Human tasks (`awaitEvent.task`)** | the wait becomes a task in the assignee's inbox (`GET /api/tasks`), with a title, a form and named `outcomes`; completing it resumes the flow with the values and who completed it |
+| **Task tools** (`agentAccess.expose` `{ "tasks": true }`) | the caller's open human tasks offered to agents as `list_my_tasks`, `get_task` and `complete_task`, so "do I have approvals?" and "approve it" work from Claude; on chat channels a completion asks for a Confirm first |
 | **`onFailure` compensation** | saga-style cleanup: if a later step fails for good, the completed steps' `onFailure` steps run in reverse order (best effort, not a distributed transaction) |
 | **`forEach`, including parallel** | iterate a collection; parallel iterations stay **isolated from each other** and each resumes correctly after a crash |
 | **`scheduleEvent` + `trigger.schedule`** | delayed and recurring work without a separate scheduler |
@@ -133,6 +135,7 @@ processes, screens, permissions, and how it all changes over time.
 | **JWT or API-key auth** | pick per deployment; API keys map to roles |
 | **Identity pack** | self-service sign-up, password reset, invitations, change password, authenticator-app two-factor (TOTP, with recovery codes) and session listing and revocation, with login throttling and a password policy |
 | **Google, GitHub and OpenID Connect sign-in** | on top of username and password; configured by environment variables (`NPDEV_AUTH_OIDC_<ID>_…`) or the keyring, with no model change |
+| **OAuth for MCP** (`agentAccess.channels.mcp.oauth`) | Claude and Claude Code connect to `/api/mcp` with no token copy-paste: the app is the authorization server (dynamic client registration, PKCE, rotating refresh tokens, Disconnect on `/agent-link.html`); each person signs in as themselves. Needs `auth.mode: jwt` and the identity pack |
 | **Super-user bootstrap** | a key issued on first boot, written to disk — no default password to forget to change |
 | **ControlPanel** | built-in admin surface for users, roles, credentials, schedules |
 
@@ -148,6 +151,7 @@ processes, screens, permissions, and how it all changes over time.
 | **Multi-tenancy** | tenant isolation is built in, not bolted on |
 | **`externalAi`** | declare external AI usage explicitly, with egress validated (`denied` by default, `packOnly` or `apiEnabled`) |
 | **`agentAccess`** | an AI assistant on the app itself, over MCP, Telegram or WhatsApp (each off by default). Every tool call goes through the app's REST API as the calling or linked user, so roles and `access` rules still decide; `photoIntake` turns a photo sent to the bot into a draft record |
+| **MCP Apps cards** (`agentAccess.channels.mcp.apps: { "enabled": true }`) | task results and dashboard tiles appear as interactive cards inside Claude's chat (a task with its buttons, tiles as numbers and bars); clients without MCP Apps still get the plain text |
 
 ## 8. Operating it
 

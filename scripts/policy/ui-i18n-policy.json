@@ -131,6 +131,7 @@
     "change-password-page.html.mustache",
     "invite-user-page.html.mustache",
     "agent-link-page.html.mustache",
+    "oauth-consent-page.html.mustache",
     "info-page.mustache",
     "npdev-ui-index.mustache",
     "npdev-ui-style.mustache",

@@ -101,8 +101,11 @@
     "agentAccessChannel": {
       "summary": "One channel switch (`mcp`, `telegram` or `whatsapp`)."
     },
+    "agentAccessMcpChannel": {
+      "summary": "The MCP channel: the on/off switch plus its two optional sub-blocks, `oauth` (each person signs in as themselves) and `apps` (interactive cards in the client's chat)."
+    },
     "agentAccessExposure": {
-      "summary": "One concept, flow or aggregate offered to agents. Exactly one of `concept`, `flow` or `aggregate`."
+      "summary": "One concept, flow, aggregate, dashboard or task inbox offered to agents. Exactly one of `concept`, `flow`, `aggregate`, `dashboard` or `tasks`."
     },
     "experience": {
       "summary": "What one group of roles sees when it signs in. A user lands in the first experience (declaration order) whose `for` contains one of their roles; a role with no experience lands in the generated back office. An experience is served at `/x/<name>/`.",
@@ -268,8 +271,9 @@
     "httpConnectorOperation.bodyEncoding": "`json` (default) or `form` (`application/x-www-form-urlencoded`, flat object only).",
     "httpConnectorOperation.response": "Which part of the response is returned.",
     "role.name": "The role's name, referenced by `for`, `roles`, `access` rules and `capabilityAuth`.",
-    "agentAccess.channels": "Which channels are on: `mcp`, `telegram`, `whatsapp`, each an `agentAccessChannel`. All are off by default.",
-    "agentAccess.expose": "The concepts, flows and aggregates offered to agents, at least one.",
+    "agentAccess.channels": "Which channels are on: `mcp` (an `agentAccessMcpChannel`), `telegram` and `whatsapp` (each an `agentAccessChannel`). All are off by default.",
+    "agentAccessMcpChannel.enabled": "Switches the MCP endpoint `/api/mcp` on. Off by default; `oauth` and `apps` need it on.",
+    "agentAccess.expose": "The concepts, flows, aggregates, dashboards and task inbox offered to agents, at least one.",
     "agentAccessExposure.concept": "Offer this concept's records as tools.",
     "agentAccessExposure.flow": "Offer this flow as a tool.",
     "experience.admin": "Makes this entry the back office instead of a role experience: the language, string overrides, default route, grouped navigation and dashboard pages of the generated back office. At most one per model; a pack declares only `pages` in it.",

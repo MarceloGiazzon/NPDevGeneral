@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Allow access — {{appName}}</title>
+<!--
+  SURF-8: the consent screen of the MCP connector's OAuth flow. Emitted as /oauth-consent.html by
+  OAuthConsentPageEmitter, only when agentAccess.channels.mcp.oauth.enabled is true and auth.mode is jwt.
+  View keys: appName, i18nJson, loginPath. Styles match agent-link-page.html.mustache.
+  Rules: every dynamic value goes in with textContent; nothing from the API is parsed as HTML.
+-->
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1f2430; --muted: #6b7280;
+    --accent: #0b5fff; --accent-ink: #ffffff; --line: #e2e5ea;
+    --error: #b91c1c; --error-bg: #fef2f2; --warn: #92400e; --warn-bg: #fffbeb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: flex-start; justify-content: center;
+         background: var(--bg); color: var(--ink); padding: 2.5rem 1rem;
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: 30rem; max-width: calc(100vw - 2rem); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 1.25rem 1.4rem 1.5rem; box-shadow: 0 6px 24px rgba(16, 24, 40, .07); }
+  h1 { font-size: 1.25rem; margin: 0 0 .9rem; line-height: 1.35; }
+  .note { font-size: .88rem; color: var(--muted); line-height: 1.45; margin: 0 0 .8rem; }
+  .who { font-size: .9rem; margin: 0 0 .8rem; }
+  ul { margin: .2rem 0 1rem; padding-left: 1.2rem; font-size: .9rem; line-height: 1.5; }
+  .host { font-weight: 700; }
+  .row { display: flex; gap: .6rem; justify-content: flex-end; margin-top: 1rem; }
+  .primary { padding: .55rem 1.1rem; border: 0; border-radius: 7px; background: var(--accent);
+             color: var(--accent-ink); font-size: .9rem; cursor: pointer; }
+  .secondary { padding: .55rem 1rem; border: 1px solid var(--line); border-radius: 7px; background: #fff;
+               color: var(--ink); font-size: .9rem; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  .banner { margin: .6rem 0; padding: .55rem .65rem; border-radius: 7px; font-size: .85rem; line-height: 1.4; }
+  .banner.error { background: var(--error-bg); color: var(--error); }
+  .banner.warn { background: var(--warn-bg); color: var(--warn); }
+  .hidden { display: none; }
+</style>
+<script src="/npdev-i18n.js"></script>
+<script>NPDevI18n.use({{{i18nJson}}});</script>
+</head>
+<body data-app-name="{{appName}}" data-login-path="{{loginPath}}">
+<main>
+  <section class="card">
+    <p class="note" id="loading" data-i18n="pages.oauthConsent.loading">Loading…</p>
+
+    <div id="consent" class="hidden">
+      <h1 id="heading"></h1>
+      <p class="note"><span data-i18n="pages.oauthConsent.sendsTo">After you choose, you go back to:</span> <span class="host" id="redirectHost"></span></p>
+      <p class="banner warn hidden" id="loopbackWarning" data-i18n="pages.oauthConsent.loopbackWarning">Only allow this if you started the connection on this computer.</p>
+      <p class="who" id="who"></p>
+      <p class="note" data-i18n="pages.oauthConsent.canDo">It will be able to act as you, with your permissions:</p>
+      <ul id="tools"></ul>
+      <p class="note" data-i18n="pages.oauthConsent.revokeHint">You can disconnect it at any time on the Agent access page.</p>
+      <div class="row">
+        <button class="secondary" id="denyBtn" type="button" data-i18n="pages.oauthConsent.deny">Deny</button>
+        <button class="primary" id="allowBtn" type="button" data-i18n="pages.oauthConsent.allow">Allow</button>
+      </div>
+    </div>
+
+    <p class="banner error hidden" id="error"></p>
+  </section>
+</main>
+<script>
+(function () {
+  "use strict";
+  var APP_NAME = document.body.getAttribute("data-app-name");
+  var LOGIN_PATH = document.body.getAttribute("data-login-path") || "/login.html";
+  document.addEventListener("DOMContentLoaded", function () { NPDevI18n.apply(document); });
+  document.title = NPDevI18n.t("pages.oauthConsent.title", "Allow access — {appName}", { appName: APP_NAME });
+
+  // Same token sources as agent-link-page.html.mustache; the npdev_jwt cookie also works (credentials: same-origin).
+  var TOKEN_KEYS = ["npdev.shell.token", "npdev.businessUi.apiKey"];
+  function currentToken() {
+    for (var i = 0; i < TOKEN_KEYS.length; i++) {
+      var v = localStorage.getItem(TOKEN_KEYS[i]);
+      if (v) { return v; }
+    }
+    return null;
+  }
+  var token = currentToken();
+
+  function authedFetch(url, options) {
+    options = options || {};
+    var headers = { "X-NPDev-Request": "1", "Content-Type": "application/json" };
+    if (token) { headers["Authorization"] = "Bearer " + token; headers["X-Api-Key"] = token; }
+    options.headers = Object.assign(headers, options.headers || {});
+    options.credentials = "same-origin";
+    return fetch(url, options).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (body) {
+        return { status: r.status, body: body };
+      });
+    });
+  }
+
+  function show(id, on) { document.getElementById(id).classList.toggle("hidden", !on); }
+  function fail(text) {
+    show("loading", false);
+    show("consent", false);
+    var el = document.getElementById("error");
+    el.textContent = text;
+    show("error", true);
+  }
+  function goToLogin() {
+    var next = location.pathname + location.search;
+    location.href = LOGIN_PATH + "?next=" + encodeURIComponent(next);
+  }
+
+  var consentId = new URLSearchParams(location.search).get("consent");
+  if (!consentId || !/^[A-Za-z0-9_-]{20,100}$/.test(consentId)) {
+    fail(NPDevI18n.t("pages.oauthConsent.invalid", "This connection request is not valid. Start again from the app you are connecting."));
+    return;
+  }
+
+  authedFetch("/api/oauth/consent/" + encodeURIComponent(consentId)).then(function (res) {
+    if (res.status === 401) { goToLogin(); return; }
+    if (res.status !== 200) {
+      fail(NPDevI18n.t("pages.oauthConsent.expired", "This connection request expired or was already used. Start again from the app you are connecting."));
+      return;
+    }
+    var b = res.body;
+    document.getElementById("heading").textContent = NPDevI18n.t("pages.oauthConsent.heading",
+      "Allow {client} to use {appName} as you?", { client: String(b.clientName || "?"), appName: APP_NAME });
+    document.getElementById("redirectHost").textContent = String(b.redirectHost || "?");
+    document.getElementById("who").textContent = NPDevI18n.t("pages.oauthConsent.signedInAs",
+      "Signed in as {user}", { user: String(b.user || "") });
+    show("loopbackWarning", b.loopbackOnly === true);
+    var ul = document.getElementById("tools");
+    var tools = Array.isArray(b.tools) ? b.tools : [];
+    if (tools.length === 0) {
+      var li0 = document.createElement("li");
+      li0.textContent = NPDevI18n.t("pages.oauthConsent.noTools", "Nothing yet: your roles give it no tools.");
+      ul.appendChild(li0);
+    }
+    tools.forEach(function (t) {
+      var li = document.createElement("li");
+      li.textContent = String(t);
+      ul.appendChild(li);
+    });
+    show("loading", false);
+    show("consent", true);
+  }).catch(function () {
+    fail(NPDevI18n.t("pages.oauthConsent.network", "Could not reach the app. Check your connection and try again."));
+  });
+
+  function decide(decision) {
+    document.getElementById("allowBtn").disabled = true;
+    document.getElementById("denyBtn").disabled = true;
+    authedFetch("/api/oauth/consent/" + encodeURIComponent(consentId), {
+      method: "POST",
+      body: JSON.stringify({ decision: decision })
+    }).then(function (res) {
+      if (res.status === 200 && typeof res.body.redirectTo === "string") {
+        // The server built this from the registered redirect URI; it is not an open redirect.
+        location.href = res.body.redirectTo;
+        return;
+      }
+      fail(NPDevI18n.t("pages.oauthConsent.expired", "This connection request expired or was already used. Start again from the app you are connecting."));
+    }).catch(function () {
+      fail(NPDevI18n.t("pages.oauthConsent.network", "Could not reach the app. Check your connection and try again."));
+    });
+  }
+  document.getElementById("allowBtn").addEventListener("click", function () { decide("allow"); });
+  document.getElementById("denyBtn").addEventListener("click", function () { decide("deny"); });
+})();
+</script>
+</body>
+</html>

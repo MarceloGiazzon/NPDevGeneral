@@ -1,0 +1,26 @@
+id: SURF-12
+title: 'App report page and KPI widget refresh task'
+type: FEATURE
+severity: MEDIUM
+status: PARTIAL
+opened: 2026-12-21
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: docs/agent-access
+detail: |
+  A reusable artifact page template shows a generated app's dashboard (via get_dashboard_*) and the viewer's pending tasks
+  (via list_my_tasks), calling the app's connector as the viewer. A phone widget shows one dashboard's tiles, refreshed
+  by a scheduled task. User docs explain both.
+resolution: >-
+  Part C of the claude.ai section in docs/reference/AGENT_ACCESS.md covers the app report page, the KPI widget,
+  its scheduled task and the privacy point. The page template, the widget brief and the scheduled task prompt are
+  ready in the plan pack. Publishing the page, building the widget and creating the scheduled task are claude.ai
+  actions for the owner.
+verification: NOT_VERIFIED
+actor: owner
+blocker:
+  type: owner-act
+  ref: SURF-5
+  since: 2026-12-21
+  note: >-
+    Publish the app report page, ask Claude's widget builder for the KPI widget and create the scheduled task that
+    refreshes its data.

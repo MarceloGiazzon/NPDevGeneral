@@ -1519,7 +1519,8 @@ public final class JsonModelParser {
             channels = new com.npdev.dsl.v1.ast.AgentAccessChannelsAst(
                     readChannelEnabled(channelsNode, "mcp"),
                     readChannelEnabled(channelsNode, "telegram"),
-                    readChannelEnabled(channelsNode, "whatsapp")
+                    readChannelEnabled(channelsNode, "whatsapp"),
+                    parseAgentMcpOptions(channelsNode.get("mcp"))
             );
         }
         List<com.npdev.dsl.v1.ast.AgentAccessExposureAst> expose = new ArrayList<>();
@@ -1535,6 +1536,8 @@ public final class JsonModelParser {
                     readText(exposureNode, "concept"),
                     readText(exposureNode, "flow"),
                     readText(exposureNode, "aggregate"),
+                    readText(exposureNode, "dashboard"),
+                    readOptionalBoolean(exposureNode, "tasks"),
                     parseTextArray(exposureNode.get("operations")),
                     parseTextArray(exposureNode.get("fields")),
                     parseTextArray(exposureNode.get("roles")),
@@ -1578,6 +1581,43 @@ public final class JsonModelParser {
                 readText(node, "procedure"),
                 defaults,
                 readText(node, "description"));
+    }
+
+    /** SURF-3: {@code agentAccess.channels.mcp.oauth} / {@code .apps}; null when the mcp channel declares neither. */
+    private static com.npdev.dsl.v1.ast.AgentAccessMcpOptionsAst parseAgentMcpOptions(JsonNode mcpNode)
+            throws IOException {
+        if (mcpNode == null || mcpNode.isNull() || !mcpNode.isObject()) {
+            return null;
+        }
+        JsonNode oauthNode = mcpNode.get("oauth");
+        JsonNode appsNode = mcpNode.get("apps");
+        boolean hasOauth = oauthNode != null && !oauthNode.isNull();
+        boolean hasApps = appsNode != null && !appsNode.isNull();
+        if (!hasOauth && !hasApps) {
+            return null;
+        }
+        Boolean oauthEnabled = null;
+        Integer accessTokenMinutes = null;
+        Integer refreshTokenDays = null;
+        List<String> extraRedirectUris = new ArrayList<>();
+        if (hasOauth) {
+            if (!oauthNode.isObject()) {
+                throw new IOException("agentAccess.channels.mcp.oauth must be an object");
+            }
+            oauthEnabled = readOptionalBoolean(oauthNode, "enabled");
+            accessTokenMinutes = readOptionalInt(oauthNode, "accessTokenMinutes");
+            refreshTokenDays = readOptionalInt(oauthNode, "refreshTokenDays");
+            extraRedirectUris = parseTextArray(oauthNode.get("extraRedirectUris"));
+        }
+        Boolean appsEnabled = null;
+        if (hasApps) {
+            if (!appsNode.isObject()) {
+                throw new IOException("agentAccess.channels.mcp.apps must be an object");
+            }
+            appsEnabled = readOptionalBoolean(appsNode, "enabled");
+        }
+        return new com.npdev.dsl.v1.ast.AgentAccessMcpOptionsAst(
+                oauthEnabled, accessTokenMinutes, refreshTokenDays, extraRedirectUris, appsEnabled);
     }
 
     private static boolean readChannelEnabled(JsonNode channelsNode, String channelKey) throws IOException {

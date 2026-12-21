@@ -1,0 +1,41 @@
+{
+  "$expect": "SCHEMA pattern",
+  "namespace": "neg.demo",
+  "dslVersion": "3.0.0",
+  "version": "1.0",
+  "concepts": [
+    {
+      "name": "Order",
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "status",
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "agentAccess": {
+    "channels": {
+      "mcp": {
+        "enabled": true,
+        "oauth": {
+          "enabled": true,
+          "extraRedirectUris": [
+            "http://evil.example.com/cb"
+          ]
+        }
+      }
+    },
+    "expose": [
+      {
+        "concept": "Order"
+      }
+    ]
+  }
+}

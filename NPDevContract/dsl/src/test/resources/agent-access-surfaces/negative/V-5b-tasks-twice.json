@@ -1,0 +1,38 @@
+{
+  "$expect": "tasks is exposed twice",
+  "namespace": "neg.demo",
+  "dslVersion": "3.0.0",
+  "version": "1.0",
+  "concepts": [
+    {
+      "name": "Order",
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "status",
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "agentAccess": {
+    "channels": {
+      "mcp": {
+        "enabled": true
+      }
+    },
+    "expose": [
+      {
+        "tasks": true
+      },
+      {
+        "tasks": true
+      }
+    ]
+  }
+}

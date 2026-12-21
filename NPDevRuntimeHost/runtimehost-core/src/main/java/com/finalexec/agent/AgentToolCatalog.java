@@ -1,5 +1,7 @@
 package com.finalexec.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.npdev.dsl.v1.compiled.AgentAccessNames;
 import com.npdev.dsl.v1.compiled.CompiledAgentAccess;
 import com.npdev.dsl.v1.compiled.CompiledAgentAccessExposure;
 import com.npdev.dsl.v1.compiled.CompiledAggregate;
@@ -30,14 +32,27 @@ import java.util.Set;
  */
 public final class AgentToolCatalog {
 
-    public enum Kind { CONCEPT, FLOW, AGGREGATE }
+    /** {@code DASHBOARD} (SURF-5) and {@code TASKS} (SURF-6) are not CRUD over a concept: the executor answers
+     *  them with {@code /api/x/eval} and {@code /api/tasks}. */
+    public enum Kind { CONCEPT, FLOW, AGGREGATE, DASHBOARD, TASKS }
 
     /** One tool. {@code inputSchema} is the JSON-Schema object sent to MCP clients and LLMs. For an
      *  AGGREGATE tool, {@code conceptName} is the root concept and {@code route} the aggregate name
-     *  (its path segment under {@code /api/runtime/aggregate/}). */
+     *  (its path segment under {@code /api/runtime/aggregate/}). For a DASHBOARD tool, {@code route} is the
+     *  screen name and {@code plan} the {@link DashboardFeedPlan} the executor evaluates; for a TASKS tool,
+     *  {@code operation} is {@code list|get|complete} and {@code route} is unused. {@code plan} is null for
+     *  every other kind. */
     public record AgentTool(String name, String title, String description, Map<String, Object> inputSchema,
             Kind kind, String conceptName, String route, String operation, String flowName,
-            boolean write, boolean confirmWrites, List<String> exposedFields) {
+            boolean write, boolean confirmWrites, List<String> exposedFields, Object plan) {
+
+        /** The twelve original components; {@code plan} stays null. */
+        public AgentTool(String name, String title, String description, Map<String, Object> inputSchema,
+                Kind kind, String conceptName, String route, String operation, String flowName,
+                boolean write, boolean confirmWrites, List<String> exposedFields) {
+            this(name, title, description, inputSchema, kind, conceptName, route, operation, flowName,
+                    write, confirmWrites, exposedFields, null);
+        }
     }
 
     private AgentToolCatalog() {
@@ -63,6 +78,10 @@ public final class AgentToolCatalog {
                         .filter(aggregate -> aggregate.name().equalsIgnoreCase(exposure.getAggregate()))
                         .findFirst()
                         .ifPresent(aggregate -> addAggregateTools(model, aggregate, exposure, tools));
+            } else if (exposure.getDashboard() != null) {
+                addDashboardTool(model, exposure, tools);
+            } else if (exposure.isTasks()) {
+                addTaskTools(exposure, tools);
             }
         }
         return tools;
@@ -212,6 +231,112 @@ public final class AgentToolCatalog {
         }
     }
 
+    /**
+     * SURF-5: {@code get_dashboard_<snake name>} -- the current numbers of one {@code kind: dashboard} screen,
+     * as an {@code npdev-widget-feed.v1} object computed AS THE CALLER (see {@link AgentApiExecutor}). A screen
+     * that is missing, is not a dashboard, or has nothing the feed can carry is skipped silently: validation
+     * (V-1, V-2, V-6) refuses such a model, and the runtime must never fail because of it.
+     */
+    private static void addDashboardTool(CompiledModel model, CompiledAgentAccessExposure exposure, List<AgentTool> out) {
+        String wanted = exposure.getDashboard();
+        JsonNode screen = findDashboardScreen(model, wanted);
+        if (screen == null) {
+            return;
+        }
+        String screenName = screen.path("name").asText();
+        DashboardFeedPlan plan = DashboardFeedPlan.of(model.getNamespace(), String.valueOf(model.getVersion()),
+                experienceTitleReaching(model, screenName), screen);
+        if (!plan.hasAnything()) {
+            return;
+        }
+        String title = screen.path("title").asText("");
+        out.add(new AgentTool(
+                AgentAccessNames.dashboardToolName(screenName),
+                "Dashboard: " + (title.isBlank() ? screenName : title),
+                prefix(exposure.getDescription())
+                        + "Current values of the dashboard's tiles and charts, as you would see them in the app.",
+                strictObjectSchema(Map.of(), List.of()),
+                Kind.DASHBOARD, null, screenName, "get", null, false, false, List.of(), plan));
+    }
+
+    /** The {@code kind: dashboard} screen named {@code wanted}: exact name first, then ignoring case (the validator's rule). */
+    private static JsonNode findDashboardScreen(CompiledModel model, String wanted) {
+        JsonNode caseInsensitive = null;
+        for (JsonNode screen : model.getScreens()) {
+            if (!"dashboard".equals(screen.path("kind").asText())) {
+                continue;
+            }
+            String name = screen.path("name").asText();
+            if (name.equals(wanted)) {
+                return screen;
+            }
+            if (caseInsensitive == null && name.equalsIgnoreCase(wanted)) {
+                caseInsensitive = screen;
+            }
+        }
+        return caseInsensitive;
+    }
+
+    /** Title of the first experience whose navigation reaches {@code screenName}, or null. */
+    private static String experienceTitleReaching(CompiledModel model, String screenName) {
+        List<JsonNode> experiences = model.getExperiences();
+        if (experiences == null) {
+            return null;
+        }
+        for (JsonNode experience : experiences) {
+            for (JsonNode item : experience.path("navigation")) {
+                if (screenName.equals(item.path("screen").asText())) {
+                    String title = experience.path("title").asText("");
+                    return title.isBlank() ? null : title;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * SURF-6: the caller's human-task inbox -- {@code list_my_tasks}, {@code get_task}, {@code complete_task}, in
+     * that order, limited to the exposure's {@code operations} (default all three). Only {@code complete_task}
+     * writes. The app's own {@code /api/tasks} decides which tasks the caller may see or answer.
+     */
+    private static void addTaskTools(CompiledAgentAccessExposure exposure, List<AgentTool> out) {
+        List<String> ops = exposure.getOperations() == null || exposure.getOperations().isEmpty()
+                ? List.of("list", "get", "complete") : exposure.getOperations();
+        String about = prefix(exposure.getDescription());
+        if (ops.contains("list")) {
+            out.add(new AgentTool("list_my_tasks", "List my tasks",
+                    about + "The open human tasks you can answer, oldest first.",
+                    strictObjectSchema(Map.of(), List.of()),
+                    Kind.TASKS, null, null, "list", null, false, false, List.of()));
+        }
+        if (ops.contains("get")) {
+            out.add(new AgentTool("get_task", "Get a task",
+                    about + "One open task with its form: fields and the outcomes (buttons) you can choose.",
+                    strictObjectSchema(Map.of("executionId", prop("string", "The task's executionId from list_my_tasks")),
+                            List.of("executionId")),
+                    Kind.TASKS, null, null, "get", null, false, false, List.of()));
+        }
+        if (ops.contains("complete")) {
+            Map<String, Object> props = new LinkedHashMap<>();
+            props.put("executionId", prop("string", "The task's executionId"));
+            props.put("stepName", prop("string", "The task's stepName"));
+            props.put("outcome", prop("string", "One of the task's outcome values"));
+            Map<String, Object> values = new LinkedHashMap<>();
+            values.put("type", "object");
+            values.put("description", "The task's form fields, by name");
+            values.put("additionalProperties", true);
+            props.put("values", values);
+            out.add(new AgentTool("complete_task", "Complete a task",
+                    about + "Answer a task: choose one of its outcomes and fill its fields. This changes data.",
+                    strictObjectSchema(props, List.of("executionId", "stepName", "outcome")),
+                    Kind.TASKS, null, null, "complete", null, true, exposure.getConfirmWrites(), List.of()));
+        }
+    }
+
+    private static String prefix(String description) {
+        return description == null || description.isBlank() ? "" : description.trim() + " ";
+    }
+
     /** Never: sensitive fields, derived fields, object/array/file fields. Allow-list from
      *  exposure.fields when given. */
     static List<CompiledField> exposedFields(CompiledConcept concept, CompiledAgentAccessExposure exposure) {
@@ -333,6 +458,14 @@ public final class AgentToolCatalog {
         if (!required.isEmpty()) {
             out.put("required", List.copyOf(required));
         }
+        return out;
+    }
+
+    /** {@link #objectSchema} that also closes the object ({@code additionalProperties: false}); used by the
+     *  SURF-5/6 tools, whose schemas the plan's transcript fixes exactly. The older tools keep theirs. */
+    private static Map<String, Object> strictObjectSchema(Map<String, Object> properties, Collection<String> required) {
+        Map<String, Object> out = objectSchema(properties, required);
+        out.put("additionalProperties", false);
         return out;
     }
 

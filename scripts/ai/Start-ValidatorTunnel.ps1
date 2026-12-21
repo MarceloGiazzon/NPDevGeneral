@@ -5,7 +5,8 @@
 
 .DESCRIPTION
   Starts NPDevMcp/validation_service.py --mcp (unless one with MCP is already listening on the port), starts a tunnel and
-  prints the connector URL: <tunnel>/mcp/<token>. Paste that into the AI's "custom connector" screen.
+  prints the connector: URL <tunnel>/mcp with the header `Authorization: Bearer <token>` (preferred), or the older
+  URL <tunnel>/mcp/<token>. Paste that into the AI's "custom connector" screen.
 
   Two providers:
     * ngrok (recommended): one FREE address that never changes (ngrok gives every free account one static domain), so
@@ -287,8 +288,10 @@ try {
     }
 
     Write-Host ""
-    Write-Host "Add this as a custom connector in the online AI:" -ForegroundColor Green
-    Write-Host "  $publicUrl/mcp/$token"
+    Write-Host "Add this as a custom connector in the online AI (header form first: the secret stays out of the URL):" -ForegroundColor Green
+    Write-Host "  URL:             $publicUrl/mcp"
+    Write-Host "  Authentication:  request header   Header: Authorization   Value: Bearer $token"
+    Write-Host "  Older form, still accepted (no authentication, the secret is in the URL): $publicUrl/mcp/$token"
     Write-Host ""
     Write-Host "While this window is open, anyone with that link can validate models on this computer."
     if ($provider -eq "ngrok") {

@@ -45,7 +45,10 @@ TEMPLATES = ROOT / "NPDevGenerator/generator/src/main/resources/npdev-templates"
 STATIC_PAGE_TEMPLATES = ROOT / "NPDevCli/static_page_templates"
 CONTRACT = ROOT / "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiled/PlatformStrings.java"
 JAVA_ROOT = ROOT / "NPDevGenerator/generator/src/main/java"
-POLICY = ROOT / "scripts/policy/ui-i18n-policy.json"
+# SURF-10: the MCP App views (task card, dashboard card) are served by the runtime, not generated; they key their
+# strings by catalogue id (a fallback object inside the page), so they count as users of the `mcpapps.*` ids.
+MCP_UI_ROOT = ROOT / "NPDevRuntimeHost/runtimehost-core/src/main/resources/npdev-mcp-ui"
+POLICY =ROOT / "scripts/policy/ui-i18n-policy.json"
 
 ID_RE = re.compile(r"^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*){1,2}$")
 PLACEHOLDER_RE = re.compile(r"\{([A-Za-z0-9_]+)\}")
@@ -206,6 +209,8 @@ def main() -> int:
                     if key not in cat_en:
                         errors.append(f"{rel(path)}: data-i18n-attrs id '{key}' is not in the catalogue")
     java_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in JAVA_ROOT.rglob("*.java"))
+    if MCP_UI_ROOT.is_dir():
+        java_text += "\n" + "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in MCP_UI_ROOT.glob("*.html"))
     for key in sorted(cat["en"]):
         if key not in used and ('"' + key + '"') not in java_text:
             errors.append(f"catalogue id '{key}' ({owner[key]}) is used nowhere")

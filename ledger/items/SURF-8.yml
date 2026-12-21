@@ -1,0 +1,33 @@
+id: SURF-8
+title: 'OAuth 2.1 authorization server for /api/mcp (DCR, PKCE, rotation)'
+type: FEATURE
+severity: MEDIUM
+status: DONE
+opened: 2026-12-21
+closed: '2026-12-21'
+source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
+surface: runtimehost/oauth
+detail: |
+  When agentAccess.channels.mcp.oauth.enabled is true, claude.ai and Claude Code can connect to https://<host>/api/mcp
+  with OAuth: discovery metadata, dynamic client registration, PKCE, consent screen in the app, access and refresh
+  tokens with rotation, and revoke.
+resolution: >-
+  The generated app is its own OAuth 2.1 server for /api/mcp (discovery, DCR, authorize and consent page, token
+  with PKCE S256 and refresh rotation with reuse detection, revoke, connections API, 401 challenge, generator
+  refusal V-8, audit, rate limits). Live on a regenerated ride-hailing in jwt mode: a scripted flow passed 27 of
+  27 checks. Connecting from claude.ai and Claude Code is the owner's step.
+verification: LOCAL_PROOF_DONE
+guard:
+  kind: test
+  ref: NPDevRuntimeHost/runtimehost-core/src/test/java/com/finalexec/oauth/OAuthFlowTest.java
+  asserts: >-
+    register, authorize, consent, token, refresh, then reuse of the old refresh token gives invalid_grant and kills
+    the family; PKCE S256 only; exact and loopback redirect matching; single use codes; 415 on JSON token bodies;
+    the 401 challenge on /api/mcp; consent claimed once.
+  provenRed: true
+note: >-
+  2026-12-21: platform finding from the live run: defaults auth.mode=jwt in config.json does not make the app run
+  in JWT mode on the dev profile (application-dev.yml pins apikey), so the generator check V-8 can pass for an app
+  that then answers 401 missing_api_key and no OAuth challenge. The live proof set NPDEV_AUTH_MODE=jwt with key
+  paths. Also open: without NPDEV_PUBLIC_BASE_URL the base address comes from the Host header (the metadata
+  documents send Vary Host); no ledger id yet.

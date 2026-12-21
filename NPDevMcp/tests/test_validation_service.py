@@ -778,6 +778,72 @@ class McpTransportTest(unittest.TestCase):
         self.assertFalse(handlers["npdev_get_schema"]({})["isError"])
 
 
+class McpHeaderAuthTest(unittest.TestCase):
+    """WP-01 part B: the connector may send `Authorization: Bearer <token>` to POST /mcp, so the secret
+    does not have to sit in the URL. The path form /mcp/<token> keeps working (back-compat)."""
+
+    _LIST = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+
+    def _post(self, srv, path, headers=None, body=None):
+        merged = {"Content-Type": "application/json"}
+        merged.update(headers or {})
+        return srv.call("POST", path, json.dumps(body or self._LIST), merged)
+
+    def test_header_with_the_right_token_lists_the_six_tools(self):
+        with _Served(_mcp_service()) as srv:
+            status, _, raw = self._post(srv, "/mcp", {"Authorization": f"Bearer {TOKEN}"})
+            self.assertEqual(200, status)
+            names = {tool["name"] for tool in json.loads(raw.decode("utf-8"))["result"]["tools"]}
+            self.assertEqual(6, len(names))
+            self.assertIn("npdev_validate", names)
+
+    def test_the_scheme_is_case_insensitive_and_spaces_are_trimmed(self):
+        with _Served(_mcp_service()) as srv:
+            status, _, _ = self._post(srv, "/mcp", {"Authorization": f"  bearer   {TOKEN}  "})
+            self.assertEqual(200, status)
+
+    def test_a_wrong_bearer_is_401_json_and_no_tool_list(self):
+        with _Served(_mcp_service()) as srv:
+            status, _, raw = self._post(srv, "/mcp", {"Authorization": "Bearer wrong-token-value"})
+            self.assertEqual(401, status)
+            self.assertEqual({"error": "unauthorized"}, json.loads(raw.decode("utf-8")))
+            self.assertNotIn(b"tools", raw)
+
+    def test_no_header_is_401_with_a_bearer_challenge(self):
+        with _Served(_mcp_service()) as srv:
+            status, headers, _ = self._post(srv, "/mcp")
+            self.assertEqual(401, status)
+            self.assertEqual('Bearer realm="npdev-validator"', headers.get("WWW-Authenticate"))
+
+    def test_the_path_form_still_works_back_compat(self):
+        with _Served(_mcp_service()) as srv:
+            status, _, _ = self._post(srv, f"/mcp/{TOKEN}")
+            self.assertEqual(200, status)
+
+    def test_a_header_and_a_path_that_differ_are_refused_either_way(self):
+        with _Served(_mcp_service()) as srv:
+            status, _, _ = self._post(srv, f"/mcp/{TOKEN}", {"Authorization": "Bearer wrong-token-value"})
+            self.assertEqual(401, status)
+            status, _, _ = self._post(srv, "/mcp/wrong-token-value", {"Authorization": f"Bearer {TOKEN}"})
+            self.assertEqual(401, status)
+
+    def test_a_header_request_never_logs_the_token_or_the_header(self):
+        lines = []
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "access.log"
+            service = _mcp_service(quiet=False, echo=lines.append, log_path=log)
+            with _Served(service) as srv:
+                self._post(srv, "/mcp", {"Authorization": f"Bearer {TOKEN}"})
+                self._post(srv, "/mcp", {"Authorization": "Bearer wrong-token-value"})
+                self._post(srv, "/mcp")
+            on_disk = log.read_text(encoding="utf-8")
+        for text in ("\n".join(lines), on_disk):
+            self.assertNotIn(TOKEN, text)
+            self.assertNotIn("wrong-token-value", text)
+            self.assertNotIn("Bearer", text)
+            self.assertIn("/mcp/***", text)
+
+
 class StartupTest(unittest.TestCase):
     def test_refuses_a_public_bind_without_the_flag(self):
         with patch.object(vs, "find_toolchain", return_value=("jar", "java")):
