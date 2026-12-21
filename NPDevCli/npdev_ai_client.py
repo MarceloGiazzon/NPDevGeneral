@@ -66,8 +66,8 @@ class Target:
 # --------------------------------------------------------------------------- targets
 
 def _user_accounts(feature: str | None) -> list[str]:
-    """The users whose keys pay for a call labelled `feature`, in the order to try them: the active user alone, else
-    every user of the profile that owns the feature's role; [] when nobody applies (the preset's own account, then the
+    """The ONE user whose key pays for a call labelled `feature` (the active user, else the sole user of the profile
+    that owns the role), as a list of at most one; [] when nobody applies (the preset's own account, then the
     provider's main key). Never silent about a broken file."""
     import npdev_users as users
 
@@ -83,8 +83,9 @@ def targets_for(config, *, preset: str | None = None, feature: str | None = None
     """The ordered list of targets to try, and warnings for the presets skipped on the way. A preset or a
     provider names what to call; without either, the feature's binding does (with one, `feature` only
     labels the call for the spend guard and the usage log). effort, max_tokens and temperature override
-    every target. When several users pay for the call (a profile with more than one user), every preset is
-    tried with each of them in turn: a user without a key is skipped, one past its quota hands over to the next."""
+    every target. ONE account pays for the whole call (`npdev_users.resolve_accounts` refuses a profile with
+    several users until one is chosen): a user whose quota ran out is never replaced by another user -- only the
+    model or provider of the SAME account changes, down the preset's fallback chain."""
     if preset and provider:
         raise AiCallError("name either --preset or --provider, not both")
     if not (preset or provider or feature):

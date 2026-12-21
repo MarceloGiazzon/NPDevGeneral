@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-20 - an AI call is paid by exactly ONE account: a profile with several users no longer pays for its role "in turn"
+
+`npdev_users.resolve_accounts` used to return every user of the profile that owns a role, and the AI client tried each preset with each of them, so a user past its quota handed the call to the next user. That is the key rotation the providers forbid (owner rule of 2026-12-08, widened 2026-12-20): it now raises `UserError` for a profile with more than one user, naming them and the way out (`NPDEV_AI_USER=<user>`, `npdev ai users use <user>` or `--account <user>`). Every real profile had one user, so nothing changes for them; the "every user of that profile pays for it in turn" sentence of the 2026-12 `npdev ai profiles` entry below no longer holds. See `docs/AI_PROVIDERS.md`, "One task, one account". No codemod: pre-users.
+
 ## 2026-12-16 - `model-graph.json` (`npdev-model-graph.v1`) gains `concepts[].table`, `fields[].column` and `fields[].refTable`; the model map gets a "Tables" view
 
 The graph now carries the physical names the runtime and the migrations use, taken from `SqlIdentifierSupport` (rule R11 of `ModelMapGraph`, no second copy of the naming rule), and a new viewer script `table-view.js` draws them: tables, columns, logical types, rules and the references between tables. The three keys are optional in the schema, so a graph written earlier still validates and the view says to generate the app again; regenerate apps to get the keys. The SQL type per engine is not in v1 (it lives in the runtime's dialect package, STOR-1).

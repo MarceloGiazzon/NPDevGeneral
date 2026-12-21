@@ -156,9 +156,10 @@ which is not in the catalogue above). When the catalogue gains a provider, `npde
 slot to the file you already have, changing nothing in it. No key is ever printed.
 
 A call picks its key in this order: the account named on the call, the active user, the users of the profile that holds
-the call's role, the account of the AI preset, and last the provider's main key. When a profile has several users, every
-preset is tried with each of them in turn: a user without a key for the provider is skipped, and one past its quota
-hands the call to the next. An active user that does not exist is an error and never falls back to the main key, which
+the call's role, the account of the AI preset, and last the provider's main key. One call is paid by exactly one account
+(see **One task, one account** below): a profile with several users cannot pay for its role until the person picks one
+(`NPDEV_AI_USER=<user>`, `npdev ai users use <user>` or `--account <user>`), and a user past its quota never hands the
+call to another user. An active user that does not exist is an error and never falls back to the main key, which
 would spend somebody else's quota; the same holds for a role whose profile has no user yet. **A role held by a profile
 whose users have no key for any provider in the chain fails** (a target without a key is skipped, and when every target
 is skipped the call stops with a message naming the provider and the account, and the command to store the key);
@@ -192,6 +193,27 @@ quota. So each user is one person with its own accounts: its **e-mail** is a lab
 the account it signs up with at every provider, `users report` shows it beside the user, and NPDev refuses the
 same e-mail on two users. A key stored for a user must come from that user's own account; read each
 provider's terms before opening several accounts at one provider.
+
+### One task, one account
+
+Several users exist so that DIFFERENT work has its own quota, never so that one piece of work can be stretched across
+several free quotas. Providers read the second as abuse of the free plan, and it is wrong whatever the provider says
+(owner rule, 2026-12-08 for the seeder, widened to every AI call and to the bench on 2026-12-20).
+
+1. **One call, one account.** The account that pays is fixed before the call. A call that fails, hits a daily limit or
+   gets a 429 is never retried on another user's account; the code has no path that reads another account's key after
+   a failure (`NPDevCli/tests/test_users.py`, `test_a_quota_error_never_hands_the_call_to_another_users_account`).
+   Moving to another MODEL or another PROVIDER with the same user is fine.
+2. **One run, one user.** A batch (a bench run, a seed batch) uses one user from its first call to its last. Pick it
+   before the run starts: `NPDEV_AI_USER=<user>`, and look first with `npdev ai users report` and
+   `npdev ai usage --by user` which user still has quota (looking is not reacting: the choice is made before any call).
+3. **Similar work for the same model stays on one account.** Tasks of a similar nature and context sent to the same model
+   are never split across accounts to multiply a quota. Dividing work between users is a plan made up front, by model or
+   by kind of work (user A: model X on the authoring cases; user B: model Y, or the review cases), written before the first call.
+4. **A move is the owner's order.** One task moves to another user only when the owner says so, one task at a time,
+   with the reason written down (the seeder's `--assign PACK=USER --assign-why "..."` is the model of it).
+5. **A profile with several users does not pay by itself.** `resolve_accounts` refuses it with the way out in the message,
+   so the choice is never silent.
 
 ## Spending
 

@@ -56,9 +56,21 @@ class ResolutionTests(unittest.TestCase):
         self.assertEqual(users.resolve_accounts("review", document, {})[0], ["bia"])
         self.assertEqual(users.resolve_accounts("tester", document, {})[0], [])
 
-    def test_several_users_of_one_profile_are_all_offered_in_id_order(self):
+    def test_several_users_in_one_profile_never_pay_by_themselves(self):
+        # One task, one account: a profile with several users does not offer them "in turn" (that would hand a call
+        # to the next account when one quota runs out). The person must pick the user BEFORE the run.
         document = doc({"pack": ["bench"]}, {"zed": "pack", "ana": "pack", "bia": "pack", "outsider": None})
-        self.assertEqual(users.resolve_accounts("bench", document, {})[0], ["ana", "bia", "zed"])   # a generic user never pays for a role
+        with self.assertRaises(users.UserError) as raised:
+            users.resolve_accounts("bench", document, {})
+        message = str(raised.exception)
+        self.assertIn("ana, bia, zed", message)                 # the generic user is not a candidate
+        self.assertNotIn("outsider", message)
+        self.assertIn("NPDEV_AI_USER", message)                 # and the way out is named
+
+    def test_choosing_the_user_up_front_settles_a_profile_with_several_users(self):
+        document = doc({"pack": ["bench"]}, {"ana": "pack", "bia": "pack"})
+        self.assertEqual(users.resolve_accounts("bench", document, {users.ACTIVE_ENV: "bia"})[0], ["bia"])
+        self.assertEqual(users.resolve_accounts("bench", dict(document, active="ana"), {})[0], ["ana"])
 
     def test_a_role_whose_profile_has_no_user_fails_closed_with_the_fix(self):
         with self.assertRaises(users.UserError) as raised:   # silently using the main key would spend the wrong quota
@@ -453,20 +465,27 @@ class ClientTests(Isolated):
         self.assertIn("--account irmao", result["attempts"][0]["error"])
         self.assertEqual((result["provider"], result["account"]), ("groq", "irmao"))
 
-    def test_a_user_without_a_key_hands_the_call_to_the_next_user_of_the_profile(self):
+    def test_a_profile_with_several_users_stops_the_call_before_any_key_is_read(self):
         self.write(doc({"pack": ["bench"]}, {"ana": "pack", "bia": "pack"}))
-        keys = {("gemini", "bia"): SECRET + "bia"}                     # ana has no gemini key at all
-        result, seen, _ = self.complete("bench", keys, [OPENAI_OK])
-        self.assertEqual(seen, [("gemini", "ana"), ("gemini", "bia")])
-        self.assertEqual((result["account"], result["provider"]), ("bia", "gemini"))
+        seen = []
+        with self.assertRaises(client.AiCallError) as raised:
+            client.complete(self.config(), "hi", preset="fast", feature="bench",
+                            key_resolver=lambda p, account=None: seen.append((p, account)) or SECRET,
+                            usage=client.UsageLog(self.dir / "usage.jsonl"), opener=lambda *a, **k: self.fail("sent"),
+                            sleep=lambda s: None, backoff=())
+        self.assertIn("ana, bia", str(raised.exception))
+        self.assertEqual(seen, [])                                       # nobody's key was even looked up
 
-    def test_a_quota_error_of_one_user_hands_the_call_to_the_next_user_before_the_next_provider(self):
-        self.write(doc({"pack": ["bench"]}, {"ana": "pack", "bia": "pack"}))
-        keys = {("gemini", "ana"): SECRET, ("gemini", "bia"): SECRET, ("groq", "ana"): SECRET}
+    def test_a_quota_error_never_hands_the_call_to_another_users_account(self):
+        # THE rule (owner, 2026-12-08 / 2026-12-21): ana's gemini quota ran out -> the call may fall back to another
+        # MODEL or PROVIDER of ana's, never to bia's account, even though bia is in the same profile and has a key.
+        self.write(doc({"pack": ["bench"]}, {"ana": "pack", "bia": "pack"}, active="ana"))
+        keys = {("gemini", "ana"): SECRET, ("gemini", "bia"): SECRET, ("groq", "ana"): SECRET, ("groq", "bia"): SECRET}
         result, seen, _ = self.complete("bench", keys,
                                         [urllib.error.HTTPError("https://x", 429, "q", {}, io.BytesIO(b"")), OPENAI_OK])
-        self.assertEqual(seen, [("gemini", "ana"), ("gemini", "bia")])   # bia's gemini quota, not groq yet
-        self.assertEqual(result["account"], "bia")
+        self.assertEqual(seen, [("gemini", "ana"), ("groq", "ana")])
+        self.assertNotIn("bia", [account for _, account in seen])
+        self.assertEqual(result["account"], "ana")
 
     def test_a_quota_error_stays_inside_the_users_accounts(self):
         self.write(doc({"pack": ["bench"]}, {"irmao": "pack"}))

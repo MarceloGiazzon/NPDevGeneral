@@ -20,10 +20,17 @@ so unknown keys of a user or a profile are kept untouched on every write. Using 
 Which key a call uses (first match wins):
   1. an explicit account given by the caller;
   2. the ACTIVE user (NPDEV_AI_USER, else the file's `active`) -- every call on this machine is that user's;
-  3. the USERS of the profile that owns the call's role, tried in turn: one without a key for the provider is
-     skipped, one past its quota hands the call to the next;
+  3. the ONE user of the profile that owns the call's role;
   4. the account named by the AI preset itself (the existing `account` field);
   5. none: the provider's main key.
+ONE TASK, ONE ACCOUNT (owner rule, 2026-12-08, widened 2026-12-20). A call is paid by exactly one account, chosen
+BEFORE the run. A free quota belongs to a person, so it is never stretched: a call that hit a limit, failed or ran
+out of quota is NEVER retried on another user's account (that is the "rotation" providers forbid), and tasks of a
+similar nature and context for the same model are never spread across several accounts. Dividing work between users
+is a plan made up front -- different models or different kinds of work per user -- and moving one task to another user
+is the owner's explicit order, recorded with its reason. Hence a profile with SEVERAL users cannot pay for a role by
+itself: the person picks the user (step 1 or 2) and the call is refused until then. Switching MODEL or PROVIDER inside
+the same user is fine.
 An active user that does not exist is an error, never a silent fallback to the main key: that would spend somebody
 else's quota. A role belongs to exactly one profile, so two kinds of work never share a quota by accident. A role
 whose profile has no user yet is an error too, with the command that fixes it.
@@ -386,8 +393,8 @@ def active_name(document: dict, environ=None) -> str | None:
 
 
 def resolve_accounts(feature: str | None, document: dict | None = None, environ=None) -> tuple[list[str], str | None]:
-    """([account, ...], why) for a call labelled `feature`: the users whose keys pay for it, in the order to try, or
-    ([], None) when nobody applies."""
+    """([account], why) for a call labelled `feature`: the ONE user whose key pays for it, or ([], None) when nobody
+    applies. Never more than one account: see ONE TASK, ONE ACCOUNT in the module docstring."""
     document = read(environ=environ) if document is None else document
     name = active_name(document, environ)
     if name:
@@ -399,5 +406,11 @@ def resolve_accounts(feature: str | None, document: dict | None = None, environ=
             if not members:
                 raise UserError(f"role {feature!r} belongs to profile {owner!r}, which has no user yet: "
                                 f"add one with `npdev ai users add <id> --profile {owner}`")
+            if len(members) > 1:
+                raise UserError(
+                    f"role {feature!r} belongs to profile {owner!r}, which has {len(members)} users "
+                    f"({', '.join(members)}). One call is paid by exactly one account, chosen before the run -- a quota "
+                    f"that ran out never hands the call to another account. Choose: set NPDEV_AI_USER=<user> for this "
+                    f"shell, run `npdev ai users use <user>`, or pass --account <user>")
             return members, f"role {feature} belongs to profile {owner}"
     return [], None

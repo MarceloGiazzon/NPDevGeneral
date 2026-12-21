@@ -38,6 +38,15 @@ Stated emphatically, twice (2026-09-29): not even to get a CI run — merge to `
 `.github/dependabot.yml` sets `open-pull-requests-limit: 0` for the identical reason (a bare `updates: []` is
 invalid and GitHub kept the old config alive); routine Dependabot PRs are unwanted too.
 
+## Free AI quotas: ONE TASK, ONE ACCOUNT (owner, 2026-12-08, widened 2026-12-20)
+
+A call is paid by exactly one account, chosen **before** the run; one run uses one user from start to end. **Never
+retry a failed / 429 / out-of-quota call on another user's account, and never choose the user *because* a quota ran
+out** — providers treat that as abuse of the free plan. Similar tasks for the same model never go to several accounts;
+dividing work between users is a plan written up front (by model or kind of work). Moving one task to another user is
+the owner's explicit order, with a written reason. Before a bench: `ai users report`, pick, then `NPDEV_AI_USER=<user>`.
+Switching model or provider inside the SAME user is fine. Full rule: `docs/AI_PROVIDERS.md` → "One task, one account".
+
 ## ALERT (2026-09-26) — read before touching Rebuild-And-Restage.ps1 or any generated app's _ops/*.ps1
 
 One WmsOffice rebuild cost **6 h 22 min of dead wall-clock**: a background task's completion notification never
