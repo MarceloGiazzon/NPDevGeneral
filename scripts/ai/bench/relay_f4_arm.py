@@ -41,6 +41,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import backends  # noqa: E402
+import division  # noqa: E402
 import stages  # noqa: E402
 
 REPO_ROOT = stages.REPO_ROOT
@@ -250,6 +251,7 @@ def main(argv=None) -> int:
     ap.add_argument("--run-id")
     ap.add_argument("--out-root")
     ap.add_argument("--model-timeout", type=float, default=300.0)
+    division.add_arguments(ap)
     args = ap.parse_args(argv)
     modes = [m for m in args.text.split(",") if m in ("with", "without")]
     cases = [c for c in CASES if not args.only or c["id"] in args.only]
@@ -266,6 +268,14 @@ def main(argv=None) -> int:
     run_id = args.run_id or time.strftime("relay-f4-%Y%m%dT%H%M%S")
     run_dir = build_root / "relay-f4" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
+    try:        # ONE TASK, ONE ACCOUNT: the plan names who pays for this model, checked before the first call
+        division.apply_assign(args, build_root, run_id)
+        paid_by = division.guard(bench_root=build_root, run_dir=run_dir, run_id=run_id,
+                                 model_keys=division.model_keys(backend.info.id, backend.info.model),
+                                 cases=[c["id"] for c in cases])
+    except division.DivisionRefused as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return division.EXIT_REFUSED
     os.environ["NPDEV_AI_CONFIG"] = str(run_dir / "ai.json")   # the sessions live in the run folder, not in the person's own
     results = []
     for case in cases:
@@ -279,6 +289,7 @@ def main(argv=None) -> int:
                        "firstErrors": [], "findings": [], "ready": False, "wants": {w: False for w in case["wants"]}, "extras": [],
                        "complete": False, "rounds": 0, "firstRoundReady": False}
             res["model"] = backend.info.model          # the model that served this case (a failover is visible, never silent)
+            division.stamp(res, paid_by)               # the ONE account that paid for it
             results.append(res)
             (run_dir / "summary.partial.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
             print(f"    ready={res['ready']} complete={res['complete']} outcomes={res['outcomes']} extras={res['extras']}", flush=True)

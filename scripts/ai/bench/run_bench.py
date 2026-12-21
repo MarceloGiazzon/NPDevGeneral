@@ -53,6 +53,7 @@ import author  # noqa: E402
 import backends  # noqa: E402
 import compare  # noqa: E402
 import direct  # noqa: E402
+import division  # noqa: E402
 import evolve  # noqa: E402
 import probes  # noqa: E402
 import relay_arm  # noqa: E402
@@ -892,6 +893,15 @@ def cmd_run(args) -> int:
     root = Path(args.out_root) if args.out_root else stages.build_root() / "ai-bench"
     run_dir = root / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
+    paid_by = None
+    if not args.dry_run and isinstance(backend, (backends.PresetBackend, backends.ClientBackend, backends.FailoverBackend)):
+        try:    # ONE TASK, ONE ACCOUNT: the division plan names who pays for this model, checked before the first call
+            division.apply_assign(args, root, run_id)
+            paid_by = division.guard(bench_root=root, run_dir=run_dir, run_id=run_id,
+                                     model_keys=division.model_keys(info.id, info.model), cases=[p["id"] for p in prompts])
+        except division.DivisionRefused as exc:
+            print(f"REFUSED: {exc}", file=sys.stderr)
+            return division.EXIT_REFUSED
     knowledge = None
     if args.ablation == "none" and not is_direct:
         knowledge = (author.load_knowledge_file(Path(args.knowledge_file)) if args.knowledge_file
@@ -933,7 +943,8 @@ def cmd_run(args) -> int:
             stop_reason = "quota exhausted"
             print(f"STOP: quota exhausted. Resume later with: --run-id {run_id} --skip-done", flush=True)
     summary = {"runId": run_id, "arm": arm, "startedAt": started_at, "dryRun": args.dry_run, "ablation": args.ablation,
-               "backend": info.describe(), "knowledge": knowledge_info, "maxLoops": args.max_loops,
+               "backend": info.describe(), "account": paid_by.user if paid_by else None,
+               "knowledge": knowledge_info, "maxLoops": args.max_loops,
                "autofix": args.autofix, "repairMode": args.repair_mode,
                "stopWhenStuck": args.stop_when_stuck,
                "wallSeconds": round(time.monotonic() - t0, 1), "stopReason": stop_reason, "notRun": not_run,
@@ -1023,6 +1034,7 @@ def make_parser() -> argparse.ArgumentParser:
     r.add_argument("--skip-done", action="store_true", help="skip prompts whose result.json already exists in this run id")
     r.add_argument("--keep-apps", action="store_true", help="keep each attempt's generated app dir (large)")
     r.add_argument("--model-timeout", type=float, default=900.0)
+    division.add_arguments(r)
     r.add_argument("--generate-timeout", type=float, default=900.0)
     r.add_argument("--build-timeout", type=float, default=1500.0)
     r.add_argument("--boot-timeout", type=float, default=300.0)

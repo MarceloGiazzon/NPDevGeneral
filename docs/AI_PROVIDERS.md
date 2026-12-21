@@ -212,6 +212,18 @@ several free quotas. Providers read the second as abuse of the free plan, and it
    with the reason written down (the seeder's `--assign PACK=USER --assign-why "..."` is the model of it).
 5. **A profile with several users does not pay by itself.** `resolve_accounts` refuses it with the way out in the message,
    so the choice is never silent.
+6. **The bench checks the plan before its first call.** The division of rule 3 is a file, `<BuildRoot>/ai-bench/division.json`
+   (`npdev-bench-division.v1`: `batch`, `assignments[{model, cases, user, why}]`, `exceptions[]`), and
+   `scripts/ai/bench/division.py` is the check that `run_bench.py run`, `relay_f4_arm.py` and the part-5 runner call
+   before any model call. It resolves the paying user exactly as the client does (`NPDEV_AI_USER`, else the machine's
+   active user, else the owner of the `bench` role) and **refuses the run (exit 2)** when there is no plan, the model or
+   a case is not in it, the user differs from the plan, the run folder already ran as another user, or another run of the
+   same model and cases ran as another user. It prints `DIVISION: <model> -> <user> (batch ...)`, writes `run.json` in the
+   run folder and stamps `account` on every cell. An owner's move of ONE run is
+   `--assign MODEL=USER --assign-why "reason"` (appended to `exceptions`, the reason is mandatory). A model name in the
+   plan is `provider:model` or the bare model id; only the first model of a failover chain is checked (the account is the
+   same for the whole chain). `--dry-run` and the fake, local and Claude CLI backends pay no account and need no plan.
+   Tests: `scripts/ai/bench/test_division.py`.
 
 ## Spending
 
