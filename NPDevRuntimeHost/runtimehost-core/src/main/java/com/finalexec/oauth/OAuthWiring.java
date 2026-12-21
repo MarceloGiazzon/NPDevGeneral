@@ -41,6 +41,16 @@ public class OAuthWiring {
         }
         return (OAuthStore) Proxy.newProxyInstance(OAuthStore.class.getClassLoader(), new Class<?>[]{OAuthStore.class},
                 (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        // The container hashes, compares and prints its beans while it wires them (spring-orm's
+                        // PersistenceAnnotationBeanPostProcessor does a map lookup keyed by the bean), so these
+                        // three must answer; only the store's own methods may fail. CI 2026-12-21.
+                        return switch (method.getName()) {
+                            case "hashCode" -> System.identityHashCode(proxy);
+                            case "equals" -> proxy == args[0];
+                            default -> "OAuthStore(no DataSource)";
+                        };
+                    }
                     throw new IllegalStateException("oauth needs a JDBC DataSource, but this app has none");
                 });
     }

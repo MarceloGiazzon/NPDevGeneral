@@ -4,15 +4,23 @@ import com.npdev.kernel.audit.AuditRecord;
 import com.npdev.kernel.ports.AuditLogStore;
 import com.npdev.kernel.ports.AuditQuery;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.config.DestructionAwareBeanPostProcessor;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -142,5 +150,62 @@ class OAuthSupportTest {
         OAuthStore store = new OAuthWiring().oauthStore(factory.getBeanProvider(javax.sql.DataSource.class));
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> store.countClients());
         assertTrue(failure.getMessage().contains("DataSource"), failure.getMessage());
+    }
+
+    /**
+     * CI 2026-12-21 (c0cc1d91a): seven RuntimeHost integration tests, all of them apps with no DataSource,
+     * failed to load their context because the fallback store threw for EVERY call -- including the
+     * toString/hashCode/equals the container makes on a bean -- so "the app still boots" was false.
+     */
+    @Test
+    void theFallbackStoreAnswersObjectMethodsAndOnlyItsOwnMethodsFail() {
+        DefaultListableBeanFactory factory = new DefaultListableBeanFactory();
+        OAuthStore store = new OAuthWiring().oauthStore(factory.getBeanProvider(javax.sql.DataSource.class));
+        assertDoesNotThrow(store::toString);
+        assertEquals(store.hashCode(), store.hashCode());
+        assertTrue(store.equals(store));
+        assertFalse(store.equals(new Object()));
+        assertThrows(IllegalStateException.class, store::countClients);
+    }
+
+    @Test
+    void aSpringContextWithNoDataSourceStartsWithTheFallbackStore() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.register(NoDataSourceConfig.class);
+            context.refresh();
+            assertThrows(IllegalStateException.class, context.getBean(StoreConsumer.class).store()::countClients);
+        }
+    }
+
+    @Configuration
+    static class NoDataSourceConfig {
+        /** Stand-in for spring-orm's PersistenceAnnotationBeanPostProcessor.requiresDestruction: a map keyed by the bean. */
+        @Bean
+        static DestructionAwareBeanPostProcessor beanKeyedLookupProcessor() {
+            ConcurrentHashMap<Object, Object> tracked = new ConcurrentHashMap<>();
+            return new DestructionAwareBeanPostProcessor() {
+                @Override
+                public void postProcessBeforeDestruction(Object bean, String beanName) {
+                }
+
+                @Override
+                public boolean requiresDestruction(Object bean) {
+                    return tracked.containsKey(bean);
+                }
+            };
+        }
+
+        @Bean
+        OAuthStore oauthStore(ObjectProvider<javax.sql.DataSource> dataSource) {
+            return new OAuthWiring().oauthStore(dataSource);
+        }
+
+        @Bean
+        StoreConsumer storeConsumer(OAuthStore store) {
+            return new StoreConsumer(store);
+        }
+    }
+
+    record StoreConsumer(OAuthStore store) {
     }
 }
