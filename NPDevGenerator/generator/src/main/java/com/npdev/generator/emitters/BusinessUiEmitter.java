@@ -198,9 +198,10 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         // app, not just ones that compose the workspace pack -- since Phase 4, the generic
         // business UI itself delegates its own chrome to this same script (NPDevShell.mount in
         // business-ui-index.mustache), so shell.js/shell.css must exist unconditionally. An app
-        // without workspace::Menu simply renders an empty System section (shell.js's own
-        // GET /api/workspace_menus 404s harmlessly and falls back to an empty list); its System
-        // section is the ONLY thing gated on that concept's presence.
+        // without workspace::Menu simply renders an empty System section (its
+        // the manifest has no shellData.workspaceMenu, so shell.js never requests
+        // GET /api/workspace_menus -- a 404 there would be a red console error -- and uses an empty
+        // list); its System section is the ONLY thing gated on that concept's presence.
         writer.writeRelative("src/main/resources/static/shell.css", templates.render("shell.css.mustache", shellCtx));
         writer.writeRelative("src/main/resources/static/shell.js", templates.render("shell.js.mustache", shellCtx));
         // AI-7: the "review proposed changes" dialog a workbench action with review: true opens.
@@ -277,6 +278,7 @@ public final class BusinessUiEmitter extends AbstractEmitter {
     }
 
     private static final String MENU_CONCEPT_NAME = "workspace::Menu";
+    private static final String SHELL_COMPANY_NAME_QUERY = "ShellCompanyName";
 
     /**
      * MOB-1: every static file the business UI page loads, as a JSON array for the service worker to
@@ -567,6 +569,23 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                 collaboration.put("notifications", true);
             }
             root.put("collaboration", collaboration);
+        }
+
+        // Optional shell data sources: emitted ONLY for the ones the model declares, so manifests of apps
+        // without them stay byte-identical. shell.js requests GET /api/workspace_menus and
+        // GET /api/queries/ShellCompanyName only when the matching flag is present (an undeclared
+        // endpoint would 404 and log a console error on every page load).
+        boolean workspaceMenu = concepts.stream().anyMatch(c -> MENU_CONCEPT_NAME.equals(c.getName()));
+        boolean companyNameQuery = queriesByName.containsKey(SHELL_COMPANY_NAME_QUERY);
+        if (workspaceMenu || companyNameQuery) {
+            Map<String, Object> shellData = new LinkedHashMap<>();
+            if (workspaceMenu) {
+                shellData.put("workspaceMenu", true);
+            }
+            if (companyNameQuery) {
+                shellData.put("companyNameQuery", true);
+            }
+            root.put("shellData", shellData);
         }
 
         // REG-12 Slice 3: index declared `document`s by their bound concept so each concept node
