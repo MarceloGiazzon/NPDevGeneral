@@ -176,31 +176,6 @@ providers:
         trains_on_prompts: unknown
         checked_at: "2026-12-07"
 
-  - name: inception
-    base_url: "https://api.inceptionlabs.ai/v1"
-    api_key_env: INCEPTION_API_KEY
-    models:
-      - id: mercury-3
-        rpm: 1000000
-        tpm: 1000000000
-        rpd: 1000000000
-        tpd: 1000000000000
-        roles: [simples, medio]
-        priority: {simples: 93, medio: 93}
-        cost: free
-        trains_on_prompts: true
-        checked_at: "2026-12-07"
-      - id: mercury-2.5
-        rpm: 1000000
-        tpm: 1000000000
-        rpd: 1000000000
-        tpd: 1000000000000
-        roles: [simples, medio]
-        priority: {simples: 93, medio: 93}
-        cost: free
-        trains_on_prompts: true
-        checked_at: "2026-12-07"
-
   - name: requesty
     base_url: "https://router.requesty.ai/v1"
     api_key_env: REQUESTY_API_KEY

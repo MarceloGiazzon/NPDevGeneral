@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-21 - the `inception` provider is gone; `fast` gains a fifth door (`fast-requesty`); Mistral leaves the free key slots
+
+Inception's API ends on 2026-12-28, so its provider and its three Mercury models are removed from the shipped catalogue, from `docs/AI_PROVIDERS.md`, from the seeder template `pack-seed-providers.template.yaml`, from `ai-keys-import.sample.json` and from `npdev_ai_keys.MOCKUPER_ENV_VARS` (an old key file's EMPTY `inception` slot is skipped; a filled one is refused as "retired"). `mistral` moves in that map to the "paid at the provider" group and out of the seeder's free slots in the sample file (the vault slot stays: Mistral is still in the catalogue, as paid). The `fast` chain is again five providers deep: the new preset `fast-requesty` (Requesty, `google/gemma-4-31b-it`, free for now, 200 requests a day) is its last fallback. Mockuper's own `providers.yaml` still lists both; that is for the owner to change. No codemod: pre-users.
+
 ## 2026-12-20 - the shipped AI catalogue marks Mistral as PAID; the `fast-mistral` preset is gone
 
 Mistral's Free mode includes only Vibe usage and a chat-completions call answers HTTP 402 (code 2314) until pay-as-you-go credit or a paid plan exists, so `mistral` is now `kind: paid` (refused without a paid opt-in), its model price is unknown (`null`, so a monthly cap refuses it), `trainsOnPrompts` is `"unknown"`, the `fast-mistral` preset is removed and `fast` no longer falls back to it (`fast-or` is now the fourth free provider), and the seeder's `pack-seed-providers.template.yaml` no longer lists it. Mistral stays an `appVendor` like Anthropic. No codemod: pre-users. See `docs/AI_PROVIDERS.md`.

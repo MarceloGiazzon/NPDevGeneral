@@ -168,9 +168,9 @@ class ShippedChainTests(unittest.TestCase):
         """The point of a chain is a quota each: two targets on one provider share the limit that just ran out."""
         providers = self.chain("fast")
         self.assertEqual(len(providers), len(set(providers)), providers)
-        # four doors since 2026-12-20: Mistral has no free API (HTTP 402 / code 2314) and left the chain, so a fifth
-        # free provider has to be found and verified before this number goes back up
-        self.assertGreaterEqual(len(providers), 4, providers)
+        # five doors again since 2026-12-21: Mistral has no free API (HTTP 402 / code 2314) and left the chain on 12-20;
+        # Requesty's free gemma-4-31b-it took its place (Inception, once a candidate, ends its API on 2026-12-28)
+        self.assertGreaterEqual(len(providers), 5, providers)
 
     def test_the_deep_chain_has_a_second_door_to_the_same_strong_model(self):
         providers = self.chain("deep")

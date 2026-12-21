@@ -39,15 +39,20 @@ STORE_VAULT, STORE_MOCKUPER = "vault", "mockuper-env"
 SEED_PROFILE = "seed"   # the profile whose users keep their keys where Mockuper reads them
 MOCKUPER_ENV_VARS = {   # provider id -> the variable Mockuper's providers.yaml reads (`api_key_env`)
     "gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "nvidia": "NVIDIA_API_KEY",
-    "openrouter": "OPENROUTER_API_KEY", "mistral": "MISTRAL_API_KEY", "zai": "ZAI_API_KEY", "sambanova": "SAMBANOVA_API_KEY",
-    "inception": "INCEPTION_API_KEY", "requesty": "REQUESTY_API_KEY", "gonka": "GONKA_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY", "zai": "ZAI_API_KEY", "sambanova": "SAMBANOVA_API_KEY",
+    "requesty": "REQUESTY_API_KEY", "gonka": "GONKA_API_KEY",
     "cohere": "COHERE_API_KEY",
-    # paid at the provider: Mockuper calls them only after `mockuper paid enable` (its own confirmed opt-in)
+    # paid at the provider: Mockuper calls them only after `mockuper paid enable` (its own confirmed opt-in).
+    # Mistral is here since 2026-12-20 (no free API: HTTP 402 / code 2314); Inception left on 2026-12-21 (its API ends 2026-12-28).
     "cerebras": "CEREBRAS_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
 }
 # Providers only Mockuper reads: not in NPDev's catalogue (so no vault key, no `npdev ai` preset), valid only in a
 # "_store": "mockuper-env" block. id -> where to sign up. Add one here AND to MOCKUPER_ENV_VARS.
 MOCKUPER_ONLY = {"sambanova": "https://cloud.sambanova.ai"}
+# Providers NPDev dropped from its catalogue: an old import file may still carry their slot. An empty slot is skipped (so
+# the file keeps working); a filled one is refused with the reason instead of "unknown provider". id -> why.
+RETIRED = {"inception": "its API ends on 2026-12-28"}
 PLACEHOLDER = re.compile(r"^(paste|your|change|replace|xxx+|todo|<|\.\.\.|\()", re.IGNORECASE)
 UNSAFE_IN_ENV = re.compile(r"""[\s"'#=$`\\]""")
 MIN_KEY_LENGTH = 8
@@ -147,6 +152,12 @@ def plan(spec: dict, users_document: dict, get_provider, env_path: Path | None) 
                     errors.append(f"{user}: unknown setting {provider} (only _store, and _note*/_comment* texts)")
                 continue
             where = f"{user}/{provider}"
+            if provider in RETIRED:
+                if value is None or (isinstance(value, str) and (not value.strip() or PLACEHOLDER.match(value.strip()))):
+                    skipped += 1
+                else:
+                    errors.append(f"{where}: {provider} is retired ({RETIRED[provider]}); delete its line from the file")
+                continue
             try:
                 if provider in MOCKUPER_ONLY:
                     entry = {"keyEnvVar": MOCKUPER_ENV_VARS[provider]}   # not in the catalogue: only Mockuper reads it

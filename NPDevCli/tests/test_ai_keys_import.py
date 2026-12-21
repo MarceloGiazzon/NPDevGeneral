@@ -70,6 +70,18 @@ class PlanTests(Workspace):
         self.assertEqual([(e["user"], e["provider"], e["store"]) for e in entries], [("ana", "gemini", "vault"), ("bia", "groq", "vault")])
         self.assertEqual(skipped, 2)
 
+    def test_a_retired_providers_empty_slot_is_skipped_and_a_filled_one_is_refused_with_the_reason(self):
+        """Inception left the catalogue on 2026-12-21: an old import file with its slot must keep working while empty."""
+        entries, errors, skipped = self.plan({"ana": {"inception": "", "gemini": key("a1")}, "sam": {"_store": "mockuper-env", "inception": None}})
+        self.assertEqual((errors, skipped), ([], 2))
+        self.assertEqual([(e["user"], e["provider"]) for e in entries], [("ana", "gemini")])
+        entries, errors, skipped = self.plan({"ana": {"inception": key("old")}})
+        self.assertEqual((entries, skipped), ([], 0))
+        self.assertEqual(len(errors), 1)
+        self.assertIn("ana/inception: inception is retired", errors[0])
+        self.assertIn("2026-12-28", errors[0])
+        self.assertNotIn(key("old"), errors[0])   # an error never carries a key
+
     def test_placeholders_and_blank_values_are_skipped_not_stored(self):
         entries, errors, skipped = self.plan({"ana": {"gemini": "PASTE_KEY_HERE", "groq": "<your key>", "zai": "  ", "nvidia": "your-key"}})
         self.assertEqual((entries, errors, skipped), ([], [], 4))
@@ -236,7 +248,7 @@ class WipeAndTemplateTests(Workspace):
         document = {"users": {name: {} for name in ("pack-builder", "app-builder", "checker", "seeder")}}
         entries, errors, skipped = keys.plan(sample, document, get, self.env_file)
         self.assertEqual((entries, errors), ([], []))
-        self.assertEqual(skipped, 3 * 12 + 10)   # three vault users x twelve providers, the seeder x the ten Mockuper reads
+        self.assertEqual(skipped, 3 * 11 + 8)   # three vault users x eleven providers, the seeder x the eight free ones Mockuper reads
         self.assertIn("sambanova", sample["users"]["seeder"])
         self.assertNotIn("sambanova", sample["users"]["checker"])   # only Mockuper reads it: no vault slot
         wanted = {"gemini", "groq", "openrouter", "zai", "mistral", "nvidia", "cohere"}
