@@ -216,7 +216,7 @@ def finished(history: list[dict], kind: str) -> bool:
     return any(r.get("exit") == 0 and r.get("mode") in DONE_BY.get(kind, ()) for r in history)
 
 
-OVERRIDE_KEYS = {"why", "columns", "per_parent", "rows", "unique", "as", "as_parent", "demand"}
+OVERRIDE_KEYS = {"why", "columns", "per_parent", "rows", "unique", "unique_drop", "as", "as_parent", "demand", "scope_depth"}
 CREATOR_SPEC = re.compile(r"(?<![\w])(?:as_parent: [^,}\s]+|as: \{[^}]*\})")           # the creator spec inside a ONE-LINE entry
 CREATOR_LINE = re.compile(r"^(        )(?:as_parent: \S+|as: \{[^}]*\})(?:\s*#.*)?$")   # the creator spec as a line of a BLOCK entry
 AUTHOR_MARK = "   # author override"
@@ -282,16 +282,47 @@ def _set_per_parent(lines: list[str], table: str, spec) -> None:
     draft's `per_parent:` (or `rows:`) line of the table, because Mockuper takes one of the two. With the config's `parent_where` on the
     reference column, only the parent rows that pass it receive children (one decision for each DECIDED request)."""
     ok = isinstance(spec, dict) and len(spec) == 1 and isinstance(next(iter(spec.values())), dict)
+    by = None
     if ok:
         (parent, bounds), = spec.items()
         low, high = bounds.get("min"), bounds.get("max")
-        ok = (set(bounds) == {"min", "max"} and all(isinstance(v, int) and not isinstance(v, bool) for v in (low, high))
-              and 0 <= low <= high)
+        by = bounds.get("by")
+        ok = (set(bounds) <= {"min", "max", "by"} and {"min", "max"} <= set(bounds)
+              and all(isinstance(v, int) and not isinstance(v, bool) for v in (low, high)) and 0 <= low <= high
+              and ("by" not in bounds or _per_parent_by_ok(by)))
     if not ok:
-        raise SeedRefused(f"override 'per_parent' for {table} must be {{<parent table>: {{min: a, max: b}}}} with whole numbers, 0 <= a <= b")
+        raise SeedRefused(f"override 'per_parent' for {table} must be {{<parent table>: {{min: a, max: b}}}} with whole numbers, 0 <= a <= b "
+                          f"(and optionally `by: {{column: <parent column>, map: {{<value>: {{min: a, max: b}}}}}}`)")
     if not any(l == f"  {parent}:" for l in lines):
         raise SeedRefused(f"the override's per_parent parent {parent} is not a table of the draft")
-    _put_size_line(lines, table, f"    per_parent: {{{parent}: {{min: {low}, max: {high}}}}}{AUTHOR_MARK}")
+    tail = "" if by is None else f", by: {json.dumps(by, ensure_ascii=False)}"
+    _put_size_line(lines, table, f"    per_parent: {{{parent}: {{min: {low}, max: {high}{tail}}}}}{AUTHOR_MARK}")
+
+
+def _per_parent_by_ok(by) -> bool:
+    """`by` = {"column": "<a column of the parent>", "map": {"<its value>": {"min": a, "max": b}, ..}}: how many children a parent gets,
+    keyed by one of its own columns (a parent whose value has no entry keeps the plain min/max)."""
+    if not (isinstance(by, dict) and set(by) == {"column", "map"} and isinstance(by["column"], str) and by["column"]):
+        return False
+    rules = by["map"]
+    return (isinstance(rules, dict) and bool(rules) and all(
+        isinstance(k, str) and k and isinstance(v, dict) and set(v) == {"min", "max"}
+        and all(isinstance(n, int) and not isinstance(n, bool) for n in v.values()) and 0 <= v["min"] <= v["max"]
+        for k, v in rules.items()))
+
+
+def _set_scope_depth(lines: list[str], table: str, depth) -> None:
+    """{"<table>": 2}: how many foreign-key hops Mockuper walks up to find the ancestor two foreign keys of a row must share (1 = today's rule,
+    2 = a lesson that belongs to the module of the course the enrolment is in). Written right under the table's name."""
+    if isinstance(depth, bool) or depth not in (1, 2):
+        raise SeedRefused(f"override 'scope_depth' for {table} must be 1 or 2 (got {depth!r})")
+    head, end = _table_span(lines, table)
+    new = f"    scope_depth: {depth}{AUTHOR_MARK}"
+    at = next((i for i in range(head + 1, end) if lines[i].startswith("    scope_depth:")), None)
+    if at is None:
+        lines.insert(head + 1, new)
+    else:
+        lines[at] = new
 
 
 def _table_span(lines: list[str], table: str) -> tuple[int, int]:
@@ -326,15 +357,9 @@ UNIQUE_LINE = re.compile(r"^    unique: (\[.*\])\s*(?:#.*)?$")      # the drafte
 BLOCK_UNIQUE_ITEM = re.compile(r"^    - ([A-Za-z_][A-Za-z0-9_]*)\s*(?:#.*)?$")   # one plain name of a block-style `unique:`
 
 
-def _set_unique(lines: list[str], table: str, spec) -> None:
-    """{"<table>": ["name", ["a", "b"]]}: ADD these UNIQUE constraints to the table (a string is one column, a list is one group that must be
-    unique together). The draft's own `unique:` (the pack's unique fields: the code, the sku) stays, so an override can never lift one, and
-    asking for one that is already there changes nothing. Mockuper keeps a unique AI column distinct by asking again and a local one by drawing
-    again, so a name no longer repeats."""
-    groups_ok = isinstance(spec, list) and bool(spec) and all(
-        (isinstance(g, str) and g) or (isinstance(g, list) and g and all(isinstance(c, str) and c for c in g)) for g in spec)
-    if not groups_ok:
-        raise SeedRefused(f"override 'unique' for {table} must be a non-empty list of column names or of lists of column names (got {spec!r})")
+def _read_unique(lines: list[str], table: str) -> tuple[int, int, int | None, list, int | None]:
+    """(head, end, line of `unique:` or None, its groups, last line of it): the table's `unique:` as the drafter wrote it (one-line JSON list, or a
+    block list of plain names)."""
     head, end = _table_span(lines, table)
     at = next((i for i in range(head + 1, end) if lines[i].startswith("    unique:")), None)
     groups: list = []
@@ -354,6 +379,34 @@ def _set_unique(lines: list[str], table: str, spec) -> None:
                 groups, block_end = names, i - 1
         if not isinstance(groups, list):
             raise SeedRefused(f"{table}: the draft's `unique:` is not a one-line JSON list, so there is nothing safe to add to")
+    return head, end, at, groups, block_end
+
+
+def _drop_unique(lines: list[str], table: str, spec) -> None:
+    """{"<table>": ["kind"]}: take these PLAIN columns out of the table's `unique:`. For a column the member's own small demo locked (three
+    payment methods, one of each kind) that the app part now repeats on purpose (16 methods, six of them cards). A column the server holds
+    UNIQUE stays enforced anyway: the draft's `unique_extensions: [x-npdev-unique]` makes Mockuper read it from the api-docs. A name that is
+    not a plain entry of the list raises, so a typo (or a draft that no longer has the lock) is never silent."""
+    if not (isinstance(spec, list) and spec and all(isinstance(c, str) and c for c in spec)):
+        raise SeedRefused(f"override 'unique_drop' for {table} must be a non-empty list of column names (got {spec!r})")
+    head, end, at, groups, block_end = _read_unique(lines, table)
+    missing = [c for c in spec if c not in groups]
+    if at is None or missing:
+        raise SeedRefused(f"override 'unique_drop' for {table}: {missing or spec} is not a plain entry of the draft's `unique:` ({groups})")
+    kept = [g for g in groups if g not in spec]
+    lines[at:block_end + 1] = [f"    unique: {json.dumps(kept, ensure_ascii=False)}{AUTHOR_MARK}"] if kept else []
+
+
+def _set_unique(lines: list[str], table: str, spec) -> None:
+    """{"<table>": ["name", ["a", "b"]]}: ADD these UNIQUE constraints to the table (a string is one column, a list is one group that must be
+    unique together). The draft's own `unique:` (the pack's unique fields: the code, the sku) stays, so an override can never lift one, and
+    asking for one that is already there changes nothing. Mockuper keeps a unique AI column distinct by asking again and a local one by drawing
+    again, so a name no longer repeats."""
+    groups_ok = isinstance(spec, list) and bool(spec) and all(
+        (isinstance(g, str) and g) or (isinstance(g, list) and g and all(isinstance(c, str) and c for c in g)) for g in spec)
+    if not groups_ok:
+        raise SeedRefused(f"override 'unique' for {table} must be a non-empty list of column names or of lists of column names (got {spec!r})")
+    head, end, at, groups, block_end = _read_unique(lines, table)
 
     def key(group):
         return frozenset([group]) if isinstance(group, str) else frozenset(group)
@@ -376,11 +429,17 @@ def apply_overrides(yaml_text: str, overrides: dict) -> str:
                                                                   `columns:` block gets one)
       {"per_parent": {"<table>": {"<parent>": {"min": a, "max": b}}}}  how many rows each parent row gets (replaces the draft's
                                                                   `per_parent` or `rows`)
+                                                                  Optionally {"min": a, "max": b, "by": {"column": "<parent column>",
+                                                                  "map": {"<value>": {"min": a, "max": b}}}}: counts keyed by a parent column
+      {"scope_depth": {"<table>": 1|2}}                            2 = the sibling scope of two foreign keys goes up two hops (a lesson of the
+                                                                  course the enrolment is in); needs Mockuper with `scope_depth`
       {"rows":      {"<table>": N}}                              the table has N rows (replaces the draft's `rows` or `per_parent`; this is how a
                                                                   root table gets more than the drafter's one row). Not together with `per_parent`
                                                                   for the same table
       {"unique":    {"<table>": ["col", ["a", "b"]]}}           ADD UNIQUE constraints (a name, or a group unique together) to the draft's
                                                                   `unique:`, which stays; asking twice changes nothing
+      {"unique_drop": {"<table>": ["col"]}}                        take a plain column out of the draft's `unique:` (a lock the member's small demo
+                                                                  put there; the server's own UNIQUE columns stay enforced by Mockuper)
       {"as":        {"<table>": {"<identity>": <rows>}}}          WHO creates the rows (replaces the draft's `as` or `as_parent`)
       {"as_parent": {"<table>": "<parent table>"}}                every row is created by the identity that created the parent row it
                                                                   points to (replaces the draft's `as` or `as_parent`)
@@ -419,8 +478,12 @@ def apply_overrides(yaml_text: str, overrides: dict) -> str:
         _set_per_parent(lines, table, spec)
     for table, count in (overrides.get("rows") or {}).items():
         _set_rows(lines, table, count)
+    for table, spec in (overrides.get("unique_drop") or {}).items():
+        _drop_unique(lines, table, spec)
     for table, spec in (overrides.get("unique") or {}).items():
         _set_unique(lines, table, spec)
+    for table, depth in (overrides.get("scope_depth") or {}).items():
+        _set_scope_depth(lines, table, depth)
     for table, who in (overrides.get("as") or {}).items():
         if not isinstance(who, dict) or not who:
             raise SeedRefused(f"override 'as' for {table} must be a non-empty {{identity: rows}} object")

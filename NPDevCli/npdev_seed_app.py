@@ -168,10 +168,10 @@ def _rows_of(spec: dict) -> int:
     return rows if isinstance(rows, int) else 10 ** 6    # per_parent: as many as its parents need
 
 
-def core_tables(core_members: list[dict], api_docs: dict, chains: list[list[str]]) -> list[str]:
+def core_tables(core_members: list[dict], api_docs: dict, chains: list[list[str]], cap: int = TABLE_CAP) -> list[str]:
     """The tables of the L1 part, parents before children. All the tables of the core members' own drafts (each draft already holds the
     parents its tables need); over TABLE_CAP, the tables on the brief's chains come first, each with the ancestors it needs, then the
-    rest in the core packs' order, and what no longer fits is left out."""
+    rest in the core packs' order, and what no longer fits is left out. `cap` is TABLE_CAP unless the brief sets its own `tableCap`."""
     ordered: list[str] = []
     for m in core_members:
         for table in sd._tables(m):
@@ -190,12 +190,12 @@ def core_tables(core_members: list[dict], api_docs: dict, chains: list[list[str]
             ancestors(p, seen)
         return seen
 
-    if len(ordered) > TABLE_CAP:
+    if len(ordered) > cap:
         wanted = [t for chain in chains for t in chain if t in own] + ordered
         keep: set[str] = set()
         for table in wanted:
             need = ancestors(table, {table})
-            if len(keep | need) <= TABLE_CAP:
+            if len(keep | need) <= cap:
                 keep |= need
         ordered = [t for t in ordered if t in keep]
     return _parents_first(ordered, api_docs, core_members)
@@ -470,7 +470,8 @@ def build_l1(brief: dict, entries: list[dict], api_docs: dict, builtin_routes: l
     missing = [p for p in brief["corePacks"] if p not in by_pack]
     if missing:
         raise AppSeedError(f"core pack(s) {missing} are not members with a demo/ of this app: the L1 part is made of their drafts")
-    tables = core_tables(core, api_docs, brief.get("chains") or [])
+    cap = brief.get("tableCap")
+    tables = core_tables(core, api_docs, brief.get("chains") or [], cap if isinstance(cap, int) and 0 < cap <= 60 else TABLE_CAP)
     trimmed = [t for t in tables if keep is not None and t not in keep]
     tables = [t for t in tables if keep is None or t in keep]
     inside = set(tables)

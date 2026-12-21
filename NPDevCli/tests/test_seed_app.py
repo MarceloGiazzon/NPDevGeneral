@@ -191,6 +191,13 @@ class CoreTablesTest(unittest.TestCase):
         self.assertIn("p__Child", keep)
         self.assertLess(keep.index("p__T34"), keep.index("p__Child"))
 
+    def test_the_briefs_own_cap_replaces_the_default_one(self):
+        tables = {f"p__T{i}": {"rows": 2} for i in range(sa.TABLE_CAP + 8)}
+        member = _member("p", tables, {t: f"/api/concepts/{t}" for t in tables})
+        docs = _docs(**{t: [] for t in tables})
+        self.assertEqual(len(sa.core_tables([member], docs, [])), sa.TABLE_CAP)
+        self.assertEqual(len(sa.core_tables([member], docs, [], sa.TABLE_CAP + 8)), sa.TABLE_CAP + 8)
+
     def test_a_per_parent_table_comes_after_its_parent(self):
         m = _member("p", {"p__Child": {"per_parent": {"p__Parent": {"min": 1, "max": 2}}}, "p__Parent": {"rows": 3}},
                     {"p__Child": "/api/concepts/c", "p__Parent": "/api/concepts/p"})

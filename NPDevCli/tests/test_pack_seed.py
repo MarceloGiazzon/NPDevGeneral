@@ -213,6 +213,56 @@ class TextRuleTests(unittest.TestCase):
                 with self.assertRaises(seed.SeedRefused):
                     seed.apply_overrides(self.PARENTED, {"per_parent": bad})
 
+    def test_override_per_parent_by_keys_the_counts_to_a_parent_column(self):
+        by = {"column": "status", "map": {"ACTIVE": {"min": 2, "max": 6}, "NOT_STARTED": {"min": 0, "max": 0}}}
+        spec = {"per_parent": {"a__Decision": {"a__Request": {"min": 1, "max": 1, "by": by}}}}
+        out = seed.apply_overrides(self.PARENTED, spec)
+        self.assertIn('  a__Decision:\n    per_parent: {a__Request: {min: 1, max: 1, by: {"column": "status", "map": {"ACTIVE": {"min": 2, "max": 6}, '
+                      '"NOT_STARTED": {"min": 0, "max": 0}}}}}   # author override\n    columns:', out)
+        self.assertEqual(seed.apply_overrides(out, spec), out, "applying the same override twice changes nothing")
+        try:
+            import yaml
+        except ImportError:
+            return
+        doc = yaml.safe_load(out)["tables"]["a__Decision"]["per_parent"]["a__Request"]
+        self.assertEqual(doc, {"min": 1, "max": 1, "by": by})
+        for bad in ({"column": "status"}, {"column": "", "map": by["map"]}, {"column": "status", "map": {}},
+                    {"column": "status", "map": {"ACTIVE": {"min": 3, "max": 2}}}, {"column": "status", "map": {"ACTIVE": {"min": 1}}},
+                    {"column": "status", "map": {"ACTIVE": {"min": 1.5, "max": 2}}}, {"column": "status", "map": by["map"], "x": 1}, "status"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(seed.SeedRefused):
+                    seed.apply_overrides(self.PARENTED, {"per_parent": {"a__Decision": {"a__Request": {"min": 1, "max": 1, "by": bad}}}})
+
+    def test_override_unique_drop_takes_a_plain_column_out_of_the_draft_lock(self):    # online-school: the subscriptions demo locked PaymentMethod.kind
+        locked = "seed: 7\ntables:\n  a__Method:\n    rows: 3\n    unique:\n    - code\n    - kind\n    columns:\n      x: 1\n  a__Plain:\n    rows: 2\n"
+        one_line = "seed: 7\ntables:\n  a__Method:\n    rows: 3\n    unique: [\"code\", \"kind\", [\"a\", \"b\"]]\n"
+        for text in (locked, one_line):
+            with self.subTest(text=text[:40]):
+                out = seed.apply_overrides(text, {"unique_drop": {"a__Method": ["kind"]}})
+                self.assertIn('    unique: ["code"', out)
+                self.assertNotIn("kind", out)
+        out = seed.apply_overrides(locked, {"unique_drop": {"a__Method": ["kind"]}})
+        self.assertIn('    unique: ["code"]   # author override\n    columns:\n      x: 1\n', out)
+        both = seed.apply_overrides(locked, {"unique_drop": {"a__Method": ["kind"]}, "unique": {"a__Method": ["name"]}})
+        self.assertIn('unique: ["code", "name"]', both)
+        only = seed.apply_overrides("seed: 7\ntables:\n  a__Method:\n    rows: 3\n    unique: [\"kind\"]\n    columns:\n      x: 1\n", {"unique_drop": {"a__Method": ["kind"]}})
+        self.assertNotIn("unique", only)
+        for bad in ({"a__Method": ["name"]}, {"a__Plain": ["code"]}, {"a__Absent": ["code"]}, {"a__Method": []}, {"a__Method": "kind"}, {"a__Method": ["a"]}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(seed.SeedRefused):
+                    seed.apply_overrides(one_line, {"unique_drop": bad})
+
+    def test_override_scope_depth_goes_under_the_table_name(self):
+        out = seed.apply_overrides(self.PARENTED, {"scope_depth": {"a__Decision": 2}})
+        self.assertIn("  a__Decision:\n    scope_depth: 2   # author override\n    per_parent: {a__Request: {min: 1, max: 3}}\n", out)
+        self.assertEqual(seed.apply_overrides(out, {"scope_depth": {"a__Decision": 2}}), out, "twice changes nothing")
+        self.assertIn("    scope_depth: 1   # author override\n", seed.apply_overrides(out, {"scope_depth": {"a__Decision": 1}}))
+        self.assertNotIn("scope_depth: 2", seed.apply_overrides(out, {"scope_depth": {"a__Decision": 1}}), "the line is replaced, not stacked")
+        for bad in ({"a__Absent": 2}, {"a__Decision": 3}, {"a__Decision": True}, {"a__Decision": "2"}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(seed.SeedRefused):
+                    seed.apply_overrides(self.PARENTED, {"scope_depth": bad})
+
     ROOTED = ("seed: 7\ntables:\n  a__Method:\n    rows: 1\n    unique: [\"code\"]\n    columns:\n      code: {strategy: local, faker: ean8}\n"
               "  a__Plan:\n    rows: 8\n    columns:\n      x: {strategy: local}\n  a__Cycle:\n    per_parent: {a__Plan: {min: 1, max: 1}}\n")
 
