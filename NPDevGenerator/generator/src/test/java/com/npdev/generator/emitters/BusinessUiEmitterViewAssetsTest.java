@@ -307,4 +307,36 @@ public class BusinessUiEmitterViewAssetsTest {
                 """);
         assertEquals(0, run(out, "node", script.toString(), out.resolve(STATIC + "views/registry.js").toString()));
     }
+
+    /**
+     * DATA-IMPORT: the Imports button shows only when a recipe targets the concept. The UI's concept object names
+     * itself `conceptName` (generated-ui-manifest.json), not `name`; matching on `name` hid the button in every app.
+     */
+    @Test
+    void dataImportsMatchRecipesToTheManifestsConceptName() throws Exception {
+        Assumptions.assumeTrue(nodeOnPath(), "node is not on PATH");
+        Path out = emit();
+        Path script = out.resolve("data-imports-check.js");
+        Files.writeString(script, """
+                const vm = require("vm"); const fs = require("fs"); const assert = require("assert");
+                globalThis.window = globalThis;
+                globalThis.NPDevI18n = { t: function (id, text) { return text; } };
+                vm.runInThisContext(fs.readFileSync(process.argv[2], "utf8"));
+                vm.runInThisContext(fs.readFileSync(process.argv[3], "utf8"));
+                let loaded = 0;
+                const catalog = { imports: [{ name: "Words", concept: "Word" }], runs: [], inbox: [] };
+                const m = NPDevViews.module("dataImports", {
+                  button: function () {}, headers: function () { return {}; }, notify: function () {}, openModal: function () {},
+                  reloadAfterMutation: function () {}, onCatalogLoaded: function () { loaded++; },
+                  fetchJson: function (url) { assert.strictEqual(url, "/api/imports"); return Promise.resolve(catalog); }
+                });
+                m.loadDataImportCatalog().then(function () {
+                  assert.strictEqual(loaded, 1, "the toolbar is re-rendered once the catalog arrives");
+                  assert.strictEqual(m.dataImportsFor({ conceptName: "Word", displayName: "Word" }).length, 1);
+                  assert.strictEqual(m.dataImportsFor({ conceptName: "Price" }).length, 0);
+                }).catch(function (e) { console.error(e); process.exit(1); });
+                """);
+        assertEquals(0, run(out, "node", script.toString(), out.resolve(STATIC + "views/registry.js").toString(),
+                out.resolve(STATIC + "views/data-imports.js").toString()));
+    }
 }

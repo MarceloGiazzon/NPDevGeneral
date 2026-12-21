@@ -38,7 +38,7 @@
       if (!state.catalog || !concept) {
         return [];
       }
-      return state.catalog.imports.filter(function (recipe) { return recipe.concept === concept.name; });
+      return state.catalog.imports.filter(function (recipe) { return recipe.concept === concept.conceptName; });
     }
 
     function rawHeaders() {
