@@ -37,6 +37,11 @@ background call, or a declared expensive / warn / longRunCommands program.  Only
 a ptrack executable exists on the machine.  scripts/ai/run_digest.py enforces the same thing from the other side
 (it refuses an untracked long run whatever tool started it), so neither layer is the only one.
 
+A FOURTH rule, `enforcement.pipedDigest` (2026-12-21): the Bash tool is WARNED (or blocked, `mode`) when it pipes the
+digest runner's output into another program (`run_digest.py ... | tail`).  A pipeline's exit code is the last stage's,
+and the Bash tool and ptrack both report that one, so a failed run read "exit 0".  The runner prints its own verdict;
+the pipe never helps.  $NPDEV_DIGEST_PIPE=warn|block|off tunes it for one shell.
+
 Escape hatches, in order of preference:
   * add -DryRun / -ListOnly / --help  (declared in exemptSubstrings)
   * set NPDEV_DIGEST_BYPASS=1         (deliberate, visible, per-shell)
@@ -156,6 +161,107 @@ def first_expensive(command: str, patterns: list[str]) -> str | None:
     return None
 
 
+def pipelines(command: str) -> list[list[str]]:
+    """The command as a list of pipelines, each a list of stage texts (split on a single `|` or `|&`).
+
+    Pipelines are separated by ; && || & and newlines, all outside quotes. A `&` that belongs to a redirection (`2>&1`,
+    `>&2`, `&>file`) is NOT a separator. Quoting is tracked the way split_commands() does; heredoc bodies are dropped
+    first, because they are text, not commands."""
+    text = re.sub(r"<<-?\s*'?([A-Za-z_][A-Za-z0-9_]*)'?\n.*?\n\1\b", " ", command, flags=re.S)
+    result: list[list[str]] = []
+    stages: list[str] = []
+    current: list[str] = []
+    quote = None
+
+    def end_stage() -> None:
+        stages.append("".join(current).strip())
+        current.clear()
+
+    def end_pipeline() -> None:
+        end_stage()
+        result.append([s for s in stages if s])
+        stages.clear()
+
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        prev = text[i - 1] if i else ""
+        if quote:
+            current.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+            current.append(ch)
+        elif ch == "|" and nxt == "|":
+            end_pipeline()
+            i += 1
+        elif ch == "|":
+            end_stage()
+            if nxt == "&":
+                i += 1  # `|&` pipes stderr too: still a pipe
+        elif ch == "&" and nxt == "&":
+            end_pipeline()
+            i += 1
+        elif ch == "&" and (prev in "<>" or nxt == ">"):
+            current.append(ch)  # a redirection, not a separator
+        elif ch in ";&\n":
+            end_pipeline()
+        else:
+            current.append(ch)
+        i += 1
+    end_pipeline()
+    return [p for p in result if p]
+
+
+def runs_digest_runner(stage: str, runner: str) -> bool:
+    """True when this one pipeline stage RUNS the digest runner (python scripts/ai/run_digest.py ...).
+    A stage that merely names it (`grep run_digest.py`) does not."""
+    return any(re.split(r"[\\/]", words[0])[-1] == runner.lower() for words in programs(stage))
+
+
+def pipes_digest_runner(command: str, runner: str, depth: int = 0) -> bool:
+    """True when `command` pipes the runner's output onwards: some stage BEFORE the last of a pipeline runs it. The
+    command string of a `bash -c '...'` stage is a command of its own and is looked through (the pipe may be inside)."""
+    for stages in pipelines(command):
+        if any(runs_digest_runner(s, runner) for s in stages[:-1]):
+            return True
+        if depth < 3:
+            for stage in stages:
+                words = tokens(stage)
+                for i, word in enumerate(words[:-1]):
+                    if name(word) in ("bash", "sh", "zsh") and words[i + 1].lower() == "-c" and i + 2 < len(words):
+                        if pipes_digest_runner(words[i + 2], runner, depth + 1):
+                            return True
+    return False
+
+
+def piped_digest(tool: str, command: str, enforce: dict, env: dict) -> tuple[str, str] | None:
+    """(mode, text) when the Bash tool is told to PIPE the digest runner's output into another program, else None.
+
+    Why (2026-12-21): a pipeline's exit code is the LAST stage's, and both the Bash tool and ptrack report that one.
+    `python scripts/ai/run_digest.py -- node check.mjs | tail -30` said "exit 0" while the check printed 549/557
+    passed. run_digest.py prints its own verdict, so the pipe never helps and it hides the one number that matters.
+    Only the Bash tool: a PowerShell pipeline leaves the native program's code in $LASTEXITCODE.
+    Pure (env injected) so it is tested without a shell. Mode: policy `pipedDigest.mode`, overridden by the variable
+    named in `pipedDigest.modeEnv`; warn (default) | block | off."""
+    rule = enforce.get("pipedDigest") or {}
+    if not rule or tool != "Bash":
+        return None
+    mode = (env.get(rule.get("modeEnv") or "NPDEV_DIGEST_PIPE") or rule.get("mode") or "warn").strip().lower()
+    mode = mode if mode in ("warn", "block", "off") else "warn"
+    if mode == "off":
+        return None
+    low = command.lower()
+    if any(q.lower() in low for q in rule.get("quickSubstrings", [])):
+        return None
+    runner = rule.get("runner") or "run_digest.py"
+    if pipes_digest_runner(command, runner):
+        return mode, str(rule.get("message") or "Do not pipe the digest runner: a pipe hides its exit code.")
+    return None
+
+
 def ptrack_installed() -> bool:
     """True when a ptrack executable exists on this machine (twin: tracker_installed() in scripts/ai/run_digest.py).
     Without one there is nothing to be invisible to, so the tracker rule stays off."""
@@ -204,7 +310,11 @@ def warn_mode(enforce: dict) -> str:
 def warn(enforce: dict, hit: str) -> None:
     """Let the command run, but say so: `systemMessage` is what the user sees, `additionalContext` is what the
     agent is told before the tool runs. Exit code stays 0."""
-    text = str(enforce.get("warnMessage") or "'{hit}' can run for minutes; prefer scripts/ai/run_digest.py.").replace("{hit}", hit)
+    tell(str(enforce.get("warnMessage") or "'{hit}' can run for minutes; prefer scripts/ai/run_digest.py.").replace("{hit}", hit))
+
+
+def tell(text: str) -> None:
+    """The warning channel itself: the user sees `systemMessage`, the agent gets `additionalContext`. Exit stays 0."""
     sys.stdout.write(json.dumps({"systemMessage": text,
                                  "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
     sys.stdout.flush()
@@ -240,6 +350,16 @@ def main() -> int:
     if refusal:
         sys.stderr.write(refusal)
         return 2
+
+    # Also before the exemptions: run_digest.py is exempt there, and a PIPED digest run is the thing to catch.
+    piped = piped_digest(tool, command, enforce, os.environ)
+    if piped:
+        mode, text = piped
+        if mode == "block":
+            sys.stderr.write(f"BLOCKED: {text}\n\n(policy: scripts/policy/output-digest-policy.json -> enforcement.pipedDigest)\n")
+            return 2
+        tell(text)
+        return 0
 
     for ok in enforce.get("exemptSubstrings", []):
         if ok.lower() in command.lower():

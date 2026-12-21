@@ -182,6 +182,16 @@
       "hookMessage": "Start long runs from the Bash tool, never from PowerShell. ptrack's hook watches only Bash, so this launch would be invisible to the owner (no ptrack list / tail -f / ui / stop, and nobody is told if this session ends). Re-issue it with the Bash tool and run_in_background: true:\n  python scripts/ai/run_digest.py -- pwsh -NoProfile -File <script> <args>\nThen run `ptrack list`: the job MUST be there. Bash can call pwsh, so nothing is lost. A deliberate bypass is the owner's call: NPDEV_TRACKER_BYPASS=1.",
       "runnerMessage": "REFUSED: this long run is not a ptrack job (PTRACK_JOB_ID is not set), so the owner cannot see it and nobody is told if it dies. Launch it from the Bash tool with run_in_background: true (ptrack's hook then wraps it), or prefix it: ptrack run -- python scripts/ai/run_digest.py -- <command>. Then `ptrack list` MUST show the job. A deliberate bypass is the owner's call: NPDEV_TRACKER_BYPASS=1."
     },
+    "pipedDigest": {
+      "why": "A pipeline's exit code is the LAST stage's, and both the Bash tool and ptrack report that one. 2026-12-21: `python scripts/ai/run_digest.py -- node check-manager-ui-render.mjs ... | tail -30` ended 'exit 0' (ptrack: passed) while the check itself printed 549/557 checks passed. run_digest.py already prints its own verdict and the log path, so a pipe never helps and hides the one number that matters.",
+      "tool": "Bash",
+      "runner": "run_digest.py",
+      "mode": "warn",
+      "modeEnv": "NPDEV_DIGEST_PIPE",
+      "modeDescription": "warn (default: the command runs, the agent is told) | block (exit 2) | off. NPDEV_DIGEST_PIPE overrides it for one shell. Only the Bash tool: a PowerShell pipeline leaves the native program's code in $LASTEXITCODE.",
+      "quickSubstrings": ["--version", "--help"],
+      "message": "Do not pipe scripts/ai/run_digest.py into another program (`| tail`, `| head`, `| grep`). A pipeline's exit code is the LAST command's, so the Bash tool and the [ptrack] line say 'exit 0' even when the run failed (2026-12-21: a render check printed 549/557 checks passed and still read 'exit 0'). The runner already prints its own verdict and the log path. Run it bare, in the background if it is long:  python scripts/ai/run_digest.py --label <oneword> -- <command>  then read its verdict line; the full log is on disk. Silence: NPDEV_DIGEST_PIPE=off."
+    },
     "exemptSubstrings": [
       "run_digest.py",
       "--version",

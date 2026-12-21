@@ -202,5 +202,95 @@ class LongRunsOnlyFromTheToolPtrackWatches(unittest.TestCase):
             self.assertEqual(bypassed.returncode, 0)
 
 
+class PipedDigestRunner(unittest.TestCase):
+    """enforcement.pipedDigest (2026-12-21): a pipeline's exit code is the LAST stage's, so `run_digest.py ... | tail`
+    read "exit 0" while the check inside it printed 549/557 passed. The rule is pure (env injected)."""
+
+    ENFORCE = json.loads(POLICY_FILE.read_text(encoding="utf-8"))["enforcement"]
+    RUN = "python scripts/ai/run_digest.py --label x -- node check.mjs"
+
+    def said(self, command, tool="Bash", env=None):
+        return hook.piped_digest(tool, command, self.ENFORCE, env or {})
+
+    def test_the_mistake_itself_is_caught_and_the_message_says_what_to_do(self):
+        mode, text = self.said(self.RUN + " out-dir 2>&1 | tail -30")
+        self.assertEqual(mode, "warn")
+        self.assertIn("exit code", text)
+        self.assertIn("run_digest.py --label", text)
+
+    def test_every_way_of_piping_the_runner_onwards_is_caught(self):
+        for command in [
+            self.RUN + " | head",
+            self.RUN + " 2>&1 | grep FAIL",
+            self.RUN + " |& grep FAIL",
+            self.RUN + " | tee /tmp/o.log",
+            self.RUN + " | tail -3 | cat",
+            "cd NPDevCli && " + self.RUN + " | tail",
+            "timeout 600 " + self.RUN + " | tail",
+            "(" + self.RUN + ") | tail",
+            'bash -c "' + self.RUN + ' | tail"',
+            "echo start; " + self.RUN + " | tail",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.said(command))
+
+    def test_forms_that_do_not_hide_the_runners_code_are_left_alone(self):
+        for command in [
+            self.RUN,
+            self.RUN + " > /tmp/o.log 2>&1",
+            self.RUN + " 2>&1",
+            self.RUN + " &> /tmp/o.log",
+            "cat in.txt | " + self.RUN,                      # the runner is the LAST stage: its code is the pipeline's
+            "grep run_digest.py notes.txt | tail",           # names it, runs nothing
+            "git log --oneline | head",
+            self.RUN + " && echo done | tail",               # the pipe belongs to the NEXT pipeline
+            self.RUN + " || true",
+            self.RUN + " ; ls | head",
+            "python scripts/ai/run_digest.py --help | head",
+            'python scripts/ai/run_digest.py -- bash -c "a | b"',   # the pipe is the wrapped command's own
+            "git commit -q -F - <<'EOF'\nfeat: run_digest.py | tail is now flagged\nEOF",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(self.said(command))
+
+    def test_only_the_bash_tool_is_bound_a_powershell_pipeline_keeps_the_native_code(self):
+        self.assertIsNone(self.said(self.RUN + " | Select-Object -Last 30", tool="PowerShell"))
+
+    def test_the_mode_is_parametrizable_per_shell(self):
+        self.assertEqual(self.said(self.RUN + " | tail", env={"NPDEV_DIGEST_PIPE": "block"})[0], "block")
+        self.assertIsNone(self.said(self.RUN + " | tail", env={"NPDEV_DIGEST_PIPE": "off"}))
+        self.assertEqual(self.said(self.RUN + " | tail", env={"NPDEV_DIGEST_PIPE": "nonsense"})[0], "warn")
+
+    def test_the_shipped_policy_declares_the_rule_and_defaults_to_warn(self):
+        rule = self.ENFORCE["pipedDigest"]
+        self.assertEqual((rule["tool"], rule["mode"], rule["runner"]), ("Bash", "warn", "run_digest.py"))
+        self.assertIn("--help", rule["quickSubstrings"])
+
+    def test_end_to_end_the_command_runs_with_a_warning_blocks_on_request_and_bypasses(self):
+        import os
+        base = {k: v for k, v in os.environ.items() if k not in ("NPDEV_DIGEST_BYPASS", "NPDEV_DIGEST_PIPE", "NPDEV_DIGEST_WARN")}
+        stdin = json.dumps({"tool_name": "Bash", "tool_input": {"command": self.RUN + " out 2>&1 | tail -30"}})
+
+        def run(**env):
+            return subprocess.run([sys.executable, str(HOOK)], input=stdin, text=True, capture_output=True, env=dict(base, **env))
+
+        warned = run()
+        self.assertEqual(warned.returncode, 0, warned.stderr)
+        said = json.loads(warned.stdout)
+        self.assertIn("exit code", said["systemMessage"])
+        self.assertIn("exit code", said["hookSpecificOutput"]["additionalContext"])
+        self.assertNotIn("permissionDecision", said["hookSpecificOutput"], "a warning must not decide permission")
+        blocked_run = run(NPDEV_DIGEST_PIPE="block")
+        self.assertEqual(blocked_run.returncode, 2)
+        self.assertIn("pipedDigest", blocked_run.stderr)
+        self.assertEqual(run(NPDEV_DIGEST_PIPE="off").stdout, "")
+        self.assertEqual(run(NPDEV_DIGEST_BYPASS="1").stdout, "")
+
+    def test_a_bare_digest_run_still_passes_in_silence(self):
+        stdin = json.dumps({"tool_name": "Bash", "tool_input": {"command": self.RUN}})
+        proc = subprocess.run([sys.executable, str(HOOK)], input=stdin, text=True, capture_output=True)
+        self.assertEqual((proc.returncode, proc.stdout), (0, ""))
+
+
 if __name__ == "__main__":
     unittest.main()
