@@ -408,8 +408,45 @@ def _allowed_entry_matches(needle: object, entry: object, text: str) -> str | No
     return f"app:{label}" + (f" (status={wanted_status})" if wanted_status is not None else "")
 
 
-def _default_excuse(kind: str, entry: object, config: dict, index: int) -> str | None:
-    """Returns the RULE NAME that excuses this entry, or None. Conditional by construction."""
+_CREDENTIAL_ACTIONS = ("fill", "type")
+_NAVIGATION_ACTIONS = ("goto", "reload")
+
+
+def pre_auth_window_end(routine: dict | None) -> int | None:
+    """Exclusive end of the PRE-AUTH window of a routine, or None when it has no credential step.
+
+    The window is every step whose index is lower than the first NAVIGATION (`goto`/`reload`) that
+    comes AFTER the first credential-applying step (`fill`/`type` with `valueFromCredential`) -- i.e.
+    it closes when the page is reloaded/navigated with the credential in place. The navigation step
+    itself is outside the window (its requests already carry the credential). If the credential is
+    never followed by a navigation (an SPA that logs in in place), the window closes at the
+    credential step itself: only the steps BEFORE the credential is applied are pre-auth, so a 401 on
+    anything later is never excused. Indexes are positions in `routine["steps"]`, which is exactly
+    what the engine reports as `stepIndex`. Reads the routine only for the credential NAME's
+    presence -- no value is ever read or recorded."""
+    steps = (routine or {}).get("steps")
+    if not isinstance(steps, list):
+        return None
+    credential_at = next((i for i, step in enumerate(steps)
+                          if isinstance(step, dict) and step.get("action") in _CREDENTIAL_ACTIONS
+                          and step.get("valueFromCredential")), None)
+    if credential_at is None:
+        return None
+    for i in range(credential_at + 1, len(steps)):
+        step = steps[i]
+        if isinstance(step, dict) and step.get("action") in _NAVIGATION_ACTIONS:
+            return i
+    return credential_at
+
+
+def _default_excuse(kind: str, entry: object, config: dict, index: int,
+                    pre_auth_end: int | None = None) -> str | None:
+    """Returns the RULE NAME that excuses this entry, or None. Conditional by construction.
+
+    `pre_auth_end` is `pre_auth_window_end(routine)`. The 401 rule has two modes: an entry carrying
+    the engine's `stepIndex`, in a routine with a credential step, is excused iff its step is inside
+    the pre-auth window; anything else (old engine / recorded runs without `stepIndex`, routines
+    without a credential step) keeps the original "first console error" behaviour exactly."""
     text = _text_of(entry)
     lowered = text.lower()
     if kind == "consoleError":
@@ -425,10 +462,20 @@ def _default_excuse(kind: str, entry: object, config: dict, index: int) -> str |
             return "default:theme-css-404-when-no-custom-theme-declared"
         # The pre-auth first load. `index == 0` is deliberately not "any 401": an app that 401s on
         # its tenth request is broken, and that is precisely the case a blanket rule would hide.
-        if "401" in lowered and index == 0:
-            return "default:401-on-first-navigation"
+        if "401" in lowered:
+            step_index = entry.get("stepIndex") if isinstance(entry, dict) else None
+            if isinstance(step_index, int) and not isinstance(step_index, bool) and pre_auth_end is not None:
+                if step_index < pre_auth_end:
+                    return "default:401-on-first-navigation"
+            elif index == 0:
+                return "default:401-on-first-navigation"
     if kind == "networkFailure" and isinstance(entry, dict):
         status = entry.get("status")
+        step_index = entry.get("stepIndex")
+        # Only with a stepIndex AND a credential step: a network 401 has no "first entry" legacy rule.
+        if (status == 401 and isinstance(step_index, int) and not isinstance(step_index, bool)
+                and pre_auth_end is not None and step_index < pre_auth_end):
+            return "default:401-on-first-navigation"
         path = str(entry.get("pathname") or "")
         if status == 404 and path.endswith("theme.css") and not config.get("hasCustomTheme"):
             return "default:theme-css-404-when-no-custom-theme-declared"
@@ -437,11 +484,13 @@ def _default_excuse(kind: str, entry: object, config: dict, index: int) -> str |
     return None
 
 
-def evaluate_verdict(result: dict, config: dict) -> dict:
+def evaluate_verdict(result: dict, config: dict, routine: dict | None = None) -> dict:
     """The ONE definition of green (D5). Applied by `run` AND by `record`, so a PowerShell harness
     run and a Manager run and a Playwright run cannot reach different verdicts about the same
-    evidence."""
+    evidence. `routine` (optional) is the definition that was run; it is only used to locate the
+    pre-auth window for the 401 default (`pre_auth_window_end`)."""
     evidence = result.get("evidence") or {}
+    pre_auth_end = pre_auth_window_end(routine)
     allowed = list(config.get("allowedConsoleErrorSubstrings") or [])
     inherit = bool(config.get("inheritDefaults", True))
     excused: list[dict] = []
@@ -457,7 +506,7 @@ def evaluate_verdict(result: dict, config: dict) -> dict:
                 if rule:
                     break
             if rule is None and inherit:
-                rule = _default_excuse(kind, entry, config, index if index_matters else -1)
+                rule = _default_excuse(kind, entry, config, index if index_matters else -1, pre_auth_end)
             if rule:
                 excused.append({"kind": kind, "text": text[:500], "rule": rule})
             else:
@@ -2303,7 +2352,7 @@ def build_run_record(*, app_dir: Path, repo_root: Path, result: dict, routine: d
         app_dir, Path(definition_path or stem).stem,
         {"evidence": evidence, "extracted": result.get("extracted")}, config,
     )
-    verdict = evaluate_verdict({**result, "evidence": evidence}, config)
+    verdict = evaluate_verdict({**result, "evidence": evidence}, config, routine)
 
     model_sha = None
     model_path = app_record.get("modelPath")

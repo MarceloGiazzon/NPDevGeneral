@@ -136,7 +136,7 @@ and a 401 on the pre-auth first load, so with no allowlist every routine is red 
 **narrow, conditional and audited**:
 
 - the `theme.css` 404 is excused **only when the app declares no custom theme**;
-- the 401 **only on the first navigation**;
+- the 401 **only on the first navigation** -- for a routine with a credential step (`fill`/`type` with `valueFromCredential`), the pre-auth window: every step before the first `goto`/`reload` that follows it, judged by the engine's per-entry `stepIndex` (entries without `stepIndex` keep the "first console error only" rule);
 - never "all 404s";
 - per-app overrides live in `_ops/exploration-config.json`;
 - and **every excuse is recorded on the run** in `verdict.excused`, with the rule that forgave it.

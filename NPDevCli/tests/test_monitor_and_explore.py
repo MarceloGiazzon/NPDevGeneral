@@ -551,6 +551,83 @@ class Verdict(unittest.TestCase):
         verdict = npdev_explore.evaluate_verdict(later, npdev_explore.load_verdict_config(None))
         self.assertFalse(verdict["green"])
 
+    # Pre-auth window: the 401s a routine raises BEFORE it applies its credential and reloads.
+    # Routine: 0 goto, 1 fill(apiKey), 2 click, 3 reload, 4 click. Window = steps 0..2; step 3 (the
+    # reload carrying the credential) and later are NOT pre-auth.
+    _AUTH_ROUTINE = {"steps": [
+        {"action": "goto", "url": "/"},
+        {"action": "fill", "selector": "#apiKey", "valueFromCredential": "apiKey"},
+        {"action": "click", "selector": "#save"},
+        {"action": "reload"},
+        {"action": "click", "selector": "#go"},
+    ]}
+
+    def _err401(self, step_index=None, url="http://127.0.0.1:8199/api/me"):
+        entry = {"type": "error", "text": "Failed to load resource: the server responded with a status of 401 ()",
+                 "location": {"url": url, "line": 0, "column": 0}}
+        if step_index is not None:
+            entry["stepIndex"] = step_index
+        return entry
+
+    def test_pre_auth_window_end_rule(self):
+        self.assertEqual(npdev_explore.pre_auth_window_end(self._AUTH_ROUTINE), 3)
+        self.assertIsNone(npdev_explore.pre_auth_window_end({"steps": [{"action": "goto"}, {"action": "click"}]}))
+        self.assertIsNone(npdev_explore.pre_auth_window_end(None))
+        # No navigation after the credential: the window closes at the credential step itself.
+        self.assertEqual(npdev_explore.pre_auth_window_end({"steps": [
+            {"action": "goto"}, {"action": "type", "valueFromCredential": "k"}, {"action": "click"}]}), 1)
+        # A literal fill is not a credential step.
+        self.assertIsNone(npdev_explore.pre_auth_window_end({"steps": [
+            {"action": "fill", "value": "x"}, {"action": "reload"}]}))
+
+    def test_several_pre_auth_401s_after_an_excused_theme_404_are_all_excused(self):
+        # The measured real run: theme.css 404 first, then four pre-sign-in 401s from the first load.
+        theme = {**self._theme_css_console_error(), "stepIndex": 0}
+        errors = [theme, self._err401(0), self._err401(0), self._err401(0, "http://127.0.0.1:8199/api/auth/session-token"),
+                  self._err401(0, "http://127.0.0.1:8199/api/workspace_menus"), self._err401(2)]
+        verdict = npdev_explore.evaluate_verdict(
+            self._result(consoleErrors=errors), npdev_explore.load_verdict_config(None), self._AUTH_ROUTINE)
+        self.assertTrue(verdict["green"], verdict["reasons"])
+        rules = [e["rule"] for e in verdict["excused"]]
+        self.assertEqual(rules.count("default:401-on-first-navigation"), 5)
+        self.assertEqual(len(rules), 6)
+
+    def test_a_401_after_the_post_credential_reload_is_NOT_excused(self):
+        config = npdev_explore.load_verdict_config(None)
+        for step in (3, 4):
+            verdict = npdev_explore.evaluate_verdict(
+                self._result(consoleErrors=[self._err401(0), self._err401(step)]), config, self._AUTH_ROUTINE)
+            self.assertFalse(verdict["green"], step)
+            self.assertEqual(len(verdict["excused"]), 1)
+
+    def test_network_401_is_excused_only_in_the_pre_auth_window(self):
+        config = {**npdev_explore.load_verdict_config(None), "strictNetwork": True}
+        pre = {"origin": "http://127.0.0.1:8199", "pathname": "/api/me", "method": "GET", "status": 401, "stepIndex": 0}
+        post = {**pre, "stepIndex": 4}
+        self.assertTrue(npdev_explore.evaluate_verdict(
+            self._result(networkFailures=[pre]), config, self._AUTH_ROUTINE)["green"])
+        self.assertFalse(npdev_explore.evaluate_verdict(
+            self._result(networkFailures=[pre, post]), config, self._AUTH_ROUTINE)["green"])
+        # Without a routine / credential step there is no window, so a network 401 stays a failure.
+        self.assertFalse(npdev_explore.evaluate_verdict(self._result(networkFailures=[pre]), config)["green"])
+
+    def test_entries_without_step_index_keep_the_first_console_error_rule(self):
+        config = npdev_explore.load_verdict_config(None)
+        # Old engine / recorded run: only the very first console error, with or without a routine.
+        for routine in (None, self._AUTH_ROUTINE):
+            self.assertTrue(npdev_explore.evaluate_verdict(
+                self._result(consoleErrors=[self._err401()]), config, routine)["green"])
+            self.assertFalse(npdev_explore.evaluate_verdict(
+                self._result(consoleErrors=[self._err401(), self._err401()]), config, routine)["green"])
+
+    def test_routine_without_credential_step_keeps_the_old_rule_even_with_step_index(self):
+        config = npdev_explore.load_verdict_config(None)
+        plain = {"steps": [{"action": "goto"}, {"action": "click"}]}
+        self.assertTrue(npdev_explore.evaluate_verdict(
+            self._result(consoleErrors=[self._err401(0)]), config, plain)["green"])
+        self.assertFalse(npdev_explore.evaluate_verdict(
+            self._result(consoleErrors=[self._err401(0), self._err401(0)]), config, plain)["green"])
+
     def test_a_failed_step_is_red_even_with_no_errors(self):
         result = {"status": "failed", "failedStepIndex": 3, "evidence": {
             "consoleErrors": [], "pageErrors": [], "networkFailures": [],
