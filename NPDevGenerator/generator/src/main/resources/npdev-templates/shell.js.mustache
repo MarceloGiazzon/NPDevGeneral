@@ -1037,6 +1037,9 @@
   // nothing," never an error the visitor sees; this is cosmetic chrome, not a required feature.
   function applyCompanyName() {
     if (!state.token) return;
+    // Only when the model declares the query (manifest.shellData.companyNameQuery): an undeclared
+    // one would 404 and log a console error on every applyData.
+    if (!(state.manifest && state.manifest.shellData && state.manifest.shellData.companyNameQuery)) return;
     fetchJson("/api/queries/ShellCompanyName?limit=1", state.token).then(function (body) {
       var rows = (body && body.rows) || [];
       if (!rows.length) return;
@@ -2808,9 +2811,42 @@
       .catch(function () {});
   }
 
+  // The mode the running app really enforces, from the public GET /api/auth/mode: "apikey" | "none" | "jwt", or ""
+  // when it cannot be told (older server, network error) -- callers then behave as before. The manifest cannot say:
+  // the Spring profile decides the mode at runtime, and the manifest writes apiKey for none too. sessionStorage keeps
+  // it per origin and tab session, so a server mode change is picked up on the next session.
+  function readAuthMode() {
+    var cacheKey = "npdev.auth.mode";
+    try {
+      var cached = sessionStorage.getItem(cacheKey);
+      if (cached) return Promise.resolve(cached);
+    } catch (ignored) { /* storage blocked: probe every time */ }
+    return fetch("/api/auth/mode", { headers: { "X-NPDev-Request": "1" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (b) {
+        var mode = b && typeof b.mode === "string" ? b.mode.toLowerCase() : "";
+        if (mode !== "apikey" && mode !== "none" && mode !== "jwt") return "";
+        try { sessionStorage.setItem(cacheKey, mode); } catch (ignored) { /* ignore */ }
+        return mode;
+      })
+      .catch(function () { return ""; });
+  }
+
+  // True when the app needs an API key the visitor does not hold: /api/auth/session-token, /api/me and
+  // /api/workspace_menus could only 401, so initWithToken() treats the page like a logged-out public page.
+  var noCredentialKnown = false;
+
   function init() {
     if (findToken()) { initWithToken(); return; }
-    adoptCookieSession().then(initWithToken);
+    readAuthMode().then(function (mode) {
+      if (mode === "apikey") {
+        noCredentialKnown = true;
+        initWithToken();
+        return;
+      }
+      // jwt (the HttpOnly cookie may still be a session), none, or unknown: unchanged.
+      adoptCookieSession().then(initWithToken);
+    });
   }
 
   function initWithToken() {
@@ -2825,14 +2861,21 @@
 
     // P6: a logged-out visitor on a public page has no identity or menu to fetch -- skip the two
     // calls that could only 401 (the page reads /api/public/** itself).
-    var anonymousPublic = isPublicPage() && !token;
-    Promise.all([
-      anonymousPublic ? Promise.resolve({ roles: [], actorId: "" })
-        : fetchJson("/api/me", token).catch(function () { return { roles: [], actorId: "" }; }),
-      anonymousPublic ? Promise.resolve({ content: [] })
-        : fetchJson("/api/workspace_menus?page=0&size=200&sort=ordinal&direction=asc", token).catch(function () { return { content: [] }; }),
-      fetchJson("/npdev-business-ui/generated-ui-manifest.json", token).catch(function () { return { guidePages: [], defaultGuidePage: "Default" }; })
-    ]).then(function (results) {
+    var anonymousPublic = !token && (isPublicPage() || noCredentialKnown);
+    // /api/me starts immediately; the manifest is fetched in parallel and decides whether the model
+    // has a workspace::Menu table at all (manifest.shellData.workspaceMenu) -- without one,
+    // /api/workspace_menus would only 404.
+    var mePromise = anonymousPublic ? Promise.resolve({ roles: [], actorId: "" })
+      : fetchJson("/api/me", token).catch(function () { return { roles: [], actorId: "" }; });
+    var manifestPromise = fetchJson("/npdev-business-ui/generated-ui-manifest.json", token)
+      .catch(function () { return { guidePages: [], defaultGuidePage: "Default" }; });
+    var menuPromise = manifestPromise.then(function (manifest) {
+      if (anonymousPublic || !(manifest && manifest.shellData && manifest.shellData.workspaceMenu)) {
+        return { content: [] };
+      }
+      return fetchJson("/api/workspace_menus?page=0&size=200&sort=ordinal&direction=asc", token).catch(function () { return { content: [] }; });
+    });
+    Promise.all([mePromise, menuPromise, manifestPromise]).then(function (results) {
       var me = results[0];
       var rows = Array.isArray(results[1]) ? results[1] : (Array.isArray(results[1].content) ? results[1].content : []);
       var manifest = results[2];

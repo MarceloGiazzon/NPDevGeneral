@@ -5533,9 +5533,41 @@
     }
   }
 
+  // The mode the running app really enforces ("apikey" | "none" | "jwt"), from the public GET /api/auth/mode, or
+  // "" when it cannot be told (an older server without the endpoint, a network error): callers then behave as
+  // before. The manifest cannot say: it writes apiKey for none too. Cached per origin in sessionStorage.
+  async function runtimeAuthMode() {
+    const cacheKey = "npdev.auth.mode";
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) { return cached; }
+    } catch (ignored) { /* storage blocked: probe every time */ }
+    try {
+      const response = await fetch("/api/auth/mode", { headers: { "X-NPDev-Request": "1" } });
+      if (!response.ok) { return ""; }
+      const body = await response.json();
+      const mode = body && typeof body.mode === "string" ? body.mode.toLowerCase() : "";
+      if (mode === "apikey" || mode === "none" || mode === "jwt") {
+        try { sessionStorage.setItem(cacheKey, mode); } catch (ignored) { /* ignore */ }
+        return mode;
+      }
+    } catch (ignored) { /* fall through */ }
+    return "";
+  }
+
   // Resolve the current user's roles to decide whether to surface the admin section.
   async function loadPrincipal() {
     const superUserRole = state.manifest.superUserRole || "";
+    // An apiKey app with no key typed or stored can only answer 401 (and the browser logs each 4xx as a console
+    // error): show the sign-in prompt without asking. jwt may still hold an HttpOnly cookie and none needs no
+    // credential, so both (and an unknown mode) keep calling /api/me.
+    if (!el.apiKey.value.trim() && (await runtimeAuthMode()) === "apikey") {
+      state.roles = [];
+      state.actorId = "";
+      state.signIn = { reason: "missing" };
+      state.isSuperUser = false;
+      return;
+    }
     try {
       const me = await fetchJson("/api/me", { method: "GET", headers: headers() });
       state.roles = Array.isArray(me.roles) ? me.roles : [];

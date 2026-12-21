@@ -54,6 +54,12 @@ public class RuntimeApiKeyAuthFilter extends OncePerRequestFilter {
         if (uri == null) {
             return true;
         }
+        // Pre-credential probe of the mode the app enforces (com.finalexec.auth.AuthModeController): the shell
+        // asks it before sign-in so it need not fire /api/me and friends into a guaranteed 401. Exact
+        // paths, side-effect free, reveals nothing the static manifest does not.
+        if (uri.equals("/api/auth/mode") || uri.equals("/api/v1/auth/mode")) {
+            return true;
+        }
         // R6.2: an inbound webhook door has its OWN independent authentication -- an HMAC-SHA256
         // signature WebhookInboundController itself verifies, using a secret named per-webhook in
         // the model. A third party posting e.g. a payment confirmation holds no NPDev credential at

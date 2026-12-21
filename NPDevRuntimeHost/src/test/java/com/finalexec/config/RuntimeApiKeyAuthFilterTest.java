@@ -150,6 +150,17 @@ class RuntimeApiKeyAuthFilterTest {
         assertFalse(message.contains("s3cret"), "the log line must not leak a key: " + message);
     }
 
+    @Test
+    void theAuthModeProbeIsPublicOnItsExactPathOnly() {
+        RuntimeApiKeyAuthFilter filter = new RuntimeApiKeyAuthFilter("k=dev:alice:ADMIN");
+
+        assertTrue(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/api/auth/mode")));
+        assertTrue(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/api/v1/auth/mode")));
+        assertFalse(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/api/auth/modex")));
+        assertFalse(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/api/auth/mode/x")));
+        assertFalse(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/api/auth/me")));
+    }
+
     private static MockHttpServletRequest apiRequest(String apiKey) {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/orders");
         request.addHeader("X-Api-Key", apiKey);

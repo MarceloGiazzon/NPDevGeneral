@@ -100,6 +100,12 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
         if (uri == null) {
             return true;
         }
+        // Pre-credential probe of the mode the app enforces (AuthModeController): the shell asks it before
+        // sign-in so it need not fire /api/me and friends into a guaranteed 401. Exact paths, GET only,
+        // side-effect free, reveals nothing the static manifest does not.
+        if (uri.equals("/api/auth/mode") || uri.equals("/api/v1/auth/mode")) {
+            return true;
+        }
         // The login endpoint issues the bearer token this filter validates on every other
         // request -- it must itself be reachable without one, the same chicken-and-egg exemption
         // every JWT-based login flow needs.

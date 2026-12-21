@@ -49,6 +49,15 @@ class JwtBearerAuthFilterOauthPathExemptionTest {
     }
 
     @Test
+    void theAuthModeProbeIsPublicOnItsExactPathOnly() throws Exception {
+        assertTrue(shouldNotFilter("/api/auth/mode"));
+        assertTrue(shouldNotFilter("/api/v1/auth/mode"));
+        assertFalse(shouldNotFilter("/api/auth/modex"));
+        assertFalse(shouldNotFilter("/api/auth/mode/x"));
+        assertFalse(shouldNotFilter("/api/auth/me"));
+    }
+
+    @Test
     void exemptsTheMfaSecondStepOfSignInButNotTheMfaManagementEndpoints() throws Exception {
         // SEC-13: the caller has no token yet; the challenge id is the credential.
         assertTrue(shouldNotFilter("/api/auth/login/mfa"));
