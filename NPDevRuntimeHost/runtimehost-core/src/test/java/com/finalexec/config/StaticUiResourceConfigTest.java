@@ -146,6 +146,19 @@ class StaticUiResourceConfigTest {
     }
 
     @Test
+    void anAppWithoutAThemeStillGetsAStylesheet() throws Exception {
+        MvcResult result = mvc(300).perform(get("/theme.css")).andExpect(status().isOk()).andReturn();
+        assertTrue(result.getResponse().getContentType().startsWith("text/css"), result.getResponse().getContentType());
+    }
+
+    @Test
+    void theAppsOwnThemeWinsOverTheStandIn() throws Exception {
+        write("theme.css", ":root{--np-accent:#123456}");
+        MvcResult result = mvc(300).perform(get("/theme.css")).andExpect(status().isOk()).andReturn();
+        assertEquals(":root{--np-accent:#123456}", result.getResponse().getContentAsString());
+    }
+
+    @Test
     void zeroSecondsMakesEverythingRevalidate() throws Exception {
         MockMvc mvc = mvc(0);
         for (String path : new String[]{"/app.js", "/style.css", "/npdev-business-ui/app.js", "/index.html"}) {

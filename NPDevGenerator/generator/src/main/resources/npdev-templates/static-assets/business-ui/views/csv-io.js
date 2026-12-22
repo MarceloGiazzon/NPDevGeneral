@@ -493,12 +493,18 @@
         const values = {};
         columnFields.forEach(function (field, colIndex) {
           if (field) {
-            const cellValue = unneutralizeCsvFormula(text(cells[colIndex]));
+            // One column has nothing to separate: an unquoted "Silva; Joao" is one value, not its first half.
+            const rawCell = headerRow.length === 1 && !isNumericCsvColumn(field) ? cells.join(delimiter) : cells[colIndex];
+            const cellValue = unneutralizeCsvFormula(text(rawCell));
             if (delimiter !== ";" || !isNumericCsvColumn(field)) {
               values[field.name] = cellValue;
             } else {
-              values[field.name] = CSV_INTEGER_TYPES.indexOf(field.type) !== -1
-                  ? ungroupedInteger(decimalCommaToDot(cellValue)) : decimalCommaToDot(cellValue);
+              // A cell with a decimal comma is done: its new dot is a decimal point ("1,000" is 1, not 1000).
+              // An all-zero fraction is dropped, so the preview shows the number that is saved ("1,000" shows 1).
+              const dotted = decimalCommaToDot(cellValue);
+              const whole = CSV_INTEGER_TYPES.indexOf(field.type) !== -1;
+              values[field.name] = !whole ? dotted
+                  : dotted === cellValue ? ungroupedInteger(cellValue) : dotted.replace(/\.0+$/, "");
             }
           }
         });

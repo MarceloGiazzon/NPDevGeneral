@@ -69,6 +69,9 @@ public class StaticUiResourceConfig implements WebMvcConfigurer {
             "classpath:/public/"
     );
 
+    /** Searched last: stand-ins for optional files the pages always ask for (today only {@code theme.css}). */
+    private static final String FALLBACK_LOCATION = "classpath:/npdev-fallback/";
+
     /** How long a browser may reuse a static asset without asking again; 0 = always revalidate. */
     static final int CACHE_SECONDS_DEFAULT = 300;
 
@@ -94,6 +97,7 @@ public class StaticUiResourceConfig implements WebMvcConfigurer {
         List<String> locations = new ArrayList<>();
         locations.add("file:" + externalLocation() + "/");
         locations.addAll(DEFAULT_CLASSPATH_LOCATIONS);
+        locations.add(FALLBACK_LOCATION);
         String[] resolved = locations.toArray(new String[0]);
 
         // Last-Modified is on by default; the ETag (modified time + size) lets a revalidation answer 304 even where the

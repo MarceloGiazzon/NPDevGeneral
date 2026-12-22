@@ -292,9 +292,10 @@ def validate_routine(repo_root: Path, routine_path: Path, base_url: str = "http:
 # ---------------------------------------------------------------------------------------------
 
 DEFAULT_ALLOWLIST_DOC = (
-    "Narrow and CONDITIONAL, never a substring sweep. Every NPDev app emits a theme.css 404 when it "
-    "declares no custom theme, and a 401 on the pre-auth first load, so with no allowlist every "
-    "routine is red forever. But excuse 'theme.css 404' globally and an app that ships a REAL theme "
+    "Narrow and CONDITIONAL, never a substring sweep. An app built before the host served an empty "
+    "stand-in emits a theme.css 404 when it declares no custom theme, and every app a 401 on the "
+    "pre-auth first load, so with no allowlist every routine is red forever. But excuse 'theme.css 404' "
+    "globally and an app that ships a REAL theme "
     "whose path later breaks loads unstyled, logs that same 404 and goes GREEN -- the excuse "
     "outliving the reason it was written for, structurally QUAL-4's continue-on-error.\n"
     "\n"

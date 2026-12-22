@@ -229,6 +229,23 @@ test("a ';' file: thousands dots with a decimal comma, negatives, and a dot deci
   assert.equal(rows[2].values.price, "");
 });
 
+test("a ';' file: a whole number written with a decimal comma keeps its value", () => {
+  const rows = csv.buildImportPreview(CONCEPT, "Name;Qty\r\na;1,000\r\nb;12,000\r\nc;1.234,00\r\n").rows;
+  assert.equal(csv.importCellToPayloadValue(FIELDS[2], rows[0].values.qty), 1, "1,000 is one, not a thousand");
+  assert.equal(csv.importCellToPayloadValue(FIELDS[2], rows[1].values.qty), 12);
+  assert.equal(csv.importCellToPayloadValue(FIELDS[2], rows[2].values.qty), 1234);
+  assert.deepEqual(rows.map((r) => r.values.qty), ["1", "12", "1234"], "the preview shows what is saved");
+});
+
+test("a one-column file keeps the whole line, whatever punctuation it holds", () => {
+  for (const tag of ["pt-BR", "en-US"]) {
+    setLocale(tag);
+    const sep = csv.csvFormat().delimiter;
+    const rows = csv.buildImportPreview(CONCEPT, "Name\r\nSilva" + sep + " Joao\r\n").rows;
+    assert.equal(rows[0].values.name, "Silva" + sep + " Joao", tag);
+  }
+});
+
 test("a ';' file: quoted cells with ';', quotes and line breaks parse; accents come through", () => {
   const file = "\uFEFFName;Price\r\n\"Caf\u00e9; \"\"da casa\"\"\nlinha 2\";\"10,5\"\r\n";
   const preview = csv.buildImportPreview(CONCEPT, file);

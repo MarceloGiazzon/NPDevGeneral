@@ -1,0 +1,3 @@
+/* This app ships no theme of its own. Served so that /theme.css is always a stylesheet: a 404 answers JSON, which a
+   browser refuses to apply under "X-Content-Type-Options: nosniff" and reports as an error on every page.
+   An app's own web/theme.css is found first and replaces this file. */

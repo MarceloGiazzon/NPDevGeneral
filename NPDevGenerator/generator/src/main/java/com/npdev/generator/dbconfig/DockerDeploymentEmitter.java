@@ -422,6 +422,11 @@ public final class DockerDeploymentEmitter {
                       # at rest. Blank = stored unencrypted, with a warning at boot. Never change it
                       # once set: secrets encrypted with the old key can no longer be read.
                       NPDEV_AUTH_MFA_SECRET_KEY: ${NPDEV_AUTH_MFA_SECRET_KEY:-}
+                      # Trusted proxies in front of the app: the login limits read that many entries of X-Forwarded-For.
+                      NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS: ${NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS:-1}
+                      # Which other sites may show the app in a frame ('self' = none); true opens /v3/api-docs to anyone.
+                      NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS: ${NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS:-'self'}
+                      NPDEV_API_DOCS_PUBLIC: ${NPDEV_API_DOCS_PUBLIC:-false}
                       # LNCH-14: defaults to the in-process file store (unchanged behavior) --
                       # set NPDEV_FILESTORE_PROVIDER=objectstore in .env (with the `objectstore`
                       # compose profile active) to switch to the S3-compatible adapter against the
@@ -691,6 +696,11 @@ public final class DockerDeploymentEmitter {
                       NPDEV_AUTH_JWT_PRIVATEKEYPATH: ${NPDEV_AUTH_JWT_PRIVATEKEYPATH:-}
                       # SEC-10: see the single-container compose -- MFA secrets encryption key.
                       NPDEV_AUTH_MFA_SECRET_KEY: ${NPDEV_AUTH_MFA_SECRET_KEY:-}
+                      # Trusted proxies in front of the app: the login limits read that many entries of X-Forwarded-For.
+                      NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS: ${NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS:-1}
+                      # Which other sites may show the app in a frame ('self' = none); true opens /v3/api-docs to anyone.
+                      NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS: ${NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS:-'self'}
+                      NPDEV_API_DOCS_PUBLIC: ${NPDEV_API_DOCS_PUBLIC:-false}
                       # LNCH-11: only consumed if this app's model bound the "mail" capability to
                       # adapter mail-smtp -- harmless if it's on mail-inproc (or unbound) instead.
                       # NPDEV_MAIL_SMTP_HOST defaults to the MailHog service below; point it
@@ -818,6 +828,16 @@ public final class DockerDeploymentEmitter {
                 # `npdev host deploy --ssh` fills it in for you.
                 NPDEV_AUTH_MFA_SECRET_KEY=
 
+                # How many trusted proxies sit in front of the app (default 1: the Caddy this compose file runs). The login
+                # limits take the client address that many entries from the right of X-Forwarded-For; 0 ignores the header.
+                # Set 0 if clients can reach APP_PORT directly, without a proxy: they would choose their own address.
+                # NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS=1
+
+                # Another site may show this app in a frame only if it is listed here, quotes included.
+                # NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS="'self' https://portal.example.com"
+                # The API description (/v3/api-docs) needs an ADMIN credential unless this is true.
+                # NPDEV_API_DOCS_PUBLIC=false
+
                 # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
                 # Supply keys via mounted files so nothing is baked into the image. Same relaxed-binding
                 # hyphen stripping as APIKEYS: use NPDEV_AUTH_JWT_PRIVATEKEYPATH / _PUBLICKEYPATH (no
@@ -896,6 +916,16 @@ public final class DockerDeploymentEmitter {
                 # bytes, e.g. `openssl rand -base64 32`. Set it once and never change it.
                 # `npdev host deploy --ssh` fills it in for you.
                 NPDEV_AUTH_MFA_SECRET_KEY=
+
+                # How many trusted proxies sit in front of the app (default 1: the Caddy this compose file runs). The login
+                # limits take the client address that many entries from the right of X-Forwarded-For; 0 ignores the header.
+                # Set 0 if clients can reach APP_PORT directly, without a proxy: they would choose their own address.
+                # NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS=1
+
+                # Another site may show this app in a frame only if it is listed here, quotes included.
+                # NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS="'self' https://portal.example.com"
+                # The API description (/v3/api-docs) needs an ADMIN credential unless this is true.
+                # NPDEV_API_DOCS_PUBLIC=false
 
                 # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
                 # Supply keys via mounted files so nothing is baked into the image. Same relaxed-binding
@@ -1009,9 +1039,7 @@ public final class DockerDeploymentEmitter {
                     echo "backup.sh: .env not found -- copy .env.example to .env first" >&2
                     exit 1
                 fi
-                set -a
-                source .env
-                set +a
+                __LOAD_DB_ENV__
                 DB_NAME="${DB_NAME:-npdev}"
                 DB_USER="${DB_USER:-npdev}"
 
@@ -1020,7 +1048,7 @@ public final class DockerDeploymentEmitter {
                 echo "Backing up ${DB_NAME} to ${out} ..."
                 docker compose exec -T database %s > "$out"
                 echo "Done: ${out}"
-                """.formatted(profile.guiLabel(), profile.backupCommand());
+                """.formatted(profile.guiLabel(), profile.backupCommand()).replace("__LOAD_DB_ENV__\n", LOAD_DB_ENV);
     }
 
     /**
@@ -1057,21 +1085,41 @@ public final class DockerDeploymentEmitter {
                     echo "restore.sh: .env not found -- copy .env.example to .env first" >&2
                     exit 1
                 fi
-                set -a
-                source .env
-                set +a
+                __LOAD_DB_ENV__
                 DB_NAME="${DB_NAME:-npdev}"
                 DB_USER="${DB_USER:-npdev}"
 
                 echo "Restoring ${dump_file} into ${DB_NAME} ..."
                 docker compose exec -T database %s < "$dump_file"
                 echo "Done. Restart the app so it re-validates against the restored data: docker compose restart app"
-                """.formatted(profile.guiLabel(), profile.restoreCommand());
+                """.formatted(profile.guiLabel(), profile.restoreCommand()).replace("__LOAD_DB_ENV__\n", LOAD_DB_ENV);
     }
 
     // ------------------------------------------------------------------------------------------
     // R9.9: scheduled backups + retention + restore-verification (compose `backup` profile).
     // ------------------------------------------------------------------------------------------
+
+    /**
+     * How the host scripts read their settings from {@code .env}: never {@code source .env}. A value that is fine for
+     * compose ({@code NPDEV_AUTH_APIKEYS=key=tenant:subject:ADMIN|USER}) is a shell command line to {@code source}, which
+     * stops a {@code set -e} script -- and with it every redeploy, which takes a backup first.
+     */
+    private static final String LOAD_DB_ENV = """
+            while IFS= read -r line || [ -n "$line" ]; do
+                line="${line%$'\\r'}"
+                line="${line#"${line%%[![:space:]]*}"}"
+                line="${line#export }"
+                case "$line" in DB_*=*) ;; *) continue ;; esac
+                key="${line%%=*}"; key="${key%"${key##*[![:space:]]}"}"
+                value="${line#*=}"; value="${value#"${value%%[![:space:]]*}"}"
+                case "$value" in
+                    \\"*) value="${value#\\"}"; value="${value%%\\"*}" ;;
+                    \\'*) value="${value#\\'}"; value="${value%%\\'*}" ;;
+                    *) value="${value%%[[:space:]]#*}"; value="${value%"${value##*[![:space:]]}"}" ;;
+                esac
+                export "$key=$value"
+            done < .env
+            """;
 
     private static final int BACKUP_RETENTION_COUNT_DEFAULT = 14;
     private static final int BACKUP_INTERVAL_SECONDS_DEFAULT = 86400; // nightly
@@ -1380,9 +1428,7 @@ public final class DockerDeploymentEmitter {
                     echo "backup.sh: .env not found -- copy .env.example to .env first" >&2
                     exit 1
                 fi
-                set -a
-                source .env
-                set +a
+                __LOAD_DB_ENV__
                 DB_NAME="${DB_NAME:-npdev}"
 
                 mkdir -p backups
@@ -1394,7 +1440,7 @@ public final class DockerDeploymentEmitter {
                 docker compose exec -T database rm -f "${server_path}"
                 echo "Done: backups/${file}"
                 """.formatted(profile.guiLabel(), profile.backupServerDir(), profile.backupClientCommand(),
-                profile.adminUser(), statement);
+                profile.adminUser(), statement).replace("__LOAD_DB_ENV__\n", LOAD_DB_ENV);
     }
 
     private static String serverFileRestoreScript(DockerEngineProfile profile) {
@@ -1424,9 +1470,7 @@ public final class DockerDeploymentEmitter {
                     echo "restore.sh: .env not found -- copy .env.example to .env first" >&2
                     exit 1
                 fi
-                set -a
-                source .env
-                set +a
+                __LOAD_DB_ENV__
                 DB_NAME="${DB_NAME:-npdev}"
 
                 server_path="%2$s/restore-$$.bak"
@@ -1436,7 +1480,7 @@ public final class DockerDeploymentEmitter {
                 docker compose exec -T database rm -f "${server_path}"
                 echo "Done. Restart the app so it re-validates against the restored data: docker compose restart app"
                 """.formatted(profile.guiLabel(), profile.backupServerDir(), profile.backupClientCommand(),
-                profile.adminUser(), restore);
+                profile.adminUser(), restore).replace("__LOAD_DB_ENV__\n", LOAD_DB_ENV);
     }
 
     private static String serverFileSidecarScript(DockerEngineProfile profile) {

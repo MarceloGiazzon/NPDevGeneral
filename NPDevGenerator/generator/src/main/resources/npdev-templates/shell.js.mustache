@@ -202,7 +202,7 @@
   // page styling. Injected here -- after the page's own shell.css <link>, so it wins the cascade --
   // because every surface (hand-authored pages AND the generated business UI) loads this script,
   // and npdev-generated/ itself is hash-verified, so post-generation edits there are impossible.
-  // Apps without a theme.css just get a harmless 404 no-op.
+  // Apps without a theme.css get the empty stylesheet the host serves in its place.
   (function injectAppTheme() {
     if (document.querySelector('link[data-npdev-app-theme]')) return;
     var link = document.createElement("link");

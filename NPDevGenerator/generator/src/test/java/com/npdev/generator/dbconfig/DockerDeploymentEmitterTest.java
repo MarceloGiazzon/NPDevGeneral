@@ -58,6 +58,14 @@ class DockerDeploymentEmitterTest {
             assertTrue(script.contains("DB_USER"), "must read DB_USER, the var .env.example actually defines");
             assertFalse(script.contains("POSTGRES_DB"), "must not read POSTGRES_DB -- .env.example never defines it");
             assertFalse(script.contains("POSTGRES_USER"), "must not read POSTGRES_USER -- .env.example never defines it");
+            assertFalse(script.contains("source .env"),
+                    ".env is read, not executed: a value such as key=tenant:subject:ADMIN|USER is a command line to source");
+            assertTrue(script.contains("done < .env"), "the script must read its DB_* settings from .env: " + script);
+        }
+        String compose = Files.readString(appRoot.resolve("docker-compose.yml"));
+        for (String name : new String[] {"NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS", "NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS",
+                "NPDEV_API_DOCS_PUBLIC"}) {
+            assertTrue(compose.contains(name + ": ${" + name), "a value in .env reaches the app only if compose passes it: " + name);
         }
         assertTrue(backup.contains("pg_dump"), "Postgres backup must use pg_dump: " + backup);
         assertTrue(restore.contains("psql"), "Postgres restore must use psql: " + restore);
