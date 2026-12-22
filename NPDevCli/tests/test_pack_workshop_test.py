@@ -1020,7 +1020,8 @@ class LadderTest(unittest.TestCase):
         config = json.loads((definition / "config.json").read_text(encoding="utf-8"))
         model = json.loads((definition / "model.json").read_text(encoding="utf-8"))
         self.assertEqual(config["scenario"]["name"], f"packprobe-leads-{verdict['version'].replace('.', '-')}")
-        self.assertIn(f"generated-finalapps/packprobe-leads-{verdict['version'].replace('.', '-')}", config["scenario"]["outputRoot"])
+        # a plain pack's probe app is throwaway; only app-* (browsed again) is kept with the generated apps
+        self.assertIn(f"Throwaway/packprobe-leads-{verdict['version'].replace('.', '-')}", config["scenario"]["outputRoot"])
         self.assertGreater(config["runtime"]["serverPort"], 0)
         self.assertEqual(model["roles"], [{"name": "REP", "concepts": {"leads::Lead": ["read", "create", "update", "delete"]}}])
         self.assertTrue((definition / "packs" / "leads" / "pack.json").is_file())

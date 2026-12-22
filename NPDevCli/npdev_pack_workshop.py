@@ -924,7 +924,8 @@ def assemble_consumer(cli, run: Path, pack_id: str, order: list[str], find, user
     # H2 file or a port (wave 4, 2026-11-29)
     name = f"packprobe-{pack_id}" + (f"-{version.replace('.', '-')}" if version else "")
     port = _free_port()
-    out = _build_root(cli) / "generated-finalapps" / name
+    # A sample or solution app (app-*) is browsed again later; any other probe app is rebuilt by its next test.
+    out = _build_root(cli) / ("generated-finalapps" if pack_id.startswith("app-") else "Throwaway") / name
     # Regeneration spares `data`, `logs` and `secrets` (the generated-app filesystem contract), so the H2 file of the
     # PREVIOUS test of this pack survived and the next boot was refused ("destructive change(s) requiring an explicit
     # acknowledgment", leads 2026-11-26: contacts_v1 -> contacts_v2). This consumer is a throwaway the workshop owns
@@ -1438,7 +1439,27 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
             else:
                 detail += "; the rung 'browsed' is not claimed because the pack is not 'probed'"
             _step(steps, "screens", screens_started, "pass", detail, shots["gallery"])
-    return finish(status)
+    verdict = finish(status)
+    if status in ("probed", "populated", "browsed"):
+        _tidy_after_pass(root, run, pack_id, consumer)
+    return verdict
+
+
+def _tidy_after_pass(root: Path, run: Path, pack_id: str, consumer: dict) -> None:
+    """A passing test leaves nothing its next run does not rebuild. The probe app goes (NPDEV_KEEP_PROBE_APP=1 keeps
+    it), and so do older runs of the same kind for this pack version, except those the seed ledger names."""
+    if not pack_id.startswith("app-") and os.environ.get("NPDEV_KEEP_PROBE_APP", "") != "1":
+        shutil.rmtree(consumer["outputRoot"], ignore_errors=True)
+
+    def kind(path: Path) -> tuple:
+        return tuple((path / name).is_dir() for name in ("populate", "screens", "evidence"))
+
+    ledger = root / "seed-ledger.jsonl"
+    named = ledger.read_text(encoding="utf-8", errors="replace") if ledger.is_file() else ""
+    for older in run.parent.iterdir():
+        if (older.name < run.name and (older / "verdict.json").is_file() and kind(older) == kind(run)
+                and older.name not in named):
+            shutil.rmtree(older, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------------------------------------------
