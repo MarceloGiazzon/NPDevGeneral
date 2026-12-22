@@ -711,6 +711,10 @@ public final class DefaultConceptGateway implements ConceptGateway {
         decision = decision.merge(enforceSemanticDecision(request, semanticPolicy.validateLifecycleTransition(request)));
         request = request.withData(decision.data());
 
+        // The same value rules the REST API applies; seeds, imports and procedures arrive only here.
+        decision = decision.merge(enforceSemanticDecision(request, semanticPolicy.validateFieldRules(request)));
+        request = request.withData(decision.data());
+
         decision = decision.merge(evaluateRuleProfiles(request, ruleProfiles));
         return decision;
     }

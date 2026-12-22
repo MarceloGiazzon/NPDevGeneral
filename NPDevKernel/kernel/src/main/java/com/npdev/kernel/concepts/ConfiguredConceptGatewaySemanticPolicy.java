@@ -2,6 +2,7 @@ package com.npdev.kernel.concepts;
 
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledConceptAccess;
+import com.npdev.dsl.v1.compiled.CompiledDomainType;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledFieldAccess;
 import com.npdev.dsl.v1.compiled.CompiledInvariant;
@@ -21,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,6 +37,9 @@ import java.util.regex.Pattern;
 
 public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGatewaySemanticPolicy {
     private final Map<String, ConceptDefinition> conceptsByName;
+    /** Filled only by {@link #fromCompiledModel}: the declared value rules need the compiled fields. */
+    private final Map<String, CompiledConcept> compiledConceptsByName;
+    private final List<CompiledDomainType> domainTypes;
     private final Map<String, CompiledSequence> sequencesByName;
     private final SequenceAllocator sequenceAllocator;
 
@@ -52,6 +57,18 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
      */
     public ConfiguredConceptGatewaySemanticPolicy(
             List<ConceptDefinition> concepts, List<CompiledSequence> sequences, SequenceAllocator sequenceAllocator) {
+        this(concepts, sequences, sequenceAllocator, List.of(), List.of());
+    }
+
+    private ConfiguredConceptGatewaySemanticPolicy(
+            List<ConceptDefinition> concepts, List<CompiledSequence> sequences, SequenceAllocator sequenceAllocator,
+            Collection<CompiledConcept> compiledConcepts, List<CompiledDomainType> domainTypes) {
+        Map<String, CompiledConcept> compiledByName = new LinkedHashMap<>();
+        for (CompiledConcept concept : compiledConcepts) {
+            compiledByName.put(normalizeKey(concept.getName()), concept);
+        }
+        this.compiledConceptsByName = Map.copyOf(compiledByName);
+        this.domainTypes = List.copyOf(domainTypes);
         Map<String, ConceptDefinition> byName = new LinkedHashMap<>();
         for (ConceptDefinition concept : concepts == null ? List.<ConceptDefinition>of() : concepts) {
             byName.put(normalizeKey(concept.name()), concept);
@@ -97,7 +114,8 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             definitions.add(toConceptDefinition(concept));
         }
         return new ConfiguredConceptGatewaySemanticPolicy(
-                definitions, compiledModel.getSequences(), sequenceAllocator);
+                definitions, compiledModel.getSequences(), sequenceAllocator,
+                compiledModel.getConcepts(), compiledModel.getDomainTypes());
     }
 
     private static ConceptDefinition toConceptDefinition(CompiledConcept concept) {
@@ -226,7 +244,9 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             return ConceptSemanticDecision.allow(request.data());
         }
 
-        Map<String, Object> data = new LinkedHashMap<>(request.data());
+        // REG-274, on this path too: the domain type's normalization runs before any check, and what
+        // passes is what gets stored.
+        Map<String, Object> data = normalized(request);
         for (FieldDefinition field : concept.fields().values()) {
             Object value = data.get(field.name());
             if (field.required() && isBlankValue(value) && !canApplyDefault(concept, field)) {
@@ -246,6 +266,48 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             }
         }
         return ConceptSemanticDecision.allow(data);
+    }
+
+    /** The declared value rules (pattern, lengths, range, precision, check digits, type format). */
+    @Override
+    public ConceptSemanticDecision validateFieldRules(ConceptGatewayRequestContext request) {
+        CompiledConcept compiled = compiledConceptsByName.get(normalizeKey(request.conceptName()));
+        if (compiled == null) {
+            return ConceptSemanticDecision.allow(request.data());
+        }
+        // Again, for the text a default or a derived expression added after normalizeAndValidate.
+        Map<String, Object> data = normalized(request);
+        List<String> violations = new ArrayList<>(ConceptFieldRules.writeViolations(compiled, data));
+        violations.addAll(blankedRequiredFields(concept(request), compiled, data));
+        if (!violations.isEmpty()) {
+            return ConceptSemanticDecision.deny(
+                    "CONCEPT_FIELD_CONSTRAINT",
+                    String.join("; ", violations),
+                    Map.of("concept", request.conceptName(), "violations", List.copyOf(violations))
+            );
+        }
+        return ConceptSemanticDecision.allow(data);
+    }
+
+    /** A flow write reaches no other check, so a required field it carries must not be blank. */
+    private static List<String> blankedRequiredFields(
+            ConceptDefinition concept, CompiledConcept compiled, Map<String, Object> data) {
+        List<String> violations = new ArrayList<>();
+        for (CompiledField declared : compiled.getFields()) {
+            FieldDefinition field = concept == null ? null : concept.fields().get(declared.getName());
+            if (field == null || !field.required() || declared.isId() || hasText(field.derivedExpression())
+                    || !data.containsKey(field.name()) || !isBlankValue(data.get(field.name()))
+                    || canApplyDefault(concept, field)) {
+                continue;
+            }
+            violations.add("Entity " + compiled.getName() + ": required field '" + field.name() + "' is missing");
+        }
+        return violations;
+    }
+
+    private Map<String, Object> normalized(ConceptGatewayRequestContext request) {
+        return ConceptFieldRules.normalizeDomainValues(
+                compiledConceptsByName.get(normalizeKey(request.conceptName())), domainTypes, request.data());
     }
 
     @Override

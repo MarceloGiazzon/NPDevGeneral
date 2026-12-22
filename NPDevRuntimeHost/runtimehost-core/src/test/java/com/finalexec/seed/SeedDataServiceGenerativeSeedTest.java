@@ -287,6 +287,31 @@ class SeedDataServiceGenerativeSeedTest {
     }
 
     @Test
+    void generatedNumbersAndDatesTakeTheShapeTheTargetFieldAccepts() throws Exception {
+        String model = """
+                {"dslVersion": "3.0.0", "namespace": "sample.gen", "version": "1.0",
+                 "concepts": [{"name": "Stock", "fields": [
+                   {"name": "id", "type": "uuid", "id": true, "required": true},
+                   {"name": "units", "type": "int"},
+                   {"name": "countedAt", "type": "datetime"}]}]}""";
+        String seedJson = """
+                {"id": "shapes", "label": "Shapes", "records": [
+                  {"concept": "Stock", "count": 20, "data": {"units": "$gen:decimal-range:1:10",
+                    "countedAt": "$gen:date-range:2020-01-01:2020-01-10"}}
+                ]}""";
+        FakeConceptGateway gateway = new FakeConceptGateway();
+        SeedDataService service = serviceFor(seedJson, gateway);
+        service.setModelHolder(new com.finalexec.config.ModelHolder(new com.npdev.dsl.v1.compiler.ModelCompiler()
+                .compile(new com.npdev.dsl.v1.parser.JsonModelParser().parse(new ObjectMapper().readTree(model)))));
+        assertTrue(service.run("shapes", CONTEXT).ok());
+
+        for (ConceptRecord record : gateway.savedFor("Stock")) {
+            assertEquals(0, ((BigDecimal) record.data().get("units")).scale(), record.data().toString());
+            java.time.OffsetDateTime.parse((String) record.data().get("countedAt"));
+        }
+    }
+
+    @Test
     void genDecimalRangeStaysWithinBounds() {
         BigDecimal min = new BigDecimal("10.00");
         BigDecimal max = new BigDecimal("20.00");

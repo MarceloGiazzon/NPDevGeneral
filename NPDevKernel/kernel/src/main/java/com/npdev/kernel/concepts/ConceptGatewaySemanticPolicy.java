@@ -19,6 +19,16 @@ public interface ConceptGatewaySemanticPolicy {
         return ConceptSemanticDecision.allow(request.data());
     }
 
+    /**
+     * The declared VALUE rules of the fields present in the write (pattern, lengths, numeric range,
+     * precision, check digits, type format), judged after defaults and derived values are in. An
+     * allowed decision carries the data to store (domain-type normalization applied). The persistence
+     * adapters call this too, because a flow's write step does not go through {@code save}.
+     */
+    default ConceptSemanticDecision validateFieldRules(ConceptGatewayRequestContext request) {
+        return ConceptSemanticDecision.allow(request.data());
+    }
+
     default ConceptSemanticDecision evaluateRuleProfiles(
             ConceptGatewayRequestContext request,
             List<ConceptRuleProfile> ruleProfiles

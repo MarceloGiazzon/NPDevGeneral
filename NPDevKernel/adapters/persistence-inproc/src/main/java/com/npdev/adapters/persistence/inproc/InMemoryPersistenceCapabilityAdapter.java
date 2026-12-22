@@ -99,7 +99,10 @@ public final class InMemoryPersistenceCapabilityAdapter
         // record yet. An update never re-defaults (a partial payload must not reset untouched fields).
         if (stored == null) {
             applyCreateDefaults(concept, record, id, flowActor);
-        } else {
+        }
+        // What THIS write carries (a create with its defaults, or an update's own fields), before any merge.
+        applyFieldRules(concept, record, id);
+        if (stored != null) {
             Map<String, Object> merged = new LinkedHashMap<>(stored);
             merged.putAll(record);
             if (updateOnly && !record.containsKey("version")) {
@@ -358,6 +361,27 @@ public final class InMemoryPersistenceCapabilityAdapter
         }
         record.clear();
         record.putAll(lifecycle.data());
+    }
+
+    // Same as PostgresPersistenceCapabilityAdapter#applyFieldRules: a flow write never goes through
+    // ConceptGateway.save, so the declared value rules run here and the normalized values are stored.
+    private void applyFieldRules(Object concept, Map<String, Object> record, Object id) {
+        ConceptGatewaySemanticPolicy policy = semanticPolicy;
+        if (policy == null) {
+            return;
+        }
+        ConceptSemanticDecision rules = policy.validateFieldRules(new ConceptGatewayRequestContext(
+                ConceptGatewayOperation.SAVE,
+                String.valueOf(concept),
+                String.valueOf(id),
+                tenantOf(record),
+                record,
+                null,
+                Optional.empty()));
+        if (!rules.allowed()) {
+            throw new IllegalArgumentException(rules.code() + ": " + rules.message());
+        }
+        record.putAll(rules.data());
     }
 
     // Legacy literal-defaultValue-only pass (no semantic policy wired).

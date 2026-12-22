@@ -161,6 +161,7 @@ public final class PostgresPersistenceCapabilityAdapter
                 // the caller did not name a version itself and the table keeps one.
                 bumpVersion(connection, table, tableColumns, idColumn, id, runtimeRecord);
             }
+            applyFieldRules(concept, runtimeRecord);
             enforceLifecycleTransition(connection, concept, table, tableColumns, id, runtimeRecord,
                     tenantScoped ? recordTenant : null);
             Map<String, Object> sqlRecord = normalizeRecordForSave(table, runtimeRecord, tableColumns);
@@ -420,6 +421,29 @@ public final class PostgresPersistenceCapabilityAdapter
         }
         runtimeRecord.clear();
         runtimeRecord.putAll(lifecycle.data());
+    }
+
+    // A flow's createConcept/updateConcept never goes through ConceptGateway.save, so the declared value
+    // rules (pattern, lengths, range, precision, check digits, type format) run here, on the fields this
+    // write carries, for a create and an update alike. The normalized values are what gets stored.
+    private void applyFieldRules(Object concept, Map<String, Object> runtimeRecord) {
+        ConceptGatewaySemanticPolicy policy = semanticPolicy;
+        if (policy == null) {
+            return;
+        }
+        Object idValue = runtimeRecord.get("id");
+        ConceptSemanticDecision rules = policy.validateFieldRules(new ConceptGatewayRequestContext(
+                ConceptGatewayOperation.SAVE,
+                String.valueOf(concept),
+                idValue == null ? null : String.valueOf(idValue),
+                recordTenant(runtimeRecord),
+                runtimeRecord,
+                null,
+                Optional.empty()));
+        if (!rules.allowed()) {
+            throw new IllegalArgumentException(rules.code() + ": " + rules.message());
+        }
+        runtimeRecord.putAll(rules.data());
     }
 
     // Legacy literal-defaultValue-only pass (no semantic policy wired).

@@ -3,6 +3,7 @@ package com.finalexec.api;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
+import com.npdev.kernel.concepts.ConceptGatewaySemanticException;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
@@ -43,5 +44,27 @@ class ConceptAccessDeniedAdviceTest {
         JsonNode body = new ObjectMapper().readTree(response.getContentAsString());
         assertEquals("ROW_SCOPE_DENIED", body.path("code").asText());
         assertEquals("Concept Gateway denied row-level write access for concept Order", body.path("message").asText());
+    }
+
+    @Test
+    void aWriteTheModelRulesRefuseIsA422CarryingTheGatewayCode() throws Exception {
+        StaticApplicationContext context = new StaticApplicationContext();
+        context.registerSingleton("conceptAccessDeniedAdvice", ConceptAccessDeniedAdvice.class);
+        context.refresh();
+        ExceptionHandlerExceptionResolver resolver = new ExceptionHandlerExceptionResolver();
+        resolver.getMessageConverters().add(new MappingJackson2HttpMessageConverter());
+        resolver.setApplicationContext(context);
+        resolver.afterPropertiesSet();
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/panels/orders/save");
+        request.addHeader("Accept", "application/json");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        assertNotNull(resolver.resolveException(request, response, null, new ConceptGatewaySemanticException(
+                "CONCEPT_FIELD_CONSTRAINT", "Entity Order: field 'code' does not match the pattern ^[A-Z]+$")),
+                "the advice must claim the exception");
+
+        assertEquals(422, response.getStatus());
+        JsonNode body = new ObjectMapper().readTree(response.getContentAsString());
+        assertEquals("CONCEPT_FIELD_CONSTRAINT", body.path("code").asText());
     }
 }

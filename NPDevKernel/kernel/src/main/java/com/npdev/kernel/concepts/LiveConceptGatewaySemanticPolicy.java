@@ -73,6 +73,11 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public ConceptSemanticDecision validateFieldRules(ConceptGatewayRequestContext request) {
+        return current().validateFieldRules(request);
+    }
+
+    @Override
     public ConceptSemanticDecision evaluateRuleProfiles(
             ConceptGatewayRequestContext request,
             List<ConceptRuleProfile> ruleProfiles

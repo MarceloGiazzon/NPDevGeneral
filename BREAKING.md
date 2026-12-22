@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-22 - seed, import, procedure and flow writes enforce the declared field rules
+
+A write through the ConceptGateway (seeds, imports, procedures, panels, aggregates) or a flow's `createConcept`/`updateConcept` step now applies the REST API's value rules (domain-type normalization, `maxLength`, `minLength`, `regex`, `checksum`, `min`, `max`, `precision`/`scale`, enum, date/datetime and nested object/array formats, numeric and boolean types) and refuses what breaks them (`CONCEPT_FIELD_CONSTRAINT`; 422 over HTTP, a failed step in a flow, a failed run for a seed); a `datetime` field no longer takes a date-only string on these paths, and a `date` field no longer takes a datetime string. A blank in an optional field means no value and is not judged.
+
 ## 2026-12-22 - app definitions and the pack workshop moved under `Definitions`
 
 `<workspace>/AppGen` and `<workspace>/PackWorkshop` are now `<workspace>/Definitions/AppGen` and `<workspace>/Definitions/PackWorkshop`, a private git repository of their own. Move the two folders; `NPDEV_APPGEN_APPS` and `NPDEV_PACK_WORKSHOP` still override, and the old places still resolve while the new ones do not exist.

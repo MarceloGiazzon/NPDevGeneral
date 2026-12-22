@@ -17,6 +17,7 @@ import com.npdev.kernel.CapabilityRegistry;
 import com.npdev.kernel.FlowStepDefinition;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.KernelRunner;
+import com.npdev.kernel.concepts.ConceptFieldRules;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptGatewayOptimisticLockException;
 import com.npdev.kernel.concepts.ConceptRecord;
@@ -2409,18 +2410,9 @@ public final class GeneratedCrudRuntimeSupport {
         return applyDomainNormalization(field, DslTypeCoercionSupport.normalizeFieldValue(field, rawValue));
     }
 
-    /** REG-274: the field's domain type's normalization rules (trim, uppercase, ...) applied to a text value. */
+    /** REG-274: the field's domain type's normalization rules, the same helper the gateway write path uses. */
     private Object applyDomainNormalization(CompiledField field, Object value) {
-        String domain = field == null ? null : field.getDomainType();
-        if (domain == null || domain.isBlank() || !(value instanceof CharSequence)) {
-            return value;
-        }
-        for (com.npdev.dsl.v1.compiled.CompiledDomainType type : modelSupplier.get().getDomainTypes()) {
-            if (type != null && domain.equalsIgnoreCase(type.getName())) {
-                return com.npdev.dsl.v1.compiled.DomainNormalization.apply(type.getNormalizationRules(), value);
-            }
-        }
-        return value;
+        return ConceptFieldRules.normalizeDomainValue(field, modelSupplier.get().getDomainTypes(), value);
     }
 
     private Map<String, Object> materializeEntityValues(

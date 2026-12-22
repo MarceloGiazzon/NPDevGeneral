@@ -1,6 +1,7 @@
 package com.finalexec.api;
 
 import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
+import com.npdev.kernel.concepts.ConceptGatewaySemanticException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -15,7 +16,9 @@ import java.util.Map;
  * {@link ConceptGatewayAccessDeniedException} escaped the generated CRUD controllers as a raw 500
  * (found live on Pigmentampas: a customer creating an order in another customer's name), while the
  * query controller already mapped the same exception to 403 by hand. Same {@code {code, message}}
- * body shape the runtime uses for {@code not_found}.
+ * body shape the runtime uses for {@code not_found}. A write the model's declared rules refuse
+ * ({@link ConceptGatewaySemanticException}) is the same shape with a 422, for the routes that do not
+ * map it themselves.
  */
 @RestControllerAdvice
 public class ConceptAccessDeniedAdvice {
@@ -26,5 +29,13 @@ public class ConceptAccessDeniedAdvice {
         body.put("code", denied.code());
         body.put("message", denied.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+    }
+
+    @ExceptionHandler(ConceptGatewaySemanticException.class)
+    public ResponseEntity<Map<String, Object>> refusedByModelRules(ConceptGatewaySemanticException refused) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", refused.code());
+        body.put("message", refused.getMessage());
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
     }
 }

@@ -24,6 +24,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -537,8 +538,8 @@ public class SeedDataService {
         return switch (generator) {
             case "name" -> genName(random);
             case "words" -> genWords(args, random);
-            case "date-range" -> genDateRange(args, random);
-            case "decimal-range" -> genDecimalRange(args, random);
+            case "date-range" -> fitToField(concept, field, genDateRange(args, random));
+            case "decimal-range" -> fitToField(concept, field, genDecimalRange(args, random));
             case "enum-pick" -> genEnumPick(args, random);
             case "ref-pick-random" -> genRefPickRandom(args, idsByConcept, random);
             case "cpf" -> BrazilianIds.cpf(random);
@@ -552,6 +553,28 @@ public class SeedDataService {
                             + "name, words, date-range, decimal-range, enum-pick, ref-pick-random, "
                             + "cpf, cnpj, cnpj-alnum, cpf-cnpj, cep, auto");
         };
+    }
+
+    /**
+     * A generated number or date takes the shape its target field accepts: whole for int and long, the declared
+     * scale for a decimal, a time of day for a datetime. Without the model or the field, it stays as generated.
+     */
+    private Object fitToField(String concept, String field, Object generated) {
+        ModelHolder holder = modelHolder;
+        CompiledModel model = holder == null ? null : holder.get();
+        CompiledField target = model == null || concept == null ? null : model.findConcept(concept)
+                .flatMap(c -> c.getFields().stream().filter(f -> field.equals(f.getName())).findFirst())
+                .orElse(null);
+        if (target == null || target.getDslType() == null) {
+            return generated;
+        }
+        String type = target.getDslType().trim().toLowerCase(Locale.ROOT);
+        if (generated instanceof BigDecimal number) {
+            Integer scale = "int".equals(type) || "integer".equals(type) || "long".equals(type) ? Integer.valueOf(0)
+                    : target.getSchema() == null ? null : target.getSchema().getScale();
+            return scale != null && scale < number.scale() ? number.setScale(scale, RoundingMode.HALF_UP) : number;
+        }
+        return "datetime".equals(type) ? generated + "T00:00:00Z" : generated;
     }
 
     /**
