@@ -100,10 +100,19 @@ test("pt-BR: ';' delimiter, decimal comma without grouping, text with ';' quoted
   assert.equal(dataLine(text), "1001;\"Caf\u00e9; \"\"da casa\"\", 2\u00aa\";1234,5;7;0,25;007.5;2026-12-21;true");
 });
 
-test("pt-BR: a number cell is never quoted for its comma, a text cell with a comma needs no quotes", () => {
+test("pt-BR: a number cell is never quoted for its comma, a text cell with a comma is", () => {
   setLocale("pt-BR");
   const text = csv.buildCsv(COLUMNS.slice(1, 3), [{ name: "Silva, Jo\u00e3o", price: "1234.50" }]);
-  assert.equal(dataLine(text), "Silva, Jo\u00e3o;1234,50", "string kept as stored, trailing zero of a decimal kept");
+  assert.equal(dataLine(text), "\"Silva, Jo\u00e3o\";1234,50", "string kept as stored, trailing zero of a decimal kept");
+});
+
+test("a data value holding ',' or ';' is quoted whichever delimiter the file uses", () => {
+  const cols = [{ name: "a", label: "A", type: "string" }, { name: "b", label: "B", type: "string" }, { name: "c", label: "C" }];
+  const row = { a: "x,y", b: "x;y", c: "x y" };
+  setLocale("en-US");
+  assert.equal(dataLine(csv.buildCsv(cols, [row])), "\"x,y\",\"x;y\",x y");
+  setLocale("pt-BR");
+  assert.equal(dataLine(csv.buildCsv(cols, [row])), "\"x,y\";\"x;y\";x y");
 });
 
 test("pt-BR: negatives and plus-signed numbers stay numbers; a formula in a number column is still neutralised", () => {

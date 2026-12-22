@@ -734,7 +734,7 @@ binds the helper's output to `$helped`, and fails the calling step if the helper
 
 ---
 
-## 9. Pack, context, fragment — three ways to split a model, and which to reach for
+## 9. Pack, module, `$ref` — three ways to split a model, and which to reach for
 
 These three all take content out of one `model.json` and put it somewhere else, and until now
 nothing said how they differ. They are not interchangeable:
@@ -742,17 +742,17 @@ nothing said how they differ. They are not interchangeable:
 | | `packs[]` | `modules[]` | a `$ref` entry |
 |---|---|---|---|
 | What it is | a distributable **Library** | an in-project **Module** | a file split |
-| Namespaced | yes (`pack::X`, or an `as` alias) | yes (`context::X`) | no — flat merge |
+| Namespaced | yes (`pack::X`, or an `as` alias) | yes (`module::X`) | no — flat merge |
 | Versioned | semver + `npdev.lock` | no | no |
 | Can live elsewhere | yes (`git+https`, `oci`) | no | no |
 | Boundary enforcement | `requires` / `provides` | `imports[]`, acyclic, **compile error** | none |
 | Physical DB isolation | no | `physicallyIsolate` | no |
 
 **If you are organising ONE project, you want `modules[]`.** It is the module mechanism, and
-the reason is the `imports[]` column: a context may only reference another context it has
+the reason is the `imports[]` column: a module may only reference another module it has
 declared, the import graph must be acyclic, and a violation is a compile error rather than a
 convention. That is what makes a boundary a boundary. `physicallyIsolate` additionally gives a
-context's tables context-qualified, mangled names (`::` becomes `_`) in the same database; it does not create a separate physical database.
+module's tables module-qualified, mangled names (`::` becomes `_`) in the same database; it does not create a separate physical database.
 
 **If you are shipping something for OTHER projects to install, you want `packs[]`.** A pack is
 versioned, resolvable from a remote coordinate, and declares what it `requires` and `provides`.
@@ -762,7 +762,7 @@ content is spliced flat into the model with no namespace and no rules about who 
 what. Reach for it when one `model.json` has simply become inconvenient to scroll, not when you
 want separation.
 
-A pack or context contributes its members under a qualifier, and references *inside* the
+A pack or module contributes its members under a qualifier, and references *inside* the
 contribution are rewritten to match: a pack-contributed panel naming `Label` gets
 `labeling::Label`, because that is what the concept is called once composed.
 

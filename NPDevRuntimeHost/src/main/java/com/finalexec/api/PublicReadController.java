@@ -51,7 +51,6 @@ public class PublicReadController {
 
     private final PublicReadService service;
     private final PublicReadRateLimiter rateLimiter;
-    private final boolean trustForwardedFor;
 
     @Autowired
     public PublicReadController(
@@ -60,8 +59,7 @@ public class PublicReadController {
             ObjectProvider<FileStoreContract> fileStore,
             ObjectProvider<TenantRegistryService> tenantRegistry,
             @Value("${npdev.public-read.tenant-id:${npdev.tenant.default-id:dev}}") String tenantId,
-            @Value("${npdev.public-read.rate-limit-per-minute:240}") int rateLimitPerMinute,
-            @Value("${npdev.public-read.trust-forwarded-for:false}") boolean trustForwardedFor
+            @Value("${npdev.public-read.rate-limit-per-minute:240}") int rateLimitPerMinute
     ) {
         this(new PublicReadService(modelHolder::get, conceptGateway::getIfAvailable,
                         new TenantFileReader(fileStore::getIfAvailable), tenantId, "/api/public",
@@ -69,13 +67,12 @@ public class PublicReadController {
                             TenantRegistryService registry = tenantRegistry.getIfAvailable();
                             return registry == null || registry.isActive(tenant);
                         }),
-                new PublicReadRateLimiter(rateLimitPerMinute), trustForwardedFor);
+                new PublicReadRateLimiter(rateLimitPerMinute));
     }
 
-    PublicReadController(PublicReadService service, PublicReadRateLimiter rateLimiter, boolean trustForwardedFor) {
+    PublicReadController(PublicReadService service, PublicReadRateLimiter rateLimiter) {
         this.service = service;
         this.rateLimiter = rateLimiter;
-        this.trustForwardedFor = trustForwardedFor;
     }
 
     @GetMapping("/concepts")
@@ -138,22 +135,15 @@ public class PublicReadController {
     }
 
     private ResponseEntity<?> rateLimited(HttpServletRequest request) {
-        long retryAfter = rateLimiter.tryAcquire(clientKey(request));
+        // The same client address every other throttle keys on. Never getRemoteAddr() here: behind a proxy it is the
+        // proxy (one bucket for all), and under forward-headers-strategy=framework it is the caller's own header.
+        long retryAfter = rateLimiter.tryAcquire(ClientAddress.of(request));
         if (retryAfter <= 0) {
             return null;
         }
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header("Retry-After", String.valueOf(retryAfter))
                 .body(Map.of("message", "too many requests"));
-    }
-
-    /**
-     * Remote address by default: X-Forwarded-For is caller-controlled unless a trusted proxy sets it. When the
-     * operator trusts it, the key is the RIGHT-most entry (the one the nearest proxy appended), never the first,
-     * which any caller can choose ({@link ClientAddress}).
-     */
-    private String clientKey(HttpServletRequest request) {
-        return trustForwardedFor ? ClientAddress.of(request) : request.getRemoteAddr();
     }
 
     private static ResponseEntity<?> notFound() {

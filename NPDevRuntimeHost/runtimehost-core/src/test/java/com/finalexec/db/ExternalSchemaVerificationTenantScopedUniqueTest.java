@@ -119,10 +119,53 @@ class ExternalSchemaVerificationTenantScopedUniqueTest {
         // tenantScoped was honoured, and it must keep doing so.
         execute(WIDGETS);
         execute("ALTER TABLE widgets ADD CONSTRAINT uq_widgets_email_global UNIQUE (email)");
+        // The generator declares BOTH: the unique constraint and the physical index, (tenant_id, email).
         SchemaLifecycleExecutor.SchemaManifest manifest = manifest(
-                List.of(unique("ux_widgets_email", List.of("email"), true)), List.of());
+                List.of(unique("ux_widgets_email", List.of("email"), true)),
+                List.of(new SchemaLifecycleExecutor.IndexDecl(List.of("tenant_id", "email"), true)));
 
         assertEquals(List.of(), ExternalSchemaVerification.findExternalSchemaIncompatibilities(dataSource, manifest));
+    }
+
+    @Test
+    void anIndexWithoutTheLeadingTenantIdSatisfiesADeclaredTenantIndex() throws SQLException {
+        // A schema built by hand: the plain indexes carry the model's columns, not NPDev's tenant_id lead.
+        execute(WIDGETS);
+        execute("CREATE INDEX idx_widgets_status ON widgets (status)");
+        execute("CREATE INDEX idx_widgets_sku_batch ON widgets (sku, batch)");
+        SchemaLifecycleExecutor.SchemaManifest manifest = manifest(List.of(),
+                List.of(new SchemaLifecycleExecutor.IndexDecl(List.of("tenant_id", "status"), false),
+                        new SchemaLifecycleExecutor.IndexDecl(List.of("tenant_id", "sku", "batch"), false)));
+
+        assertEquals(List.of(), ExternalSchemaVerification.findExternalSchemaIncompatibilities(dataSource, manifest));
+    }
+
+    @Test
+    void aPlainIndexDoesNotSatisfyAUniqueDeclaration() throws SQLException {
+        execute(WIDGETS);
+        execute("CREATE INDEX idx_widgets_email ON widgets (email)");
+        SchemaLifecycleExecutor.SchemaManifest manifest = manifest(
+                List.of(unique("ux_widgets_email", List.of("email"), true)),
+                List.of(new SchemaLifecycleExecutor.IndexDecl(List.of("tenant_id", "email"), true)));
+
+        List<String> problems = ExternalSchemaVerification.findExternalSchemaIncompatibilities(dataSource, manifest);
+
+        assertEquals(2, problems.size(), problems.toString());
+        assertTrue(problems.get(1).contains("missing unique index on [tenant_id, email]"), problems.get(1));
+    }
+
+    @Test
+    void anIndexOnOtherColumnsDoesNotSatisfyADeclaredTenantIndex() throws SQLException {
+        execute(WIDGETS);
+        execute("CREATE INDEX idx_widgets_tenant ON widgets (tenant_id)");
+        execute("CREATE INDEX idx_widgets_sku ON widgets (sku)");
+        SchemaLifecycleExecutor.SchemaManifest manifest = manifest(List.of(),
+                List.of(new SchemaLifecycleExecutor.IndexDecl(List.of("tenant_id", "status"), false)));
+
+        List<String> problems = ExternalSchemaVerification.findExternalSchemaIncompatibilities(dataSource, manifest);
+
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("missing index on [tenant_id, status]"), problems.get(0));
     }
 
     @Test

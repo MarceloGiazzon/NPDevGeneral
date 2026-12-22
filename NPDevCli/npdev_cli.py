@@ -1106,7 +1106,7 @@ def migrate_legacy_model(args: argparse.Namespace) -> None:
     model.pop("schemaVersion", None)
     validate_json_schema(repo_root() / "NPDevContract" / "schemas" / "model.schema.json", write_temp_model(model, target))
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8")
+    target.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(str(target))
 
 
@@ -1228,7 +1228,7 @@ def run_migrate_rename(args: argparse.Namespace) -> int:
                 + str(len(introduced)) + " unresolved reference(s) -- "
                 + "; ".join(f"{e.get('path')} -> {e.get('toName')}" for e in introduced[:5]))
 
-    model_path.write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8")
+    model_path.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(str(model_path))
     return 0
 
@@ -1315,7 +1315,7 @@ def _run_migrate_rename_from_suggestions(args: argparse.Namespace, suggestions_f
 
     candidate = write_temp_model(model, model_path)
     validate_json_schema(repo_root() / "NPDevContract" / "schemas" / "model.schema.json", candidate)
-    model_path.write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8")
+    model_path.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(str(model_path))
     return 0
 
@@ -1393,7 +1393,7 @@ def run_migrate_db_lifecycle(args: argparse.Namespace) -> int:
         for note in result.ambiguities:
             print(f"  [NOTE]    {target}: {note}")
         if result.changed and args.write:
-            target.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+            target.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     print(f"{changed} of {len(targets)} definition(s) use the removed spelling.")
     print(f"{flagged} of {len(targets)} definition(s) flagged for manual review (see [NOTE] above).")
@@ -1495,7 +1495,7 @@ def run_migrate_pack_lock_paths(args: argparse.Namespace) -> int:
         for edit in edits:
             print(f"  [{verb}] {target}: {edit}")
         if args.write:
-            target.write_bytes((json.dumps(doc, indent=2).replace('": ', '" : ') + "\n").encode("utf-8"))
+            target.write_bytes((json.dumps(doc, indent=2, ensure_ascii=False).replace('": ', '" : ') + "\n").encode("utf-8"))
     print(f"{changed} of {len(targets)} lock file(s) carry a machine-specific remote sourcePath.")
     if changed and not args.write:
         print("Dry run -- pass --write to apply.")
@@ -1557,7 +1557,7 @@ def run_migrate_label_locales(args: argparse.Namespace) -> int:
             for c in result.changes:
                 print(f"  [{verb}] {f}: {c}")
             if args.write:
-                f.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+                f.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         else:
             unchanged_count += 1
 
@@ -1650,7 +1650,7 @@ def run_migrate_dsl2(args: argparse.Namespace) -> int:
                 for c in result.changes:
                     print(f"  [{verb}] {f}: {c}")
                 if args.write:
-                    f.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+                    f.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                     if f.name == OLD_MANIFEST_FILENAME:
                         renamed = f.with_name(NEW_MANIFEST_FILENAME)
                         f.replace(renamed)
@@ -1681,7 +1681,7 @@ def run_migrate_dsl2(args: argparse.Namespace) -> int:
             for c in result.changes:
                 print(f"  [{verb}] {f}: {c}")
             if args.write:
-                f.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+                f.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         else:
             unchanged_count += 1
 
@@ -1778,7 +1778,7 @@ def run_migrate_hook_verify(args: argparse.Namespace) -> int:
             del doc["verifySql"]
             doc.pop("verifyExpect", None)
             doc["verify"] = {"concept": table, "where": where, "expect": expect}
-            f.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+            f.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     print(
         f"\n{len(files)} hook.json file(s) scanned: {converted_count} converted, "
@@ -1927,7 +1927,7 @@ def run_migrate_assign_uids(args: argparse.Namespace) -> int:
     if not args.write and stamped:
         print("Dry run -- pass --write to apply.")
     if args.write and stamped:
-        model_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        model_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"Written: {model_path}")
     return 0
 
@@ -15751,6 +15751,18 @@ def run_host_keys(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_owner_only(path: Path, data: bytes) -> None:
+    """Write a secrets file readable by its owner only (0600). It is closed to others before the content goes in; the
+    chmod covers a file that already existed. Windows has no POSIX mode: the folder's ACL decides there."""
+    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+    with os.fdopen(handle, "wb") as stream:
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        stream.write(data)
+
+
 def _run_host_deploy_vps(args: argparse.Namespace, app_dir: Path) -> int:
     """`npdev host deploy --ssh user@host` (OPS-9): ship the built app to a Linux server with Docker
     and start it behind the Caddy proxy (plus the backup sidecar for Postgres/MySQL/SQL Server). The server's
@@ -15808,7 +15820,7 @@ def _run_host_deploy_vps(args: argparse.Namespace, app_dir: Path) -> int:
             secrets_dir = app_dir / "secrets"
             secrets_dir.mkdir(parents=True, exist_ok=True)
             local_copy = secrets_dir / f"deploy-{safe_host}.env"
-            local_copy.write_bytes(env_text.encode("utf-8"))
+            _write_owner_only(local_copy, env_text.encode("utf-8"))
             print(f"Generated a new server .env; local copy (keep it safe): {local_copy}")
         else:
             print("The server already has a .env -- left untouched (a missing NPDEV_AUTH_MFA_SECRET_KEY is added)"

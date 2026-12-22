@@ -178,9 +178,9 @@ Guarantees:
   seeder or menu seeder without a tenant uses, so setting that one property moves them all. If that
   tenant is disabled, nothing is served.
 - **Rate-limited.** `npdev.public-read.rate-limit-per-minute` (default 240) per client address.
-  Over the limit returns 429 with `Retry-After`. `X-Forwarded-For` is ignored unless
-  `npdev.public-read.trust-forwarded-for=true` (set it only behind a proxy you control); then the key is the
-  header's right-most entry, the one that proxy appended, never the first, which a caller can write.
+  Over the limit returns 429 with `Retry-After`. The address is the one every other throttle uses: the right-most
+  `X-Forwarded-For` entry (the one the proxy appended, never the first, which a caller can write), else the socket
+  peer. With no proxy in front, set `NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS=0` to ignore the header.
 - **Exempt from auth for GET/HEAD only.** Both auth filters skip `/api/public/**` for those two
   methods, even if a stale session token is sent. Any other method still needs a credential.
 

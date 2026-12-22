@@ -152,7 +152,7 @@
     // grouped). A number is no formula, so it skips neutralisation (1234,5 would otherwise look like text to it).
     function buildCsv(columns, rows, options) {
       const format = csvFormat(options);
-      const lines = [columns.map(function (column) { return csvCell(column.label, format.delimiter, true); }).join(format.delimiter)];
+      const lines = [columns.map(function (column) { return csvCell(column.label, format.delimiter); }).join(format.delimiter)];
       rows.forEach(function (row) {
         lines.push(columns.map(function (column) {
           const value = row[column.name];
@@ -160,7 +160,7 @@
               && PLAIN_DECIMAL_TEXT.test(String(value))) {
             return quoteCsvCell(String(value).replace(".", ","), format.delimiter, false);
           }
-          return csvCell(value, format.delimiter, false);
+          return csvCell(value, format.delimiter);
         }).join(format.delimiter));
       });
       return lines.join("\r\n") + "\r\n";
@@ -172,11 +172,12 @@
     // -42 still exports as a number rather than a neutralized string -- same rule, same reasoning, kept
     // in lockstep on purpose because this now IS the export path (the server's own CSV writer is no
     // longer in this UI's request path).
-    // `alsoQuoteBoth` (header labels): a label holding "," or ";" is quoted whichever delimiter the file uses, so the
-    // import's header probe can never mistake a label's punctuation for the file's delimiter.
-    function csvCell(value, delimiter, alsoQuoteBoth) {
+    // Text (a label or a data value) holding "," or ";" is quoted whichever delimiter the file uses: a reader that
+    // splits on the other one keeps the value whole, and the import's header probe can never mistake a label's
+    // punctuation for the file's delimiter. A decimal-comma NUMBER does not come through here and stays unquoted.
+    function csvCell(value, delimiter) {
       const raw = value === null || value === undefined ? "" : String(value);
-      return quoteCsvCell(neutralizeCsvFormula(raw), delimiter, alsoQuoteBoth);
+      return quoteCsvCell(neutralizeCsvFormula(raw), delimiter, true);
     }
 
 

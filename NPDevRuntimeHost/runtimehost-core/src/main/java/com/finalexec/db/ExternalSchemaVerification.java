@@ -162,7 +162,7 @@ final class ExternalSchemaVerification {
      * only something the MODEL declares and the live schema lacks is reported. Matching deliberately
      * ignores constraint/index NAMES — they are engine-generated ({@code PRIMARY_KEY_5} on H2,
      * {@code widgets_pkey} on Postgres) and would produce pure noise. A unique constraint or primary key
-     * over the same columns satisfies a declared index.
+     * over the same columns satisfies a declared index; see {@link #servesIndex} for what else does.
      */
     private static void appendExternalForeignKeyAndIndexProblems(List<String> problems, String table,
             com.finalexec.db.schemastate.CurrentTable liveTable, SchemaLifecycleExecutor.SchemaManifest manifest) {
@@ -183,19 +183,46 @@ final class ExternalSchemaVerification {
             }
         }
         for (SchemaLifecycleExecutor.IndexDecl wanted : manifest.businessTableIndexes().getOrDefault(table, List.of())) {
-            boolean satisfied = sameColumnSet(liveTable.primaryKeyColumns(), wanted.columns());
+            boolean satisfied = servesIndex(liveTable.primaryKeyColumns(), true, wanted);
             for (com.finalexec.db.schemastate.CurrentIndex live : liveTable.indexes()) {
-                satisfied = satisfied || (sameColumnSet(live.columns(), wanted.columns())
-                        && (!wanted.unique() || live.unique()));
+                satisfied = satisfied || servesIndex(live.columns(), live.unique(), wanted);
             }
             for (com.finalexec.db.schemastate.CurrentUniqueConstraint live : liveTable.uniques()) {
-                satisfied = satisfied || sameColumnSet(live.columns(), wanted.columns());
+                satisfied = satisfied || servesIndex(live.columns(), true, wanted);
             }
             if (!satisfied) {
                 problems.add(table + " (missing " + (wanted.unique() ? "unique " : "") + "index on "
                         + wanted.columns() + ": the model declares it but the live schema does not have it)");
             }
         }
+    }
+
+    /**
+     * Whether a live index, unique or primary key serves a declared index. The generator declares what NPDev's
+     * own DDL creates -- {@code (tenant_id, cols...)} -- but a schema built by hand before that often has the
+     * bare columns, and it must keep booting:
+     * <ul>
+     *   <li>a <b>unique</b> declaration needs a unique live one that {@link #enforcesUniqueness} accepts, the
+     *       same rule as the unique-constraint check (so the two never disagree);</li>
+     *   <li>a <b>plain</b> declaration is an access path: the same columns, or the same columns without the
+     *       leading {@code tenant_id}.</li>
+     * </ul>
+     */
+    private static boolean servesIndex(List<String> liveColumns, boolean liveUnique,
+            SchemaLifecycleExecutor.IndexDecl wanted) {
+        if (wanted.unique()) {
+            return liveUnique && enforcesUniqueness(liveColumns, wanted.columns());
+        }
+        return sameColumnSet(liveColumns, wanted.columns())
+                || sameColumnSet(liveColumns, withoutLeadingTenantId(wanted.columns()));
+    }
+
+    /** {@code cols} of a {@code (tenant_id, cols...)} list; {@code null} when it is not one (nothing matches null). */
+    private static List<String> withoutLeadingTenantId(List<String> columns) {
+        if (columns == null || columns.size() < 2 || !"tenant_id".equalsIgnoreCase(columns.get(0))) {
+            return null;
+        }
+        return columns.subList(1, columns.size());
     }
 
     /**

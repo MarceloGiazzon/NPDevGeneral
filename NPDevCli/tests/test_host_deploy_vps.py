@@ -208,7 +208,14 @@ _FAKE_BACKUP = """#!/bin/sh
 cat > /dev/null
 [ -f Dockerfile ] && state=present || state=absent
 echo "backup.sh ran; the new Dockerfile is $state" >> "$FAKE_LOG"
-[ -z "$FAKE_BACKUP_FAIL" ]
+echo "umask $(umask)" >> "$FAKE_LOG"
+# Like the emitted script: the file is open before the dump can fail, and "Done:" names it only on success.
+mkdir -p backups
+out=backups/npdev-new.sql
+echo "Backing up npdev to ${out} ..."
+echo dump > "$out"
+[ -z "$FAKE_BACKUP_FAIL" ] || exit 1
+[ -n "$FAKE_BACKUP_SILENT" ] || echo "Done: ${out}"
 """
 
 
@@ -247,10 +254,11 @@ class RemoteScriptOnARealShellTest(unittest.TestCase):
         if override is not None:
             self.put(self.server / "docker-compose.override.yml", override)
 
-    def run_script(self, script: str, *, env_text: str | None = None, db_up: bool = False, app_up: bool = False, backup_fail: bool = False):
+    def run_script(self, script: str, *, env_text: str | None = None, db_up: bool = False, app_up: bool = False, backup_fail: bool = False,
+                   backup_silent: bool = False):
         environ = {**os.environ, "HOME": str(self.home), "PATH": str(self.fakebin) + os.pathsep + os.environ["PATH"],
                    "FAKE_LOG": self.log.as_posix(), "FAKE_DB_UP": "1" if db_up else "", "FAKE_APP_UP": "1" if app_up else "",
-                   "FAKE_BACKUP_FAIL": "1" if backup_fail else ""}
+                   "FAKE_BACKUP_FAIL": "1" if backup_fail else "", "FAKE_BACKUP_SILENT": "1" if backup_silent else ""}
         self.log.write_text("", encoding="utf-8")
         done = subprocess.run([_SH, "-c", script], input=npdev_vps.build_bundle(self.app, env_text), env=environ, capture_output=True, timeout=60)
         return done, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace"), self.log.read_text(encoding="utf-8").splitlines()
@@ -280,6 +288,56 @@ class RemoteScriptOnARealShellTest(unittest.TestCase):
         self.assertIn("Pre-deploy backup FAILED", err)
         self.assertFalse((self.server / "Dockerfile").exists(), "the old version is untouched")
         self.assertFalse([line for line in log if "up -d" in line or "docker tag" in line], log)
+
+    def dumps(self, folder: str) -> list[str]:
+        return sorted(p.name for p in (self.server / folder).iterdir() if p.is_file())
+
+    def redeploy(self, **kwargs):
+        return self.run_script(npdev_vps.remote_script("shop", ["proxy"], backup_service=True), db_up=True, app_up=True, **kwargs)
+
+    def test_the_pre_deploy_dump_is_kept_apart_from_the_nightly_ones_and_from_other_users(self) -> None:
+        self.seed_server()
+        self.put(self.server / "backups" / "npdev-nightly.sql", "n")
+        done, out, err, log = self.redeploy()
+        self.assertEqual(done.returncode, 0, err)
+        self.assertEqual(self.dumps("backups"), ["npdev-nightly.sql"], "nothing new where the sidecar counts its 14")
+        self.assertEqual(self.dumps("backups/pre-deploy"), ["npdev-new.sql"])
+        self.assertIn("Pre-deploy dump moved to backups/pre-deploy/", out)
+        self.assertIn("restore the dump in backups/pre-deploy/", out)
+        self.assertTrue([line for line in log if re.fullmatch(r"umask 0?077", line)], log)
+        if os.name == "posix":
+            self.assertEqual((self.server / "backups" / "pre-deploy").stat().st_mode & 0o777, 0o700)
+            self.assertEqual((self.server / "backups" / "pre-deploy" / "npdev-new.sql").stat().st_mode & 0o077, 0)
+
+    def test_pre_deploy_dumps_have_their_own_retention_and_never_touch_the_nightly_ones(self) -> None:
+        self.seed_server()
+        nightly = [f"npdev-nightly-{n:02d}.sql" for n in range(14)]
+        for name in nightly:
+            self.put(self.server / "backups" / name, "n")
+        for n in range(12):                                      # 00 is the oldest
+            old = self.server / "backups" / "pre-deploy" / f"npdev-old-{n:02d}.sql"
+            self.put(old, "o")
+            os.utime(old, (1_000_000 + n * 100, 1_000_000 + n * 100))
+        done, out, err, _ = self.redeploy()
+        self.assertEqual(done.returncode, 0, err)
+        self.assertEqual(self.dumps("backups"), nightly)
+        self.assertEqual(npdev_vps.PRE_DEPLOY_KEEP, 10)
+        self.assertEqual(self.dumps("backups/pre-deploy"),
+                         sorted(["npdev-new.sql"] + [f"npdev-old-{n:02d}.sql" for n in range(3, 12)]))
+
+    def test_a_failed_dump_leaves_no_file_that_counts_as_a_restore_point(self) -> None:
+        self.seed_server()
+        self.put(self.server / "backups" / "npdev-nightly.sql", "n")
+        done, out, err, _ = self.redeploy(backup_fail=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(self.dumps("backups"), ["npdev-new.sql.failed", "npdev-nightly.sql"])
+
+    def test_a_backup_script_that_names_no_file_leaves_it_where_it_is_and_the_deploy_goes_on(self) -> None:
+        self.seed_server()
+        done, out, err, _ = self.redeploy(backup_silent=True)
+        self.assertEqual(done.returncode, 0, err)
+        self.assertIn("did not name the file it wrote", err)
+        self.assertEqual(self.dumps("backups"), ["npdev-new.sql"])
 
     def test_a_first_deploy_has_nothing_to_dump_and_no_image_to_keep(self) -> None:
         env_text = npdev_vps.first_env(self.app, public_host=None, acme_email=None)
@@ -390,15 +448,21 @@ class HostDeployDryRunTest(unittest.TestCase):
             app = _fake_app(Path(tmp))
             calls, fake_run = self._fake_ssh(has_env=False)
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch("shutil.which", return_value="ssh"), mock.patch("subprocess.run", side_effect=fake_run),                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with mock.patch("shutil.which", return_value="ssh"), mock.patch("subprocess.run", side_effect=fake_run), \
+                    mock.patch.object(npdev_cli.os, "chmod", wraps=os.chmod) as chmod, \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = npdev_cli.main(["host", "deploy", "--app", str(app), "--ssh", "u@h"])
             self.assertEqual(code, 0, err.getvalue())
             self.assertEqual(len(calls), 2)
+            self.assertIn(mock.call(app.resolve() / "secrets" / "deploy-u_h.env", 0o600),
+                          [mock.call(Path(c.args[0]).resolve(), c.args[1]) for c in chmod.call_args_list])
             with tarfile.open(fileobj=io.BytesIO(calls[1][1]), mode="r:gz") as tar:
                 self.assertIn(".env", tar.getnames())
                 env_text = tar.extractfile(".env").read().decode()
             local = app / "secrets" / "deploy-u_h.env"
             self.assertEqual(local.read_text(encoding="utf-8"), env_text)
+            if os.name == "posix":
+                self.assertEqual(local.stat().st_mode & 0o777, 0o600, "API key, database password and MFA key: owner only")
             password = re.search(r"(?m)^DB_PASSWORD=(\S+)$", env_text).group(1)
             self.assertNotIn(password, out.getvalue() + err.getvalue())
             self.assertIn(str(local), out.getvalue())

@@ -10,7 +10,7 @@ the key the stored authenticator secrets are encrypted with (a new one would mak
 
 A redeploy is guarded on the server itself: before anything is replaced it dumps the database with the
 app's own deploy/backup.sh (a failed dump stops the deploy, nothing replaced) and keeps the running app
-image under a rollback tag.
+image under a rollback tag. Those dumps are kept in backups/pre-deploy/, readable by the ssh user only.
 """
 from __future__ import annotations
 
@@ -158,6 +158,13 @@ def _rollback_tag(app_id: str) -> str:
     return f"npdev-rollback-{slug}:previous"
 
 
+# Pre-deploy dumps are kept apart from the nightly ones: the sidecar prunes backups/*.sql (or *.bak) to its newest 14,
+# so redeploys writing there would push out every nightly restore point. It never looks in a subfolder. The
+# deploy/backup.sh that runs here is the OLD one of the deployed app (the new bundle is not unpacked yet), so it cannot
+# be told where to write: the file it names ("Done: backups/...") is moved afterwards.
+PRE_DEPLOY_DIR = "backups/pre-deploy"
+PRE_DEPLOY_KEEP = 10
+
 _PRE_DEPLOY_DUMP = (
     "if [ -f docker-compose.yml ] && [ -f deploy/backup.sh ] && [ -n \"$(docker compose ps -q database </dev/null 2>/dev/null)\" ]; then "
     "echo 'Pre-deploy backup: dumping the database before anything is replaced'; "
@@ -165,9 +172,28 @@ _PRE_DEPLOY_DUMP = (
     # by the SSH user: hand the directory back (only the directory, so new files can be created in it).
     "if [ -d backups ] && [ ! -w backups ]; then "
     "docker compose --profile backup run --rm --no-deps -T -u 0 --entrypoint chown backup \"$(id -u):$(id -g)\" /backups </dev/null || true; fi; "
-    "if ! bash deploy/backup.sh </dev/null; then "
+    # Made with the normal umask; only what the dump itself writes is closed to other users (umask 077 in the subshell).
+    "mkdir -p backups; "
+    "before=\" $(ls -1 backups 2>/dev/null | tr '\\n' ' ') \"; "
+    "if ! dump_out=$(umask 077; bash deploy/backup.sh </dev/null); then "
+    # A half-written file must not count as a restore point (nightly pruning, backup-verify's "latest").
+    # Listed through ls | grep, not globs: a login shell such as zsh refuses a glob that matches nothing.
+    "ls -1 backups | grep -E '\\.(sql|bak)$' | while IFS= read -r f; do "
+    "case \"$before\" in *\" $f \"*) ;; *) mv \"backups/$f\" \"backups/$f.failed\" || true ;; esac; done; "
+    "printf '%s\\n' \"$dump_out\"; "
     "echo 'Pre-deploy backup FAILED: nothing was replaced and the running app is untouched. Fix deploy/backup.sh (or the database) and run again.' >&2; "
-    "exit 1; fi; fi; "
+    "exit 1; fi; "
+    "printf '%s\\n' \"$dump_out\"; "
+    "made=$(printf '%s\\n' \"$dump_out\" | sed -n 's/^Done: //p' | tail -n 1); "
+    # The directory is what hides the dumps (0700): a SQL Server .bak keeps its own mode, which restore.sh needs.
+    "case \"$made\" in backups/*) "
+    f"if mkdir -p {PRE_DEPLOY_DIR} && chmod 700 {PRE_DEPLOY_DIR} && mv \"$made\" {PRE_DEPLOY_DIR}/; then "
+    f"echo 'Pre-deploy dump moved to {PRE_DEPLOY_DIR}/ (the newest {PRE_DEPLOY_KEEP} are kept)'; "
+    f"ls -1t {PRE_DEPLOY_DIR} | grep -E '\\.(sql|bak)$' | tail -n +{PRE_DEPLOY_KEEP + 1} "
+    f"| while IFS= read -r stale; do rm -f \"{PRE_DEPLOY_DIR}/$stale\"; done; "
+    f"else echo 'WARNING: could not move the dump to {PRE_DEPLOY_DIR}/; it stays in backups/' >&2; fi ;; "
+    "*) echo 'NOTE: deploy/backup.sh did not name the file it wrote; it stays where the script put it' >&2 ;; "
+    "esac; fi; "
 )
 
 
@@ -184,7 +210,7 @@ def _pre_deploy_script(app_id: str, *, dump: bool) -> str:
         "prev_name=$(docker inspect --format '{{.Config.Image}}' \"$app_cid\" </dev/null 2>/dev/null || true); "
         f"if [ -n \"$prev_id\" ] && docker tag \"$prev_id\" {tag} </dev/null 2>/dev/null; then "
         f"echo \"Previous app image kept as {tag}. To roll back: docker tag {tag} ${{prev_name:-<image name>}} && docker compose up -d --no-build app "
-        "(and restore the dump in backups/ if the new version changed the database)\"; "
+        f"(and restore the dump in {PRE_DEPLOY_DIR}/ if the new version changed the database)\"; "
         "fi; fi; fi; "
     )
 

@@ -340,9 +340,9 @@ def apply_migration(plan: MigrationPlan, base_dir: Path, model_file: Path) -> No
 
     context_path = base_dir / plan.context_ref
     context_path.parent.mkdir(parents=True, exist_ok=True)
-    context_path.write_text(json.dumps(plan.context_doc, indent=2) + "\n", encoding="utf-8")
+    context_path.write_text(json.dumps(plan.context_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    model_file.write_text(json.dumps(plan.root_doc, indent=2) + "\n", encoding="utf-8")
+    model_file.write_text(json.dumps(plan.root_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def migrate_document(doc: dict, base_dir: Path) -> MigrationPlan:

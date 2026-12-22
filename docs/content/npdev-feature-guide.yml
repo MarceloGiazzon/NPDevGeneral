@@ -54,7 +54,7 @@ sections:
     | # | Path | You write | You get |
     |---|---|---|---|
     | 1 | Automatic Business UI | nothing — just concepts | a table + form per concept, with CSV/XLSX export and CSV import |
-    | 2 | a `screens[]` entry with an `admin` block (aggregates: `autoPanels[]`) | one entry per concept | Selection / Detail / Transaction / Prompt screens |
+    | 2 | a `screens[]` entry with an `admin` block (aggregates: `kind: "workbench"`) | one entry per concept | Selection / Detail / Transaction / Prompt screens |
     | 3 | a `screens[]` entry of `kind: "custom"` with a `panel` block | the full screen DSL | exactly the screen you declared, including `dashboard` and `console` layouts (tiles, charts, tables) and `slots` for your own component above, below or instead of the body |
     | 4 | a hand-made page, `web/*.html` beside the model | any HTML/JS you write | your page inside the app's shell (navigation, sign-in, roles), or public with no sign-in, calling the app through `NPDevShell.api` — see `docs/reference/HAND_MADE_PAGES.md` |
     | 5 | untrusted-extension panel | your own HTML/JS asset | your asset, hash-pinned into the app |
@@ -79,7 +79,7 @@ sections:
     }
     ```
 
-    That is a `screens[]` entry whose `admin` block declares the generated back-office pages: a filterable list and an editable detail form. (An aggregate's workbench is still an `autoPanels[]` entry.)
+    That is a `screens[]` entry whose `admin` block declares the generated back-office pages: a filterable list and an editable detail form. (An aggregate's workbench is a `screens[]` entry of `kind: "workbench"`.)
 
     **Real apps:** path 1 is every sample; path 2 is `dsl-conformance-max`'s
     `WidgetOrderTypedActionsWorkbench`; path 3 is `invoice-bonds-demo`'s `InvoiceConsolePanel`, and
@@ -88,17 +88,18 @@ sections:
     AppGen `WmsOffice` app, whose panels and flows declare `metadata.untrustedExtensionEntrypoint`.
 
 - level: 2
-  title: 3. The three ways to get a procedure
+  title: 3. Server-side logic without a public endpoint
   body: |2
 
-    **What it is.** A procedure is server-side logic that is not its own public endpoint — a panel
-    action calls it, a flow step calls it, another procedure calls it.
+    **What it is.** A flow marked `"expose": "internal"` is server-side logic with no public endpoint:
+    another flow runs it with a `callFlow` step. `"expose": "ui"` lets a panel button start it. There
+    is no separate procedure block; the model has no `procedures[]` array.
 
-    - **DSL steps** — a small script of declared steps (`readConcept`, `mapValue`, `patchConcept`,
+    - **DSL steps** — a small script of declared steps (`readConcept`, `map`, `updateConcept`,
       `return`). No Java, no build step of your own.
     - **Untrusted-extension Java** — your own class, hash-pinned so the app refuses to run a
       modified one.
-    - **Pack-contributed** — a procedure a library brings with it (see §6).
+    - **Pack-contributed** — a flow a library brings with it (see §6).
 
     **When to reach for each.** DSL steps first; they are inspectable and they survive a
     regeneration. Untrusted-extension Java when you need something the step vocabulary does not
@@ -107,18 +108,19 @@ sections:
     ```json
     {
       "name": "RenameTaskStatus",
+      "concept": "Task",
+      "expose": "internal",
       "steps": [
-        { "name": "map-status", "type": "mapValue", "value": "$newStatus", "target": "status" },
-        { "name": "done", "type": "return", "value": "$status" }
+        { "type": "updateConcept", "id": "$input.id", "set": { "status": "$input.status" }, "output": "$task" },
+        { "type": "return", "value": "$task" }
       ]
     }
     ```
 
     **A word about "Coda".** You may see the word in older notes. It means the author-code hook in
-    the generated CRUD path (`coda.allowed`), NOT a procedure. The two are unrelated and the
-    nickname has been dropped from the procedure docs.
+    the generated CRUD path (`coda.allowed`), NOT a flow. The two are unrelated.
 
-    **Real app:** `dsl-conformance-max` — 21 procedures using 8 of the 15 step types the executor dispatches (`readConcept`, `listConcepts`, `mapList`, `mapValue`, `patchConcept`, `computeValue`, `if`, `return`). Across the whole corpus (NPDevSamples plus AppGen apps), 12 are exercised; `saveConcept`, `runQuery`, `capabilityCall` and `forEach` are the other four.
+    **Real app:** `dsl-conformance-max` — flows marked `"expose": "internal"`, run with `callFlow`.
 
 - level: 2
   title: 4. Flows, events and event-triggered flows — behaviour that reacts on its own
@@ -229,7 +231,7 @@ sections:
     **Real app:** `invoice-bonds-demo`.
 
 - level: 2
-  title: 6. Pack, context, fragment — three ways to split a model
+  title: 6. Pack, module, `$ref` — three ways to split a model
   body: |2
 
     **What it is.** Three mechanisms that take content out of one `model.json`. They are not
@@ -238,24 +240,24 @@ sections:
     | | `packs[]` | `modules[]` | a `$ref` entry |
     |---|---|---|---|
     | What it is | a distributable **Library** | an in-project **Module** | a file split |
-    | Namespaced | yes (`pack::X`, or an `as` alias) | yes (`context::X`) | no — flat merge |
+    | Namespaced | yes (`pack::X`, or an `as` alias) | yes (`module::X`) | no — flat merge |
     | Versioned | semver + `npdev.lock` | no | no |
     | Can live elsewhere | yes (`git+https`, `oci`) | no | no |
     | Boundary enforcement | `requires` / `provides` | `imports[]`, acyclic, **compile error** | none |
     | Physical DB isolation | no | `physicallyIsolate` | no |
 
     **When to reach for each.** Organising ONE project: `modules[]` — it is the module mechanism,
-    and the reason is the boundary column. A context may only reference another it has declared,
+    and the reason is the boundary column. A module may only reference another it has declared,
     the graph must be acyclic, and a violation is a compile error rather than a convention.
     Shipping something for OTHER projects: `packs[]`. Splitting a file that got long:
     a `$ref` entry in the array that got long, which is not a boundary at all.
 
-    A pack or context contributes its members under a qualifier, and references *inside* the
+    A pack or module contributes its members under a qualifier, and references *inside* the
     contribution are rewritten to match — a pack-contributed panel naming `Label` gets
     `labeling::Label`, because that is what the concept is called once composed.
 
-    **Real app:** `dsl-conformance-max` — four contexts (two physically isolated) and a `labeling`
-    pack contributing a concept, a query, an autoPanel and a guide page.
+    **Real app:** `dsl-conformance-max` — four modules (two physically isolated) and a `labeling`
+    pack contributing a concept, a query, an `admin` screen and a guide page.
 
 - level: 2
   title: 7. Data lifecycle — what happens to your rows when the model changes
@@ -307,7 +309,7 @@ sections:
   body: |2
 
     **What it is.** A field is referenced from more places than it looks: panel columns and field
-    bindings, a query's `orderBy` and `where`, procedure steps, visibility rules. `inspect usage`
+    bindings, a query's `orderBy` and `where`, flow steps, visibility rules. `inspect usage`
     lists every one of them.
 
     ```sh

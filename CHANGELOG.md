@@ -8,14 +8,14 @@ Nothing yet.
 
 ## [beta1.21] - 2026-12-22
 
-Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `BREAKING.md`.
+Highlights of what landed on `main` since the `beta1.20` tag (not exhaustive; the model language is now 3.0.0). Behaviour changes are listed in `BREAKING.md`.
 
 ### Fixed before this release (2026-12-22)
 - `npdev dev` refuses an undeclared rename or a removal before it builds, restores the previous build from a real copy and says when the app is down.
 - Login, signup and reset throttles read the address the proxy wrote, not one the caller can choose; generated apps send security headers, compress responses and cache static files.
-- `npdev host deploy` dumps the database before a redeploy and keeps an encryption key for authenticator-app secrets.
+- `npdev host deploy --ssh` dumps the database before a redeploy (Postgres, MySQL, SQL Server) into `backups/pre-deploy/`, apart from the nightly restore points; the `--ssh` and `--api` (Render) deploys set an encryption key for authenticator-app secrets.
 - Foreign keys are indexed on PostgreSQL and SQL Server; values placed in an HTML e-mail are escaped; a truncated search says so.
-- CSV export and import follow the person's locale.
+- The Business UI grid's CSV export and import follow the person's locale (report CSV downloads are unchanged).
 
 ### Added before this release (2026-12-22)
 - `admin.timeZone`: the day `today()` and `isToday()` read, and the zone of scheduled flows.
@@ -23,53 +23,52 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
 
 
 ### Added
-- **NPDev validator reachable from claude.ai with a header** (R1) -- the online validator's `POST /mcp` accepts `Authorization: Bearer <token>`, so it can be added as a claude.ai custom connector without a secret in the URL.
-- **Generated apps usable from claude.ai today** (R2) -- an app's existing MCP token works as a connector header; `/api/mcp` answers a missing or wrong credential with 401. Steps in `docs/reference/AGENT_ACCESS.md` section 5.
+- **The NPDev validator accepts a connector header** (R1) -- the online validator's `POST /mcp` accepts `Authorization: Bearer <token>`, so no secret is needed in the URL. Not yet proven from claude.ai (SURF-1).
+- **Generated apps usable as a connector** (R2, not yet tried from claude.ai) -- an app's existing MCP token works as a connector header; `/api/mcp` answers a missing or wrong credential with 401. Steps in `docs/reference/AGENT_ACCESS.md` section 5.
 - **KPI tools and task tools for agents** (R3) -- `expose` entries `{ "dashboard": "<screen>" }` (tool `get_dashboard_<screen>`, `npdev-widget-feed.v1` values computed as the caller) and `{ "tasks": true }` (`list_my_tasks`, `get_task`, `complete_task`, confirm-gated on chat channels). MCP `tools/call` results carry `structuredContent` next to the text.
-- **Per-user OAuth for `/api/mcp`** (R4) -- `agentAccess.channels.mcp.oauth` (`enabled`, `accessTokenMinutes`, `refreshTokenDays`, `extraRedirectUris`): Claude and Claude Code connect as each signed-in person, with no token copy-paste; Connected apps on `/agent-link.html` lists and disconnects them. Needs `auth.mode: jwt` and the identity pack.
-- **Interactive cards in Claude** (R5) -- `agentAccess.channels.mcp.apps: { "enabled": true }` shows task approvals and dashboard tiles as MCP Apps cards; text stays the fallback.
-- **Claude surfaces built on the connectors** (R6) -- validator artifact page, app report page with KPI widget refreshed by a scheduled task, and the NPDev health snapshot (`npdev-health-snapshot.v1`) with its widget.
+- **Per-user OAuth for `/api/mcp`** (R4) -- `agentAccess.channels.mcp.oauth` (`enabled`, `accessTokenMinutes`, `refreshTokenDays`, `extraRedirectUris`): Claude and Claude Code connect as each signed-in person, with no token copy-paste; Connected apps on `/agent-link.html` lists and disconnects them. Needs `auth.mode: jwt` and the identity pack. Proven locally with a scripted OAuth flow, not yet connected from claude.ai.
+- **Interactive cards in Claude** (R5) -- `agentAccess.channels.mcp.apps: { "enabled": true }` shows task approvals and dashboard tiles as MCP Apps cards; text stays the fallback. Proven locally (cards driven in a host harness), not yet shown inside claude.ai.
+- **NPDev health snapshot** (R6, partly) -- `scripts/ai/build_health_snapshot.py` writes `npdev-health-snapshot.v1`. The validator artifact page, the app report page and the widgets are templates that are not part of this release.
 - **`npdev ai relay calibrate --from <kit> [--dry-run]`** -- turns a calibration run (answers + results.json) into `outputBudgetChars`, `maxPasteChars` and `calibrated: true` in `NPDevCli/relay-targets.json` (margins 0.8 output, 0.9 paste), refusing a target whose run is inconclusive or lacks plan and model, and keeps the Manager's fixture in step. `relay stats` now measures the MODEL's characters (not the raw answer), counts prompts in characters (CSV column `prompt_bytes` is now `prompt_chars`, new `model_chars`) and keeps cut-off answers as an upper bound (`smallestCutOffModelChars`, `outputEvidence`). Manager 0.13.56: the picked AI shows its limits and says "estimated" until calibrated.
 - **`signature-x509`: a certificate-backed `signature` adapter** (REG-384, slice 1) -- same port as `signature-inproc`, so a model changes `"adapter"` and nothing else. Signs with an X.509 certificate from a PKCS#12 file under `secrets/signature` (password from a file or `NPDEV_SIGNATURE_PASSWORD`) as a detached CAdES-B-B signature that a third party can verify against the real file (checked here with `openssl cms -verify`), and verifies the chain against `secrets/signature/trust/`, the certificate's validity and key usage. New verdict reasons `CERT_UNTRUSTED`, `CERT_EXPIRED`, `CERT_NOT_YET_VALID`, `KEY_USAGE_INVALID`, `CERT_REVOKED`, `REVOCATION_UNKNOWN`. Revocation (slice 2) is asked over OCSP, then CRL, for the whole chain below the anchor: `npdev.signature.revocation=off|soft|hard` (default `soft`: an answer that cannot be had is `revocation:"unknown"` on a valid verdict; `hard` refuses it), only signed answers count, and they are kept under `data/signature/revocation-cache/`. Slice 4 verifies a signature made OUTSIDE the app (a detached `.p7s` beside a PDF, from a person's certificate): `verify` also takes `{"algorithm":"CMS-DETACHED","signature":"<Base64 or PEM>"}` and checks it against the real bytes with the same chain, validity and revocation rules (one signer, a detached CMS, signed attributes and a signed reference to the certificate are required). A valid verdict of either kind now carries `certSubject` and a `level`: `ICP_BRASIL_CHAIN` / `EU_QUALIFIED_CHAIN` only when the operator filed the root under `secrets/signature/trust/icp-brasil/` or `trust/eu/` AND the certificate says so (an ICP-Brasil policy OID, not confirmed against a real ICP-Brasil certificate; QcCompliance plus QcSSCD for the EU, tried only with a test PKI), otherwise `ADVANCED`; the level classifies the certificate and chain, it is not a legal opinion. Slice 3 adds a TRUSTED signing time (RFC 3161): with `npdev.signature.timestamp.url` set, `sign` asks that time stamp authority for a token over the signature and writes `CAdES-B-T` (when it cannot, `sign` fails with `SIGNATURE_TIMESTAMP_UNAVAILABLE`, never a silent downgrade to a signature without the time the operator asked for), and `verify` reads the token of ANY signature: a certificate that expired after signing still verifies, a revocation later than the token is `revocation:"revoked-after-signing"` (a key compromise is never excused), and the verdict carries the authority's time as `timestamp`; a token that does not belong to the signature is `TIMESTAMP_INVALID`, one from an authority nobody trusts is ignored and reported as `timestamp:"untrusted"`. The authority's certificate goes in `secrets/signature/trust/tsa/` (trusted for tokens only, never as a root for signers) or in any trust folder. Bouncy Castle `-jdk18on` 1.87 is the new dependency. Slice 5 signs a PDF as PAdES (the label names the format the code writes; no PDF viewer or ITI validator has opened a produced file yet): a document map with `contentType: application/pdf` (what `documentRender` returns) is signed INTO the PDF (`PAdES-B-B`, or `PAdES-B-T` with a time stamp authority) as an incremental update that leaves every original byte in place, and the signed PDF comes back in the record's new optional `artifact` (`contentBase64`, `contentType`; additive, `SignedDocument.fromMap` ignores it): keep it and pass THAT PDF to `verify` with the record (the record's `digest` is the SHA-256 of the bytes the signature covers). `verify` also judges a PDF somebody else signed: `{"algorithm":"PAdES-EMBEDDED"}` reads the one signature out of the file; a PDF with several signatures, a document time stamp or encryption is `ALGORITHM_UNSUPPORTED`, anything appended after the signed range is `DIGEST_MISMATCH`. `npdev.signature.pdf=pades|detached` (default `pades`; a typo refuses the boot) chooses what a PDF becomes, `detached` keeps the CMS beside the file as before. PDFBox 2.0.37 is the new dependency, declared in both RuntimeHost build files and forced over the 2.0.24 that openhtmltopdf asks for (document-render-inproc is tested on it).
 - **Built-in `signature` capability** (REG-383) -- `SignatureCapability` is no longer a reserved placeholder: adapter `signature-inproc` signs (`sign(document, signer?)`) and verifies (`verify(document, signature)`) text, a `documentRender`-shaped bytes map or any record, with an Ed25519 key in `<app>/secrets/signature` (created on the first sign, rotation through `retired/<keyId>.pub.pem`). A changed document or an altered signature is a verdict (`valid:false`, reason `DIGEST_MISMATCH` / `BAD_SIGNATURE` / `UNKNOWN_KEY` / `TENANT_MISMATCH`), not an error; no document or no signer is refused (`SIGNATURE_DOCUMENT_REQUIRED`, `SIGNATURE_SIGNER_REQUIRED`). Dev adapter only: no certificate, no trusted time (local key, app clock); no statement about legal standing. Example and live probe in `dsl-conformance-max`.
 - **Push for `notify.send`** (N1) -- `npdev.notify.push.url` (+ `key-env`, `format` generic|ntfy, `ntfy-topic-prefix`) forwards each in-app notification to a push gateway in the background (3 attempts, never blocks or fails the step). Off by default; see `docs/CONFIGURATION.md`.
-- **`computeValue` operators `multiply`, `divide`, `min`, `max`, `round`** (K1) -- `divide` scales to 10 places (HALF_EVEN) and a zero divisor fails the step `COMPUTE_VALUE_DIVIDE_BY_ZERO`; `round` takes 0..10 decimals (HALF_UP). One operator list (`ComputeValueOperators`) read by the validator and pinned to the executor by a test.
-- **`runQuery` step `params`** (K2) -- binds the query's declared parameters (literal or `$ref`); an unknown key or a missing required parameter is refused at validation, and at run time a required parameter nobody bound fails the step instead of returning every row.
-- **`capabilityCall` `errorTarget`** (K3) -- a failed outside call stores `{code,message,kind,retryable,httpStatus?,details}` under that state key and the procedure goes on; success clears it. Without it a failed call still fails the procedure.
+- **Arithmetic in a flow `set` step** (K1) -- an expression with `+ - * /`, `min`, `max`, `round(x, places)` (HALF_UP); a division by zero fails the step.
+- **`runQuery` step `params`** (K2) -- binds the query's declared parameters (literal or `$ref`); at run time an unbound parameter is refused instead of returning every row.
+- **`capabilityCall` `errorTarget`** (K3) -- a failed outside call stores `{code,message,kind,retryable,httpStatus?,details}` under that state key and the flow goes on; success clears it. Without it a failed call still fails the flow.
 - **`geo.closest`**: `excludeIds` (ids or `{id}` maps) and `withinCount` in the result (G1).
-- **`procedures[].runAs: "system"`** -- a procedure that must act on rows its caller may not touch (a rider's request marking a driver busy) runs its steps, and the procedures it calls, as the tenant's system principal (`$user.isSystem`); the tenant never changes and audit/capability state record `onBehalfOf` (the original caller). Only `system` is accepted; an elevated procedure with an `actionDescriptor` is refused. Additive, not breaking. New keyword threaded through the 4 schemas, parser, AST, compiler, canonical writer/reader, `ProcedureDefinition`; probe `96-run-as-system.json`.
+- **`flows[].runAs: "system"`** -- a flow that must act on rows its caller may not touch (a rider's request marking a driver busy)
+  runs its steps, and the flows it calls, as the tenant's system principal (`$user.isSystem`); the tenant never changes and
+  audit/capability state record `onBehalfOf` (the original caller). A `system` flow must be `expose: internal` (reached by
+  `callFlow`) or started by an event, schedule or webhook. Probe `96-run-as-system.json`.
 - **Temporary trust for unsigned packs from the owner's NPR** -- `NPDevCli/pack-trust-defaults.json` lets `pack add`/`pack update` accept an unsigned pack whose source starts with a rule's `match`, without `--allow-unsigned`, until the rule's `until` date (2027-02-28). The lock records `signature.acceptedBy: trust-defaults:<id>`; an app in `enforce` mode still refuses; signed packs are unaffected; after the date the refusal says the trust ended.
 - **The browser-AI relay accepts a model that imports NPR packs** (REG-332) -- an answer whose `packs[]` has a remote `from` is resolved with `pack update` into the staged folder (unsigned packs only through the temporary trust rule above); the `npdev.lock` is written with the model on apply. No internet, an invented pack or an untrusted one is a plain NEEDS_FIX. The briefing's hand-pasted pack list is replaced by a "Pack catalog" section generated from the NPR catalog (compact bundle 24,275 -> 25,149 chars).
 - **Manager 0.13.37: Packs becomes "Ready-made parts"** (REG-333) -- in the main list under My apps, no longer under Advanced. Shows the parts an app uses with a plain status (Checked / From your catalog -- accepted until <date> / Not checked), an Update button when the saved catalog has a newer version, and a Find more list (search, Add to this app). New CLI: `pack add|update --json` print one `npdev-pack-change.v1` document and put model.json and npdev.lock back when the part is refused (untrusted, not in the catalog, no internet) or the app would stop validating with it; `pack list` adds `trustUntil` and `latestVersion`. The screen holds no pack logic.
 - **A built-in `geo` capability: distance and "nearest" with no code** -- new adapter module `NPDevKernel/adapters/geo-inproc`
   (`geo-inproc`, type `GeoCapability`) with `distanceKm` (`fromLat,fromLng,toLat,toLng`) and `closest` (`lat,lng,candidates[{id,lat,lng}]`,
-  optional `limit`, `maxKm`, `speedKmh`; returns `found,id,distanceKm,etaMinutes,ranked[]`). A model declares `{"name":"geo","type":"GeoCapability",...}`
-  and `{"capability":"geo","adapter":"geo-inproc"}` -- no Java to write or review, so a browser AI can use it through the relay (user code still
-  needs T4.4). Takes one map OR a procedure step's object-form args read positionally in key order (ProcedureRunner passes the VALUES), like `notify`
+  optional `limit`, `maxKm`, `speedKmh`; returns `found,id,distanceKm,etaMinutes,ranked[]`). A model declares `{"name":"geo","type":"GeoCapability","adapter":"geo-inproc","operations":["distanceKm","closest"]}`
+  in `capabilities[]` -- no Java to write or review, so a browser AI can use it through the relay (user code still
+  needs T4.4). Takes one map OR a flow step's `args` list read positionally in key order, like `notify`
   and `mail`. Wired in `NpdevPluginConfig`, both plugin manifests, `dev`/`alt` bindings and both CI test lists. Proven end to end on the ride-hailing
-  sample (nearest of three available drivers assigned, an offline closer one ignored, a fourth ride ending `NO_DRIVER`); 8 adapter tests.
-- **The AI authoring briefing now teaches packs, fragments, saving flows, procedures that hand queried rows to your own code, custom
-  capabilities and HTTP connectors** (REG-327 for the persistence gap it exposed) -- `docs/content/authoring-for-ai.yml` gained "Reuse and
-  extend": the 13 published packs with their `packs[].from` coordinate, `fragments[]`, a saving flow needing `persistence` declared and bound,
-  `runQuery -> mapList -> capabilityCall` inside a procedure, `customCapabilities` + `plugin:java-source`, and `http-connector`. A chat reply that
-  carries only `model.json` is told NOT to use fragments or Java (the relay cannot take them before phase f4 / T4.4). The compact bundle grew
-  from 16.6k to 21.8k characters; `relay-prompts.json` is untouched (bench arm not re-run).
+  sample (nearest of three available drivers assigned, an offline closer one ignored, a fourth ride ending `NO_DRIVER`); 11 adapter tests.
+- **The AI authoring briefing now teaches packs, splitting a model with `$ref`, saving flows, flows that hand queried rows to your own
+  code, custom capabilities and HTTP connectors** (REG-327 for the persistence gap it exposed) -- `docs/content/authoring-for-ai.yml`
+  gained "Reuse and extend". A chat reply that carries only `model.json` is told not to split the model or write Java.
 - **A browser-AI answer can be an element upsert, for a model too big to send back whole** (REG-323, T4.2) -- with `--phase f4` a change or
   fix may answer `npdev-elements.json` (`upsert` of complete elements by `name`, `remove`, `renames`) instead of `model.json`. NPDev applies
   it to the model the AI was shown and then treats the result exactly like a whole-file answer: same validation, same authoring gate,
-  same preview, same apply and undo, and the same model (test). 20 root arrays can be upserted (their elements require `name` in
+  same preview, same apply and undo, and the same model (test). 14 root arrays can be upserted (their elements require `name` in
   `model.schema.json`; a test pins the list to the schema); the others say why and ask for the whole file. It absorbs the usual
   slips instead of failing: a key in the singular or another case, one element sent as an object, the same element twice (last wins), a
   rename with or without the new content, a removal of something already gone, an element that shrank to under half (warned: an AI that
   thinks upsert merges). An element kept in a fragment file, or a base that moved since the AI was shown it, is refused with the way
-  out and never guessed. Removing a concept still needs the owner's confirmation. The Manager never passes phase f4.
-- **A browser AI's suggestions about settings are shown, never applied** (REG-323, T4.5) -- with `--phase f4` an answer may carry
-  `npdev-config-proposal.json`. Each change is sorted into "you can do that in Settings" or "refused" (database, ports, secrets,
-  identity, egress and the app's own name are never changed from a chat; the value is not echoed back), and `relay ingest` returns
-  them as `configProposals`; nothing is written to the app. The allowlist of knobs the relay could apply is EMPTY by finding: every
-  setting a person would ask for (language, date format, rows per page, currency, guide theme, time zone) lives in `model.json`,
-  which the AI already changes through `model.json` -- the one exception, found later with T4.3, is the app's theme choice
-  (`ui.theme.name` / `ui.theme.choices`, a `config.json` default); a knob needs an existing CLI command that writes it before it
+  out and never guessed. Removing a concept still needs the owner's confirmation. The Manager opens a change or fix conversation as
+  phase f4; a new app stays on the base phase.
+- **A browser AI's suggestions about settings are shown, and nothing is written without the owner's tick** (REG-323, T4.5) -- with
+  `--phase f4` an answer may carry `npdev-config-proposal.json`. Each change is sorted into "you can do that in Settings" or
+  "refused" (database, ports, secrets, identity, egress and the app's own name are never changed from a chat; the value is not
+  echoed back), and `relay ingest` returns them as `configProposals`. The only setting a chat may propose for applying is the
+  app's theme (`ui.theme.name` / `ui.theme.choices`, T4.5b below); a knob needs an existing CLI command that writes it before it
   earns an entry.
 - **The f4 prompt was measured with a new bench arm, and the bench found three defects in it** (REG-323, F4) -- `scripts/ai/bench/relay_f4_arm.py`
   runs an f4 change through the real engine against one free model (smoke test: 5 cases, one run each; not a pass rate). With the new
@@ -77,13 +76,13 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
   now says to resend EVERY file (it said `files=2` and, for a partial answer, "send only the model and the manifest", so an AI that fixed
   a theme's contrast lost its page, menu and sample data); an app too big to send whole can now be changed by a look, page, menu or
   sample data alone (an empty `npdev-elements.json` is accepted when other files carry the change; alone it is still refused); and
-  the prompt lists the colour names a theme may use. The Manager still never passes phase f4.
+  the prompt lists the colour names a theme may use.
 - **The f4 prompt now tells a browser AI it may send themes, pages, a menu and sample data -- and the Manager shows the app-look change as an optional tick** (REG-323, F4) --
   every `--phase f4` change or fix prompt carries a short section after its file briefing: `themes/<id>.json` (with `basedOn`), `web/*.html|css|svg`
   plus `pages.json`, `menu.json`, `seeds/<id>.json`, and `npdev-config-proposal.json` as the way to choose the app's theme; each with an
   example the tests run through the real checker, so the text cannot teach a shape ingest refuses. A small f4 model's prompt is now the
   measured prompt plus that section (before, it got nothing extra); other phases and a create are unchanged. The text has NOT been
-  measured with the relay bench, and the Manager still never passes phase f4. In the Manager's browser-AI preview, a theme or theme-choice
+  measured with the relay bench. In the Manager's browser-AI preview, a theme or theme-choice
   change the AI asked for is one optional box, unticked and never blocking Apply, with the sentence in the person's language; a
   suggestion or a refusal is a plain line. Apply sends the ticked `config:<property>` codes and the done line says the settings were
   applied. Proved by the render test with a stubbed CLI, not yet on the real window.
@@ -100,7 +99,7 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
   Manager runs an app) never staged `seeds/` into the app, only `generate app` did, so "Load sample data" was empty for an app run
   from the Manager; both now stage them, and a seed that is not JSON stops the phase with the reason. Proved on a real generation of
   a relay-made folder (seed staged, menu rows `Shop > Customers` + `Shop > Orders page`, page in the static folder); the app was not
-  booted. The Manager never passes phase f4.
+  booted.
 - **A browser-AI answer can carry hand-made pages, and a `web/` folder beside the model is now mounted without a flag** (REG-323,
   T4.3b) -- with `--phase f4` an answer may carry `web/*.html|css|svg` and a `pages.json` (`[{path, label, requiredRole?,
   ordinal?}]`, `path` relative to `web/`). They are written with the model all or nothing and undone with it. The generator
@@ -117,7 +116,7 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
   folder>/web` when `--web-assets` is absent (before, `npdev dev` -- how the Manager runs an app -- mounted nothing, and
   `generate app` only with the flag); a mistyped `--web-assets` is still an error. Proved on a real generation: a relay-made app's
   `orders.html` is in the static folder, its menu seed has the "Orders overview" entry, and the theme the owner confirmed is the
-  generated default. The Manager never passes phase f4.
+  generated default.
 - **`npdev config set-default`, and the first settings a browser AI may change -- with the owner's tick** (REG-323, T4.5b) --
   `npdev config set-default --app <folder> --key ui.theme.name --value sunny` writes one flat key of `config.json`'s `defaults`
   (the only way before was editing the file by hand); everything else in the file is kept. With `--phase f4` an answer's
@@ -128,7 +127,7 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
   nobody confirmed is not applied (the result's `configSkipped` says so), the stored value is checked again at apply time, and an
   app with no `config.json` gets the rest of the answer and is told. An answer that only selects a theme is a change, not
   "nothing changed". Every other setting stays "you can do that in Settings", and the never-from-a-chat list (database, ports,
-  secrets, identity, egress) is unchanged. The Manager never passes phase f4 and has no tick for it yet.
+  secrets, identity, egress) is unchanged. The Manager offers the theme setting as an optional, unticked box.
 - **A browser-AI answer can carry themes, checked with the generator's own rules before they are written** (REG-323, T4.3a) -- with
   `--phase f4` an answer may carry `themes/<id>.json`; it is written with `model.json` all or nothing and undone with it. The
   generator fails generation of the WHOLE app on one bad theme, so each is checked first, in the same words: file named `<id>.json`,
@@ -137,14 +136,12 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
   back with the way out. An answer that changes only a theme, leaving `model.json` identical, is no longer refused as "nothing
   changed". Which theme the app USES is `config.json`'s `ui.theme.name`, which a chat cannot write by itself (the owner's tick,
   below): an unselected theme is saved with a `theme-not-selected` warning naming that setting. The Python theme validator moved to `NPDevCli/npdev_theme_validate.py`
-  (one copy; `scripts/quality/check-themes.py` imports it). Pages (`web/*.html|css|svg`) and seed data are not applied yet: no caller
-  of `npdev generate app` mounts a `web/` folder by convention. The Manager never passes phase f4.
+  (one copy; `scripts/quality/check-themes.py` imports it).
 - **A phase-f4 prompt now tells the AI what to send back** (REG-323, T4.1 composer + T4.2 choice) -- `relay start` returns `answerMode`:
   `files` for an app made of several files (every fragment and context is shown as it is, with how to return the changed ones; the size
   rule uses the largest single file), `upsert` for one file above 60% of the answer budget (ask for `npdev-elements.json` instead of
   `model.json`), `whole` for everything else, which adds NOTHING. The text is in its own file, `NPDevCli/relay-prompts-f4.json`, so the
-  bench-measured `relay-prompts.json` is untouched and every other prompt is byte-identical to the measured one. That f4 text is NOT
-  measured yet: run the relay bench arm before the Manager passes phase f4.
+  bench-measured `relay-prompts.json` is untouched and every other prompt is byte-identical to the measured one.
 - **A browser-AI answer can carry fragments, written all or nothing and undone file by file** (REG-323, T4.1) -- with `--phase f4`
   an answer may hold `fragments/*.json` and `contexts/*.json` beside `model.json`, for a new app or a change. The check stages the
   app's current files plus the answer's into a folder, so the Java gate and the plain-words preview see the ONE model the files make
@@ -152,9 +149,8 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
   previous bytes of every file -- or ABSENT -- and writes the fragments BEFORE `model.json`; if any write fails every file already
   touched is put back and nothing is recorded as applied (a file that cannot be put back is named, not hidden). Undo puts every file
   back, `model.json` first, deletes the ones the answer created, and refuses -- naming them -- when one was edited since. A kind of
-  file apply cannot write yet (themes, pages, element upserts) now sends the answer back by name instead of being dropped. Also fixed:
+  file apply cannot write sends the answer back by name instead of being dropped. Also fixed:
   a create that failed after the scaffold left a half-made app behind on Windows (the scaffold's read-only `.git` defeated `rmtree`).
-  The prompts are unchanged, so the AI is not yet told it may use fragments (the next item).
 - **`npdev ai relay start --answer-size`, and a repeated cut-off now asks for less** (REG-326) -- a chat AI that cuts its answer
   short used to be asked for the same size again, and twice in a row sent the conversation to a fresh chat with the same demand.
   Now the first cut-off keeps the measured follow-up, and each repeat asks a NEW app for half the size (its core first, down to
@@ -283,15 +279,15 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
   `relay-prompts.json`), records the round as delivered by attachment and goes on to step 3. The
   window shows no path unless the folder could not be opened. Picking up a conversation marks the AI it
   was taken to. New commands `relay_targets`, `relay_choose_target`, `relay_prompt_attachment`.
-- **Use a browser AI: an answer that deletes data is shown, not applied** (Manager 0.13.34, REG-320) -- a
+- **Use a browser AI: an answer that deletes data goes through a guarded upgrade** (Manager 0.13.34, REG-320 and REG-321) -- a
   change that removed a kind of record or a field could be ticked and applied, and the app then refused to
   boot: dropping a table or a column needs the app's own separate, itemized acknowledgment, which this
-  window cannot give, and by then the running app had been stopped. The CLI's preview now says so as data
-  (`needsSchemaAcknowledgment` on the warning and on the preview, in `schemas/ai/ai-relay-ingest-result.schema.json`);
-  the screen draws the removal as a plain line, offers no Apply and no box, and says in one sentence that
-  NPDev cannot do this from here yet and that Ask for something else is the way on. Nothing is stopped,
-  regenerated or written. A rename (the data is kept) still asks for the person's yes. `relay apply` on the
-  command line is unchanged. Making the Manager finish such a change instead of declining it is REG-321.
+  window did not give, and by then the running app had been stopped. The CLI's preview now says so as data
+  (`needsSchemaAcknowledgment` on the warning and on the preview, in `schemas/ai/ai-relay-ingest-result.schema.json`).
+  For a change to an app whose folder it knows, the screen shows one box per removal and, once all are ticked,
+  upgrades the app in place with an itemized acknowledgment (backup, rebuild, boot, automatic rollback;
+  REG-321). Any other answer that needs the acknowledgment is declined. A rename (the data is kept) still asks
+  for the person's yes. `relay apply` on the command line is unchanged.
   Found on the way, and fixed here: confirming a rename failed in the Manager because the pipe's own check
   refused the `>` every RENAME code carries (`RENAME:field:Customer.firstName>givenName`); and when two
   translation templates both matched a sentence, the shorter won and a Portuguese rename read half in
@@ -324,11 +320,11 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
   screen ignores the flag, and a choice the person made with the two buttons stays until they pick an app.
 - **`npdev ai relay stats`: what the conversations on this computer say about each chat AI** -- read-only,
   from the stored conversations, nothing sent anywhere. `--csv` prints one row per round in the calibration
-  log's column order (`date,target,plan,prompt_id,intent,round,prompt_bytes,paste_ok,answer_chars,copy_method,outcome,findings,final,rounds_to_pass,minutes,notes`;
+  log's column order (`date,target,plan,prompt_id,intent,round,prompt_chars,paste_ok,answer_chars,model_chars,copy_method,outcome,findings,final,rounds_to_pass,minutes,notes`;
   plan, prompt_id and notes are the person's to fill in), so a calibration run no longer means writing rows by
   hand; `--json` adds, per AI, how many conversations passed, the average rounds, how many passed in two or
-  fewer, the largest prompt that got an answer and the largest complete answer (with an output budget of 80% of
-  it). Conversations made while testing NPDev are in there too: filter by `target`.
+  fewer, the largest prompt that got an answer and a suggested output budget (80% of the smallest cut-off model size,
+  else of the largest complete one). Conversations made while testing NPDev are in there too: filter by `target`.
 - **`fix` conversations scrub the error text themselves** (`npdev ai relay start|prompt --intent fix --errors-file`) -- the
   prompt template told the AI the failure text had "secrets and personal paths removed", but nothing in the CLI did it: it
   trusted whoever called. `npdev_relay_scrub.py` now makes the text safe before it enters a prompt that leaves the computer:
@@ -337,7 +333,7 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
   `npdev_redact` (one definition of "secret" for everything that leaves the machine). `start` reports how many of each kind it
   replaced (`errorRedactions`, never what). Found while testing it, fixed before landing: a drive pattern that mangled
   `https://` URLs, paths with spaces that leaked their tail, and redacting before anonymising, which rewrote the user name
-  inside the app's own folder so it no longer matched. The Manager has no button that sends build failures yet (REG-322).
+  inside the app's own folder so it no longer matched. The Manager's **Ask the AI to fix this** button (0.13.35) goes through the same scrub.
 - **Agent Access** (`agentAccess` model block): a generated app serves a standard MCP endpoint
   (`/api/mcp`) so Claude Code/Desktop or any MCP client can use its data as tools, and optionally
   runs a Telegram bot linking a Telegram account to an app user for plain-language chat -- every
@@ -363,8 +359,8 @@ Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `
 - The generated business UI's two fallback navigation groups were hard-coded Portuguese
   ("Dados"/"Paineis") in every app, so an English app's sidebar showed Portuguese headings. They are
   now the platform strings `shell.navData`/`shell.navPanels`: "Data"/"Panels" by default,
-  "Dados"/"Paineis" for a `settings.locale` `pt` app. The `shell.*` string ids, which the generator
-  already applied but `model.schema.json` refused, can now be overridden in `settings.strings`.
+  "Dados"/"Paineis" for an app whose `experiences[].admin.locale` is `pt`. The `shell.*` string ids, which the generator
+  already applied but `model.schema.json` refused, can now be overridden in `experiences[].admin.strings`.
 - The **Beta 0 release gate** had never completed a run since April, for three stacked reasons in its
   own plumbing, none of them a defect in NPDev: `npm --prefix` ENOENTing on Windows so the schema
   validator never started (gate 1 of 27); the gate installing Java 21 while the builds request a
@@ -459,7 +455,7 @@ commit-by-commit list — see `git log beta1.19..beta1.20` for that.
 
 Everything below is scoped to the 12 commits that landed on `main` between `beta1.7`
 (`6a87d8e`) and this tag, plus ROUND2_PLAN.md's R1 work landing directly before the tag — not a
-retroactive pass over the much larger `[Unreleased]` backlog below, which predates this entry and
+retroactive pass over the much larger "Earlier changes" backlog below, which predates this entry and
 is tracked separately.
 
 ### Added
@@ -500,7 +496,7 @@ is tracked separately.
   F1+F2).
 - REG139_PLAN.md I2/I3: delete stale branch, sync remaining Java 17+ fixtures.
 
-## [Unreleased]
+## Earlier changes (released by beta1.20, not split by version)
 
 ### Added
 - LNCH-12: scheduled/background flow execution (`flow.schedule`, cron-triggered, ControlPanel

@@ -194,6 +194,101 @@ Self-signup by e-mail (`POST /api/auth/signup`, **off by default**; needs a boun
 Apps whose credential table has extra required columns (WmsOffice's `entidade_id`) cannot use self-signup:
 the account insert fails, one WARNING is logged, and the response stays the generic `200`.
 
+### Passwords and invitations
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `npdev.auth.password.min-length` | `NPDEV_AUTH_PASSWORD_MIN_LENGTH` | `8` | Shortest password accepted wherever one is set; a value below 8 counts as 8 (the maximum is fixed at 256). |
+| `npdev.auth.invite.expiry-hours` | `NPDEV_AUTH_INVITE_EXPIRY_HOURS` | `168` | How many hours an invitation (`POST /api/auth/invite`, `jwt` mode) stays valid; `0` or less means 168. |
+
+### Sign in with Google, GitHub or OpenID Connect
+
+The login page shows a provider button only when `npdev.auth.mode=jwt`, `npdev.auth.jwt.private-key-path` is set (a
+verify-only instance offers no provider) and that provider has its settings below. Signing in also needs a database and
+the identity pack (`identity::ExternalIdentity`). These settings never go in `model.json`.
+
+Register this redirect URI at the provider: `<app address>/api/auth/oauth/<id>/callback`, where `<id>` is `google`,
+`github` or your OpenID Connect id. The app builds it from the incoming request; the `prod` profile honours
+`X-Forwarded-*`, so behind the generated Caddy proxy it is the public `https` address.
+
+An unknown verified e-mail creates an account (see `npdev.auth.oauth.signup-enabled` above). An e-mail that belongs to an
+existing account not yet linked to the provider is refused (`email_exists_requires_link`): sign in with the password,
+then open `/api/auth/oauth/<id>/authorize?purpose=link` (there is no button for this yet).
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `npdev.auth.oauth.google.client-id` | `NPDEV_OAUTH_GOOGLE_CLIENT_ID` | blank | Google OAuth client id; Google is offered when id and secret are both set. |
+| `npdev.auth.oauth.google.client-secret` | `NPDEV_OAUTH_GOOGLE_CLIENT_SECRET` | blank | Google OAuth client secret. |
+| `npdev.auth.oauth.google.allowed-domains` | `NPDEV_AUTH_OAUTH_GOOGLE_ALLOWED_DOMAINS` | blank (any) | Comma list of e-mail domains that may sign in with Google. |
+| `npdev.auth.oauth.github.client-id` | `NPDEV_OAUTH_GITHUB_CLIENT_ID` | blank | GitHub OAuth client id; GitHub is offered when id and secret are both set. |
+| `npdev.auth.oauth.github.client-secret` | `NPDEV_OAUTH_GITHUB_CLIENT_SECRET` | blank | GitHub OAuth client secret. |
+| `npdev.auth.oauth.github.allowed-domains` | `NPDEV_AUTH_OAUTH_GITHUB_ALLOWED_DOMAINS` | blank (any) | Comma list of e-mail domains that may sign in with GitHub. |
+| `npdev.auth.oauth.state-ttl-seconds` | `NPDEV_OAUTH_STATE_TTL_SECONDS` | `600` | Seconds a person has to finish any provider sign-in; pending sign-ins live in memory, so a restart or a second instance loses them. |
+
+The endpoint settings (`google.authorization-endpoint`, `google.token-endpoint`, `google.tokeninfo-endpoint`,
+`github.authorization-endpoint`, `github.token-endpoint`, `github.user-endpoint`, `github.user-emails-endpoint`, all
+under `npdev.auth.oauth.`; environment form `NPDEV_OAUTH_GOOGLE_TOKEN_ENDPOINT` and so on) default to the providers'
+public URLs. Change them only to point at a stand-in provider.
+
+Any OpenID Connect provider (in `<ID>`, write the id in capitals):
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `npdev.auth.oidc.providers` | `NPDEV_AUTH_OIDC_PROVIDERS` | blank (none) | Comma list of provider ids: `a-z`, `0-9`, `-`, at most 40 characters; `google`, `github`, `telegram`, `whatsapp`, `mcp` and `config` are reserved. |
+| `npdev.auth.oidc.<id>.issuer` | `NPDEV_AUTH_OIDC_<ID>_ISSUER` | required | Issuer URL; the app reads `<issuer>/.well-known/openid-configuration` at the first sign-in. |
+| `npdev.auth.oidc.<id>.client-id` | `NPDEV_AUTH_OIDC_<ID>_CLIENT_ID` | required | Client id registered at the provider. |
+| `npdev.auth.oidc.<id>.client-secret` | `NPDEV_AUTH_OIDC_<ID>_CLIENT_SECRET` | required | Client secret, sent in the token request body (`client_secret_post`). |
+| `npdev.auth.oidc.<id>.scopes` | `NPDEV_AUTH_OIDC_<ID>_SCOPES` | `openid email profile` | Scopes requested. |
+| `npdev.auth.oidc.<id>.label` | `NPDEV_AUTH_OIDC_<ID>_LABEL` | the id | The button reads "Continue with *label*". |
+| `npdev.auth.oidc.<id>.allowed-domains` | `NPDEV_AUTH_OIDC_<ID>_ALLOWED_DOMAINS` | blank (any) | Comma list of e-mail domains that may sign in. |
+| `npdev.auth.oidc.<id>.email-claim` | `NPDEV_AUTH_OIDC_<ID>_EMAIL_CLAIM` | `email` | ID-token claim that holds the e-mail. |
+| `npdev.auth.oidc.<id>.name-claim` | `NPDEV_AUTH_OIDC_<ID>_NAME_CLAIM` | `name` | ID-token claim that holds the display name. |
+| `npdev.auth.oidc.<id>.picture-claim` | `NPDEV_AUTH_OIDC_<ID>_PICTURE_CLAIM` | `picture` | ID-token claim that holds the picture URL. |
+| `npdev.auth.oidc.<id>.assume-email-verified` | `NPDEV_AUTH_OIDC_<ID>_ASSUME_EMAIL_VERIFIED` | `false` | `true` treats every e-mail from this provider as verified (Entra ID sends no `email_verified`); use it only if the provider guarantees the addresses. |
+
+The ID token must be signed with RS256. The app sends no PKCE parameters, so do not make PKCE mandatory on the client. A
+provider with a bad id or a missing required setting is skipped with a WARNING; the app still starts.
+
+**Example: Keycloak with Docker Compose.** In Keycloak, create a confidential OpenID Connect client with the standard
+(authorization code) flow and the redirect URI `https://app.mycompany.com/api/auth/oauth/kc/callback`; each user needs an
+e-mail marked as verified. In the folder that holds `docker-compose.yml`, create the app's own signing keys (the container runs as the non-root user `npdev`,
+which must be able to read them, so restrict who can enter this folder):
+
+```sh
+mkdir -p secrets
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out secrets/jwt-private.pem
+openssl pkey -in secrets/jwt-private.pem -pubout -out secrets/jwt-public.pem
+chmod 644 secrets/jwt-private.pem secrets/jwt-public.pem
+```
+
+Set these in `.env` (keep the `NPDEV_AUTH_APIKEYS` line: the compose file requires it in every mode):
+
+```text
+NPDEV_AUTH_MODE=jwt
+NPDEV_AUTH_JWT_ISSUER=leave-app
+NPDEV_AUTH_JWT_AUDIENCE=leave-app
+NPDEV_AUTH_JWT_PUBLICKEYPATH=/app/secrets/jwt-public.pem
+NPDEV_AUTH_JWT_PRIVATEKEYPATH=/app/secrets/jwt-private.pem
+NPDEV_PUBLIC_HOST=app.mycompany.com
+NPDEV_ACME_EMAIL=ops@mycompany.com
+KC_CLIENT_SECRET=paste-the-client-secret-here
+```
+
+Create `docker-compose.override.yml`:
+
+```yaml
+services:
+  app:
+    environment:
+      NPDEV_AUTH_OIDC_PROVIDERS: kc
+      NPDEV_AUTH_OIDC_KC_ISSUER: https://keycloak.mycompany.com/realms/staff
+      NPDEV_AUTH_OIDC_KC_CLIENT_ID: leave-app
+      NPDEV_AUTH_OIDC_KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
+      NPDEV_AUTH_OIDC_KC_LABEL: Company account
+```
+
+Start with `docker compose --profile proxy up -d --build`; the login page then offers "Continue with Company account".
+
 ### ControlPanel Super User key
 
 The Super User key is **issued by default, and supplied by configuration when a deployment needs
@@ -265,6 +360,30 @@ an unset bucket does fail at boot (`NpdevFileStoreConfig` throws at bean creatio
 | `NPDEV_FILESTORE_OBJECTSTORE_BUCKET` / `_ENDPOINT` / `_REGION` / `_ACCESSKEYID` / `_SECRETACCESSKEY` | Only the bucket is required when `NPDEV_FILESTORE_PROVIDER=objectstore`; region defaults to `us-east-1`, endpoint and credentials default to blank. See `docs/DEPLOYMENT.md`. |
 | `NPDEV_MAIL_SMTP_HOST` | SMTP host when the `mail-smtp` adapter is bound instead of `mail-inproc`. See `docs/reference/EMAIL_NOTIFICATIONS.md`. |
 
+### SMTP settings
+
+Read by the `mail-smtp` adapter and by the operator alert e-mails.
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `npdev.mail.smtp.port` | `NPDEV_MAIL_SMTP_PORT` | `25` | SMTP port. |
+| `npdev.mail.smtp.username` | `NPDEV_MAIL_SMTP_USERNAME` | blank | SMTP user; the app authenticates only when user and password are both set. |
+| `npdev.mail.smtp.password` | `NPDEV_MAIL_SMTP_PASSWORD` | blank | SMTP password. |
+| `npdev.mail.smtp.from` | `NPDEV_MAIL_SMTP_FROM` | `no-reply@example.com` | Sender address; must not be blank. |
+| `npdev.mail.smtp.starttls` | `NPDEV_MAIL_SMTP_STARTTLS` | `true` (`false` in the generated compose file) | Uses STARTTLS when the server offers it; it is not enforced, and there is no implicit-TLS (port 465) mode. |
+
+The generated compose file passes these and `NPDEV_MAIL_SMTP_HOST` from `.env`. It is set up for the local MailHog
+catcher, so for a real server also set `NPDEV_MAIL_SMTP_STARTTLS=true` (`.env.example` does not list it, nor the user
+and password).
+
+### Uploaded files
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `npdev.filestore.root` | `NPDEV_FILESTORE_ROOT` | `data/files` under the working directory (`/app/data/files` in Docker) | Folder where the `inproc` file store writes uploads; in Docker keep it on a volume. |
+| `npdev.filestore.sweep.enabled` | `NPDEV_FILESTORE_SWEEP_ENABLED` | `false` | `true` periodically deletes stored files that no record references. |
+| `npdev.filestore.sweep.graceHours` | `NPDEV_FILESTORE_SWEEP_GRACEHOURS` | `24` | With the sweep on, an unreferenced file is kept until it is this many hours old. |
+
 ## Push notifications (optional, off by default)
 
 `notify.send` always writes the in-app notification (the bell). When `npdev.notify.push.url` is set it ALSO forwards each notification to a push gateway,
@@ -276,6 +395,49 @@ in the background (3 attempts, 1 s / 2 s backoff, 5xx or IO errors only; a 4xx i
 | `npdev.notify.push.key-env` | The NAME of the environment variable holding a bearer key (never the key itself). |
 | `npdev.notify.push.format` | `generic` (POST `{to, title, body, link, data}` as JSON) or `ntfy` (POST the body as text to `<url>/<prefix><to>`, title in the `Title` header; ntfy.sh is a free push service with a phone app). |
 | `npdev.notify.push.ntfy-topic-prefix` | Prefix for the ntfy topic. ntfy.sh topics are PUBLIC: anyone who knows a topic can read it, so use a long unguessable prefix. |
+
+## Document signing certificate (`signature-x509`)
+
+Used when a model binds `signature` to `signature-x509`; what goes in each file is in `DEPLOYMENT.md`, "The certificate of
+the `signature-x509` adapter". Default paths are under the working directory (`/app` in Docker).
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `npdev.signature.pkcs12.file` | `NPDEV_SIGNATURE_PKCS12_FILE` | `secrets/signature/certificate.pfx` | PKCS#12 file with the one signing key and its certificate. |
+| `npdev.signature.pkcs12.password-file` | `NPDEV_SIGNATURE_PKCS12_PASSWORDFILE` | `secrets/signature/certificate.pass` | File that contains the PKCS#12 password. |
+| (environment only) | `NPDEV_SIGNATURE_PASSWORD` | unset | The password itself; it wins over the password file. |
+| `npdev.signature.trust-dir` | `NPDEV_SIGNATURE_TRUSTDIR` | `secrets/signature/trust` | Folder of trusted root or pinned certificates (`.crt`, `.cer`, `.pem`, `.der`). |
+| `npdev.signature.revocation-cache-dir` | `NPDEV_SIGNATURE_REVOCATIONCACHEDIR` | `data/signature/revocation-cache` | Folder where OCSP answers and CRLs are cached. |
+| `npdev.signature.revocation-timeout-ms` | `NPDEV_SIGNATURE_REVOCATIONTIMEOUTMS` | `5000` | Time limit of one revocation download; `0` or less stops the app at boot. |
+
+## Health runs from the ControlPanel
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `npdev.ops.dir` | `NPDEV_OPS_DIR` | blank | The app's `_ops` folder; the `_ops` launchers set it, and without it the health panel lists the checks but cannot run them. |
+| `npdev.health.run-timeout-seconds` | `NPDEV_HEALTH_RUN_TIMEOUT_SECONDS` | `600` | A health script still running after this many seconds is stopped. |
+
+The scripts run with `pwsh` (PowerShell 7). The generated Docker image has neither the scripts nor PowerShell, so health
+runs are not available there.
+
+## Settings the compose file does not pass
+
+The generated `docker-compose.yml` hands the app only what is listed under `services.app.environment`; any other line in
+`.env` never reaches the app. Of the provider sign-in, password, invitation, SMTP, file-path, signing and health settings
+on this page, it passes only the `NPDEV_MAIL_SMTP_*` ones. Add the others in a `docker-compose.override.yml` next to it
+(plain `docker compose` commands read it automatically; with `-f`, name it too):
+
+```yaml
+services:
+  app:
+    environment:
+      NPDEV_AUTH_PASSWORD_MIN_LENGTH: "12"
+      NPDEV_AUTH_INVITE_EXPIRY_HOURS: "72"
+```
+
+Keep a copy outside the app folder: regenerating the app keeps only `data/`, `logs/` and `secrets/`. On a server
+deployed with `npdev host deploy`, an override file marked `managed by npdev host deploy` is rewritten on every deploy:
+delete that comment line when you add your own settings, so the file counts as yours.
 
 ## Persistence capability binding (checked at boot)
 
@@ -305,6 +467,17 @@ platform's identity pack has had since LNCH-4. A stale copy refuses to boot with
 platform's current pack, or update a locally-committed copy to match) — instead of surfacing later as an
 unrelated-looking auth failure. An app that doesn't use the identity pack at all has no `identity::User`
 concept and skips this check entirely.
+
+## Environment variables of the `npdev` command line
+
+Read by the tools on your machine, not by the running app.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NPDEV_PACK_CACHE_ROOT` | `~/.npdev/packs` | Folder where downloaded remote packs are cached (used by the CLI and by generation). |
+| `NPDEV_VAULT_PATH` | `%APPDATA%\NPDev\providers.vault.json`; without `APPDATA`, the same file under `$XDG_CONFIG_HOME/NPDev` or `~/.config/NPDev` | Key-store file of `npdev providers`. |
+| `NPDEV_AI_API_KEY` | unset | Key sent as a Bearer token by `npdev ai generate-routine --provider http`; `--api-key` wins. |
+| `NPDEV_LANG` | unset | A value starting with `pt` makes `npdev host guide` Portuguese; `--lang en\|pt` wins. `en` here does not force English when `LC_ALL`, `LANG` or the system locale is Portuguese (use `--lang en`). |
 
 ## Where these come from
 
