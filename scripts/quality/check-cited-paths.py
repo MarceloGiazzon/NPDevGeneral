@@ -9,8 +9,8 @@ Exit 0 = every cited path resolves and the plan-reference count is at its ceilin
 
 SECOND RULE: THE PLAN-REFERENCE RATCHET (2026-12-22)
     Plan documents left the repository, but nothing stopped code and docs from citing new ones by file name.
-    This counts every plan-document file name in the files git would commit (tracked, plus new ones not
-    ignored; `ledger/` excluded, it records history) and compares the count with a frozen ceiling in the
+    This counts every plan-document file name in the files of the git index (committed or staged; `ledger/`
+    excluded, it records history) and compares the count with a frozen ceiling in the
     policy file. Above the ceiling: a new reference was added. Below it: lower the ceiling to the printed
     number in the same commit, so it can only go down. Pattern, excluded prefixes and ceiling are data:
     `planReferenceRatchet` in cited-path-exemptions.json.
@@ -153,9 +153,11 @@ def load_ratchet(path: Path) -> dict | None:
 
 
 def repo_files(repo: Path) -> list[str] | None:
-    """Every file git would commit: tracked, plus untracked and not ignored. None when git cannot say."""
-    done = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                          capture_output=True)
+    """The files of the git index: the same set on every machine. None when git cannot say.
+
+    Untracked files stay out on purpose: CI builds into `<workspace>/Build`, which `**/build/` ignores on
+    Windows and not on Linux, so counting them counted generated copies there."""
+    done = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--cached"], capture_output=True)
     if done.returncode != 0:
         return None
     return sorted({name for name in done.stdout.decode("utf-8", errors="replace").split("\0") if name})
