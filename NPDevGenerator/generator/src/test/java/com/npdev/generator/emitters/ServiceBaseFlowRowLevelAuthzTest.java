@@ -136,6 +136,8 @@ class ServiceBaseFlowRowLevelAuthzTest {
 
         String generated = Files.readString(out.resolve("src/main/java/com/npdev/generated/services/TicketServiceBase.java"));
 
+        // A field rule the flow's own write breaks answers 422 (the shared advice), not the generic flow failure.
+        assertTrue(generated.contains("throw new ConceptGatewaySemanticException(\"CONCEPT_FIELD_CONSTRAINT\","), generated);
         assertTrue(generated.contains("authorizeCreateFlowWithConceptGateway(\"Ticket\", generatedId, createPayload);"),
                 "the row-level/semantic gateway check must still be emitted for a flow-backed concept "
                         + "(REG-120: as the validate-only authorizeCreateFlowWithConceptGateway, not the "

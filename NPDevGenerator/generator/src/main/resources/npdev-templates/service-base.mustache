@@ -1032,6 +1032,13 @@ public class {{entityName}}ServiceBase {
                 }
             }
         }
+        // A value the flow itself computed and the field rules refused is the request's 422, as on a plain write.
+        String error = result == null ? "" : String.valueOf(result.getError());
+        int refused = error.indexOf("CONCEPT_FIELD_CONSTRAINT: ");
+        if (result != null && result.getStatus() != ExecutionStatus.OK && refused >= 0) {
+            throw new ConceptGatewaySemanticException("CONCEPT_FIELD_CONSTRAINT",
+                    error.substring(refused + "CONCEPT_FIELD_CONSTRAINT: ".length()));
+        }
         if (result == null || result.getStatus() != ExecutionStatus.OK) {
             throw new IllegalStateException("Flow \"" + flowName + "\" for {{conceptName}} did not complete successfully: "
                     + (result == null ? "null result" : result.getStatus() + " " + result.getError()));
