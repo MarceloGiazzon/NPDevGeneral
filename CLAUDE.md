@@ -104,8 +104,8 @@ it never enters the context.
   `scripts/policy/markdown-read-exemptions.json`: exactly **6 exemptions**, all markdown *linters*, pinned by
   `frozenCount: 6` (the ceiling only ratchets down). **A 7th exemption is an owner decision** — invert the read
   into structured data instead.
-- **Source-of-truth layers:** (1) this repo = platform code/scripts/schemas; (2) `D:\WorkSpace\NPDev\AppGen\apps`
-  = app *definitions* only (not a git repo); (3) `Build` = ephemeral. You may edit layer 2/3 for speed, but
+- **Source-of-truth layers:** (1) this repo = platform code/scripts/schemas; (2) `D:\WorkSpace\NPDev\Definitions`
+  = definitions only (`AppGen\apps`, `PackWorkshop`), its own private git repo, `main` only; (3) `Build` = ephemeral. You may edit layer 2/3 for speed, but
   propagate any code/script change back to layer 1.
 
 ## Module map
@@ -171,7 +171,7 @@ copy keeps its `canonicalSchema`/`deprecated` provenance lines; compare semantic
   `ledger/session-state/`, never a prose status file.
 - **After changing kernel/adapter Java, restage jars before regenerating an app:**
   `scripts/runtimehost/sync-runtimehost-libs.ps1 -BuildLocalJars` (or `scripts/appgen/Rebuild-And-Restage.ps1`,
-  skill `rebuild-app`). `AppGen\generator-runtime\current` is not auto-synced — see the recipe.
+  skill `rebuild-app`). `Definitions\AppGen\generator-runtime\current` is not auto-synced — see the recipe.
 - **NEVER resolve the repo root by its directory NAME, and never hardcode `D:\WorkSpace\...` as a default**
   (REG-144; GitHub checks the repo out as `NPDevGeneral`). Identify the root by its CONTENTS (the directory holding
   `NPDevContract` + `NPDevGenerator` + `NPDevKernel`), or use `$PSScriptRoot` arithmetic / call

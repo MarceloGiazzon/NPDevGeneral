@@ -27,7 +27,7 @@ Package roots are `com.npdev.dsl.v1`, `com.npdev.generator`, `com.npdev.kernel` 
 settings files, and RuntimeHost consumes staged jars rather than project dependencies.
 
 **Three layers of truth.** The repository holds the platform: code, scripts, schemas. App definitions
-live outside it (`AppGen/apps`, not a git repository). Build output lives in the Build root, which is
+live outside it (`Definitions/AppGen/apps`, a separate private git repository). Build output lives in the Build root, which is
 disposable. You may edit the outer layers for speed, but any change to code or scripts must land back in
 the repository. Evidence and scratch go beside the repository, never in it.
 

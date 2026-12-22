@@ -555,7 +555,7 @@ using `createConcept` + `callProcedure`) and all three `*Procedure` procedures w
 
 ## Methodology
 
-`python <scratchpad>/helpers/classify-screens.py --apps-root D:/WorkSpace/NPDev/AppGen/apps --format md`
+`python <scratchpad>/helpers/classify-screens.py --apps-root D:/WorkSpace/NPDev/Definitions/AppGen/apps --format md`
 — walks every `web/*.html` under the apps root (also checked `NPDevSamples` separately: zero
 hand-written `web/` folders found there), scores nine regex signal families per file (visualisation,
 table, form, flow-invocation, wizard, editable-grid, auth, admin, report/export), classifies by a

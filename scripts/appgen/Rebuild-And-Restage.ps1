@@ -49,7 +49,7 @@
     has loaded, it does not (and cannot) prove the other 29 corpus models still build.
 
 .EXAMPLE
-    pwsh -File scripts/appgen/Rebuild-And-Restage.ps1 -AppFolder D:\WorkSpace\NPDev\AppGen\apps\wmsoffice
+    pwsh -File scripts/appgen/Rebuild-And-Restage.ps1 -AppFolder D:\WorkSpace\NPDev\Definitions\AppGen\apps\wmsoffice
 
 .EXAMPLE
     # generator-only change: skip the libs restage
@@ -72,7 +72,7 @@ param(
     [string]$AppFolder,
     # OPS-7 (REG-144): empty = resolved below -- RuntimeHostLibsDir via Get-NPDevRuntimeHostLibsDir,
     # BuildRoot via Get-NPDevBuildRoot + 'generated-finalapps', GeneratorRuntimeRoot as the repo's
-    # sibling <repo-parent>\AppGen\generator-runtime. Never a drive letter.
+    # sibling <repo-parent>\Definitions\AppGen\generator-runtime. Never a drive letter.
     [string]$RuntimeHostLibsDir = '',
     [string]$GeneratorRuntimeRoot = '',
     [string]$BuildRoot = '',
@@ -103,7 +103,8 @@ if ([string]::IsNullOrWhiteSpace($BuildRoot) -or [string]::IsNullOrWhiteSpace($R
     if ([string]::IsNullOrWhiteSpace($RuntimeHostLibsDir)) { $RuntimeHostLibsDir = $sharedRoots.Libs }
 }
 if ([string]::IsNullOrWhiteSpace($GeneratorRuntimeRoot)) {
-    $GeneratorRuntimeRoot = Join-Path (Split-Path -Parent $repoRoot) 'AppGen\generator-runtime'
+    $appGenRoot = & { . (Join-Path $repoRoot 'scripts\npdev-common.ps1'); Get-NPDevDefinitionDir $repoRoot 'AppGen' }
+    $GeneratorRuntimeRoot = Join-Path $appGenRoot 'generator-runtime'
 }
 
 function Write-Stage { param([string]$m) Write-Host "==> $m" -ForegroundColor Cyan }

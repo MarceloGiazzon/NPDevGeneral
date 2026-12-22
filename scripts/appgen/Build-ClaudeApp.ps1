@@ -38,8 +38,8 @@
 [CmdletBinding()]
 param(
   # XPLAT-2a / REG-144: empty = resolved below from the repo layout and the shared helpers, never from
-  # a drive letter. AppFolder -> <repo-parent>\AppGen\apps\_official\Claude; RuntimeCurrent ->
-  # <repo-parent>\AppGen\generator-runtime\current; OutRoot -> <Get-NPDevBuildRoot>\generated-finalapps\
+  # a drive letter. AppFolder -> <repo-parent>\Definitions\AppGen\apps\_official\Claude; RuntimeCurrent ->
+  # <repo-parent>\Definitions\AppGen\generator-runtime\current; OutRoot -> <Get-NPDevBuildRoot>\generated-finalapps\
   # claude-support-desk; RuntimeHostLibsDir -> Get-NPDevRuntimeHostLibsDir. On the author's machine
   # (repo at D:\WorkSpace\NPDev\NPDev_General) these are the same paths the old literals named.
   [string]$AppFolder = '',
@@ -71,7 +71,7 @@ if ([string]::IsNullOrWhiteSpace($OutRoot) -or [string]::IsNullOrWhiteSpace($Run
   if ([string]::IsNullOrWhiteSpace($OutRoot)) { $OutRoot = Join-Path (Join-Path $sharedRoots.Build 'generated-finalapps') 'claude-support-desk' }
   if ([string]::IsNullOrWhiteSpace($RuntimeHostLibsDir)) { $RuntimeHostLibsDir = $sharedRoots.Libs }
 }
-$appGenRoot = Join-Path (Split-Path -Parent $ProductRepo) 'AppGen'
+$appGenRoot = & { . (Join-Path $ProductRepo 'scripts\npdev-common.ps1'); Get-NPDevDefinitionDir $ProductRepo 'AppGen' }
 if ([string]::IsNullOrWhiteSpace($AppFolder)) { $AppFolder = Join-Path (Join-Path (Join-Path $appGenRoot 'apps') '_official') 'Claude' }
 if ([string]::IsNullOrWhiteSpace($RuntimeCurrent)) { $RuntimeCurrent = Join-Path (Join-Path $appGenRoot 'generator-runtime') 'current' }
 

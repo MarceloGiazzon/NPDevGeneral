@@ -19,14 +19,14 @@
 
 .EXAMPLE
   .\Build-AppGenApp.ps1 -App Pigmentampa
-  .\Build-AppGenApp.ps1 -App 'D:\WorkSpace\NPDev\AppGen\apps\_official\Pigmentampa'
+  .\Build-AppGenApp.ps1 -App 'D:\WorkSpace\NPDev\Definitions\AppGen\apps\_official\Pigmentampa'
   .\Build-AppGenApp.ps1 -App Claude -GenerateOnly
 #>
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)]
   [string]$App,
-  # XPLAT-2a / REG-144: empty = <repo-parent>\AppGen\apps, derived from this script's location
+  # XPLAT-2a / REG-144: empty = <repo-parent>\Definitions\AppGen\apps, derived from this script's location
   # (it lives at <repo>/scripts/appgen/), never from a drive letter.
   [string]$AppsRoot = '',
   [switch]$GenerateOnly,
@@ -37,7 +37,8 @@ $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($AppsRoot)) {
   $productRepo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-  $AppsRoot = Join-Path (Join-Path (Split-Path -Parent $productRepo) 'AppGen') 'apps'
+  $appGenRoot = & { . (Join-Path $productRepo 'scripts\npdev-common.ps1'); Get-NPDevDefinitionDir $productRepo 'AppGen' }
+  $AppsRoot = Join-Path $appGenRoot 'apps'
 }
 
 # -App may be a full path to the app folder, or a short name resolved under -AppsRoot

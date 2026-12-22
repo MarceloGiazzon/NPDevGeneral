@@ -51,7 +51,7 @@
   "sourceRefs": [
     "docs/SCHEMA_EVOLUTION.md",
     "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/SchemaLifecycleExecutor.java",
-    "<NPDevWorkspace>\\AppGen\\apps\\APP_DEFINITION_FORMAT.md",
+    "<NPDevWorkspace>\\Definitions\\AppGen\\apps\\APP_DEFINITION_FORMAT.md",
     "<NPDevWorkspace>\\NPDev_General__OutsideRepo\\lnch1-evidence\\phase-7.md",
     "<NPDevWorkspace>\\NPDev_General__OutsideRepo\\lnch1-evidence\\closeout-C1.md"
   ],

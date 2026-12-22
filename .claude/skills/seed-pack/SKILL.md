@@ -5,7 +5,7 @@ description: Seed, refresh, redraft or audit a pack's demo/ (or a sample-app / s
 
 # Seed a pack with Mockuper, without wasting tokens or quota
 
-Everything about one pack's seed lands in `PackWorkshop/seed-ledger.jsonl`; the triage comes from `seed-audit`
+Everything about one pack's seed lands in `Definitions/PackWorkshop/seed-ledger.jsonl`; the triage comes from `seed-audit`
 (no app, no AI, no network). **One call gives both plus the running jobs:**
 
 ```bash

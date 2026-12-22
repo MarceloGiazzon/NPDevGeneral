@@ -53,6 +53,9 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "NPDevCli"))
+from npdev_definitions import definition_dir  # noqa: E402
+
 SCHEMA = "NPDevContract/schemas/config.schema.json"
 
 
@@ -128,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=None)
     parser.add_argument("--appgen", default=None,
                         help="External AppGen apps directory (layer 2). Defaults to "
-                             "$NPDEV_APPGEN_APPS, then <build-root sibling>/AppGen/apps if present.")
+                             "$NPDEV_APPGEN_APPS, then Definitions/AppGen/apps beside the repo if present.")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -143,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         # Layer 2 lives OUTSIDE the repo and is not a git repo, so CI never has it. Look one level up
         # from the repo root -- by CONTENTS, never by assuming a drive letter (REG-144's rule applies
         # to every path in this repo, not just the build root).
-        sibling = root.parent / "AppGen" / "apps"
+        sibling = definition_dir(root.parent, "AppGen") / "apps"
         if sibling.is_dir():
             appgen = sibling
 

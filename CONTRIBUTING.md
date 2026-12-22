@@ -174,7 +174,7 @@ Re-run the screen classifier and refresh `docs/SCREEN_TAXONOMY.md`'s per-screen 
 `docs/archive/FRONTEND_STRATEGY_PLAN.md`):
 
 ```
-python <scratchpad>/helpers/classify-screens.py --apps-root D:/WorkSpace/NPDev/AppGen/apps --format md
+python <scratchpad>/helpers/classify-screens.py --apps-root D:/WorkSpace/NPDev/Definitions/AppGen/apps --format md
 ```
 
 **Trigger:** a hand-written screen *class* only earns a new NPDev primitive once it reaches

@@ -28,7 +28,7 @@
 
 .EXAMPLE
   & 'D:\WorkSpace\NPDev\NPDev_General\scripts\appgen\New-AppTreePage.ps1' `
-    -AppFolder 'D:\WorkSpace\NPDev\AppGen\apps\_official\WmsOffice' `
+    -AppFolder 'D:\WorkSpace\NPDev\Definitions\AppGen\apps\_official\WmsOffice' `
     -StaticDir 'D:\WorkSpace\NPDev\Build\generated-finalapps\WmsOffice\App\src\main\resources\static'
 #>
 [CmdletBinding()]

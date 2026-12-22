@@ -29,21 +29,14 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "NPDevCli"))
+from npdev_definitions import appgen_apps  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = REPO_ROOT / "scripts" / "policy" / "technology-neutral-model-policy.json"
 
 
-def _default_appgen_root() -> Path:
-    """Layer 2 (app definitions) lives OUTSIDE the repo and is not a git repo (REG-144: by
-    CONTENTS, never a hardcoded drive letter)."""
-    import os
-    from_env = os.environ.get("NPDEV_APPGEN_APPS")
-    if from_env:
-        return Path(from_env).expanduser().resolve()
-    return REPO_ROOT.parent / "AppGen" / "apps"
-
-
-DEFAULT_APPGEN_ROOT = _default_appgen_root()
+DEFAULT_APPGEN_ROOT = appgen_apps(REPO_ROOT)
 DEFAULT_SAMPLES_ROOT = REPO_ROOT / "NPDevSamples"
 
 

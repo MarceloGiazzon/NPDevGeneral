@@ -636,6 +636,19 @@ function Get-NPDevBuildRoot([string]$WorkspaceRoot) {
     return Normalize-NPDevPath (Join-Path $workspace.Parent.FullName "Build")
 }
 
+# Definitions (layer 2: AppGen, PackWorkshop) live outside this repo in <workspace>\Definitions\<name>, a git
+# repository of their own; <workspace> is the folder holding this checkout. A workspace that was not moved yet still
+# answers <workspace>\<name>. The Python twin is NPDevCli/npdev_definitions.py.
+function Get-NPDevDefinitionDir([string]$WorkspaceRoot, [string]$Name) {
+    $parent = Split-Path -Parent (Normalize-NPDevPath $WorkspaceRoot)
+    $moved = Join-Path (Join-Path $parent 'Definitions') $Name
+    $flat = Join-Path $parent $Name
+    if (-not (Test-Path -LiteralPath $moved -PathType Container) -and (Test-Path -LiteralPath $flat -PathType Container)) {
+        return $flat
+    }
+    return $moved
+}
+
 # CI-flake fix (2026-11-08): the Gradle wrapper downloads its distribution once per GRADLE_USER_HOME,
 # and Invoke-NPDevCommandStreaming points that at <local cache>\gradle -- NOT the ~/.gradle the CI
 # workflows cache -- so every CI run fetched gradle-9.5.1-bin.zip from scratch. One HTTP 504 from the

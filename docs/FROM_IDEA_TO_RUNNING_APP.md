@@ -150,7 +150,7 @@ Each stage fails in its own way, and the fix is almost always in that stage.
 - **FinalApp.** The generated, runnable Spring Boot application.
 - **RuntimeHost.** NPDev's Spring Boot template: the part of every FinalApp that handles login, the
   control panel, metadata and the generic routes. It is copied into each app, so the app is self-contained.
-- **AppGen.** The folder workflow the reference apps use: definitions under `AppGen/apps`, built with
+- **AppGen.** The folder workflow the reference apps use: definitions under `Definitions/AppGen/apps`, built with
   PowerShell scripts instead of the `npdev` CLI.
 - **Build root.** The disposable directory where generated apps and other build output go.
 - **Super User key.** The key the app writes to `SUPER_USER_KEY.txt` on first start; it signs you in to

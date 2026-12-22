@@ -133,7 +133,7 @@ function Get-ForbiddenTokens([string]$Root) {
     try { $raw.Add((Get-NPDevBuildRoot $Root)) } catch { }       # where build output goes
     try { $raw.Add((Get-NPDevRuntimeHostLibsDir $Root)) } catch { }
     $raw.Add((Split-Path -Parent $Root))                        # the workspace parent (D:\WorkSpace\NPDev)
-    $raw.Add((Join-Path (Split-Path -Parent $Root) "AppGen"))
+    $raw.Add((Get-NPDevDefinitionDir $Root "AppGen"))
     if ($env:USERPROFILE) { $raw.Add($env:USERPROFILE) }
     $raw.Add("D:\WorkSpace")                                    # belt-and-braces: the known author token
 
@@ -362,7 +362,7 @@ if ([string]::IsNullOrWhiteSpace($outRoot)) {
 
 # --- vacuous-pass guard 1: the output root must genuinely be out of ancestry. -------------
 $outFull = [System.IO.Path]::GetFullPath($outRoot)
-$appGenRoot = Join-Path (Split-Path -Parent $WorkspaceRoot) "AppGen"
+$appGenRoot = Get-NPDevDefinitionDir $WorkspaceRoot "AppGen"
 foreach ($ancestor in @($WorkspaceRoot, $appGenRoot)) {
     if ($outFull.StartsWith($ancestor, [System.StringComparison]::OrdinalIgnoreCase)) {
         Write-Error "REFUSING TO RUN: output root '$outFull' is inside '$ancestor'. This check is meaningless in-ancestry."

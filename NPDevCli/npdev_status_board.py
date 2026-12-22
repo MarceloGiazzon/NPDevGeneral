@@ -542,20 +542,20 @@ def add_arguments(sub) -> None:
                                              "(written by a script from the workshop files; no AI).")
     sb.add_argument("--root", default=None, help="workshop root")
     sb.add_argument("--out", default=None, help="output folder (default: <Build root>/pack-status)")
-    sb.add_argument("--sample-apps", default=None, help="the SampleApps folder (default: beside the workshop root)")
-    sb.add_argument("--solution-apps", default=None, help="the SolutionApps folder (default: beside the workshop root)")
-    sb.add_argument("--npr", default=None, help="the NPR clone's packs folder (default: NPR/packs beside the workshop root)")
+    sb.add_argument("--sample-apps", default=None, help="the SampleApps folder (default: beside the repo)")
+    sb.add_argument("--solution-apps", default=None, help="the SolutionApps folder (default: beside the repo)")
+    sb.add_argument("--npr", default=None, help="the NPR clone's packs folder (default: NPR/packs beside the repo)")
     sb.add_argument("--local-links", action="store_true", help="add file:// links to the evidence (they only work on this machine)")
     sb.add_argument("--json", action="store_true", help="print the data instead of the one-line summary")
 
 
 def main(cli, args, command: str) -> int:
     import npdev_pack_workshop as ws
+    from npdev_definitions import workspace_sibling
     root = ws.workshop_root(cli, args.root)
-    side = root.parent
-    sample = Path(args.sample_apps) if args.sample_apps else side / "SampleApps"
-    solution = Path(args.solution_apps) if args.solution_apps else side / "SolutionApps"
-    npr = Path(args.npr) if args.npr else side / "NPR" / "packs"
+    sample = Path(args.sample_apps) if args.sample_apps else workspace_sibling(root, "SampleApps")
+    solution = Path(args.solution_apps) if args.solution_apps else workspace_sibling(root, "SolutionApps")
+    npr = Path(args.npr) if args.npr else workspace_sibling(root, "NPR") / "packs"
     out = Path(args.out) if args.out else ws._build_root(cli) / OUT_NAME
     data = collect(root, ws._repo_root(), sample, solution, npr, local_links=args.local_links)
     out.mkdir(parents=True, exist_ok=True)

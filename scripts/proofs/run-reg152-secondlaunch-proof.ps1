@@ -42,7 +42,8 @@ if ([string]::IsNullOrWhiteSpace($WorkspaceRoot)) {
   $WorkspaceRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 }
 if ([string]::IsNullOrWhiteSpace($AppFolder)) {
-  $AppFolder = Join-Path (Split-Path -Parent $WorkspaceRoot) 'AppGen\apps\simple-product-h2local'
+  $appGenRoot = & { . (Join-Path $WorkspaceRoot 'scripts\npdev-common.ps1'); Get-NPDevDefinitionDir $WorkspaceRoot 'AppGen' }
+  $AppFolder = Join-Path $appGenRoot 'apps\simple-product-h2local'
 }
 if ([string]::IsNullOrWhiteSpace($BuildRoot)) {
   $BuildRoot = Join-Path (Split-Path -Parent $WorkspaceRoot) 'Build\generated-finalapps'

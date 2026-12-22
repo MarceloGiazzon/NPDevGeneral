@@ -5,7 +5,7 @@ This file holds INGEST (P6-T2) and TEST (P6-T3: ladder rungs 1-3, rung 4 recorde
 and `promote` land in later tasks and share this layout.
 
 The workshop is layer 2 (definitions), like AppGen/apps: OUTSIDE the repo. Root = `--root`, else $NPDEV_PACK_WORKSHOP,
-else a `PackWorkshop` folder next to the Build root. Never a hardcoded drive.
+else `Definitions/PackWorkshop` next to the Build root. Never a hardcoded drive.
 
     <root>/inbox/<sha12>__<zip name>              immutable copy of every accepted delivery (duplicates found by hash)
     <root>/packs/<area>/<packId>/<version>/       pack.json, handoff.json, example-model.json, probes/*.json
@@ -41,6 +41,8 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from npdev_definitions import definition_dir
+
 ENV_ROOT = "NPDEV_PACK_WORKSHOP"
 MAX_FILES = 500
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -70,7 +72,7 @@ def workshop_root(cli, override: str | None = None) -> Path:
     env = os.environ.get(ENV_ROOT)
     if env and env.strip():
         return Path(env).expanduser().resolve()
-    return _build_root(cli).parent / "PackWorkshop"
+    return definition_dir(_build_root(cli).parent, "PackWorkshop")
 
 
 def _load_schema(name: str) -> dict:
@@ -1678,11 +1680,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     ingest.add_argument("--downloads-dir", default=None, help="Downloads folder to sweep (default: the user's Downloads)")
     ingest.add_argument("--legacy", default=None, metavar="BATCH_ID",
                         help="take a delivery that has no batch.json, as this batch id (e.g. w1-modules)")
-    ingest.add_argument("--root", default=None, help=f"workshop root (default: ${ENV_ROOT}, else PackWorkshop next to the Build root)")
+    ingest.add_argument("--root", default=None, help=f"workshop root (default: ${ENV_ROOT}, else Definitions/PackWorkshop next to the Build root)")
     ingest.add_argument("--json", action="store_true")
     test = sub.add_parser("test", help="Run the status ladder (valid, composes, secure) on one workshop pack; writes runs/.../verdict.json.")
     test.add_argument("pack", help="<packId> or <packId>@<version> (default: the highest version in the workshop)")
-    test.add_argument("--root", default=None, help=f"workshop root (default: ${ENV_ROOT}, else PackWorkshop next to the Build root)")
+    test.add_argument("--root", default=None, help=f"workshop root (default: ${ENV_ROOT}, else Definitions/PackWorkshop next to the Build root)")
     test.add_argument("--screens", action="store_true",
                       help="also photograph the booted consumer, one pass per identity (needs node and the ScrapForAI engine; "
                            "writes <run>/screens/gallery.html; 'browsed' needs the pack to be 'probed' first)")

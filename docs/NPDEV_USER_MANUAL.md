@@ -9,7 +9,7 @@
 > CLI** (`npdev setup`, `npdev init ../my-app`, `npdev dev`) needs Java and Python but no
 > PowerShell, and is the quickest start (see `README.md` and `docs/YOUR_FIRST_APP.md`).
 > **NPDev Manager** does the same from a window, with no terminal (see `docs/MANAGER.md`).
-> This manual documents the third, the **AppGen folder workflow** (`AppGen\apps\<YourApp>\`,
+> This manual documents the third, the **AppGen folder workflow** (`Definitions\AppGen\apps\<YourApp>\`,
 > PowerShell scripts), which the reference apps below use. The `model.json` you write in §5.3
 > and §6 is the same on all three paths.
 
@@ -74,7 +74,8 @@ author, actually work day to day.
 │                              (This is also where the build/run *scripts* live —
 │                              scripts/appgen/ — because scripts are "engine", not "app".)
 │
-├── AppGen\apps\<YourApp>\  <- YOUR WORK. Every app you build lives here as a folder with
+├── Definitions\AppGen\apps\<YourApp>\
+│                           <- YOUR WORK. Every app you build lives here as a folder with
 │                              a `definition\` subfolder full of JSON (+ optional Java/HTML).
 │                              This is the ONLY thing you need to back up / version-control
 │                              to be able to rebuild your app from scratch.
@@ -82,13 +83,13 @@ author, actually work day to day.
 └── Build\                  <- DISPOSABLE OUTPUT. Everything the generator produces:
     └── generated-finalapps\<yourapp>\   compiled code, the runnable .jar, log files,
                                           database files. Safe to delete at any time —
-                                          it gets rebuilt from AppGen\apps\<YourApp> on
+                                          it gets rebuilt from Definitions\AppGen\apps\<YourApp> on
                                           the next build.
 ```
 
 **Rule of thumb:** if a file lives under `Build\`, never edit it by hand — your edit will be
 silently thrown away next time you regenerate. If you want to change how your app behaves,
-edit the JSON under `AppGen\apps\<YourApp>\definition\` and regenerate.
+edit the JSON under `Definitions\AppGen\apps\<YourApp>\definition\` and regenerate.
 
 ---
 
@@ -138,7 +139,7 @@ $ops = './Build\generated-finalapps\<yourapp>\_ops'
 & "$ops\Stop-App.ps1"
 ```
 
-`-App` accepts either a short name (resolved under `AppGen\apps\`, and one level of `AppGen\apps\_official\` too, which is why `-App Claude` works) or a full path. Nothing
+`-App` accepts either a short name (resolved under `Definitions\AppGen\apps\`, and one level of `Definitions\AppGen\apps\_official\` too, which is why `-App Claude` works) or a full path. Nothing
 about steps 2–5 changes between a one-concept toy app and a full showcase app — the
 *complexity lives entirely in your JSON*, not in the commands.
 
@@ -162,10 +163,10 @@ Output is always written to `./Build\generated-finalapps\<scenario.name>`
 
 ## 5. Anatomy of an app definition
 
-Every app you author is one folder under `AppGen\apps\<YourAppName>\`:
+Every app you author is one folder under `Definitions\AppGen\apps\<YourAppName>\`:
 
 ```
-AppGen\apps\<YourAppName>\
+Definitions\AppGen\apps\<YourAppName>\
 ├── definition\
 │   ├── config.json           REQUIRED. App identity, port, database mode, runtime knobs.
 │   ├── model.json             REQUIRED. The actual app: concepts, flows, rules, panels...
@@ -337,7 +338,7 @@ The `schemaLifecycle` block above is the **recommended default for new apps**: a
 renames, safe type widenings and NOT NULL relaxations still apply automatically on boot, while
 anything that destroys data requires an explicit, itemized acknowledgment token. All four fields are
 required, but `destructiveRecreateConfirmation` only means anything under
-`DropAndRecreateOnStructureChange` — leave it `""` here. `AppGen\apps\simple-user-registry-h2local`
+`DropAndRecreateOnStructureChange` — leave it `""` here. `Definitions\AppGen\apps\simple-user-registry-h2local`
 is a worked example you can copy.
 
 The older `"strategy": "DropAndRecreateOnStructureChange"` + `"allowDestructiveRecreate": true`
@@ -345,7 +346,7 @@ pairing pre-authorizes **column** drops and type narrowings once, at authoring t
 deprecated — see `docs/SCHEMA_EVOLUTION.md`. It never authorizes a whole-table destruction: dropping
 a concept, or applying a diff that cannot be executed item by item, requires the token regardless.
 **Most definitions shipped in this repo now use this recommended posture** (58 of the 71 `db.definition*.json` files under
-`NPDevSamples` and `AppGen\apps` at the 2026-11-08 count; 10 are throwaway `Ephemeral` apps and 3 still use the deprecated `DropAndRecreateOnStructureChange`). Apps that still
+`NPDevSamples` and `Definitions\AppGen\apps` at the 2026-11-08 count; 10 are throwaway `Ephemeral` apps and 3 still use the deprecated `DropAndRecreateOnStructureChange`). Apps that still
 carry it say so in a `NOTICE` on every boot. Existing apps keep working unchanged.
 
 ### 5.3 `model.json` — the actual app
@@ -437,7 +438,7 @@ level is about the API only — omit that block and you'd get Level 2 for free.
 `definition\db.definition.json`: the `InMemory` block from §5.2. `runtime.springProfile`:
 `"dev,step0,trial"`.
 
-**Run it** (once you've created the folder as `AppGen\apps\notes-app\`):
+**Run it** (once you've created the folder as `Definitions\AppGen\apps\notes-app\`):
 
 ```powershell
 & "$repo\scripts\appgen\Build-AppGenApp.ps1" -App notes-app
@@ -785,16 +786,16 @@ above, just more of it at once.
 | Generation fails on `additionalProperties` | An unknown/misspelled key exists somewhere in your JSON | Every schema is strict — remove the key or check its exact spelling against §5 |
 | Builder throws "App definition not found" | `definition\` folder missing or one of `config.json`/`model.json`/`db.definition.json` missing | Recheck the required layout in §5 |
 | "Strict execution signature mismatch ... unexpected file" at boot | Something was added directly under the generated `npdev-generated\...\static` folder | Never edit generated output. Put your own static pages under your app's `web\` folder instead (§5) — they're served same-origin and are outside the signed/protected tree |
-| You edited a file under `Build\...` and it "didn't stick" | `Build\` is fully regenerated on every `Build-AppGenApp.ps1` run | Make the change in `AppGen\apps\<YourApp>\definition\` instead, then rebuild |
+| You edited a file under `Build\...` and it "didn't stick" | `Build\` is fully regenerated on every `Build-AppGenApp.ps1` run | Make the change in `Definitions\AppGen\apps\<YourApp>\definition\` instead, then rebuild |
 
 ---
 
 ## 9. Where to go deeper
 
-- `./AppGen\apps\APP_DEFINITION_FORMAT.md` — the exhaustive field-by-field
+- `./Definitions\AppGen\apps\APP_DEFINITION_FORMAT.md` — the exhaustive field-by-field
   reference for `config.json` / `db.definition.json` / `model.json`, written for whoever is
   authoring a definition (human or AI).
-- `./AppGen\apps\README.md` — the list of proven reference apps and the exact
+- `./Definitions\AppGen\apps\README.md` — the list of proven reference apps and the exact
   build commands for each.
 - `docs\architecture\NPDEV_BOX_OBJECT_TRUTH_VISION.md` — the underlying philosophy (why
   generated output is disposable, why your JSON is the only real source of truth, how NPDev

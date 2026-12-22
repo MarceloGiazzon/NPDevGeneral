@@ -383,8 +383,8 @@ CLAUDE.md in one line each. The text below is verbatim from CLAUDE.md as it stoo
   `D:\WorkSpace\NPDev\Build\runtimehost-libs` via `Get-NPDevRuntimeHostLibsDir`. Passing
   `-RuntimeHostLibsDir` explicitly still wins; prefer `scripts/appgen/Rebuild-And-Restage.ps1`,
   which threads one value through every step.
-- **`AppGen\generator-runtime\current`** (the jar cache the AppGen builders read) is not auto-synced;
-  refresh via `AppGen\generator-runtime\prepare-npdev-generator-runtime.ps1 -RuntimeRoot D:\WorkSpace\NPDev\AppGen\generator-runtime`.
+- **`Definitions\AppGen\generator-runtime\current`** (the jar cache the AppGen builders read) is not auto-synced;
+  refresh via `Definitions\AppGen\generator-runtime\prepare-npdev-generator-runtime.ps1 -RuntimeRoot D:\WorkSpace\NPDev\Definitions\AppGen\generator-runtime`.
 
 ### Repo-root resolution and what regeneration spares
 

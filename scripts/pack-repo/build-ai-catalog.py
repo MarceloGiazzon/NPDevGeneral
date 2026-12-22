@@ -385,7 +385,7 @@ def write_output(out: Path, entries: list[dict], skipped: list[dict], problems: 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--workshop", default=None, help="PackWorkshop root (default: $NPDEV_PACK_WORKSHOP, else PackWorkshop next to the Build root)")
+    ap.add_argument("--workshop", default=None, help="PackWorkshop root (default: $NPDEV_PACK_WORKSHOP, else Definitions/PackWorkshop next to the Build root)")
     ap.add_argument("--no-workshop", action="store_true", help="built-in packs only")
     ap.add_argument("--no-builtin", action="store_true", help="workshop packs only")
     ap.add_argument("--out", default=None, help="output folder (default: <Build root>/npr-catalog)")
@@ -403,12 +403,13 @@ def main(argv=None) -> int:
                 return 2
             only |= set(listed)
     from npdev_ai_common import build_root
+    from npdev_definitions import definition_dir
     out = Path(args.out) if args.out else build_root() / "npr-catalog"
     workshop = None
     if not args.no_workshop:
         import os
         env = os.environ.get("NPDEV_PACK_WORKSHOP")
-        workshop = Path(args.workshop) if args.workshop else (Path(env) if env else build_root().parent / "PackWorkshop")
+        workshop = Path(args.workshop) if args.workshop else (Path(env) if env else definition_dir(build_root().parent, "PackWorkshop"))
     entries, skipped, problems = build(workshop, not args.no_builtin, only)
     report = write_output(out, entries, skipped, problems)
     print(f"catalog: {len(entries)} pack(s), L0 {sum(tokens(e['l0']) for e in entries)} tokens -> {out / 'catalog'}")

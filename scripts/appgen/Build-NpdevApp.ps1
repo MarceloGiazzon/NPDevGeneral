@@ -36,7 +36,7 @@ param(
   # derived: they point outside the repo, into a layout that is genuinely per-machine.
   [string]$ProductRepo = '',
   # OPS-7 (REG-144): empty = resolved below from the shared helpers / repo layout, never from a
-  # drive letter. RuntimeCurrent -> <repo-parent>\AppGen\generator-runtime\current;
+  # drive letter. RuntimeCurrent -> <repo-parent>\Definitions\AppGen\generator-runtime\current;
   # BuildRoot -> <Get-NPDevBuildRoot>\generated-finalapps; RuntimeHostLibsDir ->
   # Get-NPDevRuntimeHostLibsDir (NPDEV_RUNTIMEHOST_LIBS_DIR, else <Build root>\runtimehost-libs).
   [string]$RuntimeCurrent = '',
@@ -111,7 +111,8 @@ if ([string]::IsNullOrWhiteSpace($BuildRoot) -or [string]::IsNullOrWhiteSpace($R
   if ([string]::IsNullOrWhiteSpace($RuntimeHostLibsDir)) { $RuntimeHostLibsDir = $sharedRoots.Libs }
 }
 if ([string]::IsNullOrWhiteSpace($RuntimeCurrent)) {
-  $RuntimeCurrent = Join-Path (Split-Path -Parent $ProductRepo) 'AppGen\generator-runtime\current'
+  $appGenRoot = & { . (Join-Path $ProductRepo 'scripts\npdev-common.ps1'); Get-NPDevDefinitionDir $ProductRepo 'AppGen' }
+  $RuntimeCurrent = Join-Path $appGenRoot 'generator-runtime\current'
 }
 
 function Write-Step { param([string]$m) Write-Host "[$(Get-Date -Format 'HH:mm:ss')] $m" }

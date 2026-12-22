@@ -26,7 +26,7 @@ through a spawned `pwsh -File` child process (which does not), matching CLAUDE.m
 Exit 0 (all models parse, or every failure is allowlisted with a reason + REG id), 1 otherwise.
 
     python validate-corpus.py
-    python validate-corpus.py --appgen-root D:\\WorkSpace\\NPDev\\AppGen\\apps
+    python validate-corpus.py --appgen-root D:\\WorkSpace\\NPDev\\Definitions\\AppGen\\apps
     python validate-corpus.py --json corpus-report.json
 """
 from __future__ import annotations
@@ -40,22 +40,13 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "NPDevCli"))
+from npdev_definitions import appgen_apps  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _default_appgen_root() -> Path:
-    """Layer 2 (app definitions) lives OUTSIDE the repo and is not a git repo, so CI never has it.
-    Resolve it from the environment, then as a sibling of the repo root -- by CONTENTS, never by
-    assuming a drive letter (REG-144). Same shape project_cache_dir() below already uses for the
-    build root; this constant was the one place in the file still spelling a machine path out."""
-    import os
-    from_env = os.environ.get("NPDEV_APPGEN_APPS")
-    if from_env:
-        return Path(from_env).expanduser().resolve()
-    return REPO_ROOT.parent / "AppGen" / "apps"
-
-
-DEFAULT_APPGEN_ROOT = _default_appgen_root()
+DEFAULT_APPGEN_ROOT = appgen_apps(REPO_ROOT)
 DEFAULT_SAMPLES_ROOT = REPO_ROOT / "NPDevSamples"
 ALLOWLIST_PATH = REPO_ROOT / "scripts" / "quality" / "corpus-parse-allowlist.json"
 ROLES_PATH = REPO_ROOT / "scripts" / "quality" / "corpus-roles.json"

@@ -223,7 +223,7 @@ def dry_run(app: str, root: Path, providers: str | None, override: str | None) -
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("app", help="the sample app's id, e.g. app-small-factory")
-    parser.add_argument("--root", help="workshop root (default: $NPDEV_PACK_WORKSHOP, else PackWorkshop next to the Build root)")
+    parser.add_argument("--root", help="workshop root (default: $NPDEV_PACK_WORKSHOP, else Definitions/PackWorkshop next to the Build root)")
     parser.add_argument("--providers", help="a Mockuper providers file for the dry run (default: providers.yaml of the Mockuper project; the relay's providers.relay.yaml works too)")
     parser.add_argument("--override", help="an override file to test instead of <root>/seed-overrides/<app>.json")
     parser.add_argument("--keep", action="store_true", help="keep the scratch folder (its .mockuper/runs/*/requests.jsonl is the plan)")

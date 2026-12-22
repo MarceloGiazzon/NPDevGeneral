@@ -709,10 +709,11 @@ def matrix_packs(workshop: str | None = None) -> list[dict]:
     """Where every pack the workshop ever received stands today (the highest rung of its newest test) and who delivered
     it: the outcome a pack-slice run is only the road to. [] when this machine has no workshop."""
     sys.path.insert(0, str(REPO_ROOT / "NPDevCli"))
+    import npdev_definitions  # noqa: E402
     import npdev_pack_workshop as ws  # noqa: E402 -- lazily: the matrix of apps needs none of it
     env = os.environ.get(ws.ENV_ROOT)
     root = (Path(workshop).expanduser() if workshop else Path(env).expanduser() if env and env.strip()
-            else stages.build_root().parent / "PackWorkshop")
+            else npdev_definitions.definition_dir(stages.build_root().parent, "PackWorkshop"))
     if not (root / "packs").is_dir():
         return []
     authors: dict[tuple[str, str], dict] = {}
@@ -1059,7 +1060,7 @@ def make_parser() -> argparse.ArgumentParser:
     mat.add_argument("--out-root", help="runs root (default <BuildRoot>/ai-bench)")
     mat.add_argument("--out", help="output dir (default <out-root>/_matrix)")
     mat.add_argument("--workshop", help="pack workshop root for the 'Packs built' tab "
-                                        "(default $NPDEV_PACK_WORKSHOP, else PackWorkshop next to the Build root)")
+                                        "(default $NPDEV_PACK_WORKSHOP, else Definitions/PackWorkshop next to the Build root)")
     return p
 
 

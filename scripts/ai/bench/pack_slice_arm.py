@@ -48,6 +48,7 @@ import stages  # noqa: E402
 
 REPO_ROOT = stages.REPO_ROOT
 sys.path.insert(0, str(REPO_ROOT / "NPDevCli"))
+import npdev_definitions  # noqa: E402
 import npdev_pack_slice as sl  # noqa: E402
 import npdev_pack_workshop as ws  # noqa: E402
 
@@ -57,7 +58,7 @@ MAX_TOKENS = 24000   # a pack answer is ~6-8k tokens; a thinking model spends pa
 
 def default_workshop(build_root: Path) -> Path:
     env = os.environ.get(ws.ENV_ROOT)
-    return Path(env).expanduser().resolve() if env and env.strip() else build_root.parent / "PackWorkshop"
+    return Path(env).expanduser().resolve() if env and env.strip() else npdev_definitions.definition_dir(build_root.parent, "PackWorkshop")
 
 
 def run_case(cli, workshop: Path, slice_id: str, backend, run_dir: Path, max_loops: int, tester=None,
@@ -145,7 +146,7 @@ def main(argv=None) -> int:
     ap.add_argument("--allow-paid", action="store_true")
     ap.add_argument("--slice", dest="slices", action="append", help="slice id (repeatable; default: the newest slice per pack)")
     ap.add_argument("--only", action="append", help="only the newest slice of this pack (repeatable)")
-    ap.add_argument("--workshop", help=f"workshop root (default: ${ws.ENV_ROOT}, else PackWorkshop next to the Build root)")
+    ap.add_argument("--workshop", help=f"workshop root (default: ${ws.ENV_ROOT}, else Definitions/PackWorkshop next to the Build root)")
     ap.add_argument("--max-loops", type=int, default=1, help="repair rounds after the first answer (same chat)")
     ap.add_argument("--max-tokens", type=int, default=MAX_TOKENS)
     ap.add_argument("--model-timeout", type=float, default=240.0, help="seconds for one model call")

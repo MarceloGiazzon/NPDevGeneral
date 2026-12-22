@@ -16,7 +16,7 @@ pack-composition proofs (e.g. probes/p6-satellite-extension), kept out of DSL co
 because a probe is a narrow fixture, not general DSL evidence.
 
 Corpus roots mirror check-dsl-coverage.py: the external AppGen apps directory (resolved from
-$NPDEV_APPGEN_APPS or a sibling of the repo root, normally absent on a bare CI checkout) plus
+$NPDEV_APPGEN_APPS or Definitions/AppGen/apps beside the repo, normally absent on a bare CI checkout) plus
 NPDevSamples. Output dirs, .claude worktrees, and
 storage probes (unless --probes) are excluded.
 
@@ -27,29 +27,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
-def _default_appgen_root() -> Path:
-    """Layer 2 (app definitions) lives OUTSIDE the repo and is not a git repo, so CI never has it.
-    Resolve it from the environment, then by walking up from this repo root looking for a sibling
-    AppGen/apps -- by CONTENTS, never by assuming a drive letter (REG-144)."""
-    from_env = os.environ.get("NPDEV_APPGEN_APPS")
-    if from_env:
-        return Path(from_env).expanduser().resolve()
-    here = Path(__file__).resolve()
-    for ancestor in here.parents:
-        candidate = ancestor.parent / "AppGen" / "apps"
-        if candidate.is_dir():
-            return candidate
-        if (ancestor / "NPDevContract").is_dir() and (ancestor / "NPDevKernel").is_dir():
-            # the repo root, identified by contents -- stop walking
-            return ancestor.parent / "AppGen" / "apps"
-    return Path("AppGen") / "apps"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "NPDevCli"))
+from npdev_definitions import appgen_apps  # noqa: E402
 
-
-DEFAULT_APPGEN_ROOT = _default_appgen_root()
+DEFAULT_APPGEN_ROOT = appgen_apps(Path(__file__).resolve().parents[2])
 
 
 def _packs_iter(obj: object) -> list[dict]:
