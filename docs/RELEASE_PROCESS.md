@@ -6,8 +6,7 @@ existing gate seed) and the beta0 tag-immutability rules already written into
 
 ## The process
 
-1. **Land the work.** All changes for the release are committed on `main` (the working branch since
-   2026-08-07 — see the "Merge cadence" section below), gates green (DSL/kernel/generator/
+1. **Land the work.** All changes for the release are committed on `main`, gates green (DSL/kernel/generator/
    RuntimeHost suites; `run-beta-release-gate.ps1` for anything claiming beta-release status).
 2. **Update `CHANGELOG.md`.** A new top-level entry, dated, under the version being released.
    Categorize entries (Added / Changed / Fixed / Security) — see the seed entry in
@@ -83,37 +82,12 @@ sessions after the previous installer build (F1's Java 17→17+ doctor relaxatio
 an installer built before that change would ship a UI that disagrees with what `docs/MANAGER.md`
 documents.
 
-## Merge cadence: keep `origin/main` current
+## One branch: `main`
 
-`main` is public and the default branch — it is what a clone gets, what GitHub renders, and what any
-first impression is formed from. **As of 2026-08-07 (REG-139/I2), `main` is also the sole working
-branch** — the separate `beta1-vision-spine` branch this section used to describe was deleted (both
-locally and on `origin`) after sitting 6 commits behind `main` with no further work landing on it;
-every commit had been going directly to `main` for a long time before that made it official. This
-section's history is kept because the RISK it describes is still real if a second long-lived branch
-is ever reintroduced:
-
-`main` used to only advance on an explicit merge from that separate branch, so **nothing about
-normal development kept it current on its own.** Left alone, this had silently reached 150 commits
-behind (pre-T1.6) and 71 commits behind (2026-07-29, record-surfaces plan P1) — twice,
-with nothing measuring the gap either time. With `main` itself as the working branch, this specific
-failure mode cannot recur — but the tripwire below stays wired in case a future working branch is
-ever spun off again.
-
-- **If a working branch is ever reintroduced: merge forward whenever a plan closes.** A plan closing
-  is a natural, memorable checkpoint — don't let a gap accumulate across several.
-- **Merge straight to `main`, never via a PR** (this is a solo repo — see `CLAUDE.md`): commit on the working branch,
-  `git checkout main && git merge --ff-only <branch> && git push origin main`. CI then runs on `main`, which is the first
-  *observed CI run* for changes to the gates themselves.
-- **Tag the merge** `v<version>` per the versioning scheme below. Per the beta0 tag-immutability
-  rule (step 4 above): never move a previously pushed tag to point at the new merge — supersede it
-  with the next tag.
-- **The tripwire, not the only defense:** `scripts/quality/check-record-surfaces.py`, run by the weekly paperwork
-  gate (`run-weekly-paperwork-checks.ps1`, moved out of `run-ai-knowledge-gate.ps1` by R4 Part C), WARNs above 20 commits ahead of `origin/main` and FAILs above 50. A
-  working branch is *meant* to run some commits ahead between merges — the threshold exists so a
-  second unmerged release can't again reach 71 (or 150) unnoticed, not to force a merge on every
-  commit. With `main` as the working branch this stays at 0 by construction, but the check stays
-  wired rather than removed.
+`main` is the only branch and the default one: it is what a clone gets and what GitHub renders. Commit on `main`, push
+`origin main`, and CI runs there. No working branch and no pull request (`CLAUDE.md`). Never move a pushed tag (step 4
+above): supersede it with the next one. `scripts/quality/check-record-surfaces.py` (weekly paperwork gate) warns above 20
+commits ahead of `origin/main` and fails above 50, so work cannot pile up unpushed.
 
 ## Versioning
 
