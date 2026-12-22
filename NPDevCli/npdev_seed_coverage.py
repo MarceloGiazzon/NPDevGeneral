@@ -185,7 +185,7 @@ def render(cov: dict, day: dict) -> list[str]:
 def add_arguments(sub) -> None:
     sc = sub.add_parser("seed-coverage", help="The scoreboard of the complete-seed plan: a status per pack, solution and app, from the audit "
                                               "triage, the review ledger and the seed ledger. Writes seed-quality/coverage.json.")
-    sc.add_argument("--apps-meta", default=None, help="folder with one <app>/pack.json per sample app (default: SampleApps/meta beside the repo)")
+    sc.add_argument("--apps-meta", default=None, help="folder with one <app>/pack.json per sample app (default: Definitions/SampleApps/meta)")
     sc.add_argument("--no-write", action="store_true", help="print only; do not write coverage.json and day-<date>.json")
     sc.add_argument("--json", action="store_true")
     sc.add_argument("--root", default=None, help="workshop root")

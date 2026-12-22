@@ -35,9 +35,14 @@ class DefinitionsLayoutTest(unittest.TestCase):
         with mock.patch.dict("os.environ", {d.ENV_APPGEN_APPS: str(self.workspace / "elsewhere")}):
             self.assertEqual((self.workspace / "elsewhere").resolve(), d.appgen_apps(self.workspace / "repo"))
 
-    def test_sample_apps_stay_beside_the_repo_in_both_layouts(self):
-        for workshop in (self.workspace / "Definitions" / "PackWorkshop", self.workspace / "PackWorkshop"):
+    def test_sample_apps_are_found_under_definitions_and_the_old_place_still_resolves(self):
+        workshops = (self.workspace / "Definitions" / "PackWorkshop", self.workspace / "PackWorkshop")
+        for workshop in workshops:  # not moved
             self.assertEqual(self.workspace / "SampleApps", d.workspace_sibling(workshop, "SampleApps"))
+        (self.workspace / "Definitions" / "SampleApps").mkdir(parents=True)
+        for workshop in workshops:
+            self.assertEqual(self.workspace / "Definitions" / "SampleApps", d.workspace_sibling(workshop, "SampleApps"))
+            self.assertEqual(self.workspace / "NPR", d.workspace_sibling(workshop, "NPR"))
 
 
 if __name__ == "__main__":

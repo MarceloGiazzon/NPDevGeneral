@@ -4,7 +4,12 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
-Nothing yet.
+- Seed, import, procedure and flow writes apply the same field rules as the REST API (length, pattern, check digits, range, precision, enum, date formats); a value a rule refuses answers 422.
+- CSV import reads a Windows-1252 file (what Excel writes by default in Portuguese) and says so in the dialog.
+- A failed "load sample data" message is translated like other server messages.
+- `NPDEV_LANG=en` wins over a Portuguese machine locale in the hosting guides.
+- The refusal of the old `procedures` key names the flow step that replaces each procedure step.
+- Workspace layout: the sample apps and solution apps live under `Definitions`, beside the app definitions and the pack workshop.
 
 ## [beta1.21] - 2026-12-22
 

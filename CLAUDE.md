@@ -109,7 +109,7 @@ it never enters the context.
   `frozenCount: 6` (the ceiling only ratchets down). **A 7th exemption is an owner decision** — invert the read
   into structured data instead.
 - **Source-of-truth layers:** (1) this repo = platform code/scripts/schemas; (2) `D:\WorkSpace\NPDev\Definitions`
-  = definitions only (`AppGen\apps`, `PackWorkshop`), its own private git repo, `main` only; (3) `Build` = ephemeral. You may edit layer 2/3 for speed, but
+  = definitions only (`AppGen\apps`, `PackWorkshop`, `SampleApps`, `SolutionApps`), its own private git repo, `main` only; (3) `Build` = ephemeral. You may edit layer 2/3 for speed, but
   propagate any code/script change back to layer 1.
 
 ## Module map

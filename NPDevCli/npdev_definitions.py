@@ -29,8 +29,10 @@ def appgen_apps(repo_root: Path) -> Path:
 
 
 def workspace_sibling(workshop_root: Path, name: str) -> Path:
-    """A folder that stayed in the workspace (SampleApps, SolutionApps, NPR), found from the workshop root."""
+    """A folder beside the workshop, found from the workshop root: `Definitions/<name>` when it is a definition
+    (SampleApps, SolutionApps), else `<workspace>/<name>` (NPR, or a workspace that was not moved yet)."""
     side = workshop_root.parent
     if side.name == DEFINITIONS_DIR:
         side = side.parent
-    return side / name
+    moved = side / DEFINITIONS_DIR / name
+    return moved if moved.is_dir() else side / name
