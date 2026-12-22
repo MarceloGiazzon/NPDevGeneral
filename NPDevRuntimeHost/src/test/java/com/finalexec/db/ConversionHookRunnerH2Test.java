@@ -486,7 +486,7 @@ class ConversionHookRunnerH2Test {
         // can never match, so after the refused run the marker row must be GONE. (Before the fix the
         // convert SQL committed first and only the boot was aborted, leaving the change behind.)
         // NOTE: on H2 a *DDL* statement (ADD/DROP COLUMN) auto-commits and cannot be rolled back this
-        // way -- see ConversionHookRunner's javadoc and docs/IMPACT_REPORTS.md; Postgres rolls back fully.
+        // way -- see ConversionHookRunner's javadoc and docs/reference/IMPACT_REPORTS.md; Postgres rolls back fully.
         exec("CREATE TABLE p75_verifyrollback (id BIGINT PRIMARY KEY)");
         SchemaLifecycleExecutor.SchemaManifest manifest = manifestFor(
                 "p75_verifyrollback", Map.of("id", "BIGINT", "status", "VARCHAR(20)"),

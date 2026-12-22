@@ -1,4 +1,4 @@
-# Aggregate Workbench & AutoPanels — Implementation Plan
+# Aggregate Workbench & AutoPanels — Design
 
 > **STATUS: EXECUTED.** All phases delivered 2026-07-11…2026-07-25 — P0/P1/P4/P6/P7/Polish (this
 > doc's own 2026-07-12 reconciliation, below) plus the three that were PARTIAL there: AW-P2
@@ -6,7 +6,7 @@
 > owner-descoped at the time and shipped later, `794f077f`), AW-P3 (`ff4acba` — folded `computed[]` into `recompute:`, closed the DOM-weight
 > risk), AW-P5 (`0762536` — per-state `allowedActions` gating), reconciled by `88e28a1`. Kept as the
 > authoritative design record (ADRs + phase contracts below are still the reference). **Live
-> re-verification DONE 2026-07-28** (`docs/archive/FRONTEND_STRATEGY_PLAN.md` F5-V.2): the REG-48 `delete()`
+> re-verification DONE 2026-07-28** (frontend strategy work, F5-V.2): the REG-48 `delete()`
 > reordering holds up through `AggregateRuntime.commit()`'s cascade-delete of a band row (server-side
 > confirmed, not just DOM) — 7/11 scenario steps passed live against WmsOffice's
 > `ExpedicaoWorkbench.html`/`RecebimentoWorkbench.html`, 3/11 not exercisable because WmsOffice's own
@@ -178,7 +178,7 @@ for the bespoke 20%:
 `display` ∈ `selected` (default) | `all` | `paged`. Recebimento reuses this with
 `grids: [destinos]` and `lifecycle: "RecebimentoEstagio"`.
 
-> **F5-R3 (`docs/archive/FRONTEND_STRATEGY_PLAN.md`), recorded 2026-07-28: `display` was never
+> **F5-R3, recorded 2026-07-28: `display` was never
 > implemented.** `ff4acba` found no code path reads it — the band renderer always renders in the
 > `selected` mode this doc calls the default, with no `all`/`paged` alternative anywhere in the
 > generator or runtime. It was closed without code, not deferred. Corpus-checked 2026-07-27: 0

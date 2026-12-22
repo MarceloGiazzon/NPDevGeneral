@@ -2,7 +2,7 @@
 
 ## Status
 Accepted - 2026-07-25 (same plan/execution record as ADR-0004:
-`docs/architecture/AGGREGATE_WORKBENCH_PLAN.md`, "All phases delivered 2026-07-11…2026-07-25")
+`docs/architecture/AGGREGATE_WORKBENCH_DESIGN.md`, "All phases delivered 2026-07-11…2026-07-25")
 
 ## Context
 
@@ -88,7 +88,7 @@ and the promotion path — a repeatedly hand-authored surface pattern becomes an
 - Value lands earlier and everywhere: a single-concept AutoPanel is broadly useful before the hard
   multi-level work is complete. The WMS editor becomes the top rung of a ladder every app climbs.
 - The implementation plan is re-sequenced around AutoPanel expansion (see
-  [AGGREGATE_WORKBENCH_PLAN](../architecture/AGGREGATE_WORKBENCH_PLAN.md), revised): single-concept
+  [AGGREGATE_WORKBENCH_DESIGN](../architecture/AGGREGATE_WORKBENCH_DESIGN.md), revised): single-concept
   expansion first (Selection/Detail/Transaction/Prompt), then multi-level (Sections→Bands over an
   aggregate) reusing the Workbench regions.
 - Risks: expansion defaults must be predictable and overridable, or authors lose trust; the

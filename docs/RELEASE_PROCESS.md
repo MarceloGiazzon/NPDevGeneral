@@ -22,7 +22,8 @@ existing gate seed) and the beta0 tag-immutability rules already written into
    (commit 1965ab55) -- so today this is a manual step, and nothing enforces it.
 4. **Tag.** `git tag -a v<version> -m "<one-line summary>"`, then push the tag. Per the beta0
    tag-immutability precedent: once pushed, a release tag is never force-moved or deleted — a
-   mistake gets a new patch tag, not a rewritten one.
+   mistake gets a new patch tag, not a rewritten one. `scripts/release/create-beta0-tag.ps1` is the guarded
+   tag step that was written for Beta 0 (it accepts only `-Version beta0`).
 5. **Build the artifact.** For now: the tagged commit itself *is* the artifact (self-hosted,
    source-first — see `docs/adr/ADR-0007-distribution-model.md`). A packaged MCP/CLI/knowledge-
    corpus distribution (ADR-0006's P0 slice) will get its own build/publish step here once that
@@ -94,7 +95,7 @@ is ever reintroduced:
 
 `main` used to only advance on an explicit merge from that separate branch, so **nothing about
 normal development kept it current on its own.** Left alone, this had silently reached 150 commits
-behind (pre-T1.6) and 71 commits behind (2026-07-29, `docs/RECORD_SURFACES_PLAN.md` P1) — twice,
+behind (pre-T1.6) and 71 commits behind (2026-07-29, record-surfaces plan P1) — twice,
 with nothing measuring the gap either time. With `main` itself as the working branch, this specific
 failure mode cannot recur — but the tripwire below stays wired in case a future working branch is
 ever spun off again.

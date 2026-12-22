@@ -5,7 +5,15 @@
     python check-cited-paths.py --repo <repo>
     python check-cited-paths.py --calibrate
 
-Exit 0 = every cited path resolves. Exit 1 = at least one does not. Exit 2 = bad usage.
+Exit 0 = every cited path resolves and the plan-reference count is at its ceiling. Exit 1 = not. Exit 2 = bad usage.
+
+SECOND RULE: THE PLAN-REFERENCE RATCHET (2026-12-22)
+    Plan documents left the repository, but nothing stopped code and docs from citing new ones by file name.
+    This counts every plan-document file name in the files git would commit (tracked, plus new ones not
+    ignored; `ledger/` excluded, it records history) and compares the count with a frozen ceiling in the
+    policy file. Above the ceiling: a new reference was added. Below it: lower the ceiling to the printed
+    number in the same commit, so it can only go down. Pattern, excluded prefixes and ceiling are data:
+    `planReferenceRatchet` in cited-path-exemptions.json.
 
 WHY THIS EXISTS, GIVEN check-markdown-links.py ALREADY RUNS
     That checker validates markdown LINKS -- `[text](target)`. Nobody writes a path that way in
@@ -58,6 +66,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -137,6 +146,49 @@ def check(repo: Path, exempt: dict[str, str], segment: str) -> tuple[dict[str, l
     return missing, absent_docs
 
 
+def load_ratchet(path: Path) -> dict | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8")).get("planReferenceRatchet")
+
+
+def repo_files(repo: Path) -> list[str] | None:
+    """Every file git would commit: tracked, plus untracked and not ignored. None when git cannot say."""
+    done = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                          capture_output=True)
+    if done.returncode != 0:
+        return None
+    return sorted({name for name in done.stdout.decode("utf-8", errors="replace").split("\0") if name})
+
+
+def plan_references(repo: Path, files: list[str], ratchet: dict) -> dict[str, int]:
+    """{file: how many plan-document names it cites}, text files only."""
+    pattern = re.compile(ratchet["pattern"])
+    skipped = tuple(ratchet.get("skipPrefixes", []))
+    found: dict[str, int] = {}
+    for name in files:
+        path = repo / name
+        if name.startswith(skipped) or not path.is_file():
+            continue
+        data = path.read_bytes()
+        if b"\0" in data[:8192]:
+            continue
+        hits = len(pattern.findall(data.decode("utf-8", errors="replace")))
+        if hits:
+            found[name] = hits
+    return found
+
+
+def ratchet_problem(count: int, ceiling: int) -> str | None:
+    if count > ceiling:
+        return (f"{count} references to plan documents, ceiling {ceiling}: {count - ceiling} new. A plan is working "
+                "state and lives outside the repo -- cite the ADR, the ledger id or the living document instead.")
+    if count < ceiling:
+        return (f"{count} references to plan documents, ceiling {ceiling}: set planReferenceRatchet.ceiling to "
+                f"{count} in scripts/policy/cited-path-exemptions.json (the ceiling only goes down).")
+    return None
+
+
 def calibrate() -> int:
     """Must FIRE on a doc citing a missing repo-rooted path and stay SILENT on one citing a real
     path -- the two controls differ in exactly that one variable, so a fire that is really a no-op
@@ -193,6 +245,27 @@ def calibrate() -> int:
         print(f"  [{'PASS' if fired else 'FAIL'}] check() over a synthetic repo reports the dead "
               f"citation per document ({len(absent)} of {len(DOCS)} docs absent there, as expected)")
 
+    ratchet = load_ratchet(EXEMPTIONS_FILE)
+    assert ratchet, "calibration needs planReferenceRatchet in the policy file"
+    # Built from pieces so this checker's own source is not counted by the ratchet it calibrates.
+    suffix = ".m" + "d"
+    with tempfile.TemporaryDirectory(prefix="npdev-plan-ratchet-calibrate-") as tmp:
+        tmp_repo = Path(tmp)
+        (tmp_repo / "ledger").mkdir()
+        (tmp_repo / "a.py").write_text(f"# see docs/X_PLAN{suffix} and plano-geral{suffix}\n", encoding="utf-8")
+        (tmp_repo / "b.txt").write_text(f"see docs/X_DESIGN{suffix}\n", encoding="utf-8")
+        (tmp_repo / "ledger" / "c.yml").write_text(f"ref: OLD_PLAN{suffix}\n", encoding="utf-8")
+        counted = plan_references(tmp_repo, ["a.py", "b.txt", "ledger/c.yml"], ratchet)
+        for label, passed in (
+                ("plan names count (English and Portuguese), a design name and ledger/ do not",
+                 counted == {"a.py": 2}),
+                ("one reference above the ceiling MUST fail", ratchet_problem(2, 1) is not None),
+                ("one below the ceiling MUST fail, asking to lower it", ratchet_problem(2, 3) is not None),
+                ("exactly at the ceiling MUST pass", ratchet_problem(2, 2) is None),
+        ):
+            ok = ok and passed
+            print(f"  [{'PASS' if passed else 'FAIL'}] {label}")
+
     print(f"\nCalibration {'PASSED' if ok else 'FAILED'}.")
     return 0 if ok else 1
 
@@ -214,6 +287,25 @@ def main(argv: list[str]) -> int:
     for doc in absent_docs:
         print(f"note: {doc} is not present in {repo} -- not scanned.")
 
+    ratchet_failed = False
+    ratchet = load_ratchet(Path(args.exemptions))
+    if ratchet:
+        files = repo_files(repo)
+        if files is None:
+            print(f"FAIL: git cannot list the files of {repo}; the plan-reference ratchet could not run.", file=sys.stderr)
+            ratchet_failed = True
+        else:
+            per_file = plan_references(repo, files, ratchet)
+            count = sum(per_file.values())
+            print(f"Plan-reference ratchet: {count} reference(s) in {len(per_file)} file(s), "
+                  f"ceiling {ratchet['ceiling']}.")
+            problem = ratchet_problem(count, int(ratchet["ceiling"]))
+            if problem:
+                print(f"FAIL: {problem}", file=sys.stderr)
+                if count > int(ratchet["ceiling"]):
+                    print("  Find the new one with: git diff HEAD -U0 | grep -iE \"^\\+.*(plan|plano)\"", file=sys.stderr)
+                ratchet_failed = True
+
     total = sum(len(v) for v in missing.values())
     scanned = len(DOCS) - len(absent_docs)
     print(f"Cited-path check: {scanned} document(s) scanned under {repo}, {len(exempt)} exemption(s) "
@@ -221,7 +313,7 @@ def main(argv: list[str]) -> int:
 
     if not missing:
         print("OK: every repo-rooted path cited in the entry-point documents exists.")
-        return 0
+        return 1 if ratchet_failed else 0
 
     print("\nFAIL: these documents state a path as fact and the path does not exist:", file=sys.stderr)
     for doc, paths in sorted(missing.items()):

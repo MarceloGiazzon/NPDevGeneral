@@ -169,7 +169,7 @@ of the gaps ledger — regenerate via `scripts/ai/extract_platform_status.py`, n
 (`rag-index.json`, `failure-index.json`, `capabilities.json`) that the MCP tools
 `npdev_search_examples` / `npdev_search_fix` / `npdev_check_support` consume.
 
-See `docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md`.
+See `docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING.md`.
 
 ## Nightly model-scale ladder (ledger `SCALE-1`)
 
@@ -188,6 +188,8 @@ emitted an app that did not *compile*.
 
 ## Manual verification scripts, not wired into any gate
 
+- `scripts/ci/gh-api.sh` — GitHub REST calls scoped to this one repository (list runs, read logs, dispatch a
+  workflow) with the Git Credential Manager token, which is never printed.
 - `scripts/quality/run-boundary-lock-check.ps1` — controller / deprecated-schema-alias classification
   vs. reality. Run by hand after adding a controller class.
 - `scripts/proofs/run-item20-postgres-proof.ps1` — a one-off real-Postgres repro for a specific closed

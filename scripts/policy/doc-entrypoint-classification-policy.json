@@ -53,13 +53,7 @@
       "pathPattern": "docs/archive/**/*.md",
       "classification": "historical",
       "releaseRelevant": false,
-      "reason": "docs-decoupling-2026-08-11 PLAN.md Phase 2: programme history kept for provenance, not current instructions -- a script reference inside one of these documents that no longer exists is not a release-blocking gap (run-doc-entrypoint-validation.ps1 exempts the 'historical' classification from the release-relevance check, though every document must still be classified)."
-    },
-    {
-      "pathPattern": "docs/beta/**/*.md",
-      "classification": "historical",
-      "releaseRelevant": false,
-      "reason": "docs-decoupling-2026-08-11 PLAN.md Phase 2: Beta0-era runbook material, same historical treatment as docs/archive/ -- see that entry's reason."
+      "reason": "docs/archive/ left the repository on 2026-12-22. The pattern stays because run-doc-entrypoint-validation-tests.ps1 writes a fixture there to prove that a 'historical' document may cite a script that no longer exists."
     }
   ],
   "defaultScriptClassification": {

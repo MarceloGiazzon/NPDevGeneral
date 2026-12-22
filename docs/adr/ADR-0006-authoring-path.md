@@ -60,7 +60,7 @@ low-code incumbents yet.
   The P0 slice pairs the authoring loop with automatic, real verification of what got built —
   `verify-in-browser`-style checks, not just "the model validated against the schema." The
   `npdev_check_support` capability-gate tool (already built, see `docs/ai/
-  AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md`) is exactly the right seed for "tell the author honestly
+  AI_KNOWLEDGE_LOOP_AND_TOOLING.md`) is exactly the right seed for "tell the author honestly
   what this platform can and cannot yet build," rather than silently generating something broken.
 
 ### P0 slice (what ships to make this real, not just declared)
@@ -98,7 +98,7 @@ slice item 1 above, which the run likely depends on to be practical for someone 
 access — is the concrete next step once this ADR is ratified. Recorded here as an explicit open
 item rather than silently marked done.
 
-**When someone runs this test**: use `docs/archive/programme-history/NON_AUTHOR_FRICTION_LOG_TEMPLATE.md` to structure and
+**When someone runs this test**: use `docs/maintainers/NON_AUTHOR_FRICTION_LOG_TEMPLATE.md` to structure and
 record the session — it's the concrete "how" behind this DoD's "friction log" requirement.
 
 ## Consequences

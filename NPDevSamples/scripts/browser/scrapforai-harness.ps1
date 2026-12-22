@@ -7,10 +7,9 @@
 # requests, screenshots. This catches the class of client-side rendering bugs
 # the existing HTTP-only demonstrate/verify scripts structurally cannot.
 #
-# This is the de-risking harness from the beta1 sample-based-methodology plan;
-# it is reused by every sample's demonstrate-browser.ps1.
+# Reused by every sample's demonstrate-browser.ps1.
 #
-# Key facts baked in (validated live, see the plan + handoff doc):
+# Key facts baked in (validated live):
 #  - Talk to the scraper over 127.0.0.1, NOT localhost (the server binds IPv4;
 #    Windows resolves localhost to ::1 first, so a localhost poll never connects).
 #  - The scraper enforces an SSRF allowlist: localhost targets are BLOCKED unless
@@ -22,6 +21,10 @@
 #  - The generated business UI auto-authenticates from manifest devKeyHint
 #    ("api-dev" -> super-user); routines also fill #apiKey explicitly + reload
 #    for determinism, so no credentials block is needed in a routine.
+#  - Text assertions see the RENDERED text: CSS text-transform makes an "Admin"
+#    nav header assert as "ADMIN".
+#  - A routine that assumes a particular starting state goes in its OWN
+#    subfolder: demonstrate-browser.ps1 globs the flat browser-routines/ folder.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"

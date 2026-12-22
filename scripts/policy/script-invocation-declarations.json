@@ -102,7 +102,7 @@
     },
     "scripts/ai/build_core_context.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md"
+      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING.md"
     },
     "scripts/ai/build_health_snapshot.py": {
       "invocation": "manual-runbook",
@@ -117,7 +117,7 @@
     },
     "scripts/ai/build_rag_index.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md"
+      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING.md"
     },
     "scripts/ai/build_symbol_map.py": {
       "invocation": "manual-runbook",
@@ -125,7 +125,7 @@
     },
     "scripts/ai/derive_constrained_schemas.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md"
+      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING.md"
     },
     "scripts/ai/extract_platform_status.py": {
       "invocation": "ci-gate"
@@ -135,15 +135,15 @@
     },
     "scripts/ai/npdev_ai_common.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md"
+      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING.md"
     },
     "scripts/ai/promote_candidates.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md"
+      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING.md"
     },
     "scripts/ai/run_ai_authoring_eval.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md"
+      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING.md"
     },
     "scripts/ai/run_digest.py": {
       "invocation": "manual-runbook",
@@ -208,14 +208,14 @@
     },
     "scripts/appgen/Rebuild-And-Restage.ps1": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING_PLAN.md"
+      "documentedIn": "docs/ai/AI_KNOWLEDGE_LOOP_AND_TOOLING.md"
     },
     "scripts/appgen/Update-AppMetadata.ps1": {
       "invocation": "orchestrated"
     },
     "scripts/ci/gh-api.sh": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/archive/programme-history/REG17_ONION_HARVEST_PLAN.md"
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
     },
     "scripts/docs/generate_dsl_capabilities.py": {
       "invocation": "manual-runbook",
@@ -650,18 +650,17 @@
     },
     "scripts/quality/run-ai-contract-normalizer-tests.ps1": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/cursor-ai-beta0-implementation-guide.md"
+      "documentedIn": "docs/AI_SCENARIO_DIRECTORY_CONTRACT.md"
     },
     "scripts/quality/run-ai-knowledge-gate.ps1": {
       "invocation": "ci-gate"
     },
     "scripts/quality/run-ai-rest-smoke-verifier-tests.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/cursor-ai-beta0-implementation-guide.md"
+      "invocation": "orchestrated"
     },
     "scripts/quality/run-ai-schema-validation.ps1": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/cursor-ai-beta0-implementation-guide.md"
+      "documentedIn": "docs/AI_SCENARIO_DIRECTORY_CONTRACT.md"
     },
     "scripts/quality/run-all-gates.ps1": {
       "invocation": "manual-runbook",
@@ -672,7 +671,7 @@
     },
     "scripts/quality/run-beta-release-evidence-orchestration.ps1": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/archive/programme-history/POST_REG17_CLOSURE_PLAN.md"
+      "documentedIn": "docs/maintainers/RELEASE_EVIDENCE_SOURCE_OF_TRUTH.md"
     },
     "scripts/quality/run-beta-release-gate.ps1": {
       "invocation": "manual-runbook",
@@ -699,8 +698,7 @@
       "invocation": "orchestrated"
     },
     "scripts/quality/run-doc-entrypoint-validation.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/ai-only-beta-0-runbook.md"
+      "invocation": "orchestrated"
     },
     "scripts/quality/run-docker-linux-proof-tests.ps1": {
       "invocation": "orchestrated"
@@ -731,8 +729,7 @@
       "invocation": "ci-gate"
     },
     "scripts/quality/run-expanded-beta0-evidence.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/ai-only-beta-0-scope.md"
+      "invocation": "orchestrated"
     },
     "scripts/quality/run-fast-gate.ps1": {
       "invocation": "manual-runbook",
@@ -754,8 +751,7 @@
       "invocation": "ci-gate"
     },
     "scripts/quality/run-json-schema-validator-tests.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/ai-only-beta-0-no-false-green-scope.md"
+      "invocation": "orchestrated"
     },
     "scripts/quality/run-kernel-quality-gate.ps1": {
       "invocation": "ci-gate"
@@ -773,12 +769,10 @@
       "invocation": "ci-gate"
     },
     "scripts/quality/run-report-provenance-tests.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/ai-only-beta-0-runbook.md"
+      "invocation": "orchestrated"
     },
     "scripts/quality/run-report-schema-validation.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/ai-only-beta-0-runbook.md"
+      "invocation": "orchestrated"
     },
     "scripts/quality/run-roadmap-closure-check.ps1": {
       "invocation": "ci-gate"
@@ -787,8 +781,7 @@
       "invocation": "orchestrated"
     },
     "scripts/quality/run-runtime-null-context-tests.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/cursor-ai-beta0-implementation-guide.md"
+      "invocation": "orchestrated"
     },
     "scripts/quality/run-runtime-security-consistency.ps1": {
       "invocation": "ci-gate"
@@ -803,15 +796,13 @@
       "invocation": "orchestrated"
     },
     "scripts/quality/run-runtimehost-staged-jar-preflight.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/ai-only-beta-0-runbook.md"
+      "invocation": "orchestrated"
     },
     "scripts/quality/run-sample-diagnostics-audit.ps1": {
       "invocation": "ci-gate"
     },
     "scripts/quality/run-sample-matrix-tests.ps1": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/archive/programme-history/FINAL_OPEN_ITEMS_PLAN.md"
+      "invocation": "orchestrated"
     },
     "scripts/quality/run-sample-matrix.ps1": {
       "invocation": "manual-runbook",
@@ -938,7 +929,7 @@
     },
     "scripts/release/create-beta0-tag.ps1": {
       "invocation": "manual-runbook",
-      "documentedIn": "docs/beta/ai-only-beta-0-release-runbook.md"
+      "documentedIn": "docs/RELEASE_PROCESS.md"
     },
     "scripts/runtimehost/sync-runtimehost-libs.ps1": {
       "invocation": "ci-gate"

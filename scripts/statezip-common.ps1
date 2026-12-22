@@ -609,13 +609,10 @@ function Copy-WorkspaceDocs {
     )
     # docs-decoupling-2026-08-11: RELEASE_EVIDENCE_SOURCE_OF_TRUTH.md, FRONTEND_GATE_REPRODUCIBILITY.md,
     # and SAMPLE_MATRIX_RELEASE_POLICY.md moved to docs/maintainers/ (still live, just relocated out of
-    # docs/ root for newcomer readability); RELEASE_BLOCKER_EXECUTION_ROADMAP.md moved to
-    # docs/archive/programme-history/ (its own STATUS line reads "Historical evidence only"). Join-Path
-    # below handles the embedded subdirectory segments fine, and Copy-StateZipFile creates the
-    # destination dir as needed.
+    # docs/ root for newcomer readability). Join-Path below handles the embedded subdirectory segments
+    # fine, and Copy-StateZipFile creates the destination dir as needed.
     $referencedDocFiles = @(
         "maintainers/RELEASE_EVIDENCE_SOURCE_OF_TRUTH.md",
-        "archive/programme-history/RELEASE_BLOCKER_EXECUTION_ROADMAP.md",
         "maintainers/FRONTEND_GATE_REPRODUCIBILITY.md",
         "maintainers/SAMPLE_MATRIX_RELEASE_POLICY.md"
     )

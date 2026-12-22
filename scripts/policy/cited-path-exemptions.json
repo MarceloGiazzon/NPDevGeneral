@@ -7,6 +7,12 @@
     "STALE is a defect in the document -- fix the document, never add it here.",
     "Created 2026-08-23 with the checker (Wave 2 T2.6 / finding C5)."
   ],
+  "planReferenceRatchet": {
+    "why": "Plan documents are working state and left the repository on 2026-12-22; the references to them that remain are frozen at this count so no new one is added. Counted over the files git would commit, ledger/ excluded. The ceiling only goes down.",
+    "pattern": "[A-Za-z0-9_\\-]*(?i:plan|plano)[A-Za-z0-9_\\-]*\\.md\\b",
+    "skipPrefixes": ["ledger/"],
+    "ceiling": 950
+  },
   "placeholderRule": {
     "segment": "/.../",
     "reason": "CLAUDE.md abbreviates a long path by eliding its middle segments, e.g. NPDevKernel/kernel/.../KernelRunner.java. A '...' segment cannot name a real directory, so such a citation is a human-readable pointer, never a claim that the literal string exists on disk. Declared as one rule rather than one entry per path so a new abbreviation in an existing prose list does not turn the gate red for a reason nobody can act on."

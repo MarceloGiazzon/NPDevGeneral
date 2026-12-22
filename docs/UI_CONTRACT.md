@@ -189,7 +189,7 @@ will disagree with the server.
 
 Any screen built from this contract should ship a provenance manifest recording the `modelHash` it
 was built against and which fields/invocations it uses (the format has shipped: `schemas/panel-provenance.schema.json`, ADR-0010, checked by
-`scripts/quality/check-panel-provenance-impact.py`; design history in F3 of `docs/archive/NEXT_EXECUTION_PLAN.md`). `modelHash` here is `SchemaLifecycleExecutor`'s own schema
+`scripts/quality/check-panel-provenance-impact.py`). `modelHash` here is `SchemaLifecycleExecutor`'s own schema
 fingerprint, reused verbatim — it changes when table/column/type/required/unique shape changes
 (e.g. a field rename), but **not** for a panel-action/permission-hint/flow/lifecycle-only edit. A
 provenance check against this hash is therefore a precise drift signal for schema-shaped changes and

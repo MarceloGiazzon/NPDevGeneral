@@ -368,7 +368,7 @@ public final class ConversionHookRunner {
         // transaction, so a later hook failing does NOT roll back an earlier one that already committed.
         // Operators need to know this so they write idempotent convert.sql (a later boot re-runs only what
         // the diff still says is unresolved, which may re-select an already-partially-applied hook). See
-        // docs/IMPACT_REPORTS.md's conversion-hooks refusal list. STOR-34 (B12): under the collective
+        // docs/reference/IMPACT_REPORTS.md's conversion-hooks refusal list. STOR-34 (B12): under the collective
         // opt-in the opposite message is printed instead -- one transaction, one commit at the end.
         if (selected.size() > 1) {
             if (atomicity == AtomicityMode.COLLECTIVE) {

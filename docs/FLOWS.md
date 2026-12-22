@@ -1,7 +1,6 @@
 # Flows — NPDev's durable workflow engine
 
-> **Status:** first documentation pass for this surface (T1.10,
-> `docs/archive/programme-history/TREE1_LAUNCH_UNBLOCK_PLAN.md`, CORE C-1). Every claim below cites the code that makes it
+> **Status:** first documentation pass for this surface (T1.10). Every claim below cites the code that makes it
 > true — `FlowStepDefinition.java`, `KernelRunner.java`, `FlowInstance.java`,
 > `FlowInstanceStatus.java` — not a description of intent. Where the engine's real behavior differs
 > from what you might expect, that's called out explicitly rather than smoothed over.
@@ -286,7 +285,7 @@ exercises 6 of the 11 kinds in sequence:
 > intentionally omitted above since the migration renumbered their content slightly; the flow/step
 > names quoted are stable.
 
-**Resolved (2026-07-29, `docs/archive/programme-history/FINAL_OPEN_ITEMS_PLAN.md` F3):** the gap noted here — no real sample
+**Resolved (2026-07-29):** the gap noted here — no real sample
 model used `FOR_EACH` or `onFailure` (compensation) — is closed by `NPDevSamples/dsl-conformance-max`,
 a DSL surface-coverage fixture (validated, not run as a demo) that exercises both, alongside six other
 schema sections a corpus-wide measurement found at zero or near-zero coverage. Its own `README.md`
@@ -878,13 +877,11 @@ memory materialization, §6; `R4-F3` a benign lookup-miss skip; `R4-F4` an unrea
 null-policy fallback).
 
 This review is filed alongside five sibling `REG16_*` adversarial reviews (kernel execution, tenant
-auth, row-level authz, export/PDF, codegen output) in `docs/archive/programme-history/` — the same
-completed-and-dispositioned-review convention this repo already uses, not singled out or buried. Full
-text: `docs/archive/programme-history/REG16_FLOW_ORCHESTRATION_ADVERSARIAL_REVIEW.md`.
+auth, row-level authz, export/PDF, codegen output), dated reviews that are kept outside the repository
+(git history has `REG16_FLOW_ORCHESTRATION_ADVERSARIAL_REVIEW.md`).
 
 ---
 
 *See also: `docs/architecture/FLOW_TRANSACTION_CONTRACT.md` (compensation, full spec) ·
-`docs/reference/SCHEDULED_FLOWS.md` (cron scheduling, full spec) · `docs/archive/programme-history/BOUNDARY_LIFT_ROADMAP.md` (LIFT-LOOP-P1/P2) ·
-`docs/ACCEPTED_BOUNDARIES.md` (B15(A)/B15(B), sequential-vs-parallel await-in-loop) · `FlowEngine.java`'s own javadoc
+`docs/reference/SCHEDULED_FLOWS.md` (cron scheduling, full spec) · `docs/ACCEPTED_BOUNDARIES.md` (B15(A)/B15(B), sequential-vs-parallel await-in-loop) · `FlowEngine.java`'s own javadoc
 (T1.16) for the port/implementation split.*

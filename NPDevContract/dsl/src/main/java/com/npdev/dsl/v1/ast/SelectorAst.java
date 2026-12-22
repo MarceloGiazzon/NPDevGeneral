@@ -12,7 +12,7 @@ import java.util.Map;
  * multi- or single-select picker over a concept, referenced by grids/fields via
  * {@code picker}. Conceptually a prompt surface promoted to a first-class,
  * shareable declaration; the compiler expands it into an ordinary picker panel.
- * See ADR-0005 and docs/architecture/AGGREGATE_WORKBENCH_PLAN.md.
+ * See ADR-0005 and docs/architecture/AGGREGATE_WORKBENCH_DESIGN.md.
  *
  * <p>REAL_LIFT_PLAN_2026-09-03 package C2 (boundary B16 Step 2, EDIT-18): {@code
  * field.picker.selectorRef}/{@code transaction.bandPickers.<name>.selectorRef} finally wire the

@@ -4,17 +4,16 @@
 
 **APPROVED WITH CONDITIONS — ratified 2026-07-26, D3/D4/D5 resolved 2026-07-27** (see decision block
 below, which is authoritative). Originally drafted per `PLAN_EXTERNAL_AI_REVIEW_2026-07-26.md`,
-promoted to `docs\archive/programme-history/EXTERNAL_AI_DELEGATION_PLAN.md` with `STATUS: ACTIVE` on owner approval — that
+promoted to the external-AI delegation plan with `STATUS: ACTIVE` on owner approval — that
 promotion is complete, not pending. **All seven questions (D1-D7) are now answered** (D1/D2/D6/D7 on
-2026-07-26, D3 on 2026-07-27, D4/D5 on 2026-07-27 per `docs/DECISION_BRIEFS_2026-07.md` — see the
+2026-07-26, D3 on 2026-07-27, D4/D5 on 2026-07-27 per the 2026-07-27 decision briefs — see the
 decision table). P0-P9 are built and verified,
-including real vendor calls under D3's authorization (see `archive/programme-history/EXTERNAL_AI_DELEGATION_PLAN.md` and
-`archive/programme-history/REG48_50_CLOSURE_PLAN.md` for the full run history).
+including real vendor calls under D3's authorization (the full run history is in the delegation plan and the REG-48/50 closure plan, kept outside the repository).
 
 > **Implementation note (2026-10-17).** `run-external-ai-gate.ps1` was deleted in `1965ab55` (orphan-gate retirement);
 > `check-external-ai-mission-coverage.py` now runs only from the weekly paperwork gate (`run-weekly-paperwork-checks.ps1`). The documents this ADR
-> cites moved: `docs/maintainers/EXTERNAL_SECURITY_REVIEW_BRIEF.md`, `docs/maintainers/POST_BETA0_HUMAN_ACTION_REGISTER.md` and
-> `docs/archive/programme-history/DECISION_BRIEFS_2026-07.md`.
+> cites moved: `docs/maintainers/EXTERNAL_SECURITY_REVIEW_BRIEF.md` and `docs/maintainers/POST_BETA0_HUMAN_ACTION_REGISTER.md`;
+> the decision briefs of 2026-07-27 are no longer in the repository (git history has them).
 
 ## Context
 

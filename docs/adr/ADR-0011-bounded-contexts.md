@@ -3,7 +3,7 @@
 ## Status
 
 **APPROVED — 2026-08-03.** Design drafted as a spike (`__OutsideRepo\s1\b20-design.md`, S1_SPEC.md
-§3) explicitly *not* as a unilateral resolution — `docs/archive/HUMAN_VS_AI_VERIFICATION.md:402` names this
+§3) explicitly *not* as a unilateral resolution — the human-versus-AI verification analysis (ADR-0016) names this
 decision `👤 human`. The owner reviewed D1–D4 and the additional acyclicity question (§8 below) via
 an explicit accept/adjust/override choice at the start of S2 and accepted all of them as written,
 with cycles rejected per the recommendation. This document is the durable record CLAUDE.md's

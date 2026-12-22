@@ -27,7 +27,7 @@ today, so this is a zero-grandfathering, zero-risk rule to turn on now, before t
 authoring-time validation.)
 
 `security-pattern-sweep-allowlist.json` (281 entries) uses a DIFFERENT, already-established
-convention -- a `docs/SECURITY_PATTERN_SWEEP_2026-07.md` cross-reference, not shaped like
+convention -- a cross-reference to the 2026-07 security sweep record, not shaped like
 `REG-nn`/`B-nn`. Retrofitting a citation requirement onto it is explicitly NOT attempted here
 (docs/FAIL_OPEN_PLAN.md R3's own scope note: "not proposed: auditing the 281 security entries") --
 this script only REPORTS its count, so growth is visible without demanding anyone re-read its

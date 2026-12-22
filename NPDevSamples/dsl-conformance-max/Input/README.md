@@ -64,14 +64,14 @@ The schema advertised a step kind the validator refused, and the error message c
 supporting it end to end. That runtime-proof test never surfaced this because it hand-constructs
 `CompiledModel` objects directly, bypassing `JsonModelParser`/`SemanticValidator` entirely.
 
-**Fixed 2026-07-29** (`docs/archive/programme-history/FINAL_OPEN_ITEMS_PLAN.md` F4, `ledger/items/REG-65.yml`): added the
+**Fixed 2026-07-29** (REG-65): added the
 missing case to `FlowValidation`'s switch. This fixture's own `PlaceWidgetOrder` flow now includes a
 real `generatedAction` step (`score-order-risk`) as the closing proof — filed and worked around no
 longer applies; it is used.
 
 ## How it is used
 
-**Validated and generated** (2026-07-29, `docs/archive/programme-history/CLOSEOUT_PLAN.md` G2 — was "validated, not run" until
+**Validated and generated** (2026-07-29 — was "validated, not run" until
 then). `scripts/quality/validate-corpus.py` parses it on every AI-knowledge-gate run;
 `scripts/quality/check-dsl-conformance-generates.py` additionally generates it for real
 (emission only, no build/boot) on every PR gate run, and asserts the rare features it exists to

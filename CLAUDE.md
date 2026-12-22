@@ -4,9 +4,9 @@ NPDev is a model-driven app platform: author a JSON model → generate a Spring 
 build/run it. This repo holds the platform (DSL, generator, kernel, runtime-host template, editor);
 app definitions and build output live **outside** it (see Layers below).
 
-Rules live here. The reasoning behind the hard-won ones lives in
-[`docs/archive/PLATFORM_HISTORY.md`](docs/archive/PLATFORM_HISTORY.md) — read it when you want to
-know *why* a rule exists, never for current status. The long recipes (gates, zips, scenarios, session
+Rules live here. The reasons behind the hard-won ones live in
+[`docs/adr/ADR-0015-why-the-standing-rules.md`](docs/adr/ADR-0015-why-the-standing-rules.md) — read it when you
+want to know *why* a rule exists, never for current status. The long recipes (gates, zips, scenarios, session
 prep/close, restaging) live in [`docs/maintainers/SUBSYSTEM_CONTRACTS.md`](docs/maintainers/SUBSYSTEM_CONTRACTS.md)
 under "Verification and tooling recipes" — this file keeps the rule, that file keeps the how.
 
@@ -101,7 +101,8 @@ it never enters the context.
   digest, snapshot or status register is WORKING STATE: it goes to the evidence directory, or into `ledger/` as
   structured data. Enforced by `scripts/quality/check-doc-inventory.py` against
   `scripts/policy/doc-inventory-policy.json`; the `legacy` list may only **shrink**. Durable machine truth →
-  `ledger/*.yml` with a schema. Durable human docs → `docs/`, few, curated, indexed in `docs/README.md`.
+  `ledger/*.yml` with a schema. Durable human docs → `docs/`, few, curated, indexed in `docs/README.md`. A second
+  ratchet in `check-cited-paths.py` stops new references to plan documents by file name.
 - **NO SCRIPT MAY READ A `.md` FILE — and the exemption list may never grow.** Markdown is output for humans; facts
   a script needs live in JSON/YAML. Enforced by `scripts/quality/check-no-markdown-reads.py` against
   `scripts/policy/markdown-read-exemptions.json`: exactly **6 exemptions**, all markdown *linters*, pinned by
@@ -261,4 +262,4 @@ still refuses a too-small bump. Restore the codemod rule and drop `--advisory` w
 `docs/README.md` is the full documentation index — start there. Frequently needed: `docs/GETTING_STARTED.md`,
 `docs/NPDEV_CONCEPTS_DEEP_DIVE.md`, `docs/UI_CONTRACT.md`, `docs/SCREEN_TAXONOMY.md`, `docs/FLOWS.md`,
 `docs/architecture/INTERNAL_DB_SCHEMA_SOURCE_OF_TRUTH.md`, `docs/maintainers/MATURITY_CLOSURE_LEDGER.md`.
-`docs/archive/` and `docs/beta/` are `historical` — narrative, never status.
+Closed plans and dated reviews are not in this repo: a plan is working state and never goes into `docs/`.

@@ -8,7 +8,7 @@ import java.util.Map;
  * collections. This is the model primitive an Aggregate Workbench edits as a
  * single unit (load / draft / validate / commit).
  *
- * <p>See ADR-0004 and docs/architecture/AGGREGATE_WORKBENCH_PLAN.md.
+ * <p>See ADR-0004 and docs/architecture/AGGREGATE_WORKBENCH_DESIGN.md.
  */
 public record AggregateAst(
         String name,

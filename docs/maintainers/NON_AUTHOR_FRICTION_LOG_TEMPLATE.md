@@ -68,7 +68,7 @@ _______________________________________________________
 
 ## After the session
 
-- File every distinct friction point above as its own entry — either a `knowledge/cards/*.json`
+- File every distinct friction point above as its own entry — either a `NPDevMcp/knowledge/cards/*.json`
   card (if it's a durable platform finding) or a tracked issue (if it's a concrete bug/gap).
 - If the tutorial doc itself was wrong or confusing, fix `docs/TUTORIAL_FIRST_APP.md` directly —
   that's the cheapest, highest-leverage fix available from a single run of this test.

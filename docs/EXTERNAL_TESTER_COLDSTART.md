@@ -50,7 +50,7 @@ Point the agent at the repo and these files **only** — resist adding context:
 - `docs/GETTING_STARTED.md` — orientation.
 - The MCP toolbox (`NPDevMcp` server: `npdev_search_examples`, `npdev_search_fix`,
   `npdev_check_support`, the validate→fix→generate loop) — for REG-13's AI-authoring path.
-- `docs/archive/programme-history/NON_AUTHOR_FRICTION_LOG_TEMPLATE.md` — the structured friction log to fill in.
+- `docs/maintainers/NON_AUTHOR_FRICTION_LOG_TEMPLATE.md` — the structured friction log to fill in.
 
 **Do NOT give them:** this file, the open-items register, the LNCH-1 plans, the retrospective, or any
 "here's how it really works" summary. If they can't find it in the four docs above + the tool output,
@@ -63,7 +63,7 @@ that gap **is** a finding.
 > You are evaluating a low-code platform called NPDev that you have never seen. Your job is to be an
 > honest first-time user and record exactly where you get stuck — the friction is the deliverable, not
 > a working app. Do three things, in order, and keep a running friction log using the template at
-> `docs/archive/programme-history/NON_AUTHOR_FRICTION_LOG_TEMPLATE.md` (one entry per point of confusion, dead end, or
+> `docs/maintainers/NON_AUTHOR_FRICTION_LOG_TEMPLATE.md` (one entry per point of confusion, dead end, or
 > assumption you had to make):
 >
 > **Task A — Author an app with the tools (REG-13).** Using only the NPDev MCP tools and the docs in
@@ -96,4 +96,4 @@ finding; `ledger/items/*.yml` is the schema'd source of truth — the old markdo
 git history keeps them). Do not silently fix them mid-session; the record of what a stranger hit is
 the value. (REG-13, REG-14 and REG-17 are already DONE; record a repeat run as new evidence.)
 
-*Companion: `docs/archive/programme-history/NON_AUTHOR_FRICTION_LOG_TEMPLATE.md` (the log format).*
+*Companion: `docs/maintainers/NON_AUTHOR_FRICTION_LOG_TEMPLATE.md` (the log format).*

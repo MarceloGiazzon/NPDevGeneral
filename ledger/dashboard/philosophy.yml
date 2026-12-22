@@ -1,5 +1,5 @@
 # The centre of the dashboard: what NPDev IS. No percentage. Every axiom names the repo files it is grounded in.
-# Written from README.md and docs/PITCH.md on 2026-12-11. The owner approved it as written on 2026-12-11 and will adjust it later if needed.
+# Written from README.md and the pitch text (now outside the repository) on 2026-12-11. The owner approved it as written on 2026-12-11 and will adjust it later if needed.
 # Rule for editors: do not add a claim you cannot point to in 'sources'.
 schemaVersion: npdev-dashboard-philosophy.v1
 ownerApproved: "2026-12-11"
@@ -31,7 +31,7 @@ axioms:
     relatedFacets: [backend, app-ui, graphos]
     boundaryNote: NPDev does not design your brand; a polished customer-facing screen is a hand-made page that survives regeneration.
     boundaryNotePt: O NPDev não desenha sua marca; uma tela polida para o cliente é uma página feita à mão que sobrevive à regeneração.
-    sources: [README.md, docs/PITCH.md]
+    sources: [README.md]
 
   - id: ax-audience
     code: AX-02
@@ -59,7 +59,7 @@ axioms:
     relatedFacets: [manager, third-user, presentation]
     boundaryNote: The first hour of a newcomer is a product surface; friction there is recorded, not excused.
     boundaryNotePt: A primeira hora de quem chega é superfície de produto; o atrito ali é registrado, não desculpado.
-    sources: [docs/PITCH.md, docs/MANAGER.md, docs/EXTERNAL_TESTER_COLDSTART.md]
+    sources: [docs/MANAGER.md, docs/EXTERNAL_TESTER_COLDSTART.md]
 
   - id: ax-problem
     code: AX-03
@@ -89,7 +89,7 @@ axioms:
     boundaryNote: Deliberate limits are written down as accepted boundaries, never hidden.
     boundaryNotePt: Limites deliberados são escritos como accepted boundaries, nunca escondidos.
     boundaryRefs: [B33, B34, B35, B36]
-    sources: [README.md, docs/PITCH.md, docs/ACCEPTED_BOUNDARIES.md]
+    sources: [README.md, docs/ACCEPTED_BOUNDARIES.md]
 
   - id: ax-mechanics
     code: AX-04
@@ -201,4 +201,4 @@ axioms:
     relatedFacets: [ai, seeds, manager]
     boundaryNote: AI features degrade gracefully when no provider is available; the core flow never depends on one.
     boundaryNotePt: Os recursos de IA degradam com elegância sem provedor; o fluxo principal nunca depende de um.
-    sources: [README.md, docs/PITCH.md, docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md]
+    sources: [README.md, docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md]

@@ -1,7 +1,7 @@
 # ADR-0004 Aggregate Workbench
 
 ## Status
-Accepted - 2026-07-25 (per `docs/architecture/AGGREGATE_WORKBENCH_PLAN.md`'s own execution record:
+Accepted - 2026-07-25 (per `docs/architecture/AGGREGATE_WORKBENCH_DESIGN.md`'s own execution record:
 "All phases delivered 2026-07-11…2026-07-25")
 
 > **Implementation note (2026-10-17).** The decision stands; some of its sketched names did not ship as written. There is no
@@ -11,7 +11,7 @@ Accepted - 2026-07-25 (per `docs/architecture/AGGREGATE_WORKBENCH_PLAN.md`'s own
 > are `transaction.hooks.*`, `aggregate.onCommit` and `transaction.regions.<addr>.render`), while `layoutSlot` shipped on 2026-10-18 as
 > `panels[].layout.slots[]` (F6-1, `docs/UI_CONTRACT.md` "Panel slots"); and the server side is
 > `AggregateRuntime` (`load` / `commit` / `invoke`) behind `AggregateApiController` (`/api/v1/runtime/aggregate`), not a kernel
-> `AggregateController`. See `docs/architecture/AGGREGATE_WORKBENCH_PLAN.md`'s corrections note.
+> `AggregateController`. See `docs/architecture/AGGREGATE_WORKBENCH_DESIGN.md`'s corrections note.
 
 ## Context
 

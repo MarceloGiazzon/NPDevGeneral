@@ -28,12 +28,12 @@ facets:
   - facet: presentation
     nodes:
       - {id: pr-readme, title: GitHub README, exists: present, evidence: [README.md]}
-      - {id: pr-manifesto, title: Manifesto, exists: partial, evidence: [docs/PITCH.md, docs/PROJECT_POSTURE.md]}
+      - {id: pr-manifesto, title: Manifesto, exists: partial, evidence: [docs/PROJECT_POSTURE.md]}
       - {id: pr-docs, title: Docs, exists: present, evidence: [docs/README.md, docs/GETTING_STARTED.md]}
       - {id: pr-site, title: Site, exists: partial, evidence: [NPDevCli/npdev_pack_site.py, ledger/items/REG-370.yml]}
       - {id: pr-start, title: Start page, exists: partial, evidence: [docs/GETTING_STARTED.md, NPDevManager/ui/home.js]}
       - {id: pr-media, title: Media, exists: absent, evidence: []}
-      - {id: pr-whys, title: Whys, titlePt: Porquês, exists: partial, evidence: [README.md, docs/PITCH.md, docs/AUTHORING_WITH_AI.md], subtitle: "Partial: the arguments exist, spread over three documents", subtitlePt: "Parcial: os argumentos existem, espalhados em três documentos"}
+      - {id: pr-whys, title: Whys, titlePt: Porquês, exists: partial, evidence: [README.md, docs/AUTHORING_WITH_AI.md], subtitle: "Partial: the arguments exist, spread over three documents", subtitlePt: "Parcial: os argumentos existem, espalhados em três documentos"}
     faq:
       - id: faq-what-to-read-first
         node: pr-docs
@@ -71,8 +71,8 @@ facets:
           processos duráveis em segundo plano, como código que é seu. Uma IA pode escrever a especificação, mas não
           pode alterar às escondidas as regras que você declarou nela. O NPDev Manager o executa numa janela, sem
           terminal. O NPDev é pré-1.0 e deliberadamente instável.
-        provenBy: [README.md, docs/PITCH.md]
-        answerSources: [README.md, docs/PITCH.md, docs/PROJECT_POSTURE.md]
+        provenBy: [README.md]
+        answerSources: [README.md, docs/PROJECT_POSTURE.md]
       - id: faq-pitch-audience
         question: "Audience: who is NPDev for?"
         questionPt: "Público: para quem é o NPDev?"
@@ -89,8 +89,8 @@ facets:
           sênior cansado de escrever a mesma infraestrutura pela quinta vez. Um app também pode atender clientes, com
           páginas públicas, cadastro próprio e login externo. Ele não desenha a sua marca, e um modelo é um app
           implantável, não um conjunto de microsserviços.
-        provenBy: [README.md, docs/PITCH.md]
-        answerSources: [README.md, docs/PITCH.md, docs/PROJECT_POSTURE.md]
+        provenBy: [README.md]
+        answerSources: [README.md, docs/PROJECT_POSTURE.md]
       - id: faq-pitch-proposal
         question: "Proposal: what does NPDev offer?"
         questionPt: "Proposta: o que o NPDev propõe?"
@@ -108,8 +108,8 @@ facets:
           você muda o modelo e gera de novo, e o esquema do banco acompanha com um plano de migração que preserva os
           dados. O seu código é referenciado pelo modelo e fica ao lado do app gerado, então a regeneração não o
           sobrescreve. A promessa: uma IA pode escrever a especificação, nunca alterar às escondidas as suas regras.
-        provenBy: [README.md, docs/PITCH.md]
-        answerSources: [README.md, docs/PITCH.md, docs/PROJECT_POSTURE.md]
+        provenBy: [README.md]
+        answerSources: [README.md, docs/PROJECT_POSTURE.md]
       - id: faq-pitch-rationale
         question: "Rationale: why does NPDev exist?"
         questionPt: "Justificativa: por que o NPDev existe?"
@@ -127,8 +127,8 @@ facets:
           justificativa é que nada ficava entre a intenção e a implementação, então o NPDev acrescenta essa camada:
           desenvolvimento orientado a modelo e domain-driven design para uma época em que o modelo é escrito por
           máquina e o código é descartável. Humanos são donos das invariantes; a IA pode regenerar os acidentes.
-        provenBy: [README.md, docs/PITCH.md]
-        answerSources: [README.md, docs/PITCH.md, docs/PROJECT_POSTURE.md]
+        provenBy: [README.md]
+        answerSources: [README.md, docs/PROJECT_POSTURE.md]
       - id: faq-why-not-direct-ai
         node: pr-whys
         question: "Why not just do it directly with an AI?"
@@ -149,8 +149,8 @@ facets:
           raramente acerta: migração de esquema que preserva dados, fluxos duráveis que sobrevivem a uma
           reinicialização e autorização. O repositório também tem um benchmark que roda os mesmos prompts e as mesmas
           sondas de aceite contra uma IA escrevendo o app inteiro direto, então a comparação pode ser conferida.
-        provenBy: [README.md, docs/PITCH.md, scripts/ai/bench/direct.py, scripts/ai/bench/compare.py]
-        answerSources: [docs/PITCH.md, docs/AUTHORING_WITH_AI.md]
+        provenBy: [README.md, scripts/ai/bench/direct.py, scripts/ai/bench/compare.py]
+        answerSources: [docs/AUTHORING_WITH_AI.md]
       - id: faq-why-saves-tokens
         node: pr-whys
         question: "Why does NPDev save tokens?"
@@ -170,7 +170,7 @@ facets:
           cartão de um pack tem cerca de 300 tokens. Erros tipados com sugestão de correção mantêm as rodadas de
           reparo curtas. O benchmark conta cada token, contra uma IA que escreve o app direto.
         provenBy: [docs/AUTHORING_WITH_AI.md, docs/ai/AUTHORING_FOR_AI.md, NPDevMcp/README.md, scripts/ai/bench/compare.py]
-        answerSources: [docs/PITCH.md, docs/AUTHORING_WITH_AI.md]
+        answerSources: [docs/AUTHORING_WITH_AI.md]
       - id: faq-why-any-model
         node: pr-whys
         question: "Why does it work with any mid-range or advanced AI model?"
@@ -190,7 +190,7 @@ facets:
           compatível com OpenAI, na nuvem ou local, não exige código. Este repositório não documenta um tamanho mínimo
           de modelo; o benchmark mede com que frequência o model.json de um dado modelo inicia e passa no aceite.
         provenBy: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md, NPDevCli/relay-targets.json, scripts/ai/bench/run_bench.py]
-        answerSources: [docs/PITCH.md, docs/AI_PROVIDERS.md]
+        answerSources: [docs/AI_PROVIDERS.md]
 
   # ------------------------------------------------------------------ 2
   - facet: graphos
@@ -864,7 +864,7 @@ facets:
           chaves e um cliente atendem o Prompter do Manager, o assistente do Scrap, o benchmark e os prompts de IA de um app
           gerado. Nenhum recurso traz chave, e nada envia prompt até você configurar um provedor com chave, ou um modelo local
           que não precisa de nenhuma. O próprio modelo é JSON simples validado por schema, então a IA é opcional.
-        provenBy: [docs/AI_PROVIDERS.md, NPDevCli/ai-providers.json, docs/AUTHORING_WITH_AI.md, docs/PITCH.md]
+        provenBy: [docs/AI_PROVIDERS.md, NPDevCli/ai-providers.json, docs/AUTHORING_WITH_AI.md]
         answerSources: [docs/AI_PROVIDERS.md, NPDevCli/ai-providers.json, docs/AUTHORING_WITH_AI.md]
 
       - id: faq-ai-how
@@ -886,7 +886,7 @@ facets:
           declara em externalAi; a saída para a rede (egress) vem negada por padrão.
         steps: ["MCP: npdev mcp install --client claude-code", "Browser chat: npdev ai relay start --intent create --ask-file ask.txt", "API providers: npdev ai complete"]
         stepsPt: ["MCP: npdev mcp install --client claude-code", "Chat no navegador: npdev ai relay start --intent create --ask-file ask.txt", "Provedores por API: npdev ai complete"]
-        provenBy: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md, docs/PITCH.md, docs/FEATURES.md, NPDevMcp/README.md]
+        provenBy: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md, docs/FEATURES.md, NPDevMcp/README.md]
         answerSources: [docs/AUTHORING_WITH_AI.md, docs/AI_PROVIDERS.md]
       - id: faq-ai-full-cycle
         question: "What does a complete AI-assisted software creation cycle mean?"

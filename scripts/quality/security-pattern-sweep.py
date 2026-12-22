@@ -3,8 +3,8 @@
 
 WHY THIS EXISTS
 ---------------
-`docs/archive/programme-history/ONE_PLAN_CLOSE_EVERYTHING.md` compresses four separate adversarial-review sessions
-into two by running one mechanical pass across all four surfaces FIRST. That compression is
+Four separate adversarial-review sessions were compressed into two by running one mechanical pass
+across all four surfaces FIRST. That compression is
 only honest if the thing being batched is genuinely batchable. It is: every bug class found
 in this repo so far is a *shape*, not a judgement call.
 
@@ -16,7 +16,7 @@ in this repo so far is a *shape*, not a judgement call.
 
 Pattern-matching finds those everywhere, cheaply. What it CANNOT do is decide whether a hit
 is a bug -- so this script deliberately does not try. It emits a worklist; a human triages
-it into docs/SECURITY_PATTERN_SWEEP_2026-07.md.
+it into security-pattern-sweep-allowlist.json, with the reason in each entry's `why`.
 
 IT REPORTS, IT DOES NOT FAIL A BUILD
 ------------------------------------
@@ -1026,7 +1026,7 @@ def main(argv: list[str]) -> int:
         total, new = counts[name]
         print(f"   {name}: {total} total, {new} new", file=sys.stderr)
     print(
-        "\nTriage each new hit into docs/SECURITY_PATTERN_SWEEP_2026-07.md as one of:\n"
+        "\nTriage each new hit as one of:\n"
         "  (i)  a genuine finding  -> rate it and file a REG-nn row\n"
         "  (ii) safe, with reason  -> add its fingerprint to " + ALLOWLIST.as_posix() + "\n"
         "  (iii) needs deep review -> hand to the session that owns that surface",

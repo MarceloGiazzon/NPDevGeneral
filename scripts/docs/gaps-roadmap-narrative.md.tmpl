@@ -15,8 +15,7 @@
 >
 > **Sources of truth this document consolidates:**
 > - `C:\Users\Marcelo\.claude\projects\d--WorkSpace-NPDev-NPDev-General\memory\npdev_platform_gaps.md`
-> - `d:\WorkSpace\NPDev\NPDev_General\docs\architecture\AGGREGATE_WORKBENCH_PLAN.md`
-> - `d:\WorkSpace\NPDev\NPDev_General\NPDevContract\docs\BOND-GAPS-IMPLEMENTATION-PLAN.md`
+> - `d:\WorkSpace\NPDev\NPDev_General\docs\architecture\AGGREGATE_WORKBENCH_DESIGN.md`
 > - `d:\WorkSpace\NPDev\NPDev_General\docs\MATURITY_CLOSURE_LEDGER.md`
 > - Live `git status` / working tree at capture time.
 
@@ -189,9 +188,8 @@
 
 ## 3. Bond feature — open implementation gaps
 
-> ⚠️ **Context:** `BOND-GAPS-IMPLEMENTATION-PLAN.md` targets branch
-> `beta0-no-false-green-release-hardening`. Current branch is `beta1-vision-spine`. **Run BOND-0
-> first** to establish whether the foundation is committed before touching sub-gaps.
+> **Context:** the bond gaps below were planned on an older line of work. BOND-0 (done) confirmed that
+> the bond foundation is committed.
 
 ### BOND-0 — Verify the bond foundation is committed
 - **Status:** DONE (verified 2026-07-12, all 3 gates green; fixed a stale-test drift bug found along
@@ -206,11 +204,10 @@
 - **Why:** Commits referencing these classes exist, but the classes may live only in the working tree.
 - **How to solve:**
   1. `git log --oneline -- NPDevGenerator/generator/src/main/java/com/npdev/generator/bonds/BondModelSupport.java`
-     and `git status` the bond file set from the plan.
+     and `git status` the bond file set.
   2. If uncommitted: execute **Phase 0-A** (contract layer: AST, schema ×4, compiled, validation,
      packs, 7 test classes) then **Phase 0-B** (generator + kernel: `BondModelSupport`, emitters,
-     templates, N:M runtime) as two sequential commits — exact file lists in
-     `NPDevContract/docs/BOND-GAPS-IMPLEMENTATION-PLAN.md` §Phase 0.
+     templates, N:M runtime) as two sequential commits.
   3. Run the three gates green: `:NPDevContract:dsl:check`, `:NPDevGenerator:generator:check`,
      `:NPDevKernel:adapters:runtime-support:check`.
 - **Definition of Done:** `BondModelSupport.java` and the full bond file set are tracked in git; all
@@ -294,7 +291,7 @@
 > **Status inconsistency — RESOLVED 2026-07-12 (AW-RECONCILE).** P0, P1, P4, P6, P7, and Polish are
 > **DONE**, all committed. P2, P3, P5 are **PARTIAL**: schema/DSL/validation landed for each, but
 > each has one concrete missing slice, re-scoped below. Full evidence (file paths + commit hashes)
-> lives in `docs/architecture/AGGREGATE_WORKBENCH_PLAN.md` §5, updated alongside this reconciliation.
+> lives in `docs/architecture/AGGREGATE_WORKBENCH_DESIGN.md` §5, updated alongside this reconciliation.
 
 ### AW-RECONCILE — Reconcile phase-status markers against committed code ✅ DONE (2026-07-12)
 
@@ -313,7 +310,7 @@ self-check can cross-read it against the summary table (the checker looks for `*
   editable/read-only gating off the pre-existing singular `lifecycle`; no `lifecycles[]` plural
   construct, no per-state `allowedActions` action-gating, no dedicated transition endpoint/FlowEngine
   binding).
-- **Verify:** `docs/architecture/AGGREGATE_WORKBENCH_PLAN.md` §5 now carries the commit hash + exact
+- **Verify:** `docs/architecture/AGGREGATE_WORKBENCH_DESIGN.md` §5 now carries the commit hash + exact
   gap for every phase.
 
 ### AW-P0b — Aggregate compiled layer + load endpoint (P0 slice 2) ✅ DONE
@@ -432,7 +429,7 @@ self-check can cross-read it against the summary table (the checker looks for `*
 ### AW-DisplayAll — Validate `display:all` DOM weight / virtualization ✅ DONE (2026-07-13 — resolved by finding: the mode was never built)
 - **Status:** DONE (no code change needed) · **Priority:** P4 · **Category:** Performance risk
 - **Finding:** the `transaction.sections.band.display` toggle (`selected`|`all`|`paged`) described in
-  `AGGREGATE_WORKBENCH_PLAN.md` §4's DSL surface example was **never implemented** — confirmed by
+  `AGGREGATE_WORKBENCH_DESIGN.md` §4's DSL surface example was **never implemented** — confirmed by
   grep: zero references to `display` on the band schema (`model.schema.json`), zero parsing of it in
   `AutoPanelExpander`, zero handling of it in `workbench-page.html.mustache`. The shipped
   `render()` function always renders the band section for **only the currently-selected parent
@@ -444,7 +441,7 @@ self-check can cross-read it against the summary table (the checker looks for `*
   DOM: one row's band, regardless of how many total rows exist) is inherently safe by construction,
   not by an unproven mitigation. There is nothing to A/B, virtualize, or warn about, because the
   unbounded-rendering scenario doesn't exist in the code.
-- **Consequence for the plan:** `AGGREGATE_WORKBENCH_PLAN.md`'s DSL surface example (§4) documents a
+- **Consequence for the plan:** `AGGREGATE_WORKBENCH_DESIGN.md`'s DSL surface example (§4) documents a
   `display` knob that was never built; either implement it as a genuinely new (opt-in) feature in a
   future phase with its own DOM-weight validation at that time, or update the plan's example to drop
   it. Not scheduled now — no live app declares or needs it.
@@ -513,8 +510,7 @@ self-check can cross-read it against the summary table (the checker looks for `*
 ## 6. Accepted design boundaries (reference — not scheduled)
 
 All six of this section's original entries (`ARCH-6`, `ARCH-7`, `ARCH-loop`, `ARCH-upload`,
-`ARCH-compound-unique`, `ARCH-13`) have been lifted into supported platform features via
-[BOUNDARY_LIFT_ROADMAP.md](archive/programme-history/BOUNDARY_LIFT_ROADMAP.md); see §7 for what each one became. `ARCH-loop`
+`ARCH-compound-unique`, `ARCH-13`) have been lifted into supported platform features; see §7 for what each one became. `ARCH-loop`
 (Flows had no loop step; Procedures already did) was the last of the six, lifted by LIFT-LOOP-P1–P5.
 
 **LNCH-1 (schema evolution, done 2026-07-19) recorded five deliberate v1 scope boundaries** — see
@@ -551,7 +547,7 @@ All in the working tree at capture; confirm committed. Full root-cause narrative
   gapped). ARCH-upload / ARCH-compound-unique re-verified as still-valid boundaries. FlywayEmitter
   confirmed fully deleted (BOND-B2 moot). Corresponding correction mirrored to the
   `npdev-platform-gaps` memory.
-- **2026-07-13** — LIFT-EXPR-P1–P3 (see [BOUNDARY_LIFT_ROADMAP.md](archive/programme-history/BOUNDARY_LIFT_ROADMAP.md)) lifted
+- **2026-07-13** — LIFT-EXPR-P1–P3 lifted
   **ARCH-6**, moved §6 → §7. `CelInvariantEngine` now delegates to a boolean-complete
   `ComputedExpression` for every invariant expression the unified grammar can parse (parens/`!`/
   arithmetic/dotted paths), falling back to the legacy atom matcher only for its CEL-specific
@@ -578,7 +574,7 @@ All in the working tree at capture; confirm committed. Full root-cause narrative
   own hardcoded build list, so the generated app failed to compile until fixed — genuine live
   verification for RuntimeHost changes, which otherwise have no standalone build in this repo.
 - **2026-07-13** — LIFT-LOOP-P1–P5 lifted **ARCH-loop**, moved §6 → §7 — the sixth and final boundary,
-  closing [BOUNDARY_LIFT_ROADMAP.md](archive/programme-history/BOUNDARY_LIFT_ROADMAP.md)'s 27-phase objective in full (with the
+  closing the boundary lift roadmap's 27-phase objective in full (with the
   two documented LIFT-UPLOAD scope-downs standing as additive follow-ups, not blockers). `forEach`
   flow steps now compile/validate/execute durably: `KernelRunner.executeForEachStep` checkpoints
   iteration progress into flow state without advancing the outer step index, proven by a genuine

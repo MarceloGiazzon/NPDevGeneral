@@ -93,15 +93,18 @@ if ($futureFixtureReport.overallStatus -ne "passed") {
     throw "Future/non-release fixture report should pass overall."
 }
 
-# docs-decoupling-2026-08-11 PLAN.md Phase 2: a "historical" document (docs/archive/**,
-# docs/beta/**) must not fail on a script reference that no longer exists. The classification
+# docs-decoupling-2026-08-11 PLAN.md Phase 2: a "historical" document (docs/archive/**)
+# must not fail on a script reference that no longer exists. The classification
 # lookup only runs for a path literally starting with "docs/" (hardcoded in
 # run-doc-entrypoint-validation.ps1), so this fixture must live under a REAL docs/archive/ path to
-# exercise the real code path -- created here and removed at the end of this test run, same
-# create-prove-revert discipline as the Phase 0 empty-scope floor proof.
-$historicalFixtureRelPath = "docs/archive/programme-history/_doc-entrypoint-validation-test-fixture-historical.md"
+# exercise the real code path -- the folder and the file are created here and removed at the end of this
+# test run, same create-prove-revert discipline as the Phase 0 empty-scope floor proof.
+$historicalFixtureRelPath = "docs/archive/_doc-entrypoint-validation-test-fixture-historical.md"
 $historicalFixtureFullPath = Join-Path $workspaceRoot $historicalFixtureRelPath
 $historicalFixtureReportPath = "scripts/reports/tmp/doc-entrypoint-validation-tests/historical-missing-script-report.json"
+$historicalFixtureFolder = Split-Path $historicalFixtureFullPath -Parent
+$historicalFixtureFolderCreated = -not (Test-Path -LiteralPath $historicalFixtureFolder -PathType Container)
+New-Item -ItemType Directory -Force -Path $historicalFixtureFolder | Out-Null
 Set-Content -LiteralPath $historicalFixtureFullPath -Encoding UTF8 -Value @(
     "# Historical Doc Entrypoint Validation Fixture (auto-generated, deleted at end of test run)"
     ""
@@ -147,6 +150,9 @@ try {
 }
 finally {
     Remove-Item -LiteralPath $historicalFixtureFullPath -Force -ErrorAction SilentlyContinue
+    if ($historicalFixtureFolderCreated) {
+        Remove-Item -LiteralPath $historicalFixtureFolder -Force -ErrorAction SilentlyContinue
+    }
 }
 
 $report = [pscustomobject]@{

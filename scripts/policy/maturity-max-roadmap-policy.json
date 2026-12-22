@@ -141,7 +141,7 @@
       "evidencePath": "`docs/maintainers/POST_BETA0_HUMAN_ACTION_REGISTER.md`",
       "blockingStatus": "non-blocking-for-cp0",
       "aiDelegable": "\u274c permanently (E5 \u2014 an AI persona is not a participant)",
-      "notes": "Schedule real participant validation sessions after technical closure. Automation cannot substitute for participant feedback. Owner's call formally recorded 2026-07-27 (D5, `docs/archive/programme-history/DECISION_BRIEFS_2026-07.md`): permanently open with this honest label, not scheduled sessions or an AI-persona substitute, until there is a live product and real users to invite."
+      "notes": "Schedule real participant validation sessions after technical closure. Automation cannot substitute for participant feedback. Owner's call formally recorded 2026-07-27 (D5; see `docs/adr/ADR-0016-ai-verifies-conformance-people-judge-worth.md`): permanently open with this honest label, not scheduled sessions or an AI-persona substitute, until there is a live product and real users to invite."
     }
   ]
 }

@@ -1901,7 +1901,7 @@ the pre-existing `aggregate.onValidate`/`.onCommit` fields — a direct aggregat
 always wins if both are present), and a per-action `afterAction` (declared alongside, not instead
 of, the pre-existing per-action `applyTo`, which it subsumes going forward but does not retire).
 
-**Why:** docs/archive/programme-history/MOVE6_TYPED_SURFACE_PLAN.md §B — the same feature was typed when it attached to
+**Why:** Move 6 typed-surface work, §B (ADR-0017) — the same feature was typed when it attached to
 `panelAction`/`procedure`/`flow`/`aggregate`, and untyped when it attached to
 `autoPanel.transaction.metadata`, purely because of which object it happened to land on. A closed
 `hooks` enum means an author's typo (e.g. `onRowLoad` for `onLoad`) fails at schema time instead of
@@ -1927,7 +1927,7 @@ load-bearing). DDD's core rule: one aggregate = one transaction = one consistenc
 `referenced` (not `owned`) collection is unaffected — that is a normal cross-aggregate pointer, not
 a boundary the rule cares about.
 
-**Why:** docs/archive/NEXT_EXECUTION_PLAN.md P6.1 (3.7). Cheap to enforce once written, and the exact class
+**Why:** P6.1 (3.7). Cheap to enforce once written, and the exact class
 of "the model says one thing, the runtime does another" gap this repo's own register keeps finding
 (REG-52/53-shaped).
 

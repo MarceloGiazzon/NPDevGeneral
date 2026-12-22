@@ -9,8 +9,8 @@ That is the whole path.
 `docs/` root holds current product and engineering truth for someone *using* NPDev — one file, one
 purpose. Feature-by-feature reference lives in [reference/](reference/); internal maintainer and
 release-governance material (still live, just not what a newcomer needs) lives in
-[maintainers/](maintainers/); closed programmes, checklists, and superseded plans live in
-[archive/](archive/) and [beta/](beta/). None of those three are part of this index.
+[maintainers/](maintainers/). Closed programmes and superseded plans are not kept in the repository
+(git history has them).
 
 ## Use it
 
@@ -63,7 +63,8 @@ One file per built-in feature.
 [ENGINE_MATRIX.md](reference/ENGINE_MATRIX.md) ·
 [PLUGIN_SANDBOX.md](reference/PLUGIN_SANDBOX.md) ·
 [LEAVING_NPDEV.md](reference/LEAVING_NPDEV.md) ·
-[LEGACY_SCHEMA_MIGRATION.md](reference/LEGACY_SCHEMA_MIGRATION.md)
+[LEGACY_SCHEMA_MIGRATION.md](reference/LEGACY_SCHEMA_MIGRATION.md) ·
+[IMPACT_REPORTS.md](reference/IMPACT_REPORTS.md)
 
 ## Understand it
 
@@ -99,12 +100,11 @@ run the commands below to render a local copy into the external Build root.
 [DSL_KEYWORD_REFERENCE.md](DSL_KEYWORD_REFERENCE.md) (`NPDevContract/schemas/model.schema.json` + `scripts/policy/dsl-keyword-meanings/` → `python scripts/docs/generate_dsl_keyword_reference.py`; unlike the registers below it IS committed, and `scripts/quality/check-dsl-keyword-reference.py` fails the AI knowledge gate when it is stale or a keyword has no meaning) ·
 [DSL_CAPABILITIES.html](DSL_CAPABILITIES.html) (schemas + keyword meanings + admission records + the official samples + the platform sources → `python scripts/docs/generate_dsl_capabilities.py`; committed, and `scripts/quality/check-dsl-keyword-reference.py` fails when it lists a different keyword set than the schema) ·
 `OPEN_ITEMS.md` (`ledger/items/*.yml` → `python scripts/quality/generate_open_items.py`) ·
-`OPEN_GAPS_AND_ROADMAP.md` (`ledger/gaps.yml` → `python scripts/docs/generate_gaps_roadmap.py`) ·
-[SECURITY_PATTERN_SWEEP_2026-07.md](archive/SECURITY_PATTERN_SWEEP_2026-07.md) (archived — dated point-in-time sweep)
+`OPEN_GAPS_AND_ROADMAP.md` (`ledger/gaps.yml` → `python scripts/docs/generate_gaps_roadmap.py`)
 
 ## Front matter
 
-[PITCH.md](PITCH.md) · [PROJECT_POSTURE.md](PROJECT_POSTURE.md) ·
+[PROJECT_POSTURE.md](PROJECT_POSTURE.md) ·
 [EXTERNAL_TESTER_COLDSTART.md](EXTERNAL_TESTER_COLDSTART.md)
 
 ## Maintainers ([maintainers/](maintainers/))
@@ -113,7 +113,7 @@ Live, not historical — a currently-runnable gate script reads these, or the do
 declares `STATUS: ACTIVE`. Relocated out of `docs/` root (2026-08-11) because a prospective *user*
 of the platform has no reason to see a maturity-roadmap boundary policy or a release runbook before
 `GETTING_STARTED.md` — but they are not archived, and moving one back to `docs/` root is always
-safe. Check a file's own `STATUS:` line before ever moving one of these to [archive/](archive/):
+safe. Check a file's own `STATUS:` line before ever moving one of these out of the repository:
 [maintainers/EXTERNAL_SECURITY_REVIEW_BRIEF.md](maintainers/EXTERNAL_SECURITY_REVIEW_BRIEF.md)'s own
 text records having been mistakenly archived once already (2026-07-27), for exactly that mistake.
 
@@ -123,15 +123,12 @@ text records having been mistakenly archived once already (2026-07-27), for exac
 [OFFICIAL_BETA_RELEASE_RUNBOOK.md](maintainers/OFFICIAL_BETA_RELEASE_RUNBOOK.md) ·
 [SAMPLE_MATRIX_RELEASE_POLICY.md](maintainers/SAMPLE_MATRIX_RELEASE_POLICY.md) ·
 [RELEASE_EVIDENCE_SOURCE_OF_TRUTH.md](maintainers/RELEASE_EVIDENCE_SOURCE_OF_TRUTH.md) ·
-[EXTERNAL_SECURITY_REVIEW_BRIEF.md](maintainers/EXTERNAL_SECURITY_REVIEW_BRIEF.md)
+[EXTERNAL_SECURITY_REVIEW_BRIEF.md](maintainers/EXTERNAL_SECURITY_REVIEW_BRIEF.md) ·
+[NON_AUTHOR_FRICTION_LOG_TEMPLATE.md](maintainers/NON_AUTHOR_FRICTION_LOG_TEMPLATE.md)
 
 ## History
 
-[archive/](archive/) is programme history — kept for provenance, not current instructions. Every
-document there was checked for a live `STATUS:` marker before being moved; a `historical`
-classification in `scripts/policy/doc-entrypoint-classification-policy.json` means a stale script
-reference inside it will not fail the release gate.
-
-[beta/](beta/) is Beta0-era runbook material, also classified `historical`.
+Closed programmes, dated reviews and superseded plans are not in the repository. The reasons behind the
+standing rules are in the ADRs ([adr/](adr/), from `ADR-0015`).
 
 [security/](security/) holds the Box/Object threat model (a threat-to-existing-test mapping, not an executable test suite).

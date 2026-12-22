@@ -194,7 +194,7 @@ runs the same verification by itself.
 | Large-file sizes stay as declared | `check-record-surfaces.py` |
 | A curated graph source cites code that still exists | `check-graph-sources.py` |
 
-The reasoning behind the hard-won rules is in [../archive/PLATFORM_HISTORY.md](../archive/PLATFORM_HISTORY.md).
+The reasoning behind the hard-won rules is in [ADR-0015](../adr/ADR-0015-why-the-standing-rules.md).
 When "one place updated, its twin forgotten" bites again, add a rule to
 `scripts/quality/twin-pair-registry.json`.
 

@@ -405,8 +405,8 @@ $reportReferences = @()
 foreach ($docFullPath in $documentsToScan) {
     $documentRelative = Get-RepoRelativePath $docFullPath
     $documentNormalized = Normalize-DocValidationPath $documentRelative
-    # docs-decoupling-2026-08-11 PLAN.md Phase 2: a "historical" document (docs/archive/**,
-    # docs/beta/**) is still scanned and must still be classified -- the "$null -eq
+    # docs-decoupling-2026-08-11 PLAN.md Phase 2: a "historical" document (docs/archive/**)
+    # is still scanned and must still be classified -- the "$null -eq
     # $documentClassification" unclassified-is-blocking check below is UNCHANGED -- but a script or
     # report reference it makes is not held to release-relevance: history is allowed to cite a path
     # that no longer exists. That is the one change that finally lets history be history without

@@ -1,4 +1,4 @@
-# AI Knowledge Loop & Iteration Tooling — Assessment + Implementation Plan
+# AI Knowledge Loop & Iteration Tooling — Assessment and Design
 
 > **Status:** IMPLEMENTED (all five phases, 2026-07-13). This remains the design record; see the
 > "Implementation status" box below for what landed. · **Created:** 2026-07-13 · **Branch:** `beta1-vision-spine`

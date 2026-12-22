@@ -98,8 +98,7 @@ hid them. `ConceptGatewaySemanticPolicy.hasRowReadScope(conceptName)` now tells 
 when a concept declares `access.read` at all; only then does `query()` pay the cost of an unpaged
 re-query (bounded by `ConceptQuery.MAX_LIMIT`, the same ceiling every single query already has) to
 recompute `total`/`hasMore` against the row-scoped result set. Every other concept's `query()` is
-unaffected. See `docs/archive/programme-history/REG16_LNCH13_ROWLEVEL_AUTHZ_ADVERSARIAL_REVIEW.md` (LNCH13-F3) and the register's
-REG-42 row.
+unaffected. See REG-42 in the ledger (finding LNCH13-F3).
 
 ## Grouped queries and aggregates under `access.read`
 
@@ -122,8 +121,7 @@ inside that window, the *decision* is stale even though the *write* cannot persi
 serializes behind the reassignment under a lock, or is refused loudly by the version CAS in a
 degraded deployment). This is **not** a way for an unauthorized actor to gain access — it requires a
 second actor who already passed the same `access.write` check, and the stale writer is refused, never
-silently applied — and the original disposition is recorded 2026-07-27, F8,
-`docs/archive/programme-history/DECISION_BRIEFS_2026-07.md`.
+silently applied — and the original disposition was recorded 2026-07-27 (decision F8).
 
 **If you need the stronger guarantee today:** pass `ConceptWriteRequest.expectedRowVersion`. This is
 an existing, opt-in optimistic-CAS mechanism (`NPDevKernel/kernel/.../concepts/`,

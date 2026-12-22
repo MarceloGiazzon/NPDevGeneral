@@ -1,4 +1,4 @@
-# Screen taxonomy (F1, `docs/archive/FRONTEND_STRATEGY_PLAN.md` / `docs/archive/NEXT_EXECUTION_PLAN.md` P4.1)
+# Screen taxonomy (F1)
 
 > **STATUS: EXECUTED.** Measured 2026-07-28 against `D:\WorkSpace\NPDev\AppGen\apps` (the five
 > official apps — WmsOffice, WordLab, AuxScreen, Pigmentampa, Claude Support Desk — live there under
@@ -19,8 +19,8 @@
 >   (cross-concept `groupBy` join) is LIFTED, so the "Estoque por Produto" `cannot-express` verdict no longer holds.
 > - **Declared surfaces today:** WmsOffice has 11 panels (plus `EntidadesTrustedPanel`, `ProdutosTrustedPanel`) and
 >   6 autoPanels in `model.json` (plus a "Trace Viewer" from the tracing pack); Pigmentampa has 1 autoPanel and 2 panels.
-> - **Companion documents** cited below (`MOVE*_*.md`, `OPEN_ITEMS.md`, `CAPABILITY_ROADMAP.md`, ...) are archived under
->   `docs/archive/programme-history/`, generated and not committed (`OPEN_ITEMS.md`) or no longer in the repo; the facts
+> - **Companion documents** cited below (`MOVE*_*.md`, `OPEN_ITEMS.md`, `CAPABILITY_ROADMAP.md`, ...) are
+>   generated and not committed (`OPEN_ITEMS.md`) or no longer in the repo; the facts
 >   for ledger-tracked items are in the ledger (`ledger/README.md`). The `classify-screens.py` measurement tool and the evidence
 >   files under `NPDev_General__OutsideRepo` were scratch and are not preserved.
 
@@ -38,10 +38,10 @@ primitive candidate.
 
 ## Per-screen classification
 
-**Manifest column** (R-G2, `docs/archive/programme-history/REMEDIATION_PLAN.md`): `confirmed` = a reviewed `*.panel.json` exists
+**Manifest column** (R-G2): `confirmed` = a reviewed `*.panel.json` exists
 and the impact gate (F4) enforces it; `n/a` = no hand-written screen to manifest (fully generated).
 **15/15 hand-written screens confirmed** *as of 2026-07-29* (13/13 WmsOffice 2026-07-29; AuxScreen/Pigmentampa closed
-2026-07-29 by `docs/archive/programme-history/CORPUS_INTEGRITY_PLAN.md` C2/C3, see below) — up from 3/15 at the start of R-G2.
+2026-07-29 by the corpus-integrity work, C2/C3, see below) — up from 3/15 at the start of R-G2.
 
 | App | Screen | Bytes | Class | Primitive | Status | Manifest |
 |---|---|---|---|---|---|---|
@@ -63,7 +63,7 @@ and the impact gate (F4) enforces it; `n/a` = no hand-written screen to manifest
 | WordLab | *(none)* | — | — | — | **fully generated — no `web/` directory at all** | n/a |
 | Claude Support Desk | *(none)* | — | — | — | **fully generated — no `web/` directory at all** | n/a |
 
-¹ **Closed 2026-07-29 (`docs/archive/programme-history/CORPUS_INTEGRITY_PLAN.md` C2/C3).** Was blocked, R-G2's own 2026-07-29
+¹ **Closed 2026-07-29 (corpus-integrity work, C2/C3).** Was blocked, R-G2's own 2026-07-29
 finding: neither app could regenerate with the toolchain of the day (a pre-DSL-2.0 flow-step shape
 the schema rejected outright). Measuring the real scope found this was 17 of 29 corpus models, not
 2 (see REG-63) -- `npdev migrate dsl-2 --write` fixed all of them. Both apps now generate, build, and

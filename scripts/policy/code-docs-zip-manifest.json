@@ -45,7 +45,7 @@
     },
     {
       "pattern": "^docs/",
-      "note": "Current, curated docs (index + architecture + maintainers + reference + security + adr + ai + external-ai-review). docs/archive/ and docs/beta/ are content-excluded below -- CLAUDE.md marks both 'historical', narrative only."
+      "note": "Current, curated docs (index + architecture + maintainers + reference + security + adr + ai + external-ai-review)."
     },
     {
       "pattern": "^README\\.md$",
@@ -80,10 +80,6 @@
     {
       "pattern": "^NPDevManager/icons/",
       "note": "Binary PNG/ICO assets -- not code or docs; tree-listed only."
-    },
-    {
-      "pattern": "^docs/(archive|beta)/",
-      "note": "Historical/closed-programme docs (CLAUDE.md: 'read for narrative, never for status') -- tree-listed only."
     }
   ]
 }
