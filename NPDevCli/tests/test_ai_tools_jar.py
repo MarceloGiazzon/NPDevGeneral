@@ -26,6 +26,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -204,6 +205,39 @@ class ClassifierCommandTest(unittest.TestCase):
         self.assertEqual(set(), accepted - set(npdev_cli._CLASSIFIER_GRADLE_PROPERTIES),
                          "ModelChangeClassifierMain accepts a flag _CLASSIFIER_GRADLE_PROPERTIES "
                          "cannot translate for the Gradle fallback")
+
+
+class ImportToolsJarTest(unittest.TestCase):
+    """`npdev import` has no Gradle task to fall back to, so a missing jar is built once, then used."""
+
+    def _run(self, build_root: Path, returncode: int, override: str | None = None):
+        def fake_gradle(command, **_kwargs):
+            built = build_root / "gradle" / "generator" / "build" / "ai-tools" / "npdev-ai-tools.jar"
+            built.parent.mkdir(parents=True, exist_ok=True)
+            built.write_bytes(b"built")
+            return MagicMock(returncode=returncode)
+
+        with _Env(NPDEV_BUILD_ROOT=str(build_root), NPDEV_AI_TOOLS_JAR=override), \
+                patch.object(npdev_cli.subprocess, "run", side_effect=fake_gradle) as run:
+            return npdev_cli._import_tools_jar(), run
+
+    def test_missing_jar_is_built_and_staged(self):
+        with tempfile.TemporaryDirectory(prefix="npdev-ai-tools-") as temp:
+            jar, run = self._run(Path(temp), 0)
+            self.assertEqual(Path(temp).resolve(), jar.parent.parent.resolve())
+            self.assertEqual(b"built", jar.read_bytes())
+            self.assertIn(":generator:aiToolsJar", run.call_args.args[0])
+
+    def test_failed_build_gives_none(self):
+        with tempfile.TemporaryDirectory(prefix="npdev-ai-tools-") as temp:
+            jar, _run = self._run(Path(temp), 1)
+            self.assertIsNone(jar)
+
+    def test_a_missing_override_is_not_replaced_by_a_build(self):
+        with tempfile.TemporaryDirectory(prefix="npdev-ai-tools-") as temp:
+            jar, run = self._run(Path(temp), 0, override=str(Path(temp) / "nowhere.jar"))
+            self.assertIsNone(jar)
+            run.assert_not_called()
 
 
 if __name__ == "__main__":

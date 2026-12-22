@@ -92,7 +92,8 @@ class ImportGeneXusCommandTest(unittest.TestCase):
                     patch.object(npdev_cli.subprocess, "run", return_value=completed) as run:
                 npdev_cli.run_import_genexus(self._args(tmp_path, None))
             self.assertNotIn("--module-xml", run.call_args.args[0])
-            with patch.object(npdev_cli, "_default_ai_tools_jar", return_value=None):
+            with patch.object(npdev_cli, "_import_tools_jar", return_value=None), \
+                    patch.object(npdev_cli, "java_launcher", return_value="java"):
                 self.assertEqual(2, npdev_cli.run_import_genexus(self._args(tmp_path, None)))
 
 

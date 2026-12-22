@@ -427,6 +427,8 @@ public final class DockerDeploymentEmitter {
                       # Which other sites may show the app in a frame ('self' = none); true opens /v3/api-docs to anyone.
                       NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS: ${NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS:-'self'}
                       NPDEV_API_DOCS_PUBLIC: ${NPDEV_API_DOCS_PUBLIC:-false}
+                      # The app's public https address (OAuth and MCP discovery, chat links); blank = from the request.
+                      NPDEV_PUBLIC_BASE_URL: ${NPDEV_PUBLIC_BASE_URL:-}
                       # LNCH-14: defaults to the in-process file store (unchanged behavior) --
                       # set NPDEV_FILESTORE_PROVIDER=objectstore in .env (with the `objectstore`
                       # compose profile active) to switch to the S3-compatible adapter against the
@@ -701,6 +703,8 @@ public final class DockerDeploymentEmitter {
                       # Which other sites may show the app in a frame ('self' = none); true opens /v3/api-docs to anyone.
                       NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS: ${NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS:-'self'}
                       NPDEV_API_DOCS_PUBLIC: ${NPDEV_API_DOCS_PUBLIC:-false}
+                      # The app's public https address (OAuth and MCP discovery, chat links); blank = from the request.
+                      NPDEV_PUBLIC_BASE_URL: ${NPDEV_PUBLIC_BASE_URL:-}
                       # LNCH-11: only consumed if this app's model bound the "mail" capability to
                       # adapter mail-smtp -- harmless if it's on mail-inproc (or unbound) instead.
                       # NPDEV_MAIL_SMTP_HOST defaults to the MailHog service below; point it
@@ -837,6 +841,8 @@ public final class DockerDeploymentEmitter {
                 # NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS="'self' https://portal.example.com"
                 # The API description (/v3/api-docs) needs an ADMIN credential unless this is true.
                 # NPDEV_API_DOCS_PUBLIC=false
+                # The public https address of this app; set it on any app reachable from the internet.
+                # NPDEV_PUBLIC_BASE_URL=https://app.example.com
 
                 # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
                 # Supply keys via mounted files so nothing is baked into the image. Same relaxed-binding
@@ -926,6 +932,8 @@ public final class DockerDeploymentEmitter {
                 # NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS="'self' https://portal.example.com"
                 # The API description (/v3/api-docs) needs an ADMIN credential unless this is true.
                 # NPDEV_API_DOCS_PUBLIC=false
+                # The public https address of this app; set it on any app reachable from the internet.
+                # NPDEV_PUBLIC_BASE_URL=https://app.example.com
 
                 # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
                 # Supply keys via mounted files so nothing is baked into the image. Same relaxed-binding

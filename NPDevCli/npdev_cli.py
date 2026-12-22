@@ -3608,6 +3608,19 @@ def _discover_runtimehost_source_jars(root: Path, external_build_root: Path) -> 
     return by_name
 
 
+def _stage_ai_tools_jar(build_root: Path) -> Path | None:
+    """The newest freshly built npdev-ai-tools.jar under the Gradle build root, copied to <build_root>/ai-tools/
+    (what sync-runtimehost-libs.ps1 does). Its own folder on purpose: a fat jar in runtimehost-libs would shadow the
+    thin platform jars on a generated app's classpath."""
+    built = [p for p in (build_root / "gradle").rglob("npdev-ai-tools.jar") if p.parent.name == "ai-tools"]
+    if not built:
+        return None
+    target = build_root / "ai-tools" / "npdev-ai-tools.jar"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(max(built, key=lambda p: p.stat().st_mtime), target)
+    return target
+
+
 class _SetupOutput:
     """I2: narration goes wherever the human already saw it (stdout, byte-identical) unless
     --json is passed, in which case narration moves to stderr and JSON Lines events take stdout
@@ -3941,7 +3954,9 @@ def run_setup(args: argparse.Namespace) -> int:
                         f"jars (built from a divergent line), building locally.")
 
     if jars_source == "download":
-        pass  # _try_download_runtimehost_libs already staged the jars + manifest into libs_dir
+        # _try_download_runtimehost_libs already staged the jars + manifest into libs_dir. A tools jar left by an
+        # earlier version would keep validating with that version's rules: remove it (it is built again on demand).
+        (build_root / "ai-tools" / "npdev-ai-tools.jar").unlink(missing_ok=True)
     else:
         out.narrate(f"npdev setup: [1/3] building Kernel/Contract runtime jars (npdevBuildRoot={build_root})")
         kernel_command = [str(kernel_wrapper), "jar", f"-PnpdevBuildRoot={build_root}",
@@ -3951,12 +3966,13 @@ def run_setup(args: argparse.Namespace) -> int:
         out.run(kernel_command, kernel_root)
 
         out.narrate("npdev setup: [1/3] building Generator and CLI jars")
-        generator_command = [str(generator_wrapper), ":generator:jar", ":tools:npdev-cli:jar",
+        generator_command = [str(generator_wrapper), ":generator:jar", ":generator:aiToolsJar", ":tools:npdev-cli:jar",
                               f"-PnpdevBuildRoot={build_root}", *gradle_project_cache_args("generator"),
                               "--no-daemon", "--console=plain"]
         if os.name == "nt" and generator_wrapper.suffix.lower() == ".bat":
             generator_command = ["cmd.exe", "/c"] + generator_command
         out.run(generator_command, generator_root)
+        _stage_ai_tools_jar(build_root)
 
         def _stage_jars(source_jars: dict[str, Path]) -> tuple[list[str], list[str]]:
             copied, up_to_date = [], []
@@ -5488,13 +5504,14 @@ def run_import_db(args: argparse.Namespace) -> int:
     npdev-ai-tools.jar (pure JDBC metadata + Jackson, no Spring, no app needed). The driver for the
     source database must be on the classpath: the staged H2 jar is added automatically, anything else
     comes from --driver-jar. Exit codes pass straight through (0 = written, 2 = could not)."""
-    jar = _default_ai_tools_jar()
     java_bin = java_launcher()
-    if jar is None:
-        print("npdev import db: npdev-ai-tools.jar is not staged -- run `npdev setup`.", file=sys.stderr)
-        return 2
     if java_bin is None:
         print("npdev import db: no java found (see `npdev doctor`).", file=sys.stderr)
+        return 2
+    jar = _import_tools_jar()
+    if jar is None:
+        print("npdev import db: npdev-ai-tools.jar is missing and could not be built (see `npdev doctor`).",
+              file=sys.stderr)
         return 2
     classpath = [str(jar)]
     libs = _default_runtimehost_libs_dir()
@@ -5533,13 +5550,14 @@ def run_import_genexus(args: argparse.Namespace) -> int:
     """`npdev import genexus` -- IMP-2. Shells to `com.npdev.generator.importer.EnrichGeneXusMain` in the staged
     npdev-ai-tools.jar: layers a GeneXus export's captions, enumerated domains, transaction labels and rule
     candidates onto a draft made by `npdev import db`. Exit codes pass straight through (0 = written, 2 = could not)."""
-    jar = _default_ai_tools_jar()
     java_bin = java_launcher()
-    if jar is None:
-        print("npdev import genexus: npdev-ai-tools.jar is not staged -- run `npdev setup`.", file=sys.stderr)
-        return 2
     if java_bin is None:
         print("npdev import genexus: no java found (see `npdev doctor`).", file=sys.stderr)
+        return 2
+    jar = _import_tools_jar()
+    if jar is None:
+        print("npdev import genexus: npdev-ai-tools.jar is missing and could not be built (see `npdev doctor`).",
+              file=sys.stderr)
         return 2
     command = [java_bin, "-cp", str(jar), "com.npdev.generator.importer.EnrichGeneXusMain",
                "--draft", str(Path(args.draft).expanduser().resolve()),
@@ -7860,6 +7878,34 @@ def _default_ai_tools_jar() -> Path | None:
     else:
         candidate = _ai_build_root() / "ai-tools" / "npdev-ai-tools.jar"
     return candidate if candidate.is_file() else None
+
+
+def _import_tools_jar() -> Path | None:
+    """The tools jar for `npdev import`, built once on demand. `import` has no Gradle task to fall back to, and
+    the default (download) `npdev setup` stages only the RuntimeHost jars. NPDEV_AI_TOOLS_JAR names one jar: a
+    missing file there stays missing."""
+    jar = _default_ai_tools_jar()
+    if jar is not None or os.environ.get("NPDEV_AI_TOOLS_JAR", "").strip():
+        return jar
+    generator_root = repo_root() / "NPDevGenerator"
+    wrapper = gradle_wrapper(generator_root)
+    if not wrapper.exists():
+        return None
+    build_root = _ai_build_root()
+    command = [str(wrapper), ":generator:aiToolsJar", f"-PnpdevBuildRoot={build_root}",
+               *gradle_project_cache_args("generator"), "--no-daemon", "--console=plain"]
+    if os.name == "nt" and wrapper.suffix.lower() == ".bat":
+        command = ["cmd.exe", "/c"] + command
+    print("npdev import: building npdev-ai-tools.jar (first use only, this can take a few minutes)...",
+          file=sys.stderr, flush=True)
+    try:
+        # Gradle's output goes to stderr (fd 2), so stdout stays the importer's own.
+        completed = subprocess.run(command, cwd=str(generator_root), stdout=2,
+                                   env=dict(os.environ, NPDEV_BUILD_ROOT=str(build_root)), timeout=1800)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"npdev import: could not build the tools jar ({exc})", file=sys.stderr)
+        return None
+    return _stage_ai_tools_jar(build_root) if completed.returncode == 0 else None
 
 
 def _ai_tools_command(main_class: str, cli_args: list[str]) -> list[str] | None:

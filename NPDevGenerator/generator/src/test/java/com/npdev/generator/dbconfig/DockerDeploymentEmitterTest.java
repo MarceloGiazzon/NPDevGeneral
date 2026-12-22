@@ -64,7 +64,7 @@ class DockerDeploymentEmitterTest {
         }
         String compose = Files.readString(appRoot.resolve("docker-compose.yml"));
         for (String name : new String[] {"NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS", "NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS",
-                "NPDEV_API_DOCS_PUBLIC"}) {
+                "NPDEV_API_DOCS_PUBLIC", "NPDEV_PUBLIC_BASE_URL"}) {
             assertTrue(compose.contains(name + ": ${" + name), "a value in .env reaches the app only if compose passes it: " + name);
         }
         assertTrue(backup.contains("pg_dump"), "Postgres backup must use pg_dump: " + backup);
