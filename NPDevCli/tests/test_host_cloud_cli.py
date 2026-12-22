@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import npdev_cli  # noqa: E402
 import npdev_host  # noqa: E402
 import npdev_host_cloud_cli as cli  # noqa: E402
+import npdev_vps  # noqa: E402
 from host_cloud_fakes import FakeGitHub, FakeNeon, FakeRender  # noqa: E402
 
 TOKENS = {"render": "rnd_RENDERTOKEN0123456789", "neon": "neon_NEONTOKEN0123456789", "github": "ghp_GITHUBTOKEN0123456789"}
@@ -104,6 +105,7 @@ class ThroughTheRealParserTests(CliCase):
         self.assertEqual((code, doc["ok"], doc["dryRun"], doc["codePath"], doc["name"]), (0, True, True, "A", "myapp"))
         self.assertEqual([s["step"] for s in doc["steps"]], ["git-push", "neon-create-project", "render-create-service", "wait-live"])
         self.assertIn("NPDEV_AUTH_APIKEYS", doc["env"])
+        self.assertIn("NPDEV_AUTH_MFA_SECRET_KEY", doc["env"])
         self.assertEqual(err, "")
         self.assertFalse((self.app / "data").exists())
         self.assertFalse((self.app / "secrets" / cli.KEYS_FILE).exists())
@@ -186,6 +188,49 @@ class PublishTests(CliCase):
         code, out, _ = self.api("--json", "--action", "destroy", "--confirm-name", "myapp")
         self.assertEqual((code, json.loads(out)["status"]), (0, "destroyed"))
         self.assertEqual(cli.cloud_keys(self.app)["login"], first["login"])
+        self.assertEqual(cli.cloud_keys(self.app)["mfa"], first["mfa"], "the MFA key is as stable as the login")
+
+    def test_the_service_gets_an_mfa_key_made_once_kept_on_redeploys_and_never_printed(self) -> None:
+        code, out1, err1 = self.api("--json")
+        self.assertEqual(code, 0, err1)
+        keys_path = self.app / "secrets" / cli.KEYS_FILE
+        stored = dict(line.partition("=")[::2] for line in keys_path.read_text(encoding="utf-8").splitlines())
+        mfa = stored[cli.MFA_KEY_NAME]
+        self.assertTrue(npdev_vps.is_mfa_secret_key(mfa), "base64 of exactly 32 bytes, what MfaConfig accepts")
+        sent = next(c["body"] for c in self.render.calls if c["op"] == "create-service")
+        self.assertEqual({e["key"]: e["value"] for e in sent["envVars"]}["NPDEV_AUTH_MFA_SECRET_KEY"], mfa)
+        service_id = next(iter(self.render.services))
+        self.assertEqual(self.render.env_vars[service_id]["NPDEV_AUTH_MFA_SECRET_KEY"], mfa)
+
+        code, out2, err2 = self.api("--json")                  # a redeploy: updates in place, sends no variables, keeps the key
+        self.assertEqual(code, 0, err2)
+        self.assertEqual(self.render.creations, 1)
+        self.assertEqual([c for c in self.render.calls if c["op"] == "update-env-vars-for-service"], [])
+        self.assertEqual(self.render.env_vars[service_id]["NPDEV_AUTH_MFA_SECRET_KEY"], mfa)
+        self.assertEqual(cli.cloud_keys(self.app)["mfa"], mfa)
+
+        state_text = (self.app / "data" / "host-cloud-state.json").read_text(encoding="utf-8")
+        self.assertIn("NPDEV_AUTH_MFA_SECRET_KEY", json.loads(state_text)["render"]["envKeys"], "the record keeps names, not values")
+        for text in (out1, err1, out2, err2, state_text):
+            self.assertNotIn(mfa, text)
+        self.assertNotIn(mfa, subprocess.run(["git", "-C", str(self.tmp / "remotes" / "octo-test" / "myapp.git"), "log", "-p", "--all"],
+                                             capture_output=True, text=True, check=True).stdout, "the key never reaches the repository")
+        self.assertIn(cli.MFA_KEY_NAME, json.loads(out1)["mfaKeyHint"])
+        self.assertIn("keep it", json.loads(out1)["mfaKeyHint"])
+
+    def test_a_service_made_before_the_key_existed_is_told_so_and_is_not_touched(self) -> None:
+        self.api("--json")
+        state_file = self.app / "data" / "host-cloud-state.json"
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        state["render"]["envKeys"] = [k for k in state["render"]["envKeys"] if k != "NPDEV_AUTH_MFA_SECRET_KEY"]
+        state_file.write_text(json.dumps(state), encoding="utf-8")
+        service_id = next(iter(self.render.services))
+        self.render.env_vars[service_id].pop("NPDEV_AUTH_MFA_SECRET_KEY")        # what a service of the older version looks like
+        _, out, _ = self.api("--json")
+        hint = json.loads(out)["mfaKeyHint"]
+        self.assertIn("was made before", hint)
+        self.assertIn("NPDEV_AUTH_MFA_SECRET_KEY", hint)
+        self.assertNotIn("NPDEV_AUTH_MFA_SECRET_KEY", self.render.env_vars[service_id], "an update never rewrites the service's variables")
 
     def test_path_a_uses_the_repository_the_person_gave_and_needs_no_github_key(self) -> None:
         mine = self.tmp / "mine.git"
@@ -217,6 +262,44 @@ class PublishTests(CliCase):
         code, out, _ = self.api("--json")
         self.assertEqual((code, json.loads(out)["created"]), (0, []))
         self.assertEqual(self.render.creations, 1)
+
+
+class CloudKeysFileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(_rmtree, self.tmp)
+        self.path = self.tmp / "secrets" / cli.KEYS_FILE
+
+    def test_a_file_from_before_the_mfa_key_keeps_its_login_keys_and_only_gains_the_mfa_key(self) -> None:
+        _write(self.path, "NPDEV_CLOUD_LOGIN_KEY=loginloginlogin\nNPDEV_CLOUD_SUPERUSER_KEY=superusersuperuser\n")
+        keys = cli.cloud_keys(self.tmp)
+        self.assertEqual((keys["login"], keys["superuser"]), ("loginloginlogin", "superusersuperuser"))
+        self.assertTrue(npdev_vps.is_mfa_secret_key(keys["mfa"]))
+        again = cli.cloud_keys(self.tmp)
+        self.assertEqual((again["login"], again["superuser"], again["mfa"]), (keys["login"], keys["superuser"], keys["mfa"]))
+        self.assertIn(f"{cli.MFA_KEY_NAME}={keys['mfa']}\n", self.path.read_text(encoding="utf-8"))
+
+    def test_an_existing_mfa_key_is_never_replaced_but_one_the_app_could_not_boot_with_is(self) -> None:
+        good = npdev_vps.fresh_mfa_secret_key()
+        _write(self.path, f"NPDEV_CLOUD_LOGIN_KEY=a\nNPDEV_CLOUD_SUPERUSER_KEY=b\n{cli.MFA_KEY_NAME}={good}\n")
+        self.assertEqual(cli.cloud_keys(self.tmp)["mfa"], good)
+        _write(self.path, f"NPDEV_CLOUD_LOGIN_KEY=a\nNPDEV_CLOUD_SUPERUSER_KEY=b\n{cli.MFA_KEY_NAME}=not-a-key\n")
+        replaced = cli.cloud_keys(self.tmp)
+        self.assertNotEqual(replaced["mfa"], "not-a-key")
+        self.assertTrue(npdev_vps.is_mfa_secret_key(replaced["mfa"]))
+        self.assertEqual((replaced["login"], replaced["superuser"]), ("a", "b"))
+
+    def test_losing_the_login_keys_does_not_change_a_good_mfa_key(self) -> None:
+        good = npdev_vps.fresh_mfa_secret_key()
+        _write(self.path, f"{cli.MFA_KEY_NAME}={good}\n")
+        keys = cli.cloud_keys(self.tmp)
+        self.assertEqual(keys["mfa"], good)
+        self.assertTrue(keys["login"] and keys["superuser"])
+
+    def test_app_env_carries_the_mfa_key_under_the_name_the_runtime_reads(self) -> None:
+        keys = cli.cloud_keys(self.tmp)
+        env = cli.app_env(self.tmp, {"requiredEnv": {}}, keys)
+        self.assertEqual(env["NPDEV_AUTH_MFA_SECRET_KEY"], keys["mfa"])
 
 
 class LookAfterItTests(CliCase):

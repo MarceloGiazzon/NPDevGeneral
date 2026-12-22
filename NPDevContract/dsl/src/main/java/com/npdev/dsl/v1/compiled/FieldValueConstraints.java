@@ -87,15 +87,25 @@ public final class FieldValueConstraints {
                 out.add(where + " is shorter than minLength " + minLength + " (got " + text.length() + " characters)");
             }
             String regex = schema.getRegex();
+            boolean patternHeld = true;
             if (regex != null && !regex.isBlank() && freeText) {
                 try {
                     if (!pattern(regex).matcher(text).find()) {
+                        patternHeld = false;
                         out.add(where + " does not match the pattern " + regex);
                     }
                 } catch (PatternSyntaxException invalid) {
                     // SemanticValidator refuses such a model; if one gets here anyway the write fails closed.
+                    patternHeld = false;
                     out.add(where + " declares a pattern that is not a valid regular expression: " + regex);
                 }
+            }
+            // D-H: the check digits are judged AFTER normalisation (the value arrives normalised) and after the
+            // regex: a value the pattern already refused is not refused a second time for its digits.
+            String checksum = schema.getChecksum();
+            if (patternHeld && checksum != null && !checksum.isBlank() && freeText && !text.toString().isBlank()
+                    && !BrazilianIdChecksums.isValid(checksum, text.toString())) {
+                out.add(where + " has wrong check digits (checksum " + checksum + ")");
             }
             if (!NUMERIC_TYPES.contains(type)) {
                 return out;

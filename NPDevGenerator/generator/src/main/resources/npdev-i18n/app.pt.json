@@ -25,6 +25,8 @@
   "app.error.server": "O servidor teve um problema. Tente novamente.",
   "app.list.loadFailed": "Não foi possível carregar {name}: {reason}",
   "app.list.retry": "Tentar novamente",
+  "app.list.truncated": "A busca só olhou os primeiros {limit} registros, então uma correspondência mais adiante pode não aparecer. Limpe a busca e use um filtro para ver o restante.",
+  "app.list.truncatedNoLimit": "A busca só olhou os primeiros registros, então uma correspondência mais adiante pode não aparecer. Limpe a busca e use um filtro para ver o restante.",
   "app.error.requestFailed": "Falha na requisição (HTTP {status}).",
   "app.views.table": "Tabela",
   "app.batch.updateRefused": "Atualização recusada.",

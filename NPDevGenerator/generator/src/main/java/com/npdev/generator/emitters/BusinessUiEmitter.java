@@ -213,7 +213,9 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         // FORM P3-T2: the function table is generated from the same functions-stdlib.json the Java side reads.
         writer.writeRelative("src/main/resources/static/npdev-expr.js",
                 templates.render("npdev-expr.js.mustache", java.util.Map.of())
-                        .replace("/*@stdlib-table*/[]/*@end*/", com.npdev.dsl.v1.expr.StdlibRegistry.functionsJson()));
+                        .replace("/*@stdlib-table*/[]/*@end*/", com.npdev.dsl.v1.expr.StdlibRegistry.functionsJson())
+                        // S-3: the app's own zone (admin.timeZone) is what today() and isToday() read in the browser.
+                        .replace("/*@time-zone*/\"UTC\"/*@end*/", UiStrings.json(appTimeZone(model))));
         // INT-9: zero-dependency .xlsx writer/reader for the grid's Export Excel / Import dialog.
         // Static (no model data); loaded by the business UI index before app.js.
         // REG-349: the platform text catalogue lookup every page loads before its own script.
@@ -1287,6 +1289,16 @@ public final class BusinessUiEmitter extends AbstractEmitter {
 
     /** The languages the platform catalogue (npdev-i18n/*.json) is translated into. */
     static final List<String> SHIPPED_LOCALES = List.of("en", "pt-BR");
+
+    /**
+     * S-3: the IANA zone id the browser's {@code today()}/{@code isToday()} read -- the model's
+     * {@code admin.timeZone}, or {@code "UTC"} when it declares none (or an id the validator would have refused).
+     */
+    static String appTimeZone(CompiledModel model) {
+        java.time.ZoneId zone = model == null || model.getSettings() == null
+                ? null : com.npdev.dsl.v1.expr.DateFunctions.regionZone(model.getSettings().getTimeZone());
+        return zone == null ? "UTC" : zone.getId();
+    }
 
     /**
      * Sorted, de-duplicated union of every locale tag a label map in the model uses (concept/field ui

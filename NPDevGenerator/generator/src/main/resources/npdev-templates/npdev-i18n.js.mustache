@@ -26,6 +26,17 @@
     return stored().split("-")[0].toLowerCase();
   }
 
+  // The full tag of a value that carries a region ("pt-BR", "es_mx" -> "es-MX"), or "" when it has none.
+  // A script subtag ("zh-Hant-TW") is skipped; the first 2-letter or 3-digit subtag is the region.
+  function tagWithRegion(value) {
+    var parts = String(value || "").split(/[-_]/);
+    if (parts.length < 2 || !parts[0]) { return ""; }
+    for (var i = 1; i < parts.length; i++) {
+      if (/^[A-Za-z]{2}$|^[0-9]{3}$/.test(parts[i])) { return parts[0].toLowerCase() + "-" + parts[i].toUpperCase(); }
+    }
+    return "";
+  }
+
   function fill(text, vars) {
     if (!vars) { return text; }
     return String(text).replace(/\{([A-Za-z0-9_]+)\}/g, function (whole, name) {
@@ -64,7 +75,8 @@
     [new RegExp("^" + E + "field '(.+?)' must be a number$"), ["entity", "field"], function (v) { return NPDevI18n.t("common.server.notNumber", "Entity {entity}: field '{field}' must be a number", v); }],
     [new RegExp("^" + E + "field '(.+?)' must be a whole number$"), ["entity", "field"], function (v) { return NPDevI18n.t("common.server.notWhole", "Entity {entity}: field '{field}' must be a whole number", v); }],
     [new RegExp("^" + E + "field '(.+?)' must be boolean$"), ["entity", "field"], function (v) { return NPDevI18n.t("common.server.notBoolean", "Entity {entity}: field '{field}' must be boolean", v); }],
-    [new RegExp("^" + E + "field '(.+?)' must be a UUID$"), ["entity", "field"], function (v) { return NPDevI18n.t("common.server.notUuid", "Entity {entity}: field '{field}' must be a UUID", v); }]
+    [new RegExp("^" + E + "field '(.+?)' must be a UUID$"), ["entity", "field"], function (v) { return NPDevI18n.t("common.server.notUuid", "Entity {entity}: field '{field}' must be a UUID", v); }],
+    [new RegExp("^" + E + "field '(.+?)' has wrong check digits \\(checksum (\\S+)\\)$"), ["entity", "field", "checksum"], function (v) { return NPDevI18n.t("common.server.checksum", "Entity {entity}: field '{field}' has wrong check digits (checksum {checksum})", v); }]
   ];
 
   window.NPDevI18n = {
@@ -112,6 +124,19 @@
     /** The language in force: the visitor's choice, else the app default's language, else "en". */
     language: function () {
       return language() || (catalogue && catalogue.defaultLanguage) || "en";
+    },
+    /**
+     * The full BCP-47 tag for Intl.* / toLocaleString number, date and currency formatting: the visitor's stored tag
+     * when it has a region ("pt-BR" stays "pt-BR"), else the browser's navigator.language when its language is the
+     * language in force, else the bare language. Catalogue lookups keep using language(), which drops the region.
+     */
+    tag: function () {
+      var lang = window.NPDevI18n.language();
+      var chosen = tagWithRegion(stored());
+      if (chosen) { return chosen; }
+      var browser = typeof navigator !== "undefined" ? tagWithRegion(navigator.language) : "";
+      if (browser && browser.split("-")[0] === lang.toLowerCase()) { return browser; }
+      return lang;
     },
     /**
      * Translate static markup in place. `data-i18n="id"` replaces the element's text, `data-i18n-attrs=

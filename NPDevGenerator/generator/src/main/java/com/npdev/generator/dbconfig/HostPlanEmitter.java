@@ -29,6 +29,22 @@ public final class HostPlanEmitter {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    /** The runtime reads {@code npdev.auth.mfa.secret-key} from this variable (MfaConfig): Base64 of exactly 32 bytes. */
+    static final String MFA_SECRET_KEY_ENV = "NPDEV_AUTH_MFA_SECRET_KEY";
+
+    /**
+     * What {@code requiredEnv} tells the person about {@link #MFA_SECRET_KEY_ENV}. Word for word the same as
+     * {@code npdev_host.MFA_SECRET_KEY_WHY} (twin-pair rule {@code host-plan-required-env-seams}). It says
+     * "recommended" because the app boots without it, and "ONCE" / "never change it on a later deploy" because a
+     * new key cannot read what the old one encrypted.
+     */
+    static final String MFA_SECRET_KEY_WHY =
+            "Recommended, not required: without it the app boots, but authenticator-app (two-step sign-in) secrets are "
+            + "stored unencrypted and the log warns. Make it ONCE, with `openssl rand -base64 32` (Base64 of exactly 32 "
+            + "random bytes; any other length stops the app from starting), and keep it with your database backups. Never "
+            + "change it on a later deploy: a new value cannot read the secrets stored under the old one, so those users "
+            + "would have to enrol again. `npdev host deploy --ssh` and `--api` make and keep it for you.";
+
     public Path emit(CompiledModel compiled, JsonNode config, Path finalAppRoot, GeneratedDatabasePlan databasePlan)
             throws Exception {
         JsonNode definition = readHostDefinition(databasePlan);
@@ -150,6 +166,13 @@ public final class HostPlanEmitter {
             entry.put("source", "you");
             entry.put("why", "An app with no key refuses to boot (fail-closed by design) -- anyone "
                     + "with the link reaches your data without one. Mint with `npdev host keys --new`.");
+
+            // SEC-10: optional but recommended -- the app boots without it, so a `you` secret whose text says
+            // "recommended" and "make it ONCE". Twin: npdev_host.MFA_SECRET_KEY_WHY -- same words.
+            ObjectNode mfa = env.putObject(MFA_SECRET_KEY_ENV);
+            mfa.putNull("value");
+            mfa.put("source", "you");
+            mfa.put("why", MFA_SECRET_KEY_WHY);
         }
 
         String runtimeMode = switch (engineName) {

@@ -121,6 +121,12 @@ sections:
 
       **→ open http://localhost:8080**
 
+      The first time the app is up, `npdev dev` prints the exact address to open, with the API key in the
+      address fragment (`Open http://localhost:8080/#npdev-key=…`: that one address signs the business
+      screen in), and one real API route of your app (for example `GET /api/concepts/customers`; the REST
+      API takes the key in the `X-Api-Key` header). If the model has warnings — for instance no `roles`,
+      so every signed-in user can read and write — they are printed once, at startup, not on every save.
+
       Your app lives **outside** the clone (`../my-app`), and `npdev init` refuses to scaffold inside it —
       an app buried in NPDev's own git history is one nobody else could clone, and one this repo would try
       to track. Every command above runs from the clone, so nothing depends on what you named the folder.
@@ -152,7 +158,17 @@ sections:
       old app keeps serving until the new one is ready.
 
       The screens, the API and the database column are all there. **Get it wrong and it says so without
-      taking your app down** — validation runs before anything is touched.
+      taking your app down** — validation runs before anything is touched. So does the check for a
+      removal or a rename you have not declared: with a file-backed database (what `npdev init` sets
+      up) `npdev dev` stops before anything is generated or built, prints the `renamedFrom` line to add
+      and the `npdev migrate rename` command, and your app keeps serving the previous model. The one
+      time the app can be down is once a rebuild has started (on Windows it starts by stopping the
+      app). If the new build then fails to boot, `npdev dev` shows the refusal from the app's own boot
+      log, keeps that log in `.npdev-dev/app.failed-boot.log`, and restarts the previous build from the
+      copy it made aside before the rebuild (`.npdev-dev/previous/`), so the app serves again on the
+      previous model — that edit is not live. When it cannot — the failed boot had already committed
+      schema steps on the database, the copy could not be made, or the previous build does not start
+      either — it says **the app is DOWN** and why.
 
       ---
 - level: 2
@@ -263,7 +279,7 @@ sections:
       | a new field | the schema evolves against the live database — it is not dropped and recreated |
       | `renamedFrom` | the column and its contents move together |
       | `conversions` | reshape existing data as part of the change: copy, split, lookup, merge, convert, coalesce, case |
-      | a typo | an error naming the exact path, **and your app still running on the last good model** |
+      | a typo, or a rename you forgot to declare | an error naming the exact path (or the `renamedFrom` line to add), **and your app still running on the last good model** |
       | — | destructive changes refused unless you acknowledge them explicitly |
       | — | snapshots around risky migrations, and a real lock so two instances cannot migrate at once |
 - level: 3
@@ -531,7 +547,7 @@ sections:
       format* version, unrelated to any of the above; it has never changed, including across the
       "DSL 2.0" flowStep-vocabulary change (`BREAKING.md`).
 
-      The latest tag as of this writing is `beta1.20` (cut 2026-08-26); `main` moves continuously between
+      The latest tag as of this writing is `beta1.21` (cut 2026-12-22); `main` moves continuously between
       tags, so a tag is a point-in-time cut, not a live mirror of `HEAD` — check
       `git tag --sort=-creatordate` for the current one rather than trusting a number written into this
       file. (`beta1.5` and `beta1.6` each accumulated drift against `main` before being superseded; the

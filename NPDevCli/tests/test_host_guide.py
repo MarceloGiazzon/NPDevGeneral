@@ -91,6 +91,48 @@ class GuidesDataTest(unittest.TestCase):
             yaml_text = (app / "render.yaml").read_text(encoding="utf-8")
         asked = set(re.findall(r"key: (\w+)\n\s+sync: false", yaml_text))
         self.assertEqual(named, asked, "the guide's list of values to type must be the ones render.yaml leaves blank")
+        self.assertIn("NPDEV_AUTH_MFA_SECRET_KEY", named)
+
+    def test_the_render_guide_makes_the_mfa_key_once_in_both_languages(self):
+        render = next(g for g in guides.load_guides()["guides"] if g["id"] == "render-neon")
+        keys = next(s for s in render["steps"] if s["id"] == "keys")
+        for lang, once, never_new in (("en", "ONCE", "never a new one"), ("pt", "UMA vez", "nunca um novo")):
+            with self.subTest(lang=lang):
+                body = keys["body"][lang]
+                self.assertIn(once, body)
+                self.assertIn(never_new, body, "the guide must say a later deploy never gets a new key")
+                self.assertIn("openssl rand -base64 32", body)
+        field = next(f for s in render["steps"] for f in s.get("fields", []) if f["name"] == "NPDEV_AUTH_MFA_SECRET_KEY")
+        self.assertIn("same value", field["value"]["en"])
+        self.assertIn("mesmo valor", field["value"]["pt"])
+
+    def test_the_guides_command_makes_a_base64_key_of_exactly_32_bytes_each_time(self):
+        import base64
+        import subprocess
+
+        render = next(g for g in guides.load_guides()["guides"] if g["id"] == "render-neon")
+        keys = next(s for s in render["steps"] if s["id"] == "keys")
+        command = next(c for c in keys["commands"] if "token_bytes(32)" in c)
+        code = re.fullmatch(r'python -c "(.+)"', command).group(1)
+        made = []
+        for _ in range(2):
+            out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(len(base64.b64decode(out, validate=True)), 32)  # what MfaConfig demands
+            made.append(out)
+        self.assertNotEqual(made[0], made[1])
+
+    def test_a_generic_rung_3_guide_tells_the_person_to_make_the_mfa_key_once(self):
+        for target_id in ("koyeb-tidb", "render-h2"):
+            guide = guides.generic_guide(npdev_host._target_by_id(target_id))
+            deploy = next(s for s in guide["steps"] if s["id"] == "deploy")
+            for lang, once in (("en", "ONCE"), ("pt", "UMA vez")):
+                with self.subTest(target=target_id, lang=lang):
+                    body = deploy["body"][lang]
+                    self.assertIn("NPDEV_AUTH_MFA_SECRET_KEY", body)
+                    self.assertIn(once, body)
+        # a VPS deploy makes and keeps it on the server by itself (npdev_vps): no such sentence there
+        vps = next(s for s in guides.generic_guide(npdev_host._target_by_id("vps"))["steps"] if s["id"] == "deploy")
+        self.assertNotIn("NPDEV_AUTH_MFA_SECRET_KEY", vps["body"]["en"])
 
 
 class FindingAGuideTest(unittest.TestCase):

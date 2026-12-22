@@ -225,7 +225,7 @@
     var parsed = new Date(iso);
     if (isNaN(parsed.getTime())) { return String(iso); }
     try {
-      return new Intl.DateTimeFormat(NPDevI18n.language(), { dateStyle: "medium", timeStyle: "short" }).format(parsed);
+      return new Intl.DateTimeFormat(NPDevI18n.tag(), { dateStyle: "medium", timeStyle: "short" }).format(parsed);
     } catch (e) {
       return parsed.toLocaleString();
     }

@@ -64,6 +64,25 @@ public enum DatabaseEngine {
     }
 
     /**
+     * Whether a scalar bond's FOREIGN KEY column needs an index NPDev creates itself.
+     *
+     * <p>PostgreSQL and SQL Server enforce a foreign key without indexing its referencing columns, so
+     * an {@code ON DELETE} check on the parent, a parent-to-children lookup and a rollup over a
+     * reference all scan the whole child table unless the emitter adds the index. H2 and MySQL (InnoDB)
+     * build one themselves when the constraint is added and no index with those leading columns exists;
+     * emitting one there too would only leave a duplicate on a database that already holds the
+     * engine-made index. {@link #IN_MEMORY} stores nothing in SQL, so there is nothing to index.
+     *
+     * <p>An exhaustive switch, like {@link #defaultPort()}: a new engine must answer this question.
+     */
+    public boolean requiresExplicitForeignKeyIndex() {
+        return switch (this) {
+            case POSTGRES, SQL_SERVER -> true;
+            case MYSQL, H2_LOCAL, H2_SERVER, IN_MEMORY -> false;
+        };
+    }
+
+    /**
      * The SQL dialect this engine speaks.
      *
      * <p>The engine is known at GENERATION time, which is why the two emitters that decide column

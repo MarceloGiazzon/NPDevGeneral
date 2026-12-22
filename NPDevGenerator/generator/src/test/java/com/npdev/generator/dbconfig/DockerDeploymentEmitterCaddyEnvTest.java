@@ -33,6 +33,7 @@ class DockerDeploymentEmitterCaddyEnvTest {
         String caddyfile = Files.readString(appRoot.resolve("deploy").resolve("Caddyfile"));
         assertTrue(caddyfile.contains("{$NPDEV_PUBLIC_HOST::443} {"), caddyfile);
         assertTrue(caddyfile.contains("tls {$NPDEV_ACME_EMAIL:internal}"), caddyfile);
+        assertTrue(caddyfile.contains("encode zstd gzip"), "the proxy compresses text responses: " + caddyfile);
         assertFalse(caddyfile.contains("\n:443 {"), "the site address must no longer be a fixed ':443'");
 
         String compose = Files.readString(appRoot.resolve("docker-compose.yml"));

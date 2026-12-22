@@ -130,6 +130,7 @@ public class AgentMcpController {
                     t.put("title", tool.title());
                     t.put("description", tool.description());
                     t.put("inputSchema", tool.inputSchema());
+                    t.put("annotations", annotationsFor(tool));
                     if (apps) {
                         // SURF-10: the view that renders this tool's result; null (no _meta) for tools without one.
                         String uri = McpUiResources.resourceUriFor(tool);
@@ -139,6 +140,43 @@ public class AgentMcpController {
                     }
                     return t;
                 }).toList();
+    }
+
+    /**
+     * MCP tool {@code annotations}: what a client (the claude.ai connector, Claude Code's plan mode) needs to know
+     * before it calls a tool. The catalog already keeps readers and writers apart -- {@code list_}, {@code get_},
+     * the dashboard and {@code list_my_tasks}/{@code get_task} never write; {@code create_}, {@code update_},
+     * {@code delete_}, {@code save_}, {@code run_} and {@code complete_task} always do -- so this only mirrors
+     * {@link AgentToolCatalog.AgentTool#write()}; no tool both reads and writes. {@code title} repeats the
+     * top-level title, where older clients and the connector checklist look for it.
+     *
+     * <ul>
+     *   <li>reader: {@code readOnlyHint} true, {@code openWorldHint} false (it only reads this app's own data);</li>
+     *   <li>writer: {@code readOnlyHint} false; {@code destructiveHint} true unless the tool only ever adds
+     *       ({@code create}); {@code idempotentHint} true for {@code update} and {@code delete} (the same call
+     *       again leaves the same data); {@code save} replaces whole lists and, without an id, adds a new root
+     *       each time, {@code run} and {@code complete} start model-defined process steps, so none of those
+     *       is idempotent;</li>
+     *   <li>{@code openWorldHint} is true only for {@code run_} (a flow) and {@code complete_task}: a flow step may
+     *       call outside the app (mail, a webhook, an AI adapter); plain data tools never do.</li>
+     * </ul>
+     * Hints are advisory -- the loopback call still runs as the caller, and the app's own access rules decide.
+     */
+    static Map<String, Object> annotationsFor(AgentToolCatalog.AgentTool tool) {
+        Map<String, Object> hints = new LinkedHashMap<>();
+        hints.put("title", tool.title());
+        if (!tool.write()) {
+            hints.put("readOnlyHint", true);
+            hints.put("openWorldHint", false);
+            return hints;
+        }
+        String operation = tool.operation() == null ? "" : tool.operation();
+        hints.put("readOnlyHint", false);
+        hints.put("destructiveHint", !"create".equals(operation));
+        hints.put("idempotentHint", "update".equals(operation) || "delete".equals(operation));
+        hints.put("openWorldHint",
+                tool.kind() == AgentToolCatalog.Kind.FLOW || "complete".equals(operation));
+        return hints;
     }
 
     /** SURF-10: {@code resources/read} for one of the app's own {@code ui://npdev/*} views, in the model's language

@@ -70,6 +70,14 @@ class PackCatalogPublishRefusal(CliError):
     the usual CliError/exit 1."""
 
 
+class ModelSchemaInvalid(CliError):
+    """The canonical JSON-Schema validator RAN and reported errors in the model. A distinct type from
+    the generic `CliError` (npm missing, validator crashed, model file absent) so `validate model
+    --structural-only` can return exit 2 for exactly this -- the same "ran fine, reported a real
+    problem" code the full `validate model` already returns for the same defect -- while a genuine
+    usage/tooling error keeps the usual CliError/exit 1."""
+
+
 def repo_root() -> Path:
     env_root = os.environ.get("NPDEV_ROOT")
     if env_root:
@@ -328,20 +336,46 @@ def _add_lower_first(name: str) -> str:
     return (name[:1].lower() + name[1:]) if name else name
 
 
+# What validate-json-schema.mjs imports: `ajv`, `ajv/dist/2020.js` and `ajv-formats`.
+_JSON_SCHEMA_VALIDATOR_PACKAGES = ("ajv", "ajv-formats")
+_JSON_SCHEMA_VALIDATOR_SUBPATHS = ("ajv/dist/2020.js",)
+
+
+def _json_schema_validator_deps_ready(node_modules: Path) -> bool:
+    """True when every package the validator script imports is installed with its real entry file.
+
+    REG-165 made the guard check one entry file instead of the bare directory, so an interrupted
+    `npm install` (a package folder holding only LICENSE) is repaired instead of trusted. It picked
+    `node_modules/ajv/index.js`, but ajv ships no such file -- its package.json says `"main":
+    "dist/ajv.js"` -- so the test was always false and `npm install` ran on EVERY structural
+    validation (~1.8 s, and a rewritten package-lock.json mtime each time). The entry file is a fact
+    of each package, not of this repo, so it is read from that package's own `main` instead of being
+    guessed again."""
+    if not node_modules.is_dir():
+        return False
+    for package in _JSON_SCHEMA_VALIDATOR_PACKAGES:
+        package_dir = node_modules / package
+        try:
+            declared = json.loads((package_dir / "package.json").read_text(encoding="utf-8")).get("main")
+        except (OSError, ValueError):
+            return False
+        entry = declared if isinstance(declared, str) and declared.strip() else "index.js"
+        # Node resolves "main" with an implied ".js" or "/index.js" when the name has no extension.
+        if not any(candidate.is_file()
+                   for candidate in (package_dir / entry, package_dir / (entry + ".js"),
+                                     package_dir / entry / "index.js")):
+            return False
+    return all((node_modules / subpath).is_file() for subpath in _JSON_SCHEMA_VALIDATOR_SUBPATHS)
+
+
 def validate_json_schema(schema: Path, instance: Path) -> dict:
     root = repo_root()
     validator_root = root / "scripts" / "quality" / "json-schema-validator"
     validator_script = validator_root / "validate-json-schema.mjs"
     node_modules = validator_root / "node_modules"
-    # REG-165: a PRESENT-but-broken node_modules (e.g. an interrupted npm install leaving
-    # node_modules/ajv/ with only a LICENSE file, no index.js) previously passed this check --
-    # Test-Path only looked at the directory, never a specific declared dependency -- so it was
-    # never repaired, and every subsequent command failed the same undiagnosable way. Check the one
-    # entry point the validator script actually imports, not just the directory's existence.
-    ajv_entry = node_modules / "ajv" / "index.js"
     if not validator_script.exists():
         raise CliError(f"JSON Schema validator wrapper not found: {validator_script}")
-    if not node_modules.exists() or not ajv_entry.exists():
+    if not _json_schema_validator_deps_ready(node_modules):
         npm = shutil.which("npm.cmd" if os.name == "nt" else "npm") or shutil.which("npm")
         if not npm:
             raise CliError("npm is required to install the canonical JSON Schema validator dependencies")
@@ -376,6 +410,8 @@ def validate_json_schema(schema: Path, instance: Path) -> dict:
             for error in errors[:5]
             if isinstance(error, dict)
         )
+        # No error lines to show = the validator did not actually report on the model.
+        crashed = not detail
         if not detail and completed.stderr.strip():
             # REG-165: the Node subprocess crashing before it ever printed its JSON result (a
             # missing dependency, a syntax error in the validator script, any uncaught exception)
@@ -388,7 +424,10 @@ def validate_json_schema(schema: Path, instance: Path) -> dict:
             stderr_lines = [line.strip() for line in completed.stderr.strip().splitlines() if line.strip()]
             error_line = next((line for line in stderr_lines if "Error" in line), None)
             detail = f"validator subprocess crashed: {error_line or stderr_lines[-1]}"
-        raise CliError("canonical model schema validation failed" + (f": {detail}" if detail else ""))
+        # A crashed or silent validator is a tooling failure (exit 1); a validator that ran and listed
+        # errors is a real, loopable validation result (ModelSchemaInvalid -> exit 2 on `--structural-only`).
+        raise (CliError if crashed else ModelSchemaInvalid)(
+            "canonical model schema validation failed" + (f": {detail}" if detail else ""))
     return result
 
 
@@ -600,7 +639,15 @@ def resolve_split_model(path: Path, collect_sources: set[Path] | None = None,
     should say how many contributions it could not read, because "0 of them" and "we did not
     look" print identically otherwise.
     """
-    root_path = Path(path).expanduser().resolve(strict=True)
+    # A model path that does not exist is a user mistake, not a crash: `resolve(strict=True)` would
+    # raise FileNotFoundError, which main() catches nowhere (a bare traceback ending in the realpath,
+    # found on `validate model --structural-only /nonexistent/model.json`).
+    try:
+        root_path = Path(path).expanduser().resolve(strict=True)
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise CliError(f"model not found: {Path(path).expanduser()}") from exc
+    if not root_path.is_file():
+        raise CliError(f"model is not a file: {root_path}")
     root_dir = root_path.parent.resolve(strict=True)
     seen: set[Path] = set() if collect_sources is None else collect_sources
     seen.add(root_path)
@@ -2099,6 +2146,195 @@ _README_NO_GIT_SENTENCE = ("git is not installed on this machine, so this direct
                            "change the model.")
 
 
+# `npdev init` with no --from copies this sample (NPDevSamples/npdev-init-seed).
+_INIT_DEFAULT_SAMPLE = "npdev-init-seed"
+# Folders under NPDevSamples/ that hold test scaffolding, not apps anyone would start from (the
+# invalid-on-purpose AI scenarios, the storage probes). `init --list` leaves them out; they still work
+# by path, e.g. `--from probes/p1-minimal`.
+_INIT_SAMPLE_GROUPS_NOT_LISTED = frozenset({"ai-scenarios", "probes", "test-fixtures"})
+# Sibling folders of a sample's model.json that are not part of the app (test requests, build output):
+# never reported as "not copied".
+_INIT_SAMPLE_NON_APP_FOLDERS = frozenset({"packs", "Requests", "Output"})
+
+
+def _init_model_dir(directory: Path) -> Path | None:
+    """The folder holding model.json for one sample folder: `<dir>/Input/` (the corpus layout, 40 of
+    the 42 samples) or `<dir>/` itself (npdev-init-seed, the AI scenarios). `Input/` wins when both
+    exist. Only ONE sample used the flat layout, which is all `init --from` ever accepted."""
+    for candidate in (directory / "Input", directory):
+        if (candidate / "model.json").is_file():
+            return candidate
+    return None
+
+
+def _init_samples(samples_root: Path) -> dict[str, Path]:
+    """name -> the folder holding that sample's model.json, for every name `init --from` accepts:
+    `<sample>`, or `<group>/<sample>` for the samples one level down (12works/gift-idea-tracker,
+    probes/p1-minimal). Names come from listing the folder, never from user input, so a --from value
+    can only select one of them -- there is no path to traverse."""
+    found: dict[str, Path] = {}
+    if not samples_root.is_dir():
+        return found
+    for entry in sorted(samples_root.iterdir(), key=lambda p: p.name.lower()):
+        if not entry.is_dir() or entry.name.startswith("."):
+            continue
+        model_dir = _init_model_dir(entry)
+        if model_dir is not None:
+            found[entry.name] = model_dir
+            continue
+        for child in sorted(entry.iterdir(), key=lambda p: p.name.lower()):
+            if child.is_dir() and not child.name.startswith("."):
+                model_dir = _init_model_dir(child)
+                if model_dir is not None:
+                    found[f"{entry.name}/{child.name}"] = model_dir
+    return found
+
+
+def _resolve_init_sample(samples_root: Path, spec: str) -> Path:
+    """`--from <spec>` -> the folder holding that sample's model.json, or a CliError that names
+    `npdev init --list`. Accepts `dom-helpdesk`, `12works/gift-idea-tracker`, and the bare
+    `gift-idea-tracker` when exactly one sample has that name."""
+    samples = _init_samples(samples_root)
+    key = spec.strip().replace("\\", "/").strip("/")
+    if key.lower().startswith("npdevsamples/"):
+        key = key[len("npdevsamples/"):]
+    if key in samples:
+        return samples[key]
+    same_leaf = [name for name in samples if name.rsplit("/", 1)[-1] == key]
+    if len(same_leaf) == 1:
+        return samples[same_leaf[0]]
+    if len(same_leaf) > 1:
+        raise CliError(f"--from {spec!r} matches more than one sample ({', '.join(same_leaf)}) -- "
+                       f"name one of them in full. `npdev init --list` shows them all.")
+    inside = [name for name in samples if name.startswith(key + "/")] if key else []
+    if inside:
+        raise CliError(f"--from {spec!r} is a folder of samples, not a sample -- pick one of: "
+                       f"{', '.join(inside)}. `npdev init --list` shows the ones to start from.")
+    raise CliError(f"unknown sample {spec!r} for --from -- run `npdev init --list` to see the "
+                   f"samples you can start from.")
+
+
+def _init_sample_description(model_dir: Path) -> str:
+    """One line about a sample for `init --list`: the model's own `metadata.purpose`, else the
+    sample's manifest.json `purpose`, else the names of its first concepts, else nothing. First
+    sentence only, capped -- a purpose can run to a paragraph."""
+    text = ""
+    concepts_line = ""
+    for filename in ("model.json", "manifest.json"):
+        try:
+            document = json.loads((model_dir / filename).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(document, dict):
+            continue
+        if filename == "model.json":
+            metadata = document.get("metadata")
+            candidate = metadata.get("purpose") if isinstance(metadata, dict) else None
+            names = [c.get("name") for c in (document.get("concepts") or []) if isinstance(c, dict)]
+            names = [n for n in names if isinstance(n, str)]
+            if names:
+                concepts_line = "concepts: " + ", ".join(names[:4]) + (", ..." if len(names) > 4 else "")
+        else:
+            candidate = document.get("purpose")
+        if isinstance(candidate, str) and candidate.strip():
+            text = candidate
+            break
+    text = re.sub(r"\s+", " ", text).strip() or concepts_line
+    if not text:
+        return ""
+    first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+    return first if len(first) <= 100 else first[:97].rstrip() + "..."
+
+
+def _run_init_list(args: argparse.Namespace) -> int:
+    """`npdev init --list`: the samples `--from` accepts, one line each."""
+    samples_root = repo_root() / "NPDevSamples"
+    rows = []
+    for name, model_dir in _init_samples(samples_root).items():
+        if name.split("/", 1)[0] in _INIT_SAMPLE_GROUPS_NOT_LISTED:
+            continue
+        rows.append({
+            "name": name,
+            "description": _init_sample_description(model_dir),
+            "hasConfig": (model_dir / "config.json").is_file(),
+            "hasPacks": (model_dir / "packs").is_dir(),
+            "default": name == _INIT_DEFAULT_SAMPLE,
+        })
+    if getattr(args, "json", False):
+        print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "init", "ok": True,
+                          "exitCode": 0, "samples": rows}, indent=2))
+        return 0
+    if not rows:
+        print(f"npdev init --list: no samples found under {samples_root}")
+        return 0
+    width = min(max(len(row["name"]) for row in rows), 40)
+    print("Samples you can start from:  npdev init <directory> --from <sample>\n")
+    for row in rows:
+        description = ("(the default) " if row["default"] else "") + row["description"]
+        print(f"  {row['name']:<{width}}  {description}".rstrip())
+    print("\nThe test fixtures under ai-scenarios/ and probes/ are left out; they still work by path, "
+          "e.g. --from probes/p1-minimal.")
+    return 0
+
+
+def _cli_command_for_next_steps() -> str:
+    """How to type this CLI so a command works from ANY directory.
+
+    The clone's `npdev` launcher is not on PATH unless the person put it there (the README says so),
+    so printing a bare `npdev ...` handed them lines that fail when copied. Bare `npdev` is printed
+    only when that name on PATH IS this clone's launcher; otherwise the launcher's absolute path. With
+    no launcher beside the CLI (a packaged copy), whatever `npdev` is on PATH, else this interpreter
+    running this file."""
+    posix = _next_steps_use_posix_shell()
+    launcher = repo_root() / ("npdev" if posix else "npdev.bat")
+    on_path = shutil.which("npdev")
+    if launcher.is_file():
+        try:
+            if on_path and os.path.samefile(on_path, launcher):
+                return "npdev"
+        except OSError:
+            pass
+        return _quote_for_next_steps(launcher, posix)
+    if on_path:
+        return "npdev"
+    return f"{_quote_for_next_steps(Path(sys.executable or 'python'), posix)} " \
+           f"{_quote_for_next_steps(Path(__file__).resolve(), posix)}"
+
+
+def _next_steps_use_posix_shell() -> bool:
+    """True when the person's shell takes `/` paths and shlex quoting: any non-Windows OS, and Git
+    Bash/MSYS on Windows (MSYSTEM is set there) -- where `D:\\clone\\npdev.bat` loses its backslashes."""
+    return os.name != "nt" or bool(os.environ.get("MSYSTEM"))
+
+
+def _quote_for_next_steps(path: Path | str, posix: bool) -> str:
+    """`path` spelled for the shell `_next_steps_use_posix_shell` picked, quoted only when it must be."""
+    if posix:
+        return shlex.quote(Path(path).as_posix() if os.name == "nt" else str(path))
+    text = str(path)
+    return f'"{text}"' if re.search(r'[\s&()^%!]', text) else text
+
+
+def _init_next_steps(target: Path) -> list[str]:
+    """The commands `init` prints under "Next:" -- each one valid exactly as typed from the directory
+    the person is standing in: the `cd` is relative to the current directory when the new app is below
+    it (absolute otherwise, and omitted when they are already inside), and the CLI is spelled the way
+    `_cli_command_for_next_steps` says. The old text said `cd <name>` and bare `npdev`, which only
+    worked when the app was created right here and `npdev` was on PATH."""
+    command = _cli_command_for_next_steps()
+    steps = []
+    here = Path.cwd().resolve()
+    if target != here:
+        try:
+            relative = os.path.relpath(target, here)
+        except ValueError:  # another drive (Windows)
+            relative = str(target)
+        destination = target if relative.startswith("..") or os.path.isabs(relative) else Path(relative)
+        steps.append(f"cd {_quote_for_next_steps(destination, _next_steps_use_posix_shell())}")
+    steps += [f"{command} validate model.json", f"{command} dev --model model.json"]
+    return steps
+
+
 def run_init(args: argparse.Namespace) -> int:
     """I3: scaffold a new app directory from a small, corpus-registered seed (NPDevSamples/
     npdev-init-seed -- 2 concepts + 1 bond, structurally derived from canonical-demo's own
@@ -2107,6 +2343,14 @@ def run_init(args: argparse.Namespace) -> int:
     is) and give it a git history from the first commit. The model IS the app --
     losing model.json loses the application, so a scaffold with no history is a trap, not a
     convenience (see docs/YOUR_FIRST_APP.md's own step 4 for the same rule stated for a human)."""
+    if getattr(args, "list_samples", False):
+        return _run_init_list(args)
+    if not getattr(args, "name", None):
+        usage_error = getattr(args, "init_usage_error", None)
+        message = "the following arguments are required: name (or pass --list to see the samples)"
+        if usage_error is not None:
+            usage_error(message)  # argparse's own: usage line + exit 2
+        raise CliError(f"npdev init: {message}")
     root = repo_root()
     target = Path(args.name).expanduser().resolve()
 
@@ -2143,25 +2387,54 @@ def run_init(args: argparse.Namespace) -> int:
                 "already run."
             )
 
-    seed_dir = root / "NPDevSamples" / (args.from_sample or "npdev-init-seed")
+    # The default seed is also the fallback for what a sample does not ship: 40 of the 42 samples keep
+    # model.json under `Input/` (some one folder deeper), and 3 have no config.json at all -- this used
+    # to accept only the one flat sample, so `--from dom-helpdesk` was a dead end.
+    default_seed_dir = root / "NPDevSamples" / _INIT_DEFAULT_SAMPLE
+    if args.from_sample:
+        seed_dir = _resolve_init_sample(root / "NPDevSamples", args.from_sample)
+    else:
+        seed_dir = default_seed_dir
     seed_model_path = seed_dir / "model.json"
     seed_config_path = seed_dir / "config.json"
-    if not seed_model_path.exists() or not seed_config_path.exists():
+    if not seed_config_path.is_file():
+        seed_config_path = default_seed_dir / "config.json"
+    if not seed_model_path.is_file() or not seed_config_path.is_file():
         raise CliError(
             f"seed directory {seed_dir} does not have both model.json and config.json -- "
-            f"{'pick a different --from' if args.from_sample else 'this is an npdev bug, not a user error'}."
+            f"{'pick a different --from (see `npdev init --list`)' if args.from_sample else 'this is an npdev bug, not a user error'}."
         )
+    seed_packs_dir = seed_dir / "packs"
+    # Folders beside the sample's model that `init` does not carry over (a model may reference them).
+    not_copied = sorted(entry.name for entry in seed_dir.iterdir()
+                        if args.from_sample and entry.is_dir() and entry.name not in _INIT_SAMPLE_NON_APP_FOLDERS)
 
     token = re.sub(r"[^a-zA-Z0-9]+", "", target.name) or "app"
     db_name = npdev_engines.database_name_for_app(target.name)
 
     target.mkdir(parents=True, exist_ok=True)
 
-    model = json.loads(seed_model_path.read_text(encoding="utf-8"))
+    model = json.loads(seed_model_path.read_text(encoding="utf-8-sig"))
     model["namespace"] = token
+    schema_ref = model.get("$schema")
+    if isinstance(schema_ref, str) and not os.path.isabs(schema_ref) and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", schema_ref):
+        # A sample's relative `$schema` climbs to the clone's NPDevContract folder -- right inside
+        # NPDevSamples/, a dead link from wherever the app is scaffolded.
+        del model["$schema"]
     (target / "model.json").write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8")
 
     shutil.copy2(seed_config_path, target / "config.json")
+
+    # A sample that consumes packs keeps them beside its model (`$ref: packs/<name>/pack.json`); without
+    # the folder the copied model could not be resolved. Its `npdev.lock` pins them -- a pack graph
+    # with dependencies cannot resolve without one -- and its paths are relative to the model, so it
+    # stays valid verbatim.
+    packs_copied = False
+    if seed_packs_dir.is_dir():
+        shutil.copytree(seed_packs_dir, target / "packs", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        packs_copied = True
+        if (seed_dir / "npdev.lock").is_file():
+            shutil.copy2(seed_dir / "npdev.lock", target / "npdev.lock")
 
     # W5.1 (storage/FULL_SUPPORT_PLAN.md, exit criterion E9). Until this flag existed, `npdev init`
     # had no way to choose an engine at all: a user who wanted MySQL had to hand-edit
@@ -2174,8 +2447,10 @@ def run_init(args: argparse.Namespace) -> int:
     except ValueError as exc:
         raise CliError(str(exc)) from exc
 
-    seed_db_def_path = seed_dir / "db.definition.json"
-    if seed_db_def_path.exists() or engine["key"] != "h2local":
+    # The sample's own db.definition.json is never copied (the engine choice builds it), so a sample
+    # without one gets the same file the default seed's scaffold gets.
+    if (seed_dir / "db.definition.json").exists() or (default_seed_dir / "db.definition.json").exists() \
+            or engine["key"] != "h2local":
         try:
             db_def = npdev_engines.db_definition_for(
                 engine["key"],
@@ -2287,6 +2562,11 @@ def run_init(args: argparse.Namespace) -> int:
     created_files = [name for name in
                      ("model.json", "config.json", "db.definition.json", "README.md", ".gitignore")
                      if (target / name).exists()]
+    if (target / "npdev.lock").exists():
+        created_files.append("npdev.lock")
+    if packs_copied:
+        created_files.append("packs/")
+    next_steps = _init_next_steps(target)
 
     # W5.3's rule, applied to the CLI first: an experimental engine says so AT THE POINT OF CHOICE,
     # not in a changelog. An interface that silently offers MySQL is the silent-answer defect wearing
@@ -2309,6 +2589,11 @@ def run_init(args: argparse.Namespace) -> int:
                 # not have would make the UI lie on exactly the machine the Manager is built for.
                 "gitInitialised": git.initialised,
                 "nextCommand": "npdev dev",
+                # Additive: the same steps the human summary prints, spelled to work as typed from
+                # where this process ran (nextCommand above keeps its old, PATH-assuming value).
+                "nextSteps": next_steps,
+                "fromSample": args.from_sample or None,
+                "notCopied": not_copied,
             },
             # Additive: every key above is byte-identical to before, so the Manager's existing
             # contract is untouched.
@@ -2329,6 +2614,8 @@ def run_init(args: argparse.Namespace) -> int:
         return 0
 
     print(f"Created {target}")
+    if args.from_sample:
+        print(f"  (from the sample {args.from_sample})")
     for name in created_files:
         print(f"  {name}")
     print(f"\ndatabase: {engine['externalName']} -- {engine['summary']}")
@@ -2338,8 +2625,12 @@ def run_init(args: argparse.Namespace) -> int:
           else "\ngit: not installed -- no repository created")
     if git_note:
         print(f"\n  ! {git_note}")
-    print(f"\nNext:\n  cd {target.name}\n  npdev validate model.json\n  npdev dev --model model.json\n"
-          f"  npdev add concept <Name>\n\nWalkthrough: docs/YOUR_FIRST_APP.md")
+    if not_copied:
+        print(f"\n  ! The sample also has folder(s) this command does not copy: {', '.join(not_copied)}. "
+              f"If the model refers to them, copy them from {seed_dir} yourself.")
+    print("\nNext:\n" + "".join(f"  {step}\n" for step in next_steps)
+          + f"\nThen grow it, for example:\n  {_cli_command_for_next_steps()} add concept Product\n"
+          + "\nWalkthrough: docs/YOUR_FIRST_APP.md")
     return 0
 
 
@@ -2645,6 +2936,20 @@ def claim_artifact_dir(artifact_out: Path, final_app_out: Path) -> None:
         (artifact_out / ARTIFACT_OWNER_MARKER).write_text(f"{final_app_out}\n", encoding="utf-8")
 
 
+def _missing_generate_input(model: Path, config: Path) -> str | None:
+    """The sentence naming the first input file `generate` cannot find, or None when both exist.
+
+    Checked in Python, BEFORE Gradle starts: with a bad path the generator JVM used to spend ~61 s
+    starting up and only then end in `java.io.IOException: Config file not found` + `BUILD FAILED`,
+    after printing an unrelated db.definition.json warning first."""
+    if not model.is_file():
+        return f"model not found: {model}"
+    if not config.is_file():
+        return (f"config not found: {config} -- pass --config <path to config.json>, or scaffold a "
+                f"model and config together with `npdev init <dir>`")
+    return None
+
+
 def run_generate(args: argparse.Namespace) -> None:
     root = repo_root()
     generator_root = root / "NPDevGenerator"
@@ -2653,6 +2958,9 @@ def run_generate(args: argparse.Namespace) -> None:
         raise CliError(f"Gradle wrapper not found: {wrapper}")
     model = Path(args.model).expanduser().resolve()
     config = Path(args.config).expanduser().resolve()
+    missing_input = _missing_generate_input(model, config)
+    if missing_input:
+        raise CliError(missing_input)
     final_app_out = Path(args.output).expanduser().resolve()
     artifact_out = final_app_out.parent / "ArtifactNP"
     schema_realization = artifact_out / "schema-realization"
@@ -2905,6 +3213,18 @@ def _infer_run_app_paths(args: argparse.Namespace) -> dict | None:
                               "created (it scaffolds model.json alongside config.json).",
             )
         args.model = str(candidate)
+    # The model itself, BEFORE anything is derived from where it sits. `--model /nonexistent/model.json`
+    # used to fall through to the config lookup below and be reported as CONFIG_NOT_FOUND -- a message
+    # about a file the user never mentioned, for a mistake in the one they did.
+    explicit_model = Path(args.model).expanduser().resolve()
+    if not explicit_model.is_file():
+        return _diag(
+            "GENERATE", "MODEL_NOT_FOUND",
+            f"model not found: {explicit_model}" if not explicit_model.exists()
+            else f"--model is not a file: {explicit_model}",
+            suggested_fix="Check the --model path (or run from the directory that holds model.json); "
+                          "`npdev init <dir>` scaffolds a new app with one.",
+        )
     # BESIDE THE MODEL, not in the current directory. `--help` has always said "default: beside the
     # model", and this looked in the CWD -- identical whenever the model IS in the CWD, which is
     # every no-flag invocation, so the disagreement stayed invisible. It surfaces the moment anyone
@@ -2919,11 +3239,19 @@ def _infer_run_app_paths(args: argparse.Namespace) -> dict | None:
         if not candidate.exists():
             return _diag(
                 "GENERATE", "CONFIG_NOT_FOUND",
-                f"--config not given and no config.json beside the model ({model_dir}).",
-                suggested_fix="Pass --config explicitly, or point --model at a directory `npdev init` created "
-                              "(it scaffolds model.json and config.json together).",
+                f"--config not given, and the file it defaults to does not exist: {candidate} "
+                f"(looked beside the model, {model_dir}).",
+                suggested_fix=f"Create {candidate} (copy NPDevSamples/npdev-init-seed/config.json from the "
+                              "NPDev clone, or scaffold a fresh app with `npdev init <dir>`, which writes "
+                              "model.json and config.json together), or pass --config <path to config.json>.",
             )
         args.config = str(candidate)
+    elif not Path(args.config).expanduser().is_file():
+        return _diag(
+            "GENERATE", "CONFIG_NOT_FOUND",
+            f"--config file not found: {Path(args.config).expanduser().resolve()}",
+            suggested_fix="Check the --config path, or omit --config to use the config.json beside the model.",
+        )
     if not args.output:
         # Sibling directory, not a subdirectory: generated code is disposable and should not sit
         # inside the same folder as the model it was generated from (docs/YOUR_FIRST_APP.md's own
@@ -3179,6 +3507,9 @@ def _generate_phase_captured(
         return False, f"Gradle wrapper not found: {wrapper}"
     model = Path(args.model).expanduser().resolve()
     config = Path(args.config).expanduser().resolve()
+    missing_input = _missing_generate_input(model, config)
+    if missing_input:
+        return False, missing_input
     artifact_out = final_app_out.parent / "ArtifactNP"
     schema_realization = artifact_out / "schema-realization"
     runtime_host = root / "NPDevRuntimeHost"
@@ -3972,6 +4303,20 @@ def _summarize_capability_matrix(matrix: str) -> list[str]:
         else f"{engine}: cannot do {', '.join(missing[engine])}"
         for engine in engines
     ]
+
+
+def _matrix_engine_names(matrix: str) -> list[str]:
+    """The engine names from the matrix header row -- the same row _summarize_capability_matrix reads."""
+    rows = [line for line in matrix.splitlines() if line.strip() and not line.startswith("-")]
+    return rows[0].split()[1:] if len(rows) >= 2 else []
+
+
+def _runtimehost_libs_built() -> bool:
+    """Is `npdev setup` done for this clone? Setup's own last step writes
+    runtimehost-libs-manifest.json into <build root>/runtimehost-libs: the build path writes it after
+    every jar is copied, and the download path refuses a zip that does not carry it. So its presence
+    is the same test setup uses to say the libraries exist."""
+    return (_ai_build_root() / "runtimehost-libs" / "runtimehost-libs-manifest.json").is_file()
 
 
 def run_capabilities(args: argparse.Namespace) -> int:
@@ -4992,7 +5337,7 @@ def run_db_verify(args: argparse.Namespace) -> int:
     fat_jar = _finalexec_fat_jar_for(app_root)
     if fat_jar is None:
         return fail(f"no built jar found under {app_root / 'build' / 'libs'}. Build this app at "
-                    f"least once first (e.g. `_ops/Build-FinalApp.ps1`).")
+                    f"least once first (e.g. `{_build_jar_hint()}`).")
 
     with tempfile.TemporaryDirectory(prefix="npdev-db-verify-libs-") as extracted_dir:
         with zipfile.ZipFile(fat_jar) as archive:
@@ -5105,7 +5450,7 @@ def run_db_schema_ahead(args: argparse.Namespace) -> int:
     fat_jar = _finalexec_fat_jar_for(app_root)
     if fat_jar is None:
         return fail(f"no built jar found under {app_root / 'build' / 'libs'}. Build this app at "
-                    f"least once first (e.g. `_ops/Build-FinalApp.ps1`).")
+                    f"least once first (e.g. `{_build_jar_hint()}`).")
 
     with tempfile.TemporaryDirectory(prefix="npdev-db-schema-ahead-libs-") as extracted_dir:
         with zipfile.ZipFile(fat_jar) as archive:
@@ -5290,7 +5635,7 @@ def run_db_mark_done(args: argparse.Namespace) -> int:
     fat_jar = _finalexec_fat_jar_for(app_root)
     if fat_jar is None:
         return fail(f"no built jar found under {app_root / 'build' / 'libs'}. Build this app at "
-                    f"least once first (e.g. `_ops/Build-FinalApp.ps1`).")
+                    f"least once first (e.g. `{_build_jar_hint()}`).")
 
     with tempfile.TemporaryDirectory(prefix="npdev-db-mark-done-libs-") as extracted_dir:
         with zipfile.ZipFile(fat_jar) as archive:
@@ -5417,7 +5762,7 @@ def run_db_reverse_migrate(args: argparse.Namespace) -> int:
     fat_jar = _finalexec_fat_jar_for(app_root)
     if fat_jar is None:
         return fail(f"no built jar found under {app_root / 'build' / 'libs'}. Build this app at "
-                    f"least once first (e.g. `_ops/Build-FinalApp.ps1`).")
+                    f"least once first (e.g. `{_build_jar_hint()}`).")
 
     with tempfile.TemporaryDirectory(prefix="npdev-db-reverse-migrate-libs-") as extracted_dir:
         with zipfile.ZipFile(fat_jar) as archive:
@@ -5531,7 +5876,7 @@ def run_db_promote(args: argparse.Namespace) -> int:
     fat_jar = _finalexec_fat_jar_for(app_root)
     if fat_jar is None:
         return fail(f"no built jar found under {app_root / 'build' / 'libs'}. Build this app at "
-                    f"least once first (e.g. `_ops/Build-FinalApp.ps1`).")
+                    f"least once first (e.g. `{_build_jar_hint()}`).")
 
     with tempfile.TemporaryDirectory(prefix="npdev-db-promote-libs-") as extracted_dir:
         with zipfile.ZipFile(fat_jar) as archive:
@@ -5604,6 +5949,18 @@ def _finalexec_fat_jar_for(app_root: Path) -> Path | None:
         (jar for jar in libs_dir.glob("*.jar") if not jar.name.endswith("-plain.jar")),
         key=lambda jar: jar.stat().st_mtime, reverse=True)
     return candidates[0] if candidates else None
+
+
+def _build_jar_hint(windows: bool | None = None) -> str:
+    """The script that builds a generated app's jar, spelled for the OS running this CLI.
+
+    A generated app's `_ops/` carries BOTH `Build-FinalApp.ps1` and `build-final-app.sh` (the
+    OperationalRunbookEmitter writes the pair), but the hint only ever named the PowerShell one -- so
+    on Linux/macOS, where PowerShell is usually absent, it told the person to run a script they
+    cannot run. `windows` is only for tests; None means "the OS this process runs on"."""
+    if windows is None:
+        windows = os.name == "nt"
+    return "_ops/Build-FinalApp.ps1" if windows else "_ops/build-final-app.sh"
 
 
 # M14: the five environment operations, mapped to the scripts the GENERATOR already emits.
@@ -5863,7 +6220,7 @@ def run_db_restore(args: argparse.Namespace) -> int:
             "APP_NOT_RUNNING",
             f"{app_record.get('name')} is not answering ({app_record.get('health')}): "
             f"{app_record.get('healthDetail')} -- `db restore` calls a RUNNING app's admin API; "
-            "start it first (_ops/Start-App.ps1, or the Monitor's Start).")
+            f"start it first ({npdev_monitor.ops_script_hint('Start-App.ps1')}, or the Monitor's Start).")
 
     if not args.snapshot and not args.list:
         return _refuse("SNAPSHOT_REQUIRED", "--snapshot is required (use --list to discover one first)")
@@ -5985,7 +6342,7 @@ def run_db_adopt_ownership(args: argparse.Namespace) -> int:
             "APP_NOT_RUNNING",
             f"{app_record.get('name')} is not answering ({app_record.get('health')}): "
             f"{app_record.get('healthDetail')} -- `db adopt-ownership` calls a RUNNING app's admin "
-            "API; start it first (_ops/Start-App.ps1, or the Monitor's Start).")
+            f"API; start it first ({npdev_monitor.ops_script_hint('Start-App.ps1')}, or the Monitor's Start).")
 
     key_file = app_record.get("superUserKeyFile")
     if not key_file:
@@ -6109,7 +6466,7 @@ def run_db_explain_refusal(args: argparse.Namespace) -> int:
     fat_jar = _finalexec_fat_jar_for(app_root)
     if fat_jar is None:
         return fail(f"no built jar found under {app_root / 'build' / 'libs'}. Build this app at "
-                    f"least once first (e.g. `_ops/Build-FinalApp.ps1`).")
+                    f"least once first (e.g. `{_build_jar_hint()}`).")
 
     with tempfile.TemporaryDirectory(prefix="npdev-db-explain-refusal-libs-") as extracted_dir:
         with zipfile.ZipFile(fat_jar) as archive:
@@ -6486,7 +6843,7 @@ def run_db_export(args: argparse.Namespace) -> int:
         _print_data_transfer_message(
             args, "db export",
             f"npdev db export: no built jar found under {app_root / 'build' / 'libs'}. Build this "
-            f"app at least once first (e.g. `_ops/Build-FinalApp.ps1`).",
+            f"app at least once first (e.g. `{_build_jar_hint()}`).",
             ok=False)
         return 2
 
@@ -6549,7 +6906,7 @@ def run_db_import(args: argparse.Namespace) -> int:
         _print_data_transfer_message(
             args, "db import",
             f"npdev db import: no built jar found under {app_root / 'build' / 'libs'}. Build this "
-            f"app at least once first (e.g. `_ops/Build-FinalApp.ps1`).",
+            f"app at least once first (e.g. `{_build_jar_hint()}`).",
             ok=False)
         return 2
 
@@ -6646,7 +7003,7 @@ def run_db_surplus(args: argparse.Namespace) -> int:
             "APP_NOT_RUNNING",
             f"{app_record.get('name')} is not answering ({app_record.get('health')}): "
             f"{app_record.get('healthDetail')} -- `db surplus` calls a RUNNING app's admin API; "
-            "start it first (_ops/Start-App.ps1, or the Monitor's Start).")
+            f"start it first ({npdev_monitor.ops_script_hint('Start-App.ps1')}, or the Monitor's Start).")
 
     key_file = app_record.get("superUserKeyFile")
     if not key_file:
@@ -6773,7 +7130,7 @@ def run_admin_create(args: argparse.Namespace) -> int:
             "APP_NOT_RUNNING",
             f"{app_record.get('name')} is not answering ({app_record.get('health')}): "
             f"{app_record.get('healthDetail')} -- `admin create` calls a RUNNING app's admin API; "
-            "start it first (_ops/Start-App.ps1, or the Monitor's Start).")
+            f"start it first ({npdev_monitor.ops_script_hint('Start-App.ps1')}, or the Monitor's Start).")
 
     key_file = app_record.get("superUserKeyFile")
     if not key_file:
@@ -7241,8 +7598,18 @@ def run_doctor(args: argparse.Namespace) -> int:
         print(json.dumps(result, indent=2))
         return result["exitCode"]
 
+    # First-run polish: this text is for someone who has never run NPDev. The libraries row is
+    # text-only (it is NOT a check record, so --json stays byte-identical), and a missing `npdev
+    # setup` is a warning -- it never changes `ok` or the exit code.
+    cli = _cli_command_for_next_steps()
+    libs_built = _runtimehost_libs_built()
+
     print("npdev doctor")
     print("=" * 60)
+    if libs_built:
+        print("NPDev libraries: built")
+    else:
+        print(f"NPDev libraries: not built yet: run `{cli} setup` (about 10 minutes, once per clone)")
     if problems:
         print(f"\nMUST FIX ({len(problems)}):")
         for p in problems:
@@ -7255,16 +7622,25 @@ def run_doctor(args: argparse.Namespace) -> int:
         print("\nEverything checked out.")
 
     # S3: the storage capability matrix, generated from the dialects rather than written down.
-    # Compact per-engine summary here to keep doctor's "one screen, no scrolling" promise;
-    # `npdev capabilities` prints the full grid. Informational, never part of the exit code.
+    # Informational, never part of the exit code. Hidden behind --engines for a first run: the
+    # per-engine "cannot do" list is jargon until someone is choosing an engine.
     matrix, matrix_reason = _storage_capability_matrix()
-    print("\nStorage engines:")
-    if matrix is None:
-        print(f"  (capability matrix unavailable: {matrix_reason})")
+    if getattr(args, "engines", False):
+        print("\nStorage engines:")
+        if matrix is None:
+            print(f"  (capability matrix unavailable: {matrix_reason})")
+        else:
+            for line in _summarize_capability_matrix(matrix):
+                print(f"  {line}")
+            print("  Full grid: npdev capabilities")
+    elif matrix is None:
+        print(f"\nDatabase engines: unavailable ({matrix_reason})")
     else:
-        for line in _summarize_capability_matrix(matrix):
-            print(f"  {line}")
-        print("  Full grid: npdev capabilities")
+        count = len(_matrix_engine_names(matrix))
+        print(f"\nDatabase engines: {count} available (run `{cli} doctor --engines` for details)")
+
+    next_step = f"{cli} setup" if not libs_built else f"{cli} init ../my-app"
+    print(f"\nNext: {next_step}")
     return 1 if problems else 0
 
 
@@ -7348,6 +7724,39 @@ def run_validator_command(args: argparse.Namespace) -> int:
         return 0
 
 
+def _mcp_read_only_allow_rules(server_path: Path, server_name: str = "npdev") -> list[str]:
+    """Claude Code permission rules (`mcp__<server>__<tool>`) for the server's read-only tools.
+
+    Read from the server's own TOOL_META (the `readOnlyHint` each tool declares), never from a
+    second list here, so a new tool cannot drift. An empty list when the server cannot be loaded:
+    the hint is advice, and the install itself must not fail because of it."""
+    import importlib.util
+    try:
+        spec = importlib.util.spec_from_file_location("_npdev_mcp_server_meta", server_path)
+        if spec is None or spec.loader is None:
+            return []
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        meta = getattr(module, "TOOL_META", {})
+        return [f"mcp__{server_name}__{name}" for name, (_title, hints) in meta.items()
+                if isinstance(hints, dict) and hints.get("readOnlyHint") is True]
+    except Exception:  # noqa: BLE001 -- advice only; never break the install over it
+        return []
+
+
+def _print_mcp_allow_hint(server_path: Path) -> None:
+    """Prints the optional `permissions.allow` block that lets Claude Code call NPDev's read-only
+    tools without asking each time. Printed only, never written: which tools to trust is the
+    person's call, and a project's .claude/settings.json is theirs to edit."""
+    rules = _mcp_read_only_allow_rules(server_path)
+    if not rules:
+        return
+    print("\nOptional: to let Claude Code run NPDev's read-only tools without asking each time, add this")
+    print("to .claude/settings.json (shared with the project) or .claude/settings.local.json (only you).")
+    print("Tools that write (generate, build and run, submit) still ask.")
+    print(json.dumps({"permissions": {"allow": rules}}, indent=2))
+
+
 def run_mcp_install(args: argparse.Namespace) -> int:
     """I6: writes/merges an MCP client config pointing at NPDevMcp/server.py. The largest
     built-but-unreachable capability in the project before this -- 16 MCP tools and no config
@@ -7362,6 +7771,8 @@ def run_mcp_install(args: argparse.Namespace) -> int:
         if args.client:
             target = ".mcp.json" if args.client == "claude-code" else "claude_desktop_config.json"
             print(f"\nPaste this into {target} yourself, or re-run without --print to write it.")
+            if args.client == "claude-code":
+                _print_mcp_allow_hint(server_path)
         else:
             print("\n(no --client given -- printed only. Pass --client claude-code or "
                   "--client claude-desktop to write the file, or paste this block into "
@@ -7388,6 +7799,8 @@ def run_mcp_install(args: argparse.Namespace) -> int:
         print(f"Backed up the previous file to {backup_path}")
     print(f"\nServer: {entry['command']} {server_path}")
     print("Restart your client, then confirm NPDev's tools appear in its tool list.")
+    if args.client == "claude-code":
+        _print_mcp_allow_hint(server_path)
     return 0
 
 
@@ -8629,7 +9042,7 @@ def run_test(args: argparse.Namespace) -> dict:
         raise CliError(
             f"{app_record.get('name')} is not answering ({app_record.get('health')}): "
             f"{app_record.get('healthDetail')}. `npdev test` measures a RUNNING app -- start it "
-            f"first (_ops/Start-App.ps1, or the Monitor's Start).")
+            f"first ({npdev_monitor.ops_script_hint('Start-App.ps1')}, or the Monitor's Start).")
 
     started_at = _utc_now()
     begin = time.time()
@@ -8770,7 +9183,7 @@ def run_seed(args: argparse.Namespace) -> dict:
         raise CliError(
             f"{app_record.get('name')} is not answering ({app_record.get('health')}): "
             f"{app_record.get('healthDetail')}. `npdev seed` calls a RUNNING app's admin seed "
-            f"endpoints -- start it first (_ops/Start-App.ps1, or the Monitor's Start).")
+            f"endpoints -- start it first ({npdev_monitor.ops_script_hint('Start-App.ps1')}, or the Monitor's Start).")
 
     base_url = app_record.get("probeBaseUrl")
     headers = {}
@@ -9075,7 +9488,7 @@ def run_bench(args: argparse.Namespace) -> dict:
         raise CliError(
             f"{app_record.get('name')} is not answering ({app_record.get('health')}): "
             f"{app_record.get('healthDetail')}. `npdev bench` measures a RUNNING app -- start it "
-            f"first (_ops/Start-App.ps1, or the Monitor's Start).")
+            f"first ({npdev_monitor.ops_script_hint('Start-App.ps1')}, or the Monitor's Start).")
 
     final_app_root = Path(app_record["finalAppRoot"])
     plan, warnings = _bench_plan(app_record, final_app_root,
@@ -15340,7 +15753,7 @@ def run_host_keys(args: argparse.Namespace) -> int:
 
 def _run_host_deploy_vps(args: argparse.Namespace, app_dir: Path) -> int:
     """`npdev host deploy --ssh user@host` (OPS-9): ship the built app to a Linux server with Docker
-    and start it behind the Caddy proxy (plus the backup sidecar for Postgres/MySQL). The server's
+    and start it behind the Caddy proxy (plus the backup sidecar for Postgres/MySQL/SQL Server). The server's
     .env is created once with generated secrets and never overwritten. Secret values are never
     printed -- only the path of the local copy."""
     import shutil
@@ -15363,7 +15776,7 @@ def _run_host_deploy_vps(args: argparse.Namespace, app_dir: Path) -> int:
     db_plan = read_json(plan_path)
     engine = db_plan.get("engine")
     if npdev_vps.find_jar(app_dir) is None:
-        raise CliError(f"{app_dir} has no build/libs/FinalExec-*.jar -- run _ops/Build-FinalApp.ps1 first. "
+        raise CliError(f"{app_dir} has no build/libs/FinalExec-*.jar -- run {_build_jar_hint()} first. "
                         "nothing was shipped.")
     if not (app_dir / "docker-compose.yml").is_file():
         raise CliError(f"{app_dir} has no docker-compose.yml -- regenerate the app. nothing was shipped.")
@@ -15381,7 +15794,8 @@ def _run_host_deploy_vps(args: argparse.Namespace, app_dir: Path) -> int:
                 print(f"  {name}")
         if generated:
             print(f"  npdev-generated/  ({len(generated)} files)")
-        print("  .env  (only if the server has none yet: random API key and database password)")
+        print("  .env  (only if the server has none yet: random API key, database password and "
+              "MFA encryption key)")
         print("Would run:")
         print("  " + " ".join(shlex.quote(part) for part in npdev_vps.ssh(host, script, dry_run=True)))
         return 0
@@ -15397,7 +15811,7 @@ def _run_host_deploy_vps(args: argparse.Namespace, app_dir: Path) -> int:
             local_copy.write_bytes(env_text.encode("utf-8"))
             print(f"Generated a new server .env; local copy (keep it safe): {local_copy}")
         else:
-            print("The server already has a .env -- left untouched"
+            print("The server already has a .env -- left untouched (a missing NPDEV_AUTH_MFA_SECRET_KEY is added)"
                   + (" (--domain/--acme-email ignored; edit it on the server)." if domain else "."))
         result = npdev_vps.ssh(host, script, stdin=npdev_vps.build_bundle(app_dir, env_text))
     except (RuntimeError, ValueError, OSError) as failure:
@@ -15819,7 +16233,7 @@ def run_upgrade(args: argparse.Namespace) -> int:
             raise CliError(
                 f"{target_final_app_root} looks like it is still running (pid "
                 f"{target_record.get('pid')} listening on port {target_record.get('port')}) -- "
-                f"stop it first (_ops/Stop-App.ps1) or pass --force to upgrade anyway (NOT "
+                f"stop it first ({npdev_monitor.ops_script_hint('Stop-App.ps1')}) or pass --force to upgrade anyway (NOT "
                 f"recommended: files on disk would be swapped underneath the running JVM)."
             )
 
@@ -16447,12 +16861,22 @@ def build_parser() -> argparse.ArgumentParser:
         "init", help="Scaffold a new NPDev app directory: model, config, a real database, a README, "
                      "and a first git commit (I3)."
     )
-    init_parser.add_argument("name", help="Directory to create. Must not exist inside this repo, and "
-                                           "must be empty or not yet exist.")
+    init_parser.add_argument("name", nargs="?", default=None,
+                             help="Directory to create. Must not exist inside this repo, and "
+                                  "must be empty or not yet exist. Not needed with --list.")
+    # `name` is optional only so `--list` can stand alone; run_init reports a missing name through
+    # argparse's own error (usage line, exit 2) exactly as the required positional used to.
+    init_parser.set_defaults(init_usage_error=init_parser.error)
     init_parser.add_argument(
         "--from", dest="from_sample", default=None, metavar="SAMPLE",
-        help="Name of a directory under NPDevSamples/ to derive the seed from instead of the "
-             "default. Must contain model.json and config.json.",
+        help="Start from a sample under NPDevSamples/ instead of the default seed: `dom-helpdesk`, or "
+             "`12works/gift-idea-tracker` (the bare `gift-idea-tracker` works when it is unambiguous). "
+             "Reads the sample's model.json (in its Input/ folder or beside it) and config.json "
+             "(the default seed's when the sample has none), and copies its packs/. `--list` shows them.",
+    )
+    init_parser.add_argument(
+        "--list", dest="list_samples", action="store_true",
+        help="List the samples --from accepts, one line each, and exit. Creates nothing.",
     )
     init_parser.add_argument(
         "--json", action="store_true",
@@ -17136,6 +17560,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit a single npdev-cli-result.v1 JSON object (all checks, including passing ones) "
              "on stdout instead of the human summary (Phase 0 I1 -- the human summary is "
              "unchanged either way).",
+    )
+    doctor_parser.add_argument(
+        "--engines", action="store_true",
+        help="Also print the per-engine table of what each database engine cannot do (the full "
+             "grid is `npdev capabilities`). Text output only; --json already includes it.",
     )
     doctor_parser.add_argument(
         "--app", default=None, metavar="DIR",
@@ -18601,7 +19030,7 @@ def build_parser() -> argparse.ArgumentParser:
     upgrade_parser.add_argument(
         "--force", action="store_true",
         help="upgrade even though the target looks like it is still running (NOT recommended -- "
-             "stop it first with _ops/Stop-App.ps1); with --app: proceed when it cannot be determined "
+             f"stop it first with {npdev_monitor.ops_script_hint('Stop-App.ps1')}); with --app: proceed when it cannot be determined "
              "whether a service/scheduled task supervises the app")
     # OPS-12: the guarded in-place upgrade -- backup, validate, regenerate, build, impact check, boot,
     # health, and an automatic rollback if any step after the backup fails.
@@ -19221,7 +19650,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "validate" and args.validate_command == "model":
             if getattr(args, "structural_only", False):
-                validate_official_model(Path(args.path).expanduser())
+                try:
+                    validate_official_model(Path(args.path).expanduser())
+                except ModelSchemaInvalid as exc:
+                    # Same exit code as the full validate for the same defect (2 = ran fine and
+                    # reported a real problem; 1 stays for a missing file or a broken toolchain).
+                    print(f"npdev: {exc}", file=sys.stderr)
+                    _emit_json_error(args, str(exc), exit_code=2)
+                    return 2
                 print("schema validation passed (semantic checks NOT run -- re-run without "
                       "--structural-only)")
                 return 0
@@ -19549,7 +19985,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
-def _emit_json_error(args: argparse.Namespace | None, message: str) -> None:
+def _emit_json_error(args: argparse.Namespace | None, message: str, exit_code: int = 1) -> None:
     """When --json was requested, a FAILURE must still produce one parseable object on stdout.
 
     Found while diagnosing the Linux AppImage selftest's step 5/5 ("npdev setup: no JSON output").
@@ -19568,7 +20004,7 @@ def _emit_json_error(args: argparse.Namespace | None, message: str) -> None:
         "schemaVersion": "npdev-cli-result.v1",
         "command": getattr(args, "command", None),
         "ok": False,
-        "exitCode": 1,
+        "exitCode": exit_code,
         "error": {"message": message},
     }))
 

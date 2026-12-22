@@ -1,0 +1,39 @@
+{
+ "$comment": "D-H (owner decision 2026-12-22): schemaObject.checksum names a check-digit rule (cpf, cnpj, cpfCnpj) a TEXT value must satisfy, so a Brazilian CPF/CNPJ with wrong check digits is refused. It lives on schemaObject, so a domainType's validation and a plain field's validation use the same key. 1 slot.",
+ "schemaVersion": "npdev-keyword-admission.v1",
+ "keyword": "schemaObject.checksum",
+ "slots": [
+  "schemaObject.checksum"
+ ],
+ "rung": 0,
+ "date": "2026-12-22",
+ "answers": {
+  "declarative": {
+   "value": true,
+   "why": "owner decision D-H of 2026-12-22: the author states WHICH rule the value must obey (cpf, cnpj or cpfCnpj, a closed vocabulary), never how to compute it; the mod-11 weights, the alphanumeric CNPJ character values and the all-equal-digits refusal live in one platform class (BrazilianIdChecksums)."
+  },
+  "notLower": {
+   "value": true,
+   "why": "no expression can compute a mod-11 check digit: the expression language has no substring / charAt, so the weighted sum over a 11- or 14-character value cannot be written, and a regex cannot count. A pack would otherwise ship a regex that accepts any 11 digits, which is what cpf-cnpj 1.0 did."
+  },
+  "twice": {
+   "value": true,
+   "apps": [
+    "NPDevSamples/dsl-conformance-max (domain types TaxId and CompanyTaxId with the normalization trim + alphanumericOnly + uppercase, used by the fields taxId and supplierCnpj of WidgetEnforcementDemo)",
+    "PackWorkshop/packs/people/cpf-cnpj 1.1.0 (Cpf, Cnpj and CpfCnpj domain types, used by every Brazilian pack that holds a taxpayer id)"
+   ]
+  },
+  "enforced": {
+   "value": true,
+   "probe": "NPDevSamples/dsl-conformance-max/behavior-probes/80-enforcement-demo.json case ed-schemaobject-checksum-enforced; unit tests NPDevContract/dsl/src/test/java/com/npdev/dsl/v1/compiled/BrazilianIdChecksumsTest.java and FieldValueConstraintsChecksumTest.java (the same vectors as BrazilianIdsTest); NPDevContract/dsl/src/test/java/com/npdev/dsl/v1/validation/SchemaChecksumValidationTest.java (unknown rule and non-string type refused)"
+  },
+  "taught": {
+   "value": true,
+   "bundleLine": "Check digits | schemaObject.checksum | A Brazilian CPF/CNPJ the server refuses when its check digits are wrong: {\"name\":\"Cnpj\",\"baseType\":\"string\",\"normalization\":[\"trim\",\"alphanumericOnly\",\"uppercase\"],\"validation\":{\"type\":\"string\",\"regex\":\"^[0-9A-Z]{12}[0-9]{2}$\",\"checksum\":\"cnpj\"}}; checksum is cpf (11 digits), cnpj (14 characters, the alphanumeric CNPJ included) or cpfCnpj (either, by length); alphanumericOnly strips punctuation but keeps letters (digitsOnly would delete them)."
+  }
+ },
+ "replaces": [
+  "a regex that only checks the shape of an 11- or 14-character taxpayer id and accepts a mistyped one"
+ ],
+ "budgetDelta": 1
+}

@@ -119,6 +119,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # Without the cache every run resolves the whole dependency graph from Maven Central,
+          # which answers 429 to GitHub runners (two failed Tier A attempts, 2026-12-21).
+          cache: gradle
       # Runs first and needs no container: a typo in a clause should fail in seconds, not after an
       # engine has finished starting.
       - name: Tier A
@@ -151,6 +154,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       # W1.1's visible half. Two things this buys that the Java-side pin does not:
       #   1. the digest appears IN THE RUN LOG, so a green tick's evidence is readable without

@@ -19,6 +19,18 @@ class DomainNormalizationTest {
     }
 
     @Test
+    void alphanumericOnlyKeepsLettersAndDigitsAndDropsPunctuationThatDigitsOnlyCannotSpare() {
+        List<String> cnpj = List.of("trim", "alphanumericOnly", "uppercase");
+        assertEquals("11222333000181", DomainNormalization.apply(cnpj, " 11.222.333/0001-81 "));
+        assertEquals("12ABC34501DE35", DomainNormalization.apply(cnpj, "12.abc.345/01de-35"));
+        assertEquals("52998224725", DomainNormalization.apply(cnpj, "529.982.247-25"));
+        assertEquals("12ABC34501DE35", DomainNormalization.apply(List.of("AlphanumericOnly"), "12ABC34501DE35"));
+        assertEquals("12345", DomainNormalization.apply(List.of("digitsOnly"), "12ABC345"),
+                "digitsOnly drops letters, which is why it cannot be used on an alphanumeric CNPJ");
+        assertEquals("AbC", DomainNormalization.apply(List.of("alphanumericOnly"), "A-b é C"), "accented letters are not 0-9A-Za-z");
+    }
+
+    @Test
     void anUnknownOrNullRuleIsIgnored() {
         assertEquals(" x ", DomainNormalization.apply(Arrays.asList("rot13", null), " x "));
     }

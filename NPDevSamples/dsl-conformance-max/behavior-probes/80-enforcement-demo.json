@@ -536,6 +536,83 @@
       ]
     },
     {
+      "id": "ed-schemaobject-checksum-enforced",
+      "keywords": [
+        "domainType.validation",
+        "domainType.normalization"
+      ],
+      "description": "D-H: domain types TaxId (checksum cpfCnpj) and CompanyTaxId (checksum cnpj) refuse a value whose check digits are wrong with 422 naming the field, and accept a valid one typed with punctuation, stored without it.",
+      "steps": [
+        {
+          "name": "wrong CPF check digit refused",
+          "method": "POST",
+          "path": "/api/widget_enforcement_demos",
+          "body": {
+            "code": "ck-${rand}",
+            "state": "Live",
+            "taxId": "529.982.247-24"
+          },
+          "expect": {
+            "status": 422,
+            "json": {
+              "$.path": "taxId",
+              "$.message": {
+                "matches": "wrong check digits"
+              }
+            }
+          },
+          "stopOnFail": false
+        },
+        {
+          "name": "wrong CNPJ check digit refused",
+          "method": "POST",
+          "path": "/api/widget_enforcement_demos",
+          "body": {
+            "code": "ck-${rand}",
+            "state": "Live",
+            "supplierCnpj": "11.222.333/0001-80"
+          },
+          "expect": {
+            "status": 422,
+            "json": {
+              "$.path": "supplierCnpj",
+              "$.message": {
+                "matches": "wrong check digits"
+              }
+            }
+          },
+          "stopOnFail": false
+        },
+        {
+          "name": "valid ids accepted, punctuation stripped",
+          "method": "POST",
+          "path": "/api/widget_enforcement_demos",
+          "body": {
+            "code": "cv-${rand}",
+            "state": "Live",
+            "taxId": "529.982.247-25",
+            "supplierCnpj": "11.222.333/0001-81"
+          },
+          "expect": {
+            "status": 201,
+            "json": {
+              "$.taxId": "52998224725",
+              "$.supplierCnpj": "11222333000181"
+            }
+          },
+          "save": {
+            "edId": "$.id"
+          }
+        },
+        {
+          "name": "cleanup",
+          "method": "DELETE",
+          "path": "/api/widget_enforcement_demos/${edId}",
+          "always": true
+        }
+      ]
+    },
+    {
       "id": "ed-field-minlength-enforced",
       "keywords": [
         "field.minLength"

@@ -47,6 +47,10 @@ keys:
     mechanism: "ConversionAst; ExtensionInventoryEmitter tracks javaHook usage as one of the four escape-hatch categories (P0.3)."
     status: shipped
 
+  - key: dataImports
+    mechanism: "dataImports[] (DATA-IMPORT) -- declared recipes that load a CSV/TSV/JSON Lines file into one concept on the server; ImportValidation at author time, com.finalexec.dataimport (reader, mapper, engine, run store) behind DataImportController at runtime, every row through ConceptGateway.save."
+    status: shipped
+
   - key: domainTypes
     mechanism: "DomainTypeAst -- app-declared scalar/value types beyond the DSL's built-in field types."
     status: shipped

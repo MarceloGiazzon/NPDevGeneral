@@ -2,6 +2,11 @@ package com.finalexec.seed;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finalexec.config.ModelHolder;
+import com.npdev.dsl.v1.compiled.CompiledDomainType;
+import com.npdev.dsl.v1.compiled.CompiledField;
+import com.npdev.dsl.v1.compiled.CompiledModel;
+import com.npdev.dsl.v1.compiled.CompiledSchema;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptWriteRequest;
@@ -20,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -58,6 +64,15 @@ import java.util.regex.Pattern;
  * produce identical generated values -- record ids themselves stay {@link UUID#randomUUID()} (see
  * that call site for why: making ids deterministic too would make re-running the same seed against
  * a non-empty database collide on primary key, which today's random ids never do).</p>
+ *
+ * <p><b>Brazilian identifiers.</b> {@code $gen:cpf}, {@code $gen:cnpj} (numeric), {@code
+ * $gen:cnpj-alnum} (the alphanumeric CNPJ form), {@code $gen:cpf-cnpj} (either) and {@code $gen:cep}
+ * produce UNFORMATTED values with valid mod-11 check digits (see {@link BrazilianIds}). {@code
+ * $gen:auto} picks the generator from the FIELD it sits on: the field's domain type ({@code Cpf},
+ * {@code Cnpj}, {@code CpfCnpj}, {@code Cep}, pack prefix and case ignored), and when that name is
+ * not one of those, the regex of the field's (or its domain type's) validation schema. It needs the
+ * compiled model ({@link #setModelHolder}); a seed record is otherwise only data, which is why the
+ * other generators are named explicitly.</p>
  */
 @Service
 public class SeedDataService {
@@ -96,10 +111,17 @@ public class SeedDataService {
     private final ConceptGateway conceptGateway;
     private final ObjectMapper objectMapper;
     private com.npdev.kernel.ports.FileStoreContract fileStore;
+    /** Only {@code $gen:auto} reads it (a field's domain type); resolved fresh on every use (REG-208). */
+    private ModelHolder modelHolder;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setFileStore(com.npdev.kernel.ports.FileStoreContract fileStore) {
         this.fileStore = fileStore;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setModelHolder(ModelHolder modelHolder) {
+        this.modelHolder = modelHolder;
     }
 
     public SeedDataService(ResourceLoader resourceLoader, ConceptGateway conceptGateway, ObjectMapper objectMapper) {
@@ -210,7 +232,7 @@ public class SeedDataService {
             for (ExpandedRecord record : expanded) {
                 try {
                     Map<String, Object> data = KIND_SMART.equals(kind)
-                            ? resolveFiles(resolveReferences(resolveGenerators(record.data(), random, idsByConcept), aliasToId),
+                            ? resolveFiles(resolveReferences(resolveGenerators(record.concept(), record.data(), random, idsByConcept), aliasToId),
                                     context == null ? null : context.tenantId())
                             : record.data();
                     String id = record.id() != null ? record.id() : UUID.randomUUID().toString();
@@ -495,13 +517,13 @@ public class SeedDataService {
      * concept field values are flat by convention (schema: "same shape as a POST /api/&lt;concept&gt;
      * body"), so a deeper walk was not needed for {@code $ref:} and is not needed here either.
      */
-    private Map<String, Object> resolveGenerators(Map<String, Object> data, Random random, Map<String, List<String>> idsByConcept) {
+    private Map<String, Object> resolveGenerators(String concept, Map<String, Object> data, Random random, Map<String, List<String>> idsByConcept) {
         Map<String, Object> resolved = new LinkedHashMap<>();
-        data.forEach((key, value) -> resolved.put(key, resolveGeneratorValue(value, random, idsByConcept)));
+        data.forEach((key, value) -> resolved.put(key, resolveGeneratorValue(concept, key, value, random, idsByConcept)));
         return resolved;
     }
 
-    private Object resolveGeneratorValue(Object value, Random random, Map<String, List<String>> idsByConcept) {
+    private Object resolveGeneratorValue(String concept, String field, Object value, Random random, Map<String, List<String>> idsByConcept) {
         if (!(value instanceof String text) || !text.startsWith(GEN_PREFIX)) {
             return value;
         }
@@ -519,10 +541,71 @@ public class SeedDataService {
             case "decimal-range" -> genDecimalRange(args, random);
             case "enum-pick" -> genEnumPick(args, random);
             case "ref-pick-random" -> genRefPickRandom(args, idsByConcept, random);
+            case "cpf" -> BrazilianIds.cpf(random);
+            case "cnpj" -> BrazilianIds.cnpj(random);
+            case "cnpj-alnum" -> BrazilianIds.cnpjAlphanumeric(random);
+            case "cpf-cnpj" -> BrazilianIds.cpfOrCnpj(random);
+            case "cep" -> BrazilianIds.cep(random);
+            case "auto" -> BrazilianIds.generate(autoKind(concept, field), random);
             default -> throw new IllegalArgumentException(
                     "Unknown $gen generator '" + generator + "' in token \"" + text + "\" -- expected one of: "
-                            + "name, words, date-range, decimal-range, enum-pick, ref-pick-random");
+                            + "name, words, date-range, decimal-range, enum-pick, ref-pick-random, "
+                            + "cpf, cnpj, cnpj-alnum, cpf-cnpj, cep, auto");
         };
+    }
+
+    /**
+     * {@code $gen:auto}: which Brazilian identifier the field {@code concept.field} holds -- its domain
+     * type first, then the regex of its own validation schema, then of its domain type's. Fails with a
+     * message that names the field and the explicit tokens to use instead, never a silent default.
+     */
+    private BrazilianIds.Kind autoKind(String concept, String field) {
+        ModelHolder holder = modelHolder;
+        CompiledModel model = holder == null ? null : holder.get();
+        if (model == null || concept == null) {
+            throw new IllegalArgumentException("$gen:auto on " + concept + "." + field
+                    + " -- the compiled model is not available to read the field's domain type from; use an explicit "
+                    + "$gen:cpf, $gen:cnpj, $gen:cnpj-alnum, $gen:cpf-cnpj or $gen:cep");
+        }
+        CompiledField compiled = model.findConcept(concept)
+                .flatMap(c -> c.getFields().stream().filter(f -> field.equals(f.getName())).findFirst())
+                .orElseThrow(() -> new IllegalArgumentException("$gen:auto on " + concept + "." + field
+                        + " -- the model has no such field"));
+        String domainType = compiled.getDomainType();
+        Optional<BrazilianIds.Kind> byName = BrazilianIds.kindForDomainType(domainType);
+        if (byName.isPresent()) {
+            return byName.get();
+        }
+        Optional<BrazilianIds.Kind> byRegex = BrazilianIds.kindForRegex(regexOf(compiled.getSchema()));
+        if (byRegex.isEmpty()) {
+            byRegex = BrazilianIds.kindForRegex(regexOf(domainTypeSchema(model, domainType)));
+        }
+        return byRegex.orElseThrow(() -> new IllegalArgumentException("$gen:auto on " + concept + "." + field
+                + " -- its domain type " + (domainType == null || domainType.isBlank() ? "(none)" : "'" + domainType + "'")
+                + " is not Cpf, Cnpj, CpfCnpj or Cep and no regex of the field says which identifier it holds; use an "
+                + "explicit $gen:cpf, $gen:cnpj, $gen:cnpj-alnum, $gen:cpf-cnpj or $gen:cep"));
+    }
+
+    private static String regexOf(CompiledSchema schema) {
+        return schema == null ? null : schema.getRegex();
+    }
+
+    private static CompiledSchema domainTypeSchema(CompiledModel model, String domainType) {
+        if (domainType == null || domainType.isBlank()) {
+            return null;
+        }
+        String wanted = unqualified(domainType);
+        for (CompiledDomainType candidate : model.getDomainTypes()) {
+            if (candidate.getName() != null && (candidate.getName().equals(domainType) || unqualified(candidate.getName()).equals(wanted))) {
+                return candidate.getValidationSchema();
+            }
+        }
+        return null;
+    }
+
+    private static String unqualified(String name) {
+        int at = name.lastIndexOf("::");
+        return at < 0 ? name : name.substring(at + 2);
     }
 
     private String genName(Random random) {

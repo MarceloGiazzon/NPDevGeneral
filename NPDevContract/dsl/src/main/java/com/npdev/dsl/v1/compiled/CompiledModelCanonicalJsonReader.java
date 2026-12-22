@@ -378,7 +378,7 @@ public final class CompiledModelCanonicalJsonReader {
         if (node == null || node.isNull()) {
             return CompiledSettings.defaults();
         }
-        return new CompiledSettings(optionalText(node, "locale"), toStringMap(node.get("strings")));
+        return new CompiledSettings(optionalText(node, "locale"), toStringMap(node.get("strings")), optionalText(node, "timeZone"));
     }
 
     /** Path A P6.3: reads the optional {@code appShell} block; null if absent. */
@@ -1742,7 +1742,8 @@ public final class CompiledModelCanonicalJsonReader {
                 optionalText(node, "duplicationPolicy"),
                 optionalDoubleObject(node.get("min")),
                 optionalDoubleObject(node.get("max")),
-                optionalText(node, "regex")
+                optionalText(node, "regex"),
+                optionalText(node, "checksum")
         );
     }
 

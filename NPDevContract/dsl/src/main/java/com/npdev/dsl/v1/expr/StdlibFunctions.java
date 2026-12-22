@@ -177,7 +177,8 @@ public final class StdlibFunctions {
                 if (args.size() != 1) {
                     yield null;
                 }
-                LocalDate day = DateFunctions.toUtcDate(args.get(0));
+                // S-3: the value's day AND today are both read in the app's zone (UTC unless admin.timeZone says otherwise).
+                LocalDate day = DateFunctions.toDateIn(args.get(0), DateFunctions.appZone());
                 yield day != null && day.equals(DateFunctions.today());
             }
             case "distancekm" -> distanceKm(args);

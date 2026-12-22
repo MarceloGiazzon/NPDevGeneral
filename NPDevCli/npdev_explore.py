@@ -1967,7 +1967,7 @@ def preflight(app_dir: Path, engine_port: int, configured_root: str | None,
         "name": "the app answers /actuator/health",
         "status": "pass" if healthy else "fail",
         "detail": app_record.get("healthDetail") or app_record.get("probeBaseUrl"),
-        "fixCommand": None if healthy else "start the app (Monitor: Start, or _ops/Run-FinalApp.ps1)",
+        "fixCommand": None if healthy else f"start the app (Monitor: Start, or {npdev_monitor.ops_script_hint('Run-FinalApp.ps1')})",
     })
     engine = npdev_monitor.detect_engine(engine_port, configured_root, workspace_root)
     checks.append({

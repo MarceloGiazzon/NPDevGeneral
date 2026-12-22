@@ -90,7 +90,7 @@
     row.className = "comment-row" + (item.mine ? " comment-mine" : "");
     var head = document.createElement("div");
     head.className = "comment-head";
-    head.textContent = item.author + " · " + new Date(item.createdAtEpochMs).toLocaleString(NPDevI18n.language());
+    head.textContent = item.author + " · " + new Date(item.createdAtEpochMs).toLocaleString(NPDevI18n.tag());
     row.appendChild(head);
     var text = document.createElement("div");
     text.className = "comment-body";

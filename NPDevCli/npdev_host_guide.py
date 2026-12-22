@@ -166,11 +166,19 @@ def generic_guide(target: dict) -> dict:
             "body": _t("`host deploy` writes the host's manifest; `host export` writes a clean folder to turn "
                        "into the Git repository the host connects to. Nothing secret is written. Creating the "
                        "account and connecting the repository happen on the provider's site: NPDev has no "
-                       "recorded run of those screens for this target.",
+                       "recorded run of those screens for this target. The manifest names every value the host "
+                       "needs; one of them, NPDEV_AUTH_MFA_SECRET_KEY, encrypts two-step sign-in secrets. Make it "
+                       "ONCE (`openssl rand -base64 32`, or `python -c \"import base64,secrets;"
+                       "print(base64.b64encode(secrets.token_bytes(32)).decode())\"`) and paste the same value "
+                       "every time: a new key cannot read what the old one encrypted.",
                        "`host deploy` grava o manifesto do host; `host export` grava uma pasta limpa para virar o "
                        "repositório Git ao qual o host se conecta. Nada secreto é gravado. Criar a conta e "
                        "conectar o repositório acontece no site do provedor: o NPDev não tem execução registrada "
-                       "dessas telas para este destino."),
+                       "dessas telas para este destino. O manifesto nomeia cada valor de que o host precisa; um "
+                       "deles, NPDEV_AUTH_MFA_SECRET_KEY, criptografa os segredos do login em duas etapas. Gere "
+                       "UMA vez só (`openssl rand -base64 32`, ou `python -c \"import base64,secrets;"
+                       "print(base64.b64encode(secrets.token_bytes(32)).decode())\"`) e cole sempre o mesmo "
+                       "valor: uma chave nova não consegue ler o que a antiga criptografou."),
             "commands": ["npdev host deploy --app \"{app}\"", "npdev host export --app \"{app}\" --out \"{exportDir}\""],
         })
     else:

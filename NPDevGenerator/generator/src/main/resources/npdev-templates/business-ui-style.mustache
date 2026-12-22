@@ -255,7 +255,7 @@ button.danger:disabled:hover {
 input,
 select,
 textarea {
-  border: 1px solid var(--np-border);
+  border: 1px solid var(--np-border-strong);
   border-radius: var(--np-radius, 6px);
   min-height: 36px;
   padding: 6px 10px;
@@ -628,6 +628,17 @@ body:has(.modal-backdrop) .toast-host {
 }
 
 .offline-banner {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--np-warning, #d97706) 55%, var(--np-border));
+  border-radius: var(--np-radius, 6px);
+  background: color-mix(in srgb, var(--np-warning, #d97706) 12%, var(--np-surface));
+  color: var(--np-warning, #92400e);
+  font-size: 13px;
+}
+/* The search ran over the server's capped list (X-List-Truncated): same warning look as the offline banner, but its own
+   class, so a browser routine that looks for .offline-banner never mistakes it for a lost connection. */
+.list-truncated-notice {
   margin: 0 0 12px;
   padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--np-warning, #d97706) 55%, var(--np-border));
@@ -1432,7 +1443,7 @@ button.modal-close:hover {
   height: var(--np-control-h, 34px);
   box-sizing: border-box;
   padding: 0 6px;
-  border: 1px solid var(--np-border);
+  border: 1px solid var(--np-border-strong);
   border-radius: var(--np-radius);
   background: var(--np-surface);
   color: var(--np-text);
@@ -3316,7 +3327,7 @@ table.records td .file-image {
   min-height: 30px;
   padding: 4px 6px;
   font-size: 13px;
-  border: 1px solid var(--np-border);
+  border: 1px solid var(--np-border-strong);
   border-radius: var(--np-radius-sm, 4px);
 }
 

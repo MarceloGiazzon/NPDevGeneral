@@ -789,7 +789,7 @@ public final class ModelCompiler {
         if (settingsAst == null) {
             return CompiledSettings.defaults();
         }
-        return new CompiledSettings(settingsAst.getLocale(), settingsAst.getStrings());
+        return new CompiledSettings(settingsAst.getLocale(), settingsAst.getStrings(), settingsAst.getTimeZone());
     }
 
     /** B20 (S2): compiles the declared bounded-context registry (name + $ref). The qualification
@@ -1860,7 +1860,8 @@ public final class ModelCompiler {
                 schemaAst.getDuplicationPolicy(),
                 schemaAst.getMin(),
                 schemaAst.getMax(),
-                schemaAst.getRegex()
+                schemaAst.getRegex(),
+                schemaAst.getChecksum()
         );
     }
 
@@ -1928,7 +1929,8 @@ public final class ModelCompiler {
                 chooseString(override == null ? null : override.getDuplicationPolicy(), base == null ? null : base.getDuplicationPolicy()),
                 chooseDouble(override == null ? null : override.getMin(), base == null ? null : base.getMin()),
                 chooseDouble(override == null ? null : override.getMax(), base == null ? null : base.getMax()),
-                chooseString(override == null ? null : override.getRegex(), base == null ? null : base.getRegex())
+                chooseString(override == null ? null : override.getRegex(), base == null ? null : base.getRegex()),
+                chooseString(override == null ? null : override.getChecksum(), base == null ? null : base.getChecksum())
         );
     }
 

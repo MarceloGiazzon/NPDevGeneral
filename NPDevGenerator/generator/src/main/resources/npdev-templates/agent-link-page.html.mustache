@@ -236,7 +236,10 @@
 
   function formatDate(iso) {
     var d = new Date(iso);
-    return isNaN(d.getTime()) ? "" : d.toLocaleDateString();
+    if (isNaN(d.getTime())) return "";
+    // The language in force with its region (pt-BR, en-GB), not the browser default.
+    var tag = (typeof NPDevI18n !== "undefined" && typeof NPDevI18n.tag === "function") ? NPDevI18n.tag() : undefined;
+    return d.toLocaleDateString(tag);
   }
 
   // Connected apps: GET /api/oauth/connections. Any failure (including "no such endpoint") hides the list.

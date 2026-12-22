@@ -21,6 +21,19 @@ The old app is stopped as LATE as possible. GENERATE and BUILD do not need the p
 boot does. So every failure before the swap leaves the previous app untouched and serving. A
 dev loop that leaves a dead port after a typo is one people stop using.
 
+Two things keep that promise honest (S-1, owner decision 2026-12-22):
+
+  * A DESTRUCTIVE edit -- a field or concept removed or renamed without `renamedFrom`, which the
+    classifier calls MANUAL_REVIEW -- is REFUSED before generate, build or any database work. The
+    running app is not stopped; the loop prints what it found, the `renamedFrom` line to add and
+    the `npdev migrate rename` command. It never writes `renamedFrom` itself: a diff cannot tell a
+    rename from drop + add, and a wrong guess deletes a column of data (docs/ACCEPTED_BOUNDARIES.md B1).
+  * Once the swap has started the old app IS gone (Windows stops it before GENERATE; everywhere the
+    new build is written over the old jar), so a refused boot is reported as what it is: the refusal
+    block from the boot log, the first failed boot's log kept on disk, a restore attempted only when
+    a previous build really exists and the database was not already touched, and a plain
+    "the app is DOWN" line whenever nothing is serving.
+
 Stdlib only -- the portable CLI has no third-party dependencies, so the watcher is mtime
 polling rather than an OS notification API.
 """
@@ -30,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -37,6 +51,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,6 +60,15 @@ DEBOUNCE_SECONDS = 0.4
 POLL_SECONDS = 0.25
 BOOT_READY_TIMEOUT = 180
 STATE_DIR_NAME = ".npdev-dev"
+# `ModelChangeClassifier.levelOf`: DROP_COLUMN / DROP_TABLE / NARROW_TYPE / UNKNOWN items. These are the
+# edits the app's own boot refuses without an itemized acknowledgment token (docs/SCHEMA_EVOLUTION.md).
+DESTRUCTIVE_CLASSIFICATION = "MANUAL_REVIEW"
+FAILED_BOOT_LOG_NAME = "app.failed-boot.log"
+PREVIOUS_BUILD_DIR_NAME = "previous"
+REFUSAL_BLOCK_MAX_LINES = 40
+# The generated app's own list of concepts, each with the REAL route its REST API is served at.
+UI_MANIFEST_RELATIVE = Path("src/main/resources/static/npdev-business-ui/generated-ui-manifest.json")
+MAX_WARNINGS_SHOWN = 5
 
 
 # =====================================================================================
@@ -73,6 +97,16 @@ class DevOptions:
     @property
     def app_log(self) -> Path:
         return self.state_dir / "app.log"
+
+    @property
+    def failed_boot_log(self) -> Path:
+        """The FIRST failed boot's log, copied aside before a restore attempt overwrites `app_log`."""
+        return self.state_dir / FAILED_BOOT_LOG_NAME
+
+    @property
+    def previous_build_dir(self) -> Path:
+        """Where the serving jar is copied before a rebuild overwrites `build/libs/<jar>` (the restore source)."""
+        return self.state_dir / PREVIOUS_BUILD_DIR_NAME
 
     @property
     def lockfile(self) -> Path:
@@ -312,7 +346,7 @@ def _super_user_key(app_root: Path) -> str | None:
     return None
 
 
-def _try_hot_swap(options: DevOptions, current: AppProcess, out: "Output", cli, deadline: float) -> tuple[bool, str]:
+def _try_hot_swap(options: DevOptions, current: AppProcess, out: "Output", cli, deadline: float) -> tuple[bool, str, dict]:
     """Apply the saved model to the ALREADY-RUNNING app instead of the stop/generate/build/boot cycle
     `run_cycle` falls back to below. ENG-5: this is the SAME router Manager Studio uses
     (`cli._live_apply`): it classifies the change and, when it is live-able, swaps the compiled model
@@ -331,19 +365,24 @@ def _try_hot_swap(options: DevOptions, current: AppProcess, out: "Output", cli, 
     Same safe-fallback-never-silent contract `npdev monitor hotswap` follows: ANY refusal -- no key
     issued (the default in-memory dev DB never issues one), the endpoint missing (an app generated
     before R1.7), a rebuild-only change, or any I/O failure -- returns `(False, reason)` and NEVER
-    raises, so the caller falls back to a full restart. Success returns `(True, route)`."""
+    raises, so the caller falls back to a full restart. Success returns `(True, route, live)`.
+
+    The third element is the router's own result dict (`{}` when it never ran): the caller reads its
+    `classification` to refuse a destructive edit instead of rebuilding for it (`_destructive_verdict`)."""
     key = _super_user_key(options.output)
     if key is None:
         return False, ("no SUPER_USER_KEY.txt found -- an in-memory dev database never issues one; "
-                        "set database.engine to H2Local in db.definition.json to enable hot swap")
+                        "set database.engine to H2Local in db.definition.json to enable hot swap"), {}
     try:
         live = cli._live_apply(
             f"http://127.0.0.1:{options.port}", key, options.baseline, options.model, options.output,
             deadline, max(1.0, min(15.0, deadline - time.monotonic())))
     except Exception as exc:  # noqa: BLE001  (the contract above: never raises)
-        return False, f"live apply failed: {exc}"
+        return False, f"live apply failed: {exc}", {}
+    if not isinstance(live, dict):
+        return False, f"live apply returned no result: {live!r}", {}
     if live.get("code") != "APPLIED_LIVE":
-        return False, f"{live.get('code')}: {live.get('message')}"
+        return False, f"{live.get('code')}: {live.get('message')}", live
     patch = (live.get("metadataHotswap") or {}).get("uiManifestPatch") or {}
     if patch.get("patched"):
         out.note(f"served UI manifest patched: {', '.join(patch.get('fieldsChanged') or [])}")
@@ -355,7 +394,319 @@ def _try_hot_swap(options: DevOptions, current: AppProcess, out: "Output", cli, 
     if reload_info.get("uiManifestFieldsFailed"):
         out.note("served UI manifest NOT updated for: "
                  f"{', '.join(sorted(reload_info['uiManifestFieldsFailed']))}")
-    return True, str(live.get("route") or "model-reload")
+    return True, str(live.get("route") or "model-reload"), live
+
+
+# =====================================================================================
+# S-1: a destructive edit is REFUSED before anything is rebuilt
+# =====================================================================================
+#
+# Observed live (swarm review 2026-12-21, journey rows 9-10): renaming `phone` to `mobile` with no
+# `renamedFrom` made the loop run GENERATE + BUILD (~2 min), stop the app, boot a jar the schema
+# lifecycle then refused, and leave the port dead -- while the hot-swap step had ALREADY said
+# "[MANUAL_REVIEW] Field removed: column 'customers.phone' will be dropped, deleting its data".
+# That verdict is the stop sign. It is acted on here, before the app is touched.
+
+_DESTRUCTIVE_KINDS = ("DROP_COLUMN", "DROP_TABLE", "NARROW_TYPE", "UNKNOWN")
+# The kinds that really lose data. UNKNOWN is the rest (e.g. a new REQUIRED column with no literal default:
+# the boot refuses it, but nothing is deleted).
+_DATA_LOSS_KINDS = ("DROP_COLUMN", "DROP_TABLE", "NARROW_TYPE")
+
+
+def _classify_for_guard(options: DevOptions, cli, deadline: float) -> dict | None:
+    """The classifier's FULL report (`items[]` + `renameCandidates[]`) for baseline -> model, or None.
+
+    `cli._live_apply` hands back only the verdict and its reasons; the rename hint needs the scored
+    candidates. Never raises: a classifier that cannot run must not turn a save into a crash."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="npdev-dev-guard-") as emit_dir:
+            report = cli._studio_classify_and_route(
+                cli.repo_root(), options.baseline, options.model, deadline, Path(emit_dir))
+    except Exception:  # noqa: BLE001
+        return None
+    return report if isinstance(report, dict) else None
+
+
+def _destructive_verdict(options: DevOptions, current: AppProcess | None, live: dict, cli,
+                         deadline: float) -> dict | None:
+    """None to carry on; otherwise `{"report": <classifier report or None>, "reasons": [...]}` -- refuse.
+
+    Only while an app is serving the previous model (that is what a refusal protects) and a baseline
+    exists to diff against. The verdict comes from the hot-swap attempt when it ran. When it could not
+    (no SUPER_USER_KEY) a PERSISTENT database is classified here: that is the one case where a boot
+    can be refused over data. An in-memory database has no data to lose and nothing to refuse, so it
+    keeps the plain regenerate-and-restart path.
+
+    Only MANUAL_REVIEW stops the cycle. BACKFILL_REQUIRED does not: a required field with a literal
+    default is backfilled and boots, and the classifier cannot tell that from an expression default.
+    If that one is refused anyway, `_handle_failed_boot` reports the refusal."""
+    if current is None or not current.alive() or not options.baseline.exists():
+        return None
+    classification = live.get("classification")
+    report: dict | None = None
+    if classification is None:
+        if not _is_persistent(options.config):
+            return None
+        report = _classify_for_guard(options, cli, deadline)
+        classification = (report or {}).get("classification")
+    if classification != DESTRUCTIVE_CLASSIFICATION:
+        return None
+    if report is None:
+        report = _classify_for_guard(options, cli, deadline)
+    reasons = list(live.get("classificationReasons") or (report or {}).get("classificationReasons") or [])
+    return {"report": report, "reasons": reasons}
+
+
+def _snake_case(name: str) -> str:
+    return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", name).lower()
+
+
+def _read_json_quietly(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _baseline_field_for_column(baseline: dict, concept: str | None, column: str | None) -> str | None:
+    """The DSL field of the BASELINE model that lives in `column` (a field's column is its snake_case
+    name), else the column itself. The classifier only knows the dropped field by its SQL column --
+    that field no longer exists in the current model it resolves names against."""
+    if not column:
+        return None
+    for candidate in baseline.get("concepts") or []:
+        if not isinstance(candidate, dict) or (concept and candidate.get("name") != concept):
+            continue
+        for field in candidate.get("fields") or []:
+            name = field.get("name") if isinstance(field, dict) else None
+            if isinstance(name, str) and column in (name, _snake_case(name)):
+                return name
+    return column
+
+
+def _shell_path(path: Path) -> str:
+    text = str(path)
+    return f'"{text}"' if " " in text else text
+
+
+def describe_destructive_edit(options: DevOptions, verdict: dict) -> dict:
+    """What the refusal tells the person, as data: `{"removed": [text...], "renames": [...]}`.
+
+    A rename entry exists only for a pair the classifier scored at least half of the maximum -- the
+    same noise floor the app's own boot-refusal text uses -- and carries the exact
+    `npdev migrate rename` command when the concept is known. This never writes `renamedFrom`: a
+    diff cannot tell a rename from drop + add, and a wrong guess deletes the column's data (S-1)."""
+    report = verdict.get("report") or {}
+    removed: list[str] = []
+    drops_data = False
+    for item in report.get("items") or []:
+        if isinstance(item, dict) and (item.get("destructive") or item.get("kind") in _DESTRUCTIVE_KINDS):
+            removed.append(str(item.get("description")
+                               or f"{item.get('kind')} {item.get('table')}.{item.get('column')}"))
+            drops_data = drops_data or item.get("kind") in _DATA_LOSS_KINDS
+    if not removed:
+        prefix = f"[{DESTRUCTIVE_CLASSIFICATION}]"
+        removed = [str(r)[len(prefix):].strip() for r in verdict.get("reasons") or []
+                   if str(r).startswith(prefix)]
+        drops_data = any("deleting" in text or "dropped" in text for text in removed)
+    baseline = _read_json_quietly(options.baseline)
+    renames: list[dict] = []
+    for candidate in report.get("renameCandidates") or []:
+        if not isinstance(candidate, dict):
+            continue
+        score, top = candidate.get("score"), candidate.get("maxScore")
+        if not isinstance(score, (int, float)) or not isinstance(top, (int, float)) or top <= 0 \
+                or score * 2 < top:
+            continue
+        concept = candidate.get("concept")
+        old = candidate.get("droppedField") or _baseline_field_for_column(
+            baseline, concept, candidate.get("droppedColumn"))
+        new = candidate.get("addedField") or candidate.get("addedColumn")
+        if not old or not new:
+            continue
+        rename = {"concept": concept, "table": candidate.get("table"), "old": old, "new": new,
+                  "score": score, "maxScore": top}
+        if concept:
+            rename["command"] = (f"npdev migrate rename --model {_shell_path(options.model)} "
+                                 f"{concept}.{old} {new} --write")
+        renames.append(rename)
+    return {"removed": removed, "renames": renames, "dropsData": drops_data}
+
+
+# =====================================================================================
+# A refused boot: what the person is told, and what is kept
+# =====================================================================================
+
+_REFUSAL_START_MARKERS = (
+    "NPDev schema impact report",                          # ImpactReportText: the itemized report
+    "requiring an explicit, itemized acknowledgment",      # BeforeMigrateDecisionPass: unacknowledged destructive change
+    "the live database is missing column(s) this build requires",  # schema-ahead-of-build refusal
+    "B7:refusal_residue",
+)
+
+
+def refusal_block(log_text: str, max_lines: int = REFUSAL_BLOCK_MAX_LINES) -> list[str]:
+    """The schema refusal inside a boot log -- from its first marker line up to the first stack frame
+    (or `max_lines`). `[]` when the log holds no schema refusal (a crash, a missing JDK, a busy port)."""
+    lines = log_text.splitlines()
+    start = next((i for i, line in enumerate(lines) if any(m in line for m in _REFUSAL_START_MARKERS)), None)
+    if start is None:
+        return []
+    block: list[str] = []
+    for line in lines[start:start + max_lines]:
+        if block and (re.match(r"\s+at \S", line) or line.startswith("Caused by:")):
+            break
+        block.append(line.rstrip())
+    while block and not block[-1].strip():
+        block.pop()
+    return block
+
+
+def _read_text_quietly(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _keep_failed_boot_log(options: DevOptions) -> Path | None:
+    """Copy the failed boot's log aside BEFORE a restore attempt: `boot()` truncates `app.log`, and the
+    first failure's log is the only one that explains the failure."""
+    try:
+        shutil.copyfile(options.app_log, options.failed_boot_log)
+    except OSError:
+        return None
+    return options.failed_boot_log
+
+
+@dataclass
+class PreviousBuild:
+    """The jar that was serving when a rebuild began, copied to `.npdev-dev/previous/<name>` BEFORE the build
+    wrote over `build/libs/<name>` -- the only thing a restore can honestly boot. `jar` is None when there is
+    no such copy; `why_missing` then says why (it becomes part of the DOWN message)."""
+    jar: Path | None = None
+    why_missing: str = ("no app was serving when the rebuild started, so there is no previous build to "
+                        "restart")
+
+
+def _clear_previous_build(options: DevOptions) -> None:
+    shutil.rmtree(options.previous_build_dir, ignore_errors=True)
+
+
+def _stash_previous_build(options: DevOptions, current: AppProcess | None) -> PreviousBuild:
+    """Copy the SERVING jar aside, before GENERATE/BUILD (and before Windows stops the app) overwrite it.
+
+    The build always writes `build/libs/FinalExec-<version>.jar` -- the same path every cycle -- so
+    without this copy the "previous build" is gone by the time the new jar fails to boot. Only an app
+    that is serving counts; any copy left from an earlier cycle is deleted first, because a stale one
+    would restore a build that is older than whatever the database has since been through.
+
+    An app that is itself running from the copy (a restored one) is left alone: it IS the previous build.
+    A failed copy is not an error of the cycle -- the rebuild goes on, and the DOWN message, if it comes,
+    says there was nothing to restore."""
+    directory = options.previous_build_dir
+    if current is None or not current.alive():
+        _clear_previous_build(options)
+        return PreviousBuild()
+    source = Path(current.jar)
+    try:
+        if source.resolve().parent == directory.resolve():
+            return PreviousBuild(source)
+    except OSError:
+        pass
+    _clear_previous_build(options)
+    if not source.is_file():
+        return PreviousBuild(None, f"the serving build {source} is not on disk, so it could not be copied aside")
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / source.name
+        shutil.copy2(source, target)
+    except OSError as exc:
+        _clear_previous_build(options)
+        return PreviousBuild(None, f"the serving build could not be copied aside before the rebuild ({exc})")
+    return PreviousBuild(target)
+
+
+def _restore_previous_build(options: DevOptions, out: "Output", cli, previous: PreviousBuild,
+                            residue: bool) -> tuple[AppProcess | None, str]:
+    """`(app, "")` when the previous build is serving again, else `(None, why it was not / could not be)`.
+
+    The restore boots the copy `_stash_previous_build` made, and only then. Two honest refusals:
+      * no copy (nothing was serving when the rebuild began, or the copy failed);
+      * a refused boot that committed steps (`B7:refusal_residue`) moved the schema toward the new model,
+        and an older build is not to be started against it (docs/SCHEMA_EVOLUTION.md#refusals-and-rollback).
+    The restored boot is CHECKED: it can fail too (the output folder now holds the NEW generation), and
+    then the caller says DOWN."""
+    if previous.jar is None:
+        return None, previous.why_missing
+    if residue:
+        return None, ("the refused boot had already committed schema-lifecycle steps on the database "
+                      "(B7:refusal_residue above), so the previous build is not restarted against it -- "
+                      "docs/SCHEMA_EVOLUTION.md#refusals-and-rollback")
+    if not previous.jar.is_file():
+        return None, f"the copy of the previous build ({previous.jar}) is gone"
+    out.note("restoring the previous build (the copy made before the rebuild)")
+    app = boot(options, previous.jar, cli)
+    if app is None:
+        return None, f"the previous build did not start either -- its log is {options.app_log}"
+    return app, ""
+
+
+def _handle_failed_boot(options: DevOptions, out: "Output", cli, previous: PreviousBuild) -> AppProcess | None:
+    """The new build would not start. Keep its log, say why, restore the previous build when that can work,
+    and say plainly when the app is DOWN. Returns the app now serving (the restored one) or None."""
+    kept = _keep_failed_boot_log(options)
+    log_text = _read_text_quietly(kept or options.app_log)
+    block = refusal_block(log_text)
+    if block:
+        out.note("the app refused to start. Its boot log says:")
+        out.block(block)
+    else:
+        out.note("the app did not start. The end of its boot log:")
+        out.detail(log_text)
+    classify = getattr(cli, "_classify_boot_failure", None)
+    diagnosis = classify(log_text) if callable(classify) else None
+    if isinstance(diagnosis, dict) and diagnosis.get("suggestedFix"):
+        out.note(f"what to do: {diagnosis['suggestedFix']}")
+    app, why_not = _restore_previous_build(
+        options, out, cli, previous, residue="B7:refusal_residue" in log_text)
+    if app is not None:
+        out.note("restored: the previous build is serving again on the PREVIOUS model -- this edit is NOT live.")
+        out.note(f"the failed boot's log is kept at {kept or options.app_log}")
+        return app
+    # `down` names the log; when the copy failed, say where the only copy is (a restore attempt overwrote it).
+    out.down(options, why_not, kept or options.app_log)
+    return None
+
+
+def _report_app_state_after_failure(out: "Output", options: DevOptions, cli, current: AppProcess | None,
+                                    stopped_for_rebuild: bool, previous: PreviousBuild) -> AppProcess | None:
+    """The closing step of a failed GENERATE/BUILD; returns the app that is serving afterwards, if any.
+
+    It used to print "app left running on the previous build" unconditionally -- false on Windows, where
+    the app was stopped before GENERATE. Now: still serving -> say so; stopped for the rebuild -> restore
+    the previous build from its copy (no boot has run, so there is no residue to worry about) and say
+    DOWN if that does not bring it back; never started -> say that."""
+    if current is not None:
+        out.note("app left running on the previous build.")
+        return current
+    if stopped_for_rebuild:
+        app, why_not = _restore_previous_build(options, out, cli, previous, residue=False)
+        if app is not None:
+            out.note("restored: the previous build is serving again on the PREVIOUS model -- this edit is "
+                     "NOT live (the rebuild failed).")
+            return app
+        out.down(options, f"the rebuild failed, and {why_not}")
+        return None
+    out.note("no app is running. fix the problem above and save again.")
+    return None
+
+
+def _stops_before_build() -> bool:
+    """Windows refuses to delete a jar a running process holds, so the loop stops the app before GENERATE
+    there. A function rather than an inline `os.name` so tests can drive both platforms' paths."""
+    return os.name == "nt"
 
 
 # =====================================================================================
@@ -380,7 +731,11 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
     out.phase("validate")
     report = options.state_dir / "validation.json"
     try:
-        rc = cli.run_validate_semantic(options.model, report)
+        # quiet=True: without it the CLI echoes the whole report as JSON on STDOUT every cycle -- on a
+        # terminal that is noise between the phase lines, and with stdout redirected (block-buffered) it
+        # surfaced as one copy per save when the loop ended, warnings included, never at startup. The report
+        # FILE is the channel read here; `out.warnings_once` / `out.diagnostics` narrate it.
+        rc = cli.run_validate_semantic(options.model, report, quiet=True)
     except Exception as exc:  # noqa: BLE001
         out.result("FAILED")
         out.detail(str(exc))
@@ -388,9 +743,12 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
     if rc != 0:
         out.result("FAILED")
         out.diagnostics(report)
-        out.note("app left running on the previous model. fix and save again.")
+        _print_boundary_limits(cli, report)
+        out.note("app left running on the previous model. fix and save again." if current is not None
+                 else "no app is running. fix and save again.")
         return CycleResult(False, "VALIDATE", elapsed=time.monotonic() - started), current
     out.result("ok")
+    out.warnings_once(report)
 
     # --- ENG-5: an app already running -> apply live through the shared router, no restart -
     # `cli._live_apply` classifies (one classifier JVM per save) and routes exactly like Manager
@@ -399,10 +757,19 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
     # stop-first special case just below -- a failed live apply must not already have killed the
     # app. Any refusal falls through to the unchanged generate+build+restart path beneath it, with
     # the reason printed, never silent.
+    #
+    # S-1: ... EXCEPT a destructive verdict (MANUAL_REVIEW). That one stops the cycle HERE, before
+    # the Windows stop-first branch, GENERATE, BUILD or any database work: the app keeps serving the
+    # previous model, and the person is told what was detected and how to declare a rename.
     fast = False
     if current is not None and current.alive() and options.baseline.exists():
         out.phase("hotswap")
-        swapped, swap_detail = _try_hot_swap(options, current, out, cli, deadline)
+        swapped, swap_detail, live = _try_hot_swap(options, current, out, cli, deadline)
+        verdict = None if swapped else _destructive_verdict(options, current, live, cli, deadline)
+        if verdict is not None:
+            out.result("REFUSED")
+            out.destructive_refusal(options, describe_destructive_edit(options, verdict))
+            return CycleResult(False, "REFUSED", fast, time.monotonic() - started), current
         out.classification(swapped, swap_detail)
         if swapped:
             out.result("ok")
@@ -422,10 +789,17 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
     # So on Windows we stop first and say so. The cheap 90% of the trust invariant survives
     # either way, because VALIDATE runs before this and a typo -- the common case by far --
     # never reaches GENERATE at all.
-    if current is not None and os.name == "nt":
+    #
+    # The copy comes FIRST, while the app is still serving: the build writes to the same
+    # `build/libs/<jar>` path every cycle, so a restore after a failed boot has nothing to boot unless the
+    # serving jar was copied aside here (`.npdev-dev/previous/`).
+    previous = _stash_previous_build(options, current)
+    stopped_for_rebuild = False
+    if current is not None and _stops_before_build():
         out.note("stopping the app first (Windows cannot replace files a running app holds)")
         current.stop()
         current = None
+        stopped_for_rebuild = True
 
     gen_args = argparse.Namespace(
         model=str(options.model), config=str(options.config), output=str(options.output),
@@ -440,7 +814,7 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
     if not gen_ok:
         out.result("FAILED")
         out.detail(cli._log_excerpt(gen_output) if hasattr(cli, "_log_excerpt") else gen_output[-800:])
-        out.note("app left running on the previous build.")
+        current = _report_app_state_after_failure(out, options, cli, current, stopped_for_rebuild, previous)
         return CycleResult(False, "GENERATE", fast, time.monotonic() - started), current
     out.result("ok")
 
@@ -461,7 +835,7 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
             out.note("an incremental build failed and the automatic `clean build` retry failed too")
         classified = cli._classify_build_failure(build_output) if build_output else None
         out.detail((classified or {}).get("message") or (build_output or "")[-800:])
-        out.note("app left running on the previous build.")
+        current = _report_app_state_after_failure(out, options, cli, current, stopped_for_rebuild, previous)
         return CycleResult(False, "BUILD", fast, time.monotonic() - started, build_seconds), current
     out.result("ok")
     if fell_back:
@@ -469,22 +843,78 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
 
     # --- the swap: only now does the old app die -------------------------------------
     out.phase("restart")
-    previous_jar = current.jar if current else None
     if current:
         current.stop()
     app = boot(options, Path(jar), cli)
     if app is None:
         out.result("FAILED")
-        out.note(f"boot failed -- see {options.app_log}")
-        if previous_jar and Path(previous_jar).exists():
-            out.note("restoring the previous build")
-            app = boot(options, Path(previous_jar), cli)
+        # The old app is already gone here, so this is the one place a failure can leave nothing
+        # serving. `_handle_failed_boot` keeps the first failure's log, prints the refusal block, restores
+        # the previous build from its copy when that can work (and checks it), and says "DOWN" when
+        # nothing is serving.
+        app = _handle_failed_boot(options, out, cli, previous)
         return CycleResult(False, "BOOT", fast, time.monotonic() - started, build_seconds), app
     out.result("ok")
+    # The new build is serving: the copy of the old one has no use left (and would only go stale).
+    _clear_previous_build(options)
 
     options.state_dir.mkdir(parents=True, exist_ok=True)
     options.baseline.write_bytes(options.model.read_bytes())
     return CycleResult(True, "READY", fast, time.monotonic() - started, build_seconds), app
+
+
+# =====================================================================================
+# First-run lines: how to sign in, where the API is, what the model's author should know
+# =====================================================================================
+
+def api_key_from(key_file: Path) -> str | None:
+    """The app's first API key, from `secrets/api-key.env` (`NPDEV_AUTH_API_KEYS=<key>=<user>:<role>:...`,
+    several comma-separated) -- None when the file or the line is absent. The Manager reads it the same way."""
+    prefix = "NPDEV_AUTH_API_KEYS="
+    try:
+        lines = key_file.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for raw_line in lines:
+        line = raw_line.strip()
+        if line.startswith(prefix):
+            first = line[len(prefix):].split(",")[0].strip()
+            key = first.split("=", 1)[0].strip()
+            return key or None
+    return None
+
+
+def sign_in_url(port: int, key: str) -> str:
+    """`http://localhost:<port>/#npdev-key=<key>`: the business UI takes the key from the URL FRAGMENT (so it never
+    reaches the server or its logs), stores it where the API Key field does, and wipes it from the address bar
+    (business-ui-app.mustache `takeKeyFromManager`). Percent-encoded exactly as the Manager's `signed_in_url`."""
+    return f"http://localhost:{port}/#npdev-key={urllib.parse.quote(key, safe='')}"
+
+
+def api_routes(output: Path) -> list[str]:
+    """The REST route of every concept, as the generated app really serves it (`endpointBase` in its UI manifest,
+    e.g. `/api/concepts/customers` -- the plural table name, not `/api/Customer`). Platform (admin) concepts come
+    last. `[]` when the manifest is not there."""
+    manifest = _read_json_quietly(output / UI_MANIFEST_RELATIVE)
+    own: list[str] = []
+    platform: list[str] = []
+    for concept in manifest.get("concepts") or []:
+        route = concept.get("endpointBase") if isinstance(concept, dict) else None
+        if isinstance(route, str) and route:
+            (platform if concept.get("admin") else own).append(route)
+    return own + platform
+
+
+def _print_boundary_limits(cli, report_path: Path) -> None:
+    """`run_validate_semantic(quiet=True)` also skips its "LIMIT ... run: npdev why <id>" narration, which a failing
+    validation needs: an error that is a designed limit reads as "unsupported", not "broken". Re-run that part."""
+    narrate = getattr(cli, "_print_boundary_limits", None)
+    data = _read_json_quietly(report_path)
+    if callable(narrate) and data:
+        try:
+            narrate(data)
+        except Exception:  # noqa: BLE001  (narration only: never fails a cycle)
+            pass
 
 
 # =====================================================================================
@@ -495,6 +925,7 @@ class Output:
     def __init__(self, json_events: bool):
         self.json_events = json_events
         self._open = False
+        self._warned: set[str] = set()
 
     def _w(self, text: str = "") -> None:
         print(text, file=sys.stderr, flush=True)
@@ -563,6 +994,96 @@ class Output:
 
     def note(self, text: str) -> None:
         self._w(f"  {time.strftime('%H:%M:%S')}  {text}")
+
+    def warnings_once(self, report: Path) -> None:
+        """Show each validation WARNING once per session -- at startup, where it can still shape the model --
+        instead of re-printing the whole report every save (or, with stdout redirected, in one burst at
+        shutdown). A warning already shown is not shown again; a new one is."""
+        fresh: list[str] = []
+        for diagnostic in _read_json_quietly(report).get("diagnostics") or []:
+            if not isinstance(diagnostic, dict) or diagnostic.get("severity") != "warning":
+                continue
+            message = str(diagnostic.get("message") or "").strip()
+            if message and message not in self._warned:
+                self._warned.add(message)
+                fresh.append(message)
+        for message in fresh[:MAX_WARNINGS_SHOWN]:
+            self.note(f"warning: {message}")
+        if len(fresh) > MAX_WARNINGS_SHOWN:
+            self.note(f"... and {len(fresh) - MAX_WARNINGS_SHOWN} more warning(s): see {report}")
+        if fresh:
+            self.event(kind="warnings", count=len(fresh), messages=fresh)
+
+    def first_run(self, o: DevOptions, key: str | None, key_file: Path, routes: list[str]) -> None:
+        """Printed once, when the app is first up: the key, the address that signs the business UI in with it, and
+        a REAL API route. The key goes to this console only -- never into a JSON event (the `firstRun` event
+        carries the address WITHOUT the fragment) and never into a log file."""
+        if key:
+            # Same once-only "X-Api-Key: <key>" courtesy every other launcher on this platform gives
+            # (OperationalRunbookEmitter's Ensure-NpdevApiKey); the REST API takes the key in that header.
+            self.note(f"X-Api-Key: {key}  (saved to {key_file})")
+            self.note(f"Open {sign_in_url(o.port, key)}   (signs the business screen in; the key stays in the "
+                      "address fragment)")
+        else:
+            self.note(f"Open http://localhost:{o.port}   (sign in with the API key in {key_file})")
+        if routes:
+            also = f"; also {', '.join(routes[1:3])}" if len(routes) > 1 else ""
+            self.note(f"API  GET http://localhost:{o.port}{routes[0]}   (one route per concept{also}; "
+                      "send the key as the X-Api-Key header)")
+        self.event(kind="firstRun", url=f"http://localhost:{o.port}", apiRoutes=routes, keyFile=str(key_file))
+
+    # Continuation lines of a multi-line message line up under the text after the time stamp.
+    _INDENT = " " * 12
+
+    def block(self, lines: list[str]) -> None:
+        """A quoted excerpt (the boot log's refusal block), every line, `| `-prefixed like `detail`."""
+        for line in lines:
+            self._w(f"       | {line}")
+
+    def destructive_refusal(self, o: DevOptions, finding: dict) -> None:
+        """S-1: the edit was REFUSED before anything was generated or built; the app was not touched."""
+        pad = self._INDENT
+        self.note("REFUSED: this edit is destructive or needs a manual review. Nothing was generated or built, "
+                  "and your app was NOT stopped.")
+        for text in finding["removed"]:
+            self._w(f"{pad}  - {text}")
+        for rename in finding["renames"]:
+            old = f"{rename['concept']}.{rename['old']}" if rename.get("concept") else rename["old"]
+            self._w(f"{pad}Looks like a RENAME: {old} -> {rename['new']} "
+                    f"(score {rename['score']}/{rename['maxScore']}). NPDev never guesses a rename: a wrong "
+                    "guess deletes the column's data.")
+            self._w(f"{pad}To keep the data, declare it, either:")
+            self._w(f"{pad}  1. in model.json, on the new field:   "
+                    f"\"{rename['new']}\": {{ ..., \"renamedFrom\": \"{rename['old']}\" }}")
+            if rename.get("command"):
+                self._w(f"{pad}  2. or put the old name back first (the command renames the field it finds), then run:")
+                self._w(f"{pad}       {rename['command']}")
+        if not finding["renames"] and finding.get("dropsData"):
+            self._w(f"{pad}No rename candidate was found. If one of these is really a rename, declare it with "
+                    "\"renamedFrom\": \"<old name>\" on the new field.")
+        if finding.get("dropsData"):
+            self._w(f"{pad}To really drop it and start from an empty database (ALL the app's data is lost, not only "
+                    f"this): stop `npdev dev`, delete the app's database ({o.output / 'data'} for H2Local) and start "
+                    "it again.")
+            self._w(f"{pad}To keep the rest of the data, acknowledge only this change, as described here:")
+        self._w(f"{pad}See docs/SCHEMA_EVOLUTION.md#acknowledging-destructive-changes.")
+        self._w(f"{pad}Your app is still serving the previous model on http://localhost:{o.port}. "
+                "Fix model.json and save: this loop is still watching.")
+        self.event(kind="refused", reason="destructive-edit", removed=finding["removed"],
+                   renames=finding["renames"])
+
+    def down(self, o: DevOptions, why: str, failed_boot_log: Path | None = None) -> None:
+        """Nothing is serving. Said plainly, with why it was not restored and how to get the app back."""
+        pad = self._INDENT
+        self.note(f"the app is DOWN: nothing is serving http://localhost:{o.port} right now.")
+        if why:
+            self._w(f"{pad}why it is not back: {why}")
+        if failed_boot_log is not None:
+            self._w(f"{pad}the failed boot's log: {failed_boot_log}")
+        self._w(f"{pad}to get it back: fix the cause above and save. This loop is still watching and will "
+                "rebuild and start the app again.")
+        self.event(kind="down", reason=why,
+                   failedBootLog=str(failed_boot_log) if failed_boot_log is not None else None)
 
     def ready(self, r: CycleResult, port: int, key_file: Path | None = None) -> None:
         # OPS-1: say where to log in -- the key file's PATH, never the key itself.
@@ -700,39 +1221,38 @@ def dev(args: argparse.Namespace, cli) -> int:
     # R1.2's own done-when: `npdev dev` prints a before/after timing pair, so the incremental
     # speedup is observable rather than just asserted. `None` on cycle 1 -- there is no "before" yet.
     previous_build_seconds: float | None = None
+    first_run_shown = False
+    key_file = options.output / "secrets" / "api-key.env"
+
+    def settle(result: CycleResult, running: AppProcess | None) -> None:
+        """What every cycle ends with: remember the app, print timing and, when the app is up, `ready`."""
+        nonlocal previous_build_seconds, first_run_shown
+        holder["app"] = running
+        if result.build_seconds > 0:
+            out.build_timing(result.build_seconds, previous_build_seconds)
+            previous_build_seconds = result.build_seconds
+        if not result.ok:
+            return
+        out.ready(result, options.port, key_file)
+        if not first_run_shown:
+            # Once, at the FIRST cycle that brings the app up (not only a first cycle that succeeds): the key,
+            # the address that signs in, a real API route. Every later cycle reuses the same
+            # secrets/api-key.env, so repeating it on every save would just be noise.
+            first_run_shown = True
+            out.first_run(options, api_key_from(key_file), key_file, api_routes(options.output))
+
     try:
         out.banner(options, _is_persistent(options.config))
         _reclaim_orphan(options, out)
         result, app = run_cycle(options, None, out, cli)
-        holder["app"] = app
-        if result.build_seconds > 0:
-            out.build_timing(result.build_seconds, previous_build_seconds)
-            previous_build_seconds = result.build_seconds
-        if result.ok:
-            out.ready(result, options.port, options.output / 'secrets' / 'api-key.env')
-            # Printed once, on the first successful boot only -- every later cycle in this same
-            # `npdev dev` process reuses the same secrets/api-key.env, so repeating it on every save
-            # would just be noise. Same "print once, X-Api-Key: <key>" courtesy every other launcher
-            # on this platform already gives (OperationalRunbookEmitter's Ensure-NpdevApiKey).
-            key_file = options.output / "secrets" / "api-key.env"
-            if key_file.exists():
-                for raw_line in key_file.read_text(encoding="utf-8").splitlines():
-                    line = raw_line.strip()
-                    if line.startswith("NPDEV_AUTH_API_KEYS=") and "=" in line[len("NPDEV_AUTH_API_KEYS="):]:
-                        out.note(f"X-Api-Key: {line.split('=', 2)[1]}  (saved to {key_file})")
-                        break
+        settle(result, app)
         while not stop.requested:
             changed = wait_for_change(watch_set(options, cli), stop)
             if stop.requested or not changed:
                 break
             out.changed(changed)
             result, app = run_cycle(options, app, out, cli)
-            holder["app"] = app
-            if result.build_seconds > 0:
-                out.build_timing(result.build_seconds, previous_build_seconds)
-                previous_build_seconds = result.build_seconds
-            if result.ok:
-                out.ready(result, options.port, options.output / 'secrets' / 'api-key.env')
+            settle(result, app)
         return 0
     except KeyboardInterrupt:
         return 0
@@ -741,6 +1261,7 @@ def dev(args: argparse.Namespace, cli) -> int:
         if app is not None:
             out.note("stopping the app")
             app.stop()
+        _clear_previous_build(options)
         _forget_ops_pid(options)
         (options.state_dir / "app.pid").unlink(missing_ok=True)
         options.lockfile.unlink(missing_ok=True)

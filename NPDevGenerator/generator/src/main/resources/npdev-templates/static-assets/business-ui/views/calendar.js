@@ -100,7 +100,7 @@
 
     async function load() {
       var days = monthGrid(month);
-      title.textContent = month.toLocaleDateString(NPDevI18n.language(), { month: "long", year: "numeric" });
+      title.textContent = month.toLocaleDateString(NPDevI18n.tag(), { month: "long", year: "numeric" });
       var params = ctx.helpers.listParams();
       var where = (params.get("where") || "").split(",").filter(Boolean).concat(rangeClauses(field, days));
       params.set("where", where.join(","));
@@ -134,7 +134,7 @@
         if (k) { (byDay[k] = byDay[k] || []).push(r); }
       });
       grid.innerHTML = "";
-      var weekdayFormat = new Intl.DateTimeFormat(NPDevI18n.language(), { weekday: "short" });
+      var weekdayFormat = new Intl.DateTimeFormat(NPDevI18n.tag(), { weekday: "short" });
       for (var wd = 0; wd < 7; wd++) { // 2024-01-01 was a Monday: Monday-first, like monthGrid()
         var h = document.createElement("div"); h.className = "calendar-dow";
         h.textContent = weekdayFormat.format(new Date(2024, 0, 1 + wd)); grid.appendChild(h);

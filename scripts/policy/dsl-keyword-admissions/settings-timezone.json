@@ -1,0 +1,38 @@
+{
+ "$comment": "S-3 admission, written 2026-12-22 (owner decision S-3). today()/isToday() answered the UTC day, so an app in America/Sao_Paulo saw 'tomorrow' every evening after 21:00 local time, and a schedule cron ran in the server's zone. The app now declares its own zone once, beside admin.locale. Slot id backOffice.timeZone (root `settings` no longer exists, P5-T9g). Budget +1 slot.",
+ "schemaVersion": "npdev-keyword-admission.v1",
+ "keyword": "experiences[name=admin].admin.timeZone",
+ "slots": [
+  "backOffice.timeZone"
+ ],
+ "rung": 0,
+ "adr": "docs/adr/ADR-0013-twelve-nouns.md",
+ "date": "2026-12-22",
+ "answers": {
+  "declarative": {
+   "value": true,
+   "why": "one string that says WHERE the app's calendar day is (an IANA region id); no ordering, no logic"
+  },
+  "notLower": {
+   "value": true,
+   "why": "today(), isToday() and the schedule cron are read by the platform (server, browser, scheduler); an expression, function or step cannot change which zone they use, and a per-server process zone would not reach the browser and would differ between deployments of the same model"
+  },
+  "twice": {
+   "value": true,
+   "apps": [
+    "NPDevSamples/dsl-conformance-max",
+    "NPDevSamples/pigmentampas"
+   ]
+  },
+  "enforced": {
+   "value": true,
+   "probe": "NPDevSamples/dsl-conformance-max/behavior-probes/108-time-zone.json"
+  },
+  "taught": {
+   "value": true,
+   "bundleLine": "{\"experiences\":[{\"name\":\"admin\",\"admin\":{\"timeZone\":\"America/Sao_Paulo\"}}]}  (the zone today(), isToday() and schedule crons use; default UTC)"
+  }
+ },
+ "replaces": [],
+ "budgetDelta": 1
+}

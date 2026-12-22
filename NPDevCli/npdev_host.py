@@ -352,6 +352,19 @@ def resolve_plan(app_dir: Path, definition: dict) -> dict:
     return plan
 
 
+MFA_SECRET_KEY_ENV = "NPDEV_AUTH_MFA_SECRET_KEY"
+# The text is the Java twin's too (HostPlanEmitter.MFA_SECRET_KEY_WHY): the same words in host-plan.json,
+# `host explain`, the manifests' .env example and docs/HOSTING.md. It says "ONCE" and "never change it on a
+# later deploy" on purpose: a new key cannot read what the old one encrypted.
+MFA_SECRET_KEY_WHY = (
+    "Recommended, not required: without it the app boots, but authenticator-app (two-step sign-in) secrets are "
+    "stored unencrypted and the log warns. Make it ONCE, with `openssl rand -base64 32` (Base64 of exactly 32 "
+    "random bytes; any other length stops the app from starting), and keep it with your database backups. Never "
+    "change it on a later deploy: a new value cannot read the secrets stored under the old one, so those users "
+    "would have to enrol again. `npdev host deploy --ssh` and `--api` make and keep it for you."
+)
+
+
 def required_env(plan: dict) -> dict[str, dict]:
     """The complete environment contract for `plan`: which variables this deployment shape needs,
     and for each, whether NPDev already resolved it (`source: npdev`, a concrete `value`) or an
@@ -373,6 +386,14 @@ def required_env(plan: dict) -> dict[str, dict]:
             "source": "you",
             "why": "An app with no key refuses to boot (fail-closed by design) -- anyone with the "
                    "link reaches your data without one. Mint with `npdev host keys --new`.",
+        }
+        # SEC-10: optional but recommended (docs/CONFIGURATION.md) -- the app boots without it, so it is a
+        # `you` secret whose `why` says "recommended" and, above all, "make it ONCE". Same words as
+        # HostPlanEmitter.requiredEnv; `npdev host deploy --ssh|--api` already make and keep it (npdev_vps).
+        env[MFA_SECRET_KEY_ENV] = {
+            "value": None,
+            "source": "you",
+            "why": MFA_SECRET_KEY_WHY,
         }
 
     profile = _ENGINE_RUNTIME_PROFILES.get(engine)
@@ -467,9 +488,11 @@ def _check_app_running(probe: dict) -> Finding:
                          "The app is up and answering health checks.")
     port = probe.get("port")
     where = f":{port}" if port else "its configured port"
+    import npdev_monitor  # local import: npdev_monitor is large and nothing else in this module needs it
+
     return _finding(
         "app-running", "fix", "App is running",
-        f"Nothing is listening on {where}. Start it with `_ops/Start-App.ps1`.",
+        f"Nothing is listening on {where}. Start it with `{npdev_monitor.ops_script_hint('Start-App.ps1')}`.",
     )
 
 

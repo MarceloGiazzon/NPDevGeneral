@@ -1,5 +1,5 @@
 {
-  "$schema": "..\\..\\NPDevContract\\schemas\\config.schema.json",
+  "$schema": "../../NPDevContract/schemas/config.schema.json",
   "configVersion": "1.0",
   "scenario": {
     "name": "npdev-init-seed-demo",

@@ -16,13 +16,21 @@ import java.util.Map;
 public final class SettingsAst {
     private final String locale;
     private final Map<String, String> strings;
+    private final String timeZone;
 
     public SettingsAst(String locale, Map<String, String> strings) {
+        this(locale, strings, null);
+    }
+
+    /** S-3: {@code timeZone} is the app's IANA zone id as written (validated by {@code SettingsValidation}); null = UTC. */
+    public SettingsAst(String locale, Map<String, String> strings, String timeZone) {
         this.locale = locale;
         this.strings = strings == null ? Map.of() : new LinkedHashMap<>(strings);
+        this.timeZone = timeZone == null || timeZone.isBlank() ? null : timeZone.trim();
     }
 
     public String getLocale() { return locale; }
+    public String getTimeZone() { return timeZone; }
     // REG-146: was Map.copyOf(strings) -- JDK's ImmutableCollections deliberately randomizes
     // iteration order per JVM run (a JEP 269 hash-flood mitigation), discarding the LinkedHashMap
     // insertion order the constructor above built, the same defect PlatformStrings.DEFAULTS had.

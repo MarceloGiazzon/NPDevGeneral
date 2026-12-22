@@ -53,7 +53,16 @@ from pathlib import Path
 from typing import Any
 
 SERVER_NAME = "npdev-mcp"
-SERVER_VERSION = "0.2.0"
+SERVER_VERSION = "0.3.0"
+# MCP revisions this server answers `initialize` with. The server implements only what every one of them
+# shares for a tools-only stdio server (initialize, ping, tools/list, tools/call, notifications) plus the
+# 2025-06-18+ tool fields (`title`, `outputSchema`, `structuredContent`) and the 2025-03-26+ `annotations`,
+# all additive. A client asking for a version outside this tuple (or none) is answered with the latest one
+# (spec lifecycle: "the server MUST respond with another protocol version it supports"); it then decides
+# whether to continue. validation_service.py carries its own copy of the same pair (a test keeps them equal).
+MCP_LATEST_VERSION = "2025-11-25"
+MCP_SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+# Kept for importers; no code path uses it any more (an absent protocolVersion now negotiates to the latest).
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 
 # Share ONE signature normalizer with the offline builder (scripts/ai/failure_signatures.py) so
@@ -168,8 +177,10 @@ def tool_validate(arguments: dict[str, Any]) -> dict[str, Any]:
     result = run_cli(["validate", "model", model, "--semantic"])
     stdout = (result.get("stdout") or "").strip()
     if stdout:
-        # stdout is the typed npdev-validation-report.v2 JSON -- pass it through verbatim.
-        return _text(stdout)
+        # stdout is the typed npdev-validation-report.v2 JSON -- pass it through verbatim (the text block is
+        # byte-for-byte what it always was) and, when it parses and fits the declared outputSchema, hand the
+        # same report over as structuredContent too.
+        return _validation_report_result(stdout)
     return _text_error(result.get("stderr") or result.get("error") or "validation produced no report")
 
 
@@ -1754,6 +1765,159 @@ TOOLS: list[dict[str, Any]] = [
     },
 ]
 
+# ---------------------------------------------------------------------------
+# Tool metadata: a human `title` and MCP `annotations` for every tool above
+# ---------------------------------------------------------------------------
+#
+# Each row was decided by reading what the tool (and the CLI command or script behind it) actually does,
+# not from its name. The hints are advisory -- the spec says clients MUST treat annotations from an
+# untrusted server as untrusted -- but they drive parallel calls, plan mode, and connector grouping.
+#
+# "Read-only" here means: never changes the user's models, generated apps, ledger or any tracked repo
+# file. It MAY refresh a regenerable cache or report under a build directory (the core-context bundle,
+# a derived constrained schema, the validation journal under <Build>/npdev-ai/capture, the
+# build/npdev-authoring|npdev-migration-diff report the Gradle gate writes), and author_tier writes a
+# probe file beside the app model and deletes it in a `finally`. Those are the reasons readOnlyHint is
+# true for those tools anyway, so a reviewer can disagree with the rule instead of the row.
+#
+# openWorldHint is false on every tool: each one works on local files, local processes and NPDev's own
+# knowledge indexes; none contacts a third party on purpose (a first generate/build also downloads Gradle
+# dependencies -- build infrastructure, not something the caller steers). npdev_build_review_pack and
+# npdev_ingest_review_verdict never send anything to a vendor either: they only write local files.
+#
+# destructiveHint/idempotentHint are stated only for the tools that write (readOnlyHint false):
+#   destructive  = replaces or deletes something that existed before the call
+#   idempotent   = the same arguments a second time leave the environment as the first call did
+
+_READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
+
+
+def _writes(*, destructive: bool, idempotent: bool) -> dict[str, bool]:
+    return {"readOnlyHint": False, "destructiveHint": destructive, "idempotentHint": idempotent,
+            "openWorldHint": False}
+
+
+TOOL_META: dict[str, tuple[str, dict[str, bool]]] = {
+    # -- validation and inspection: read a model, report on it --------------------------------------------
+    "npdev_validate": ("Validate model", _READ_ONLY),
+    "npdev_validate_structural": ("Validate model shape (fast)", _READ_ONLY),
+    "npdev_inspect_app": ("Inspect app model", _READ_ONLY),
+    "npdev_inspect_bonds": ("Inspect model bonds", _READ_ONLY),
+    # -- schemas and authoring context: serve files / prebuilt bundles ----------------------------------
+    "npdev_list_schemas": ("List schemas", _READ_ONLY),
+    "npdev_get_schema": ("Get schema", _READ_ONLY),
+    "npdev_get_constrained_schema": ("Get constrained schema", _READ_ONLY),
+    "npdev_core_context": ("Get authoring context", _READ_ONLY),
+    "npdev_app_context": ("Get app context", _READ_ONLY),
+    # -- retrieval over the prebuilt indexes ---------------------------------------------------------------
+    "npdev_search_examples": ("Search examples", _READ_ONLY),
+    "npdev_pack_search": ("Search packs", _READ_ONLY),
+    "npdev_pack_card": ("Get pack card", _READ_ONLY),
+    "npdev_search_fix": ("Search fixes for a diagnostic", _READ_ONLY),
+    "npdev_check_support": ("Check feature support", _READ_ONLY),
+    # -- analysis of a generated app's graph and of a model change (reports only, nothing applied) ------
+    "npdev_graph_explain": ("Explain a graph element", _READ_ONLY),
+    "npdev_graph_reuse": ("Find reusable elements", _READ_ONLY),
+    "npdev_author_tier": ("Rank authoring tier", _READ_ONLY),
+    "npdev_migration_diff": ("Classify model change", _READ_ONLY),
+    "npdev_author_diff_gate": ("Check authoring diff gate", _READ_ONLY),
+    "npdev_impact": ("Preview change impact", _READ_ONLY),
+    # -- writers --------------------------------------------------------------------------------------------
+    # Copies the previous model to <archive_dir>/<version>-<sha256>.json on PASS: a new, content-named file,
+    # never an overwrite of different content, and the same call twice writes the same file.
+    "npdev_author_submit": ("Submit model change", _writes(destructive=False, idempotent=True)),
+    # `generate app` runs with --clean --cleanFinalApp: the output directory (and its ArtifactNP sibling) is
+    # emptied and rebuilt. Deterministic, so a second identical call ends in the same tree.
+    "npdev_generate": ("Generate app", _writes(destructive=True, idempotent=True)),
+    # Same clean rebuild, then builds it and leaves a JVM listening on `port` (a second call is refused with
+    # PORT_IN_USE unless keep_running): not idempotent.
+    "npdev_build_and_run": ("Build and run app", _writes(destructive=True, idempotent=False)),
+    # build_and_run plus a diff-gate report and the acceptance scenarios driven against the booted app.
+    "npdev_close_loop": ("Run closed authoring loop", _writes(destructive=True, idempotent=False)),
+    # One <manifestSha256>.json under the review-pack output directory, named by its own content hash.
+    "npdev_build_review_pack": ("Build review pack", _writes(destructive=False, idempotent=True)),
+    # Rewrites docs/external-ai-review/runs/<mission>.json in the repo (vendors accumulate, but
+    # packManifestSha256 and runAt are replaced), so a repeat call changes the file again.
+    "npdev_ingest_review_verdict": ("Ingest review verdict", _writes(destructive=True, idempotent=False)),
+}
+
+# What `npdev_validate` returns in `structuredContent`: the npdev-validation-report.v2 the CLI prints. It is
+# deliberately LOOSER than schemas/ai/model-validation-report.schema.json, which describes the Java
+# validator's own output (additionalProperties:false): the CLI adds `hint` to a diagnostic, and
+# `autoFixable` / `boundaryId` beside them, so that schema would reject the real result (verified against a
+# live `npdev validate model` run). This one keeps the fields a client can rely on and allows the rest.
+# `_validation_report_result` attaches structuredContent only after checking the report against THIS schema
+# (a hand-rolled check, because this server has no third-party dependencies), so the spec's rule "a declared
+# outputSchema means every structured result conforms" holds by construction, not by hope.
+# NPDevMcp/tests/test_mcp_tool_metadata.py pins its enums to that file and cross-checks it with jsonschema.
+VALIDATION_REPORT_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["contractVersion", "status", "summary", "diagnostics"],
+    "properties": {
+        "contractVersion": {"const": "npdev-validation-report.v2"},
+        "status": {
+            "enum": ["passed", "warning", "failed"],
+            "description": "passed = no errors and no warnings; warning = warnings only; failed = at least one error.",
+        },
+        "model": {"type": "string"},
+        "summary": {
+            "type": "object",
+            "required": ["errors", "warnings"],
+            "properties": {
+                "errors": {"type": "integer", "minimum": 0},
+                "warnings": {"type": "integer", "minimum": 0},
+            },
+        },
+        "diagnostics": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["severity", "message"],
+                "properties": {
+                    "layer": {"type": "string"},
+                    "severity": {"type": "string", "description": "error | warning | info"},
+                    "code": {"type": "string"},
+                    "message": {"type": "string"},
+                    "path": {"type": "string"},
+                    "concept": {"type": "string"},
+                    "field": {"type": "string"},
+                    "section": {"type": "string"},
+                    "ruleName": {"type": "string"},
+                    "suggestedFix": {"type": "string"},
+                    "helpKey": {"type": "string"},
+                    "hint": {"type": "string"},
+                    "boundaryId": {"type": "string"},
+                },
+            },
+        },
+        "autoFixable": {"type": "array"},
+    },
+}
+
+TOOL_OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {"npdev_validate": VALIDATION_REPORT_OUTPUT_SCHEMA}
+
+
+def _with_metadata(tool: dict[str, Any]) -> dict[str, Any]:
+    """The tool dict as `tools/list` serves it: name, title, description, inputSchema, [outputSchema], annotations.
+
+    `title` is both top-level (2025-06-18 tool field) and `annotations.title` (the older place some clients and
+    the connector checklist read). A tool without a TOOL_META row stops the server at import, so a new tool
+    cannot ship un-annotated.
+    """
+    name = tool["name"]
+    if name not in TOOL_META:
+        raise RuntimeError(f"tool {name!r} has no TOOL_META row (title + annotations)")
+    title, hints = TOOL_META[name]
+    served: dict[str, Any] = {"name": name, "title": title, "description": tool["description"],
+                              "inputSchema": tool["inputSchema"]}
+    if name in TOOL_OUTPUT_SCHEMAS:
+        served["outputSchema"] = TOOL_OUTPUT_SCHEMAS[name]
+    served["annotations"] = {"title": title, **hints}
+    return served
+
+
+TOOLS = [_with_metadata(tool) for tool in TOOLS]
+
 TOOL_HANDLERS = {
     "npdev_validate": tool_validate,
     "npdev_validate_structural": tool_validate_structural,
@@ -1800,6 +1964,57 @@ def _passthrough(result: dict[str, Any]) -> dict[str, Any]:
     return _text_error(detail)
 
 
+def _conforms(value: Any, schema: dict[str, Any]) -> bool:
+    """True when `value` satisfies `schema`, for the JSON-Schema subset VALIDATION_REPORT_OUTPUT_SCHEMA uses:
+    type (object/array/string/integer), enum, const, required, properties, items, minimum. Any other keyword
+    (description, ...) is ignored. This server has no third-party dependencies, so it cannot import jsonschema;
+    the tests cross-check this function against jsonschema where that is installed."""
+    if "const" in schema and value != schema["const"]:
+        return False
+    if "enum" in schema and value not in schema["enum"]:
+        return False
+    expected = schema.get("type")
+    if expected == "object":
+        if not isinstance(value, dict):
+            return False
+    elif expected == "array":
+        if not isinstance(value, list):
+            return False
+    elif expected == "string":
+        if not isinstance(value, str):
+            return False
+    elif expected == "integer":
+        if isinstance(value, bool) or not isinstance(value, int):
+            return False
+    if "minimum" in schema and (isinstance(value, bool) or not isinstance(value, (int, float))
+                                or value < schema["minimum"]):
+        return False
+    if isinstance(value, dict):
+        if any(key not in value for key in schema.get("required", ())):
+            return False
+        for key, sub in (schema.get("properties") or {}).items():
+            if key in value and not _conforms(value[key], sub):
+                return False
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return all(_conforms(item, schema["items"]) for item in value)
+    return True
+
+
+def _validation_report_result(stdout: str) -> dict[str, Any]:
+    """`npdev_validate`'s result for the CLI's stdout. Always the same text block; `structuredContent` is the
+    parsed report, and only when it fits VALIDATION_REPORT_OUTPUT_SCHEMA, so a declared outputSchema is never
+    contradicted by what is sent. A model that FAILS validation is still a normal result (isError false, the
+    verdict is the `status` field). Stdout that is not a conforming report is not a validation result at all:
+    it goes out as an error, text unchanged, with no structuredContent."""
+    try:
+        report = json.loads(stdout)
+    except ValueError:
+        report = None
+    if not _conforms(report, VALIDATION_REPORT_OUTPUT_SCHEMA):
+        return _text_error(stdout)
+    return {"content": [{"type": "text", "text": stdout}], "structuredContent": report, "isError": False}
+
+
 # ---------------------------------------------------------------------------
 # JSON-RPC 2.0 stdio loop (MCP)
 # ---------------------------------------------------------------------------
@@ -1809,8 +2024,11 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
     msg_id = message.get("id")
 
     if method == "initialize":
-        params = message.get("params") or {}
-        protocol_version = params.get("protocolVersion") or DEFAULT_PROTOCOL_VERSION
+        params = message.get("params")
+        requested = params.get("protocolVersion") if isinstance(params, dict) else None
+        # A version this server supports is echoed; anything else (absent, wrong type, "1999-01-01") is
+        # answered with the latest one it supports, never echoed back as if it were understood.
+        protocol_version = requested if requested in MCP_SUPPORTED_VERSIONS else MCP_LATEST_VERSION
         return _result(msg_id, {
             "protocolVersion": protocol_version,
             "capabilities": {"tools": {}},

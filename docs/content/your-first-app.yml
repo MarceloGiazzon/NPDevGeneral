@@ -182,11 +182,15 @@ sections:
   - type: prose
     text: |2
 
+      The first time the app is up it also prints the address to open — `Open http://localhost:8080/#npdev-key=…`
+      signs the business screen in with the app's API key — and one real API route of your app.
+
       Two things worth knowing:
 
       - **A mistake does not cost you the running app.** `npdev dev` validates before it touches
         anything, so a typo'd field type prints the error and leaves your app serving the last good
-        model. Fix it, save again.
+        model. Fix it, save again. (A rename or removal is stopped the same way — step 6. If a rebuild
+        has already started and the new build fails to boot, it restarts the previous build.)
       - **Your data survives**, because `npdev init` gave you a real file-backed database. If you see
         `data IN-MEMORY` in the banner, your `db.definition.json` says `InMemory` and rows will be lost
         on every reload.
@@ -217,25 +221,27 @@ sections:
     text: |2
 
       Now, without declaring anything, rename `isbn` to `isbnCode` in `model.json` and save. NPDev
-      refuses:
+      refuses — before it generates or builds anything, and without stopping your app, which keeps
+      serving the previous model:
   - type: fence
     lang: ''
     text: |-
-      DESTRUCTIVE_DROP_COLUMN  book.isbn
-      ...
-        possible rename(s) -- NPDev cannot tell a rename from a drop+add by shape alone, so it still refuses; this is the fix, not a guess (docs/ACCEPTED_BOUNDARIES.md B1):
-          'isbn' -> 'isbnCode' on book (score N/M):
-              ...
-              If this is a RENAME, declare it and re-run:
-                "isbnCode": { ..., "renamedFrom": "isbn" }
-        If it is genuinely a drop plus an add, acknowledge the drop as shown above (this hint never blocks or auto-applies anything).
+      hotswap ................................ REFUSED
+      REFUSED: this edit is destructive or needs a manual review. Nothing was generated or built, and your app was NOT stopped.
+        - Field removed: column 'books.isbn' will be dropped, deleting its data. ...
+      Looks like a RENAME: Book.isbn -> isbnCode (score N/M). NPDev never guesses a rename: a wrong guess deletes the column's data.
+      To keep the data, declare it, either:
+        1. in model.json, on the new field:   "isbnCode": { ..., "renamedFrom": "isbn" }
+        2. or put the old name back first (the command renames the field it finds), then run:
+             npdev migrate rename --model .../model.json Book.isbn isbnCode --write
+      Your app is still serving the previous model on http://localhost:8080. Fix model.json and save: this loop is still watching.
   - type: prose
     text: |2
 
       **NPDev cannot guess that a rename is a rename.** "renamed `isbn`→`isbnCode`" and "dropped
       `isbn`, added `isbnCode`" are the same shape diff, and guessing wrong destroys a column of
-      real data — so it never guesses. It refuses, and tells you exactly what to declare. Two ways
-      to declare it — hand-edit `model.json`:
+      real data — so it never guesses, and `npdev dev` never writes `renamedFrom` for you. It
+      refuses, and tells you exactly what to declare. Two ways to declare it — hand-edit `model.json`:
   - type: fence
     lang: json
     text: |-
@@ -243,7 +249,8 @@ sections:
   - type: prose
     text: |2
 
-      or let the tool make the same edit:
+      or let the tool make the edit. It renames the field it finds, so put the field back to `isbn`
+      first, then run it:
   - type: fence
     lang: sh
     text: |-

@@ -1882,7 +1882,7 @@
   }
 
   function formatNumber(value) {
-    return value.toLocaleString ? value.toLocaleString((window.NPDevI18n ? window.NPDevI18n.language() : undefined)) : String(value);
+    return value.toLocaleString ? value.toLocaleString((window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined)) : String(value);
   }
 
   // R7.5 (Roadmap R7.5): every gadget was a dead end -- clicking a KPI/bar/line/table datum did

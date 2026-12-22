@@ -23,6 +23,7 @@ import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -79,6 +80,13 @@ public class NpdevCronSchedulerService {
 
     private ThreadPoolTaskScheduler taskScheduler;
     private final List<ScheduledFuture<?>> scheduledFutures = new ArrayList<>();
+
+    /**
+     * S-3: the zone every cron expression is evaluated in -- the app's {@code admin.timeZone}, UTC when the model
+     * declares none (it used to be the server's own default zone, so "0 9 * * *" meant 09:00 wherever the box happened
+     * to be). Read from the model on every (re)registration, so a reload that changes the zone moves the schedules too.
+     */
+    private volatile ZoneId scheduleZone = ZoneOffset.UTC;
 
     /**
      * R2.7: the deterministic fire-time chain for each (flow, tenant) schedule, keyed by
@@ -204,7 +212,9 @@ public class NpdevCronSchedulerService {
 
     @PostConstruct
     void start() {
-        List<CompiledFlow> scheduledFlows = modelHolder.get().getFlows().stream()
+        CompiledModel model = modelHolder.get();
+        scheduleZone = model.getSettings() == null ? ZoneOffset.UTC : model.getSettings().zoneId();
+        List<CompiledFlow> scheduledFlows = model.getFlows().stream()
                 .filter(flow -> flow.getSchedule() != null)
                 .toList();
         if (scheduledFlows.isEmpty()) {
@@ -225,7 +235,7 @@ public class NpdevCronSchedulerService {
             CronTrigger trigger;
             CronExpression cronExpression;
             try {
-                trigger = new CronTrigger(cron);
+                trigger = new CronTrigger(cron, scheduleZone);
                 cronExpression = CronExpression.parse(cron);
             } catch (IllegalArgumentException malformedCron) {
                 LOG.log(Level.SEVERE, "Flow " + flow.getName() + " has an invalid schedule.cron '"
@@ -277,9 +287,15 @@ public class NpdevCronSchedulerService {
             return null;
         }
         return anchor.updateAndGet(previous -> {
-            ZonedDateTime next = cronExpression.next(previous.atZone(ZoneId.systemDefault()));
-            return next == null ? previous : next.toInstant();
+            Instant next = nextFire(cronExpression, previous, scheduleZone);
+            return next == null ? previous : next;
         });
+    }
+
+    /** S-3: the first match of the cron strictly after {@code after}, read as wall-clock time in {@code zone}. */
+    static Instant nextFire(CronExpression cronExpression, Instant after, ZoneId zone) {
+        ZonedDateTime next = cronExpression.next(after.atZone(zone));
+        return next == null ? null : next.toInstant();
     }
 
     private void runScheduledFlow(String flowName, String tenantId, String scheduleKey) {

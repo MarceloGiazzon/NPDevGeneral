@@ -240,7 +240,9 @@ function duration(minutes) {
 
 /** {text, kind} where kind is "text" | "badge" | "muted". `opts` = {now, locale} for deterministic tests. */
 export function formatValue(value, column, opts) {
-  const o = opts || {};
+  const o = Object.assign({}, opts);
+  // Default to the visitor's chosen language tag (e.g. "pt-BR") so Intl formats follow the app language.
+  if (o.locale == null) o.locale = typeof window !== "undefined" && window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined;
   if (value == null || value === "") return { text: "\u2014", kind: "muted" };
   const format = column.format || "text";
   const scaled = column.unitScale ? num(value) * column.unitScale : num(value);

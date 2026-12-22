@@ -110,7 +110,7 @@ guide for ..." under the ladder, and "All step-by-step guides"), in the Manager'
 
 | Guide | What it covers | How far NPDev has taken it |
 |---|---|---|
-| `render-neon` | Accounts on GitHub, Neon and Render, the private repository, the five values Render asks for, the check from outside | **Run by NPDev on the real providers, 2026-12-14 to 2026-12-16** (online, sign-in, create a record, reload, a 36 minute sleep and a 124 second wake-up) |
+| `render-neon` | Accounts on GitHub, Neon and Render, the private repository, the three keys to make and the six values Render asks for, the check from outside | **Run by NPDev on the real providers, 2026-12-14 to 2026-12-16** (online, sign-in, create a record, reload, a 36 minute sleep and a 124 second wake-up) |
 | `cloudflare-quick` | Keep the app on this computer; Cloudflare gives it a temporary https address (`npdev host share`); no account, no domain | Cloudflare's own Quick Tunnels page read on 2026-12-16; no recorded real run |
 | `cloudflare-named` | Keep the app on this computer behind your own domain on Cloudflare (login, create, `config.yml`, route DNS, run) | Cloudflare's locally-managed tunnel pages read on 2026-12-16; no recorded real run |
 | `generic-<target>` | Any other target (ngrok, shared ingress, Koyeb, Render + H2, VPS): only NPDev's own commands and the provider's pages NPDev read | Built from `hosting-targets.json`; says on its first lines that NPDev has not run it |
@@ -154,6 +154,30 @@ why. Environment variable names strip the hyphen from their property name; the c
 spelling the generated files use is the hyphen-stripped one (`npdev.auth.api-keys` → `NPDEV_AUTH_APIKEYS`); plain `@Value` reads
 also resolve the underscore spelling for this property (`NPDEV_AUTH_API_KEYS`), see `docs/CONFIGURATION.md`.
 
+**How many proxies are in front.** The login, signup and password-reset throttles take the client address from
+`X-Forwarded-For`. The default trusts one proxy (the shipped Caddy setup) and reads the right-most entry. If your
+host puts two or more proxies in front, everybody shares one address and a few dozen failed logins lock out all
+users: log one request's header, count the entries your host adds and set `NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS` to
+that number (`0` if the app is exposed with no proxy). NPDev has not measured the count for Render or Koyeb.
+
+**`NPDEV_AUTH_MFA_SECRET_KEY` — make it once, keep it.** This is the key that encrypts authenticator-app
+(two-step sign-in) secrets at rest: Base64 of exactly 32 random bytes (`docs/CONFIGURATION.md`). Every plan
+that somebody other than you can reach lists it as `source: you` (so it is in `_ops/host-plan.json`,
+`npdev host explain`, `render.yaml`, `koyeb.yaml` and `.env.<target>.example`), and it is **recommended, not
+required**: without it the app still boots, but those secrets are stored unencrypted and the log warns; a value
+of any other length stops the app from starting. Make it **once** and keep it with your database backups:
+
+```
+openssl rand -base64 32
+python -c "import base64,secrets;print(base64.b64encode(secrets.token_bytes(32)).decode())"
+```
+
+The first is for macOS and Linux; the second is the same thing for Windows (the guides already use Python).
+**Never change it on a later deploy.** A new key cannot read the secrets stored under the old one, so every user
+with two-step sign-in would have to enrol again; paste the *same* value each time a host asks for it. Setting
+it for the first time later is fine: secrets already stored unencrypted stay readable. `npdev host deploy --ssh`
+and `--api` make it and keep it for you (below); on the by-hand paths making it and keeping it is yours.
+
 ## Deploying to your own server (rung 4, `vps`)
 
 ```
@@ -163,9 +187,30 @@ npdev host deploy --app <dir> --ssh me@203.0.113.7 --domain app.example.com --ac
 It ships only what the emitted `Dockerfile` needs (`Dockerfile`, `docker-compose.yml`, `deploy/`,
 `npdev-generated/` and the built `build/libs/FinalExec-*.jar`; never `data/` or `secrets/`) to
 `~/npdev-apps/<appId>/` on the server over plain OpenSSH, then runs `docker compose --profile proxy up
--d --build` there — plus the nightly `backup` sidecar for Postgres and MySQL apps (H2 apps back
+-d --build` there — plus the nightly `backup` sidecar for Postgres, MySQL and SQL Server apps (H2 apps back
 themselves up, see `docs/reference/BACKUP_RESTORE.md`). With `--domain`, it finishes by running the
 remote checks against `https://<domain>` and prints them like `npdev host check --target`.
+
+What it does for you on the server, and what it leaves alone:
+
+- **The server's `.env` is made once and never overwritten.** It gets a random API key, a random database
+  password and a random `NPDEV_AUTH_MFA_SECRET_KEY` (the key that encrypts authenticator-app secrets at rest;
+  see `docs/CONFIGURATION.md`). A server whose `.env` is older and has no such key gets one added on the next
+  deploy, made on the server and never printed or sent over the connection. Once there it is never replaced:
+  a new key could not read the secrets stored under the old one, so **keep `.env` with your database
+  backups**. A compose file generated by an older NPDev does not pass that variable to the app, so the deploy also
+  writes a small `docker-compose.override.yml` that does; a `docker-compose.override.yml` you wrote yourself is never
+  touched, and the deploy tells you which line to add to it.
+- **A redeploy dumps the database first.** For Postgres, MySQL and SQL Server apps whose database is running, it runs
+  the app's own `deploy/backup.sh` (the dump lands in `backups/`) **before** anything is replaced. If the dump
+  fails, the deploy stops with nothing changed. A first deploy has nothing to dump and skips this.
+- **The previous app image is kept for a way back.** Before the new one is built, the running app image is
+  tagged `npdev-rollback-<appId>:previous`, and the deploy prints the two commands that put it back
+  (`docker tag … && docker compose up -d --no-build app`). This returns the code, not the data: if the new
+  version changed the database, restore the dump from `backups/` too (`deploy/restore.sh`).
+- **SQL Server's backups come from the same sidecar** (`BACKUP DATABASE` to a file the sidecar moves into
+  `backups/`; the generator's own tests cover its scripts). It has not been run against a real server by
+  this command yet — the first real deploy of a SQL Server app is that proof.
 
 Prerequisites:
 
@@ -249,7 +294,9 @@ What the real run on Render and Neon (2026-12-14 to 2026-12-16) taught, in the o
   - *Flyway: PostgreSQL 18.x is newer than the supported 17* — see above; pick 17.
   - *Two-step sign-in without an encryption key* — set `NPDEV_AUTH_MFA_SECRET_KEY` (Base64 of 32 random
     bytes, `docs/CONFIGURATION.md`) before anyone turns on two-step sign-in, or authenticator secrets
-    are stored unencrypted.
+    are stored unencrypted. `npdev host deploy --ssh` and `--api` set it for you; on this by-hand path it is
+    yours to set — **once**: the `render-neon` guide's keys step makes it, `render.yaml` asks Render for it, and
+    a later deploy keeps the value Render already holds (see "The environment contract" for why it must never change).
   - *The model declares no roles* — any signed-in user reads and writes everything. That is the model, not
     the host; declare roles before the app holds real people's data.
 - **Line endings.** The generator writes every text file of `npdev-generated/` with LF, on any machine, before it
@@ -267,7 +314,8 @@ What the real run on Render and Neon (2026-12-14 to 2026-12-16) taught, in the o
 
 `npdev host deploy --app <dir> --api` does by the providers' APIs what the `render-neon` guide has you do by
 hand: creates the Neon database, the Render service (always the **free** plan; the command has no way to ask for
-another), gives the service the nine values it needs, waits until `/actuator/health` answers and prints the
+another), gives the service the values it needs (the database connection, the two login keys and the key that
+encrypts two-step sign-in secrets), waits until `/actuator/health` answers and prints the
 address. **Status: proven only against fake servers** that check every request and every answer against the
 providers' own OpenAPI documents (frozen in `NPDevCli/tests/fixtures/host_cloud/`); it has not yet been run by
 NPDev on real Render, Neon and GitHub accounts, so the by-hand guide above stays the path that was proven. A
@@ -288,8 +336,14 @@ real run is the next step (plan item 2.5).
 - **`--action status|suspend|resume`** read or change the service; **`--action destroy`** deletes the Render
   service, the Neon project and the repository NPDev made, and refuses until you type the app's name
   (`--confirm-name <app>`): without it, it prints what would go and which parts cannot be restored.
-- **What stays on this computer**: `<app>/data/host-cloud-state.json` (ids and addresses, nothing secret) and
-  `<app>/secrets/host-cloud-keys.env` (the app's own login key and super-user key, which the command never prints).
+- **What stays on this computer**: `<app>/data/host-cloud-state.json` (ids, addresses and the names — never the values —
+  of the variables sent to the service; nothing secret) and
+  `<app>/secrets/host-cloud-keys.env` (the app's own login key, super-user key and `NPDEV_CLOUD_MFA_SECRET_KEY`,
+  the key that encrypts two-step sign-in secrets; the command never prints them). Each is made once and reused,
+  also after a `destroy` and a new deploy. **Keep the file**: it is what gives a re-created app the same key, and a
+  new key cannot read secrets stored under the old one. Render keeps a service's variables, so they are sent when the service is
+  created and an update does not resend them; a service made before this key existed does not have it, and the
+  command says so and names the variable to add on Render's page.
 - **For a program**: with `--json`, stdout is one JSON document and the progress lines go to stderr. A refusal is
   `{"ok": false, "error": {"code", "message", "fix", "details"}}` with a stable `code` (for example `NO_TOKEN`,
   `NEEDS_OWNER`, `REPO_NOT_EMPTY`, `NAME_MISMATCH`, `PROVIDER_ERROR`).

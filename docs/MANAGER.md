@@ -12,7 +12,7 @@ you to open a terminal.
 > version history — with git absent, `npdev init` says so and creates the app anyway, and the Ready
 > screen's `git-present` check warns rather than fails.
 
-**Windows · Linux · 17 tabs · Private runtimes**
+**Windows · Linux · 24 screens · Private runtimes**
 
 ## Contents
 
@@ -57,7 +57,7 @@ Java version on your machine cannot break it. Removing everything means deleting
 |---|---|---|
 | **NPDev Manager** | Installs NPDev, creates apps, runs them | Before anything exists |
 | **NPDev** (the CLI) | Validates models, generates and runs apps | The Manager calls it for you |
-| **NPDev Editor** | Edits a model in the browser | Inside an app that is already running |
+| **Model authoring page** (`static/model-authoring.html`) | Edits a model in the browser; the generator writes it into the app (`ModelAuthoringEmitter`) | Inside a generated app that is already running |
 
 Every button in the Manager runs a command that also works on its own in a terminal. The Manager
 adds little behaviour of its own — downloading runtimes, showing you output, keeping secret profiles in the OS
@@ -141,7 +141,7 @@ Linux: `~/.local/share/npdev`. Everything the Manager downloads lives there.
 
 ### The screens, in the order you will use them
 
-Since Manager 0.6.0 the bar across the top has four **places**, each with a strip of its screens
+The bar across the top has five **places** (Home, Set up while the computer is not ready yet, My apps, Activity, Settings), each with a strip of its screens
 (`NPDevManager/ui/navigation.json`); a language picker beside them switches the navigation between
 English and Portuguese. Every screen this manual describes keeps its own heading, so the sections below
 still use the screen names:
@@ -149,8 +149,9 @@ still use the screen names:
 | Place | Screens (heading on the screen) |
 |---|---|
 | **Set up** | Check my computer (*Ready*), Install what is missing (*Install*) |
-| **My apps** | All apps (*Apps*), Start & stop (*Run*), Edit (*Studio*), Ask AI (*Prompter*), Data (*DB Import/Export*), Share, Browser (*Scrap Manager*), Data rules (*GPU Checks*), Impact, Packs |
-| **Activity** | Running apps (*The Monitor*) |
+| **Home** | Home (what to do next) |
+| **My apps** | All apps (*Apps*), Start & stop (*Run*), Edit (*Studio*), Use a browser AI, Use an AI with an API key (*Prompter*), Data (*DB Import/Export*), Share, Publish online, My parts, Ready-made parts (*Packs*), Browser (*Scrap Manager*), Data rules (*GPU Checks*), Impact |
+| **Activity** | Running apps (*The Monitor*), Tasks |
 | **Settings** | AI (*Providers*), Credentials (*Secrets*), Appearance, Versions, Computer (*Ready*), Install, Checks (*Verification*), Evaluations (*Evals*) |
 
 A first run uses **Set up** (check the machine, install NPDev), then **My apps** (create an app, run it);
@@ -437,23 +438,30 @@ real theme does not inherit that excuse.
 
 ## 9 · Packs
 
-What this app has resolved and locked (W3.1's deprecation lifecycle made this worth a screen: a
-pack version can now say "don't use me, use X instead", and an operator needs to see that without
-opening `npdev.lock` by hand). Thin pipe over `npdev pack list`/`pack why` — this tab decides
-nothing about resolution, digests, or signatures; the CLI already did, and enriched the report
-with `signature`/`deprecated` before this ever renders it.
+The screen is **Ready-made parts** (`screen-packs` in `NPDevManager/ui/index.html`, code in
+`NPDevManager/ui/packs.js`). It has two halves: the parts the chosen app already uses, and a search of
+the public catalog for parts you can add to it. It reads the app's lock through `npdev pack list` and
+`npdev pack why`; it does not decide resolution, digests or signatures itself. The status chips and the
+"Replaced by a newer part" banner show what the CLI recorded (`signature`, `trustUntil`, `deprecated`).
 
 | Control | What it does |
 |---|---|
-| **App** | Which app's `npdev.lock` you are looking at (from the same registered-apps list Ready/Run use). |
-| **⟳ Refresh** | Re-reads the app list, then re-runs `npdev pack list --model <app>/model.json`. |
-| **Pack row** | Id, resolved version, a shortened digest (hover for the full `sha256:…`), and a signature badge — **verified** (green, names the trusted key), **unsigned** (amber, `(allowed)` when `--allow-unsigned` accepted it), or **local** (blue, no `from` coordinate — nothing to sign). |
-| **Deprecated banner** | Shown under a row only when its own `pack.json` carries a `deprecated` block: since-version, reason, and the successor pack/version when one was named. |
-| **why?** | Runs `npdev pack why --model <app>/model.json <packId>` and shows what required it, or "directly declared" when nothing else does. |
-| **export…** | Saves a copy of that pack's own resolved `pack.json` wherever you pick, through a native Save dialog. Not a new CLI verb — a plain file copy of a path the lock already gave this screen. |
+| **App picker** | Which app's parts you are looking at (shown when the Manager has apps to pick from). |
+| **⟳ Refresh** | Re-reads the lock of the chosen app. |
+| **Part row** | Id, resolved version and a status chip: **Checked** (verified signature), **From your catalog — accepted until &lt;date&gt;** (unsigned, accepted by a temporary trust rule), **Not checked**, or **Part of your app** (local, nothing to check). |
+| **Update to &lt;version&gt;** | Shown on a row only when a newer version exists; updates that part in the app. |
+| **Why is it here?** | Shows which other part requires this one, or that the app declares it directly. |
+| **Replaced by a newer part** | Banner under a row only when its `pack.json` has a `deprecated` block: the date, the reason, and "use &lt;pack&gt; &lt;version&gt; instead" when a successor is named. |
+| **Find more → SEARCH** | Searches the public catalog (the search box takes words such as *customers* or *stock*). |
+| **Add to this app** | On a catalog result: adds that part to the chosen app. Disabled until an app is picked. |
+| **Rebuild the app** | Offered after a part is added, to regenerate the app with it. |
 
-An app with no `npdev.lock` yet shows "run `npdev pack add`" rather than an empty list — same
-honest-empty-state convention as the Monitor's inventory panels.
+The screen has no export button, and no trust button: trust comes from the temporary rule the CLI
+applies, shown as the chip above. An app with no `npdev.lock` yet shows "This app has no ready-made parts
+yet. Add one below." rather than an empty list.
+
+The part-publishing controls (*My parts*) are a separate screen with its own heading; see the action
+reference.
 
 ## Files and folders
 
@@ -773,4 +781,4 @@ did is a command you could have typed yourself.
 ---
 
 NPDev Manager · Windows and Linux · Pre-1.0, under active development.
-Seventeen tabs, 118 registered commands, eight progress events, eleven machine checks.
+Twenty-four screens, 118 registered commands, eight progress events, eleven machine checks.

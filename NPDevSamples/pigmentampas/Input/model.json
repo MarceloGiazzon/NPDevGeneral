@@ -1,5 +1,5 @@
 {
-  "$schema": "..\\..\\NPDevContract\\schemas\\model.schema.json",
+  "$schema": "../../../NPDevContract/schemas/model.schema.json",
   "namespace": "pigmentampas",
   "dslVersion": "3.0.0",
   "version": "2.0",
@@ -2290,7 +2290,8 @@
             ]
           }
         ],
-        "locale": "en-US"
+        "locale": "en-US",
+        "timeZone": "America/Sao_Paulo"
       }
     }
   ],

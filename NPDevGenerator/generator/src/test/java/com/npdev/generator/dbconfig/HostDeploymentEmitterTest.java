@@ -82,6 +82,33 @@ class HostDeploymentEmitterTest {
         assertTrue(json.path("requiredEnv").has("SPRING_DATASOURCE_URL"));
         assertEquals("you", json.path("requiredEnv").path("SPRING_DATASOURCE_URL").path("source").asText());
         assertEquals("npdev", json.path("requiredEnv").path("SPRING_PROFILES_ACTIVE").path("source").asText());
+
+        // SEC-10: the key that encrypts authenticator-app secrets -- a `you` secret, recommended not required, and
+        // made ONCE. Word for word what npdev_host.required_env says (NPDevCli/tests/test_host_plan.py compares them).
+        JsonNode mfa = json.path("requiredEnv").path("NPDEV_AUTH_MFA_SECRET_KEY");
+        assertEquals("you", mfa.path("source").asText());
+        assertTrue(mfa.path("value").isNull(), "NPDev never bakes a key value into the plan: " + mfa);
+        assertEquals(HostPlanEmitter.MFA_SECRET_KEY_WHY, mfa.path("why").asText());
+        for (String phrase : new String[] {"Recommended, not required", "openssl rand -base64 32", "ONCE",
+                "Never change it on a later deploy"}) {
+            assertTrue(mfa.path("why").asText().contains(phrase), phrase);
+        }
+        java.util.List<String> order = new java.util.ArrayList<>();
+        json.path("requiredEnv").fieldNames().forEachRemaining(order::add);
+        assertEquals(order.indexOf("NPDEV_AUTH_APIKEYS") + 1, order.indexOf("NPDEV_AUTH_MFA_SECRET_KEY"),
+                "same key order as npdev_host.required_env: " + order);
+    }
+
+    @Test
+    void aPlanNobodyCanReachNeedsNoMfaKeyEither(@TempDir Path tempDir) throws Exception {
+        Path definitionDir = Files.createDirectories(tempDir.resolve("src"));
+        Path appRoot = tempDir.resolve("app");
+        GeneratedDatabasePlan plan = loadPlan(definitionDir, "H2Server");
+
+        JsonNode json = new ObjectMapper().readTree(new HostPlanEmitter().emit(null, null, appRoot, plan).toFile());
+
+        assertFalse(json.path("requiredEnv").has("NPDEV_AUTH_APIKEYS"));
+        assertFalse(json.path("requiredEnv").has("NPDEV_AUTH_MFA_SECRET_KEY"));
     }
 
     @Test
@@ -135,6 +162,17 @@ class HostDeploymentEmitterTest {
         // itself, not a raw "KEY=\n" substring.
         assertTrue(env.lines().anyMatch(line -> line.equals("SPRING_DATASOURCE_URL=")),
                 "an unresolved var must be left blank: " + env);
+
+        // The MFA encryption key: asked for (sync: false -> Render prompts once), never baked in, and its example line
+        // is preceded by the sentence that says "make it ONCE".
+        java.util.List<String> yamlLines = yaml.lines().map(String::stripTrailing).toList();
+        int mfaAt = yamlLines.indexOf("        - key: NPDEV_AUTH_MFA_SECRET_KEY");
+        assertTrue(mfaAt >= 0, yaml);
+        assertEquals("          sync: false", yamlLines.get(mfaAt + 1), yaml);
+        java.util.List<String> envLines = env.lines().map(String::stripTrailing).toList();
+        int envAt = envLines.indexOf("NPDEV_AUTH_MFA_SECRET_KEY=");
+        assertTrue(envAt > 0, env);
+        assertEquals("# " + HostPlanEmitter.MFA_SECRET_KEY_WHY, envLines.get(envAt - 1));
     }
 
     @Test
@@ -155,6 +193,11 @@ class HostDeploymentEmitterTest {
         assertTrue(yaml.contains("-XX:TieredStopAtLevel=1"), yaml);
         assertTrue(yaml.contains("does not pick this file up"), "the sheet must say Koyeb does not read it: " + yaml);
         assertTrue(Files.isRegularFile(appRoot.resolve(".env.koyeb-tidb.example")));
+        // The MFA encryption key is on the sheet with an empty value (the person types it into Koyeb once).
+        java.util.List<String> yamlLines = yaml.lines().map(String::stripTrailing).toList();
+        int mfaAt = yamlLines.indexOf("      - name: NPDEV_AUTH_MFA_SECRET_KEY");
+        assertTrue(mfaAt >= 0, yaml);
+        assertEquals("        value: \"\"", yamlLines.get(mfaAt + 1), yaml);
     }
 
     /**

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -26,10 +27,13 @@ import java.util.regex.Pattern;
  *
  * <p>Semantics, all deliberate:
  * <ul>
- *   <li><b>UTC calendar dates.</b> A date is a day, a date-time is compared by the UTC calendar date it
- *       falls on -- the same reading {@code ComputedExpression}'s temporal comparison already gives
- *       ("a date at 00:00 UTC"). {@code today()} is the current UTC date. There is no per-app time
- *       zone setting to read; one would be a separate, explicit feature.</li>
+ *   <li><b>UTC calendar dates, except {@code today()} and {@code isToday}.</b> A date is a day, a date-time is
+ *       compared by the UTC calendar date it falls on -- the same reading {@code ComputedExpression}'s temporal
+ *       comparison already gives ("a date at 00:00 UTC"). That is what {@code addDays} and {@code daysBetween}
+ *       always do. S-3: {@code today()} and {@code isToday} read the calendar of the app's own time zone
+ *       ({@code admin.timeZone}, see {@link #appZone()}), which is UTC when the model declares none -- so a
+ *       model that sets nothing behaves exactly as before. In Sao Paulo at 22:00 the UTC date is already
+ *       tomorrow; {@code today()} stays today.</li>
  *   <li><b>Total.</b> An operand that is not a date, a {@code days} that is not a whole number, a wrong
  *       argument count, or a result outside the representable range yields {@code null}, never an
  *       exception -- the rule {@code concat}/{@code coalesce} already follow.</li>
@@ -48,13 +52,107 @@ public final class DateFunctions {
 
     private static final ThreadLocal<LocalDate> PINNED_TODAY = new ThreadLocal<>();
 
+    /** S-3: the app's zone, set once when the runtime loads a model ({@link #setAppZone}); UTC until then. */
+    private static volatile ZoneId appZone = ZoneOffset.UTC;
+    private static final ThreadLocal<ZoneId> SCOPED_ZONE = new ThreadLocal<>();
+    private static final ThreadLocal<Instant> PINNED_INSTANT = new ThreadLocal<>();
+
     private DateFunctions() {
     }
 
-    /** The current UTC date, or the date pinned by an enclosing {@link #withToday}. */
+    /**
+     * The date {@code today()} answers: the date pinned by an enclosing {@link #withToday}, else the current
+     * calendar date in {@link #appZone()} (UTC when the model declares no {@code admin.timeZone}).
+     */
     public static LocalDate today() {
         LocalDate pinned = PINNED_TODAY.get();
-        return pinned != null ? pinned : LocalDate.now(Clock.systemUTC());
+        return pinned != null ? pinned : todayAt(currentInstant(), appZone());
+    }
+
+    /** The calendar date {@code instant} falls on in {@code zone} -- the pure rule behind {@link #today()}. */
+    public static LocalDate todayAt(Instant instant, ZoneId zone) {
+        return instant.atZone(zone == null ? ZoneOffset.UTC : zone).toLocalDate();
+    }
+
+    private static Instant currentInstant() {
+        Instant pinned = PINNED_INSTANT.get();
+        return pinned != null ? pinned : Clock.systemUTC().instant();
+    }
+
+    /**
+     * S-3: the app's time zone -- the one every runtime clock site reads ({@code today()}, {@code isToday}, a flow
+     * schedule's cron, the aggregate engine's instant-to-day bucketing). The enclosing {@link #withZone} on this
+     * thread wins, else the zone {@link #setAppZone} set at boot, else UTC.
+     */
+    public static ZoneId appZone() {
+        ZoneId scoped = SCOPED_ZONE.get();
+        return scoped != null ? scoped : appZone;
+    }
+
+    /** Sets the app's zone once, when a runtime loads (or reloads) its model; {@code null} means UTC. */
+    public static void setAppZone(ZoneId zone) {
+        appZone = zone == null ? ZoneOffset.UTC : zone;
+    }
+
+    /**
+     * The zone for a declared {@code admin.timeZone} id: the IANA region id ({@code America/Sao_Paulo}, or
+     * {@code UTC}), or {@code null} when the text is blank, is a bare offset ({@code -03:00}, {@code UTC+3}, which
+     * would lose the daylight-saving rules) or names no zone Java knows (also wrong case, which Java and the browser
+     * both refuse). What {@code SettingsValidation} checks an authored id with.
+     */
+    public static ZoneId regionZone(String id) {
+        if (id == null) {
+            return null;
+        }
+        String trimmed = id.trim();
+        if (trimmed.isEmpty() || !ZoneId.getAvailableZoneIds().contains(trimmed)) {
+            return null;
+        }
+        try {
+            return ZoneId.of(trimmed);
+        } catch (DateTimeException unknown) {
+            return null;
+        }
+    }
+
+    /** {@link #regionZone} for a declared id, or UTC when none is declared or the id is not a region id. */
+    public static ZoneId zoneOrUtc(String id) {
+        ZoneId zone = regionZone(id);
+        return zone == null ? ZoneOffset.UTC : zone;
+    }
+
+    /** Runs {@code body} with {@link #appZone()} fixed to {@code zone} on this thread; nests, always restores. */
+    public static <T> T withZone(ZoneId zone, Supplier<T> body) {
+        ZoneId previous = SCOPED_ZONE.get();
+        SCOPED_ZONE.set(zone);
+        try {
+            return body.get();
+        } finally {
+            if (previous == null) {
+                SCOPED_ZONE.remove();
+            } else {
+                SCOPED_ZONE.set(previous);
+            }
+        }
+    }
+
+    /**
+     * Runs {@code body} with the wall clock {@code today()} and {@code isToday} read fixed at {@code instant} on this
+     * thread (the zone still applies, so the same instant is a different date in different zones); nests, always
+     * restores. {@link #withToday} pins the DATE and wins over this.
+     */
+    public static <T> T withInstant(Instant instant, Supplier<T> body) {
+        Instant previous = PINNED_INSTANT.get();
+        PINNED_INSTANT.set(instant);
+        try {
+            return body.get();
+        } finally {
+            if (previous == null) {
+                PINNED_INSTANT.remove();
+            } else {
+                PINNED_INSTANT.set(previous);
+            }
+        }
     }
 
     /** Runs {@code body} with {@code today()} fixed to {@code date} on this thread; nests, always restores. */
@@ -148,6 +246,15 @@ public final class DateFunctions {
 
     /** The UTC calendar date a date or date-time value falls on, or null when it is neither. */
     static LocalDate toUtcDate(Object value) {
+        return toDateIn(value, ZoneOffset.UTC);
+    }
+
+    /**
+     * The calendar date a date or date-time value falls on in {@code zone}, or null when it is neither. A plain date
+     * and a local date-time (no offset) carry no instant, so their own date is the answer in every zone; a value that
+     * IS an instant (an offset date-time, a {@code Z} text, a JDBC timestamp) is moved into {@code zone} first.
+     */
+    static LocalDate toDateIn(Object value, ZoneId zone) {
         if (value == null) {
             return null;
         }
@@ -161,29 +268,29 @@ public final class DateFunctions {
             return localDateTime.toLocalDate();
         }
         if (value instanceof OffsetDateTime offset) {
-            return offset.withOffsetSameInstant(ZoneOffset.UTC).toLocalDate();
+            return offset.atZoneSameInstant(zone).toLocalDate();
         }
         if (value instanceof ZonedDateTime zoned) {
-            return zoned.withZoneSameInstant(ZoneOffset.UTC).toLocalDate();
+            return zoned.withZoneSameInstant(zone).toLocalDate();
         }
         if (value instanceof Instant instant) {
-            return instant.atOffset(ZoneOffset.UTC).toLocalDate();
+            return instant.atZone(zone).toLocalDate();
         }
         if (value instanceof java.util.Date legacy) {
-            return legacy.toInstant().atOffset(ZoneOffset.UTC).toLocalDate();
+            return legacy.toInstant().atZone(zone).toLocalDate();
         }
         if (value instanceof String text) {
-            return textToUtcDate(text.trim());
+            return textToDateIn(text.trim(), zone);
         }
         return null;
     }
 
-    private static LocalDate textToUtcDate(String text) {
+    private static LocalDate textToDateIn(String text, ZoneId zone) {
         if (DATE_ONLY.matcher(text).matches()) {
             return parseOrNull(() -> LocalDate.parse(text));
         }
         LocalDate offset = parseOrNull(() ->
-                OffsetDateTime.parse(text).withOffsetSameInstant(ZoneOffset.UTC).toLocalDate());
+                OffsetDateTime.parse(text).atZoneSameInstant(zone).toLocalDate());
         return offset != null ? offset : parseOrNull(() -> LocalDateTime.parse(text).toLocalDate());
     }
 

@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.temporal.WeekFields;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -240,7 +239,9 @@ public final class ConceptAggregateEngine {
             return sqlTimestamp.toLocalDateTime().toLocalDate();
         }
         if (value instanceof java.time.Instant instant) {
-            return instant.atZone(ZoneId.systemDefault()).toLocalDate();
+            // S-3: an instant falls on the day it does in the APP's zone (admin.timeZone, UTC by default), not the
+            // server's -- the same calendar today() uses.
+            return instant.atZone(com.npdev.dsl.v1.expr.DateFunctions.appZone()).toLocalDate();
         }
         if (value instanceof String text && !text.isBlank()) {
             String trimmed = text.trim();

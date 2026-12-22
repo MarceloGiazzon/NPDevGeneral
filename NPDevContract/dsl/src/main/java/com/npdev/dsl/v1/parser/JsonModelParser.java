@@ -1412,10 +1412,12 @@ public final class JsonModelParser {
         if (backOffice == null || backOffice.isNull() || !backOffice.isObject()) {
             return null;
         }
-        if (!backOffice.has("locale") && !backOffice.has("strings")) {
+        if (!backOffice.has("locale") && !backOffice.has("strings") && !backOffice.has("timeZone")) {
             return null;
         }
         String locale = readText(backOffice, "locale");
+        // S-3: the app's IANA time zone id, kept as written; SettingsValidation refuses an id Java does not know.
+        String timeZone = readText(backOffice, "timeZone");
         Map<String, String> strings = new LinkedHashMap<>();
         JsonNode stringsNode = backOffice.get("strings");
         if (stringsNode != null && stringsNode.isObject()) {
@@ -1428,7 +1430,7 @@ public final class JsonModelParser {
                 }
             }
         }
-        return new SettingsAst(locale, strings);
+        return new SettingsAst(locale, strings, timeZone);
     }
 
     /** FORM P5-T9c: reads the optional ROOT {@code backOffice} object ({@code {defaultRoute?, navigation?, pages?}}),
@@ -3647,6 +3649,7 @@ public final class JsonModelParser {
         Double min = readOptionalDouble(node, "min");
         Double max = readOptionalDouble(node, "max");
         String regex = readText(node, "regex");
+        String checksum = readText(node, "checksum");
 
         Map<String, SchemaAst> properties = new LinkedHashMap<>();
         JsonNode propertiesNode = node.get("properties");
@@ -3702,7 +3705,8 @@ public final class JsonModelParser {
                 duplicationPolicy,
                 min,
                 max,
-                regex
+                regex,
+                checksum
         );
     }
 

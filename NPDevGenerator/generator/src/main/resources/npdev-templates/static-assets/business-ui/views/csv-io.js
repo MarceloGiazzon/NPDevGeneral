@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("csvIo", function (host) {
     const {
-      baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, reloadAfterMutation, setStatus, text, visibleFields
+      baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, readListTruncation, reloadAfterMutation, setStatus, text, visibleFields
     } = host;
 
     // R7.3 (REG-12 LNCH-10 follow-up): Export CSV used to hit a SEPARATE server endpoint
@@ -27,12 +27,17 @@
     const EXPORT_ROW_CAP = 50000;
 
 
-    // INT-9: the page walk shared by Export CSV and Export Excel -> {columns, rows}.
+    // INT-9: the page walk shared by Export CSV and Export Excel -> {columns, rows, truncated}.
+    // `truncated` is true when the list endpoint said (X-List-Truncated, read by host.readListTruncation) that the
+    // free-text search behind these rows only looked at its capped list -- the file is then missing matches, and the
+    // export says so instead of looking complete.
     async function collectExportRows(concept) {
       const panel = panelState(concept);
       const fields = visibleFields(concept, panel);
-      const columns = fields.map(function (field) { return { name: field.name, label: field.label || field.name }; });
+      // type + id travel with the column so buildCsv can write a number as a number (decimal comma) and nothing else.
+      const columns = fields.map(function (field) { return { name: field.name, label: field.label || field.name, type: field.type, id: field.id }; });
       const rows = [];
+      let truncated = false;
       let page = 0;
       setStatus(NPDevI18n.t("panels.csv.preparingExport", "Preparing {concept} export…", { concept: concept.displayName }), false);
       while (rows.length < EXPORT_ROW_CAP) {
@@ -41,7 +46,8 @@
         params.set("size", String(EXPORT_PAGE_SIZE));
         const payload = await fetchJson(concept.endpointBase + "?" + params.toString(), {
           method: "GET",
-          headers: headers()
+          headers: headers(),
+          onResponse: function (response) { if (readListTruncation(response)) { truncated = true; } }
         });
         const content = Array.isArray(payload.content) ? payload.content : [];
         rows.push.apply(rows, content);
@@ -50,7 +56,7 @@
         }
         page += 1;
       }
-      return { columns: columns, rows: rows };
+      return { columns: columns, rows: rows, truncated: truncated };
     }
 
 
@@ -58,7 +64,9 @@
       try {
         const collected = await collectExportRows(concept);
         downloadCsv(buildCsv(collected.columns, collected.rows), csvFilenameFor(concept));
-        notify(NPDevI18n.t("panels.csv.exportReady", "{concept} export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
+        notify(collected.truncated
+          ? NPDevI18n.t("panels.csv.exportReadyTruncated", "{concept} export ready: {count} row(s), but it is incomplete — the search did not look at every record, so matches further down are missing. Clear the search and use a filter to export the rest.", { concept: concept.displayName, count: collected.rows.length })
+          : NPDevI18n.t("panels.csv.exportReady", "{concept} export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
       } catch (error) {
         notify(error.message, true);
       }
@@ -75,17 +83,85 @@
         const collected = await collectExportRows(concept);
         const blob = window.NpdevXlsx.writeXlsx(collected.columns, collected.rows, concept.displayName);
         downloadBlob(blob, csvFilenameFor(concept).replace(/\.csv$/, ".xlsx"));
-        notify(NPDevI18n.t("panels.csv.excelExportReady", "{concept} Excel export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
+        notify(collected.truncated
+          ? NPDevI18n.t("panels.csv.excelExportReadyTruncated", "{concept} Excel export ready: {count} row(s), but it is incomplete — the search did not look at every record, so matches further down are missing. Clear the search and use a filter to export the rest.", { concept: concept.displayName, count: collected.rows.length })
+          : NPDevI18n.t("panels.csv.excelExportReady", "{concept} Excel export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
       } catch (error) {
         notify(error.message, true);
       }
     }
 
 
-    function buildCsv(columns, rows) {
-      const lines = [columns.map(function (column) { return csvCell(column.label); }).join(",")];
+    // Excel opens a CSV with the LIST SEPARATOR of the person's region: ";" wherever the decimal separator is a comma
+    // (pt-BR, es-AR, es-UY, es-CL, de, fr, it ...), "," elsewhere. A comma file opened there lands in ONE column, a
+    // number such as 1234.5 is read as text, and a file with no UTF-8 BOM shows "ção" as mojibake. So the export follows
+    // the UI locale (NPDevI18n.tag(), e.g. pt-BR): the decimal separator comes from Intl -- never from a country list --
+    // and a decimal comma means ";" between the columns and "1234,5" in number columns. The BOM is added by
+    // downloadCsv for every locale. Excel export (.xlsx) is typed and is not touched by any of this.
+    const CSV_NUMERIC_TYPES = ["int", "integer", "long", "decimal", "number", "money", "double", "float", "short", "byte"];
+
+    // A plain decimal as the app stores it: optional sign, digits, optional dot fraction. Anything else (1e-7, text,
+    // a formula) is not rewritten.
+    const PLAIN_DECIMAL_TEXT = /^[+-]?\d+(\.\d+)?$/;
+
+
+    // The UI locale tag with its region, or "" when the i18n runtime (or its tag()) is not there.
+    function csvLocaleTag() {
+      try {
+        if (typeof NPDevI18n !== "undefined" && NPDevI18n && typeof NPDevI18n.tag === "function") {
+          return String(NPDevI18n.tag() || "");
+        }
+      } catch (ignored) {
+        // fall through to the standard format
+      }
+      return "";
+    }
+
+
+    // The decimal separator the tag's own number format uses ("," for pt-BR, "." for en-US); "." when it cannot be read.
+    function decimalSeparatorFor(tag) {
+      if (!tag) {
+        return ".";
+      }
+      try {
+        const part = new Intl.NumberFormat(tag).formatToParts(1.5).filter(function (p) { return p.type === "decimal"; })[0];
+        return part && part.value ? part.value : ".";
+      } catch (ignored) {
+        return ".";
+      }
+    }
+
+
+    // {delimiter, decimal} for a file. `options` ({delimiter, decimal}) overrides the locale default.
+    function csvFormat(options) {
+      const given = options || {};
+      // Only a decimal COMMA changes the file; any other separator (a dot, Arabic U+066B ...) keeps the standard format.
+      const decimal = (given.decimal || decimalSeparatorFor(csvLocaleTag())) === "," ? "," : ".";
+      return { decimal: decimal, delimiter: given.delimiter || (decimal === "," ? ";" : ",") };
+    }
+
+
+    // A number column: a numeric field that is not the id (an identifier is a label, never a quantity).
+    function isNumericCsvColumn(column) {
+      return !!column && column.id !== true && CSV_NUMERIC_TYPES.indexOf(column.type) !== -1;
+    }
+
+
+    // columns: [{name, label, type?, id?}]. Text, ids, codes, dates and booleans are written exactly as stored; only a
+    // number column's plain decimal changes, and only when the decimal separator is a comma (1234.5 -> 1234,5, never
+    // grouped). A number is no formula, so it skips neutralisation (1234,5 would otherwise look like text to it).
+    function buildCsv(columns, rows, options) {
+      const format = csvFormat(options);
+      const lines = [columns.map(function (column) { return csvCell(column.label, format.delimiter, true); }).join(format.delimiter)];
       rows.forEach(function (row) {
-        lines.push(columns.map(function (column) { return csvCell(row[column.name]); }).join(","));
+        lines.push(columns.map(function (column) {
+          const value = row[column.name];
+          if (format.decimal === "," && isNumericCsvColumn(column) && value !== null && value !== undefined
+              && PLAIN_DECIMAL_TEXT.test(String(value))) {
+            return quoteCsvCell(String(value).replace(".", ","), format.delimiter, false);
+          }
+          return csvCell(value, format.delimiter, false);
+        }).join(format.delimiter));
       });
       return lines.join("\r\n") + "\r\n";
     }
@@ -96,13 +172,20 @@
     // -42 still exports as a number rather than a neutralized string -- same rule, same reasoning, kept
     // in lockstep on purpose because this now IS the export path (the server's own CSV writer is no
     // longer in this UI's request path).
-    function csvCell(value) {
+    // `alsoQuoteBoth` (header labels): a label holding "," or ";" is quoted whichever delimiter the file uses, so the
+    // import's header probe can never mistake a label's punctuation for the file's delimiter.
+    function csvCell(value, delimiter, alsoQuoteBoth) {
       const raw = value === null || value === undefined ? "" : String(value);
-      const cell = neutralizeCsvFormula(raw);
-      if (cell.indexOf(",") < 0 && cell.indexOf("\"") < 0 && cell.indexOf("\n") < 0 && cell.indexOf("\r") < 0) {
-        return cell;
-      }
-      return "\"" + cell.replace(/"/g, "\"\"") + "\"";
+      return quoteCsvCell(neutralizeCsvFormula(raw), delimiter, alsoQuoteBoth);
+    }
+
+
+    // RFC 4180 quoting: a cell holding the delimiter, a quote or a line break is wrapped, inner quotes doubled.
+    function quoteCsvCell(cell, delimiter, alsoQuoteBoth) {
+      const sep = delimiter || ",";
+      const needsQuotes = cell.indexOf(sep) >= 0 || cell.indexOf("\"") >= 0 || cell.indexOf("\n") >= 0 || cell.indexOf("\r") >= 0
+          || (alsoQuoteBoth === true && (cell.indexOf(",") >= 0 || cell.indexOf(";") >= 0));
+      return needsQuotes ? "\"" + cell.replace(/"/g, "\"\"") + "\"" : cell;
     }
 
 
@@ -146,8 +229,11 @@
     }
 
 
+    // Every CSV the app hands out starts with a UTF-8 BOM (U+FEFF): Excel needs it, in every locale, to read accents as
+    // UTF-8, and the import below ignores it. buildCsv stays plain text; the BOM is a property of the FILE.
     function downloadCsv(csvText, filename) {
-      downloadBlob(new Blob([csvText], { type: "text/csv;charset=utf-8" }), filename);
+      const body = String(csvText).charAt(0) === "\uFEFF" ? String(csvText) : "\uFEFF" + csvText;
+      downloadBlob(new Blob([body], { type: "text/csv;charset=utf-8" }), filename);
     }
 
 
@@ -218,34 +304,68 @@
     }
 
 
-    // A small RFC4180-shaped parser: quoted fields may contain commas/newlines/doubled-quote escapes,
+    // Which delimiter a file uses, read from its header line (the first non-blank line): "," or ";", whichever occurs
+    // more often OUTSIDE quotes -- the one that gives the most columns -- and "," on a tie (so a one-column file and every
+    // file the import accepted before stay comma files). Quotes are tracked exactly as parseCsvText does.
+    function detectCsvDelimiter(rawText) {
+      const source = String(rawText || "").replace(/^\uFEFF/, "");
+      let inQuotes = false;
+      let sawContent = false;
+      let commas = 0;
+      let semicolons = 0;
+      for (let i = 0; i < source.length; i += 1) {
+        const ch = source.charAt(i);
+        if (inQuotes) {
+          if (ch === "\"") {
+            if (source.charAt(i + 1) === "\"") { i += 1; } else { inQuotes = false; }
+          }
+          continue;
+        }
+        if (ch === "\r" || ch === "\n") {
+          if (sawContent) { break; }
+          continue;
+        }
+        sawContent = true;
+        if (ch === "\"") { inQuotes = true; } else if (ch === ",") { commas += 1; } else if (ch === ";") { semicolons += 1; }
+      }
+      // A one-column header has no delimiter to see: the file is read in the person's own format, so a "12,5" or a
+      // "Silva, Joao" this app exported is not cut at its comma.
+      if (!commas && !semicolons) { return csvFormat().delimiter; }
+      return semicolons > commas ? ";" : ",";
+    }
+
+
+    // A small RFC4180-shaped parser: quoted fields may contain delimiters/newlines/doubled-quote escapes,
     // matching exactly what buildCsv/csvCell (this same file's Export CSV) can produce, so Export's own
     // output always parses back losslessly. \r\n, bare \n and bare \r line endings are all accepted
-    // (a pasted file may arrive with any of the three depending on the user's OS/editor).
-    function parseCsvText(rawText) {
+    // (a pasted file may arrive with any of the three depending on the user's OS/editor). `delimiter` is "," (the
+    // default) or ";" (detectCsvDelimiter); a leading UTF-8 BOM is ignored.
+    function parseCsvText(rawText, delimiter) {
+      const sep = delimiter || ",";
+      const source = String(rawText);
       const rows = [];
       let row = [];
       let field = "";
       let inQuotes = false;
-      let i = 0;
-      const len = rawText.length;
+      let i = source.charAt(0) === "\uFEFF" ? 1 : 0;
+      const len = source.length;
       while (i < len) {
-        const ch = rawText.charAt(i);
+        const ch = source.charAt(i);
         if (inQuotes) {
           if (ch === "\"") {
-            if (rawText.charAt(i + 1) === "\"") { field += "\""; i += 2; continue; }
+            if (source.charAt(i + 1) === "\"") { field += "\""; i += 2; continue; }
             inQuotes = false; i += 1; continue;
           }
           field += ch; i += 1; continue;
         }
         if (ch === "\"") { inQuotes = true; i += 1; continue; }
-        if (ch === ",") { row.push(field); field = ""; i += 1; continue; }
+        if (ch === sep) { row.push(field); field = ""; i += 1; continue; }
         if (ch === "\r" || ch === "\n") {
           row.push(field);
           field = "";
           rows.push(row);
           row = [];
-          i += (ch === "\r" && rawText.charAt(i + 1) === "\n") ? 2 : 1;
+          i += (ch === "\r" && source.charAt(i + 1) === "\n") ? 2 : 1;
           continue;
         }
         field += ch;
@@ -326,9 +446,34 @@
     }
 
 
+    // A ";" file is the Excel-in-a-comma-locale file: its numbers read 1234,5 (or 1.234,5 when the sheet showed
+    // thousands). Read back to the dot decimal the create endpoint and importCellToPayloadValue understand, BEFORE the
+    // value reaches the preview and the commit -- parseFloat("1234,5") would silently give 1234. Only a number with a
+    // comma fraction is rewritten; "1.234" (no comma) is already a dot decimal and stays as it is.
+    function decimalCommaToDot(value) {
+      const trimmed = value.trim();
+      if (/^[+-]?\d{1,3}(\.\d{3})+,\d+$/.test(trimmed)) {
+        return trimmed.replace(/\./g, "").replace(",", ".");
+      }
+      if (/^[+-]?\d+,\d+$/.test(trimmed)) {
+        return trimmed.replace(",", ".");
+      }
+      return value;
+    }
+
+
+    // The same file shows a whole number with thousands dots ("1.234"), which parseInt would read as 1.
+    const CSV_INTEGER_TYPES = ["int", "integer", "long", "short", "byte"];
+    function ungroupedInteger(value) {
+      const trimmed = value.trim();
+      return /^[+-]?\d{1,3}(\.\d{3})+$/.test(trimmed) ? trimmed.replace(/\./g, "") : value;
+    }
+
+
     function buildImportPreview(concept, csvText) {
       const fields = importableFields(concept);
-      const table = parseCsvText(csvText);
+      const delimiter = detectCsvDelimiter(csvText);
+      const table = parseCsvText(csvText, delimiter);
       if (!table.length) {
         return { error: NPDevI18n.t("panels.csv.noRows", "No rows found — upload a CSV file or paste CSV text first."), fields: fields, rows: [] };
       }
@@ -348,13 +493,19 @@
         const values = {};
         columnFields.forEach(function (field, colIndex) {
           if (field) {
-            values[field.name] = unneutralizeCsvFormula(text(cells[colIndex]));
+            const cellValue = unneutralizeCsvFormula(text(cells[colIndex]));
+            if (delimiter !== ";" || !isNumericCsvColumn(field)) {
+              values[field.name] = cellValue;
+            } else {
+              values[field.name] = CSV_INTEGER_TYPES.indexOf(field.type) !== -1
+                  ? ungroupedInteger(decimalCommaToDot(cellValue)) : decimalCommaToDot(cellValue);
+            }
           }
         });
         const errors = validateImportRow(fields, values);
         return { index: index, values: values, errors: errors, status: errors.length ? "invalid" : "pending" };
       });
-      return { error: null, fields: fields, rows: rows };
+      return { error: null, fields: fields, rows: rows, delimiter: delimiter };
     }
 
 
@@ -498,7 +649,7 @@
       const textarea = document.createElement("textarea");
       textarea.className = "import-paste-area";
       textarea.rows = 8;
-      textarea.placeholder = fields.map(importColumnLabel).join(",");
+      textarea.placeholder = fields.map(importColumnLabel).join(csvFormat().delimiter);
       pasteLabel.appendChild(textarea);
       body.appendChild(pasteLabel);
 
@@ -638,6 +789,6 @@
 
       openModal(NPDevI18n.t("panels.csv.importTitle", "Import {concept}", { concept: concept.displayName }), body);
     }
-    return { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula };
+    return { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula, buildImportPreview, detectCsvDelimiter, parseCsvText, csvFormat };
   });
 })();

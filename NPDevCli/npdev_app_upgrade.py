@@ -30,6 +30,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import npdev_monitor
+
 PHASES = ("PREFLIGHT", "BACKUP", "VALIDATE", "BUILD", "IMPACT", "BOOT", "READY", "ROLLBACK")
 
 UPGRADED = "UPGRADED"
@@ -315,7 +317,7 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
             return refuse("APP_RUNNING",
                           f"the app is running (something is listening on port {port}); a file copy of "
                           "its data is only consistent while it is stopped.",
-                          "Stop it first (_ops/Stop-App.ps1), or pass --stop to let upgrade do it.")
+                          f"Stop it first ({npdev_monitor.ops_script_hint('Stop-App.ps1')}), or pass --stop to let upgrade do it.")
         if not _stop_app(cli, app_root, record):
             return refuse("STOP_FAILED", f"could not stop the app on port {port} with its _ops stop script.",
                           "Stop it manually, then re-run.")

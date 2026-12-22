@@ -78,6 +78,7 @@ ITEM_LABELS = {
     "propertyScopes": ("setting level", "setting levels"),
     "modules": ("area", "areas"),
     "packs": ("pack", "packs"),
+    "dataImports": ("data import", "data imports"),
 }
 
 # English text for every preview line. The Manager translates by `code`, filling the same `params`.

@@ -1,5 +1,6 @@
 package com.finalexec.api;
 
+import com.finalexec.auth.ClientAddress;
 import com.finalexec.config.ModelHolder;
 import com.finalexec.filestore.TenantFileReader;
 import com.finalexec.npdev.service.TenantRegistryService;
@@ -146,16 +147,13 @@ public class PublicReadController {
                 .body(Map.of("message", "too many requests"));
     }
 
-    /** Remote address by default: X-Forwarded-For is caller-controlled unless a trusted proxy sets it. */
+    /**
+     * Remote address by default: X-Forwarded-For is caller-controlled unless a trusted proxy sets it. When the
+     * operator trusts it, the key is the RIGHT-most entry (the one the nearest proxy appended), never the first,
+     * which any caller can choose ({@link ClientAddress}).
+     */
     private String clientKey(HttpServletRequest request) {
-        if (trustForwardedFor) {
-            String forwarded = request.getHeader("X-Forwarded-For");
-            if (forwarded != null && !forwarded.isBlank()) {
-                int comma = forwarded.indexOf(',');
-                return (comma >= 0 ? forwarded.substring(0, comma) : forwarded).trim();
-            }
-        }
-        return request.getRemoteAddr();
+        return trustForwardedFor ? ClientAddress.of(request) : request.getRemoteAddr();
     }
 
     private static ResponseEntity<?> notFound() {

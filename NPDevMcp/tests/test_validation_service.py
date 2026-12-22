@@ -588,7 +588,12 @@ def _call(msg_id, name, arguments=None):
 
 
 class McpTransportTest(unittest.TestCase):
-    def test_initialize_negotiates_the_three_versions_and_falls_back_to_the_newest(self):
+    def test_initialize_negotiates_the_four_versions_and_falls_back_to_the_newest(self):
+        self.assertEqual(("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"), vs.MCP_SUPPORTED_VERSIONS)
+        self.assertEqual("2025-11-25", vs.MCP_LATEST_VERSION)
+        # server.py (stdio) and this service answer `initialize` from the same pair.
+        self.assertEqual(server.MCP_SUPPORTED_VERSIONS, vs.MCP_SUPPORTED_VERSIONS)
+        self.assertEqual(server.MCP_LATEST_VERSION, vs.MCP_LATEST_VERSION)
         with _Served(_mcp_service()) as srv:
             for asked in vs.MCP_SUPPORTED_VERSIONS:
                 _, _, reply = srv.rpc(TOKEN, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -597,7 +602,7 @@ class McpTransportTest(unittest.TestCase):
             _, _, reply = srv.rpc(TOKEN, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                                           "params": {"protocolVersion": "1999-01-01"}})
             result = reply["result"]
-            self.assertEqual("2025-06-18", result["protocolVersion"])
+            self.assertEqual("2025-11-25", result["protocolVersion"])
             self.assertEqual({"tools": {"listChanged": False}}, result["capabilities"])
             self.assertEqual("npdev-validator", result["serverInfo"]["name"])
             self.assertIn("npdev_validate", result["instructions"])
@@ -636,6 +641,81 @@ class McpTransportTest(unittest.TestCase):
     def test_every_remote_tool_exists_in_the_stdio_server_so_names_cannot_drift(self):
         for name in vs.REMOTE_TOOL_INDEX:
             self.assertIn(name, server.TOOL_HANDLERS)
+
+    def _tools_list(self) -> "list[dict]":
+        with _Served(_mcp_service()) as srv:
+            _, _, reply = srv.rpc(TOKEN, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        return reply["result"]["tools"]
+
+    def test_every_listed_tool_has_a_title_and_is_annotated_read_only(self):
+        tools = self._tools_list()
+        self.assertEqual(len(vs.REMOTE_TOOL_SPECS), len(tools))
+        for tool in tools:
+            self.assertTrue(tool["title"].strip(), tool["name"])
+            # Only readers are served here, so the write-side hints are absent rather than guessed.
+            self.assertEqual({"title": tool["title"], "readOnlyHint": True, "openWorldHint": False},
+                             tool["annotations"], tool["name"])
+
+    def test_the_stdio_servers_hints_for_the_shared_tools_agree_with_this_services(self):
+        stdio = {t["name"]: t for t in server.TOOLS}
+        for tool in self._tools_list():
+            self.assertTrue(stdio[tool["name"]]["annotations"]["readOnlyHint"], tool["name"])
+
+    def test_only_npdev_validate_declares_an_output_schema_and_it_is_the_published_one(self):
+        tools = {t["name"]: t for t in self._tools_list()}
+        self.assertEqual({"npdev_validate"}, {name for name, tool in tools.items() if "outputSchema" in tool})
+        self.assertEqual(json.loads(_RESPONSE_SCHEMA.read_text(encoding="utf-8")), tools["npdev_validate"]["outputSchema"])
+
+    def test_without_the_published_schema_file_the_tool_is_listed_with_no_output_schema(self):
+        with patch.object(vs, "VALIDATE_OUTPUT_SCHEMA_FILE", "no-such-schema.json"):
+            tools = {t["name"]: t for t in self._tools_list()}
+        self.assertNotIn("outputSchema", tools["npdev_validate"])
+        self.assertIn("annotations", tools["npdev_validate"])
+
+    def test_validate_returns_structured_content_equal_to_its_text_and_inside_the_output_schema(self):
+        from jsonschema import Draft202012Validator
+
+        schema = Draft202012Validator(json.loads(_RESPONSE_SCHEMA.read_text(encoding="utf-8")))
+        many = [_diag("error", f"e{i}") for i in range(30)]
+        cases = [
+            ("passed", FakeValidator([]), {"model": _model()}),
+            ("failed", FakeValidator([_diag("error", "e", hint="h"), _diag("warning", "w")]), {"model": _model()}),
+            ("warning", FakeValidator([_diag("warning", "w")]), {"model": json.dumps(_model())}),
+            ("truncated", FakeValidator(many), {"model": _model(), "maxDiagnostics": 5}),
+            ("rejected-json", FakeValidator(), {"model": "{ nope"}),
+            ("rejected-type", FakeValidator(), {"model": 5}),
+            ("rejected-missing", FakeValidator(), {}),
+        ]
+        for label, validator, arguments in cases:
+            with _Served(_mcp_service(validator)) as srv:
+                _, _, reply = srv.rpc(TOKEN, _call(1, "npdev_validate", arguments))
+            result = reply["result"]
+            payload = json.loads(result["content"][0]["text"])
+            self.assertEqual(payload, result["structuredContent"], label)
+            self.assertEqual([], [e.message for e in schema.iter_errors(result["structuredContent"])], label)
+            # `failed` is a verdict (a normal result); only a refusal is a tool error.
+            self.assertEqual(payload["status"] == "rejected", result["isError"], label)
+            self.assertEqual(["content", "structuredContent", "isError"], list(result), label)
+
+    def test_a_validator_crash_is_a_structured_refusal_but_a_crashing_tool_has_no_structured_content(self):
+        from jsonschema import Draft202012Validator
+
+        schema = Draft202012Validator(json.loads(_RESPONSE_SCHEMA.read_text(encoding="utf-8")))
+        with _Served(_mcp_service(FakeValidator(raises=RuntimeError("boom")))) as srv:
+            _, _, reply = srv.rpc(TOKEN, _call(1, "npdev_validate", {"model": _model()}))
+        result = reply["result"]
+        self.assertTrue(result["isError"])
+        self.assertEqual("internal_error", result["structuredContent"]["code"])
+        self.assertEqual([], [e.message for e in schema.iter_errors(result["structuredContent"])])
+
+        def crash(_args):
+            raise RuntimeError("boom")
+
+        with _Served(_mcp_service(remote_handlers={"npdev_validate": crash})) as srv:
+            _, _, reply = srv.rpc(TOKEN, _call(2, "npdev_validate", {"model": _model()}))
+        result = reply["result"]
+        self.assertTrue(result["isError"])
+        self.assertNotIn("structuredContent", result)
 
     def test_validate_with_an_object_and_with_a_string_gives_the_same_result(self):
         diags = [_diag("error", "e1"), _diag("warning", "w1")]

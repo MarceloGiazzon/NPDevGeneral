@@ -129,6 +129,11 @@ final class ExternalSchemaVerification {
      * unique constraint the model does NOT declare is deliberately tolerated — an externally-managed
      * schema is allowed to be stricter than the model. A primary key covering exactly the same columns
      * satisfies the requirement.
+     *
+     * <p>A tenant-scoped unique is wanted as {@code (tenant_id, cols...)} -- what NPDev's own DDL creates
+     * (see {@code DesiredSchemaFactory}). A live unique over a SUBSET of the wanted columns satisfies it too
+     * ({@link #enforcesUniqueness}): a database-wide {@code UNIQUE (email)} already guarantees
+     * {@code (tenant_id, email)}, and an externally managed schema built by hand often has exactly that.
      */
     private static void appendExternalUniqueProblems(List<String> problems, String table,
             com.finalexec.db.schemastate.CurrentTable liveTable,
@@ -137,9 +142,9 @@ final class ExternalSchemaVerification {
             return;
         }
         for (com.finalexec.db.schemastate.DesiredUniqueConstraint wanted : desiredTable.uniques()) {
-            boolean satisfied = sameColumnSet(liveTable.primaryKeyColumns(), wanted.columns());
+            boolean satisfied = enforcesUniqueness(liveTable.primaryKeyColumns(), wanted.columns());
             for (com.finalexec.db.schemastate.CurrentUniqueConstraint live : liveTable.uniques()) {
-                satisfied = satisfied || sameColumnSet(live.columns(), wanted.columns());
+                satisfied = satisfied || enforcesUniqueness(live.columns(), wanted.columns());
             }
             if (!satisfied) {
                 problems.add(table + " (missing unique constraint on " + wanted.columns()
@@ -191,6 +196,28 @@ final class ExternalSchemaVerification {
                         + wanted.columns() + ": the model declares it but the live schema does not have it)");
             }
         }
+    }
+
+    /**
+     * Whether a live unique (or primary key) over {@code liveColumns} guarantees uniqueness over
+     * {@code wantedColumns}: its columns are non-empty and all among the wanted ones. If the narrower set
+     * is unique, every superset of it is too, so equality is the common case and a strictly narrower live
+     * key (stricter than the model) is accepted. Order-insensitive and case-insensitive.
+     */
+    private static boolean enforcesUniqueness(List<String> liveColumns, List<String> wantedColumns) {
+        if (liveColumns == null || wantedColumns == null || liveColumns.isEmpty()) {
+            return false;
+        }
+        Set<String> wanted = new LinkedHashSet<>();
+        for (String value : wantedColumns) {
+            wanted.add(value == null ? "" : value.toLowerCase(Locale.ROOT));
+        }
+        for (String value : liveColumns) {
+            if (!wanted.contains(value == null ? "" : value.toLowerCase(Locale.ROOT))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Order-insensitive, case-insensitive column-set equality for constraint comparison. */

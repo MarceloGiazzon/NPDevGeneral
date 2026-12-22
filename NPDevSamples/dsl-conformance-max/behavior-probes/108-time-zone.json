@@ -1,0 +1,32 @@
+{
+  "probes": [
+    {
+      "id": "tz-declared-app-zone-reaches-the-browser-expression-engine",
+      "keywords": ["field.defaultExpression"],
+      "description": "S-3: the app's declared zone (admin.timeZone = America/Sao_Paulo) reaches the generated browser expression engine, the value today() and isToday() read in the page; an app that declares none is served \"UTC\", so the text comes from the declaration, not a default. The server-side day and the schedule cron change with the zone only for some hours of the day, so they are not observable deterministically against a booted app: they are pinned by DateFunctionsTimeZoneTest (DSL) and NpdevCronSchedulerZoneTest (runtimehost-core). admin.timeZone itself is outside the witness-tracked keyword families, so the tracked keyword named here is field.defaultExpression: the second step creates a row whose default calls today() in an app that declares a zone, and checks it by shape only.",
+      "steps": [
+        {
+          "name": "the served expression engine carries the declared zone",
+          "method": "GET",
+          "path": "/npdev-expr.js",
+          "expect": {
+            "status": 200,
+            "text": "var APP_TIME_ZONE = \"America/Sao_Paulo\";",
+            "notText": "var APP_TIME_ZONE = \"UTC\";"
+          }
+        },
+        {
+          "name": "a today() default is evaluated to a date in an app that declares a zone",
+          "method": "POST",
+          "path": "/api/shelf_layouts",
+          "body": { "name": "tz-${rand}", "rows": 1, "cols": 1, "windowStart": "2026-10-01", "windowEnd": "2026-10-15" },
+          "expect": {
+            "status": 201,
+            "json": { "$.reviewBy": { "matches": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" } },
+            "notText": ["addDays(", "today("]
+          }
+        }
+      ]
+    }
+  ]
+}

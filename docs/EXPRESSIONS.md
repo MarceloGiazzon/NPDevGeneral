@@ -59,7 +59,7 @@ never an exception.
 |---|---|
 | text | `concat(a, b, ...)` (null if any arg is null), `coalesce(a, b, ...)` (first non-null, non-blank), `trim`, `upper` (alias `uppercase`), `lower` (alias `lowercase`), `length`, `contains(text, part)`, `startsWith(text, prefix)` |
 | numbers | `round(x, places)` (half away from zero; negative places round to tens, hundreds), `floor`, `ceil`, `abs`, `min(a, b)`, `max(a, b)`, `clamp(x, lo, hi)` |
-| dates and time | `now()`, `today()`, `addDays(date, n)`, `addHours(dt, n)`, `addMinutes(dt, n)`, `addSeconds(dt, n)`, `daysBetween(from, to)`, `minutesBetween(from, to)`, `isToday(x)` — UTC throughout |
+| dates and time | `now()`, `today()`, `addDays(date, n)`, `addHours(dt, n)`, `addMinutes(dt, n)`, `addSeconds(dt, n)`, `daysBetween(from, to)`, `minutesBetween(from, to)`, `isToday(x)` — UTC, except that "today" is the day in the app's time zone |
 | other | `uuid()`, `distanceKm(lat1, lon1, lat2, lon2)` (haversine, rounded to metres), `withinKm(lat1, lon1, lat2, lon2, km)`, `filter(list, x => ...)`, `map(list, x => ...)` |
 
 `now()` and `uuid()` return a new value on every call, so they are accepted in a `defaultExpression` (evaluated
@@ -112,9 +112,18 @@ One implementation, `com.npdev.dsl.v1.expr.DateFunctions`, available **everywher
 field `defaultExpression` / `derivedExpression`, an invariant, a procedure `computeValue` step, and a query
 parameter's `defaultExpression`.
 
+**The app's time zone decides which day is "today".** Declare it once, beside the back-office locale:
+`"experiences": [{"name": "admin", "admin": {"timeZone": "America/Sao_Paulo"}}]` (an IANA region id or `UTC`;
+a fixed offset such as `-03:00` is refused at validation; omit it and everything stays in UTC). `today()` and
+`isToday(x)` read the day in that zone, on the server and in the browser, so in Sao Paulo they no longer answer
+tomorrow's date after 21:00 local time. Flow schedule crons use the same zone
+([SCHEDULED_FLOWS.md](reference/SCHEDULED_FLOWS.md)). The rest stays as before: `addDays` and `daysBetween`
+work on the dates they are given (a date-time counts as its UTC day), `now()` is an instant, and date grouping in
+a report query follows the database session. A change takes effect on the next generate.
+
 | Form | Meaning |
 |---|---|
-| `today()` | the current **UTC** calendar date, `"2026-10-29"` |
+| `today()` | the current calendar date in the app's time zone (UTC unless declared), `"2026-10-29"` |
 | `addDays(date, n)` | `date` plus `n` whole days (negative goes back). A date stays a date (`"2026-12-24"`); a date-time keeps its time of day and offset (`"2026-10-02T10:15:30Z"`) |
 | `daysBetween(from, to)` | whole days from `from` to `to` (`to` minus `from`; negative if `to` is earlier), as a number |
 
@@ -125,10 +134,9 @@ addDays(today(), 7)                                                             
 daysBetween(enrolmentDate, today()) <= 84                                            // invariant
 ```
 
-- **A date is a UTC calendar day**, the same reading the `<`/`>=` comparison gives a date against a date-time
+- **A date is a calendar day, compared with a date-time as its UTC day**, the same reading the `<`/`>=` comparison gives a date against a date-time
   (REG-318): `visitAt <= windowEnd` is true for a visit at 14:00 on `windowEnd` itself, no `+ 'T23:59:59'`
-  needed. Two date-times still compare as instants, two dates as days. There is no per-app time zone setting, so
-  `today()` flips at 00:00 UTC, not local midnight.
+  needed. Two date-times still compare as instants, two dates as days.
 - **Total, never throwing.** An operand that is not a date, a `n` that is not a whole number (`1.5`, `"3"`),
   a wrong argument count, or a result outside the representable range gives `null` — the rule `concat`
   already follows. In an invariant, `null` cannot be ordered, so a comparison around it is false — which

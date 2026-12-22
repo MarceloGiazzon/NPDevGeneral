@@ -179,7 +179,8 @@ Guarantees:
   tenant is disabled, nothing is served.
 - **Rate-limited.** `npdev.public-read.rate-limit-per-minute` (default 240) per client address.
   Over the limit returns 429 with `Retry-After`. `X-Forwarded-For` is ignored unless
-  `npdev.public-read.trust-forwarded-for=true` (set it only behind a proxy you control).
+  `npdev.public-read.trust-forwarded-for=true` (set it only behind a proxy you control); then the key is the
+  header's right-most entry, the one that proxy appended, never the first, which a caller can write.
 - **Exempt from auth for GET/HEAD only.** Both auth filters skip `/api/public/**` for those two
   methods, even if a stale session token is sent. Any other method still needs a credential.
 

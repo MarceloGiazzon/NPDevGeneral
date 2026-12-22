@@ -1,5 +1,5 @@
 {
-  "$schema": "..\\..\\NPDevContract\\schemas\\model.schema.json",
+  "$schema": "../../../NPDevContract/schemas/model.schema.json",
   "namespace": "trial.dslconformancemax",
   "dslVersion": "3.0.0",
   "version": "1.0",
@@ -426,6 +426,55 @@
       ],
       "ui": {
         "label": "Short code"
+      }
+    },
+    {
+      "name": "TaxId",
+      "baseType": "string",
+      "validation": {
+        "type": "string",
+        "minLength": 11,
+        "maxLength": 14,
+        "regex": "^([0-9]{11}|[0-9A-Z]{12}[0-9]{2})$",
+        "checksum": "cpfCnpj",
+        "description": "D-H: a CPF (11 digits) or a CNPJ (14 characters, numeric or alphanumeric) whose check digits are right"
+      },
+      "normalization": [
+        "trim",
+        "alphanumericOnly",
+        "uppercase"
+      ],
+      "format": "tax-id",
+      "examples": [
+        "52998224725",
+        "12ABC34501DE35"
+      ],
+      "ui": {
+        "label": "Tax id"
+      }
+    },
+    {
+      "name": "CompanyTaxId",
+      "baseType": "string",
+      "validation": {
+        "type": "string",
+        "minLength": 14,
+        "maxLength": 14,
+        "regex": "^[0-9A-Z]{12}[0-9]{2}$",
+        "checksum": "cnpj"
+      },
+      "normalization": [
+        "trim",
+        "alphanumericOnly",
+        "uppercase"
+      ],
+      "format": "company-tax-id",
+      "examples": [
+        "11222333000181",
+        "12ABC34501DE35"
+      ],
+      "ui": {
+        "label": "Company tax id"
       }
     }
   ],
@@ -2095,6 +2144,24 @@
           "required": false,
           "ui": {
             "label": "Badge code"
+          }
+        },
+        {
+          "name": "taxId",
+          "type": "string",
+          "required": false,
+          "domainType": "TaxId",
+          "ui": {
+            "label": "Tax id"
+          }
+        },
+        {
+          "name": "supplierCnpj",
+          "type": "string",
+          "required": false,
+          "domainType": "CompanyTaxId",
+          "ui": {
+            "label": "Supplier CNPJ"
           }
         },
         {
@@ -5977,6 +6044,7 @@
           }
         ],
         "locale": "en-US",
+        "timeZone": "America/Sao_Paulo",
         "strings": {
           "workbench.saved": "Order saved"
         }

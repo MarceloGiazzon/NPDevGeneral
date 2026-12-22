@@ -100,12 +100,14 @@ class PublicReadControllerTest {
         untrusted.perform(get("/api/public/concepts/Cap/c1/image/photo"))
                 .andExpect(status().isTooManyRequests());
 
+        // Trusted: the key is the RIGHT-most entry (the one the proxy appended); the leading entries are the caller's.
         MockMvc trusted = mvc(1, true);
-        trusted.perform(get("/api/public/concepts").header("X-Forwarded-For", "10.0.0.1, 172.16.0.1"))
+        trusted.perform(get("/api/public/concepts").header("X-Forwarded-For", "198.51.100.7, 10.0.0.1"))
                 .andExpect(status().isOk());
-        trusted.perform(get("/api/public/concepts").header("X-Forwarded-For", "10.0.0.2"))
+        trusted.perform(get("/api/public/concepts").header("X-Forwarded-For", "198.51.100.8, 10.0.0.2"))
                 .andExpect(status().isOk());
-        trusted.perform(get("/api/public/concepts").header("X-Forwarded-For", "10.0.0.1"))
+        // A different spoofed leading entry in front of the same proxy-appended address is the same bucket.
+        trusted.perform(get("/api/public/concepts").header("X-Forwarded-For", "203.0.113.9, 10.0.0.1"))
                 .andExpect(status().isTooManyRequests());
     }
 }

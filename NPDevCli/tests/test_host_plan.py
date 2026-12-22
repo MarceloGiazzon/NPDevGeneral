@@ -314,6 +314,41 @@ class RequiredEnvTest(unittest.TestCase):
         }
         env = npdev_host.required_env(plan)
         self.assertNotIn("NPDEV_AUTH_APIKEYS", env)
+        self.assertNotIn("NPDEV_AUTH_MFA_SECRET_KEY", env)  # nobody signs in from outside: nothing to encrypt for them
+
+    def test_the_mfa_key_is_a_recommended_secret_the_person_makes_once(self):
+        import npdev_vps
+
+        self.assertEqual(npdev_host.MFA_SECRET_KEY_ENV, npdev_vps.MFA_ENV)  # one spelling across the SSH, API and manual paths
+        for target_id in ("render-neon", "render-h2", "koyeb-tidb", "vps", "cloudflared"):
+            with self.subTest(target=target_id):
+                env = npdev_host.required_env({**self._postgres_managed_plan(), "target": target_id})
+                entry = env["NPDEV_AUTH_MFA_SECRET_KEY"]
+                self.assertEqual(entry["source"], "you")  # only the person has it: NPDev never bakes a value in
+                self.assertIsNone(entry["value"])
+                self.assertEqual(list(env).index("NPDEV_AUTH_MFA_SECRET_KEY"),
+                                 list(env).index("NPDEV_AUTH_APIKEYS") + 1, "twin of HostPlanEmitter: same key order")
+        why = npdev_host.required_env(self._postgres_managed_plan())["NPDEV_AUTH_MFA_SECRET_KEY"]["why"]
+        self.assertIn("Recommended, not required", why)  # the app boots without it, with a boot warning
+        self.assertIn("openssl rand -base64 32", why)
+        self.assertIn("exactly 32", why)
+        self.assertIn("ONCE", why)
+        self.assertIn("Never change it on a later deploy", why)
+        self.assertIn("cannot read the secrets stored under the old one", why)
+        self.assertNotIn("rotat", why.lower(), "nothing here may read as 'rotate it'")
+
+    def test_the_java_plan_emitter_carries_the_same_mfa_words(self):
+        # HostPlanEmitter.MFA_SECRET_KEY_WHY is the Java twin: word for word (twin-pair rule host-plan-required-env-seams).
+        source = (Path(npdev_host._repo_root()) / "NPDevGenerator" / "generator" / "src" / "main" / "java" / "com"
+                  / "npdev" / "generator" / "dbconfig" / "HostPlanEmitter.java").read_bytes().decode("utf-8")
+        import re
+
+        # string literals joined by `+`, up to the `;` that ends the statement (the text itself holds a `;`)
+        declaration = re.search(r'MFA_SECRET_KEY_WHY\s*=((?:\s*\+?\s*"[^"]*")+)\s*;', source)
+        self.assertIsNotNone(declaration, "HostPlanEmitter no longer declares MFA_SECRET_KEY_WHY")
+        java_text = "".join(re.findall(r'"([^"]*)"', declaration.group(1)))
+        self.assertEqual(java_text, npdev_host.MFA_SECRET_KEY_WHY)
+        self.assertIn('MFA_SECRET_KEY_ENV = "NPDEV_AUTH_MFA_SECRET_KEY"', source)
 
 
 class HostPlanCliTest(unittest.TestCase):
@@ -442,6 +477,8 @@ class HostExplainCliTest(unittest.TestCase):
             env = result["requiredEnv"]
             self.assertEqual(env["SPRING_PROFILES_ACTIVE"]["source"], "npdev")
             self.assertEqual(env["SPRING_DATASOURCE_URL"]["source"], "you")
+            self.assertEqual(env["NPDEV_AUTH_MFA_SECRET_KEY"]["source"], "you")
+            self.assertIsNone(env["NPDEV_AUTH_MFA_SECRET_KEY"]["value"])
 
 
 class HostKeysCliTest(unittest.TestCase):

@@ -297,7 +297,8 @@
 
     function selectedExport(concept, panel) {
       const columns = visibleFields(concept, panel).map(function (field) {
-        return { name: field.name, label: field.label || field.name };
+        // type + id let buildCsv write a number column with the person's decimal separator (csv-io.js).
+        return { name: field.name, label: field.label || field.name, type: field.type, id: field.id };
       });
       return { columns: columns, rows: selectedRecords(concept, panel) };
     }

@@ -78,8 +78,12 @@ ACCESS_LOG_MAX_BYTES = 5 * 1024 * 1024
 ACCESS_LOG_KEEP = 3
 RATE_PER_MINUTE = 30
 RATE_PER_HOUR = 300
-MCP_LATEST_VERSION = "2025-06-18"
-MCP_SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+# Same pair as server.py's (a test keeps them equal). The methods this service answers (initialize, ping,
+# tools/list, tools/call) differ in 2025-11-25 from 2025-06-18 only by optional additions it ignores.
+# Known gap, older than this change: the MCP-Protocol-Version request header is not checked (the spec
+# wants a 400 for an unsupported value).
+MCP_LATEST_VERSION = "2025-11-25"
+MCP_SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 # Origins a browser-side MCP client may come from. A request with NO Origin header (a server-to-server
 # connector call, the normal case) always passes; anything else must be one of these (DNS rebinding).
 MCP_ALLOWED_ORIGIN_HOSTS = ("claude.ai", "chatgpt.com", "chat.mistral.ai")
@@ -755,9 +759,17 @@ MCP_INSTRUCTIONS = (
     "status is passed or warning."
 )
 
+# Every tool of this service only reads: the model arrives in the request and is checked in a scratch
+# folder that is removed afterwards (the validation journal is off unless the owner starts the service
+# with --capture); the other five serve prebuilt files and indexes, and never build per call. None
+# reaches a third party. So all six are readOnlyHint true / openWorldHint false; the destructive and
+# idempotent hints are only meaningful for a tool that writes, so they are left out.
+_REMOTE_READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
+
 REMOTE_TOOL_SPECS: "list[dict]" = [
     {
         "name": "npdev_validate",
+        "title": "Validate model",
         "description": (
             "Validate an NPDev model.json. Pass the WHOLE model as `model`. Returns status "
             "(passed / warning / failed), the errors first, and `nextStep`. Call it after every "
@@ -780,6 +792,7 @@ REMOTE_TOOL_SPECS: "list[dict]" = [
     },
     {
         "name": "npdev_core_context",
+        "title": "Get authoring context",
         "description": ("Read this once before writing a model: the rules and real examples of the "
                         "NPDev model.json format."),
         "args": ("variant",),
@@ -791,6 +804,7 @@ REMOTE_TOOL_SPECS: "list[dict]" = [
     },
     {
         "name": "npdev_search_examples",
+        "title": "Search examples",
         "description": "Find real, working NPDev model snippets that match a short query.",
         "args": ("query", "limit"),
         "inputSchema": {
@@ -802,6 +816,7 @@ REMOTE_TOOL_SPECS: "list[dict]" = [
     },
     {
         "name": "npdev_search_fix",
+        "title": "Search fixes for a diagnostic",
         "description": ("Given one diagnostic message from npdev_validate, returns fixes that worked "
                         "before for the same kind of error."),
         "args": ("message", "path", "concept", "field", "limit"),
@@ -820,6 +835,7 @@ REMOTE_TOOL_SPECS: "list[dict]" = [
     },
     {
         "name": "npdev_check_support",
+        "title": "Check feature support",
         "description": "Is a feature a known NPDev limit or gap? Pass free text or a ledger id.",
         "args": ("feature",),
         "inputSchema": {
@@ -830,6 +846,7 @@ REMOTE_TOOL_SPECS: "list[dict]" = [
     },
     {
         "name": "npdev_get_schema",
+        "title": "Get schema",
         "description": ("The canonical model.json JSON Schema (schema_name \"model\", about 50k tokens: prefer "
                         "npdev_core_context), or the pack.json schema (schema_name \"pack\") for a reusable pack."),
         "args": ("schema_name",),
@@ -842,9 +859,33 @@ REMOTE_TOOL_SPECS: "list[dict]" = [
 REMOTE_TOOL_INDEX = {spec["name"]: spec for spec in REMOTE_TOOL_SPECS}
 
 
+VALIDATE_OUTPUT_SCHEMA_FILE = "npdev-validation-service-response.schema.json"
+
+
+def _validate_output_schema() -> "dict | None":
+    """The published schema of what npdev_validate returns (schemas/ai/), or None when this checkout does not
+    have it -- the tool is then listed without an outputSchema rather than with a made-up one."""
+    try:
+        schema = json.loads((_mcp_server.schema_dir() / VALIDATE_OUTPUT_SCHEMA_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return schema if isinstance(schema, dict) else None
+
+
 def remote_tools_list() -> "list[dict]":
-    return [{"name": s["name"], "description": s["description"], "inputSchema": s["inputSchema"]}
-            for s in REMOTE_TOOL_SPECS]
+    """tools/list: name, title, description, inputSchema, [outputSchema], annotations. A tool's `title` is
+    repeated in `annotations.title`, where older clients and the connector checklist look for it."""
+    tools = []
+    for spec in REMOTE_TOOL_SPECS:
+        tool = {"name": spec["name"], "title": spec["title"], "description": spec["description"],
+                "inputSchema": spec["inputSchema"]}
+        if spec["name"] == "npdev_validate":
+            output_schema = _validate_output_schema()
+            if output_schema is not None:
+                tool["outputSchema"] = output_schema
+        tool["annotations"] = {"title": spec["title"], **_REMOTE_READ_ONLY}
+        tools.append(tool)
+    return tools
 
 
 def _cap_result(result: dict, cap: int) -> dict:
@@ -900,6 +941,20 @@ def _remote_get_schema(args: dict) -> dict:
     return _mcp_server.tool_get_schema({"schema_name": "model"})
 
 
+def _compact(payload: dict) -> str:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def _structured(result: dict) -> dict:
+    """The same result plus `structuredContent`: the object the single text block spells out (parsed back
+    from that very text, so the two cannot differ). Every payload of npdev_validate -- a verdict or a
+    `rejected` refusal -- fits the published schema it lists as outputSchema; a crash of the tool itself
+    never reaches here (it is answered as plain text), which is why no structured result can contradict
+    the schema."""
+    return {"content": result["content"], "structuredContent": json.loads(result["content"][0]["text"]),
+            "isError": result["isError"]}
+
+
 def default_remote_handlers(service: "ValidationService") -> "dict[str, Callable[[dict], dict]]":
     def validate(args: dict) -> dict:
         raw = args.get("model")
@@ -910,14 +965,15 @@ def default_remote_handlers(service: "ValidationService") -> "dict[str, Callable
                 model = parse_model_text(raw) if isinstance(raw, str) else unwrap_envelope(raw)
             except Rejection as exc:
                 payload = rejected_payload(exc.code, exc.message, validator=service.validator_name, **exc.extra)
-                return _mcp_server._text_error(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+                return _structured(_mcp_server._text_error(_compact(payload)))
             code, payload = service.validate_model(model, max_diagnostics=max_diag, severity=severity)
         else:
             payload = rejected_payload("not_an_object", "`model` must be the whole model.json as an object.",
                                        validator=service.validator_name)
             code = 422
-        text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        return _mcp_server._text_error(text) if payload.get("status") == "rejected" else _mcp_server._text(text)
+        text = _compact(payload)
+        return _structured(_mcp_server._text_error(text) if payload.get("status") == "rejected"
+                           else _mcp_server._text(text))
 
     return {
         "npdev_validate": validate,

@@ -336,11 +336,7 @@ public final class UserSessionStore {
         if (request == null) {
             return new String[] {null, null};
         }
-        String forwarded = request.getHeader("X-Forwarded-For");
-        String ip = forwarded != null && !forwarded.isBlank()
-                ? (forwarded.contains(",") ? forwarded.substring(0, forwarded.indexOf(',')) : forwarded).trim()
-                : request.getRemoteAddr();
-        return new String[] {request.getHeader("User-Agent"), ip};
+        return new String[] {request.getHeader("User-Agent"), ClientAddress.of(request)};
     }
 
     private static String clip(String value, int max) {

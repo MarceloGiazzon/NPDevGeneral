@@ -29,6 +29,11 @@ system principal, never the ControlPanel superuser key.
   cron-grammar validation happens at boot, when the scheduler constructs each `CronTrigger` — a
   malformed expression is logged, skipped, and shown as a `FAILURE` schedule in the ControlPanel
   rather than failing the whole app's startup.
+- **Time zone** — every cron is wall-clock time in the app's declared zone
+  (`"experiences": [{"name": "admin", "admin": {"timeZone": "America/Sao_Paulo"}}]`, so `0 0 9 * * *` fires at
+  09:00 in Sao Paulo). An app that declares none runs its crons in **UTC**, not in the server's default zone.
+  In a zone with daylight saving, a time that the clock change skips or repeats follows Spring's
+  `CronExpression` rules.
 - `tenantScope` — a tenant id, or an array of them. Omitted/empty defaults to `["default"]`. One
   `CronTrigger` registration exists per (flow, tenant) pair, so the same flow runs once per
   declared tenant on the same cron, each independently tracked (own outcome, own run count).

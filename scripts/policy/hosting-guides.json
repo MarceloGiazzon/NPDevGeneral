@@ -14,8 +14,8 @@
         "level": "proven",
         "date": "2026-12-14",
         "note": {
-          "en": "NPDev ran these steps with one Render account and one Neon account: the app went online, sign-in worked, a record was created, survived a reload, and survived a 36 minute sleep (the wake-up took 124 seconds).",
-          "pt": "O NPDev executou estes passos com uma conta Render e uma conta Neon: o app foi ao ar, o login funcionou, um registro foi criado, sobreviveu a um reload e a um sono de 36 minutos (o despertar levou 124 segundos)."
+          "en": "NPDev ran these steps with one Render account and one Neon account: the app went online, sign-in worked, a record was created, survived a reload, and survived a 36 minute sleep (the wake-up took 124 seconds). The key that encrypts two-step sign-in secrets (the third key) was added to the guide afterwards and was not part of that run.",
+          "pt": "O NPDev executou estes passos com uma conta Render e uma conta Neon: o app foi ao ar, o login funcionou, um registro foi criado, sobreviveu a um reload e a um sono de 36 minutos (o despertar levou 124 segundos). A chave que criptografa os segredos do login em duas etapas (a terceira chave) foi acrescentada ao guia depois e não fez parte dessa execução."
         }
       },
       "title": {
@@ -100,28 +100,30 @@
         },
         {
           "id": "keys",
-          "title": { "en": "Make your two keys", "pt": "Gerar as suas duas chaves" },
+          "title": { "en": "Make your three keys", "pt": "Gerar as suas três chaves" },
           "body": {
-            "en": "The first key is what you type on the app's sign-in screen. The second opens the app's control panel; Render only receives its hash. Keep both in a password manager, never in Git and never in a chat. The first command prints a random key (run it for the login key). The second prints a random key and then its hash.",
-            "pt": "A primeira chave é a que você digita na tela de login do app. A segunda abre o painel de controle do app; o Render recebe só o hash dela. Guarde as duas num gerenciador de senhas, nunca no Git e nunca num chat. O primeiro comando imprime uma chave aleatória (rode para a chave de login). O segundo imprime uma chave aleatória e depois o hash dela."
+            "en": "The first key is what you type on the app's sign-in screen. The second opens the app's control panel; Render only receives its hash. The third encrypts the two-step sign-in (authenticator app) secrets the app stores: make it ONCE and paste the same value whenever Render asks for it, never a new one on a later deploy, because a new key cannot read what the old one encrypted and those people would have to enrol their authenticator app again. Without it the app still starts, but those secrets are stored unencrypted. Keep all three in a password manager, never in Git and never in a chat. The first command prints a random key (run it for the login key). The second prints a random key and then its hash. The third prints the encryption key, 32 random bytes in Base64 (on macOS or Linux, `openssl rand -base64 32` does the same).",
+            "pt": "A primeira chave é a que você digita na tela de login do app. A segunda abre o painel de controle do app; o Render recebe só o hash dela. A terceira criptografa os segredos do login em duas etapas (app autenticador) que o app guarda: gere UMA vez só e cole o mesmo valor sempre que o Render pedir, nunca um novo num deploy posterior, porque uma chave nova não consegue ler o que a antiga criptografou e essas pessoas teriam de cadastrar o app autenticador de novo. Sem ela o app ainda inicia, mas esses segredos ficam guardados sem criptografia. Guarde as três num gerenciador de senhas, nunca no Git e nunca num chat. O primeiro comando imprime uma chave aleatória (rode para a chave de login). O segundo imprime uma chave aleatória e depois o hash dela. O terceiro imprime a chave de criptografia, 32 bytes aleatórios em Base64 (no macOS ou no Linux, `openssl rand -base64 32` faz o mesmo)."
           },
           "commands": [
             "python -c \"import secrets;print(secrets.token_hex(24))\"",
-            "$k = python -c \"import secrets;print(secrets.token_hex(24))\"; $k; $k | npdev admin hash-key"
+            "$k = python -c \"import secrets;print(secrets.token_hex(24))\"; $k; $k | npdev admin hash-key",
+            "python -c \"import base64,secrets;print(base64.b64encode(secrets.token_bytes(32)).decode())\""
           ]
         },
         {
           "id": "render",
           "title": { "en": "Create the service on Render", "pt": "Criar o serviço no Render" },
           "body": {
-            "en": "Sign up on Render (signing in with GitHub is fine). Choose New > Blueprint, connect the GitHub repository from the step above and allow Render to read it. Render reads render.yaml and asks for five values. Type them in:",
-            "pt": "Cadastre-se no Render (entrar com o GitHub serve). Escolha New > Blueprint, conecte o repositório do GitHub do passo acima e autorize o Render a lê-lo. O Render lê o render.yaml e pede cinco valores. Digite-os:"
+            "en": "Sign up on Render (signing in with GitHub is fine). Choose New > Blueprint, connect the GitHub repository from the step above and allow Render to read it. Render reads render.yaml and asks for six values. Type them in:",
+            "pt": "Cadastre-se no Render (entrar com o GitHub serve). Escolha New > Blueprint, conecte o repositório do GitHub do passo acima e autorize o Render a lê-lo. O Render lê o render.yaml e pede seis valores. Digite-os:"
           },
           "links": [
             { "label": { "en": "Render dashboard", "pt": "Painel do Render" }, "url": "https://dashboard.render.com/" }
           ],
           "fields": [
             { "name": "NPDEV_AUTH_APIKEYS", "value": { "en": "<login key>=dev:developer:admin", "pt": "<chave de login>=dev:developer:admin" } },
+            { "name": "NPDEV_AUTH_MFA_SECRET_KEY", "value": { "en": "the encryption key from the keys step (the same value every time)", "pt": "a chave de criptografia do passo das chaves (sempre o mesmo valor)" } },
             { "name": "SPRING_DATASOURCE_URL", "value": { "en": "the JDBC address from the step above", "pt": "o endereço JDBC do passo acima" } },
             { "name": "SPRING_DATASOURCE_USERNAME", "value": { "en": "the Neon user (usually neondb_owner)", "pt": "o usuário do Neon (em geral neondb_owner)" } },
             { "name": "SPRING_DATASOURCE_PASSWORD", "value": { "en": "the Neon password", "pt": "a senha do Neon" } },

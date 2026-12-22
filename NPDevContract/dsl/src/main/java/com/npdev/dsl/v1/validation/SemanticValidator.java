@@ -160,6 +160,7 @@ public final class SemanticValidator {
         ConversionValidation.validateConversions(effectiveModel, entitiesByLower, errors);
         PropertyValidation.validatePropertyScopesAndProperties(effectiveModel, errors);
         AgentAccessValidation.validateAgentAccess(effectiveModel, entitiesByLower, errors);
+        SettingsValidation.validateTimeZone(effectiveModel, errors);
         // FORM P5-T1: experiences[] / screens[] reference roles, concepts, queries and flows, so they run last.
         ExperienceValidation.validate(effectiveModel, entitiesByLower, errors);
         errors = canonicalizeConceptTerminology(errors);

@@ -39,7 +39,7 @@ processes, screens, permissions, and how it all changes over time.
 | **`specializes`** | concept inheritance. Shared fields declared once; specialized concepts add to them |
 | **`indexes`** | declare the indexes your queries need; they are created and tracked |
 | **`derivedExpression` / `defaultExpression`** | computed and defaulted values evaluated **server-side**, so every client agrees |
-| **`sensitive`** | mark a field and its value is masked in trace, event and execution records, in audit-trail diffs (`*** -> ***`), and in external-AI review packs. The CSV/XLSX export does not mask it yet |
+| **`sensitive`** | mark a field and its value is masked in trace, event and execution records, in audit-trail diffs (`*** -> ***`), and in external-AI review packs. A `sensitive` field with no `access.read` is omitted from every read, list and query response; the CSV/XLSX export is built from the list response, so a sensitive field reaches an export only when it declares `access.read` and the person passes that rule |
 | **`enumValues`, `minLength`, `maxItems`, `uniqueItems`, …** | 35 field properties in total — the ordinary constraints you would otherwise hand-write in three places |
 | **`lifecycle`** | a state machine on a status field: declared states and transitions (with optional `guard`, `requires` and an action button), an initial state filled in on create, and any other move refused with `CONCEPT_LIFECYCLE_TRANSITION_INVALID`, on single and batch updates |
 | **`softDelete`** | a delete only stamps `deletedAt`; every generated read hides the row, a generated restore brings it back, and a `unique` value is freed for reuse |
@@ -98,12 +98,18 @@ processes, screens, permissions, and how it all changes over time.
 | **HTTP connectors** | a capability bound to `http-connector` calls an outside REST API with no client code; `baseUrl` can come from a tenant-overridable property, and credentials are named environment variables, never values in the model |
 | **`capabilities[].inbound`** | an inbound door at `POST /api/hooks/{path}`: the HMAC-SHA256 signature is checked against an environment variable (by default `NPDEV_WEBHOOK_<PATH>_SECRET`), then the event wakes a flow waiting on it, or the flow whose `trigger` is `{webhook: <the capability>}` starts |
 | **`capabilities` with `plugin:java-source`** | your own Java, called from a flow, when the declarative vocabulary runs out — sandboxed (no files, network or DB), so a flow hands it what it needs: query results, and uploaded images through the built-in **`fileStore.readImage`** capability (a `file` field → tenant-checked `data:` URI). Pigmentampas' *Paint from photo* is the worked example |
+| **E-mail with HTML and attachments** | the mail capability (`mail-inproc` / `mail-smtp` adapters) sends an optional `htmlBody` and `attachments` alongside plain text; values substituted into `htmlBody` are HTML-escaped (`MailTemplateRenderer.renderHtml`), the template's own markup is kept |
 
 ## 5. Screens
 
 | Feature | What it does for you |
 |---|---|
 | **Generated admin UI** | list, create, edit, search for every concept, from day one, with no work |
+| **Board and calendar views** | a concept's rows shown as a board (`views/board.js`) or on a calendar (`views/calendar.js`), registered as alternative views of the list |
+| **Global search palette** | Ctrl+K (Cmd+K on Mac) opens one search across the app's concepts: a single server call to `GET /api/search`, which respects read rules, tenant and field visibility, and skips sensitive fields |
+| **Installable app and offline writes** | the business UI installs to the home screen as a standalone app (manifest and `npdev-sw.js` service worker); a concept with `ui.offlineWrite` queues its creates and updates on the device while the connection is down |
+| **Display menu** | a per-person Display menu: text size, motion, keyboard focus, text spacing, links, colour-blind safe status colours and a theme choice, remembered in the browser (`static-assets/display/npdev-display.js`) |
+| **Excel import** | the CSV import dialog also accepts `.xlsx` (first sheet) and runs the same propose → review → commit path as CSV (`views/csv-io.js`) |
 | **`screens[]` with `admin`** | richer back-office pages (and an aggregate's workbench) derived automatically from the model |
 | **`screens[]` of `kind: "custom"` with a `panel` block** | declared screens with a real `route`, multiple `dataSources`, layout, field bindings, and actions |
 | **Dashboards and consoles** | a panel with `layout.type: "dashboard"` or `"console"` renders declared `widgets[]`: `tile` (one aggregate number), `chart` (bar, line or donut per `groupBy` value), `table`, `actions` and `history`. Example: `NPDevSamples/f6-showcase` |

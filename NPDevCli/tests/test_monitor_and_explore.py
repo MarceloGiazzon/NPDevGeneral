@@ -226,6 +226,9 @@ class SharedIngress(unittest.TestCase):
         self.assertIn("handle_path /other-app/*", config["caddyfile"])
         self.assertIn("reverse_proxy 127.0.0.1:8082", config["caddyfile"])
         self.assertIn("tls internal", config["caddyfile"])
+        # The ingress compresses text responses once for every app behind it (an app that already sent
+        # Content-Encoding is left alone by Caddy).
+        self.assertEqual(config["caddyfile"].count("encode zstd gzip"), 1)
         # ONE shared site, not one per app, in path mode.
         self.assertEqual(config["caddyfile"].count(":443 {"), 1)
 
@@ -235,6 +238,7 @@ class SharedIngress(unittest.TestCase):
         self.assertIn("my-app.localhost {", config["caddyfile"])
         self.assertIn("other-app.localhost {", config["caddyfile"])
         self.assertEqual(config["caddyfile"].count("tls internal"), 2)
+        self.assertEqual(config["caddyfile"].count("encode zstd gzip"), 2)
 
     def test_name_collision_after_slugging_gets_a_distinct_route_not_a_silent_overwrite(self):
         apps = [_app_record("My App", port=8081), _app_record("my-app", port=8082)]
@@ -1426,6 +1430,26 @@ class SuiteCliContract(unittest.TestCase):
             self.assertEqual(payload["schemaVersion"], npdev_explore.SUITE_SCHEMA_VERSION)
             self.assertFalse(payload["ok"])
             self.assertEqual(payload["counts"]["red"], 1)
+
+
+class OpsScriptHints(unittest.TestCase):
+    def test_hint_names_the_ps1_on_windows_and_the_sh_twin_elsewhere(self) -> None:
+        pairs = (("Build-FinalApp.ps1", "build-final-app.sh"), ("Run-FinalApp.ps1", "run-final-app.sh"),
+                 ("Start-App.ps1", "start-app.sh"), ("Stop-App.ps1", "stop-app.sh"))
+        for ps1, sh in pairs:
+            with self.subTest(script=ps1):
+                self.assertEqual(f"_ops/{ps1}", npdev_monitor.ops_script_hint(ps1, windows=True))
+                self.assertEqual(f"_ops/{sh}", npdev_monitor.ops_script_hint(ps1, windows=False))
+
+    def test_no_logs_detail_names_the_run_script_for_the_os(self) -> None:
+        for fake_os, expected, other in (("nt", "_ops/Run-FinalApp.ps1", "run-final-app.sh"),
+                                         ("posix", "_ops/run-final-app.sh", "Run-FinalApp.ps1")):
+            fake = mock.Mock()
+            fake.name = fake_os
+            with self.subTest(os=fake_os), mock.patch.object(npdev_monitor, "os", fake):
+                detail = npdev_monitor._no_logs_detail("app")
+            self.assertIn(f"`{expected}`", detail)
+            self.assertNotIn(other, detail)
 
 
 if __name__ == "__main__":

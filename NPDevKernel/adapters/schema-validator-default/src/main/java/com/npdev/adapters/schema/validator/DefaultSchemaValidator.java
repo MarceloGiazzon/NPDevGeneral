@@ -113,22 +113,31 @@ public final class DefaultSchemaValidator implements SchemaValidator {
         }
 
         String regex = schema.getRegex();
-        if (regex == null || regex.isBlank()) {
-            return;
-        }
-        try {
-            if (!Pattern.compile(regex).matcher(payload).matches()) {
+        if (regex != null && !regex.isBlank()) {
+            try {
+                if (!Pattern.compile(regex).matcher(payload).matches()) {
+                    errors.add(new InputValidationError(
+                            fieldPath,
+                            "regex_mismatch",
+                            "Value does not match expected pattern"
+                    ));
+                    return;
+                }
+            } catch (PatternSyntaxException ignored) {
                 errors.add(new InputValidationError(
                         fieldPath,
-                        "regex_mismatch",
-                        "Value does not match expected pattern"
+                        "regex_invalid",
+                        "Schema regex is invalid"
                 ));
+                return;
             }
-        } catch (PatternSyntaxException ignored) {
+        }
+        // D-H: the check digits are judged after the pattern (a value the pattern refused is not refused twice).
+        if (!schema.checksumHolds(payload)) {
             errors.add(new InputValidationError(
                     fieldPath,
-                    "regex_invalid",
-                    "Schema regex is invalid"
+                    "checksum_invalid",
+                    "Value has wrong check digits (checksum " + schema.getChecksum() + ")"
             ));
         }
     }

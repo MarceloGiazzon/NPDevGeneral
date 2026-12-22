@@ -602,14 +602,16 @@ concept node of `generated-ui-manifest.json`.
   `bootstrap()` calls every registered global's `init` once, right after `NPDevShell.mount`, with
   `appCtx = { manifest, visibleConcepts(), fetchJson, headers, openDetails(conceptName, record) }`. The
   built-in global is the **search palette** (Ctrl+K / Cmd+K, `/` outside an input, or the top-bar
-  button). It needs no server endpoint: for each visible concept that has at least one `filterable`
-  field it calls the concept's own list endpoint with `filter=<q>&page=0&size=5` (debounced 300 ms, at
-  least 2 characters, at most 6 requests in flight, a superseded query is dropped, a 403 or error on one
-  concept just yields no hits there), so permissions and row-level access are exactly the grid's.
-  Each concept's free-text filter is bounded by `ConceptQuery.MAX_LIMIT` (1000 rows scanned per
-  concept), so a hit may be missing in a very large table: refine the query. A concept with no
-  `filterable` field is not searchable, and the server's `filterRows` returns no rows for a non-blank
-  `filter` on such a concept (it used to return the whole table).
+  button). It makes one request, `GET /api/search?q=<q>&limit=5` (also `/api/v1/search`), served by
+  `GlobalSearchController` and `GlobalSearchService` on the server: the search runs once, server side,
+  and goes through the same gateway as a normal list, so read permission, row rules, tenant and field
+  visibility apply. A concept the caller may not read is skipped, and a `sensitive` field is never
+  searched or returned. Only the concept's `filterable` fields are searched, and a concept with none is
+  not searched. The palette is debounced 300 ms and needs at least 2 characters. Apps generated before
+  the endpoint existed (404 or 405 from `/api/search`) fall back to the older per-concept fan-out: one
+  list call per visible concept with a `filterable` field, at most 6 in flight, so permissions are still
+  the grid's. Each concept's free-text match is bounded by `ConceptQuery.MAX_LIMIT` (1000 rows scanned
+  per concept), so a hit may be missing in a very large table: refine the query.
 
 ## Selection tools on a list grid (`ui.selectionTools`)
 

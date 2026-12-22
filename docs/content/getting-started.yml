@@ -83,7 +83,12 @@ sections:
       renames and destructive changes are handled.
 
       `npdev dev` validates first, so a typo prints an error naming the exact path and leaves the
-      running app alone on the last good model — it does not take the app down.
+      running app alone on the last good model — it does not take the app down. A removal or a rename
+      you have not declared is stopped the same way, before anything is rebuilt: it prints what it found,
+      the `renamedFrom` line to add and the `npdev migrate rename` command, and the app keeps serving.
+      (If a rebuild has already started and the new build then fails to boot, `npdev dev` keeps the failed
+      boot's log in `.npdev-dev/app.failed-boot.log` and restarts the previous build from the copy it made
+      aside before the rebuild. Only when that is not possible does it say **the app is DOWN**, and why.)
 
       **Now build something of your own.** `docs/YOUR_FIRST_APP.md` walks a real first app end to
       end, including the two refusals every newcomer meets in week one (renames, and destructive
@@ -153,8 +158,11 @@ sections:
       regenerates the maintainer status reports under `scripts/reports/out/`.
 
       `./npdev init my-app` scaffolds a new app directory (model/config/a real database/README/git
-      history) instead of copying `canonical-demo` by hand -- see `docs/YOUR_FIRST_APP.md`. `./npdev mcp
-      install --client claude-code` (or `claude-desktop`, or `--print`) connects an AI client to NPDev's
+      history) instead of copying `canonical-demo` by hand -- see `docs/YOUR_FIRST_APP.md`. `./npdev init
+      --list` shows the sample apps you can start from instead, and `./npdev init my-app --from
+      dom-helpdesk` scaffolds one of them (its model, its config -- the default seed's when it has none --
+      and the `packs/` it refers to). The "Next:" lines `init` prints work as typed from where you are.
+      `./npdev mcp install --client claude-code` (or `claude-desktop`, or `--print`) connects an AI client to NPDev's
       MCP tools -- see `docs/AUTHORING_WITH_AI.md`.
 - level: 3
   title: Driving NPDev from a program, not a terminal
@@ -183,7 +191,8 @@ sections:
         `Jars source:` line in the human output) says which path was actually taken.
       - **`npdev init my-app --json`** emits one object with `created.directory` (always absolute --
         a calling program has no shared working directory to resolve a relative path against),
-        `created.files`, `gitInitialised`, and `nextCommand`. `gitInitialised` is `false` on a machine
+        `created.files`, `gitInitialised`, `nextCommand`, and `nextSteps` (the commands to run next,
+        spelled to work as typed from where `init` ran). `gitInitialised` is `false` on a machine
         with no git — the scaffold still succeeds and `gitIdentityNotice` carries the sentence explaining
         what is missing.
 

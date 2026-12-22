@@ -26,6 +26,7 @@ import com.npdev.dsl.v1.ast.GuidePageAst;
 import com.npdev.dsl.v1.expr.ComputedExpression;
 import com.npdev.dsl.v1.expr.ValueBehaviorFunctions;
 import com.npdev.dsl.v1.ast.GuidePageGadgetAst;
+import com.npdev.dsl.v1.compiled.BrazilianIdChecksums;
 import com.npdev.dsl.v1.compiled.FieldWidgetDefaults;
 import com.npdev.dsl.v1.compiled.GuidePageDefaults;
 import com.npdev.dsl.v1.ast.PanelActionAst;
@@ -92,6 +93,42 @@ final class FieldValueValidation {
             validateSchemaRegexes(where + "." + property.getKey(), property.getValue(), errors);
         }
         validateSchemaRegexes(where + "[]", schema.getItems(), errors);
+    }
+
+    /**
+     * D-H (2026-12-22): {@code checksum} is a closed vocabulary ({@code cpf}, {@code cnpj}, {@code cpfCnpj}) and
+     * judges a TEXT value, so an unknown rule, or a rule on a schema whose type is not {@code string}, refuses the
+     * model. {@code ownerType} is the already-resolved type of the root schema (the field's type, or the domain
+     * type's base type) used when the schema itself declares none; nested schemas use their own {@code type}.
+     */
+    static void validateSchemaChecksums(String where, SchemaAst schema, String ownerType, List<String> errors) {
+        if (schema == null) {
+            return;
+        }
+        String checksum = schema.getChecksum();
+        if (checksum != null) {
+            if (!BrazilianIdChecksums.isKnown(checksum)) {
+                String closest = BrazilianIdChecksums.VOCABULARY.stream()
+                        .filter(known -> known.equalsIgnoreCase(checksum.trim()))
+                        .findFirst().orElse(null);
+                errors.add(where + ": checksum \"" + checksum + "\" is not a known check-digit rule"
+                        + " -- suggestedFix: " + (closest != null ? "write \"" + closest + "\"" : "use one of "
+                        + BrazilianIdChecksums.VOCABULARY) + " (cpf = 11 digits, cnpj = 14 characters incl. the"
+                        + " alphanumeric form, cpfCnpj = either by length), or drop the checksum key");
+            } else {
+                String effective = hasText(schema.getType()) ? normalize(schema.getType()) : normalize(ownerType);
+                if (!"string".equals(effective)) {
+                    errors.add(where + ": checksum \"" + checksum + "\" checks the digits of a text value, but this"
+                            + " schema's type is " + (effective.isBlank() ? "not declared" : effective)
+                            + " -- suggestedFix: give it the string type (a domain type with baseType string), or drop"
+                            + " the checksum key");
+                }
+            }
+        }
+        for (Map.Entry<String, SchemaAst> property : schema.getProperties().entrySet()) {
+            validateSchemaChecksums(where + "." + property.getKey(), property.getValue(), "", errors);
+        }
+        validateSchemaChecksums(where + "[]", schema.getItems(), "", errors);
     }
 
     static void validateObjectFieldSchema(String entityName, FieldAst field, List<String> errors) {

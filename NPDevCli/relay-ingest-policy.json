@@ -51,7 +51,7 @@
       "concepts", "domainTypes", "capabilities", "events", "flows",
       "queries",
       "roles", "propertyScopes", "properties", "sequences",
-      "functions", "experiences", "screens"
+      "functions", "experiences", "screens", "dataImports"
     ],
     "wholeFileOnly": {
       "conversions": "its elements are identified by id, not name",
@@ -109,7 +109,7 @@
     "fileKeys": ["id", "label", "description", "kind", "records"],
     "recordKeys": ["concept", "alias", "id", "data", "repeatOver", "count"],
     "kinds": ["smart", "raw"],
-    "generators": ["name", "words", "date-range", "decimal-range", "enum-pick", "ref-pick-random"],
+    "generators": ["name", "words", "date-range", "decimal-range", "enum-pick", "ref-pick-random", "cpf", "cnpj", "cnpj-alnum", "cpf-cnpj", "cep", "auto"],
     "maxFileBytes": 200000,
     "maxExpandedRecords": 10000
   },

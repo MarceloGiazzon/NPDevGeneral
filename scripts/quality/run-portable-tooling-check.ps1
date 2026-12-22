@@ -242,9 +242,14 @@ function Get-PythonScannableText {
     }
     if (-not $exe) { return $map }
     try {
-        $raw = & $exe $stripper @Paths 2>$null
-        if ($LASTEXITCODE -ne 0 -or -not $raw) { return @{} }
-        foreach ($entry in ((@($raw) -join "") | ConvertFrom-Json)) { $map[$entry.path] = $entry.text }
+        # In batches: every path in one call passed Windows' 32k command-line limit (2026-12-22, ~470 files), the helper
+        # never started, and the scan silently fell back to raw text and flagged docstrings.
+        for ($start = 0; $start -lt $Paths.Count; $start += 100) {
+            $batch = @($Paths[$start..([Math]::Min($start + 99, $Paths.Count - 1))])
+            $raw = & $exe $stripper @batch 2>$null
+            if ($LASTEXITCODE -ne 0 -or -not $raw) { return @{} }
+            foreach ($entry in ((@($raw) -join "") | ConvertFrom-Json)) { $map[$entry.path] = $entry.text }
+        }
     } catch {
         # FAIL OPEN, NEVER BLIND: an empty map falls back to raw text below, which can only produce a
         # false positive a maintainer investigates -- never a silent green.
@@ -293,6 +298,8 @@ function Get-HardcodedDriveMatches {
         else {
             Get-Content -Raw -LiteralPath $file.FullName
         }
+        # Get-Content -Raw answers nothing for an empty file (a 0-byte crash log stopped the whole scan).
+        if ([string]::IsNullOrEmpty($text)) { continue }
         $regexMatches = [regex]::Matches($text, "(?<![A-Za-z])[A-Za-z]:[\\/]")
         foreach ($match in $regexMatches) {
             $found += [pscustomobject]@{

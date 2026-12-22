@@ -338,6 +338,13 @@
   // load, and showConcept clears that chatter on navigation -- never a real action/error message.
   function announceLoaded(concept) {
     if (state.activeConcept && state.activeConcept !== concept) { return; }
+    // A capped search says so in the live region too: the notice drawn above the grid is a new element, which a
+    // screen reader does not reliably announce, and "loaded." alone would read as "everything is here".
+    const truncation = panelState(concept).listTruncated;
+    if (truncation) {
+      setStatus(listTruncatedText(truncation), false);
+      return;
+    }
     setStatus(platformString("app.status.loaded", "{name} loaded.", { name: concept.displayName }), false);
   }
 
@@ -562,8 +569,16 @@
 
   async function fetchJson(url, options) {
     let response;
+    // `onResponse(response)` is not a fetch option: it lets a caller read a response HEADER (the list endpoint's
+    // X-List-Truncated, see readListTruncation) without this seam returning anything but the body. Taken out before the request.
+    let init = options || {};
+    const onResponse = typeof init.onResponse === "function" ? init.onResponse : null;
+    if (onResponse) {
+      init = Object.assign({}, init);
+      delete init.onResponse;
+    }
     try {
-      response = await fetch(url, options || {});
+      response = await fetch(url, init);
     } catch (networkError) {
       console.warn("Network failure for " + url, networkError);
       // no `status` on purpose: the offline fallbacks (cached list, queued write, cached principal)
@@ -575,6 +590,9 @@
     if (response.ok && window.NPDevShell && window.NPDevShell.invalidateGadgets) {
       const verb = String((options && options.method) || "GET").toUpperCase();
       if (verb !== "GET" && verb !== "HEAD") { window.NPDevShell.invalidateGadgets(); }
+    }
+    if (onResponse) {
+      try { onResponse(response); } catch (ignored) { /* a reader of headers must never break the request */ }
     }
     const contentType = response.headers.get("content-type") || "";
     const payload = contentType.includes("application/json") ? await response.json() : await response.text();
@@ -758,6 +776,8 @@
         columnFilters: {},
         records: [],
         totalElements: 0,
+        // null, or { limit } while the rows come from a free-text search the server capped (readListTruncation).
+        listTruncated: null,
         loading: false,
         formMode: null,
         // R7.4: which model-declared columns the user has hidden from this grid (names, not
@@ -1113,6 +1133,27 @@
     return concept.endpointBase + "?" + params.toString();
   }
 
+  // The list endpoint answers a free-text `filter` over at most ConceptQuery.MAX_LIMIT rows and says so in its response
+  // headers (X-List-Truncated: "true" + X-List-Limit: <cap>, business-concept-crud-controller.mustache). Without reading
+  // them a match beyond the cap is silently missing from the grid and from a filtered export. -> null when the answer is
+  // complete, else { limit } (limit is null when the header is absent or not a positive number).
+  function readListTruncation(response) {
+    const responseHeaders = response && response.headers ? response.headers : null;
+    if (!responseHeaders || String(responseHeaders.get("X-List-Truncated")).toLowerCase() !== "true") {
+      return null;
+    }
+    const limit = Number(responseHeaders.get("X-List-Limit"));
+    return { limit: Number.isFinite(limit) && limit > 0 ? limit : null };
+  }
+
+  // The sentence shown above the grid (and announced) while the rows on screen come from a capped search.
+  function listTruncatedText(truncation) {
+    return truncation && truncation.limit
+      ? platformString("app.list.truncated", "The search only looked at the first {limit} records, so a match further down can be missing. Clear the search and use a filter to see the rest.",
+        { limit: String(truncation.limit) })
+      : platformString("app.list.truncatedNoLimit", "The search only looked at the first records, so a match further down can be missing. Clear the search and use a filter to see the rest.");
+  }
+
   // MOB-1 (M3): no-ops until shell.js is present, so a page without it behaves exactly as before.
   const OFFLINE_NOOP = { setPrincipal: function () {}, restorePrincipal: function () { return null; },
     put: function () { return false; }, get: function () { return null; }, clearAll: function () {},
@@ -1183,13 +1224,17 @@
     renderAfterLoad(concept);
     try {
       const url = listUrl(concept);
+      let truncation = null;
       const payload = await fetchJson(url, {
         method: "GET",
-        headers: headers()
+        headers: headers(),
+        onResponse: function (response) { truncation = readListTruncation(response); }
       });
       shellOffline().put(url, payload);
       panel.staleSince = null;
       panel.offlineEmpty = false;
+      // A capped search is shown as such (renderPanel's list-truncated-notice), never as the whole answer.
+      panel.listTruncated = truncation;
       panel.records = Array.isArray(payload.content) ? payload.content : [];
       panel.totalElements = Number(payload.totalElements || panel.records.length);
       panel.countKnown = true;
@@ -1201,6 +1246,8 @@
       await loadDeleteHints(concept, panel);
     } catch (error) {
       panel.loading = false;
+      // Nothing known about the cap for rows that did not come from a fresh answer (offline copy, refusal).
+      panel.listTruncated = null;
       if (error.status === undefined) {
         // MOB-1 (M3): fetch itself failed (no network), as opposed to the server refusing -- an HTTP
         // error is never papered over with old data.
@@ -1213,7 +1260,7 @@
           panel.staleSince = cached.savedAt;
           panel.offlineEmpty = false;
           setStatus(platformString("app.offline.showingCached", "You are offline - showing {name} as last updated {when}.",
-            { name: concept.displayName, when: new Date(cached.savedAt).toLocaleString((window.NPDevI18n ? window.NPDevI18n.language() : undefined)) }), false);
+            { name: concept.displayName, when: new Date(cached.savedAt).toLocaleString((window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined)) }), false);
         } else {
           panel.records = [];
           panel.totalElements = 0;
@@ -1970,10 +2017,19 @@
       banner.className = "offline-banner";
       banner.setAttribute("role", "status");
       banner.textContent = panel.staleSince
-        ? platformString("app.offline.stale", "Offline - this list is stale. Last updated {when}.", { when: new Date(panel.staleSince).toLocaleString((window.NPDevI18n ? window.NPDevI18n.language() : undefined)) })
+        ? platformString("app.offline.stale", "Offline - this list is stale. Last updated {when}.", { when: new Date(panel.staleSince).toLocaleString((window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined)) })
         : platformString("app.offline.nothingCached", "You are offline and {name} has not been opened on this device yet, so there is nothing to show.",
           { name: concept.displayName });
       section.appendChild(banner);
+    }
+    // The search ran over a capped list (readListTruncation): say so above the grid, for the table, the cards and the
+    // other views alike, and for the export (which asks for the same list). Gone as soon as an answer is complete.
+    if (panel.listTruncated) {
+      const truncatedNotice = document.createElement("div");
+      truncatedNotice.className = "list-truncated-notice";
+      truncatedNotice.setAttribute("role", "status");
+      truncatedNotice.textContent = listTruncatedText(panel.listTruncated);
+      section.appendChild(truncatedNotice);
     }
     appendPendingSyncBanner(section, concept);
 
@@ -2846,8 +2902,8 @@
     const meta = document.createElement("div");
     meta.className = "print-meta";
     meta.textContent = panel.filter
-        ? platformString("app.print.metaFiltered", "Printed {when} — filtered: “{filter}”", { when: new Date().toLocaleString((window.NPDevI18n ? window.NPDevI18n.language() : undefined)), filter: panel.filter })
-        : platformString("app.print.meta", "Printed {when}", { when: new Date().toLocaleString((window.NPDevI18n ? window.NPDevI18n.language() : undefined)) });
+        ? platformString("app.print.metaFiltered", "Printed {when} — filtered: “{filter}”", { when: new Date().toLocaleString((window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined)), filter: panel.filter })
+        : platformString("app.print.meta", "Printed {when}", { when: new Date().toLocaleString((window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined)) });
     header.appendChild(meta);
     doc.appendChild(header);
 
@@ -4415,7 +4471,7 @@
   }
 
   function localeListText(items) {
-    const language = window.NPDevI18n ? window.NPDevI18n.language() : undefined;
+    const language = window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined;
     try {
       if (typeof Intl !== "undefined" && typeof Intl.ListFormat === "function") {
         return new Intl.ListFormat(language, { style: "long", type: "conjunction" }).format(items);
@@ -5360,7 +5416,7 @@
     const options = { year: "numeric", month: "2-digit", day: "2-digit" };
     if (!dateOnly && field.type === "datetime") { options.hour = "2-digit"; options.minute = "2-digit"; }
     try {
-      const language = window.NPDevI18n ? window.NPDevI18n.language() : undefined;
+      const language = window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined;
       return new Intl.DateTimeFormat(language, options).format(parsed);
     } catch (e) {
       return null;
@@ -5380,7 +5436,7 @@
     const options = { maximumFractionDigits: 10, useGrouping: field.id !== true && Math.abs(number) >= 10000 };
     if (field.widget === "currency") { options.minimumFractionDigits = 2; options.maximumFractionDigits = 2; }
     try {
-      const language = window.NPDevI18n ? window.NPDevI18n.language() : undefined;
+      const language = window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined;
       return new Intl.NumberFormat(language, options).format(number);
     } catch (e) {
       return String(number);
@@ -5706,7 +5762,7 @@
   // CARVE-1 modules: begin (generated block; edit via views/*.js)
   const { loadStore, renderStorePanel, loadBoxView, renderBoxViewPanel, loadPromotion, renderPromotionPanel } = NPDevViews.module("adminPanels", { BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, notify, openModal, render, renderReadFailure, sectionId, setStatus, state, text, textCell, visibleConcepts });
   const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution });
-  const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, reloadAfterMutation, setStatus, text, visibleFields });
+  const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, readListTruncation, reloadAfterMutation, setStatus, text, visibleFields });
   const { loadDataImportCatalog, dataImportsFor, openDataImportsDialog } = NPDevViews.module("dataImports", { button, fetchJson, headers, notify, openModal, reloadAfterMutation, onCatalogLoaded: function () { render(); } });
   const { createInput, createReferenceCombobox, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fetchReferenceOptionRows, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, referenceOptionsTruncatedText, renderReadFailure, setStatus, state, text, whereExpression });
   const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });

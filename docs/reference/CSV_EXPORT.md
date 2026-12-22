@@ -18,8 +18,45 @@ applied in the CSV writer, in the Excel writer, and in the server-side `CsvCells
 
 ## CSV
 
-RFC 4180: a value containing a comma, quote or newline is quoted (inner quotes doubled); `null`
-becomes an empty field.
+RFC 4180 with the **delimiter and the number format of the person's locale**, so the file opens in
+Excel without the "everything in one column" and "ção" problems:
+
+- **Locale.** The UI locale is `NPDevI18n.tag()` (the language in force with its region, for example
+  `pt-BR`). When the i18n runtime or `tag()` is missing the standard format below is used.
+- **Delimiter.** The decimal separator is read from `new Intl.NumberFormat(tag).formatToParts(1.5)`,
+  never from a country list. When it is a comma (pt-BR, es-AR, es-UY, es-CL, de, fr, it, nl, ru ...)
+  the delimiter is `;`; otherwise (en-US, en-GB, es-MX, ja, zh, de-CH ...) it stays `,`.
+- **BOM.** The file always starts with a UTF-8 BOM (`U+FEFF`), in every locale. Excel needs it to read
+  accents as UTF-8; the import ignores it. This holds for **Export CSV**, **Download selected** and the
+  import **Download template**.
+- **Numbers.** Only when the decimal separator is a comma, number columns (`int`, `integer`, `long`,
+  `decimal`, and the legacy `number`/`money`/`double`/`float`/`short`/`byte`; never an `id` field) are
+  written with a decimal comma and **no thousands grouping**: `1234.5` becomes `1234,5`. Text, ids,
+  codes, booleans and dates are written as stored (dates stay ISO `2026-12-21`). A value that is not a
+  plain decimal (for example `1e-7`) is left as it is.
+- **Quoting.** A value containing the delimiter, a quote or a newline is quoted (inner quotes doubled);
+  `null` becomes an empty field. Header labels containing `,` or `;` are quoted in both formats.
+  A number cell is never quoted for its comma.
+
+**Export Excel** (below) is typed and ignores all of this. There is no per-export switch: a person who
+needs the comma format regardless of region uses Export Excel, or opens the file with Excel's text
+import. (`buildCsv(columns, rows, {delimiter, decimal})` takes an override for code that needs one.)
+
+### Importing CSV
+
+**Import CSV** accepts both formats. The delimiter is detected from the header line, not from the
+locale: the candidate (`,` or `;`) that occurs more often **outside quotes** wins, `,` wins a tie. So a
+file exported by a pt-BR user imports for a US user, and the reverse.
+
+- A `,` file is imported exactly as before: nothing in it is rewritten.
+- In a `;` file a decimal comma in a **number field** of the target concept is read back as a dot before
+  the value reaches the preview and the commit: `1234,5` becomes `1234.5`, and `1.234,56` (a sheet that
+  showed thousands) becomes `1234.56`. A text field keeps its comma. A number without a comma (`1.234`)
+  is left as written. Without this, `parseFloat("1234,5")` would silently give `1234`.
+- A file the app exported imports back to the same values. The leading `'` guard on a formula-looking
+  cell is removed on the way in, as before.
+- Excel's own "CSV (Comma delimited)" save is **not** UTF-8 (it writes the Windows code page), so its
+  accents come in garbled; save as **CSV UTF-8** instead.
 
 ## Excel (.xlsx)
 
@@ -53,6 +90,9 @@ written. Column order is `id` first, then the stored columns.
 - `ConceptQueryControllerTest.csvRowQuotesOnlyValuesThatNeedIt` and
   `ConceptQueryControllerExportCsvVolumeTest` cover the server endpoint (quoting; 100k rows in 100
   bounded queries).
+- `NPDevGenerator/generator/src/test/js/csv-io-locale.test.cjs` (run by `BusinessUiEmitterCsvLocaleTest`
+  against the emitted `csv-io.js`) covers the locale delimiter and decimal, the BOM, the number rule,
+  both-delimiter import and the export-then-import round trip.
 - `BusinessUiEmitterXlsxTest` checks the helper is emitted, loaded before `app.js`, wired into the grid,
   and that the writer produces a valid zip with accents intact, formulas neutralised and numbers
   numeric.

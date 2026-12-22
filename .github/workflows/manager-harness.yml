@@ -125,6 +125,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Build the Manager
         working-directory: NPDevManager

@@ -111,6 +111,8 @@ final class DomainTypeValidation {
             validateDomainTypeValidationSchema(domainType, errors);
             FieldValueValidation.validateSchemaRegexes(
                     "Domain type " + domainType.getName() + " validation", domainType.getValidationSchema(), errors);
+            FieldValueValidation.validateSchemaChecksums(
+                    "Domain type " + domainType.getName() + " validation", domainType.getValidationSchema(), baseType, errors);
             validateDomainTypeExamples(domainType, errors);
             validateDomainTypeNormalization(domainType, errors);
             byLower.put(key, domainType);

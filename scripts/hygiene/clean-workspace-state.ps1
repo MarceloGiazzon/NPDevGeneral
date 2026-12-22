@@ -140,7 +140,7 @@ if (-not $OnlyIdeMetadata) {
         if ($dir.FullName -like "*\.git\*" -or $dir.FullName -like "*\.npdev-gradle\*") {
             continue
         }
-        # __pycache__: the checkers and unit tests write it under scripts/, where every file counts toward the 500-file slimness limit
+        # __pycache__: the checkers and unit tests write it under scripts/, where every file counts toward the 550-file slimness limit
         # (Test-WorkspaceSlimness.ps1); 46 .pyc files once pushed scripts/ to 512 and blocked the pre-commit hook after a clean.
         if ($dir.Name -in @(".gradle", "build", "target", "dist", "coverage", "node_modules", "RunOutput", "bin", "__pycache__")) {
             Add-CleanupTarget -Targets $targets -PathValue $dir.FullName -Category "named-dir"

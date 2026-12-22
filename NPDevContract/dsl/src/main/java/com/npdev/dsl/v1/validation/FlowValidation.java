@@ -234,6 +234,8 @@ final class FlowValidation {
             validateFlowSchedule(flow, errors);
             validateFlowTrigger(flow, eventNames, webhookSources, errors);
             validateRunAsSystemIsNotPublic(flow, errors);
+            FieldValueValidation.validateSchemaChecksums("Flow " + flow.getName() + " inputSchema", flow.getInputSchema(), "", errors);
+            FieldValueValidation.validateSchemaChecksums("Flow " + flow.getName() + " outputSchema", flow.getOutputSchema(), "", errors);
 
             // FORM P3-T5c: the flow's concept is optional; without one the flow has no invariant references of its own.
             Set<String> conceptInvariantRefs = new HashSet<>();

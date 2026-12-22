@@ -118,6 +118,49 @@ class HostDeploySuccessTest(unittest.TestCase):
                 self.assertIn("    plan: free", lines)
                 self.assertNotIn("starter", "\n".join(lines))
 
+    def test_every_manifest_names_the_mfa_key_as_a_blank_secret_and_its_example_says_make_it_once(self):
+        # The encryption key of authenticator-app secrets: never baked into a manifest (the person makes it), but
+        # present in every one so a host that asks for values asks for it, and the .env example says what it is.
+        why = npdev_host.MFA_SECRET_KEY_WHY
+        for target_id, engine, manifest in (("render-neon", "Postgres", "render.yaml"),
+                                            ("render-h2", "H2Server", "render.yaml"),
+                                            ("koyeb-tidb", "MySQL", "koyeb.yaml")):
+            with self.subTest(target=target_id), tempfile.TemporaryDirectory() as tmp:
+                app_dir = _generated_app(tmp, engine=engine)
+                npdev_host.write_definition(app_dir, {
+                    "schemaVersion": "npdev-host-definition.v1", "rung": 3, "target": target_id,
+                    "reachableBy": {"kind": "platform-edge"},
+                })
+                buffer = io.StringIO()
+                with redirect_stdout(buffer):
+                    self.assertEqual(npdev_cli.main(["host", "deploy", "--app", str(app_dir), "--json"]), 0)
+                entry = json.loads(buffer.getvalue())["requiredEnv"]["NPDEV_AUTH_MFA_SECRET_KEY"]
+                self.assertEqual((entry["source"], entry["value"], entry["why"]), ("you", None, why))
+
+                text = (app_dir / manifest).read_text(encoding="utf-8")
+                if manifest == "render.yaml":
+                    self.assertIn("        - key: NPDEV_AUTH_MFA_SECRET_KEY\n          sync: false\n", text)  # Render asks
+                else:
+                    self.assertIn('      - name: NPDEV_AUTH_MFA_SECRET_KEY\n        value: ""\n', text)  # to fill in
+                self.assertNotRegex(text, r"[A-Za-z0-9+/]{43}=", "a manifest must never carry a key value")
+
+                lines = (app_dir / f".env.{target_id}.example").read_text(encoding="utf-8").splitlines()
+                at = lines.index("NPDEV_AUTH_MFA_SECRET_KEY=")
+                self.assertEqual(lines[at - 1], "# " + why)
+                self.assertIn("ONCE", lines[at - 1])
+
+    def test_a_plan_nobody_can_reach_gets_no_mfa_line_in_its_manifest_either(self):
+        plan = {
+            "schemaVersion": "npdev-host-plan.v1", "appId": "myapp", "rung": 3, "target": "render-neon",
+            "runsOn": {"kind": "platform", "port": 8080, "portFromEnv": "PORT"},
+            "dataLivesOn": {"kind": "managed", "engine": "Postgres", "survivesRestart": True,
+                            "survivesThisMachineDying": True},
+            "reachableBy": {"kind": "nobody"}, "authMode": "apikey",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            npdev_host.write_deployment_manifests(Path(tmp), plan)
+            self.assertNotIn("NPDEV_AUTH_MFA_SECRET_KEY", (Path(tmp) / "render.yaml").read_text(encoding="utf-8"))
+
     def test_render_plan_comes_from_the_targets_json_not_from_a_literal(self):
         target = dict(npdev_host._target_by_id("render-neon"))
         self.assertEqual(target.get("renderPlan"), "free")

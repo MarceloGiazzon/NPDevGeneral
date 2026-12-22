@@ -62,7 +62,7 @@
       item.className = "history-entry";
       var head = document.createElement("div");
       head.className = "history-head";
-      head.textContent = new Date(row.timestampMs).toLocaleString(NPDevI18n.language()) + " · " + (row.actorId || NPDevI18n.t("views.history.systemActor", "system"))
+      head.textContent = new Date(row.timestampMs).toLocaleString(NPDevI18n.tag()) + " · " + (row.actorId || NPDevI18n.t("views.history.systemActor", "system"))
         + " · " + actionLabel(row.action) + (row.outcome && row.outcome !== "ALLOW" ? " (" + row.outcome + ")" : "");
       item.appendChild(head);
       var changes = parseChanges(row.meta).filter(function (c) { return c.field !== "version"; });

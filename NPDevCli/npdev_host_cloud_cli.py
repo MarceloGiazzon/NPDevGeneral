@@ -21,11 +21,13 @@ from typing import Any, Callable
 import npdev_host
 import npdev_host_cloud as cloud
 import npdev_host_cloud_deploy as flow
+import npdev_vps
 
 TOKEN_ENV = {"render": "NPDEV_RENDER_API_KEY", "neon": "NPDEV_NEON_API_KEY", "github": "NPDEV_GITHUB_TOKEN"}
 BASE_ENV = {"render": "NPDEV_RENDER_API_URL", "neon": "NPDEV_NEON_API_URL", "github": "NPDEV_GITHUB_API_URL"}   # a fake server in the tests
 TARGET = "render-neon"
 KEYS_FILE = "host-cloud-keys.env"
+MFA_KEY_NAME = "NPDEV_CLOUD_MFA_SECRET_KEY"   # in KEYS_FILE; the service gets it as NPDEV_AUTH_MFA_SECRET_KEY
 DATABASE_VARS = ("SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD")   # filled from Neon, not by the person
 ACTIONS = ("deploy", "status", "suspend", "resume", "destroy")
 
@@ -88,8 +90,12 @@ def _fresh_key() -> str:
 
 
 def cloud_keys(app_dir: Path) -> dict[str, str]:
-    """The login key and the superuser key of the CLOUD copy. Made once into secrets/host-cloud-keys.env (git-ignored, never exported),
-    and reused later, so a destroy + deploy gives back the same login."""
+    """The login key, the superuser key and the MFA encryption key of the CLOUD copy. Made once into secrets/host-cloud-keys.env
+    (git-ignored, never exported), and reused later, so a destroy + deploy gives back the same login and the same MFA key.
+
+    Each key is judged on its own: a file written before the MFA key existed keeps its login keys (they are what the running
+    service has) and only gains the MFA key; a stored MFA key is never replaced unless it is not 32 bytes of base64, which the
+    app could not have booted with."""
     path = Path(app_dir) / "secrets" / KEYS_FILE
     found: dict[str, str] = {}
     if path.is_file():
@@ -97,23 +103,31 @@ def cloud_keys(app_dir: Path) -> dict[str, str]:
             name, _, value = line.partition("=")
             if value.strip():
                 found[name.strip()] = value.strip()
+    changed = False
     if "NPDEV_CLOUD_LOGIN_KEY" not in found or "NPDEV_CLOUD_SUPERUSER_KEY" not in found:
-        found = {"NPDEV_CLOUD_LOGIN_KEY": _fresh_key(), "NPDEV_CLOUD_SUPERUSER_KEY": _fresh_key()}
+        found["NPDEV_CLOUD_LOGIN_KEY"], found["NPDEV_CLOUD_SUPERUSER_KEY"] = _fresh_key(), _fresh_key()
+        changed = True
+    if not npdev_vps.is_mfa_secret_key(found.get(MFA_KEY_NAME, "")):
+        found[MFA_KEY_NAME] = npdev_vps.fresh_mfa_secret_key()
+        changed = True
+    if changed:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes("".join(f"{k}={v}\n" for k, v in found.items()).encode("utf-8"))
         try:
             os.chmod(path, 0o600)
         except OSError:
             pass
-    return {"login": found["NPDEV_CLOUD_LOGIN_KEY"], "superuser": found["NPDEV_CLOUD_SUPERUSER_KEY"], "file": str(path)}
+    return {"login": found["NPDEV_CLOUD_LOGIN_KEY"], "superuser": found["NPDEV_CLOUD_SUPERUSER_KEY"], "mfa": found[MFA_KEY_NAME], "file": str(path)}
 
 
 def app_env(app_dir: Path, plan: dict, keys: dict[str, str]) -> dict[str, str]:
-    """The variables the service gets besides the database ones: what NPDev already resolved, plus the two login keys."""
+    """The variables the service gets besides the database ones: what NPDev already resolved, plus the two login keys and the
+    MFA encryption key (Render keeps the service's variables across redeploys, so this key is sent when the service is created)."""
     required = plan.get("requiredEnv") or npdev_host.required_env(plan)
     env = {name: info["value"] for name, info in required.items() if info.get("source") == "npdev" and info.get("value") is not None}
     env["NPDEV_AUTH_APIKEYS"] = f"{keys['login']}=dev:developer:admin"
     env["NPDEV_SUPERUSER_BOOTSTRAPKEYHASH"] = hashlib.sha256(keys["superuser"].encode("utf-8")).hexdigest()
+    env[npdev_vps.MFA_ENV] = keys["mfa"]
     unknown = sorted(n for n, info in required.items() if info.get("source") == "you" and n not in env and n not in DATABASE_VARS)
     if unknown:
         raise flow.Refusal("NEEDS_ENV", f"the app needs variables NPDev cannot fill in by itself: {', '.join(unknown)}", names=unknown)
@@ -228,7 +242,7 @@ def _deploy(args: Any, app_dir: Path, health: Callable, remote_checks: Callable,
     if getattr(args, "dry_run", False):                   # no network, nothing written
         required = plan.get("requiredEnv") or npdev_host.required_env(plan)
         return {"dryRun": True, **flow.plan(app_dir, app_id, code, owner_id=owner), "export": str(out_dir),
-                "env": sorted({*required, "NPDEV_AUTH_APIKEYS", "NPDEV_SUPERUSER_BOOTSTRAPKEYHASH"})}
+                "env": sorted({*required, "NPDEV_AUTH_APIKEYS", "NPDEV_SUPERUSER_BOOTSTRAPKEYHASH", npdev_vps.MFA_ENV})}
 
     render, neon = _render(), _neon()
     github = _github(needed=code.path == "B")
@@ -247,6 +261,13 @@ def _deploy(args: Any, app_dir: Path, health: Callable, remote_checks: Callable,
         result["checks"] = {"counts": _counts(findings), "toFix": [f for f in findings if f.get("status") == "fix"]}
     result["keysFile"] = keys["file"]
     result["loginHint"] = f"your login key is in {keys['file']} (NPDEV_CLOUD_LOGIN_KEY)"
+    sent = ((flow.read_state(app_dir) or {}).get("render") or {}).get("envKeys") or []
+    if npdev_vps.MFA_ENV in sent:
+        result["mfaKeyHint"] = (f"the key that encrypts two-step sign-in secrets is in the same file ({MFA_KEY_NAME}); keep it, "
+                                "a new one cannot read the old secrets")
+    else:            # a service made before NPDev sent this key (an update sends no variables) still stores those secrets in clear
+        result["mfaKeyHint"] = (f"this service was made before NPDev set the two-step sign-in key and its variables were not touched: "
+                                f"add {npdev_vps.MFA_ENV} to it on Render (the value is {MFA_KEY_NAME} in the same file)")
     return result
 
 
@@ -266,5 +287,7 @@ def _print_text(action: str, result: dict) -> None:
     elif action == "deploy":
         print(f"{'Live' if result['healthy'] else 'Deployed, not answering yet'}: {result['url']}")
         print(result["loginHint"])
+        if result.get("mfaKeyHint"):
+            print(result["mfaKeyHint"])
     else:
         print(json.dumps(result, indent=2))

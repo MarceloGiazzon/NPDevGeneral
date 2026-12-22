@@ -25,6 +25,8 @@
   "app.error.server": "The server had a problem. Try again.",
   "app.list.loadFailed": "Could not load {name}: {reason}",
   "app.list.retry": "Try again",
+  "app.list.truncated": "The search only looked at the first {limit} records, so a match further down can be missing. Clear the search and use a filter to see the rest.",
+  "app.list.truncatedNoLimit": "The search only looked at the first records, so a match further down can be missing. Clear the search and use a filter to see the rest.",
   "app.error.requestFailed": "Request failed (HTTP {status}).",
   "app.views.table": "Table",
   "app.batch.updateRefused": "Update refused.",

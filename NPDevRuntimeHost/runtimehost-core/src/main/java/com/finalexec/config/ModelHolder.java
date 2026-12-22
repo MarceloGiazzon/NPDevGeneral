@@ -41,6 +41,17 @@ public class ModelHolder {
 
     public ModelHolder(CompiledModel initialModel) {
         current.set(initialModel);
+        applyAppZone(initialModel);
+    }
+
+    /**
+     * S-3: the app's time zone ({@code admin.timeZone}, UTC when the model declares none) is set once here, on boot
+     * and again on every hot swap, so {@code today()}, {@code isToday} and every other runtime clock read one zone. The
+     * holder is the one place every runtime model passes through (see the class comment).
+     */
+    private static void applyAppZone(CompiledModel model) {
+        com.npdev.dsl.v1.expr.DateFunctions.setAppZone(
+                model == null || model.getSettings() == null ? null : model.getSettings().zoneId());
     }
 
     public CompiledModel get() {
@@ -83,6 +94,7 @@ public class ModelHolder {
         lock.writeLock().lock();
         try {
             CompiledModel previous = current.getAndSet(newModel);
+            applyAppZone(newModel);
             for (ModelReloadListener listener : listeners) {
                 listener.onModelSwapped(previous, newModel);
             }

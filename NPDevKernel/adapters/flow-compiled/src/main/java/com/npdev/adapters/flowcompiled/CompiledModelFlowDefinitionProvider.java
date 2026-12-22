@@ -582,7 +582,8 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
                 compiledSchema.getMaxLength(),
                 compiledSchema.getMin(),
                 compiledSchema.getMax(),
-                compiledSchema.getRegex()
+                compiledSchema.getRegex(),
+                compiledSchema.getChecksum()
         );
     }
 }

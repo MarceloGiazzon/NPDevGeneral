@@ -54,6 +54,12 @@ class GeneratedCrudRuntimeSupportNestedSchemaConstraintsTest {
                 3, 16, null, null, null, null, null, null, null, null, null, "^[A-Z0-9-]+$");
     }
 
+    /** CompanyTaxId as in dsl-conformance-max: trim + alphanumericOnly + uppercase, then the CNPJ check digits (D-H). */
+    private static CompiledSchema companyTaxIdSchema() {
+        return new CompiledSchema("string", Map.of(), null, List.of(), List.of(), null, null, null, "",
+                14, 14, null, null, null, null, null, null, null, null, null, "^[0-9A-Z]{12}[0-9]{2}$", "cnpj");
+    }
+
     private static GeneratedCrudRuntimeSupport support() {
         Map<String, CompiledSchema> memberProps = new LinkedHashMap<>();
         memberProps.put("memberCode", scalarSchema("string", null, null, null, null));
@@ -70,10 +76,14 @@ class GeneratedCrudRuntimeSupportNestedSchemaConstraintsTest {
                 field("plain", "array", arraySchema(scalarSchema("string", null, null, null, null), null, null,
                         null, null, "deny")),
                 field("profile", "object", objectSchema(profileProps, List.of())),
-                field("code", "string", shortCodeSchema(), "ShortCode")));
+                field("code", "string", shortCodeSchema(), "ShortCode"),
+                field("supplierCnpj", "string", companyTaxIdSchema(), "CompanyTaxId")));
         CompiledDomainType shortCode = new CompiledDomainType("ShortCode", "string", "String", shortCodeSchema(),
                 List.of("trim", "uppercase"), null, List.of(), null);
-        CompiledModel model = new CompiledModel("demo", "1.0.0", "v1", Map.of("Thing", thing), List.of(shortCode),
+        CompiledDomainType companyTaxId = new CompiledDomainType("CompanyTaxId", "string", "String", companyTaxIdSchema(),
+                List.of("trim", "alphanumericOnly", "uppercase"), null, List.of(), null);
+        CompiledModel model = new CompiledModel("demo", "1.0.0", "v1", Map.of("Thing", thing),
+                List.of(shortCode, companyTaxId),
                 List.of(), List.of(), List.of(), List.of());
         InvariantEngine noInvariants = new InvariantEngine() {
             @Override
@@ -148,6 +158,32 @@ class GeneratedCrudRuntimeSupportNestedSchemaConstraintsTest {
 
         assertRefused("code", "a!", "code", "minLength 3");
         assertRefused("code", "ab!", "code", "pattern");
+    }
+
+    @Test
+    void aFormattedCnpjIsNormalizedOnCreateThenCheckedAndStoredWithoutPunctuation() {
+        Map<String, Object> created = support()
+                .buildCreateInvariantPayload("Thing", Map.of("supplierCnpj", " 11.222.333/0001-81 "));
+        assertEquals("11222333000181", created.get("supplierCnpj"));
+        assertTrue(validate("supplierCnpj", "11.222.333/0001-81").isEmpty(), "length, pattern and digits see the normalized value");
+
+        CnpjRecord record = new CnpjRecord();
+        support().applyCreateFields("Thing", Map.of("supplierCnpj", "11.222.333/0001-81"), record);
+        assertEquals("11222333000181", record.getSupplierCnpj());
+
+        assertRefused("supplierCnpj", "11.222.333/0001-80", "supplierCnpj", "wrong check digits (checksum cnpj)");
+    }
+
+    private static final class CnpjRecord {
+        private String supplierCnpj;
+
+        public String getSupplierCnpj() {
+            return supplierCnpj;
+        }
+
+        public void setSupplierCnpj(String supplierCnpj) {
+            this.supplierCnpj = supplierCnpj;
+        }
     }
 
     @Test

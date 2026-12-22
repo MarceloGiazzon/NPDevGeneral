@@ -1,5 +1,5 @@
 {
-  "$schema": "..\\..\\..\\NPDevContract\\schemas\\model.schema.json",
+  "$schema": "../../../NPDevContract/schemas/model.schema.json",
   "namespace": "sample.domsales",
   "dslVersion": "3.0.0",
   "version": "1.0",

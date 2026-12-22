@@ -321,16 +321,8 @@ public class PasswordResetController {
         return DefaultTenant.orDefault(tenantId);
     }
 
-    /** REG-21: best-effort client IP for rate limiting (X-Forwarded-For first hop, else socket peer). */
+    /** REG-21: best-effort client IP for rate limiting (right-most X-Forwarded-For entry, else socket peer; see {@link ClientAddress}). */
     private static String clientIp(jakarta.servlet.http.HttpServletRequest request) {
-        if (request == null) {
-            return null;
-        }
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            int comma = forwarded.indexOf(',');
-            return (comma >= 0 ? forwarded.substring(0, comma) : forwarded).trim();
-        }
-        return request.getRemoteAddr();
+        return ClientAddress.of(request);
     }
 }

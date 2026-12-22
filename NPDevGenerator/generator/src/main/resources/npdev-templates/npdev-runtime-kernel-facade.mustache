@@ -586,6 +586,9 @@ public class KernelFacade {
         if (schema.getRegex() != null) {
             out.put("regex", schema.getRegex());
         }
+        if (schema.getChecksum() != null) {
+            out.put("checksum", schema.getChecksum());
+        }
         if (!schema.getProperties().isEmpty()) {
             Map<String, Object> properties = new LinkedHashMap<>();
             for (Map.Entry<String, CompiledSchema> entry : schema.getProperties().entrySet()) {

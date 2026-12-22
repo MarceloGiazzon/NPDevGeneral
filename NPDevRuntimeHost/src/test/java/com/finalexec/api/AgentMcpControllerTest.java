@@ -491,6 +491,93 @@ class AgentMcpControllerTest {
         }
     }
 
+    // ---- tool annotations (title + read/write hints) ----------------------------------------------------------
+
+    /** tools/list: every tool repeats its title in annotations; readers are readOnly, the one writer here is not. */
+    @Test
+    void everyListedToolCarriesItsTitleAndTheReadOrWriteHints() throws Exception {
+        JsonNode tools = rpc(controller(MODEL, "Staff"), request(), "tools/list", null).at("/result/tools");
+        assertTrue(tools.size() >= 4, tools.toString());
+        Map<String, JsonNode> byName = new java.util.LinkedHashMap<>();
+        tools.forEach(tool -> byName.put(tool.path("name").asText(), tool));
+
+        tools.forEach(tool -> assertEquals(tool.path("title").asText(), tool.at("/annotations/title").asText(), tool.toString()));
+        for (String reader : List.of("list_Pigment", "get_Pigment", "list_StockEntry")) {
+            JsonNode annotations = byName.get(reader).path("annotations");
+            assertTrue(annotations.path("readOnlyHint").asBoolean(), reader);
+            assertFalse(annotations.path("openWorldHint").asBoolean(true), reader + ": a data tool never reaches outside the app");
+            assertFalse(annotations.has("destructiveHint"), reader + ": meaningless for a reader, so not sent");
+            assertFalse(annotations.has("idempotentHint"), reader);
+        }
+        JsonNode update = byName.get("update_StockEntry").path("annotations");
+        assertTrue(update.has("readOnlyHint") && !update.get("readOnlyHint").asBoolean(), update.toString());
+        assertTrue(update.path("destructiveHint").asBoolean(), "an update overwrites existing values");
+        assertTrue(update.path("idempotentHint").asBoolean(), "the same update again leaves the same data");
+        assertFalse(update.path("openWorldHint").asBoolean(true));
+    }
+
+    /** The catalog's own {@code write} flag and the annotation never disagree, for every tool of a richer model. */
+    @Test
+    void readOnlyHintIsExactlyTheCatalogsNotWrite() throws Exception {
+        for (String model : List.of(MODEL, surfaces(false, null), surfaces(true, null))) {
+            Map<String, Boolean> writes = new java.util.LinkedHashMap<>();
+            AgentToolCatalog.toolsFor(compile(model), Set.of("Staff", "Dispatcher"))
+                    .forEach(tool -> writes.put(tool.name(), tool.write()));
+            JsonNode tools = rpc(controller(model, "Staff", "Dispatcher"), request(), "tools/list", null).at("/result/tools");
+
+            assertEquals(writes.size(), tools.size(), "the list and the catalog offer the same tools");
+            tools.forEach(tool -> {
+                String name = tool.path("name").asText();
+                assertEquals(!writes.get(name), tool.at("/annotations/readOnlyHint").asBoolean(), name);
+            });
+        }
+        JsonNode tools = rpc(controller(surfaces(false, null), "Dispatcher"), request(), "tools/list", null).at("/result/tools");
+        Map<String, JsonNode> byName = new java.util.LinkedHashMap<>();
+        tools.forEach(tool -> byName.put(tool.path("name").asText(), tool.path("annotations")));
+        for (String reader : List.of("get_dashboard_dispatch_board", "list_my_tasks", "get_task")) {
+            assertTrue(byName.get(reader).path("readOnlyHint").asBoolean(), reader);
+        }
+        JsonNode complete = byName.get("complete_task");
+        assertFalse(complete.path("readOnlyHint").asBoolean(true));
+        assertTrue(complete.path("destructiveHint").asBoolean());
+        assertFalse(complete.path("idempotentHint").asBoolean(true));
+        assertTrue(complete.path("openWorldHint").asBoolean(), "completing a task resumes a flow, which may call outside");
+    }
+
+    private static AgentToolCatalog.AgentTool syntheticTool(AgentToolCatalog.Kind kind, String operation, boolean write) {
+        return new AgentToolCatalog.AgentTool("t", "Title", "d", Map.of("type", "object"), kind, "C", "r", operation,
+                kind == AgentToolCatalog.Kind.FLOW ? "F" : null, write, false, List.of());
+    }
+
+    /** Every operation the catalog can produce, mapped by {@code annotationsFor} alone. */
+    @Test
+    void annotationsForMapsEveryOperationTheCatalogProduces() {
+        Map<String, Object> reader = Map.of("title", "Title", "readOnlyHint", true, "openWorldHint", false);
+        assertEquals(reader, AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.CONCEPT, "list", false)));
+        assertEquals(reader, AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.CONCEPT, "get", false)));
+        assertEquals(reader, AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.AGGREGATE, "get", false)));
+        assertEquals(reader, AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.DASHBOARD, "get", false)));
+        assertEquals(reader, AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.TASKS, "list", false)));
+
+        assertEquals(writer(false, false, false),
+                AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.CONCEPT, "create", true)));
+        assertEquals(writer(true, true, false),
+                AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.CONCEPT, "update", true)));
+        assertEquals(writer(true, true, false),
+                AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.CONCEPT, "delete", true)));
+        assertEquals(writer(true, false, false),
+                AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.AGGREGATE, "save", true)));
+        assertEquals(writer(true, false, true),
+                AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.FLOW, "run", true)));
+        assertEquals(writer(true, false, true),
+                AgentMcpController.annotationsFor(syntheticTool(AgentToolCatalog.Kind.TASKS, "complete", true)));
+    }
+
+    private static Map<String, Object> writer(boolean destructive, boolean idempotent, boolean openWorld) {
+        return Map.of("title", "Title", "readOnlyHint", false, "destructiveHint", destructive,
+                "idempotentHint", idempotent, "openWorldHint", openWorld);
+    }
+
     private static List<String> toolNames(JsonNode response) {
         List<String> names = new ArrayList<>();
         response.at("/result/tools").forEach(tool -> names.add(tool.path("name").asText()));

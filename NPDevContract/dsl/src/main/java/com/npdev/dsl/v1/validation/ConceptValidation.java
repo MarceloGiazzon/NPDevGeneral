@@ -188,6 +188,8 @@ final class ConceptValidation {
                 }
                 FieldValueValidation.validateSchemaRegexes(
                         "Entity " + e.getName() + " field " + f.getName(), f.getSchema(), errors);
+                FieldValueValidation.validateSchemaChecksums(
+                        "Entity " + e.getName() + " field " + f.getName(), f.getSchema(), normalizedType, errors);
                 if ("object".equals(normalizedType)) {
                     validateObjectFieldSchema(e.getName(), f, errors);
                 } else if ("array".equals(normalizedType)) {

@@ -6,6 +6,62 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-22 - a schema can check CPF and CNPJ check digits, and a normalizer keeps letters
+
+The new schema key `checksum` (`cpf`, `cnpj` or `cpfCnpj`) refuses a value whose check digits are wrong, after normalization and `regex`; `cnpj` accepts the alphanumeric format too. An empty value is not checked, and seed files are not checked yet. The new normalizer `alphanumericOnly` strips punctuation and keeps letters, where `digitsOnly` would delete them. Nothing changes for a model that uses neither.
+
+## 2026-12-22 - an app declares its time zone, and schedule crons run in UTC when it does not
+
+The new key `experiences[name=admin].admin.timeZone` takes an IANA region id (`America/Sao_Paulo`) or `UTC`; offsets such as `-03:00` are refused. It sets the calendar day that `today()` and `isToday()` read, on the server and in the browser, and the zone that every `schedule.cron` is evaluated in. The default is `UTC`. A model that declares no zone now runs its crons in UTC, not in the server's own default zone: declare the zone to keep a schedule at local time. `addDays`, `daysBetween` and the date buckets of aggregates do not use it yet.
+
+## 2026-12-22 - `npdev dev` refuses an undeclared rename or a removal before it builds, and says when the app is DOWN
+
+Against a running app, an edit the live classifier rates `MANUAL_REVIEW` (a removal, or a rename without `renamedFrom`) now ends the cycle with phase `REFUSED` before generate, build or any database work: the app keeps serving the previous model and the output names the `renamedFrom` line to add and the `npdev migrate rename` command. A refused boot prints its refusal block, keeps the first failed log as `.npdev-dev/app.failed-boot.log`, and prints `the app is DOWN` whenever nothing is serving (the old "restoring the previous build" re-ran the same overwritten jar). JSON output gains the `refused` and `down` events.
+
+## 2026-12-22 - seed files gain Brazilian identifier generators
+
+`SeedDataService` resolves `$gen:cpf`, `$gen:cnpj`, `$gen:cnpj-alnum`, `$gen:cpf-cnpj` and `$gen:cep` to unformatted values with valid check digits, drawn from the seed's own deterministic random source. `$gen:auto` picks one of them from the field's domainType (`Cpf`, `Cnpj`, `CpfCnpj`, `Cep`) or, failing that, its regex, and fails with the field named when neither tells. Nothing changes for a seed that does not use the new tokens.
+
+## 2026-12-22 - the browser CSV export opens in Excel in comma-decimal locales, and the import reads `;` files
+
+Export CSV, Download selected and Download template now start the file with a UTF-8 BOM. When the UI locale's decimal separator is a comma (pt-BR, es-AR, de, fr, it, …, decided by `Intl.NumberFormat`, not a country list), the delimiter is `;` and number columns use a decimal comma without grouping (`1234.5` → `1234,5`); other locales keep `,`. Import CSV detects `,` or `;` from the header line and, in a `;` file only, reads a decimal comma back to a dot in the concept's number fields. Export Excel and the server-side `export.csv` are unchanged. `npdev mcp install --client claude-code` also prints an optional `permissions.allow` block for the MCP server's read-only tools; it never writes it.
+
+## 2026-12-22 - schema verification matches a tenant-scoped unique as `(tenant_id, cols…)`
+
+`DesiredSchemaFactory` now prepends `tenant_id` to a `tenantScoped` unique, as `UniqueConstraintPass` and the generated DDL create it. Before, ExternallyManaged verification, the lock-timeout degrade check (`MigrationBootPass`) and the cross-engine promotion verify (`PromotionVerifier`) reported every tenant-scoped unique as "missing unique constraint" on a database NPDev built itself. A live unique or primary key over a non-empty subset of the wanted columns also satisfies the requirement, so an external database's stricter database-wide `UNIQUE (email)` is still accepted. A global unique keeps its bare columns. Old schema snapshots still load.
+
+## 2026-12-22 - generated schemas index every bond's foreign key, and the manifest declares indexes as the DDL creates them
+
+On PostgreSQL and SQL Server every scalar bond now gets an `ixfk_<table>_<column>` index over its foreign-key columns (guarded, in V1 and the repeatable migration; H2 and MySQL already index FKs themselves). `businessTableIndexes` in `schema-realization-manifest.json` now lists unique and author `indexes[]` entries with their leading `tenant_id` (`[tenant_id, cols…]`, the DDL's own column order) instead of bare `[cols…]`. Before, the schema diff and the surplus classifier reported a false missing index against a database built from NPDev's own DDL. `businessTableUniqueConstraints` is unchanged (bare columns + `tenantScoped`). Regenerate and re-run the schema migration; no model change. On a large existing table the new index is a plain `CREATE INDEX`, which holds a write lock while it builds.
+
+## 2026-12-22 - the MCP servers negotiate the protocol version and annotate every tool
+
+`npdev-mcp` (stdio) and the validation service answer `initialize` with `2025-11-25` when the client asks for a version they do not support. The stdio server used to echo any value back. Every tool of the three MCP servers (stdio, validator, generated app) lists a `title` and `annotations` (`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`). `npdev_validate` declares an `outputSchema` and returns `structuredContent` next to the unchanged text; a result that does not conform is `isError: true`. The stdio server reports version 0.3.0.
+
+## 2026-12-22 - generated apps send security headers, compress responses and cache static files; the login throttle keys on the right-most `X-Forwarded-For` entry
+
+Every response gains `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, a framing-only `Content-Security-Policy` (`frame-ancestors 'self'; object-src 'none'; base-uri 'self'`, no script/style rules), `X-Frame-Options: SAMEORIGIN`, and HSTS (`max-age=31536000`, no `includeSubDomains`) on HTTPS requests only. A route that sets one of these headers keeps its own value. The two new properties are `npdev.security-headers.enabled` and `npdev.security-headers.frame-ancestors`; the `dev` profile leaves framing open so the Manager's Studio preview keeps working, and a prod app shown in Studio needs `NPDEV_SECURITY_HEADERS_FRAME_ANCESTORS`. Tomcat compresses json/js/html/css/text/svg over 1 KB (never `text/event-stream`). Static UI files get `max-age=300` (`npdev.static-ui.cache-seconds`; `0` on dev), while HTML, JSON and the service worker get `no-cache`; all of them answer 304 to a conditional request. The deploy Caddyfile gains `encode zstd gzip`. Login, signup, password reset, session rows, OAuth throttles and the trusted mode of public reads now read the client address only through `ClientAddress`: the right-most entry of the last `X-Forwarded-For` line, else the socket peer. The old first-hop reading let any caller pick their own throttle bucket, and `forward-headers-strategy=framework` on prod made `getRemoteAddr()` just as spoofable. The deploy composes and `.env.example` now pass `NPDEV_AUTH_MFA_SECRET_KEY`. Behind more than one proxy the right-most entry is a proxy's address, so all clients would share one login throttle bucket: set `NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS` to the number of proxies (`0` when there is none).
+
+## 2026-12-22 - `npdev dev` restores the previous build from a real copy, prints the sign-in URL and real routes once, and `npdev doctor` says whether `setup` ran
+
+Before each rebuild of a serving app, `npdev dev` copies its jar to `.npdev-dev/previous/`. A failed boot restarts that copy ("restored: the previous build is serving again on the PREVIOUS model") unless the log shows a refusal residue. The DOWN message stays whenever nothing serves. On the first successful boot it prints `Open http://localhost:<port>/#npdev-key=<key>` (the key never reaches a JSON event or a log) and up to three real `GET /api/concepts/<plural>` routes read from `generated-ui-manifest.json`. Validation inside the loop runs quiet, and each new warning prints once per session (at most 5). JSON output gains the `firstRun` and `warnings` events. `npdev doctor` prints an `NPDev libraries: built / not built yet` row (a warning only; the exit code is unchanged) and a `Next:` line, and moves the engine table behind `doctor --engines`. `doctor --json` is unchanged.
+
+## 2026-12-22 - `npdev validate model --structural-only` exits 2 on schema errors, and `npdev init --from` takes any sample
+
+A model that fails the structural (JSON Schema) check now exits 2, the same as a full `validate model`; 1 stays for a refusal or a usage error (a missing model file now says `model not found` instead of a traceback). `npdev init --from <sample>` accepts a sample's `Input/model.json`, a nested sample (`12works/gift-idea-tracker`) and a sample without `config.json`, copies `packs/` and `npdev.lock`, and `npdev init --list` names the samples. A missing `--model` on `npdev dev` / `run app` reports `MODEL_NOT_FOUND`, not `CONFIG_NOT_FOUND`.
+
+## 2026-12-22 - `npdev host deploy --ssh` dumps the database before a redeploy, and the SSH and Render deploys set the MFA encryption key
+
+A redeploy runs the app's `deploy/backup.sh` before the new bundle is unpacked and stops with nothing replaced if the dump fails; the running image is tagged `npdev-rollback-<appId>:previous` and the two rollback commands are printed. SQL Server joins Postgres and MySQL as an engine with a pre-deploy backup. The server `.env` gains `NPDEV_AUTH_MFA_SECRET_KEY` (made on the server, never printed, never regenerated), and `host deploy --api` (Render) keeps one in `secrets/host-cloud-keys.env` and sends it when the service is created.
+
+## 2026-12-22 - the manual hosting plans and guides ask for the MFA encryption key
+
+`NPDEV_AUTH_MFA_SECRET_KEY` joins `requiredEnv` with `source: you` in every plan that somebody other than you can reach, so it now shows in `_ops/host-plan.json`, `npdev host explain`, `render.yaml`, `koyeb.yaml`, `.env.<target>.example` and the hosting guides. It is recommended, not required: without it the app still boots and stores authenticator-app secrets unencrypted, with a warning in the log. Make it once and never change it. An app that is already hosted can set it later, and secrets stored before stay readable.
+
+## 2026-12-22 - values substituted into an e-mail's `htmlBody` are HTML-escaped
+
+`MailMessage.withRenderedTemplate()` now renders `htmlBody` with `MailTemplateRenderer.renderHtml`, which escapes `& < > " '` in every `${var}` value, so a record value can no longer inject markup or script into a sent e-mail. The template's own markup is unchanged, and `subject`/`body` stay plain text. A flow that passed ready-made HTML inside a variable must put that markup in the `htmlBody` template itself.
+
 ## 2026-12-21 - a model that sets `auth.mode: jwt` now really runs JWT on the `dev` and `prod` profiles (gap V-8)
 
 `application-dev.yml` and `application-prod.properties` pinned `npdev.auth.mode=apikey`, and Spring Boot ranks the generated `application-npdev-auth.properties` (imported by `application.yml`) below every profile file, so `"defaults": {"auth.mode": "jwt"}` was silently ignored on those profiles (found in the live Claude-surfaces proof; the `ride-hailing` and `journeys` harnesses worked around it with `NPDEV_AUTH_MODE=jwt`). Both pins are removed; a missing mode already means apikey in every consumer, so a model that chose nothing behaves as before. A model that did choose jwt and ran on dev or prod now needs the identity pack and the JWT key paths, as the other profiles always did. Guarded by `AuthModeProfilePrecedenceTest`.

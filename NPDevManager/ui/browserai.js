@@ -1372,7 +1372,7 @@
 
   const UNDO_REFUSED = {
     "nothing-to-undo": "There is nothing to undo.",
-    "create-undo-unsupported": "A new app cannot be undone here. Delete it from My apps if you do not want it.",
+    "create-undo-unsupported": "A new app cannot be undone here. Nothing is deleted: the app stays in its folder on this computer, and you can leave it there or remove that folder yourself.",
     "app-missing": "The app or its saved copy could not be found, so nothing was undone.",
     "backup-missing": "The app or its saved copy could not be found, so nothing was undone.",
   };

@@ -10,6 +10,7 @@ tiny local HTTP/TCP server for the duration of one test rather than mocking prob
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -110,6 +111,16 @@ class AppRunningTest(unittest.TestCase):
             app_dir = _app(tmp, server_port=1)  # port 1: never listening in a test sandbox
             findings = _findings_by_id(npdev_host.run_checks(app_dir, plan=_local_plan()))
             self.assertEqual(findings["app-running"]["status"], "fix")
+
+    def test_the_fix_names_the_start_script_of_the_os_running_the_cli(self):
+        # The .ps1 on Windows, its .sh twin elsewhere (npdev_monitor.ops_script_hint); never the wrong one.
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = _app(tmp, server_port=1)
+            detail = _findings_by_id(npdev_host.run_checks(app_dir, plan=_local_plan()))["app-running"]["detail"]
+        expected, wrong = (("_ops/Start-App.ps1", "start-app.sh") if os.name == "nt"
+                           else ("_ops/start-app.sh", "Start-App.ps1"))
+        self.assertIn(f"`{expected}`", detail)
+        self.assertNotIn(wrong, detail)
 
     def test_ok_when_health_endpoint_answers_up(self):
         with _HealthServer() as server, tempfile.TemporaryDirectory() as tmp:

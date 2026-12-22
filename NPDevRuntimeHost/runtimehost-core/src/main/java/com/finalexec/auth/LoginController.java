@@ -436,20 +436,13 @@ public class LoginController {
     }
 
     /**
-     * REG-20: best-effort client IP for rate limiting. Honours the first hop of {@code
-     * X-Forwarded-For} when present (the app sits behind the generated Caddy/compose proxy), else the
-     * socket peer. Never throws; a null/blank result disables the per-IP arm for that request.
+     * REG-20: best-effort client IP for rate limiting -- {@link ClientAddress#of}: the RIGHT-most {@code
+     * X-Forwarded-For} entry (the one the nearest proxy appended; the leading ones are caller-written and
+     * must not pick the bucket), else the socket peer. Never throws; a null/blank result disables the
+     * per-IP arm for that request.
      */
     private static String clientIp(HttpServletRequest request) {
-        if (request == null) {
-            return null;
-        }
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            int comma = forwarded.indexOf(',');
-            return (comma >= 0 ? forwarded.substring(0, comma) : forwarded).trim();
-        }
-        return request.getRemoteAddr();
+        return ClientAddress.of(request);
     }
 
     /** AGENT-1 (A5.2): public so AgentLinkService (com.finalexec.agent, a different package) can

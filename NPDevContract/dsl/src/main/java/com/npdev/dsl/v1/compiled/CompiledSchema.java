@@ -28,6 +28,7 @@ public final class CompiledSchema {
     private final Double min;
     private final Double max;
     private final String regex;
+    private final String checksum;
 
     public CompiledSchema(
             String type,
@@ -205,6 +206,56 @@ public final class CompiledSchema {
             Double max,
             String regex
     ) {
+        this(
+                type,
+                properties,
+                items,
+                required,
+                enumValues,
+                defaultValue,
+                defaultExpression,
+                derivedExpression,
+                description,
+                minLength,
+                maxLength,
+                precision,
+                scale,
+                minItems,
+                maxItems,
+                uniqueItems,
+                itemIdentityField,
+                duplicationPolicy,
+                min,
+                max,
+                regex,
+                null
+        );
+    }
+
+    public CompiledSchema(
+            String type,
+            Map<String, CompiledSchema> properties,
+            CompiledSchema items,
+            List<String> required,
+            List<String> enumValues,
+            Object defaultValue,
+            String defaultExpression,
+            String derivedExpression,
+            String description,
+            Integer minLength,
+            Integer maxLength,
+            Integer precision,
+            Integer scale,
+            Integer minItems,
+            Integer maxItems,
+            Boolean uniqueItems,
+            String itemIdentityField,
+            String duplicationPolicy,
+            Double min,
+            Double max,
+            String regex,
+            String checksum
+    ) {
         this.type = type;
         this.properties = properties == null
                 ? Map.of()
@@ -232,6 +283,7 @@ public final class CompiledSchema {
         this.min = min;
         this.max = max;
         this.regex = regex;
+        this.checksum = checksum;
     }
 
     public String getType() {
@@ -316,5 +368,10 @@ public final class CompiledSchema {
 
     public String getRegex() {
         return regex;
+    }
+
+    /** Check-digit rule ({@code cpf}, {@code cnpj}, {@code cpfCnpj}) the value must satisfy; null = none. */
+    public String getChecksum() {
+        return checksum;
     }
 }

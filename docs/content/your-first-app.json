@@ -145,7 +145,7 @@
         },
         {
           "type": "prose",
-          "text": "\nTwo things worth knowing:\n\n- **A mistake does not cost you the running app.** `npdev dev` validates before it touches\n  anything, so a typo'd field type prints the error and leaves your app serving the last good\n  model. Fix it, save again.\n- **Your data survives**, because `npdev init` gave you a real file-backed database. If you see\n  `data IN-MEMORY` in the banner, your `db.definition.json` says `InMemory` and rows will be lost\n  on every reload.\n\nPress Ctrl+C to stop.\n\nCommit the change:\n"
+          "text": "\nThe first time the app is up it also prints the address to open — `Open http://localhost:8080/#npdev-key=…`\nsigns the business screen in with the app's API key — and one real API route of your app.\n\nTwo things worth knowing:\n\n- **A mistake does not cost you the running app.** `npdev dev` validates before it touches\n  anything, so a typo'd field type prints the error and leaves your app serving the last good\n  model. Fix it, save again. (A rename or removal is stopped the same way — step 6. If a rebuild\n  has already started and the new build fails to boot, it restarts the previous build.)\n- **Your data survives**, because `npdev init` gave you a real file-backed database. If you see\n  `data IN-MEMORY` in the banner, your `db.definition.json` says `InMemory` and rows will be lost\n  on every reload.\n\nPress Ctrl+C to stop.\n\nCommit the change:\n"
         },
         {
           "type": "fence",
@@ -173,16 +173,16 @@
         },
         {
           "type": "prose",
-          "text": "\nNow, without declaring anything, rename `isbn` to `isbnCode` in `model.json` and save. NPDev\nrefuses:\n"
+          "text": "\nNow, without declaring anything, rename `isbn` to `isbnCode` in `model.json` and save. NPDev\nrefuses — before it generates or builds anything, and without stopping your app, which keeps\nserving the previous model:\n"
         },
         {
           "type": "fence",
           "lang": "",
-          "text": "DESTRUCTIVE_DROP_COLUMN  book.isbn\n...\n  possible rename(s) -- NPDev cannot tell a rename from a drop+add by shape alone, so it still refuses; this is the fix, not a guess (docs/ACCEPTED_BOUNDARIES.md B1):\n    'isbn' -> 'isbnCode' on book (score N/M):\n        ...\n        If this is a RENAME, declare it and re-run:\n          \"isbnCode\": { ..., \"renamedFrom\": \"isbn\" }\n  If it is genuinely a drop plus an add, acknowledge the drop as shown above (this hint never blocks or auto-applies anything)."
+          "text": "hotswap ................................ REFUSED\nREFUSED: this edit is destructive or needs a manual review. Nothing was generated or built, and your app was NOT stopped.\n  - Field removed: column 'books.isbn' will be dropped, deleting its data. ...\nLooks like a RENAME: Book.isbn -> isbnCode (score N/M). NPDev never guesses a rename: a wrong guess deletes the column's data.\nTo keep the data, declare it, either:\n  1. in model.json, on the new field:   \"isbnCode\": { ..., \"renamedFrom\": \"isbn\" }\n  2. or put the old name back first (the command renames the field it finds), then run:\n       npdev migrate rename --model .../model.json Book.isbn isbnCode --write\nYour app is still serving the previous model on http://localhost:8080. Fix model.json and save: this loop is still watching."
         },
         {
           "type": "prose",
-          "text": "\n**NPDev cannot guess that a rename is a rename.** \"renamed `isbn`→`isbnCode`\" and \"dropped\n`isbn`, added `isbnCode`\" are the same shape diff, and guessing wrong destroys a column of\nreal data — so it never guesses. It refuses, and tells you exactly what to declare. Two ways\nto declare it — hand-edit `model.json`:\n"
+          "text": "\n**NPDev cannot guess that a rename is a rename.** \"renamed `isbn`→`isbnCode`\" and \"dropped\n`isbn`, added `isbnCode`\" are the same shape diff, and guessing wrong destroys a column of\nreal data — so it never guesses, and `npdev dev` never writes `renamedFrom` for you. It\nrefuses, and tells you exactly what to declare. Two ways to declare it — hand-edit `model.json`:\n"
         },
         {
           "type": "fence",
@@ -191,7 +191,7 @@
         },
         {
           "type": "prose",
-          "text": "\nor let the tool make the same edit:\n"
+          "text": "\nor let the tool make the edit. It renames the field it finds, so put the field back to `isbn`\nfirst, then run it:\n"
         },
         {
           "type": "fence",

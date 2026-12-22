@@ -44,7 +44,7 @@ public record MailMessage(
                 MailTemplateRenderer.render(subject, templateVars),
                 MailTemplateRenderer.render(body, templateVars),
                 templateVars,
-                hasHtmlBody() ? MailTemplateRenderer.render(htmlBody, templateVars) : htmlBody,
+                hasHtmlBody() ? MailTemplateRenderer.renderHtml(htmlBody, templateVars) : htmlBody,
                 attachments
         );
     }

@@ -80,7 +80,11 @@ const fnFx = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
 for (const c of fnFx.cases) {
   count++;
   let r;
-  try { r = api.evaluate(c.expr, c.vars, { functions: api.stdlib.functions }); } catch (e) { failures.push("function case threw for '" + c.expr + "': " + e.message); continue; }
+  // S-3: a case may pin the clock ("now", an ISO instant) and the app zone ("timeZone", an IANA id); the server replays the same two fields.
+  const opts = { functions: api.stdlib.functions };
+  if (c.now) opts.now = c.now;
+  if (c.timeZone) opts.timeZone = c.timeZone;
+  try { r = api.evaluate(c.expr, c.vars, opts); } catch (e) { failures.push("function case threw for '" + c.expr + "': " + e.message); continue; }
   if (!sameDeep(r, c.expect)) failures.push("function case '" + c.expr + "' expected " + JSON.stringify(c.expect) + " got " + JSON.stringify(r));
 }
 if (failures.length) { console.log(failures.join("\n")); process.exit(1); }

@@ -336,6 +336,9 @@ public final class ResolvedModelCanonicalJson {
             node.put("max", schema.getMax());
         }
         node.put("regex", safe(schema.getRegex()));
+        if (schema.getChecksum() != null && !schema.getChecksum().isBlank()) {
+            node.put("checksum", safe(schema.getChecksum()));
+        }
         node.set("required", toStringArray(schema.getRequired()));
         node.set("enumValues", toStringArray(schema.getEnumValues()));
         node.set("defaultValue", toAnyValueNode(schema.getDefaultValue()));

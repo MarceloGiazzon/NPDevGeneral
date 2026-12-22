@@ -57,9 +57,21 @@ public final class DesiredSchemaFactory {
                 columns.put(lower(rawColumn), toDesiredColumn(rawColumn, facts.get(rawColumn)));
             }
 
+            // A manifest unique carries its BARE columns plus tenantScoped; the constraint NPDev actually
+            // creates for a tenant-scoped one is (tenant_id, cols...) -- UniqueConstraintPass and the V1/R__
+            // DDL both prepend tenant_id. The desired side describes what exists live, so it prepends it too;
+            // otherwise the ExternallyManaged check reports every tenant-scoped unique of a database NPDev
+            // built itself as "missing". A global (tenantScoped=false) unique keeps its bare columns.
             List<DesiredUniqueConstraint> uniques = new ArrayList<>();
             for (SchemaLifecycleExecutor.UniqueConstraintDecl decl : uniquesByTable.getOrDefault(table, List.of())) {
-                uniques.add(new DesiredUniqueConstraint(lowerAll(decl.columns())));
+                List<String> uniqueColumns = lowerAll(decl.columns());
+                if (decl.tenantScoped()) {
+                    List<String> tenantComposite = new ArrayList<>(uniqueColumns.size() + 1);
+                    tenantComposite.add("tenant_id");
+                    tenantComposite.addAll(uniqueColumns);
+                    uniqueColumns = List.copyOf(tenantComposite);
+                }
+                uniques.add(new DesiredUniqueConstraint(uniqueColumns));
             }
 
             // SER-G8: the model's declared FKs/indexes, lower-cased to match CurrentSchema. Empty for a

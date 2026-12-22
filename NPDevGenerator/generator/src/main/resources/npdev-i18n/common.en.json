@@ -23,5 +23,6 @@
   "common.server.notNumber": "Entity {entity}: field '{field}' must be a number",
   "common.server.notWhole": "Entity {entity}: field '{field}' must be a whole number",
   "common.server.notBoolean": "Entity {entity}: field '{field}' must be boolean",
-  "common.server.notUuid": "Entity {entity}: field '{field}' must be a UUID"
+  "common.server.notUuid": "Entity {entity}: field '{field}' must be a UUID",
+  "common.server.checksum": "Entity {entity}: field '{field}' has wrong check digits (checksum {checksum})"
 }

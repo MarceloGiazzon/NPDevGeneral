@@ -964,7 +964,7 @@ def _path_caddyfile(routed: list[dict], skipped: list[dict], upstream_host: str)
         routed, skipped,
         "# Mode: PATH prefix -- https://<box>/<app-slug>/... needs no DNS/hosts-file setup.",
     )
-    body = [":443 {", "\ttls internal", ""]
+    body = [":443 {", "\ttls internal", "\tencode zstd gzip", ""]
     for app in routed:
         body.append(f"\thandle_path /{app['slug']}/* {{")
         body.append(f"\t\treverse_proxy {upstream_host}:{app['port']}")
@@ -991,6 +991,7 @@ def _hostname_caddyfile(routed: list[dict], skipped: list[dict], base_domain: st
     for app in routed:
         blocks.append(f"{app['slug']}.{base_domain} {{")
         blocks.append("\ttls internal")
+        blocks.append("\tencode zstd gzip")
         blocks.append(f"\treverse_proxy {upstream_host}:{app['port']}")
         blocks.append("}")
     return header + "\n" + "\n".join(blocks) + "\n"
@@ -1355,7 +1356,7 @@ def collect_logs(app_dir: Path, source: str = "all", tail: int = 200) -> dict:
 
 def _no_logs_detail(source: str) -> str:
     if source == "app":
-        return ("no app run has been captured yet -- `_ops/Run-FinalApp.ps1` writes "
+        return (f"no app run has been captured yet -- `{ops_script_hint('Run-FinalApp.ps1')}` writes "
                 "logs/app-<timestamp>.log from its first run onward")
     if source == "ops":
         return "no ops script has been run through `npdev` or the Manager for this app yet"
@@ -2057,6 +2058,24 @@ OPS_SCRIPTS = {
 # demands -- a button is far easier to press than that token is to type, so the window must be at
 # least as careful as the terminal (M14's rule, restated for the Monitor).
 DESTRUCTIVE_OPS = {"reset-environment": "I_UNDERSTAND_DB_DATA_WILL_BE_DELETED"}
+
+
+# The POSIX twin OperationalRunbookEmitter writes beside each Windows launcher. Only used to SPELL a script
+# for the person (ops_script_hint); running one still goes through OPS_SCRIPTS and PowerShell.
+OPS_POSIX_TWINS = {
+    "Build-FinalApp.ps1": "build-final-app.sh",
+    "Run-FinalApp.ps1": "run-final-app.sh",
+    "Start-App.ps1": "start-app.sh",
+    "Stop-App.ps1": "stop-app.sh",
+}
+
+
+def ops_script_hint(ps1_name: str, windows: bool | None = None) -> str:
+    """`_ops/<script>` spelled for the OS running this CLI: the .ps1 on Windows, its .sh twin elsewhere.
+    `windows` is only for tests; None means "the OS this process runs on"."""
+    if windows is None:
+        windows = os.name == "nt"
+    return "_ops/" + (ps1_name if windows else OPS_POSIX_TWINS.get(ps1_name, ps1_name))
 
 
 def ops_script_path(app_dir: Path, key: str) -> Path | None:

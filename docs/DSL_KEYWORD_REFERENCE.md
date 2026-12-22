@@ -4,7 +4,7 @@
 
 The complete list of keywords an NPDev model (`model.json`) or pack (`pack.json`) may use: what each one means, where it may appear, whether it is required, and which values it accepts. Every keyword of the DSL is here; a key that is not here is rejected by the schema (`additionalProperties: false`).
 
-Schema version `1.0.0`, DSL version `3.0.0`. **742 keywords** are documented: 704 declared by the model schema (102 object kinds) and 38 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
+Schema version `1.0.0`, DSL version `3.0.0`. **744 keywords** are documented: 706 declared by the model schema (102 object kinds) and 38 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
 
 ## How to read this reference
 
@@ -368,6 +368,7 @@ A small inline type description (a JSON-Schema-like subset) used wherever a valu
 | `itemIdentityField` | `string` (min length 1) | optional | Property that identifies an array element, used with `duplicationPolicy`. |
 | `duplicationPolicy` | one of `allow`, `deny` | optional | `allow` or `deny` array elements that share the same identity. |
 | `regex` | `string` (min length 1) | optional | A regular expression a string value must match. |
+| `checksum` | one of `cpf`, `cnpj`, `cpfCnpj` | optional | Check-digit rule a TEXT value must satisfy, judged after normalization and after regex: cpf = 11 digits with valid CPF check digits; cnpj = 14 characters (the alphanumeric CNPJ included) with valid CNPJ check digits; cpfCnpj = an 11-character value is checked as a CPF, a 14-character one as a CNPJ. All-equal values are refused. Pair it with the normalization rules trim, alphanumericOnly, uppercase so a formatted 11.222.333/0001-81 is accepted. |
 | `enumValues` | array of `string` (min items 1) | optional | The allowed values of an enum value. |
 | `required` | array of `string` | optional | For an object, the names of the properties that must be present. |
 | `properties` | map of name to [`schemaObject`](#schemaobject) | optional | For an object, a map from property name to the `schemaObject` describing it. |
@@ -1619,6 +1620,7 @@ The body of the admin experience (an experiences[] entry with an `admin` block):
 | Keyword | Type | Required | Meaning |
 |---|---|---|---|
 | `locale` | `string` (min length 1) | optional | Informational locale tag of the back office (e.g. "pt-BR"); does not itself select translations -- `strings` below is what actually overrides text. |
+| `timeZone` | `string` (min length 1) | optional | S-3: the app's own time zone, an IANA region id such as "America/Sao_Paulo" (or "UTC"). today(), isToday(...) and every flow schedule cron use it; omit it and everything stays in UTC. A fixed offset such as "-03:00" is refused (it would lose the daylight-saving rules). Takes effect on the next generate. |
 | `strings` | map of name to `string` | optional | Overrides a subset of the platform's closed string-id catalogue. An id not listed here keeps the platform's English default. |
 | `defaultRoute` | `string` (min length 1) | optional | The concept or panel name to show by default when the app loads, overriding the shell's own first-visible-concept fallback. |
 | `navigation` | array of [`appShellNavItem`](#appshellnavitem) | optional | Declared navigation entries, in display order. Absent/empty = the shell's existing default nav (one entry per visible concept, in declaration order, no grouping). |
@@ -2420,7 +2422,7 @@ The app's opt-in to delegating work to an outside AI. Absent means denied: no co
 
 ## Coverage
 
-- Keywords documented: 742 (704 model + 38 pack), the same set the keyword budget freezes.
-- Meaning taken from the schema's own `description`: 281.
+- Keywords documented: 744 (706 model + 38 pack), the same set the keyword budget freezes.
+- Meaning taken from the schema's own `description`: 283.
 - Meaning written in `scripts/policy/dsl-keyword-meanings/`: 461.
 - `scripts/quality/check-dsl-keyword-reference.py` fails when a keyword has no meaning, when the meanings data names a keyword the schema no longer has, or when this page is stale against the schema.

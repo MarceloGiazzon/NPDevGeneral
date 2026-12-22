@@ -460,6 +460,36 @@
   // derived-value functions) are unaffected, exactly like the server's FunctionRegistry.
   var STDLIB_TABLE = /*@stdlib-table*/[]/*@end*/;
 
+  // S-3: the app's own time zone (admin.timeZone, an IANA region id). BusinessUiEmitter replaces the marker with the
+  // model's id; an unreplaced file (the parity check, a hand-copied engine) is valid JavaScript and reads UTC, which is
+  // also what a model that declares no zone gets. today() and isToday() read this zone's calendar; a caller can override
+  // it per evaluation with {timeZone: "..."} (and fix the clock with {now: <ms or ISO text>}) in evaluate()'s options.
+  var APP_TIME_ZONE = /*@time-zone*/"UTC"/*@end*/;
+  var dayFormatters = Object.create(null);
+  function dayFormatter(zone) {
+    if (!(zone in dayFormatters)) {
+      try {
+        dayFormatters[zone] = typeof Intl !== "undefined"
+          ? new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }) : null;
+      } catch (e) { dayFormatters[zone] = null; }   // a zone id Intl refuses: read as UTC, never throw
+    }
+    return dayFormatters[zone];
+  }
+  /** "YYYY-MM-DD", the calendar date the instant {ms} falls on in {zone}. */
+  function dayInZone(ms, zone) {
+    var f = dayFormatter(zone), y = "", m = "", d = "";
+    if (f === null) { return new Date(ms).toISOString().slice(0, 10); }
+    f.formatToParts(new Date(ms)).forEach(function (p) {
+      if (p.type === "year") { y = p.value; } else if (p.type === "month") { m = p.value; } else if (p.type === "day") { d = p.value; }
+    });
+    return y + "-" + m + "-" + d;
+  }
+  function zoneOf(ctx) { return ctx && typeof ctx.timeZone === "string" && ctx.timeZone ? ctx.timeZone : APP_TIME_ZONE; }
+  function nowOf(ctx) {
+    var n = ctx ? (typeof ctx.now === "string" ? Date.parse(ctx.now) : ctx.now) : null;
+    return typeof n === "number" && !isNaN(n) ? n : Date.now();
+  }
+
   function sNum(v) { v = norm(v); return v === null || typeof v === "boolean" || !isNumericLike(v) ? null : toNumber(v); }
   function sWhole(v) { var n = sNum(v); return n !== null && Math.floor(n) === n ? n : null; }
   function sText(v) { v = norm(v); return v === null ? null : String(v); }
@@ -551,7 +581,7 @@
       return Math.min(Math.max(sNum(a[0]), sNum(a[1])), sNum(a[2]));
     },
     now: function (a) { return a.length ? null : instantText(Date.now()); },
-    today: function (a) { return a.length ? null : new Date().toISOString().slice(0, 10); },
+    today: function (a, ctx) { return a.length ? null : dayInZone(nowOf(ctx), zoneOf(ctx)); },
     addDays: function (a) { return a.length === 2 ? addDaysTo(a[0], sWhole(a[1])) : null; },
     addHours: function (a) { return a.length === 2 ? addTimeTo(a[0], sWhole(a[1]), 3600000) : null; },
     addMinutes: function (a) { return a.length === 2 ? addTimeTo(a[0], sWhole(a[1]), 60000) : null; },
@@ -564,10 +594,14 @@
       var f = a.length === 2 ? parseTemporal(a[0]) : null, t = a.length === 2 ? parseTemporal(a[1]) : null;
       return f === null || t === null ? null : Math.trunc((t.ms - f.ms) / 60000);
     },
-    isToday: function (a) {
+    isToday: function (a, ctx) {
       if (a.length !== 1) { return null; }
-      var t = parseTemporal(a[0]);
-      return t !== null && utcDay(t.ms) === utcDay(Date.now());
+      var t = parseTemporal(a[0]), zone = zoneOf(ctx);
+      if (t === null) { return false; }
+      // A bare date or a date-time with no offset carries no instant: its own date is the answer in every zone (the
+      // server does the same); a value that is an instant is moved into the app's zone first.
+      var day = t.offset === null ? new Date(t.wall).toISOString().slice(0, 10) : dayInZone(t.ms, zone);
+      return day === dayInZone(nowOf(ctx), zone);
     },
     uuid: function (a) {
       if (a.length) { return null; }
@@ -603,7 +637,7 @@
     var impl = entry.kind === "list" ? STDLIB_LIST_IMPLS[entry.name] : STDLIB_IMPLS[entry.name];
     if (!impl) { STDLIB_MISSING.push(entry.name); return; }
     var fn = entry.kind === "list" ? impl : function (args, vars, ctx) {
-      return norm(impl(args.map(function (a) { return norm(a.eval(vars, ctx)); })));
+      return norm(impl(args.map(function (a) { return norm(a.eval(vars, ctx)); }), ctx));
     };
     names.forEach(function (name) { STDLIB_FUNCTIONS[name] = fn; });
   });
@@ -646,7 +680,8 @@
     tryEvaluate: tryEvaluate,
     referencedFields: referencedFields,
     isBooleanShaped: isBooleanShaped,
-    stdlib: { table: STDLIB_TABLE, functions: STDLIB_FUNCTIONS, missing: STDLIB_MISSING }
+    stdlib: { table: STDLIB_TABLE, functions: STDLIB_FUNCTIONS, missing: STDLIB_MISSING },
+    appTimeZone: APP_TIME_ZONE
   };
 
   if (typeof module !== "undefined" && module.exports) { module.exports = api; }

@@ -4,12 +4,20 @@ Ships ONLY what the emitted Dockerfile needs (it COPYs build/libs/<jar> and npde
 DockerDeploymentEmitter.dockerfile) plus the compose/proxy files, then runs `docker compose up -d
 --build` on the server over plain OpenSSH. No registry, no agent on the server: Docker + Compose v2.
 
-The server's .env is created once (random API key and database password) and never overwritten:
-it holds the real database password the database volume was initialised with.
+The server's .env is created once (random API key, database password and MFA encryption key) and
+never overwritten: it holds the real database password the database volume was initialised with, and
+the key the stored authenticator secrets are encrypted with (a new one would make them unreadable).
+
+A redeploy is guarded on the server itself: before anything is replaced it dumps the database with the
+app's own deploy/backup.sh (a failed dump stops the deploy, nothing replaced) and keeps the running app
+image under a rollback tag.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import io
+import os
 import re
 import secrets
 import shlex
@@ -20,7 +28,13 @@ from pathlib import Path
 # Relative paths shipped to the server. Directories are added recursively.
 SHIPPED = ("Dockerfile", "docker-compose.yml", ".dockerignore", ".env.example", "deploy", "npdev-generated")
 REMOTE_BASE = "npdev-apps"  # under the ssh user's home
-SERVER_ENGINES_WITH_BACKUP = ("Postgres", "MySQL")
+# Every container-backed engine whose profile declares a backup (engine-profiles.json): Postgres and MySQL stream a
+# dump, SqlServer writes a .bak inside the container and the same sidecar moves it out (BKP-1). H2/InMemory run
+# inside the app process and have no `backup` service.
+SERVER_ENGINES_WITH_BACKUP = ("Postgres", "MySQL", "SqlServer")
+# Authenticator-app (TOTP) secrets are encrypted at rest only when this is set: base64 of exactly 32 bytes
+# (MfaConfig). Without it the runtime stores them in clear and logs a warning.
+MFA_ENV = "NPDEV_AUTH_MFA_SECRET_KEY"
 
 _DOCKERFILE_JAR = re.compile(r"^\s*COPY\s+build/libs/(\S+\.jar)\s", re.MULTILINE)
 _APP_ID = re.compile(r"[^A-Za-z0-9._-]")
@@ -64,7 +78,8 @@ def build_bundle(app_dir: Path, env_text: str | None) -> bytes:
     """tar.gz in memory: SHIPPED + build/libs/<jar> (+ .env when the caller decided to send one)."""
     jar = find_jar(app_dir)
     if jar is None:
-        raise ValueError(f"{app_dir} has no build/libs/FinalExec-*.jar -- run _ops/Build-FinalApp.ps1 first")
+        build = "_ops/Build-FinalApp.ps1" if os.name == "nt" else "_ops/build-final-app.sh"
+        raise ValueError(f"{app_dir} has no build/libs/FinalExec-*.jar -- run {build} first")
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for rel in SHIPPED:
@@ -87,12 +102,27 @@ def _random_password() -> str:
     return secrets.token_urlsafe(24) + "Aa1"
 
 
+def fresh_mfa_secret_key() -> str:
+    """A new MFA encryption key: base64 of 32 random bytes, the shape MfaConfig accepts."""
+    return base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+
+
+def is_mfa_secret_key(value: str) -> bool:
+    """True when `value` is base64 that decodes to exactly 32 bytes (what the runtime requires at boot)."""
+    try:
+        return len(base64.b64decode(value.strip(), validate=True)) == 32
+    except (binascii.Error, ValueError):
+        return False
+
+
 def first_env(app_dir: Path, *, public_host: str | None, acme_email: str | None) -> str:
     """A filled .env from .env.example: NPDEV_AUTH_APIKEYS gets a random 64-hex key (the
-    tenant:actor:ROLE part of the example is kept), every *_PASSWORD gets a random value, and the two
-    OPS-8 proxy variables are set when given. Only ever sent when the server has no .env yet -- the
-    server's .env is never overwritten."""
+    tenant:actor:ROLE part of the example is kept), every *_PASSWORD gets a random value, the MFA
+    encryption key is generated (set from the example line if there is one, appended otherwise), and
+    the two OPS-8 proxy variables are set when given. Only ever sent when the server has no .env yet --
+    the server's .env is never overwritten."""
     lines = []
+    mfa_set = False
     for raw in (app_dir / ".env.example").read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         commented = line.startswith("#")
@@ -103,25 +133,101 @@ def first_env(app_dir: Path, *, public_host: str | None, acme_email: str | None)
             lines.append(f"NPDEV_AUTH_APIKEYS={secrets.token_hex(32)}={mapping or 'prod:deploy:ADMIN'}")
         elif key.endswith("_PASSWORD") and not commented:
             lines.append(f"{key}={_random_password()}")
+        elif key == MFA_ENV and not mfa_set:
+            lines.append(f"{MFA_ENV}={fresh_mfa_secret_key()}")
+            mfa_set = True
         elif key == "NPDEV_PUBLIC_HOST" and commented and public_host:
             lines.append(f"NPDEV_PUBLIC_HOST={public_host}")
         elif key == "NPDEV_ACME_EMAIL" and commented and acme_email:
             lines.append(f"NPDEV_ACME_EMAIL={acme_email}")
         else:
             lines.append(raw)
+    if not mfa_set:
+        lines += ["", "# Encrypts the authenticator-app (two-step sign-in) secrets at rest. Keep it with this file and the",
+                  "# database backups: a new key cannot read secrets stored under the old one.",
+                  f"{MFA_ENV}={fresh_mfa_secret_key()}"]
     return "\n".join(lines) + "\n"
 
 
-def remote_script(app_id: str, profiles: list[str], backup_service: bool = False) -> str:
-    """Runs on the server: unpack the bundle from stdin, build and start. `backup_service` starts the
-    nightly sidecar by name, so the one-shot `backup-verify` service of the same profile is NOT run."""
+# ---- the remote script ------------------------------------------------------------------------------------------------
+# Every docker call before the tar has read its stream takes `< /dev/null`: the script's own stdin IS the bundle, and a
+# `docker compose exec -T` (what deploy/backup.sh runs) would otherwise swallow it.
+
+def _rollback_tag(app_id: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", safe_app_id(app_id).lower()).strip("-") or "app"
+    return f"npdev-rollback-{slug}:previous"
+
+
+_PRE_DEPLOY_DUMP = (
+    "if [ -f docker-compose.yml ] && [ -f deploy/backup.sh ] && [ -n \"$(docker compose ps -q database </dev/null 2>/dev/null)\" ]; then "
+    "echo 'Pre-deploy backup: dumping the database before anything is replaced'; "
+    # The backup sidecar's bind mount makes Docker create ./backups as root when it is missing, and the dump is written
+    # by the SSH user: hand the directory back (only the directory, so new files can be created in it).
+    "if [ -d backups ] && [ ! -w backups ]; then "
+    "docker compose --profile backup run --rm --no-deps -T -u 0 --entrypoint chown backup \"$(id -u):$(id -g)\" /backups </dev/null || true; fi; "
+    "if ! bash deploy/backup.sh </dev/null; then "
+    "echo 'Pre-deploy backup FAILED: nothing was replaced and the running app is untouched. Fix deploy/backup.sh (or the database) and run again.' >&2; "
+    "exit 1; fi; fi; "
+)
+
+
+def _pre_deploy_script(app_id: str, *, dump: bool) -> str:
+    """Before anything is replaced: dump the database with the app's own deploy/backup.sh (`dump`: engines that have
+    one), and keep the running app image under a rollback tag. A first deploy (no files yet, nothing running) skips
+    both. A dump that fails stops the deploy while the old version is still untouched."""
+    tag = _rollback_tag(app_id)
+    return (_PRE_DEPLOY_DUMP if dump else "") + (
+        "if [ -f docker-compose.yml ]; then "
+        "app_cid=$(docker compose ps -q app </dev/null 2>/dev/null | head -n 1); "
+        "if [ -n \"$app_cid\" ]; then "
+        "prev_id=$(docker inspect --format '{{.Image}}' \"$app_cid\" </dev/null 2>/dev/null || true); "
+        "prev_name=$(docker inspect --format '{{.Config.Image}}' \"$app_cid\" </dev/null 2>/dev/null || true); "
+        f"if [ -n \"$prev_id\" ] && docker tag \"$prev_id\" {tag} </dev/null 2>/dev/null; then "
+        f"echo \"Previous app image kept as {tag}. To roll back: docker tag {tag} ${{prev_name:-<image name>}} && docker compose up -d --no-build app "
+        "(and restore the dump in backups/ if the new version changed the database)\"; "
+        "fi; fi; fi; "
+    )
+
+
+# A compose generated before 2026-12-22 lists the app's environment one variable at a time without this key and has no
+# env_file, so a key in .env would never
+# reach the container. docker-compose.override.yml is read by every plain `docker compose` command on the server; it is
+# written only when absent or when this script wrote it, never over a file the person made.
+_OVERRIDE_MARK = "managed by npdev host deploy"
+_MFA_SCRIPT = (
+    "if [ -f .env ] && ! grep -Eq '^NPDEV_AUTH_MFA_SECRET_KEY=[^[:space:]]+' .env; then "
+    "sed -i '/^NPDEV_AUTH_MFA_SECRET_KEY=[[:space:]]*$/d' .env; "
+    "mfa_key=$(head -c 32 /dev/urandom | base64 | tr -d '\\n'); "
+    "if [ \"${#mfa_key}\" -ne 44 ]; then echo 'could not generate the MFA encryption key (head, base64 and /dev/urandom are needed)' >&2; exit 1; fi; "
+    "printf '\\nNPDEV_AUTH_MFA_SECRET_KEY=%s\\n' \"$mfa_key\" >> .env; "
+    "echo 'Generated NPDEV_AUTH_MFA_SECRET_KEY in the server .env (kept on every redeploy; back it up with .env and the database dumps)'; "
+    "fi; "
+    "if [ -f docker-compose.yml ]; then "
+    f"if [ ! -f docker-compose.override.yml ] || grep -q '{_OVERRIDE_MARK}' docker-compose.override.yml; then "
+    f"printf '%s\\n' '# {_OVERRIDE_MARK}: hands the MFA encryption key in .env to the app' 'services:' '  app:' '    environment:' "
+    "'      NPDEV_AUTH_MFA_SECRET_KEY: ${NPDEV_AUTH_MFA_SECRET_KEY:-}' > docker-compose.override.yml; "
+    "elif ! grep -q 'NPDEV_AUTH_MFA_SECRET_KEY' docker-compose.override.yml docker-compose.yml; then "
+    "echo 'WARNING: docker-compose.override.yml is yours and does not pass NPDEV_AUTH_MFA_SECRET_KEY to the app: add it under services.app.environment, or authenticator secrets stay unencrypted'; "
+    "fi; fi; "
+)
+
+
+def remote_script(app_id: str, profiles: list[str], backup_service: bool = False, pre_deploy_backup: bool | None = None) -> str:
+    """Runs on the server: dump and tag what is running, unpack the bundle from stdin, make sure the MFA key is in
+    .env, build and start. `backup_service` starts the nightly sidecar by name, so the one-shot `backup-verify`
+    service of the same profile is NOT run; `pre_deploy_backup` (default: same as `backup_service`, since both need
+    the engine's deploy/backup.sh) takes the dump of a redeploy."""
     target = f"$HOME/{REMOTE_BASE}/{shlex.quote(safe_app_id(app_id))}"
     profile_args = " ".join(f"--profile {shlex.quote(p)}" for p in profiles)
+    dump = backup_service if pre_deploy_backup is None else pre_deploy_backup
     script = (
         "set -e; "
         f"mkdir -p {target}; cd {target}; "
-        "tar -xzf -; "
-        f"docker compose {profile_args} up -d --build; "
+        + _pre_deploy_script(app_id, dump=dump)
+        + "tar -xzf -; "
+        + ("mkdir -p backups; " if dump or backup_service else "")  # ours before Docker can create it as root
+        + _MFA_SCRIPT
+        + f"docker compose {profile_args} up -d --build; "
     )
     if backup_service:
         script += "docker compose --profile backup up -d backup; "

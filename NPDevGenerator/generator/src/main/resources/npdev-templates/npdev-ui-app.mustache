@@ -540,6 +540,9 @@
     if (schema.regex) {
       parts.push("regex: " + schema.regex);
     }
+    if (schema.checksum) {
+      parts.push("checksum: " + schema.checksum);
+    }
     return parts.join(" | ");
   }
 

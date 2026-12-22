@@ -10,7 +10,10 @@ The rules, each one enforced here and proved by a test:
   somebody else's: the run stops with NAME_TAKEN instead of adopting or deleting it.
 * A failure undoes only what THIS run created, in reverse order (service, database, repository), and says what it could not undo.
 * Never a paid plan (the client refuses it), never a deletion without the app's name typed back, never a secret in the record: the
-  record holds ids and addresses only; the database password lives in Render's environment and nowhere on this machine.
+  record holds ids, addresses and the NAMES of the variables sent to the service; the database password lives in Render's
+  environment and nowhere on this machine.
+* The service's variables are sent once, when it is created: an update only triggers a deploy and Render keeps what the service has.
+  That is how a generated secret (the login keys, the MFA encryption key) stays the same across redeploys.
 """
 
 from __future__ import annotations
@@ -272,8 +275,11 @@ def deploy(*, app_dir: Path, app_id: str, export_dir: Path, code: CodeSource, en
             body = cloud.render_web_service_body(name=name, owner_id=owner["id"], repo=_https(repo_url), branch=PUSH_BRANCH, region=region,
                                                  env_vars={**env, **datasource})
             service, deploy_id = render.create_service(body)
+            # envKeys: the NAMES NPDev sent (never a value). An update sends no variables (Render keeps the service's), so this is the
+            # only way to know later whether a variable such as the MFA encryption key ever reached the service.
             state["render"] = {"serviceId": service["id"], "ownerId": owner["id"], "name": name, "createdByNpdev": True,
-                               "url": (service.get("serviceDetails") or {}).get("url", ""), "dashboardUrl": service.get("dashboardUrl", "")}
+                               "url": (service.get("serviceDetails") or {}).get("url", ""), "dashboardUrl": service.get("dashboardUrl", ""),
+                               "envKeys": sorted({**env, **datasource})}
             created_now.append(("render", state["render"]))
             remember()
         progress("waiting for Render to build and start the app (a few minutes)")

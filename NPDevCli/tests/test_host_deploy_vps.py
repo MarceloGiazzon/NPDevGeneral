@@ -5,10 +5,14 @@ No ssh is ever spawned: subprocess.run is patched to fail the test if anything r
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import io
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -52,6 +56,18 @@ def _fake_app(root: Path, engine: str = "Postgres") -> Path:
 
 
 class VpsModuleTest(unittest.TestCase):
+    def test_missing_jar_message_names_the_build_script_for_the_os(self) -> None:
+        for fake_os, expected, other in (("nt", "_ops/Build-FinalApp.ps1", "build-final-app.sh"),
+                                         ("posix", "_ops/build-final-app.sh", "Build-FinalApp.ps1")):
+            fake = mock.Mock()
+            fake.name = fake_os
+            with self.subTest(os=fake_os), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(npdev_vps, "os", fake):
+                with self.assertRaises(ValueError) as ctx:
+                    npdev_vps.build_bundle(Path(tmp), None)
+                self.assertIn(f"run {expected} first", str(ctx.exception))
+                self.assertNotIn(other, str(ctx.exception))
+
     def test_bundle_ships_what_the_dockerfile_needs_and_nothing_secret(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             app = _fake_app(Path(tmp))
@@ -105,6 +121,236 @@ class VpsModuleTest(unittest.TestCase):
         self.assertEqual(npdev_vps.safe_app_id("a b;rm -rf /"), "a-b-rm--rf")
         self.assertEqual(npdev_vps.safe_app_id(""), "app")
 
+    def test_first_env_carries_one_mfa_key_the_runtime_accepts_and_never_repeats_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _fake_app(Path(tmp))
+            text = npdev_vps.first_env(app, public_host=None, acme_email=None)
+            keys = re.findall(r"(?m)^NPDEV_AUTH_MFA_SECRET_KEY=(\S+)$", text)
+            self.assertEqual(len(keys), 1)
+            self.assertTrue(npdev_vps.is_mfa_secret_key(keys[0]))
+            self.assertEqual(len(base64.b64decode(keys[0], validate=True)), 32)
+            again = npdev_vps.first_env(app, public_host=None, acme_email=None)
+            self.assertNotEqual(keys[0], re.search(r"(?m)^NPDEV_AUTH_MFA_SECRET_KEY=(\S+)$", again).group(1))
+
+    def test_first_env_fills_the_example_line_when_the_generator_lists_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _fake_app(Path(tmp))
+            _write(app / ".env.example", ENV_EXAMPLE + "# NPDEV_AUTH_MFA_SECRET_KEY=\n")
+            text = npdev_vps.first_env(app, public_host=None, acme_email=None)
+            self.assertEqual(len(re.findall(r"(?m)^NPDEV_AUTH_MFA_SECRET_KEY=", text)), 1, "filled in place, not appended a second time")
+            self.assertNotIn("# NPDEV_AUTH_MFA_SECRET_KEY", text)
+
+    def test_the_key_checker_matches_what_the_runtime_requires(self) -> None:
+        self.assertTrue(npdev_vps.is_mfa_secret_key(npdev_vps.fresh_mfa_secret_key()))
+        self.assertFalse(npdev_vps.is_mfa_secret_key(""))
+        self.assertFalse(npdev_vps.is_mfa_secret_key("not base64!"))
+        self.assertFalse(npdev_vps.is_mfa_secret_key(base64.b64encode(b"x" * 31).decode()), "31 bytes")
+        self.assertFalse(npdev_vps.is_mfa_secret_key(base64.b64encode(b"x" * 33).decode()), "33 bytes")
+
+    def test_every_engine_with_a_backup_profile_gets_the_sidecar_and_the_h2_ones_do_not(self) -> None:
+        self.assertEqual(set(npdev_vps.SERVER_ENGINES_WITH_BACKUP), {"Postgres", "MySQL", "SqlServer"})
+        profiles = json.loads((Path(__file__).resolve().parents[2] / "NPDevGenerator" / "generator" / "src" / "main" / "resources"
+                               / "npdev" / "engine-profiles.json").read_text(encoding="utf-8"))["engines"]
+        with_backup = {name for name, profile in profiles.items() if profile.get("backupCommand") and profile.get("restoreCommand")}
+        self.assertEqual(set(npdev_vps.SERVER_ENGINES_WITH_BACKUP), with_backup, "the list follows the generator's engine profiles")
+
+    def test_the_script_dumps_before_it_replaces_and_a_h2_app_only_keeps_the_rollback_tag(self) -> None:
+        guarded = npdev_vps.remote_script("shop", ["proxy"], backup_service=True)
+        self.assertLess(guarded.index("bash deploy/backup.sh"), guarded.index("tar -xzf -"))
+        self.assertLess(guarded.index("docker tag"), guarded.index("tar -xzf -"))
+        self.assertLess(guarded.index("tar -xzf -"), guarded.index("NPDEV_AUTH_MFA_SECRET_KEY"))
+        self.assertLess(guarded.index("NPDEV_AUTH_MFA_SECRET_KEY"), guarded.index("up -d --build"))
+        self.assertIn("npdev-rollback-shop:previous", guarded)
+        h2 = npdev_vps.remote_script("shop", ["proxy"])
+        self.assertNotIn("backup.sh", h2)
+        self.assertIn("docker tag", h2)
+        self.assertIn("NPDEV_AUTH_MFA_SECRET_KEY", h2, "the MFA key is for every engine")
+        self.assertIn("bash deploy/backup.sh", npdev_vps.remote_script("shop", ["proxy"], pre_deploy_backup=True))
+        # ./backups must be writable by the SSH user: made before the sidecar can create it as root, and given back
+        # before the dump on a server where Docker already did.
+        self.assertLess(guarded.index("mkdir -p backups"), guarded.index("up -d --build"))
+        self.assertLess(guarded.index("--entrypoint chown backup"), guarded.index("bash deploy/backup.sh"))
+        self.assertNotIn("mkdir -p backups", h2)
+        self.assertNotIn("backup.sh", npdev_vps.remote_script("shop", ["proxy"], backup_service=True, pre_deploy_backup=False))
+
+    def test_every_docker_call_ahead_of_the_tar_leaves_the_bundle_stream_alone(self) -> None:
+        script = npdev_vps.remote_script("shop", ["proxy"], backup_service=True)
+        before_tar = script[:script.index("tar -xzf -")]
+        calls = re.findall(r"(?:docker compose ps|docker inspect|docker tag \"|bash deploy/backup\.sh)[^;]*", before_tar)
+        self.assertEqual(len(calls), 6, calls)          # ps database, the dump, ps app, two inspects, the tag
+        for call in calls:
+            self.assertIn("</dev/null", call, call)
+
+    def test_the_rollback_tag_is_a_valid_docker_reference_for_any_app_id(self) -> None:
+        for raw in ("Shop", "a b;rm -rf /", "My_App.v2", "", "..."):
+            tag = npdev_vps._rollback_tag(raw)
+            self.assertRegex(tag, r"^npdev-rollback-[a-z0-9]+(?:-[a-z0-9]+)*:previous$", raw)
+
+
+_SH = shutil.which("sh")
+_NEEDS_SH = unittest.skipUnless(_SH and shutil.which("tar") and shutil.which("base64") and shutil.which("sed"),
+                                "the remote script is POSIX sh: needs sh, tar, base64 and sed on PATH")
+
+_FAKE_DOCKER = """#!/bin/sh
+# Records the call, and swallows stdin the way `docker compose exec -T` does: a call without </dev/null eats the bundle.
+cat > /dev/null
+echo "docker $*" >> "$FAKE_LOG"
+case "$1 $2 $3 $4" in
+  "compose ps -q database") [ -n "$FAKE_DB_UP" ] && echo db-container ;;
+  "compose ps -q app") [ -n "$FAKE_APP_UP" ] && echo app-container ;;
+esac
+if [ "$1" = inspect ]; then
+  case "$*" in *Config.Image*) echo shop-app ;; *) echo sha256:0123abc ;; esac
+fi
+exit 0
+"""
+_FAKE_BACKUP = """#!/bin/sh
+cat > /dev/null
+[ -f Dockerfile ] && state=present || state=absent
+echo "backup.sh ran; the new Dockerfile is $state" >> "$FAKE_LOG"
+[ -z "$FAKE_BACKUP_FAIL" ]
+"""
+
+
+@_NEEDS_SH
+class RemoteScriptOnARealShellTest(unittest.TestCase):
+    """Runs the generated script with a real sh, a fake `docker` and a fake `bash` (which hands deploy/backup.sh to sh): the order,
+    the stdin guard and the key rules are proved by what the shell did, not by what the string contains."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.home = self.root / "home"
+        self.fakebin = self.root / "fakebin"
+        self.log = self.root / "docker.log"
+        self.server = self.home / "npdev-apps" / "shop"
+        self.home.mkdir()
+        self.fakebin.mkdir()
+        for name, text in (("docker", _FAKE_DOCKER), ("bash", '#!/bin/sh\nexec sh "$@"\n')):
+            self.put(self.fakebin / name, text)
+            os.chmod(self.fakebin / name, 0o755)
+        self.app = _fake_app(self.root / "app")
+
+    @staticmethod
+    def put(path: Path, text: str) -> None:
+        """LF bytes on every OS: the files are read by sh (a CRLF would be part of the command) and compared as text."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+
+    def seed_server(self, *, env: str | None = "DB_PASSWORD=x\n", backup_script: bool = True, override: str | None = None) -> None:
+        self.put(self.server / "docker-compose.yml", "services: {}\n")
+        if backup_script:
+            self.put(self.server / "deploy" / "backup.sh", _FAKE_BACKUP)
+        if env is not None:
+            self.put(self.server / ".env", env)
+        if override is not None:
+            self.put(self.server / "docker-compose.override.yml", override)
+
+    def run_script(self, script: str, *, env_text: str | None = None, db_up: bool = False, app_up: bool = False, backup_fail: bool = False):
+        environ = {**os.environ, "HOME": str(self.home), "PATH": str(self.fakebin) + os.pathsep + os.environ["PATH"],
+                   "FAKE_LOG": self.log.as_posix(), "FAKE_DB_UP": "1" if db_up else "", "FAKE_APP_UP": "1" if app_up else "",
+                   "FAKE_BACKUP_FAIL": "1" if backup_fail else ""}
+        self.log.write_text("", encoding="utf-8")
+        done = subprocess.run([_SH, "-c", script], input=npdev_vps.build_bundle(self.app, env_text), env=environ, capture_output=True, timeout=60)
+        return done, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace"), self.log.read_text(encoding="utf-8").splitlines()
+
+    def env_keys(self) -> list[str]:
+        return re.findall(r"(?m)^NPDEV_AUTH_MFA_SECRET_KEY=(\S+)$", (self.server / ".env").read_text(encoding="utf-8"))
+
+    def test_a_redeploy_dumps_first_keeps_the_running_image_then_replaces(self) -> None:
+        self.seed_server()
+        script = npdev_vps.remote_script("shop", ["proxy"], backup_service=True)
+        done, out, err, log = self.run_script(script, db_up=True, app_up=True)
+        self.assertEqual(done.returncode, 0, err)
+        self.assertEqual(log[0], "docker compose ps -q database")
+        self.assertIn("backup.sh ran; the new Dockerfile is absent", log, "the dump ran while the old version was still in place")
+        self.assertIn("docker tag sha256:0123abc npdev-rollback-shop:previous", log)
+        self.assertTrue((self.server / "Dockerfile").is_file(), "then the bundle was unpacked: the docker calls did not eat its stream")
+        self.assertLess(log.index("backup.sh ran; the new Dockerfile is absent"), log.index("docker tag sha256:0123abc npdev-rollback-shop:previous"))
+        self.assertLess(log.index("docker tag sha256:0123abc npdev-rollback-shop:previous"), log.index("docker compose --profile proxy up -d --build"))
+        self.assertIn("docker compose --profile backup up -d backup", log)
+        self.assertIn("Pre-deploy backup", out)
+        self.assertIn("docker tag npdev-rollback-shop:previous shop-app", out, "the way back is printed with the image's own name")
+
+    def test_a_failed_dump_stops_the_deploy_with_nothing_replaced(self) -> None:
+        self.seed_server()
+        done, out, err, log = self.run_script(npdev_vps.remote_script("shop", ["proxy"], backup_service=True), db_up=True, app_up=True, backup_fail=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Pre-deploy backup FAILED", err)
+        self.assertFalse((self.server / "Dockerfile").exists(), "the old version is untouched")
+        self.assertFalse([line for line in log if "up -d" in line or "docker tag" in line], log)
+
+    def test_a_first_deploy_has_nothing_to_dump_and_no_image_to_keep(self) -> None:
+        env_text = npdev_vps.first_env(self.app, public_host=None, acme_email=None)
+        done, out, err, log = self.run_script(npdev_vps.remote_script("shop", ["proxy"], backup_service=True), env_text=env_text)
+        self.assertEqual(done.returncode, 0, err)
+        self.assertFalse([line for line in log if "backup.sh" in line or "docker tag" in line])
+        self.assertIn("docker compose --profile proxy up -d --build", log)
+        self.assertEqual(len(self.env_keys()), 1, "the key first_env made is kept; the server adds no second one")
+        self.assertNotIn("Generated NPDEV_AUTH_MFA_SECRET_KEY", out)
+
+    def test_the_database_being_down_skips_the_dump_but_not_the_deploy(self) -> None:
+        self.seed_server()
+        done, out, err, log = self.run_script(npdev_vps.remote_script("shop", ["proxy"], backup_service=True), db_up=False, app_up=False)
+        self.assertEqual(done.returncode, 0, err)
+        self.assertFalse([line for line in log if "backup.sh" in line])
+
+    def test_a_h2_app_is_not_dumped_but_keeps_its_image(self) -> None:
+        self.seed_server()
+        done, out, err, log = self.run_script(npdev_vps.remote_script("shop", ["proxy"]), db_up=True, app_up=True)
+        self.assertEqual(done.returncode, 0, err)
+        self.assertFalse([line for line in log if "backup.sh" in line])
+        self.assertIn("docker tag sha256:0123abc npdev-rollback-shop:previous", log)
+
+    def test_an_older_server_env_without_the_key_gets_one_made_on_the_server_and_it_stays_put(self) -> None:
+        self.seed_server(env="DB_PASSWORD=x\nNPDEV_AUTH_APIKEYS=k=prod:deploy:ADMIN")      # no trailing newline, like a hand-edited file
+        script = npdev_vps.remote_script("shop", ["proxy"])
+        done, out, err, _ = self.run_script(script)
+        self.assertEqual(done.returncode, 0, err)
+        keys = self.env_keys()
+        self.assertEqual(len(keys), 1)
+        self.assertTrue(npdev_vps.is_mfa_secret_key(keys[0]), keys)
+        self.assertIn("DB_PASSWORD=x\nNPDEV_AUTH_APIKEYS=k=prod:deploy:ADMIN\n", (self.server / ".env").read_text(encoding="utf-8"))
+        self.assertIn("Generated NPDEV_AUTH_MFA_SECRET_KEY", out)
+        self.assertNotIn(keys[0], out + err, "the value is never printed")
+        for _ in range(2):                                    # redeploys: never regenerated
+            done, out, err, _ = self.run_script(script)
+            self.assertEqual(done.returncode, 0, err)
+            self.assertEqual(self.env_keys(), keys)
+            self.assertNotIn("Generated NPDEV_AUTH_MFA_SECRET_KEY", out)
+
+    def test_an_empty_key_line_is_replaced_not_duplicated(self) -> None:
+        self.seed_server(env="DB_PASSWORD=x\nNPDEV_AUTH_MFA_SECRET_KEY=\n")
+        done, out, err, _ = self.run_script(npdev_vps.remote_script("shop", ["proxy"]))
+        self.assertEqual(done.returncode, 0, err)
+        self.assertEqual(len(re.findall(r"(?m)^NPDEV_AUTH_MFA_SECRET_KEY=", (self.server / ".env").read_text(encoding="utf-8"))), 1)
+        self.assertTrue(npdev_vps.is_mfa_secret_key(self.env_keys()[0]))
+
+    def test_the_compose_override_hands_the_key_to_the_app_and_is_kept_up_to_date(self) -> None:
+        self.seed_server()
+        done, out, err, _ = self.run_script(npdev_vps.remote_script("shop", ["proxy"]))
+        self.assertEqual(done.returncode, 0, err)
+        override = (self.server / "docker-compose.override.yml").read_text(encoding="utf-8")
+        self.assertIn("managed by npdev host deploy", override)
+        self.assertIn("services:\n  app:\n    environment:\n      NPDEV_AUTH_MFA_SECRET_KEY: ${NPDEV_AUTH_MFA_SECRET_KEY:-}\n", override)
+        self.assertNotIn(self.env_keys()[0], override, "the file names the variable; the value stays in .env")
+
+    def test_a_compose_override_the_person_wrote_is_never_overwritten(self) -> None:
+        mine = "services:\n  app:\n    environment:\n      MY_FLAG: \"1\"\n"
+        self.seed_server(override=mine)
+        done, out, err, _ = self.run_script(npdev_vps.remote_script("shop", ["proxy"]))
+        self.assertEqual(done.returncode, 0, err)
+        self.assertEqual((self.server / "docker-compose.override.yml").read_text(encoding="utf-8"), mine)
+        self.assertIn("WARNING: docker-compose.override.yml is yours", out)
+        # once the person has added the variable, no warning
+        mine2 = mine + "      NPDEV_AUTH_MFA_SECRET_KEY: ${NPDEV_AUTH_MFA_SECRET_KEY:-}\n"
+        self.put(self.server / "docker-compose.override.yml", mine2)
+        done, out, err, _ = self.run_script(npdev_vps.remote_script("shop", ["proxy"]))
+        self.assertEqual(done.returncode, 0, err)
+        self.assertEqual((self.server / "docker-compose.override.yml").read_text(encoding="utf-8"), mine2)
+        self.assertNotIn("WARNING", out)
+
 
 class HostDeployDryRunTest(unittest.TestCase):
     def _run(self, argv: list[str]) -> tuple[int, str, str]:
@@ -156,6 +402,29 @@ class HostDeployDryRunTest(unittest.TestCase):
             password = re.search(r"(?m)^DB_PASSWORD=(\S+)$", env_text).group(1)
             self.assertNotIn(password, out.getvalue() + err.getvalue())
             self.assertIn(str(local), out.getvalue())
+            mfa = re.search(r"(?m)^NPDEV_AUTH_MFA_SECRET_KEY=(\S+)$", env_text).group(1)
+            self.assertTrue(npdev_vps.is_mfa_secret_key(mfa))
+            self.assertNotIn(mfa, out.getvalue() + err.getvalue() + calls[1][0][-1], "the key is in the .env only, not on the ssh command line")
+
+    def test_sqlserver_apps_get_the_backup_sidecar_and_the_pre_deploy_dump(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _fake_app(Path(tmp), engine="SqlServer")
+            code, out, _ = self._run(["host", "deploy", "--app", str(app), "--ssh", "u@h", "--dry-run"])
+            self.assertEqual(code, 0)
+            self.assertIn("--profile backup up -d backup", out)
+            self.assertIn("bash deploy/backup.sh", out)
+
+    def test_a_real_run_sends_the_guarded_script_not_a_bare_up(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _fake_app(Path(tmp))
+            calls, fake_run = self._fake_ssh(has_env=True)
+            with mock.patch("shutil.which", return_value="ssh"), mock.patch("subprocess.run", side_effect=fake_run), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                code = npdev_cli.main(["host", "deploy", "--app", str(app), "--ssh", "u@h"])
+            self.assertEqual(code, 0)
+            script = calls[1][0][-1]
+            self.assertLess(script.index("bash deploy/backup.sh"), script.index("tar -xzf -"), "dump first, replace after")
+            self.assertLess(script.index("tar -xzf -"), script.index("up -d --build"))
 
     def test_existing_server_env_is_never_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -190,7 +459,8 @@ class HostDeployDryRunTest(unittest.TestCase):
                 jar.unlink()
             code, _, err = self._run(["host", "deploy", "--app", str(app), "--ssh", "u@h", "--dry-run"])
             self.assertNotEqual(code, 0)
-            self.assertIn("Build-FinalApp.ps1", err)
+            # The hint names the build script of the OS running the CLI (a .ps1 is useless on Linux).
+            self.assertIn("Build-FinalApp.ps1" if os.name == "nt" else "build-final-app.sh", err)
 
 
 if __name__ == "__main__":

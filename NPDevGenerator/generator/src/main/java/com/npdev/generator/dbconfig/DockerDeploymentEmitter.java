@@ -418,6 +418,10 @@ public final class DockerDeploymentEmitter {
                       NPDEV_AUTH_JWT_AUDIENCE: ${NPDEV_AUTH_JWT_AUDIENCE:-}
                       NPDEV_AUTH_JWT_PUBLICKEYPATH: ${NPDEV_AUTH_JWT_PUBLICKEYPATH:-}
                       NPDEV_AUTH_JWT_PRIVATEKEYPATH: ${NPDEV_AUTH_JWT_PRIVATEKEYPATH:-}
+                      # SEC-10: base64 of 32 random bytes; encrypts the authenticator-app (MFA) secrets
+                      # at rest. Blank = stored unencrypted, with a warning at boot. Never change it
+                      # once set: secrets encrypted with the old key can no longer be read.
+                      NPDEV_AUTH_MFA_SECRET_KEY: ${NPDEV_AUTH_MFA_SECRET_KEY:-}
                       # LNCH-14: defaults to the in-process file store (unchanged behavior) --
                       # set NPDEV_FILESTORE_PROVIDER=objectstore in .env (with the `objectstore`
                       # compose profile active) to switch to the S3-compatible adapter against the
@@ -685,6 +689,8 @@ public final class DockerDeploymentEmitter {
                       NPDEV_AUTH_JWT_AUDIENCE: ${NPDEV_AUTH_JWT_AUDIENCE:-}
                       NPDEV_AUTH_JWT_PUBLICKEYPATH: ${NPDEV_AUTH_JWT_PUBLICKEYPATH:-}
                       NPDEV_AUTH_JWT_PRIVATEKEYPATH: ${NPDEV_AUTH_JWT_PRIVATEKEYPATH:-}
+                      # SEC-10: see the single-container compose -- MFA secrets encryption key.
+                      NPDEV_AUTH_MFA_SECRET_KEY: ${NPDEV_AUTH_MFA_SECRET_KEY:-}
                       # LNCH-11: only consumed if this app's model bound the "mail" capability to
                       # adapter mail-smtp -- harmless if it's on mail-inproc (or unbound) instead.
                       # NPDEV_MAIL_SMTP_HOST defaults to the MailHog service below; point it
@@ -807,6 +813,11 @@ public final class DockerDeploymentEmitter {
                 # underscores. See the comment in docker-compose.yml if this looks like a typo.
                 NPDEV_AUTH_APIKEYS=change-me=prod:deploy:ADMIN
 
+                # SEC-10: encrypts authenticator-app (MFA) secrets at rest. Base64 of exactly 32 random
+                # bytes, e.g. `openssl rand -base64 32`. Set it once and never change it.
+                # `npdev host deploy --ssh` fills it in for you.
+                NPDEV_AUTH_MFA_SECRET_KEY=
+
                 # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
                 # Supply keys via mounted files so nothing is baked into the image. Same relaxed-binding
                 # hyphen stripping as APIKEYS: use NPDEV_AUTH_JWT_PRIVATEKEYPATH / _PUBLICKEYPATH (no
@@ -881,6 +892,11 @@ public final class DockerDeploymentEmitter {
                 # underscores. See the comment in docker-compose.yml if this looks like a typo.
                 NPDEV_AUTH_APIKEYS=change-me=prod:deploy:ADMIN
 
+                # SEC-10: encrypts authenticator-app (MFA) secrets at rest. Base64 of exactly 32 random
+                # bytes, e.g. `openssl rand -base64 32`. Set it once and never change it.
+                # `npdev host deploy --ssh` fills it in for you.
+                NPDEV_AUTH_MFA_SECRET_KEY=
+
                 # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
                 # Supply keys via mounted files so nothing is baked into the image. Same relaxed-binding
                 # hyphen stripping as APIKEYS: use NPDEV_AUTH_JWT_PRIVATEKEYPATH / _PUBLICKEYPATH (no
@@ -941,6 +957,7 @@ public final class DockerDeploymentEmitter {
 
                 {$NPDEV_PUBLIC_HOST::443} {
                 	tls {$NPDEV_ACME_EMAIL:internal}
+                	encode zstd gzip
                 	reverse_proxy app:%d
                 }
                 """.formatted(serverPort);

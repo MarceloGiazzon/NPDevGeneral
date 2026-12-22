@@ -2,11 +2,15 @@ package com.finalexec.config;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,6 +42,17 @@ import java.util.List;
  * default), so an unconfigured app's behaviour is unchanged in effect: the external directory
  * already holds a byte-identical copy of what is baked into the jar until something writes fresh
  * content there.
+ *
+ * <p><b>Cache policy</b> (the handler replaced Spring Boot's, so {@code spring.web.resources.cache.*} does not apply
+ * here). Because nothing is content-versioned, a long-lived {@code immutable} lifetime would pin a person to old code
+ * after a redeploy; so every asset gets a SHORT one ({@code npdev.static-ui.cache-seconds}, default 300) and the files
+ * that decide WHAT loads -- HTML pages, JSON manifests and the service worker -- are always revalidated
+ * ({@code no-cache}: a conditional request answered {@code 304} costs a round trip, not the bytes). A stale
+ * {@code npdev-sw.js} is how a PWA gets stuck on an old shell, so that one is never reused without asking. The policy
+ * is set per registration rather than in an interceptor because Spring applies a registration's {@code CacheControl}
+ * only to a resource it FOUND: an interceptor would also stamp {@code max-age} on the 404 of an unmapped {@code /api/..}
+ * request, and a browser would then keep serving that 404. {@code cache-seconds=0} (the {@code dev} profile, where the
+ * Manager's hot-swap and Studio preview rewrite files under the app) makes everything {@code no-cache}.
  */
 @Configuration
 public class StaticUiResourceConfig implements WebMvcConfigurer {
@@ -54,12 +69,24 @@ public class StaticUiResourceConfig implements WebMvcConfigurer {
             "classpath:/public/"
     );
 
+    /** How long a browser may reuse a static asset without asking again; 0 = always revalidate. */
+    static final int CACHE_SECONDS_DEFAULT = 300;
+
+    /** Deepest directory level the always-revalidate patterns cover ({@code /a/b/c/d/e/x.html}); deeper files get the short lifetime. */
+    static final int REVALIDATE_MAX_DEPTH = 5;
+
+    /** The service worker: never from the HTTP cache. */
+    static final String SERVICE_WORKER_PATH = "/npdev-sw.js";
+
     private final String staticUiPath;
+    private final int cacheSeconds;
 
     public StaticUiResourceConfig(
-            @Value("${npdev.static-ui.path:" + STATIC_UI_PATH_DEFAULT + "}") String staticUiPath
+            @Value("${npdev.static-ui.path:" + STATIC_UI_PATH_DEFAULT + "}") String staticUiPath,
+            @Value("${npdev.static-ui.cache-seconds:" + CACHE_SECONDS_DEFAULT + "}") int cacheSeconds
     ) {
         this.staticUiPath = staticUiPath;
+        this.cacheSeconds = Math.max(0, cacheSeconds);
     }
 
     @Override
@@ -67,7 +94,39 @@ public class StaticUiResourceConfig implements WebMvcConfigurer {
         List<String> locations = new ArrayList<>();
         locations.add("file:" + externalLocation() + "/");
         locations.addAll(DEFAULT_CLASSPATH_LOCATIONS);
-        registry.addResourceHandler("/**").addResourceLocations(locations.toArray(new String[0]));
+        String[] resolved = locations.toArray(new String[0]);
+
+        // Last-Modified is on by default; the ETag (modified time + size) lets a revalidation answer 304 even where the
+        // modified time alone is coarse. The more specific patterns below win over "/**" (Spring orders by specificity).
+        registry.addResourceHandler(revalidatePatterns())
+                .addResourceLocations(resolved)
+                .setCacheControl(CacheControl.noCache())
+                .setEtagGenerator(StaticUiResourceConfig::etag);
+        registry.addResourceHandler("/**")
+                .addResourceLocations(resolved)
+                .setCacheControl(cacheSeconds == 0 ? CacheControl.noCache() : CacheControl.maxAge(Duration.ofSeconds(cacheSeconds)))
+                .setEtagGenerator(StaticUiResourceConfig::etag);
+    }
+
+    /** {@code /npdev-sw.js} plus every {@code *.html}, {@code *.htm} and {@code *.json} up to {@link #REVALIDATE_MAX_DEPTH} levels deep. */
+    static String[] revalidatePatterns() {
+        List<String> patterns = new ArrayList<>();
+        patterns.add(SERVICE_WORKER_PATH);
+        for (String extension : List.of("html", "htm", "json")) {
+            for (int depth = 0; depth <= REVALIDATE_MAX_DEPTH; depth++) {
+                patterns.add("/" + "*/".repeat(depth) + "*." + extension);
+            }
+        }
+        return patterns.toArray(new String[0]);
+    }
+
+    private static String etag(Resource resource) {
+        try {
+            // Weak on purpose: Tomcat does not compress a response that carries a strong ETag.
+            return "W/\"" + Long.toHexString(resource.lastModified()) + "-" + Long.toHexString(resource.contentLength()) + "\"";
+        } catch (IOException unreadable) {
+            return null; // no ETag; Last-Modified (when known) still answers conditional requests
+        }
     }
 
     private String externalLocation() {

@@ -74,7 +74,13 @@ class StdlibFunctionsParityTest {
         for (JsonNode c : fixture().get("cases")) {
             String expr = c.get("expr").asText();
             Map<String, Object> vars = (Map<String, Object>) plain(c.get("vars"));
-            assertSame(plain(c.get("expect")), ComputedExpression.evaluate(expr, vars, registry), expr);
+            // S-3: a case may pin the wall clock ("now") and the app zone ("timeZone"); the browser replay does the same.
+            java.util.function.Supplier<Object> run = () -> ComputedExpression.evaluate(expr, vars, registry);
+            java.util.function.Supplier<Object> inZone = c.has("timeZone")
+                    ? () -> DateFunctions.withZone(java.time.ZoneId.of(c.get("timeZone").asText()), run) : run;
+            Object actual = c.has("now")
+                    ? DateFunctions.withInstant(java.time.Instant.parse(c.get("now").asText()), inZone) : inZone.get();
+            assertSame(plain(c.get("expect")), actual, expr + (c.has("timeZone") ? " @" + c.get("timeZone").asText() : ""));
             count++;
         }
         assertTrue(count > 50, "the fixture should be substantial, was " + count);

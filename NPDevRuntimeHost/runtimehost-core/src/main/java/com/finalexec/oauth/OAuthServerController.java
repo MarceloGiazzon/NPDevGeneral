@@ -1,5 +1,6 @@
 package com.finalexec.oauth;
 
+import com.finalexec.auth.ClientAddress;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -116,7 +117,7 @@ public class OAuthServerController {
         if (!settings.enabled()) {
             return ResponseEntity.notFound().build();
         }
-        if (!allow("register:" + request.getRemoteAddr(), REGISTRATIONS_PER_IP_PER_MINUTE)) {
+        if (!allow("register:" + ClientAddress.of(request), REGISTRATIONS_PER_IP_PER_MINUTE)) {
             return oauthError(HttpStatus.TOO_MANY_REQUESTS, "slow_down", "too many registrations");
         }
         Object method = body.get("token_endpoint_auth_method");
@@ -164,7 +165,7 @@ public class OAuthServerController {
         return s.isEmpty() ? "MCP client" : s;
     }
 
-    /** Fixed one-minute window per key. Behind a proxy make sure getRemoteAddr() is the client (forwarded headers). */
+    /** Fixed one-minute window per key. The key carries {@link ClientAddress#of} (right-most X-Forwarded-For entry, else the socket peer). */
     private boolean allow(String key, int perMinute) {
         long now = System.currentTimeMillis();
         long[] slot = rate.compute(key, (k, v) -> {
@@ -245,7 +246,7 @@ public class OAuthServerController {
         if (!settings.enabled()) {
             return ResponseEntity.notFound().build();
         }
-        if (!allow("token:" + request.getRemoteAddr(), TOKEN_CALLS_PER_IP_PER_MINUTE)) {
+        if (!allow("token:" + ClientAddress.of(request), TOKEN_CALLS_PER_IP_PER_MINUTE)) {
             return oauthError(HttpStatus.TOO_MANY_REQUESTS, "slow_down", null);
         }
         String grant = form.getFirst("grant_type");

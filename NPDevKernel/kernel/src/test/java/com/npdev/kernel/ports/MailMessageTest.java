@@ -89,4 +89,25 @@ class MailMessageTest {
         MailMessage message = new MailMessage(List.of(), "s", "b", Map.of(), null, List.of(ok));
         assertEquals(List.of(ok), message.attachments());
     }
+
+    @Test
+    void htmlBodyEscapesSubstitutedValuesButKeepsTemplateMarkup() {
+        Map<String, Object> vars = Map.of("name", "<img src=x onerror=alert(1)>", "note", "Tom & \"Jerry\" 'x'");
+        MailMessage message = new MailMessage(List.of("a@b.c"), "Hi ${name}", "Hi ${name}", vars,
+                "<p><b>${name}</b> ${note}</p>", List.of());
+
+        MailMessage rendered = message.withRenderedTemplate();
+
+        assertEquals("<p><b>&lt;img src=x onerror=alert(1)&gt;</b> Tom &amp; &quot;Jerry&quot; &#39;x&#39;</p>",
+                rendered.htmlBody());
+        assertEquals("Hi <img src=x onerror=alert(1)>", rendered.subject(), "the subject is plain text, not escaped");
+        assertEquals("Hi <img src=x onerror=alert(1)>", rendered.body(), "the text body is plain text, not escaped");
+    }
+
+    @Test
+    void escapeHtmlLeavesPlainTextAndNullAlone() {
+        assertEquals("plain text 123", MailTemplateRenderer.escapeHtml("plain text 123"));
+        assertNull(MailTemplateRenderer.escapeHtml(null));
+        assertEquals("", MailTemplateRenderer.escapeHtml(""));
+    }
 }

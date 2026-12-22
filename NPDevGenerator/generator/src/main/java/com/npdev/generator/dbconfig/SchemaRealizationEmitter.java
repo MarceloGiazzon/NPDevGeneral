@@ -215,9 +215,10 @@ public final class SchemaRealizationEmitter {
                 }
             }
             if (plan.createBusinessTables()) {
+                Map<String, CompiledConcept> conceptsByName = BondModelSupport.conceptsByName(model);
                 Map<String, Set<String>> implicitIndexFields = collectImplicitIndexFields(model);
                 for (CompiledConcept concept : model.getConcepts()) {
-                    appendBusinessTableConstraints(additive, concept, plan.engine(),
+                    appendBusinessTableConstraints(additive, concept, plan.engine(), conceptsByName,
                             implicitIndexFields.getOrDefault(concept.getName().toLowerCase(Locale.ROOT), Set.of()));
                 }
                 appendBondConstraints(additive, model, plan.engine());
@@ -498,7 +499,7 @@ public final class SchemaRealizationEmitter {
     private static void appendBusinessTable(StringBuilder sql, CompiledConcept concept, DatabaseEngine engine,
             Map<String, CompiledConcept> conceptsByName, Set<String> implicitIndexFields) {
         appendBusinessTableShape(sql, concept, engine, conceptsByName);
-        appendBusinessTableConstraints(sql, concept, engine, implicitIndexFields);
+        appendBusinessTableConstraints(sql, concept, engine, conceptsByName, implicitIndexFields);
     }
 
     /**
@@ -571,7 +572,7 @@ public final class SchemaRealizationEmitter {
      * that section just added to an already-existing table.
      */
     private static void appendBusinessTableConstraints(StringBuilder sql, CompiledConcept concept,
-            DatabaseEngine engine, Set<String> implicitIndexFields) {
+            DatabaseEngine engine, Map<String, CompiledConcept> conceptsByName, Set<String> implicitIndexFields) {
         String table = SqlIdentifierSupport.tableName(concept);
         for (CompiledField field : concept.getFields()) {
             if (!field.isUnique()) {
@@ -687,8 +688,116 @@ public final class SchemaRealizationEmitter {
         }
 
         appendSecondaryIndexes(sql, concept, table, implicitIndexFields, engine);
+        appendForeignKeyIndexes(sql, concept, table, conceptsByName, implicitIndexFields, engine);
         appendExplicitIndexes(sql, concept, table, engine);
         sql.append("\n");
+    }
+
+    /**
+     * An index NPDev adds for a scalar bond's foreign key: {@code columns} are the FK's referencing
+     * columns IN THE FK'S ORDER ({@link #bondSourceColumns}), {@code column} is the bond field's own
+     * column (the name seed).
+     */
+    private record ForeignKeyIndex(String column, List<String> columns) {
+    }
+
+    /**
+     * The foreign-key indexes of one concept -- the SINGLE decision both the DDL
+     * ({@link #appendForeignKeyIndexes}) and the manifest ({@link #collectIndexes}) read, so the two
+     * can never disagree about which index exists or over which columns.
+     *
+     * <p><b>Why they exist.</b> Every scalar (N:1 / 1:1) bond gets a FOREIGN KEY, but PostgreSQL and
+     * SQL Server do not index the referencing columns on their own: an {@code ON DELETE} check, a
+     * parent-to-children lookup, a rollup over a {@code via} reference and a reference picker scan the
+     * whole child table. The tenant-composite {@code (tenant_id, col)} indexes of
+     * {@link #appendSecondaryIndexes} do not serve an id-anchored FK ({@code WHERE col = ?} carries no
+     * tenant predicate, and {@code tenant_id} leads), so they never count as coverage there.
+     *
+     * <p><b>What counts as already covered.</b> A natural-key-anchored FK is itself
+     * {@code (tenant_id, col)}, so a tenant-composite index that starts with {@code col} serves it
+     * exactly: the LNCH-6 secondary index, the per-tenant unique index of a unique field, and an
+     * author-declared NON-unique {@code indexes[]} entry that starts with {@code col}. Anything that
+     * could be partial (a unique index on a soft-delete concept is {@code WHERE deleted_at IS NULL} on
+     * engines that can filter) or that is only a compound unique constraint is deliberately NOT counted:
+     * a redundant FK index costs a little disk, a missing one costs a table scan. The id and many-to-many
+     * bonds never reach here ({@link BondModelSupport#resolveBond} / no scalar column).
+     */
+    private static List<ForeignKeyIndex> foreignKeyIndexes(CompiledConcept concept,
+            Map<String, CompiledConcept> conceptsByName, Set<String> implicitIndexFields) {
+        Map<String, CompiledField> fieldsByLowerName = new LinkedHashMap<>();
+        for (CompiledField field : concept.getFields()) {
+            fieldsByLowerName.put(field.getName().toLowerCase(Locale.ROOT), field);
+        }
+        // Columns X for which a tenant-composite index (tenant_id, X, ...) exists in the DDL.
+        Set<String> tenantLeadingColumns = new LinkedHashSet<>();
+        if (implicitIndexFields != null) {
+            for (String fieldName : implicitIndexFields) {
+                CompiledField field = fieldsByLowerName.get(fieldName.toLowerCase(Locale.ROOT));
+                if (field != null && !field.isId() && !field.isUnique()) {
+                    tenantLeadingColumns.add(SqlIdentifierSupport.columnName(field).toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        for (CompiledField field : concept.getFields()) {
+            // Mirrors appendBusinessTableConstraints's three unique branches: only the ones that end in a
+            // full (never filtered) tenant-composite index count.
+            if (field.isUnique() && !field.isId()
+                    && (!concept.isSoftDelete() || isConnectableAnchor(field))) {
+                tenantLeadingColumns.add(SqlIdentifierSupport.columnName(field).toLowerCase(Locale.ROOT));
+            }
+        }
+        for (CompiledIndex index : concept.getIndexes()) {
+            if (index.isUnique() || index.getFields().isEmpty()) {
+                continue;
+            }
+            CompiledField first = fieldsByLowerName.get(index.getFields().get(0).toLowerCase(Locale.ROOT));
+            if (first != null) {
+                tenantLeadingColumns.add(SqlIdentifierSupport.columnName(first).toLowerCase(Locale.ROOT));
+            }
+        }
+
+        List<ForeignKeyIndex> result = new ArrayList<>();
+        for (CompiledField field : concept.getFields()) {
+            Optional<Bond> bond = BondModelSupport.resolveBond(concept, field, conceptsByName);
+            // A many-to-many bond has no scalar column (see collectForeignKeys); resolveBond already
+            // returns empty for the id field, whose primary key indexes it.
+            if (bond.isEmpty() || bond.get().cardinality() == Cardinality.MANY_TO_MANY) {
+                continue;
+            }
+            String column = SqlIdentifierSupport.columnName(field);
+            List<String> columns = bondSourceColumns(bond.get(), column);
+            if (columns.size() > 1 && tenantLeadingColumns.contains(column.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            result.add(new ForeignKeyIndex(column, columns));
+        }
+        return List.copyOf(result);
+    }
+
+    /**
+     * Emits {@link #foreignKeyIndexes} -- on the engines that need them. H2 and MySQL index a foreign
+     * key's referencing columns themselves when the constraint is added ({@link
+     * DatabaseEngine#requiresExplicitForeignKeyIndex}), so the DDL stays silent there: an explicit index
+     * would be a duplicate on every database those engines already built. The manifest still declares
+     * the index (it describes what the live schema holds, and on those engines the engine-made index
+     * over the same columns satisfies it), so the declaration is engine-independent.
+     *
+     * <p>Idempotent like every other index here: the dialect's guard is a catalog existence check by
+     * NAME, and {@code ixfk_} is a prefix no other index uses, so it cannot collide with the
+     * {@code idx_} tenant-composite index on the same column. Runs before the bond FK constraints in
+     * both migrations (V1 and the repeatable one), which is also the order MySQL/H2 would want.
+     */
+    private static void appendForeignKeyIndexes(StringBuilder sql, CompiledConcept concept, String table,
+            Map<String, CompiledConcept> conceptsByName, Set<String> implicitIndexFields, DatabaseEngine engine) {
+        if (engine == null || !engine.requiresExplicitForeignKeyIndex()) {
+            return;
+        }
+        for (ForeignKeyIndex index : foreignKeyIndexes(concept, conceptsByName, implicitIndexFields)) {
+            String name = truncate("ixfk_" + table + "_" + index.column());
+            appendGuardedCreateIndex(sql, engine, name, table,
+                    "CREATE INDEX " + name + " ON " + sqlId(engine, table)
+                            + " (" + String.join(", ", sqlIds(engine, index.columns())) + ");");
+        }
     }
 
     /**
@@ -1665,21 +1774,39 @@ public final class SchemaRealizationEmitter {
      * DDL's actual {@code [tenant_id, column]} -- so {@code ConstraintSurplusClassifier}'s
      * order-sensitive match still never found them and kept reporting the same 17 findings as
      * FOREIGN, re-measured live against WmsOffice on current code. Fixed below.
+     *
+     * <p>The same mismatch was still there for the other two families: the unique entries (every unique
+     * kind is {@code (tenant_id, cols...)} in the DDL) and the author {@code idxx_} entries were
+     * declared as bare {@code [cols...]}. Both now carry the leading {@code tenant_id}, and the
+     * scalar-bond {@code ixfk_} entries come from {@link #foreignKeyIndexes}, the decision the DDL
+     * reads too. Not declared at all, by R5.4's design: the unique fields, compound uniques and
+     * author unique indexes of a SOFT-DELETE concept ({@link #collectUniqueConstraints}), whose
+     * physical shape depends on the engine.
      */
     private static List<IndexDecl> collectIndexes(
             CompiledConcept concept, Map<String, CompiledConcept> conceptsByName,
             List<UniqueConstraintDecl> uniqueConstraints, Set<String> implicitIndexFields) {
         List<IndexDecl> indexes = new ArrayList<>();
+        // Every unique kind (single-field ux_/uqt_, compound uq_, author uqx_) is created as
+        // (tenant_id, cols...) -- UniqueConstraintDecl keeps the BARE columns plus tenantScoped, which
+        // is the contract UniqueConstraintPass reads, so businessTableUniqueConstraints is unchanged.
+        // The index declaration, though, describes the physical index, and the runtime matches it by
+        // columns (ExternalSchemaVerification / SchemaDiffEngine by set, ConstraintSurplusClassifier by
+        // ORDER), so it has to carry the leading tenant_id exactly as the DDL does (REG-145 again).
         for (UniqueConstraintDecl unique : uniqueConstraints) {
-            indexes.add(new IndexDecl(List.copyOf(unique.columns()), true));
+            indexes.add(new IndexDecl(
+                    unique.tenantScoped() ? tenantComposite(unique.columns()) : List.copyOf(unique.columns()),
+                    true));
         }
-        for (CompiledField field : concept.getFields()) {
-            Optional<Bond> bondIndex = BondModelSupport.resolveBond(concept, field, conceptsByName);
-            // A many-to-many bond has no column to index (see collectForeignKeys); its junction
-            // table carries its own source/target indexes.
-            if (bondIndex.isPresent() && bondIndex.get().cardinality() != Cardinality.MANY_TO_MANY) {
-                indexes.add(new IndexDecl(List.of(SqlIdentifierSupport.columnName(field)), false));
-            }
+        // Scalar-bond foreign-key indexes. The SAME foreignKeyIndexes() decision appendForeignKeyIndexes
+        // emits as DDL on the engines that do not index a FK themselves (PostgreSQL, SQL Server), so the
+        // declared columns -- and their ORDER, which ConstraintSurplusClassifier matches -- are the DDL's
+        // by construction. On H2/MySQL the engine builds the identical index when it adds the FK, so the
+        // declaration holds there too. A bond whose FK is already served by a tenant-composite index
+        // contributes no entry here; that index is declared below / above under its own columns.
+        // A many-to-many bond has no column to index; its junction table carries its own indexes.
+        for (ForeignKeyIndex foreignKeyIndex : foreignKeyIndexes(concept, conceptsByName, implicitIndexFields)) {
+            indexes.add(new IndexDecl(List.copyOf(foreignKeyIndex.columns()), false));
         }
 
         Map<String, CompiledField> fieldsByLowerName = new LinkedHashMap<>();
@@ -1717,6 +1844,11 @@ public final class SchemaRealizationEmitter {
         // for index.isUnique() and adds a uqx_-prefixed UniqueConstraintDecl -- the exact same
         // "uqx_" naming appendExplicitIndexes' unique branch uses for its DDL. Re-adding it here
         // too would double the manifest entry for the SAME real constraint.
+        //
+        // The DDL (appendExplicitIndexes) creates "(tenant_id, cols...)" for EVERY author index, so the
+        // declaration is tenant-composite too -- the same REG-145 mismatch the implicit indexes had,
+        // left behind here: a bare "[cols]" never matched the live index, so the diff reported it as a
+        // missing index and the surplus classifier called the live one FOREIGN.
         for (CompiledIndex index : concept.getIndexes()) {
             if (index.isUnique()) {
                 continue;
@@ -1729,11 +1861,28 @@ public final class SchemaRealizationEmitter {
                 }
             }
             if (!columns.isEmpty()) {
-                indexes.add(new IndexDecl(List.copyOf(columns), false));
+                // A declaration is a column list matched as a set/order, so an author index whose
+                // columns another index already declared (an LNCH-6 index, say) adds nothing new.
+                IndexDecl declared = new IndexDecl(tenantComposite(columns), false);
+                if (!indexes.contains(declared)) {
+                    indexes.add(declared);
+                }
             }
         }
 
         return List.copyOf(indexes);
+    }
+
+    /**
+     * The column list of a tenant-composite index as the DDL writes it: {@code tenant_id} first.
+     * Every business table carries {@code tenant_id} unconditionally (appendBusinessTableShape), and
+     * every per-field/compound unique, secondary and author index leads with it.
+     */
+    private static List<String> tenantComposite(List<String> columns) {
+        List<String> composite = new ArrayList<>(columns.size() + 1);
+        composite.add("tenant_id");
+        composite.addAll(columns);
+        return List.copyOf(composite);
     }
 
     private static void emitManifest(

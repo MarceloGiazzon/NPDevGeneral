@@ -1368,6 +1368,11 @@
           "minLength": 1,
           "description": "Informational locale tag of the back office (e.g. \"pt-BR\"); does not itself select translations -- `strings` below is what actually overrides text."
         },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "S-3: the app's own time zone, an IANA region id such as \"America/Sao_Paulo\" (or \"UTC\"). today(), isToday(...) and every flow schedule cron use it; omit it and everything stays in UTC. A fixed offset such as \"-03:00\" is refused (it would lose the daylight-saving rules). Takes effect on the next generate."
+        },
         "strings": {
           "type": "object",
           "description": "Overrides a subset of the platform's closed string-id catalogue (FORM P5-T9g: formerly the root settings.strings). An id not listed here keeps the platform's English default.",
@@ -3014,6 +3019,7 @@
         },
         "normalization": {
           "type": "array",
+          "description": "Rules applied in order to a text value before it is validated and stored: trim, uppercase, lowercase, collapseWhitespace, digitsOnly (keeps 0-9), alphanumericOnly (keeps 0-9A-Za-z, so the letters of an alphanumeric CNPJ survive while punctuation goes). A rule outside this list is ignored.",
           "items": {
             "type": "string",
             "minLength": 1
@@ -5791,6 +5797,15 @@
         "regex": {
           "type": "string",
           "minLength": 1
+        },
+        "checksum": {
+          "type": "string",
+          "enum": [
+            "cpf",
+            "cnpj",
+            "cpfCnpj"
+          ],
+          "description": "Check-digit rule a TEXT value must satisfy, judged after normalization and after regex: cpf = 11 digits with valid CPF check digits; cnpj = 14 characters (the alphanumeric CNPJ included) with valid CNPJ check digits; cpfCnpj = an 11-character value is checked as a CPF, a 14-character one as a CNPJ. All-equal values are refused. Pair it with the normalization rules trim, alphanumericOnly, uppercase so a formatted 11.222.333/0001-81 is accepted."
         },
         "enumValues": {
           "type": "array",

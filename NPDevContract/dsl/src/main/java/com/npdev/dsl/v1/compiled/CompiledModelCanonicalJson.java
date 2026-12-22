@@ -554,6 +554,10 @@ public final class CompiledModelCanonicalJson {
         if (settings.getLocale() != null) {
             node.put("locale", safe(settings.getLocale()));
         }
+        // S-3: written only when declared, so a model without it keeps the exact canonical JSON it always had.
+        if (settings.getTimeZone() != null) {
+            node.put("timeZone", safe(settings.getTimeZone()));
+        }
         node.set("strings", toStringMap(settings.getStrings()));
         return node;
     }
@@ -2093,6 +2097,10 @@ public final class CompiledModelCanonicalJson {
             node.put("max", schema.getMax());
         }
         node.put("regex", safe(schema.getRegex()));
+        if (schema.getChecksum() != null && !schema.getChecksum().isBlank()) {
+            // Written only when declared, so a model without a checksum keeps byte-identical canonical JSON.
+            node.put("checksum", schema.getChecksum());
+        }
         node.set("required", toStringArray(schema.getRequired()));
         node.set("enumValues", toStringArray(schema.getEnumValues()));
         node.set("defaultValue", toAnyValueNode(schema.getDefaultValue()));

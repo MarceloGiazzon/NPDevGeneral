@@ -63,7 +63,9 @@ param(
     # unmoved) -- see docs/WORKSPACE_CLEANUP_POLICY.md for the full history and reasoning.
     [int]$MaxFileCount = 4005,
     [decimal]$MaxSizeMB = 75,
-    [int]$MaxScriptsFileCount = 500,
+    # 500 -> 550, 2026-12-22 (owner). Real tracked sources, not generated junk: main already had 503 on 2026-12-21
+    # (keyword admission records and stories under scripts/policy), and the next two admissions made 505.
+    [int]$MaxScriptsFileCount = 550,
     [decimal]$MaxScriptsSizeMB = 10,
     [decimal]$MaxReportsOutSizeMB = 15,
     [bool]$CleanTransientReportTemp = $true,

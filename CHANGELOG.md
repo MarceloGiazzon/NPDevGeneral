@@ -4,8 +4,23 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
-Landed on `main` AFTER the `beta1.20` tag (`6ca4edfb`) and therefore **not** in that
-release. Ships in the next tag.
+Nothing yet.
+
+## [beta1.21] - 2026-12-22
+
+Everything on `main` since the `beta1.20` tag. Behaviour changes are listed in `BREAKING.md`.
+
+### Fixed before this release (2026-12-22)
+- `npdev dev` refuses an undeclared rename or a removal before it builds, restores the previous build from a real copy and says when the app is down.
+- Login, signup and reset throttles read the address the proxy wrote, not one the caller can choose; generated apps send security headers, compress responses and cache static files.
+- `npdev host deploy` dumps the database before a redeploy and keeps an encryption key for authenticator-app secrets.
+- Foreign keys are indexed on PostgreSQL and SQL Server; values placed in an HTML e-mail are escaped; a truncated search says so.
+- CSV export and import follow the person's locale.
+
+### Added before this release (2026-12-22)
+- `admin.timeZone`: the day `today()` and `isToday()` read, and the zone of scheduled flows.
+- A CPF/CNPJ check-digit rule (`checksum`), the `alphanumericOnly` normalizer and Brazilian identifier generators for seed files.
+
 
 ### Added
 - **NPDev validator reachable from claude.ai with a header** (R1) -- the online validator's `POST /mcp` accepts `Authorization: Bearer <token>`, so it can be added as a claude.ai custom connector without a secret in the URL.

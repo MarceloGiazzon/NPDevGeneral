@@ -23,5 +23,6 @@
   "common.server.notNumber": "{entity}: o campo '{field}' deve ser um número",
   "common.server.notWhole": "{entity}: o campo '{field}' deve ser um número inteiro",
   "common.server.notBoolean": "{entity}: o campo '{field}' deve ser verdadeiro ou falso",
-  "common.server.notUuid": "{entity}: o campo '{field}' deve ser um UUID"
+  "common.server.notUuid": "{entity}: o campo '{field}' deve ser um UUID",
+  "common.server.checksum": "{entity}: o campo '{field}' tem dígitos verificadores incorretos (regra {checksum})"
 }
