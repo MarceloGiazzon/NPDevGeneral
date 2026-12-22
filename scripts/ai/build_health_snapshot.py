@@ -11,7 +11,7 @@ Sections (each fails on its own: status/value 'unknown' or null plus 'error'; ex
   ledger     counts by status from ledger/items/*.yml (top-level 'status:' / 'id:' / 'opened:' lines)
   branches   remote heads from `git ls-remote --heads origin`; onlyMain = the only head is main
   validator  GET of the HEALTH url only (never the /mcp/<secret> path)
-  nextStep   ledger/session-state/current.json (nextStep, closedAt, head)
+  nextStep   <workspace>/History/session-state/current.json (nextStep, closedAt, head)
 The repo root is found by contents (NPDevContract + NPDevGenerator + NPDevKernel), never by name.
 Reads no Markdown file. Prints no secret. Exit 2 only when the repo root cannot be found.
 """
@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import subprocess
 import sys
@@ -155,7 +156,7 @@ def validator_section(url: str | None, network: bool) -> dict:
 
 
 def next_step_section(root: Path) -> dict:
-    path = root / "ledger" / "session-state" / "current.json"
+    path = Path(os.environ.get("NPDEV_SESSION_STATE_DIR") or root.parent / "History" / "session-state") / "current.json"
     try:
         d = json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception:  # noqa: BLE001

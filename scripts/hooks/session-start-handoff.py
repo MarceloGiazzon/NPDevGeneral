@@ -23,7 +23,7 @@ stopped without anyone typing anything.
 
 Kept deliberately small.  This text is billed on every request for the whole
 session, so it carries the resume point and nothing else; the full record stays
-in ledger/session-state/ for /hist to read on demand.
+in History/session-state/ for /hist to read on demand.
 
 Fails silent.  No handoff, unreadable JSON, any error at all -> print nothing and
 exit 0.  A session that starts is always better than a session that errors.
@@ -46,7 +46,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-STATE = REPO / "ledger" / "session-state" / "current.json"
+STATE = Path(os.environ.get("NPDEV_SESSION_STATE_DIR") or REPO.parent / "History" / "session-state") / "current.json"
 PREP = REPO / "scripts" / "ai" / "Prepare-Session.ps1"
 STALE_HOURS = 72
 PREP_TIMEOUT_SECONDS = 100
@@ -168,7 +168,7 @@ def main() -> int:
     except Exception:
         pass
 
-    out = ["Handoff from the previous session (ledger/session-state/current.json):"]
+    out = ["Handoff from the previous session (History/session-state/current.json):"]
     if age_note:
         out.append(age_note.rstrip("\n"))
     if summary:

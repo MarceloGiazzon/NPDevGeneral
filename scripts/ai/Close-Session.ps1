@@ -26,8 +26,9 @@
   how the project was actually worked, recoverable on any machine and any clone.
 
   Two files are written:
-    ledger/session-state/current.json    the live handoff; read at session start
-    ledger/session-state/history.jsonl   append-only, one line per close
+    <workspace>/History/session-state/current.json    the live handoff; read at session start
+    <workspace>/History/session-state/history.jsonl   append-only, one line per close
+    (NPDEV_SESSION_STATE_DIR overrides the folder)
 
   The history exists so that after some months of use there is a real record to
   analyse: how long sessions ran, how often a stated next step matched what
@@ -73,7 +74,8 @@ foreach ($m in 'NPDevContract', 'NPDevGenerator', 'NPDevKernel') {
     if (-not (Test-Path (Join-Path $repo $m))) { throw "not the repo root (missing $m): $repo" }
 }
 
-$stateDir = Join-Path $repo 'ledger\session-state'
+$stateDir = if ($env:NPDEV_SESSION_STATE_DIR) { $env:NPDEV_SESSION_STATE_DIR }
+else { Join-Path (Split-Path -Parent $repo) 'History\session-state' }
 if (-not (Test-Path $stateDir)) { New-Item -ItemType Directory -Path $stateDir -Force | Out-Null }
 
 $currentPath = Join-Path $stateDir 'current.json'

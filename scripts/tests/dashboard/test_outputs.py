@@ -48,7 +48,7 @@ def synthetic():
         "criteria": [{"id": "C1", "facet": "f1", "title": "t", "weight": 1, "blocking": True, "state": "unmet"}],
         "pending": pending, "waitingForOwner": [i["id"] for i in pending if i["actor"] == "owner"],
         "plans": [{"title": "A plan", "pct": 50, "tasksDone": 1, "tasksTotal": 2, "source": "x", "blocked": 0, "nextTask": ""}],
-        "subsystems": [], "next": {"text": "do x", "source": "ledger/session-state/current.json", "writtenAt": None}, "collectors": [],
+        "subsystems": [], "next": {"text": "do x", "source": "History/session-state/current.json", "writtenAt": None}, "collectors": [],
         "philosophy": [{"id": "ax", "code": "AX-01", "boundaries": [{"id": "B1", "title": "a limit"}]}], "philosophyApproved": None,
         "capabilities": {"quickFaqs": [], "coverage": {}, "facets": [{"facet": "f1", "nodes": [
             {"id": "n1", "title": "N", "exists": "present", "evidence": ["README.md", "ledger/items/REG-1.yml"], "children": [

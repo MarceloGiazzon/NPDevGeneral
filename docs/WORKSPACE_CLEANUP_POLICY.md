@@ -2,6 +2,23 @@
 
 NPDev source should stay separate from generated state. Build output, sample output, local dependency caches, release reports, logs, and workspace snapshots are disposable unless explicitly promoted into a fixture or release artifact.
 
+## The workspace around the repository
+
+One folder holds everything; what may be deleted depends on where it is.
+
+| Folder | Holds | Deleting it |
+|---|---|---|
+| `NPDev_General` | the platform (this repository, public) | no |
+| `Definitions` | app definitions, packs, seed settings (private git) | no: cannot be regenerated |
+| `State` | keys, tokens, paid AI results (never in git; encrypted backup) | no: cannot be regenerated |
+| `History` | finished plans, decisions, evidence, closed ledger items (private git) | no |
+| `Promo` | sites, media, publicity texts (own git) | no |
+| `NPDev_General__OutsideRepo` | running work, outside tools, staged libraries | only item by item |
+| `Build` (`Throwaway`) | pack probe apps | always safe; a passing test removes its own |
+| `Build` (rest) | compiled samples, the Manager, caches, jars | safe: a build brings it back |
+
+A generated app under `Build` owns its database: deleting the app deletes its data.
+
 ## Intentionally Versioned
 
 These remain source and should not be cleaned as residue:

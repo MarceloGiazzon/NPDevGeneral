@@ -237,7 +237,7 @@ def assemble(repo: Path, build: Path, out_dir: Path, opts: dict, now) -> tuple[d
         "repoHead": session.get("repoHead") or {"sha": "", "subject": ""}, "milestone": milestone_out,
         "sourcesRatio": rd.sources_ratio(machine), "facets": facets, "criteria": criteria, "pending": pending,
         "plans": results["plans"].get("plans", []), "subsystems": subsystems, "waitingForOwner": waiting,
-        "next": session.get("next") or {"text": "", "source": "ledger/session-state/current.json", "writtenAt": None},
+        "next": session.get("next") or {"text": "", "source": "History/session-state/current.json", "writtenAt": None},
         "collectors": records, "philosophy": content["philosophy"], "philosophyApproved": content["philosophyApproved"],
         "capabilities": content["capabilities"], "nodeScores": node_scores(machine), "trendSeries": series,
         "lenses": facets_doc.get("lenses", []), "links": facets_doc.get("links", []), "strings": strings,

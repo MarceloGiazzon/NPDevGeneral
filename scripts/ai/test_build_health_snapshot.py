@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -33,8 +34,9 @@ def make_repo(tmp: Path, next_step: str = "Finish the widget.") -> Path:
     items.mkdir(parents=True)
     for name, text in ITEMS.items():
         (items / name).write_text(text, encoding="utf-8")
-    state = tmp / "ledger" / "session-state"
+    state = tmp / "session-state"
     state.mkdir(parents=True)
+    os.environ["NPDEV_SESSION_STATE_DIR"] = str(state)
     (state / "current.json").write_text(json.dumps({
         "nextStep": next_step, "closedAt": "2026-12-21T10:00:00Z", "head": "abc1234"}), encoding="utf-8")
     return tmp

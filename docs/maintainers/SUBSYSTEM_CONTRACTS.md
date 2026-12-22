@@ -371,11 +371,10 @@ CLAUDE.md in one line each. The text below is verbatim from CLAUDE.md as it stoo
   reading files or git history, which is the expensive habit this replaces.
 - **Session close — write the handoff BEFORE `/clear`:**
   `pwsh -NoProfile -File scripts/ai/Close-Session.ps1 -Summary "..." -NextStep "..." [-Plan ... -Blocked ... -Verified ...]`.
-  Writes `ledger/session-state/current.json` (schema `schemas/ai/session-handoff.schema.json`,
-  read back at startup) and appends to `history.jsonl`. **It is in-repo and versioned on purpose** —
-  it is structured data under `ledger/`, not a process document, and its git history is the record
-  of how the project was actually worked. Still never add a `CURRENT_IMPLEMENTATION.md`: prose
-  status files are what the ban targets. Ending a session is only cheap if resuming is reliable.
+  Writes `<workspace>/History/session-state/current.json` (schema `schemas/ai/session-handoff.schema.json`,
+  read back at startup) and appends to `history.jsonl`; `NPDEV_SESSION_STATE_DIR` overrides the folder.
+  It is working state, so it stays out of the public repository; `History` is its own private git repository.
+  Never add a `CURRENT_IMPLEMENTATION.md`: prose status files are what the ban targets. Ending a session is only cheap if resuming is reliable.
 - **Maintainer skills** (tracked under `.claude/skills/`): `rebuild-app` (three-cache refresh via
   `scripts/appgen/Rebuild-And-Restage.ps1`) and `verify-in-browser` (ScrapForAI).
 - **After changing kernel/adapter Java, restage jars before regenerating an app:**

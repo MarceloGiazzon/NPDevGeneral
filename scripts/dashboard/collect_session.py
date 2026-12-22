@@ -1,4 +1,4 @@
-"""Session collector: the NEXT line the last handoff left (ledger/session-state/current.json) and the repo head.
+"""Session collector: the NEXT line the last handoff left (History/session-state/current.json) and the repo head.
 
 `next` is data written by scripts/ai/Close-Session.ps1 (structured JSON, never a prose status file). `repoHead` comes
 from two short git calls; a missing git or a 5 s timeout leaves the fields empty rather than failing the build.
@@ -6,9 +6,12 @@ from two short git calls; a missing git or a 5 s timeout leaves the fields empty
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from dashboard_common import load_json, run
 
-SOURCE = "ledger/session-state/current.json"
+SOURCE = "History/session-state/current.json"
 
 
 def _git(repo, *args):
@@ -18,7 +21,8 @@ def _git(repo, *args):
 
 def collect(ctx) -> dict:
     repo = ctx["repo"]
-    doc = load_json(repo / SOURCE) or {}
+    state = Path(os.environ.get("NPDEV_SESSION_STATE_DIR") or repo.parent / "History" / "session-state")
+    doc = load_json(state / "current.json") or {}
     nxt = {"text": " ".join(str(doc.get("nextStep") or "").split()), "source": SOURCE, "writtenAt": doc.get("closedAt")}
     status = _git(repo, "status", "--porcelain")
     head = {

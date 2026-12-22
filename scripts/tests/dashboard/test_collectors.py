@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -370,16 +371,20 @@ class SessionAndAiCollectors(unittest.TestCase):
     def test_session_reads_next_step_and_survives_a_non_git_folder(self):
         with tempfile.TemporaryDirectory() as d:
             repo = Path(d)
-            write(repo, "ledger/session-state/current.json",
+            os.environ["NPDEV_SESSION_STATE_DIR"] = str(repo / "session-state")
+            self.addCleanup(os.environ.pop, "NPDEV_SESSION_STATE_DIR", None)
+            write(repo, "session-state/current.json",
                   json.dumps({"closedAt": "2026-12-11T20:00:00Z", "nextStep": "  Do the   thing\nnext ", "dirtyCount": 3}))
             out = collect_session.collect(ctx_for(repo))
-        self.assertEqual(out["next"], {"text": "Do the thing next", "source": "ledger/session-state/current.json",
+        self.assertEqual(out["next"], {"text": "Do the thing next", "source": "History/session-state/current.json",
                                        "writtenAt": "2026-12-11T20:00:00Z"})
         self.assertIn("sha", out["repoHead"])
         self.assertTrue(out["ok"])
 
     def test_session_without_a_handoff_has_empty_text(self):
         with tempfile.TemporaryDirectory() as d:
+            os.environ["NPDEV_SESSION_STATE_DIR"] = str(Path(d) / "session-state")
+            self.addCleanup(os.environ.pop, "NPDEV_SESSION_STATE_DIR", None)
             out = collect_session.collect(ctx_for(Path(d)))
         self.assertEqual(out["next"]["text"], "")
 

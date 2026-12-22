@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://npdev.dev/schemas/ai/session-handoff.schema.json",
   "title": "NPDev session handoff",
-  "description": "Where a working session stopped, so the next one resumes without re-deriving it. Written by scripts/ai/Close-Session.ps1 to ledger/session-state/current.json (overwritten each close) and appended to history.jsonl (one object per line, never rewritten).",
+  "description": "Where a working session stopped, so the next one resumes without re-deriving it. Written by scripts/ai/Close-Session.ps1 to <workspace>/History/session-state/current.json (overwritten each close) and appended to history.jsonl (one object per line, never rewritten).",
   "type": "object",
   "required": ["closedAt", "branch", "head", "summary", "nextStep"],
   "additionalProperties": false,

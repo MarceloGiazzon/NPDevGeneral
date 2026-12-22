@@ -48,7 +48,9 @@ try {
     # The single most valuable thing to show first: where the previous session
     # stopped. Written by Close-Session.ps1, kept outside the repo because a
     # handoff is working state, not documentation.
-    $statePath = Join-Path $repo 'ledger\session-state\current.json'
+    $stateDir = if ($env:NPDEV_SESSION_STATE_DIR) { $env:NPDEV_SESSION_STATE_DIR }
+    else { Join-Path (Split-Path -Parent $repo) 'History\session-state' }
+    $statePath = Join-Path $stateDir 'current.json'
     if (Test-Path $statePath) {
         try {
             $s = Get-Content $statePath -Raw | ConvertFrom-Json
