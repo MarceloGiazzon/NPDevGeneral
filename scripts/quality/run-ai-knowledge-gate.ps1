@@ -886,13 +886,13 @@ try {
     # from checks that were since deleted or reordered) -- gate step numbers becoming structural
     # ($script:GateSteps + a Write-Step helper, instead of hand-typed literals like this one) is R11's
     # own explicitly deferred follow-up, not redone here.
-    Write-Host "[37/39] Checking every DONE ledger item's DONE claim is falsifiable..."
+    Write-Host "[37/39] Checking every DONE ledger item is falsifiable and the ledger keeps its shape..."
     # REG-296: same baseline rule as check-pack-diff-gate.py above.
     $baselineArgs = @()
     if ($env:CI -ne 'true') { $baselineArgs += '--no-baseline-ok' }
     & $py "scripts/quality/check-done-item-guards.py" @baselineArgs
     if ($LASTEXITCODE -ne 0) {
-        $failures += "a ledger item's falsifiable-DONE guard is missing or unresolvable: see scripts/quality/check-done-item-guards.py output above, and scripts/policy/done-item-guard-policy.json"
+        $failures += "a ledger item's falsifiable-DONE guard is missing or unresolvable, or a ledger item is closed/oversized in items/: see scripts/quality/check-done-item-guards.py output above, and scripts/policy/done-item-guard-policy.json"
     }
 
     # QUAL-23 (2026-08-19): reconciles NPDevKernel/settings.gradle's adapter list against both CI

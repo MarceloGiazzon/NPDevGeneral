@@ -17,6 +17,7 @@ FILES: dict[str, str] = {
     'docs/HOSTING.md': '# readme\n',
     'ledger/boundaries/B1.yml': "id: B1\ntitle: Rules cannot read another concept's data beyond one parent field\nclassification: POSTURAL\ncodeLinked: false\ncodeLinkedNote: none\nref: REG-1\n",
     'ledger/boundaries/B2.yml': 'id: B2\ntitle: A lifted boundary\nclassification: LIFTED\ncodeLinked: true\ncodeLinkedNote: none\nref: REG-3\n',
+    'ledger/closed.yml': '# closed items\nREG-5: {closed: 2026-11-03, status: DONE, note: "A fix kept as one line"}\n',
     'ledger/items/REG-1.yml': 'id: REG-1\ntitle: >-\n  Manager wizard loses the picked template\ntype: BUG\nseverity: HIGH\nstatus: OPEN\nopened: 2026-12-01\nsource: fixture\nsurface: manager/ui\nactor: owner\nblocker:\n  type: owner-decision\n  ref: D7\n  since: 2026-12-02\ndetail: |\n  Fixture item: explicit actor and blocker.\n',
     'ledger/items/REG-2.yml': 'id: REG-2\ntitle: NPR pages are not published\ntype: FEATURE\nseverity: MEDIUM\nstatus: PARTIAL\nopened: 2026-12-02\nsource: fixture\nsurface: pack-workshop, cli, npr\ndetail: |\n  Fixture item: no actor (inferred ai), facet from the surface rules.\n',
     'ledger/items/REG-3.yml': 'id: REG-3\ntitle: A closed item\ntype: GAP\nseverity: LOW\nstatus: DONE\nopened: 2026-11-01\nclosed: 2026-11-02\nsource: fixture\nsurface: kernel/flow-engine\ndetail: done\n',

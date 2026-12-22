@@ -1067,13 +1067,13 @@ generated `RuntimeContextService` now populates `ExecutionContext`'s `locale` ta
 `X-Tag-locale` header or `Accept-Language`, and `RuntimeUiMetadataController`/`RuntimeMetadataService`/
 `PanelRuntime` resolve through `LabelResolver` before serving — proven live against a booted app
 (three calls to the UI-metadata bundle endpoint: no header → default text, `X-Tag-locale: pt-BR` and
-`Accept-Language: pt-BR,...` → the pt-BR text). See `ledger/items/EDIT-13.yml`. This paragraph is
+`Accept-Language: pt-BR,...` → the pt-BR text). See ledger item EDIT-13. This paragraph is
 left in place, not deleted, because it is the accurate record of what R5.6 itself shipped; the fix
 landed as a separate same-day item.
 
 **Codemod.** `NPDevCli/dsl_v2_migration.py`'s new `migrate_label_locales(doc, locale)` — wired to
 `npdev migrate label-locales --input <files-or-dirs> --locale <tag> [--write]` on 2026-08-25
-(`ledger/items/CLI-1.yml`; a stale copy of this paragraph, unfixed for six days, was what a
+(ledger item CLI-1; a stale copy of this paragraph, unfixed for six days, was what a
 2026-08-23 audit read to (correctly, at the time) flag the gap) — widens every plain-string label site it
 finds into `{"default": <original text>, "<locale>": <original text>}`, structurally (walks the
 same shapes the parser recognizes, never a blind string replace), losslessly (the original text
@@ -1204,7 +1204,7 @@ draft state.
 **Who is affected.** The shipped React editor bundle (`static-react/`, no in-repo producer since
 2026-08-17) called these endpoints to save drafts from its Model/Rule/Orchestration editor panels;
 those saves now 404. This is an accepted, deliberate consequence of the owner decision recorded in
-`ledger/items/EDIT-3.yml` (Roadmap Collection 2026-08-18, R10.0): demote the shipped editor to a
+Ledger item EDIT-3 (Roadmap Collection 2026-08-18, R10.0): demote the shipped editor to a
 read-only viewer and make CLI/MCP authoring (`npdev validate`/`npdev add`/hand-editing `model.json`)
 the only write path, until R10.2 replaces the viewer with a surface emitted from the compiled model
 itself. No model DSL shape changed and no existing `model.json` needs rewriting, so there is no
@@ -1297,7 +1297,7 @@ migration**, same as any other generated-code-layout change.
 
 **The two full-tenant-scan uniqueness pre-checks** (`existsUniqueInConceptStore`/
 `existsUniqueCompoundInConceptStore` in `service-base.mustache`) are **explicitly NOT touched by
-this change** — see `ledger/items/RUN-1.yml` for why (their `uniqueValuesEqual` case-insensitive/
+this change** — see ledger item RUN-1 for why (their `uniqueValuesEqual` case-insensitive/
 whitespace-trimmed comparison semantics do not translate cleanly to a portable indexed SQL lookup
 across all four engines without a real risk of silently changing which values collide; deferred as
 its own follow-up rather than forced under this pass).

@@ -27,6 +27,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "quality"))
+import ledger_closed  # noqa: E402
+
 CLOSED = {"DONE", "WONTFIX", "OBSOLETE"}
 MARKERS = ("NPDevContract", "NPDevGenerator", "NPDevKernel")
 
@@ -97,8 +100,9 @@ FIELD_RE = {k: re.compile(rf"^{k}:\s*['\"]?([^'\"#\n]*)", re.M) for k in ("id", 
 
 
 def ledger_section(root: Path) -> dict:
+    """Open items are files in ledger/items/; closed ones are lines in ledger/closed.yml."""
     items_dir = root / "ledger" / "items"
-    if not items_dir.is_dir():
+    if not items_dir.is_dir() and not (root / "ledger" / "closed.yml").is_file():
         return {"open": 0, "partial": 0, "byStatus": {}, "newestOpen": None, "error": "ledger/items not found"}
     by_status: dict[str, int] = {}
     open_items: list[tuple[str, str]] = []
@@ -110,6 +114,8 @@ def ledger_section(root: Path) -> dict:
             by_status[status] = by_status.get(status, 0) + 1
             if status not in CLOSED:
                 open_items.append((fields["opened"], fields["id"] or f.stem))
+        for entry in ledger_closed.load_entries(root / "ledger"):
+            by_status[entry["status"]] = by_status.get(entry["status"], 0) + 1
     except Exception as e:  # noqa: BLE001
         return {"open": 0, "partial": 0, "byStatus": by_status, "newestOpen": None, "error": short_error(e)}
     partial = by_status.get("PARTIAL", 0)

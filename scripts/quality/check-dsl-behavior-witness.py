@@ -35,6 +35,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = REPO_ROOT / "NPDevContract" / "schemas" / "model.schema.json"
 REGISTRY = REPO_ROOT / "scripts" / "policy" / "dsl-behavior-witness.json"
 LEDGER_ITEMS = REPO_ROOT / "ledger" / "items"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ledger_closed  # noqa: E402
 PROBES_DIR = REPO_ROOT / "NPDevSamples" / "dsl-conformance-max" / "behavior-probes"
 
 
@@ -75,7 +77,7 @@ def load_probes() -> list[dict]:
 def ledger_status(item_id: str) -> str | None:
     path = LEDGER_ITEMS / f"{item_id}.yml"
     if not path.exists():
-        return None
+        return next((e["status"] for e in ledger_closed.load_entries(LEDGER_ITEMS.parent) if e["id"] == item_id), None)
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("status:"):
             return line.split(":", 1)[1].strip()

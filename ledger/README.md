@@ -8,6 +8,26 @@ copy) once every item's `detail:` field below was confirmed self-sufficient on i
 tracked ids (REG-1 through REG-63, plus REG-16-resid) are migrated. To open a new item, add a
 `ledger/items/<ID>.yml` file directly.
 
+## What goes where (owner policy, 2026-12-22)
+
+- **Open an item only for work left for later, an owner decision or an accepted limit.** Something fixed
+  in the same session needs no item: the commit message is enough.
+- **`ledger/items/<ID>.yml` holds OPEN and PARTIAL items, at most 2 KB each**: the problem, what "done"
+  means and who acts next. Investigation notes are history, not the item.
+- **Closing an item turns it into one line in `ledger/closed.yml`** and deletes its file:
+
+  ```yaml
+  REG-349: {closed: 2026-11-20, status: DONE, note: "Generated apps are fully translated", proof: "script:scripts/quality/check-ui-i18n.py"}
+  ```
+
+  `note` is at most 200 characters; `proof` is the item's `guard` as `<kind>:<ref>`. The full text of a
+  closed item (and the old notes of an open one) is in `History/ledger/<ID>.yml`, a folder beside the
+  repository; there is no link per line.
+- **Before shortening or closing an item, move any lasting rule it holds into a test, an ADR or `CLAUDE.md`.**
+
+`check-done-item-guards.py` enforces the size, the place and the proof. To close an item: set `status`,
+`closed` (and `guard`) in its file and run that check; it prints the line to add.
+
 ## Why
 
 The prose register represented status two ways at once — `~~strikethrough~~` on the ID, and a
@@ -19,7 +39,7 @@ by construction: there is only one place status lives.
 
 ## Schema
 
-One YAML file per item, `ledger/items/<ID>.yml`:
+One YAML file per open item, `ledger/items/<ID>.yml`:
 
 ```yaml
 id: REG-61                      # required, matches the filename
@@ -75,7 +95,7 @@ absent from a DONE item, or present and pointing at nothing, and neither was eve
 now run on every gate pass (`scripts/quality/check-done-item-guards.py`, wired into
 `run-ai-knowledge-gate.ps1`, step [37/39] at the time of writing):
 
-1. **Coverage.** Every `status: DONE` item must carry a `guard:` block, unless its id is in
+1. **Coverage.** Every `status: DONE` item must carry a `guard:` block (`proof` on its closed line), unless its id is in
    `scripts/policy/done-item-guard-policy.json`'s `legacy.ids` — the DONE-without-guard items
    that predated the checker, frozen 2026-08-14 (177 then; 168 today, shrunk as designed). An id leaves the legacy list (with `frozenCount`
    lowered in the same commit) once its item genuinely gains a guard, changes status away from
@@ -135,7 +155,7 @@ self-sufficient first. `generate_open_items.py` still renders the field if a fut
 python scripts/quality/generate_open_items.py           # writes <Build>/docs/OPEN_ITEMS.md
 ```
 
-Renders OPEN_ITEMS.md from every `ledger/items/*.yml`, validating each file's schema first
+Renders OPEN_ITEMS.md from every `ledger/items/*.yml` and `ledger/closed.yml`, validating them first
 (required fields, enum values, `status: DONE` requires `closed`). Never hand-edit the generated
 file. `manual-runbook` (not wired into any gate -- confirmed by grep before this note was written;
 the previous version of this line claimed otherwise). md-zero-2026-08-11 PLAN.md Phase 6: the
@@ -155,7 +175,10 @@ Declared in `scripts/requirements.txt`; `.github/workflows/ai-knowledge-gate.yml
 - `scripts/quality/generate_open_items.py` — renders OPEN_ITEMS.md, and is reused by
   `check-done-item-guards.py` for schema-validated item loading (`from generate_open_items import
   load_items`) rather than re-implementing the same validation twice.
-- `scripts/ai/build_open_state.py` — reads `ledger/items` and `ledger/boundaries` and writes `ledger/session-state/open-state.md`.
+- `scripts/quality/ledger_closed.py` — the one reader and writer of `ledger/closed.yml`, used by everything
+  below, by the AI knowledge index and by the dashboard.
+- `scripts/ai/build_open_state.py` — reads `ledger/items`, `ledger/closed.yml` and `ledger/boundaries` and writes
+  `ledger/session-state/open-state.md`.
 - `scripts/quality/check-done-item-guards.py` — enforces the `guard:` coverage ratchet and resolution
   rules described above, against `scripts/policy/done-item-guard-policy.json`.
 - `scripts/external-review/build-review-pack.py`'s `FORBIDDEN_PATH_PATTERNS` names `OPEN_ITEMS\.md$`

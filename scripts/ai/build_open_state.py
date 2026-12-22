@@ -1,7 +1,7 @@
 """Render ONE human-readable digest of everything currently open.
 
-Reads ledger/items/*.yml and ledger/boundaries/*.yml -- the two structured sources of
-truth -- and writes ledger/session-state/open-state.md next to current.json, so a
+Reads ledger/items/*.yml (open work), ledger/closed.yml (counted, one line per closed item)
+and ledger/boundaries/*.yml -- the structured sources of truth -- and writes ledger/session-state/open-state.md next to current.json, so a
 session (or a person) can see every non-DONE item and every accepted boundary without
 opening 398 YAML files.
 
@@ -28,6 +28,8 @@ import yaml
 # REG-144: exact arithmetic from this file's own location, never a walk looking for a
 # directory NAME. npdev-build-root-resolution
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "quality"))
+import ledger_closed  # noqa: E402
 
 SEVERITY_ORDER = {"P0": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, None: 4}
 CLASS_BLURB = {
@@ -98,7 +100,7 @@ def _is_closed(item: dict) -> bool:
     return str(item.get("status", "")).upper() in CLOSED_STATUSES
 
 
-def render(items: list[dict], boundaries: list[dict]) -> str:
+def render(items: list[dict], boundaries: list[dict], closed_lines: int = 0) -> str:
     open_items = [i for i in items if not _is_closed(i)]
     open_items.sort(key=lambda i: (SEVERITY_ORDER.get(i.get("severity"), 4), str(i.get("id"))))
 
@@ -108,11 +110,14 @@ def render(items: list[dict], boundaries: list[dict]) -> str:
     add("# NPDev open state")
     add("")
     add(f"Generated {stamp} at `{_head()}` by `scripts/ai/build_open_state.py`.")
-    add("**Do not hand-edit** -- the truth is `ledger/items/*.yml` and `ledger/boundaries/*.yml`.")
+    add("**Do not hand-edit** -- the truth is `ledger/items/*.yml`, `ledger/closed.yml` and `ledger/boundaries/*.yml`.")
     add("")
 
-    add(f"## Open items -- {len(open_items)} of {len(items)} not closed")
+    add(f"## Open items -- {len(open_items)} of {len(items) + closed_lines} not closed")
     add("")
+    if closed_lines:
+        add(f"Closed items: {closed_lines}, one line each in `ledger/closed.yml`.")
+        add("")
     if not open_items:
         add("Nothing open.")
         add("")
@@ -176,7 +181,8 @@ def main() -> int:
 
     out_path = REPO_ROOT / "ledger" / "session-state" / "open-state.md"
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_bytes(render(items, boundaries).encode("utf-8"))
+    closed_lines = len(ledger_closed.load_entries(REPO_ROOT / "ledger"))
+    out_path.write_bytes(render(items, boundaries, closed_lines).encode("utf-8"))
 
     open_count = sum(1 for i in items if not _is_closed(i))
     print(f"open-state: {open_count} open item(s), {len(boundaries)} boundaries -> {out_path}")

@@ -106,13 +106,16 @@ try {
     }
 
     # --- ledger ----------------------------------------------------------
+    # Open items are one file each; closed items are one line each in ledger/closed.yml.
     $items = @(Get-ChildItem -Path (Join-Path $repo 'ledger/items') -Filter '*.yml' -ErrorAction SilentlyContinue)
-    if ($items.Count -gt 0) {
+    $closedFile = Join-Path $repo 'ledger/closed.yml'
+    $closed = @(if (Test-Path -LiteralPath $closedFile) { Get-Content -LiteralPath $closedFile | Where-Object { $_ -match '^[A-Za-z0-9][A-Za-z0-9._-]*: \{' } })
+    if ($items.Count + $closed.Count -gt 0) {
         $open = @($items | Where-Object {
             $t = Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue
             $t -match '(?m)^status:\s*(OPEN|PARTIAL|IN_PROGRESS)\b'
         })
-        Write-Host ("ledger   {0} items, {1} open (OPEN/PARTIAL/IN_PROGRESS)" -f $items.Count, $open.Count)
+        Write-Host ("ledger   {0} items, {1} open (OPEN/PARTIAL/IN_PROGRESS)" -f ($items.Count + $closed.Count), $open.Count)
         $open | Select-Object -First 10 | ForEach-Object { Write-Host ("           " + $_.BaseName) }
         if ($open.Count -gt 10) { Write-Host ("           ... {0} more" -f ($open.Count - 10)) }
     }

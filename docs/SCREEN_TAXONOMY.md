@@ -21,7 +21,7 @@
 >   6 autoPanels in `model.json` (plus a "Trace Viewer" from the tracing pack); Pigmentampa has 1 autoPanel and 2 panels.
 > - **Companion documents** cited below (`MOVE*_*.md`, `OPEN_ITEMS.md`, `CAPABILITY_ROADMAP.md`, ...) are archived under
 >   `docs/archive/programme-history/`, generated and not committed (`OPEN_ITEMS.md`) or no longer in the repo; the facts
->   for ledger-tracked items are in `ledger/items/REG-*.yml`. The `classify-screens.py` measurement tool and the evidence
+>   for ledger-tracked items are in the ledger (`ledger/README.md`). The `classify-screens.py` measurement tool and the evidence
 >   files under `NPDev_General__OutsideRepo` were scratch and are not preserved.
 
 ## What this is
@@ -174,7 +174,7 @@ via REST+DB (create, then invariant-gated lifecycle transitions through to the t
 real-browser screenshot showing the `+ add row` control, the lifecycle button, and a new
 `Criar Movimento` action on both aggregates' Workbench panels. **The "C1 is closed by
 `transaction.uiState`" line directly above is corrected, not just superseded**: re-checking what
-Move 11 W6/REG-99 actually shipped (`ledger/items/REG-99.yml`: predicate
+Move 11 W6/REG-99 actually shipped (ledger item REG-99: predicate
 `$ui.detalhe == 'Completo'`, options `["Completo","Resumo"]`) shows it is `Movimento`'s own
 Completo/Resumo detail-density toggle, not a Recebimento/Expedicao record-type selector — this
 footnote conflated the two. The actual resolution for C1 is simpler: Recebimento and Expedicao now

@@ -198,6 +198,18 @@ emitted an app that did not *compile*.
 - `scripts/quality/generate-pack-catalog.py` — regenerates the static built-in-pack catalog JSON that
   `npdev pack search` reads offline. Re-run by hand after adding, removing, or editing a pack under
   `NPDevContract/packs/`.
+- `scripts/proofs/run-pk10-first-class-extends-proof.py` — boots `NPDevSamples/probes/p10-extension-pack` and
+  checks over REST that a pack's `augments` adds a field to another pack's concept (PACK-10).
+- `scripts/proofs/run-pk4-migration-chain-proof.py` — a pack upgrade that skips a version still replays the
+  skipped rename; deleting the chain entry must refuse (PACK-6).
+- `scripts/proofs/run-pk6-satellite-extension-proof.py` — `satelliteOf` gives a real, enforced foreign key
+  without editing the base pack (PACK-10).
+- `scripts/proofs/run-r10-plugin-controller-proof.py` — a `plugin:java-controller` mounts and its
+  `security.minimumRole` is enforced; no unit test can see this (EXT-1).
+- `scripts/proofs/run-reg152-secondlaunch-proof.ps1` — an AppGen-launched app never boots with a published
+  admin credential; CI does not run that launch path (REG-152).
+- `scripts/quality/run-linux-plugin-resource-proof.ps1` — plugin child memory and CPU containment on Linux, in
+  a container (SEC-3).
 
 ## Verification and tooling recipes (moved out of CLAUDE.md, 2026-11-22)
 

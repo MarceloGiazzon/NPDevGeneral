@@ -324,23 +324,23 @@
     },
     "scripts/proofs/run-pk10-first-class-extends-proof.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "ledger/items/PACK-10.yml"
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
     },
     "scripts/proofs/run-pk4-migration-chain-proof.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "ledger/items/PACK-6.yml"
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
     },
     "scripts/proofs/run-pk6-satellite-extension-proof.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "ledger/items/PACK-10.yml"
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
     },
     "scripts/proofs/run-r10-plugin-controller-proof.py": {
       "invocation": "manual-runbook",
-      "documentedIn": "ledger/items/EXT-1.yml"
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
     },
     "scripts/proofs/run-reg152-secondlaunch-proof.ps1": {
       "invocation": "manual-runbook",
-      "documentedIn": "ledger/items/REG-152.yml"
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
     },
     "scripts/proofs/run-scale-proof.ps1": {
       "invocation": "ci-gate"
@@ -625,6 +625,9 @@
       "invocation": "manual-runbook",
       "documentedIn": "CLAUDE.md"
     },
+    "scripts/quality/ledger_closed.py": {
+      "invocation": "orchestrated"
+    },
     "scripts/quality/generate_open_items.py": {
       "invocation": "manual-runbook",
       "documentedIn": "ledger/README.md"
@@ -719,7 +722,7 @@
     },
     "scripts/quality/run-linux-plugin-resource-proof.ps1": {
       "invocation": "manual-runbook",
-      "documentedIn": "ledger/items/SEC-3.yml"
+      "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
     },
     "scripts/quality/run-engine-app-proof.py": {
       "invocation": "ci-gate"

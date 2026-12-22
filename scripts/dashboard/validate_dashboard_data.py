@@ -25,6 +25,9 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft202012Validator
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "quality"))
+import ledger_closed  # noqa: E402
+
 REPO_DEFAULT = Path(__file__).resolve().parents[2]  # scripts/dashboard/<this> -> repo root (arithmetic, never a name)
 
 FORBIDDEN = [  # invented by the first prototype; NONE of these exists in NPDev
@@ -218,6 +221,7 @@ def check_milestone(doc, name: str, facets: set[str], nodes: set[str], repo: Pat
         if n > 1:
             rep.err(name, f"duplicate criterion id {i}")
     items = {p.stem for p in (repo / "ledger" / "items").glob("*.yml")}
+    items |= {e["id"] for e in ledger_closed.load_entries(repo / "ledger")}
     cadence_file = repo / "scripts" / "quality" / "verification-cadence.json"
     gate_ids = {g["id"] for g in json.loads(cadence_file.read_text(encoding="utf-8")).get("checks", [])} if cadence_file.is_file() else set()
     workflows = {p.name for p in (repo / ".github" / "workflows").glob("*.yml")}

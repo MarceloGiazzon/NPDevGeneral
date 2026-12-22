@@ -29,6 +29,9 @@ import build_rag_index
 from failure_signatures import normalize
 from npdev_ai_common import KNOWLEDGE_REL, ai_out_dir, cards_dir, knowledge_dir, repo_root
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "quality"))
+import ledger_closed  # noqa: E402
+
 CARD_TYPES = {"gotcha", "gap", "constraint", "error-fix", "recipe"}
 CARD_STATUS = {"active", "superseded"}
 
@@ -153,7 +156,7 @@ def _flat(text: Any) -> str:
 
 
 def ledger_capability_items(root: Path) -> list[dict[str, Any]]:
-    """Project ledger/items/*.yml and ledger/boundaries/*.yml into capability items.
+    """Project ledger/items/*.yml, ledger/closed.yml and ledger/boundaries/*.yml into capability items.
 
     npdev_check_support scores these on id/title/notes/category. platform-status.json cannot carry
     them (it projects ledger/gaps.yml, which is empty by design), so the projection lives here and
@@ -186,6 +189,17 @@ def ledger_capability_items(root: Path) -> list[dict[str, Any]]:
             "priority": d.get("severity"),
             "notes": _flat(d.get("resolution") or d.get("detail"))[:400],
             "source": path.relative_to(root).as_posix(),
+        })
+    # A closed item is one line: the note is all the repo keeps (its full text is history).
+    for entry in ledger_closed.load_entries(root / "ledger"):
+        items.append({
+            "id": entry["id"],
+            "title": entry["note"],
+            "status": entry["status"],
+            "category": "closed-item",
+            "priority": None,
+            "notes": (entry["proof"] or "")[:400],
+            "source": "ledger/closed.yml",
         })
     for path, d in load("boundaries"):
         lifted = str(d.get("classification", "")).upper().startswith("LIFTED")
@@ -234,6 +248,7 @@ def build_capabilities(root: Path, cards: list[dict[str, Any]]) -> dict[str, Any
             "NPDevMcp/knowledge/platform-status.json",
             "NPDevMcp/knowledge/cards/*.json",
             "ledger/items/*.yml",
+            "ledger/closed.yml",
             "ledger/boundaries/*.yml",
         ],
         "items": items,

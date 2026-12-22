@@ -297,7 +297,7 @@ job is parse/compile-time coverage, not runtime proof.
 **generatedAction is now genuinely usable (2026-07-29, F4).** It was documented as sugar for
 `CAPABILITY_CALL` above, correctly, but `FlowValidation`'s step-type switch had no case for it, so
 every authored model using it was rejected as "unsupported step type" despite the compiler and
-generator/runtime already having full, tested support downstream — see `ledger/items/REG-65.yml` for
+generator/runtime already having full, tested support downstream — see ledger item REG-65 for
 the measured evidence. Fixed by adding the missing case; `dsl-conformance-max` now includes a real
 `generatedAction` step as its own proof.
 

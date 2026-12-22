@@ -1,6 +1,7 @@
 """Ledger collector for the NPDev dashboard -- REFERENCE implementation (copy to scripts/dashboard/collect_ledger.py).
 
-Reads ledger/items/*.yml and ledger/boundaries/*.yml (YAML, never markdown) and returns:
+Reads ledger/items/*.yml (open work), ledger/closed.yml (one line per closed item) and
+ledger/boundaries/*.yml (YAML, never markdown) and returns:
   - pending items (PendingItem dicts, schema dashboard-status.schema.json $defs.pendingItem) for every item whose
     status is OPEN or PARTIAL, and for every boundary classified HITTABLE or POSTURAL;
   - a count function used by the 'ledger' and 'ledger-item' verifiers.
@@ -14,9 +15,13 @@ Optional fields this collector honours on a ledger item (documented in ledger/RE
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "quality"))
+import ledger_closed  # noqa: E402
 
 OPEN_STATUSES = ("OPEN", "PARTIAL")
 OPEN_BOUNDARY_CLASSES = ("HITTABLE", "POSTURAL")
@@ -36,7 +41,13 @@ def _load_dir(directory: Path) -> list[dict]:
 
 
 def load_items(repo: Path) -> list[dict]:
-    return _load_dir(repo / "ledger" / "items")
+    """Item files plus closed lines. A closed line has id, status, closed and title only (no type/severity)."""
+    return _load_dir(repo / "ledger" / "items") + ledger_closed.load_closed(repo / "ledger")
+
+
+def item_ref(item: dict) -> str:
+    """The repo file that holds this item."""
+    return "ledger/closed.yml" if item.get("closed_line") else f"ledger/items/{item.get('_file') or item['id'] + '.yml'}"
 
 
 def load_boundaries(repo: Path) -> list[dict]:
@@ -107,7 +118,7 @@ def pending_from_items(items: list[dict], rules, fallback: str) -> list[dict]:
             "actorInferred": inferred,
             "blocker": blocker,
             "severity": sev if sev in ("P0", "P1", "HIGH", "MEDIUM", "LOW") else None,
-            "source": {"kind": "ledger", "ref": f"ledger/items/{it['_file']}"},
+            "source": {"kind": "ledger", "ref": item_ref(it)},
             "openedAt": _iso(it.get("opened")),
             "detail": _clip(it.get("detail")),
         })

@@ -17,7 +17,7 @@ import re
 MAX_DIGEST_LINES = 30
 LIST_SIZE = 5
 LINE_WIDTH = 140
-PUBLIC_FORBIDDEN = ("ledger/items", "github.com")
+PUBLIC_FORBIDDEN = ("ledger/items", "ledger/closed", "github.com")
 DRIVE_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]")
 PUBLIC_FACET_KEYS = ("id", "index", "word", "title", "titlePt", "summary", "summaryPt", "lens", "color")
 
@@ -80,7 +80,7 @@ def digest_lines(data: dict, columns_of, sort_key) -> list[str]:
 
 
 def _public_path(path: str) -> bool:
-    return not path.startswith("ledger/items/")
+    return not path.startswith(("ledger/items/", "ledger/closed."))
 
 
 def _clean_faq(faq: dict) -> None:

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """2.E ledger migration (docs/REMEDIATION_PLAN.md R-P1, complete 2026-07-29): regenerate
-OPEN_ITEMS.md from ledger/items/*.yml -- the single source of truth for tracked items.
+OPEN_ITEMS.md from ledger/items/*.yml (open work) and ledger/closed.yml (one line per closed item) -- the
+single source of truth for tracked items.
 
 Never hand-edit the generated file -- it is a projection, the same discipline
 NPDevMcp/knowledge/platform-status.json already uses relative to the gaps ledger
@@ -32,6 +33,9 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai"))
 from npdev_ai_common import build_root  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ledger_closed  # noqa: E402
 
 REQUIRED_FIELDS = ("id", "title", "type", "severity", "status", "opened", "source", "surface", "detail")
 VALID_TYPES = {"GAP", "BUG", "PROCESS", "BOUNDARY", "FEATURE"}
@@ -144,7 +148,15 @@ def render_item_detail(item: dict) -> list[str]:
     return lines
 
 
-def render(items: list[dict]) -> str:
+def render_closed_table(closed: list[dict]) -> list[str]:
+    lines = ["| ID | Status | Closed | Note |", "|---|---|---|---|"]
+    for item in sorted(closed, key=lambda i: ledger_closed.sort_key(i["id"])):
+        note = item["title"].replace("|", "\\|")
+        lines.append(f"| {item['id']} | {item['status']} | {item['closed']} | {note} |")
+    return lines
+
+
+def render(items: list[dict], closed: list[dict] | tuple = ()) -> str:
     # F7 (FIRST_IMPRESSION_SPEC.md I6): 451 KB / 5,915 lines for 2 open items -- both the old
     # summary table and the "## Detail" section sorted EVERY item (open and done mixed) purely by
     # id, so the 2 open items were buried somewhere inside 128 closed ones instead of leading. This
@@ -156,15 +168,17 @@ def render(items: list[dict]) -> str:
     open_items = sorted((i for i in items if i["status"] not in CLOSED_STATUSES), key=lambda i: i["id"])
     done_items = sorted((i for i in items if i["status"] in CLOSED_STATUSES), key=lambda i: i["id"])
 
+    n_closed = len(done_items) + len(closed)
+
     lines = [
         "# Open Items — generated",
         "",
-        "> **GENERATED FILE — do not hand-edit.** Source: `ledger/items/*.yml`, the authoritative",
-        "> record for every tracked id. Regenerate with `python scripts/quality/generate_open_items.py`.",
-        "> See `ledger/README.md` for the schema. Each item's `detail:` field is self-sufficient; none",
-        "> of these items cite an external doc for their narrative.",
+        "> **GENERATED FILE — do not hand-edit.** Source: `ledger/items/*.yml` (open work) and",
+        "> `ledger/closed.yml` (closed items, one line each). Regenerate with",
+        "> `python scripts/quality/generate_open_items.py`. See `ledger/README.md` for the schema and for",
+        "> where a closed item's full text is.",
         "",
-        f"**{len(items)} item(s) migrated: {len(open_items)} open/partial, {len(done_items)} done.**",
+        f"**{len(items) + len(closed)} item(s): {len(open_items)} open/partial, {n_closed} closed.**",
         "",
         "## Open / partial",
         "",
@@ -181,7 +195,7 @@ def render(items: list[dict]) -> str:
         lines.append("None currently open.")
         lines.append("")
 
-    lines.append(f"## Done ({len(done_items)})")
+    lines.append(f"## Closed ({n_closed})")
     lines.append("")
     lines.append("<details>")
     lines.append("<summary>Expand the closed-item table and full detail archive</summary>")
@@ -193,6 +207,9 @@ def render(items: list[dict]) -> str:
         lines.append("")
         for item in done_items:
             lines.extend(render_item_detail(item))
+        lines.append("")
+    if closed:
+        lines.extend(render_closed_table(list(closed)))
     lines.append("</details>")
     lines.append("")
 
@@ -208,14 +225,15 @@ def main() -> int:
 
     try:
         items = load_items(ledger_dir)
+        closed = ledger_closed.load_closed(ledger_dir)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    rendered = render(items)
+    rendered = render(items, closed)
 
     out_path.write_text(rendered, encoding="utf-8")
-    print(f"wrote {out_path} ({len(items)} item(s))")
+    print(f"wrote {out_path} ({len(items)} item file(s), {len(closed)} closed line(s))")
     return 0
 
 

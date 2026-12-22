@@ -1,8 +1,8 @@
 # Plugin Process Isolation ("Model B") — Design
 
-**Status:** IMPLEMENTED — Model B shipped (`ledger/items/SEC-3.yml`, DONE 2026-09-01): `plugin:java-source` invocations and
+**Status:** IMPLEMENTED — Model B shipped (ledger item SEC-3, DONE 2026-09-01): `plugin:java-source` invocations and
 `plugin:java-controller` requests run in the OS-process worker pool (`pluginipc` classes in `NPDevRuntimeHost/runtimehost-core`, wired by
-`NpdevPluginConfig`). What follows is the original design record, written when it was still a proposal. Tracked by `ledger/items/SEC-3.yml`. This document answers
+`NpdevPluginConfig`). What follows is the original design record, written when it was still a proposal. Tracked by ledger item SEC-3. This document answers
 the five open questions SEC-3's 2026-08-31 scoping note left for whoever picks this up, in the order
 they gate each other. It proposes concrete decisions, not just options, so a future session can
 implement without re-deriving the shape — but every decision here is still a *proposal*: nothing in

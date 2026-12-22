@@ -125,7 +125,8 @@ def v_ledger(c, v, ctx, now):
     ids = _matching_ids(ctx["items"], v["where"], ctx)
     n, mx, pmx = len(ids), v.get("max", 0), v.get("partialMax")
     shown = ", ".join(ids[:5]) + (" ..." if n > 5 else "")
-    ev = [f"ledger/items/{i}.yml" for i in ids[:5]]
+    by_id = {str(i.get("id")): i for i in ctx["items"]}
+    ev = list(dict.fromkeys(cl.item_ref(by_id[i]) for i in ids[:5]))
     if n <= mx:
         return _result(c, "met", f"{n} matching item(s) (max {mx})", evidence=ev)
     if pmx is not None and n <= pmx:
@@ -139,7 +140,7 @@ def v_ledger_item(c, v, ctx, now):
     it = next((i for i in ctx["items"] if str(i.get("id")) == v["id"]), None)
     if it is None:
         return _result(c, "unknown", f"{v['id']} not found in the ledger")
-    st, ev = it.get("status"), [f"ledger/items/{v['id']}.yml"]
+    st, ev = it.get("status"), [cl.item_ref(it)]
     closed = str(it.get("closed")) if it.get("closed") else None
     if st in v["status"]:
         return _result(c, "met", f"{v['id']} is {st}", evidence=ev, checked=closed)

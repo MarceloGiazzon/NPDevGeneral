@@ -12,9 +12,15 @@ something real, and nothing required a DONE item to carry one at all. A guard no
 the same failure mode `check-ledger-status-reverse-freshness.py`'s own docstring names for the status
 field itself: a claim that only looks like evidence.
 
-THE RULE (four parts)
+THE LEDGER (owner policy 2026-12-22)
+-----------------------------------
+Open work is one file per item, ledger/items/<ID>.yml. A closed item (DONE, WONTFIX, OBSOLETE) is one line
+in ledger/closed.yml whose `proof` is its guard as "<kind>:<ref>" (scripts/quality/ledger_closed.py); the
+full text is history, kept beside the repo. R1-R4 read both, so closing an item does not drop its guard.
+
+THE RULE (five parts)
 -----------------------
-R1  COVERAGE.  Every `status: DONE` item must have a `guard:` block, UNLESS its id is in the frozen
+R1  COVERAGE.  Every `status: DONE` item must have a `guard:` block (a `proof` on its closed line), UNLESS its id is in the frozen
     `legacy` list (`scripts/policy/done-item-guard-policy.json`) -- the DONE-without-guard items that
     predate this checker.
 R2  RESOLUTION.  Every item that DOES carry a `guard:` block -- DONE, PARTIAL or OPEN alike, because a
@@ -38,6 +44,9 @@ R2  RESOLUTION.  Every item that DOES carry a `guard:` block -- DONE, PARTIAL or
 R3  HONESTY.  A `legacy` entry whose item no longer NEEDS the exemption (the item file is gone, its
     status is no longer DONE, or it has since gained a real guard) is stale and must be removed --
     with `frozenCount` lowered in the same commit -- exactly `check-doc-inventory.py`'s R3.
+R5  LEDGER SHAPE.  ledger/items/ holds OPEN and PARTIAL items only (a closed one there is a finding,
+    printed with the line that replaces it), each at most `openItemMaxBytes` (LF bytes); a closed line's
+    note is at most 200 characters; an id lives in one place.
 R4  HISTORY-ANCHORED RATCHET.  R1 says the legacy list is "shrink-only", but comparing the CURRENT
     `legacy.ids` against the CURRENT `frozenCount` -- both declared in the same file, in the same
     commit -- cannot actually detect a new id added in that same commit: nothing pins either value to
@@ -110,40 +119,32 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 POLICY_REL_PATH = "scripts/policy/done-item-guard-policy.json"
 POLICY_PATH = REPO_ROOT / POLICY_REL_PATH
 LEDGER_ITEMS_DIR = REPO_ROOT / "ledger" / "items"
+DEFAULT_OPEN_ITEM_MAX_BYTES = 2048
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from generate_open_items import load_items  # noqa: E402  (reuses the one ledger schema validator)
+import ledger_closed  # noqa: E402  (the one reader/writer of ledger/closed.yml)
+from ledger_closed import (MANUAL_PATH_TOKEN_RE, REPO_TOP_LEVEL_DIRS, TEST_REF_RE,  # noqa: E402
+                           script_anchors)
 
-# Top-level directories a "manual" or "script" guard's path-like token must start with to be treated
-# as a repo-resolvable anchor at all. Anything else (a bare filename, an `_ops\` app-relative path) is
-# either informal prose or a per-app generated artifact this repo never tracks -- see HONEST LIMIT.
-REPO_TOP_LEVEL_DIRS = (
-    "scripts/", "NPDevContract/", "NPDevGenerator/", "NPDevKernel/", "NPDevRuntimeHost/",
-    "NPDevSamples/", "NPDevCli/", "NPDevMcp/", "NPDevManager/",
-    "ledger/", "docs/", ".github/", "schemas/",
-)
-
-# Fully-qualified Java class name: dotted lowercase package segments, final segment starting
-# UPPERCASE (Java class-naming convention) -- deliberately excludes lowercase dotted phrases like
-# "core.autocrlf" that read as a class reference syntactically but are not one.
-FQCN_RE = re.compile(r"^(?:[a-z][a-z0-9_]*\.)+[A-Z][A-Za-z0-9_]*$")
-# A Gradle task path, e.g. ":NPDevContract:dsl:test" -- at least a module segment and a task segment.
-GRADLE_TASK_PATH_RE = re.compile(r"^:[A-Za-z0-9_]+(?::[A-Za-z0-9_]+)+$")
-TEST_REF_RE = re.compile(r"^([^#]+?)(?:#([A-Za-z_][A-Za-z0-9_]*))?(?:\s*\(.*\))?$")
-# 2026-08-23: this listed code extensions only, so a guard naming a .json/.yml/.md/.mustache/.html
-# file was never resolved at all -- the checker reported "0 repo-rooted anchor(s) checked" and
-# passed. EDIT-12's guard pointed at static-react-manifest.json, deleted in the same commit that
-# closed the item, and no gate ever noticed. A guard's proof is just as often a manifest or a
-# fixture as it is a script.
-MANUAL_PATH_TOKEN_RE = re.compile(
-    r"[A-Za-z0-9_./\\-]+\.(?:py|ps1|sh|java|ts|tsx|json|ya?ml|md|mustache|html|xml|sql|gradle)\b")
+# What a guard.ref is matched against (REPO_TOP_LEVEL_DIRS, TEST_REF_RE, MANUAL_PATH_TOKEN_RE and the
+# script anchors) is defined in ledger_closed.py, so a closed line's `proof` keeps exactly what is checked.
+# 2026-08-23: MANUAL_PATH_TOKEN_RE once listed code extensions only, so a guard naming a
+# .json/.yml/.md/.mustache/.html file was never resolved (EDIT-12's manifest was deleted unnoticed).
 
 # JUnit test-method annotations recognized by resolve_test's .java declaration scan.
 JAVA_TEST_ANNOTATIONS = ("@Test", "@ParameterizedTest", "@RepeatedTest", "@TestFactory", "@TestTemplate")
 
 
+ITEM_PATH_RE = re.compile(r"^ledger/items/([A-Za-z0-9._-]+)\.yml$")
+
+
 def _exists(rel: str, root: Path) -> bool:
-    return (root / rel).exists()
+    """A guard may cite another item's file; once that item closes, its line in ledger/closed.yml is the record."""
+    if (root / rel).exists():
+        return True
+    item = ITEM_PATH_RE.match(rel)
+    return bool(item) and any(e["id"] == item.group(1) for e in ledger_closed.load_entries(root / "ledger"))
 
 
 def _method_declaration_test_annotation_verdict(content: str, method: str) -> bool | None:
@@ -234,16 +235,7 @@ def _gradle_module_dir_exists(root: Path, task_path: str) -> bool:
 
 
 def resolve_script(ref: str, root: Path) -> tuple[bool, str]:
-    # Note: ':' is deliberately NOT in the strip set -- a Gradle task path's leading colon must survive.
-    tokens = [t.strip().strip("`'\"(),.;") for t in re.split(r"[;\s]+", ref) if t.strip()]
-    anchors: list[tuple[str, str]] = []
-    for t in tokens:
-        if re.search(r"\.(py|ps1|sh)$", t) and t.startswith(REPO_TOP_LEVEL_DIRS):
-            anchors.append(("file", t))
-        elif FQCN_RE.match(t):
-            anchors.append(("class", t))
-        elif GRADLE_TASK_PATH_RE.match(t):
-            anchors.append(("gradle-task", t))
+    anchors = script_anchors(ref)
     if not anchors:
         return False, (
             "no resolvable anchor (a repo-rooted .py/.ps1/.sh path, a fully-qualified test class, or "
@@ -375,12 +367,63 @@ def git_show(root: Path, rev: str, rel_path: str) -> str | None:
     unavailable) -- `check-pack-diff-gate.py`'s `content_at()`, generalized to any path."""
     try:
         result = subprocess.run(["git", "show", f"{rev}:{rel_path}"], cwd=str(root),
-                                 capture_output=True, text=True, timeout=30)
+                                 capture_output=True, encoding="utf-8", errors="replace", timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if result.returncode != 0:
         return None
     return result.stdout
+
+
+def load_ledger(ledger_dir: Path) -> list[dict]:
+    """Open item files plus closed lines, as one list; an id in both places does not validate."""
+    items = load_items(ledger_dir)
+    closed = ledger_closed.load_closed(ledger_dir)
+    both = sorted({i["id"] for i in items} & {c["id"] for c in closed})
+    if both:
+        raise ValueError(f"id(s) both in ledger/items/ and ledger/closed.yml: {', '.join(both)}")
+    return items + closed
+
+
+def check_ledger_shape(root: Path, max_open_bytes: int) -> list[str]:
+    """R5: ledger/items/ holds open work only, each item small; closed items are one short line each."""
+    findings: list[str] = []
+    ledger = root / "ledger"
+    for path in sorted((ledger / "items").glob("*.yml")):
+        raw = path.read_bytes().replace(b"\r\n", b"\n")
+        item = yaml.safe_load(raw.decode("utf-8")) or {}
+        if item.get("status") in ledger_closed.CLOSED_STATUSES:
+            try:
+                line = ledger_closed.format_line(ledger_closed.entry_from_item(item))
+            except (KeyError, ValueError) as exc:
+                line = f"(no line can be built until the item validates: {exc})"
+            findings.append(
+                f"CLOSED ITEM IN items/: {path.stem} is status: {item['status']}. Copy the whole file to "
+                f"History/ledger/{path.stem}.yml (beside the repo), add this line to ledger/closed.yml and "
+                f"delete the file:\n      {line}")
+        elif len(raw) > max_open_bytes:
+            findings.append(
+                f"OPEN ITEM TOO LARGE: {path.stem} is {len(raw)} bytes, the limit is {max_open_bytes}. Keep the "
+                f"problem, what done means and who acts; put the investigation notes in "
+                f"History/ledger/{path.stem}.before-shrink.yml (beside the repo).")
+    for entry in ledger_closed.load_entries(ledger):
+        if len(entry["note"]) > ledger_closed.NOTE_MAX_CHARS:
+            findings.append(f"NOTE TOO LONG: {entry['id']} has {len(entry['note'])} characters in ledger/closed.yml, "
+                            f"the limit is {ledger_closed.NOTE_MAX_CHARS}.")
+    return findings
+
+
+def _item_at(root: Path, rev: str, item_id: str) -> dict | None:
+    """`item_id` as it was at `rev`: its item file, else its closed line, else None. Raises on bad YAML."""
+    raw = git_show(root, rev, f"ledger/items/{item_id}.yml")
+    if raw is not None:
+        return yaml.safe_load(raw) or {}
+    closed = git_show(root, rev, "ledger/closed.yml")
+    if closed is not None:
+        for entry in ledger_closed.parse(closed, f"ledger/closed.yml@{rev[:12]}"):
+            if entry["id"] == item_id:
+                return ledger_closed.as_item(entry)
+    return None
 
 
 def check_history_anchored_ratchet(policy: dict, root: Path, merge_base: str | None) -> list[str]:
@@ -416,21 +459,19 @@ def check_history_anchored_ratchet(policy: dict, root: Path, merge_base: str | N
             return findings
 
     for item_id in sorted(current_ids - baseline_ids):
-        item_raw = git_show(root, merge_base, f"ledger/items/{item_id}.yml")
-        if item_raw is None:
+        try:
+            item_at_base = _item_at(root, merge_base, item_id)
+        except (yaml.YAMLError, ValueError):
             findings.append(
-                f"RATCHET VIOLATION (R4): '{item_id}' was added to legacy.ids, but no "
-                f"ledger/items/{item_id}.yml existed at the merge-base with origin/main "
-                f"({merge_base[:12]}) -- a brand-new item cannot be grandfathered into legacy; give "
-                f"it a real guard: block instead."
+                f"RATCHET VIOLATION (R4): '{item_id}' -- its ledger entry at the merge-base does not "
+                f"parse, so it cannot be verified as pre-existing debt."
             )
             continue
-        try:
-            item_at_base = yaml.safe_load(item_raw) or {}
-        except yaml.YAMLError:
+        if item_at_base is None:
             findings.append(
-                f"RATCHET VIOLATION (R4): '{item_id}' -- its ledger item at the merge-base does not "
-                f"parse as YAML, so it cannot be verified as pre-existing debt."
+                f"RATCHET VIOLATION (R4): '{item_id}' was added to legacy.ids, but it had no item file and no "
+                f"closed line at the merge-base with origin/main ({merge_base[:12]}) -- a brand-new item cannot "
+                f"be grandfathered into legacy; give it a real guard instead."
             )
             continue
         if item_at_base.get("status") != "DONE":
@@ -466,8 +507,8 @@ def evaluate(items: list[dict], policy: dict, root: Path, merge_base: str | None
             matched_legacy += 1
             continue
         findings.append(
-            f"NO GUARD: {item_id} is status: DONE with no guard: block and is not in the frozen "
-            f"legacy list (scripts/policy/done-item-guard-policy.json). Add a real guard (see "
+            f"NO GUARD: {item_id} is status: DONE with no guard: block (no proof on its closed line) "
+            f"and is not in the frozen legacy list (scripts/policy/done-item-guard-policy.json). Add a real guard (see "
             f"ledger/README.md's schema) -- the legacy list is shrink-only, so a new DONE item "
             f"cannot be grandfathered into it."
         )
@@ -481,7 +522,7 @@ def evaluate(items: list[dict], policy: dict, root: Path, merge_base: str | None
     for item_id in sorted(legacy_ids):
         item = by_id.get(item_id)
         if item is None:
-            findings.append(f"STALE legacy entry: {item_id} -- no ledger/items/{item_id}.yml exists "
+            findings.append(f"STALE legacy entry: {item_id} -- no item file and no closed line exists "
                              f"any more. Remove it and lower frozenCount in the same commit.")
         elif item.get("status") != "DONE":
             findings.append(f"STALE legacy entry: {item_id} is status: {item.get('status')}, not "
@@ -730,6 +771,49 @@ def calibrate() -> int:
                    {"legacy": {"frozenCount": 1, "ids": ["ZZZ-A", "ZZZ-B"]}})),
                True)
 
+    print("Calibration -- closed lines and ledger shape (R5):")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "ledger" / "items").mkdir(parents=True)
+        (root / "scripts" / "quality").mkdir(parents=True)
+        (root / "scripts" / "quality" / "real-check.py").write_text("# real\n", encoding="utf-8")
+        nothing = {"legacy": {"frozenCount": 0, "ids": []}}
+
+        def closed_line(note: str = "a fix", proof: str | None = "script:scripts/quality/real-check.py") -> list:
+            text = ledger_closed.format_line({"id": "ZZZ-C1", "closed": "2026-01-01", "status": "DONE",
+                                              "note": note, "proof": proof})
+            (root / "ledger" / "closed.yml").write_text(text + "\n", encoding="utf-8")
+            return ledger_closed.load_closed(root / "ledger")
+
+        report("a DONE line with a resolvable proof MUST stay quiet",
+               bool(evaluate(closed_line(), nothing, root, None)), False)
+        report("a DONE line with no proof, not in legacy, MUST fire",
+               bool(evaluate(closed_line(proof=None), nothing, root, None)), True)
+        report("a DONE line whose proof names a DELETED script MUST fire",
+               bool(evaluate(closed_line(proof="script:scripts/quality/gone.py"), nothing, root, None)), True)
+        closed_line()
+
+        def citing(ref: str) -> list:
+            return evaluate([{"id": "ZZZ-G", "status": "OPEN", "guard": {"kind": "manual", "ref": ref}}],
+                            nothing, root, None)
+
+        report("a guard citing the item file of a CLOSED id MUST stay quiet", bool(citing("ledger/items/ZZZ-C1.yml")), False)
+        report("a guard citing an item that exists nowhere MUST fire", bool(citing("ledger/items/ZZZ-NONE.yml")), True)
+        item = root / "ledger" / "items" / "ZZZ-S.yml"
+
+        def shape(status: str, detail: str) -> list:
+            item.write_text(f"id: ZZZ-S\ntitle: t\nstatus: {status}\nclosed: 2026-01-01\ndetail: {detail}\n",
+                            encoding="utf-8")
+            return check_ledger_shape(root, 200)
+
+        report("a small OPEN item file MUST stay quiet", bool(shape("OPEN", "short")), False)
+        report("a DONE item left in items/ MUST fire", bool(shape("DONE", "short")), True)
+        report("a WONTFIX item left in items/ MUST fire", bool(shape("WONTFIX", "short")), True)
+        report("an OPEN item over the size limit MUST fire", bool(shape("OPEN", "x" * 300)), True)
+        item.unlink()
+        closed_line(note="n" * (ledger_closed.NOTE_MAX_CHARS + 1))
+        report("a closed note over the length limit MUST fire", bool(check_ledger_shape(root, 200)), True)
+
     print("Calibration -- history-anchored ratchet (R4), against a REAL disposable git repo:")
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -743,6 +827,8 @@ def calibrate() -> int:
         (root / "ledger" / "items" / "OLD-1.yml").write_text("id: OLD-1\nstatus: DONE\n", encoding="utf-8")
         (root / "ledger" / "items" / "OLD-2.yml").write_text("id: OLD-2\nstatus: DONE\n", encoding="utf-8")
         policy_path.write_text(json.dumps({"legacy": {"frozenCount": 1, "ids": ["OLD-1"]}}), encoding="utf-8")
+        (root / "ledger" / "closed.yml").write_text(
+            'OLD-3: {closed: 2026-01-01, status: DONE, note: "old, no proof \u2014 \u201d"}\n', encoding="utf-8")
         _init_git_fixture(root)
         _git_commit_all(root, "baseline")
         subprocess.run(["git", "branch", "origin/main"], cwd=str(root), check=True,
@@ -772,6 +858,10 @@ def calibrate() -> int:
                    "merge-base MUST stay quiet",
                    bool(r4(legit_policy)), False)
 
+            report("a legitimate backfill of a closed LINE that was already proof-less at the merge-base "
+                   "MUST stay quiet",
+                   bool(r4({"legacy": {"frozenCount": 2, "ids": ["OLD-1", "OLD-3"]}})), False)
+
             # --- An item that existed at merge-base but was OPEN there, marked DONE-without-guard
             # and immediately frozen in the same branch: still an attack, just less obvious than a
             # brand-new file.
@@ -794,7 +884,7 @@ def calibrate() -> int:
 
     print("\nCalibration -- against the REAL ledger and policy:")
     try:
-        real_items = load_items(REPO_ROOT / "ledger")
+        real_items = load_ledger(REPO_ROOT / "ledger")
     except ValueError as exc:
         print(f"  FAIL: real ledger does not even validate: {exc}")
         return 1
@@ -802,6 +892,7 @@ def calibrate() -> int:
     real_merge_base = resolve_merge_base(REPO_ROOT)
     print(f"  real merge-base with origin/main: {real_merge_base[:12] if real_merge_base else '(unresolved)'}")
     real_findings = evaluate(real_items, real_policy, REPO_ROOT, real_merge_base)
+    real_findings += check_ledger_shape(REPO_ROOT, real_policy.get("openItemMaxBytes", DEFAULT_OPEN_ITEM_MAX_BYTES))
     report("real repo (must be clean, or the ratchet is already violated)", bool(real_findings), False)
     if real_findings:
         for f in real_findings[:5]:
@@ -830,7 +921,7 @@ def main(argv: list[str]) -> int:
         return calibrate()
 
     try:
-        items = load_items(REPO_ROOT / "ledger")
+        items = load_ledger(REPO_ROOT / "ledger")
     except ValueError as exc:
         print(f"error: ledger does not validate: {exc}", file=sys.stderr)
         return 2
@@ -848,13 +939,14 @@ def main(argv: list[str]) -> int:
                 f"NPDEV_BASELINE_REV), or --no-baseline-ok for a local run.")
             merge_base = None
     findings = evaluate(items, policy, REPO_ROOT, merge_base)
+    findings += check_ledger_shape(REPO_ROOT, policy.get("openItemMaxBytes", DEFAULT_OPEN_ITEM_MAX_BYTES))
     if baseline_refusal:
         findings.append(baseline_refusal)
 
     done = sum(1 for i in items if i.get("status") == "DONE")
     guarded = sum(1 for i in items if i.get("guard"))
     frozen = policy["legacy"]["frozenCount"]
-    print("Falsifiable-DONE guard check (scripts/policy/done-item-guard-policy.json)")
+    print("Falsifiable-DONE guard and ledger shape check (scripts/policy/done-item-guard-policy.json)")
     print(f"  ledger items: {len(items)} | DONE: {done} | with guard: {guarded} | "
           f"legacy frozen at: {frozen} (may only shrink)")
     print(f"  R4 history anchor: {merge_base[:12] if merge_base else 'NONE'} ({how})")

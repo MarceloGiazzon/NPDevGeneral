@@ -118,7 +118,7 @@ class LedgerCollector(unittest.TestCase):
         self.assertEqual((p["kind"], p["actor"], p["severity"]), ("boundary", "none", None))
 
     def test_stats(self):
-        self.assertEqual(self.out["stats"], {"items": 4, "open": 2, "partial": 1, "boundaries": 2, "boundariesOpen": 1})
+        self.assertEqual(self.out["stats"], {"items": 5, "open": 2, "partial": 1, "boundaries": 2, "boundariesOpen": 1})
 
     def test_output_is_json_serializable(self):
         json.dumps(self.out["pending"])  # dates must already be strings
@@ -180,6 +180,10 @@ class Verifiers(unittest.TestCase):
         self.assertEqual(self.run_v({"kind": "ledger-item", "id": "REG-2", "status": ["DONE"]})["state"], "partial")
         self.assertEqual(self.run_v({"kind": "ledger-item", "id": "REG-1", "status": ["DONE"]})["state"], "unmet")
         self.assertEqual(self.run_v({"kind": "ledger-item", "id": "REG-99", "status": ["DONE"]})["state"], "unknown")
+
+    def test_a_closed_line_is_still_a_ledger_item(self):
+        r = self.run_v({"kind": "ledger-item", "id": "REG-5", "status": ["DONE"]})
+        self.assertEqual((r["state"], r["evidence"]), ("met", ["ledger/closed.yml"]))
 
     def test_files(self):
         self.assertEqual(self.run_v({"kind": "file-exists", "paths": ["docs/HOSTING.md"]})["state"], "met")

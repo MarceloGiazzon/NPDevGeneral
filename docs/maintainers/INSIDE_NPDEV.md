@@ -31,7 +31,8 @@ live outside it (`AppGen/apps`, not a git repository). Build output lives in the
 disposable. You may edit the outer layers for speed, but any change to code or scripts must land back in
 the repository. Evidence and scratch go beside the repository, never in it.
 
-**Where status lives.** Open work is `ledger/items/*.yml`; accepted limits are `ledger/boundaries/*.yml`
+**Where status lives.** Open work is `ledger/items/*.yml`, closed items are one line each in `ledger/closed.yml`;
+accepted limits are `ledger/boundaries/*.yml`
 with the prose companion [../ACCEPTED_BOUNDARIES.md](../ACCEPTED_BOUNDARIES.md). A process document (a
 plan, findings log, handoff, status register) is working state and is not allowed in the repository:
 `scripts/quality/check-doc-inventory.py` enforces it. No script may read a `.md` file, so facts a script

@@ -106,6 +106,24 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(1, ledger["partial"])
         self.assertEqual("REG-005", ledger["newestOpen"])  # newest opened among OPEN/PARTIAL
 
+    def test_closed_lines_are_counted_by_status(self):
+        (self.root / "ledger" / "closed.yml").write_text(
+            '# header\nREG-900: {closed: 2026-01-02, status: DONE, note: "a fix"}\n', encoding="utf-8")
+        ledger = self._run()["ledger"]
+        self.assertEqual(2, ledger["byStatus"]["DONE"])
+        self.assertEqual(2, ledger["open"])
+
+    def test_a_ledger_with_only_closed_lines_is_not_an_error(self):
+        for item in (self.root / "ledger" / "items").glob("*.yml"):
+            item.unlink()
+        (self.root / "ledger" / "items").rmdir()
+        (self.root / "ledger" / "closed.yml").write_text(
+            'REG-900: {closed: 2026-01-02, status: WONTFIX, note: "kept as is"}\n', encoding="utf-8")
+        ledger = self._run()["ledger"]
+        self.assertNotIn("error", ledger)
+        self.assertEqual({"WONTFIX": 1}, ledger["byStatus"])
+        self.assertEqual(0, ledger["open"])
+
     def test_next_step_comes_from_current_json(self):
         nxt = self._run()["nextStep"]
         self.assertEqual("Finish the widget.", nxt["text"])
