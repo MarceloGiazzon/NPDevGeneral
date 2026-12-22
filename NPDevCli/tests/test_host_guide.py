@@ -180,6 +180,9 @@ class FindingAGuideTest(unittest.TestCase):
         with mock.patch.dict("os.environ", {"NPDEV_LANG": "pt_BR"}):
             self.assertEqual(guides.pick_language(None), "pt")
             self.assertEqual(guides.pick_language("en"), "en")
+        with mock.patch.dict("os.environ", {"NPDEV_LANG": "en", "LC_ALL": "", "LANG": "pt_BR.UTF-8"}):
+            with mock.patch("locale.getlocale", return_value=("pt_BR", "cp1252")):
+                self.assertEqual(guides.pick_language(None), "en")
 
 
 class ResolvingTest(unittest.TestCase):

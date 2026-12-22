@@ -218,7 +218,7 @@ try {
     if ($LASTEXITCODE -ne 0) {
         $failures += "scripts/docs/generate_group_e_docs.py failed to run: see its output above"
     } else {
-        git diff --exit-code -- docs/NPDEV_CONCEPTS_DEEP_DIVE.md docs/NPDEV_USER_MANUAL.md docs/ai/AUTHORING_FOR_AI.md docs/ai/UI_GENERATION_PROMPT.md docs/content/npdev-concepts-deep-dive.json docs/content/npdev-user-manual.json docs/content/authoring-for-ai.json docs/content/ui-generation-prompt.json
+        git diff --exit-code -- docs/NPDEV_CONCEPTS_DEEP_DIVE.md docs/NPDEV_USER_MANUAL.md docs/ai/AUTHORING_FOR_AI.md docs/ai/UI_GENERATION_PROMPT.md docs/content/npdev-concepts-deep-dive.json docs/content/npdev-user-manual.json docs/content/authoring-for-ai.json docs/content/ui-generation-prompt.json docs/NPDEV_FEATURE_GUIDE.md docs/content/npdev-feature-guide.json
         if ($LASTEXITCODE -ne 0) { $failures += "a Group E doc or its docs/content/*.json mirror was STALE relative to its docs/content/*.yml source (regenerating changed a committed file, shown above) -- commit the regenerated result" }
     }
 
@@ -1141,6 +1141,10 @@ try {
     & $py "scripts/ai/test_run_digest.py" "TrackerGuard"
     if ($LASTEXITCODE -ne 0) {
         $failures += "scripts/ai/test_run_digest.py TrackerGuard failed: the digest runner no longer refuses an untracked long run -- see the output above"
+    }
+    & $py "scripts/ai/test_build_health_snapshot.py"
+    if ($LASTEXITCODE -ne 0) {
+        $failures += "scripts/ai/test_build_health_snapshot.py failed: the npdev-health-snapshot.v1 writer is broken -- see the output above"
     }
 
     if ($failures.Count -gt 0) {

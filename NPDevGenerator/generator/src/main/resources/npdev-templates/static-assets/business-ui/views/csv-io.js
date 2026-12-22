@@ -305,6 +305,29 @@
     }
 
 
+    // The text of a chosen CSV file. "CSV UTF-8" and this app's own export are UTF-8; Excel's plain "CSV" is written in
+    // the Windows code page, which for Portuguese, Spanish, English and the other western European languages is
+    // Windows-1252. A byte-order mark names the encoding (UTF-8, UTF-16). Without one the bytes are read as STRICT UTF-8,
+    // and a file that is not valid UTF-8 is read as Windows-1252: an accented letter there is a single byte, which next to
+    // ordinary text is never valid UTF-8. -> {text, fallback}; fallback = true says Windows-1252 was assumed (a guess:
+    // the dialog tells the person to check the accents). Nothing else about the file changes.
+    function decodeCsvBytes(buffer) {
+      const bytes = new Uint8Array(buffer);
+      const marked = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF ? "utf-8"
+          : bytes[0] === 0xFF && bytes[1] === 0xFE ? "utf-16le"
+          : bytes[0] === 0xFE && bytes[1] === 0xFF ? "utf-16be"
+          : "";
+      if (marked) {
+        return { text: new TextDecoder(marked).decode(bytes), fallback: false };
+      }
+      try {
+        return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), fallback: false };
+      } catch (notUtf8) {
+        return { text: new TextDecoder("windows-1252").decode(bytes), fallback: true };
+      }
+    }
+
+
     // Which delimiter a file uses, read from its header line (the first non-blank line): "," or ";", whichever occurs
     // more often OUTSIDE quotes -- the one that gives the most columns -- and "," on a tie (so a one-column file and every
     // file the import accepted before stay comma files). Quotes are tracked exactly as parseCsvText does.
@@ -635,6 +658,13 @@
       dropzone.appendChild(dropHint);
       body.appendChild(dropzone);
 
+      // Shown only when the chosen file was not UTF-8 and was read as Windows-1252 (decodeCsvBytes).
+      const encodingNote = document.createElement("div");
+      encodingNote.className = "import-dropzone-hint import-encoding-note";
+      encodingNote.setAttribute("role", "status");
+      encodingNote.hidden = true;
+      body.appendChild(encodingNote);
+
       // A header-only CSV built from the SAME columns the import matches on (importableFields /
       // importColumnLabel), so a person can fill it in and drop it straight back.
       const templateLink = document.createElement("button");
@@ -667,6 +697,7 @@
         }
         chosenName = chosen.name;
         paintDropzone("ready");
+        encodingNote.hidden = true;
         if (/\.xlsx$/i.test(chosen.name)) {
           // INT-9: the first worksheet becomes CSV text in the same textarea, so validation, mapping and
           // upload stay the single existing pipeline. Dates arrive as Excel serial numbers: format date
@@ -687,9 +718,18 @@
           return;
         }
         const reader = new FileReader();
-        reader.onload = function () { textarea.value = String(reader.result || ""); };
-        reader.readAsText(chosen);
+        reader.onload = function () {
+          const decoded = decodeCsvBytes(reader.result);
+          textarea.value = decoded.text;
+          encodingNote.textContent = decoded.fallback
+              ? NPDevI18n.t("panels.csv.readAsWindows1252", "This file is not UTF-8, so it was read as Windows-1252 (Excel's plain \"CSV\"). Check the accented letters in the preview before importing.")
+              : "";
+          encodingNote.hidden = !decoded.fallback;
+        };
+        reader.readAsArrayBuffer(chosen);
       });
+      // Text typed or pasted over the file is no longer the file: the note about its encoding goes.
+      textarea.addEventListener("input", function () { encodingNote.hidden = true; });
 
       const previewWrap = document.createElement("div");
       previewWrap.className = "import-preview-wrap";
@@ -796,6 +836,6 @@
 
       openModal(NPDevI18n.t("panels.csv.importTitle", "Import {concept}", { concept: concept.displayName }), body);
     }
-    return { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula, buildImportPreview, detectCsvDelimiter, parseCsvText, csvFormat };
+    return { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula, buildImportPreview, detectCsvDelimiter, parseCsvText, csvFormat, decodeCsvBytes };
   });
 })();

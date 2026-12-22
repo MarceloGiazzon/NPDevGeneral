@@ -48,7 +48,10 @@ def pick_language(requested: str | None = None) -> str:
     """`--lang`, else NPDEV_LANG, else the machine's language, else English."""
     if requested in LANGS:
         return requested
-    candidates = [os.environ.get("NPDEV_LANG"), os.environ.get("LC_ALL"), os.environ.get("LANG")]
+    chosen = os.environ.get("NPDEV_LANG", "").strip().lower()
+    if chosen:  # an explicit choice decides: "en" must win on a Portuguese machine
+        return "pt" if chosen.startswith("pt") else "en"
+    candidates = [os.environ.get("LC_ALL"), os.environ.get("LANG")]
     try:
         candidates.append(locale.getlocale()[0])
     except (ValueError, TypeError):

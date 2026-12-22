@@ -235,7 +235,11 @@ public final class JsonModelParser {
                     null,
                     "flows",
                     null,
-                    "Rewrite each procedure as a flow in 'flows' (steps keep their shape; a code procedure is a flow with metadata.untrustedExtensionEntrypoint).",
+                    "Rewrite each procedure as a flow in 'flows'. Step types differ: saveConcept is createConcept or updateConcept, "
+                            + "callCapability is capabilityCall, publishEvent is emitEvent, mapValue, assign and computeValue are set, "
+                            + "patchConcept is updateConcept, mapList is map, if is branch, loop is forEach, callProcedure is callFlow. "
+                            + "A code procedure is a flow with "
+                            + "metadata.untrustedExtensionEntrypoint.",
                     "legacy-procedures-root-key"
             ));
         }

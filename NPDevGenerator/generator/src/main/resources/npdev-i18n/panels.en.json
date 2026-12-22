@@ -123,6 +123,7 @@
   "panels.csv.pasteLabel": "…or paste CSV text",
   "panels.csv.xlsxImportUnavailable": "Excel import is unavailable (npdev-xlsx.js did not load).",
   "panels.csv.readFailed": "Could not read {name}: {reason}",
+  "panels.csv.readAsWindows1252": "This file is not UTF-8, so it was read as Windows-1252 (Excel's plain \"CSV\"). Check the accented letters in the preview before importing.",
   "panels.csv.importAccepted": "Import accepted rows",
   "panels.csv.importComplete": "Import complete: {created} created, {skipped} skipped (failed validation, never sent), {rejected} rejected by the server.",
   "panels.csv.preview": "Preview",

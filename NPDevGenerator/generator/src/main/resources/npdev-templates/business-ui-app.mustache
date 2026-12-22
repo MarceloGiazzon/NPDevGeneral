@@ -2573,7 +2573,7 @@
       });
       if (!result || result.ok === false) {
         notify(platformString("app.seed.failed", "Sample data load failed: {reason}",
-          { reason: result && result.failureMessage ? result.failureMessage : platformString("app.seed.unknownError", "unknown error") }), true);
+          { reason: result && result.failureMessage ? NPDevI18n.server(result.failureMessage) : platformString("app.seed.unknownError", "unknown error") }), true);
         return;
       }
       const counts = (result && result.createdCounts) || {};

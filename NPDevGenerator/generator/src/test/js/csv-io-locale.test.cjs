@@ -330,3 +330,104 @@ test("a ';' export read by a comma-locale app (and the reverse) imports the same
   const b = csv.buildImportPreview(CONCEPT, commaFile).rows[0].values;
   assert.deepEqual(a, b);
 });
+
+// ---- the file's encoding: Excel's plain "CSV" is Windows-1252, "CSV UTF-8" and our export are UTF-8 -------------------
+const PT_TEXT = "Name;Price\r\nS\u00e3o Jo\u00e3o a\u00e7\u00facar;10,5\r\nAndr\u00e9;2\r\n";
+
+test("a UTF-8 file decodes as UTF-8, with or without a BOM, and is not reported as a fallback", () => {
+  for (const bytes of [Buffer.from(PT_TEXT, "utf8"), Buffer.from("\uFEFF" + PT_TEXT, "utf8"), Buffer.from("Name\r\nplain\r\n"), Buffer.alloc(0)]) {
+    const decoded = csv.decodeCsvBytes(bytes);
+    assert.equal(decoded.fallback, false);
+    assert.equal(decoded.text, bytes.toString("utf8").replace(/^\uFEFF/, ""));
+  }
+});
+
+test("a Windows-1252 file (Excel's plain CSV) keeps its accents, the euro sign and the curly quotes", () => {
+  const decoded = csv.decodeCsvBytes(Buffer.from(PT_TEXT, "latin1"));
+  assert.deepEqual(decoded, { text: PT_TEXT, fallback: true });
+  // 0x80 = euro, 0x93 / 0x94 = curly quotes, 0x96 = en dash: the bytes where Windows-1252 differs from Latin-1.
+  assert.equal(csv.decodeCsvBytes(new Uint8Array([0x80, 0x93, 0x61, 0x94, 0x96])).text, "\u20ac\u201ca\u201d\u2013");
+});
+
+test("a FileReader gives an ArrayBuffer, and a single accented byte at the very end still falls back", () => {
+  const bytes = Buffer.from("Name\r\nMacei\u00f3", "latin1");
+  const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
+  assert.deepEqual(csv.decodeCsvBytes(arrayBuffer), { text: "Name\r\nMacei\u00f3", fallback: true });
+});
+
+test("a byte-order mark names the encoding: UTF-16 both ways, and UTF-8 even with a damaged byte", () => {
+  const le = Buffer.from("\uFEFF" + PT_TEXT, "utf16le");
+  assert.deepEqual(csv.decodeCsvBytes(le), { text: PT_TEXT, fallback: false });
+  assert.deepEqual(csv.decodeCsvBytes(Buffer.from(le).swap16()), { text: PT_TEXT, fallback: false });
+  const damaged = Buffer.concat([Buffer.from("\uFEFFName\r\nS\u00e3o ", "utf8"), Buffer.from([0xE3])]);
+  assert.deepEqual(csv.decodeCsvBytes(damaged), { text: "Name\r\nS\u00e3o \ufffd", fallback: false });
+});
+
+test("a Windows-1252 ';' file imports with its accents", () => {
+  setLocale("pt-BR");
+  const preview = csv.buildImportPreview(CONCEPT, csv.decodeCsvBytes(Buffer.from(PT_TEXT, "latin1")).text);
+  assert.equal(preview.error, null);
+  assert.deepEqual(preview.rows.map((r) => r.values.name), ["S\u00e3o Jo\u00e3o a\u00e7\u00facar", "Andr\u00e9"]);
+  assert.equal(preview.rows[0].values.price, "10.5");
+});
+
+// The dialog itself, on a minimal fake page: what the file chooser puts in the text box, and when the note shows.
+function fakeElement(tag) {
+  return {
+    tag: tag, className: "", textContent: "", value: "", hidden: false, dataset: {}, children: [], listeners: {},
+    appendChild(child) { this.children.push(child); return child; },
+    setAttribute() {},
+    addEventListener(type, handler) { (this.listeners[type] = this.listeners[type] || []).push(handler); },
+    fire(type) { (this.listeners[type] || []).forEach((handler) => handler()); }
+  };
+}
+function findByClass(element, name) {
+  if (String(element.className).split(" ").indexOf(name) !== -1) { return element; }
+  for (const child of element.children || []) {
+    const found = findByClass(child, name);
+    if (found) { return found; }
+  }
+  return null;
+}
+
+test("the import dialog reads a chosen file by its bytes and says when Windows-1252 was assumed", () => {
+  setLocale("en-US");
+  const previousCreate = globalThis.document.createElement;
+  const previousReader = globalThis.FileReader;
+  globalThis.document.createElement = fakeElement;
+  globalThis.FileReader = class {
+    readAsArrayBuffer(file) {
+      this.result = file.bytes.buffer.slice(file.bytes.byteOffset, file.bytes.byteOffset + file.bytes.length);
+      this.onload();
+    }
+  };
+  try {
+    let body = null;
+    const dialog = registered(Object.assign({}, host, {
+      button: () => fakeElement("button"),
+      openModal: (title, content) => { body = content; }
+    }));
+    dialog.openImportDialog(CONCEPT);
+    const input = findByClass(body, "import-dropzone-input");
+    const textarea = findByClass(body, "import-paste-area");
+    const note = findByClass(body, "import-encoding-note");
+    assert.equal(note.hidden, true, "no note before a file is chosen");
+    const choose = (bytes) => { input.files = [{ name: "clientes.csv", bytes: bytes }]; input.fire("change"); };
+
+    choose(Buffer.from(PT_TEXT, "latin1"));
+    assert.equal(textarea.value, PT_TEXT);
+    assert.equal(note.hidden, false);
+    assert.match(note.textContent, /Windows-1252/);
+
+    choose(Buffer.from("\uFEFF" + PT_TEXT, "utf8"));
+    assert.equal(textarea.value, PT_TEXT);
+    assert.equal(note.hidden, true, "a UTF-8 file takes the note away");
+
+    choose(Buffer.from(PT_TEXT, "latin1"));
+    textarea.fire("input");
+    assert.equal(note.hidden, true, "typed or pasted text is not the file any more");
+  } finally {
+    globalThis.document.createElement = previousCreate;
+    globalThis.FileReader = previousReader;
+  }
+});

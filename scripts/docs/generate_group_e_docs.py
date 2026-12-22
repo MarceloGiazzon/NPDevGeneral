@@ -42,7 +42,7 @@ in-memory render -- a script reading markdown content, one level removed from th
 detection moves to the caller, using git to diff bytes without this process opening the .md itself:
 
     python scripts/docs/generate_group_e_docs.py
-    git diff --exit-code -- docs/NPDEV_CONCEPTS_DEEP_DIVE.md docs/NPDEV_USER_MANUAL.md docs/ai/AUTHORING_FOR_AI.md docs/ai/UI_GENERATION_PROMPT.md docs/content/npdev-concepts-deep-dive.json docs/content/npdev-user-manual.json docs/content/authoring-for-ai.json docs/content/ui-generation-prompt.json
+    git diff --exit-code -- docs/NPDEV_CONCEPTS_DEEP_DIVE.md docs/NPDEV_USER_MANUAL.md docs/ai/AUTHORING_FOR_AI.md docs/ai/UI_GENERATION_PROMPT.md docs/content/npdev-concepts-deep-dive.json docs/content/npdev-user-manual.json docs/content/authoring-for-ai.json docs/content/ui-generation-prompt.json docs/NPDEV_FEATURE_GUIDE.md docs/content/npdev-feature-guide.json
 
 USAGE
 -----
