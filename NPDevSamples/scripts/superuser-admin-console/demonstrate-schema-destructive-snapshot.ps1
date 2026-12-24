@@ -14,11 +14,12 @@ $ErrorActionPreference = "Stop"
 # destructive recreate is preceded by an automatic, recoverable pre-drop snapshot
 # (row count + best-effort full JSON-lines dump) -- generate v1 -> populate a real
 # row through the UI -> REMOVE a field from the model (forces the destructive path,
-# unlike the additive demo) -> regenerate -> reboot -> confirm, from the boot log AND
-# the actual snapshot files on disk, that (a) the destructive path really ran, (b) a
-# pre-drop snapshot was written before the DROP TABLE, and (c) that snapshot's row
-# count and dumped data genuinely match what was populated in step (a) -- the loss is
-# traceable and recoverable-from-snapshot, not silent.
+# unlike the additive demo) -> regenerate -> reboot, which refuses and prints an
+# acknowledgment token -> regenerate with the token -> reboot -> confirm, from the boot
+# log AND the actual snapshot files on disk, that (a) the destructive path really ran,
+# (b) a pre-drop snapshot was written before the column was dropped, and (c) that
+# snapshot's row count and dumped data genuinely match what was populated through the
+# UI -- the loss is asked for, traceable and recoverable-from-snapshot, not silent.
 #
 # The Input/model.json mutation is temporary and ALWAYS restored (even on failure, via
 # try/finally), matching demonstrate-schema-evolution.ps1's convention exactly.
@@ -40,10 +41,10 @@ New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
 $bootLogRoot = Join-Path (Join-Path $buildRoot "schema-evolution-logs") $sampleId
 New-Item -ItemType Directory -Force -Path $bootLogRoot | Out-Null
 
-$workspaceRoot = Normalize-AbsolutePath (Join-Path $samplesRoot "..\..")
-$dbDir = Join-Path (Join-Path (Join-Path $workspaceRoot "Build") "databases") $sampleId
+# A generated app keeps its database in its own data folder, which regeneration spares.
+$dbDir = Join-Path $sample.AppRoot "data"
 $appAppRoot = $sample.AppRoot
-$snapshotRoot = Join-Path $appAppRoot "runtime-data\schema-snapshot-before-drop"
+$snapshotRoot = Join-Path $appAppRoot "data\schema-snapshot-before-drop"
 
 function Remove-PersistedDatabase {
     if (Test-Path -LiteralPath $dbDir) {
@@ -110,7 +111,8 @@ function Assert-BootLogContains([object]$AppCtx, [string]$Needle, [string]$Label
 $runStamp = (Get-Date).ToString("yyyyMMdd-HHmmss")
 $sharedVars = @{
     projectName = "UITEST-PROJECT-DESTRUCTIVE-$runStamp"
-    noteBody    = "UITEST-NOTE-DESTRUCTIVE-$runStamp"
+    # The shared routine asserts the words "UI test note" in the grid.
+    noteBody    = "UI test note destructive $runStamp"
 }
 
 $modelPath = $sample.ModelPath
@@ -169,9 +171,27 @@ try {
     $modelMutated = $true
     Ok "Removed Note.pinned from a temporary copy of model.json"
 
-    Info "=== Phase 4: regenerate (v2) and reboot -- this is where the pre-drop snapshot must fire ==="
+    Info "=== Phase 4a: regenerate (v2) with no acknowledgment -- the boot must refuse to drop the column ==="
     & (Join-Path $scriptsRoot "generate-sample-app.ps1") -SampleId $sampleId | Out-Null
     if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { Fail "v2 generation failed" }
+    $refusal = $null
+    try {
+        $appCtx = Start-SampleAppProcess -Label "v2-unacknowledged"
+    }
+    catch {
+        $refusal = [string]$_
+    }
+    if ($null -eq $refusal) { Fail "v2 booted although nothing acknowledged the destructive change" }
+    $refusedLog = Get-Content -LiteralPath (Join-Path $bootLogRoot "v2-unacknowledged-boot-out.log") -Raw
+    if ($refusedLog -notmatch "Expected acknowledgment token:\s*([0-9a-f]{64})") {
+        Fail ("v2 did not start, but not because it asked for an acknowledgment: " + $refusal)
+    }
+    $ackToken = $Matches[1]
+    Ok "v2 boot refused the unacknowledged DROP COLUMN and printed the acknowledgment token"
+
+    Info "=== Phase 4b: regenerate (v2) with that token and reboot -- this is where the pre-drop snapshot must fire ==="
+    & (Join-Path $scriptsRoot "generate-sample-app.ps1") -SampleId $sampleId -DestructiveAcknowledgment $ackToken | Out-Null
+    if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { Fail "acknowledged v2 generation failed" }
     $appCtx = Start-SampleAppProcess -Label "v2"
     Assert-BootLogContains -AppCtx $appCtx -Needle "pre-drop snapshot written to" -Label "(a) v2 boot wrote a pre-drop snapshot"
     Assert-BootLogContains -AppCtx $appCtx -Needle "NPDev destructive schema recreation" -Label "(a) v2 boot took the destructive path (expected -- a field removal is not additive)"
@@ -206,6 +226,16 @@ try {
     }
     Ok ("Pre-drop snapshot dump file genuinely contains the populated row's data (body=`"" + $sharedVars.noteBody + "`")")
     $results += [ordered]@{ check = "snapshot-on-disk-matches-populated-row"; status = "passed"; snapshotDir = $latestSnapshot }
+
+    Info "=== Phase 6: stop v2 and regenerate once more -- the snapshot must still be there ==="
+    Stop-SampleAppProcess $appCtx
+    $appCtx = $null
+    & (Join-Path $scriptsRoot "generate-sample-app.ps1") -SampleId $sampleId | Out-Null
+    if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { Fail "post-snapshot regeneration failed" }
+    if (-not (Test-Path -LiteralPath $dumpFile)) {
+        Fail ("Regenerating the app deleted the only recovery copy of the dropped data: " + $dumpFile)
+    }
+    Ok "The pre-drop snapshot survived a regeneration of the app"
 }
 finally {
     if ($scrapCtx) { Stop-ScrapForAI $scrapCtx }
@@ -224,9 +254,11 @@ $summary = [ordered]@{
     generatedAt = (Get-Date).ToString("o")
     sharedVars  = $sharedVars
     checks      = [ordered]@{
+        unacknowledgedBootRefused    = $true
         destructivePathTaken         = $true
         preDropSnapshotWritten       = $true
         snapshotDataMatchesPopulated = $true
+        snapshotSurvivesRegeneration = $true
     }
     routines    = $results
 }
@@ -234,4 +266,4 @@ $summary | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $OutputPath -Enco
 
 Write-Host ""
 Ok ("Evidence written to " + $OutputPath)
-Ok "Destructive schema recreation demonstrated end to end: populate -> remove a field (forces destructive) -> regenerate -> reboot -> pre-drop snapshot written (row count + full dump) before the DROP TABLE, snapshot data verified to genuinely match the populated row, all confirmed from the boot log and the actual snapshot files on disk."
+Ok "Destructive schema recreation demonstrated end to end: populate -> remove a field (forces destructive) -> boot refused without an acknowledgment -> acknowledged -> pre-drop snapshot written (row count + full dump) before the column drop, snapshot data verified to genuinely match the populated row and to survive a regeneration, all confirmed from the boot log and the actual snapshot files on disk."

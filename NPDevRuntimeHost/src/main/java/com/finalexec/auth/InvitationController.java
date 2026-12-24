@@ -222,9 +222,9 @@ public class InvitationController {
     }
 
     /**
-     * Resend: a fresh token (and mail) for a user in the caller's tenant with an email on file who has never signed in.
-     * The token sets the password, and it is returned to the caller when nothing is mailed: for a working account that
-     * would hand one administrator another person's account.
+     * Resend: a fresh token (and mail) for a user in the caller's tenant with an email on file whose invitation is
+     * still pending. The token sets the password, and it is returned to the caller when nothing is mailed: for a
+     * working account that would hand one administrator another person's account.
      */
     public ResponseEntity<Map<String, Object>> resend(String username, HttpServletRequest httpRequest) {
         String tenantId = requireAdmin(httpRequest).tenantId();
@@ -250,8 +250,11 @@ public class InvitationController {
                     email = trimToNull(rs.getString("email"));
                 }
             }
-            if (new TenantUserDirectory(ids, null).lastSignIns(connection, tenantId).containsKey(userId)) {
-                return ResponseEntity.status(409).body(Map.of("error", "already_signed_in"));
+            // Fails closed: a query that cannot run throws, and lands in the catch below.
+            Optional<String> refusal = new TenantUserDirectory(ids, null)
+                    .invitationRefusal(connection, model, tenantId, userId);
+            if (refusal.isPresent()) {
+                return ResponseEntity.status(409).body(Map.of("error", refusal.get()));
             }
             if (email == null) {
                 return ResponseEntity.badRequest().body(Map.of("error", "no_email_on_file"));

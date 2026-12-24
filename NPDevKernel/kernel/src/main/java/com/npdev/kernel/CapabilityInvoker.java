@@ -916,7 +916,10 @@ final class CapabilityInvoker {
 
             String capName = step.getCapability().trim().toLowerCase();
             String opName = step.getOperation().trim().toLowerCase();
-            boolean isPersistence = "persistence".equals(capName);
+            // A model may name a persistence capability anything (a second store, a pack's "x::persistence"):
+            // the declared type says what it is, and every stamp below is what keeps a flow in its own tenant.
+            boolean isPersistence = "persistence".equals(capName)
+                    || "PersistenceCapability".equalsIgnoreCase(step.getCapabilityType());
 
             // NPDev convention (debug only for now): infer a concept name for persistence.save
             // from invariant scope or runtime entity name.

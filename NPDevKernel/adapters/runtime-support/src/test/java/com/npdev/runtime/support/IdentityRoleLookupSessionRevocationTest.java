@@ -2,10 +2,12 @@ package com.npdev.runtime.support;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import java.io.PrintWriter;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -17,12 +19,13 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * SESS-1: {@link IdentityRoleLookup#isSessionRevoked} -- a token's {@code sid} is refused once its
  * identity::UserSession row is revoked, the verdict is cached for {@link IdentityRoleLookup#SESSION_CACHE_MILLIS},
- * {@code last_seen_at} is refreshed at most every {@link IdentityRoleLookup#SESSION_TOUCH_MILLIS}, and every
- * way the lookup cannot answer degrades to "not revoked" rather than a sign-in outage.
+ * {@code last_seen_at} is refreshed at most every {@link IdentityRoleLookup#SESSION_TOUCH_MILLIS}. A pack
+ * without the table (or without its columns) degrades to "not revoked"; any other database error refuses.
  */
 class IdentityRoleLookupSessionRevocationTest {
 
@@ -152,10 +155,46 @@ class IdentityRoleLookupSessionRevocationTest {
         }
 
         assertFalse(IdentityRoleLookup.isSessionRevoked("any", dataSource, TABLES, TENANT),
-                "a stale pack or transient DB error must not lock everyone out");
+                "a stale pack must not lock everyone out");
     }
 
-    private static final class UrlDataSource implements DataSource {
+    @Test
+    void aTransientFaultRefusesInsteadOfLettingARevokedSessionThrough() throws Exception {
+        insertSession("gone", TENANT, new Timestamp(System.currentTimeMillis()), null);
+        DataSource down = new UrlDataSource("unused") {
+            @Override public Connection getConnection() throws SQLException {
+                throw new SQLException("lock timeout", "40001");
+            }
+        };
+
+        ResponseStatusException refused = assertThrows(ResponseStatusException.class,
+                () -> IdentityRoleLookup.isSessionRevoked("gone", down, TABLES, TENANT));
+
+        assertEquals(503, refused.getStatusCode().value());
+        assertTrue(IdentityRoleLookup.isSessionRevoked("gone", dataSource, TABLES, TENANT),
+                "a failed lookup must not be cached as an answer");
+    }
+
+    @Test
+    void aLastSeenStampThatCannotBeWrittenDoesNotRefuseTheRequest() throws Exception {
+        insertSession("live", TENANT, null, null);
+        DataSource readOnly = new UrlDataSource("unused") {
+            @Override public Connection getConnection() throws SQLException {
+                Connection real = dataSource.getConnection();
+                return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(),
+                        new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+                            if ("prepareStatement".equals(method.getName()) && String.valueOf(args[0]).startsWith("UPDATE")) {
+                                throw new SQLException("read only", "25006");
+                            }
+                            return method.invoke(real, args);
+                        });
+            }
+        };
+
+        assertFalse(IdentityRoleLookup.isSessionRevoked("live", readOnly, TABLES, TENANT));
+    }
+
+    private static class UrlDataSource implements DataSource {
         private final String url;
 
         private UrlDataSource(String url) {

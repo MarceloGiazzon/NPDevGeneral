@@ -454,7 +454,8 @@ $portBusy = @(Get-ListenerPids $plan.serverPort)
 if ($portBusy.Count -gt 0) { Write-Host "Port $($plan.serverPort) is already in use (PID $(($portBusy | Sort-Object -Unique) -join ', ')). Stop that first (Stop-App.ps1) to avoid a duplicate." -ForegroundColor Yellow; exit 0 }
 Write-Host "Starting $($plan.appName) on $($plan.baseUrl) (profiles: $($plan.springProfiles))"
 Ensure-NpdevApiKey -AppRoot $plan.appRoot
-$args = @('-jar', $jar.FullName, "--server.port=$($plan.serverPort)", "--spring.profiles.active=$($plan.springProfiles)")
+# Start-Process joins the arguments with spaces and quotes nothing, so the jar path carries its own quotes.
+$args = @('-jar', ('"' + $jar.FullName + '"'), "--server.port=$($plan.serverPort)", "--spring.profiles.active=$($plan.springProfiles)")
 $proc = Start-Process -FilePath 'java' -ArgumentList $args -WorkingDirectory $plan.appRoot -PassThru -RedirectStandardOutput $logFile -RedirectStandardError (Join-Path $PSScriptRoot 'app.err.log') -WindowStyle Hidden
 $proc.Id | Set-Content -LiteralPath $pidFile -Encoding ascii
 Write-Host "Started PID $($proc.Id). Logs: $logFile"

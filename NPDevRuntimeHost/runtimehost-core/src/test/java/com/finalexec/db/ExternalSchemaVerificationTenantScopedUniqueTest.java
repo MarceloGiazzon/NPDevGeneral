@@ -222,6 +222,50 @@ class ExternalSchemaVerificationTenantScopedUniqueTest {
                 SchemaSnapshotStore.fromJson(legacy).tables().get("widgets").uniques().get(0).columns());
     }
 
+    @Test
+    void aBareForeignKeyToTheAnchorSatisfiesATenantScopedBond() throws SQLException {
+        createCustomersWithANaturalKey();
+        SchemaLifecycleExecutor.SchemaManifest manifest = bondManifest();
+
+        assertEquals(1, ExternalSchemaVerification.findExternalSchemaIncompatibilities(dataSource, manifest).size(),
+                "control: no foreign key at all is still refused");
+
+        execute("ALTER TABLE widgets ADD CONSTRAINT fk_widgets_sku FOREIGN KEY (sku) REFERENCES customers (code)");
+
+        assertEquals(List.of(), ExternalSchemaVerification.findExternalSchemaIncompatibilities(dataSource, manifest));
+    }
+
+    @Test
+    void aBareForeignKeyToAnotherColumnDoesNotSatisfyATenantScopedBond() throws SQLException {
+        createCustomersWithANaturalKey();
+        // The right column and the right table, but not the anchor the model bonds to.
+        execute("ALTER TABLE widgets ADD CONSTRAINT fk_widgets_sku FOREIGN KEY (sku) REFERENCES customers (other_code)");
+
+        assertEquals(1, ExternalSchemaVerification
+                .findExternalSchemaIncompatibilities(dataSource, bondManifest()).size());
+    }
+
+    private void createCustomersWithANaturalKey() throws SQLException {
+        execute("CREATE TABLE customers (id BIGINT PRIMARY KEY, tenant_id VARCHAR(120) NOT NULL, "
+                + "code VARCHAR(40) NOT NULL UNIQUE, other_code VARCHAR(40) NOT NULL UNIQUE)");
+        execute(WIDGETS);
+    }
+
+    /** widgets.sku bonded to customers.code, declared as NPDev's own DDL creates it: tenant_id on both sides. */
+    private static SchemaLifecycleExecutor.SchemaManifest bondManifest() {
+        return new SchemaLifecycleExecutor.SchemaManifest(
+                "H2Local", "jdbc", true, "sha256:foreign-key-bond-test",
+                List.of(), List.of("widgets"),
+                Map.of("widgets", COLUMNS), Map.of(), Map.of("widgets", TYPES),
+                Map.of(), Map.of(), false,
+                "KeepExistingIfCompatible", "NpdevOwnedTablesOnly", "", "",
+                Map.of(), Map.of(), Map.of(), Map.of(),
+                List.of(), "ExternallyManaged",
+                Map.of("widgets", List.of(new SchemaLifecycleExecutor.ForeignKeyDecl(
+                        List.of("tenant_id", "sku"), "customers", List.of("tenant_id", "code")))),
+                Map.of());
+    }
+
     private static SchemaLifecycleExecutor.UniqueConstraintDecl unique(String name, List<String> columns, boolean tenantScoped) {
         return new SchemaLifecycleExecutor.UniqueConstraintDecl(name, columns, tenantScoped);
     }

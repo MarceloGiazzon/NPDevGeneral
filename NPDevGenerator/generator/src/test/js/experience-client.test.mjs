@@ -162,6 +162,24 @@ await test("formatValue: money/unitScale, stars, duration, distance, badge, empt
   assert.equal(f({ a: 1 }, {}).text, '{"a":1}');
 });
 
+// The region of the person's locale: separators for every number, and a date-only value is a calendar day (read as UTC
+// midnight it showed the day before anywhere west of Greenwich).
+await test("formatValue: numbers follow the region and a date never slips a day", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/Sao_Paulo";
+  try {
+    const f = (v, c) => core.formatValue(v, c, { locale: "pt-BR" });
+    assert.equal(f(3.55, { format: "distance" }).text, "3,6 km");
+    assert.equal(f(1234.5, { format: "text" }).text, "1234,5", "a computed column with no field type");
+    assert.equal(f(12345.5, {}).text, "12.345,5");
+    assert.equal(f(2026, {}).text, "2026");
+    assert.equal(f("2026-12-24", { format: "date" }).text, "24/12/2026");
+    assert.match(f("2026-12-24T15:30:00Z", { format: "datetime" }).text, /^24\/12\/2026,? 12:30/);
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});
+
 // C2 (UI review 2026-12-08): a status badge takes a tone from the enum option's badge hint; no hint = the plain badge.
 await test("badge tone: hints fold into five tones, an unknown hint is neutral, no hint adds nothing, the manifest's badges reach the column", () => {
   assert.equal(core.badgeTone("success"), "positive");

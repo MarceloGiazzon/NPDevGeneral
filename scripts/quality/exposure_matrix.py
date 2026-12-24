@@ -15,7 +15,9 @@ for what a role must NOT see. This tool checks exactly that.
 - Concept endpoints are discovered from <app-dir>/npdev-generated/**/*.json ("/api/concepts/<route>" paths).
   Finding none is an error (exit 2), never a silent pass.
 - SYSTEM concepts (identity Credential, reset tokens, MFA secrets, sessions) have no route any more. They are
-  probed anyway, by name, for EVERY user including admin: each must answer non-2xx or zero rows.
+  probed anyway, by name, for EVERY user including admin: each must answer non-2xx or zero rows. Their record
+  surface (/api/concepts/identity::Credential/page and export.csv, ...) must refuse every user who is not SUPERUSER.
+- The direct-execution history, where reachable, must hold only the caller's own tenant (SUPERUSER excepted).
 - READ: GET /api/concepts/<route>?size=100 -> HTTP status + totalElements (page size is capped at 100).
 - WRITE (only with --write-probe): for every endpoint a user is expected NOT to see ("none") or that looks sensitive,
   the probe PUTs the ADMIN's first row back with its own unchanged values. A 2xx is a violation. Any other status is
@@ -45,6 +47,10 @@ FALLBACK_SYSTEM_ROUTES = ["credentials", "password_reset_tokens", "user_sessions
 # REG-339: the TYPED controller form of the same concepts is /api/<pack>_<plural> (not /api/concepts/<plural>). It sat open to every
 # signed-in user for weeks because this matrix only probed /api/concepts/*. Any 2xx on one of these is a violation (the route must not exist).
 FALLBACK_TYPED_SYSTEM_ROUTES = ["identity_credentials", "identity_password_reset_tokens", "identity_user_sessions", "identity_user_mfas"]
+# The record surface takes a concept by NAME: /api/concepts/<pack>::<Name>/page and /export.csv handed a tenant ADMIN the password
+# hashes while every route above was closed. Only the platform operator (SUPERUSER) may get a 2xx here.
+RECORD_SYSTEM_CONCEPTS = ["identity::Credential", "identity::PasswordResetToken", "identity::UserMfa", "identity::UserSession"]
+EXECUTION_HISTORY = "/api/admin/direct-execution-gateway/history"
 
 
 class ApiKey(str):
@@ -179,6 +185,26 @@ def scan(base, routes, system_routes, typed_system_routes, users, tokens, admins
             matrix.setdefault("/api/" + route, {})[user] = {"read": status, "rows": 0}
             if 200 <= status < 300:
                 violations.append(f"{user} gets HTTP {status} from the TYPED system route /api/{route} (it must not exist: 404)")
+
+    for user in users:
+        status, me = call("GET", f"{base}/api/me", tokens[user])
+        me = me if 200 <= status < 300 and isinstance(me, dict) else {}
+        if "SUPERUSER" in (me.get("roles") or []):
+            continue  # the platform operator sees these by design
+        for concept in RECORD_SYSTEM_CONCEPTS:
+            for surface in ("page", "export.csv"):
+                route = f"/api/concepts/{concept}/{surface}"
+                status, _ = call("GET", base + route, tokens[user])
+                matrix.setdefault(route, {})[user] = {"read": status, "rows": 0}
+                if 200 <= status < 300:
+                    violations.append(f"{user} gets HTTP {status} from {route} (the record surface of a system concept must refuse)")
+        # A direct-execution record keeps the flow's input: a tenant may only see its own.
+        status, history = call("GET", base + EXECUTION_HISTORY, tokens[user])
+        matrix.setdefault(EXECUTION_HISTORY, {})[user] = {"read": status, "rows": 0}
+        if 200 <= status < 300 and isinstance(history, dict) and me.get("tenantId"):
+            foreign = [item for item in history.get("items") or [] if item.get("requesterTenantId") != me["tenantId"]]
+            if foreign:
+                violations.append(f"{user} reads {len(foreign)} direct-execution record(s) of another tenant")
 
     if write_probe:
         for user in users:

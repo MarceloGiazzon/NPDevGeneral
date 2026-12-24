@@ -4,7 +4,8 @@
 Three subcommands, all against a RUNNING app (this script never builds or boots anything):
 
   seed     run N executions of a flow (and M human-task executions that wait, then get answered),
-           so the Executions page's Analytics tab has real data to show.
+           so the Executions page's Analytics tab has real data to show. An execution that does not
+           end OK or WAITING_EVENT is a failure and the command exits 1, although it has a trace.
   verify   fetch GET /api/v1/executions/analytics and compare EVERY number against ground truth that
            this script computes on its own from the raw traces (GET /api/v1/traces). The two share no
            code: a bug in the server-side aggregation cannot also be in this recomputation.
@@ -56,17 +57,41 @@ def http(method: str, url: str, key: str | None = None, body: object | None = No
 
 # ------------------------------------------------------------------------------------ seeding
 
-def flow_payload(flow: str, i: int) -> dict:
+# A flow that FAILS (capability error, validation) still writes a trace and answers with an executionId, so
+# the id says a run HAPPENED, not that it worked. Only these two statuses are a run that did its work.
+SUCCESS_STATUSES = ("OK", "WAITING_EVENT")
+
+
+def succeeded(body: object) -> bool:
+    return isinstance(body, dict) and bool(body.get("executionId")) and body.get("status") in SUCCESS_STATUSES
+
+
+def why_failed(status: int, body: object) -> str:
+    if not isinstance(body, dict):
+        return f"HTTP {status} {body}"
+    return (f"HTTP {status} status={body.get('status')} step={body.get('capabilityStepName')} "
+            f"error={body.get('errorCode')}: {body.get('error') or body.get('message')}")
+
+
+def caller_id(base: str, key: str) -> str:
+    """The user id the app sees for this key. dsl-conformance-max lets a WidgetOrder be written only by its
+    customer (`customerEmail == $user.id`), so an order for anybody else fails at save-order."""
+    status, body = http("GET", f"{base}/api/me", key)
+    if status != 200 or not isinstance(body, dict) or not body.get("actorId"):
+        raise SystemExit(f"GET {base}/api/me -> {status} {body!r}: cannot tell whose orders this key may write")
+    return str(body["actorId"])
+
+
+def flow_payload(flow: str, i: int, customer: str) -> dict:
     if flow == "SubmitExpense":
         return {"employeeEmail": f"flow1-{i}@example.test", "amount": 10 + i, "needsManagerApproval": False,
                 "status": "submitted"}
-    return order_payload(i)
+    return order_payload(i, customer)
 
 
-def order_payload(i: int) -> dict:
+def order_payload(i: int, customer: str) -> dict:
     # Alternate small and bulk orders so the flow's branch step takes both arms.
-    return {"customerEmail": f"flow1-{i}-{uuid.uuid4().hex[:6]}@example.test",
-            "status": "open", "lineCount": 8 if i % 3 == 0 else 2}
+    return {"customerEmail": customer, "status": "open", "lineCount": 8 if i % 3 == 0 else 2}
 
 
 def run_flow(base: str, key: str, flow: str, payload: dict) -> tuple[int, object]:
@@ -74,40 +99,48 @@ def run_flow(base: str, key: str, flow: str, payload: dict) -> tuple[int, object
     return http("POST", f"{base}/api/flows/{flow}/execute", key, payload)
 
 
-def seed(base: str, key: str, flow: str, count: int, human: int, human_wait_ms: int, approver_key: str | None,
-         quick_flow: str, quick_count: int) -> None:
-    ran = 0
+def run_many(base: str, key: str, flow: str, count: int, payload_of) -> int:
+    """Run `count` executions, print how many worked, and return how many did not."""
+    failed = 0
     for i in range(count):
-        status, body = run_flow(base, key, flow, order_payload(i))
-        # A flow that FAILS (capability error, validation) still wrote a trace: 4xx/5xx with an
-        # executionId in the body counts as a run. Only a transport-level miss does not.
-        if isinstance(body, dict) and body.get("executionId"):
-            ran += 1
-        elif i < 3:
-            print(f"  seed {flow} #{i}: HTTP {status} {body}", file=sys.stderr)
-    print(f"ran {ran}/{count} executions of {flow}")
-    if ran == 0:
-        raise SystemExit("no execution ran; refusing to continue")
-    quick = 0
-    for i in range(quick_count if quick_flow else 0):
-        status, body = run_flow(base, key, quick_flow, {"sku": f"FLOW1-{i}"})
-        quick += 1 if isinstance(body, dict) and body.get("executionId") else 0
+        status, body = run_flow(base, key, flow, payload_of(i))
+        if not succeeded(body):
+            failed += 1
+            if failed <= 3:
+                print(f"  seed {flow} #{i}: {why_failed(status, body)}", file=sys.stderr)
+    print(f"{flow}: {count - failed}/{count} executions succeeded, {failed} FAILED")
+    return failed
+
+
+def seed(base: str, key: str, flow: str, count: int, human: int, human_wait_ms: int, approver_key: str | None,
+         quick_flow: str, quick_count: int) -> int:
+    customer = caller_id(base, key)
+    failed = run_many(base, key, flow, count, lambda i: order_payload(i, customer))
+    if failed == count:
+        raise SystemExit("no execution succeeded; refusing to continue")
     if quick_flow:
-        print(f"ran {quick}/{quick_count} executions of {quick_flow}")
+        failed += run_many(base, key, quick_flow, quick_count, lambda i: {"sku": f"FLOW1-{i}"})
     if human:
         # Answering a task needs an assignee holding the task's role (WarehouseManager in
         # dsl-conformance-max): pass a key that has it as --approver-key.
-        seed_human(base, key, human, human_wait_ms, answer_key=approver_key or key)
+        failed += seed_human(base, key, human, human_wait_ms, answer_key=approver_key)
+    if failed:
+        print(f"seed FAILED: {failed} execution(s) did not succeed", file=sys.stderr)
+    return 1 if failed else 0
 
 
 def seed_human(base: str, key: str, count: int, wait_ms: int, flow: str = "AwaitCatalogEntryApproval",
-               answer_key: str | None = None) -> None:
+               answer_key: str | None = None) -> int:
+    """Start `count` executions that wait on a person and answer all but two. Returns the failures: a start
+    that did not wait, or (only when the caller named an approver key) an answer that was refused."""
     started = []
+    failed = 0
     for i in range(count):
         payload = {"id": str(uuid.uuid4()), "sku": f"FLOW1-{i}-{uuid.uuid4().hex[:5]}", "name": f"Flow1 entry {i}"}
         status, body = run_flow(base, key, flow, payload)
         if not (isinstance(body, dict) and body.get("status") == "WAITING_EVENT"):
-            print(f"  human start #{i}: HTTP {status} {body}", file=sys.stderr)
+            failed += 1
+            print(f"  human start #{i}: {why_failed(status, body)}", file=sys.stderr)
             continue
         started.append(_execution_id(body))
     print(f"started {len(started)} human-task executions; waiting {wait_ms} ms before answering")
@@ -121,32 +154,40 @@ def seed_human(base: str, key: str, count: int, wait_ms: int, flow: str = "Await
             "stepName": "await-catalog-approval", "outcome": "APPROVED", "values": {"comment": "ok"}})
         if status == 200:
             answered += 1
-        elif answered == 0:
-            print(f"  complete {execution_id}: HTTP {status} {body}", file=sys.stderr)
+        else:
+            failed += 1 if answer_key else 0
+            if answered == 0:
+                print(f"  complete {execution_id}: HTTP {status} {body}", file=sys.stderr)
         # stagger the answers so the waits differ
         time.sleep(0.05)
     print(f"answered {answered} tasks; {len(started) - answered} still waiting")
+    if not answered and not answer_key:
+        print("  no task was answered (no --approver-key): the analytics will show no human wait")
+    return failed
 
 
-def seed_expense_flow(base: str, key: str, count: int, wait_ms: int, leave_waiting: int = 2) -> None:
+def seed_expense_flow(base: str, key: str, count: int, wait_ms: int, leave_waiting: int = 2) -> int:
     """durable-workflow-demo's SubmitExpense: parks on an awaitEvent INSIDE a branch when
     needsManagerApproval is true, and is resumed by publishing ExpenseApproved on its correlationId.
     Runs `count` expenses (2 of 3 need approval), waits, then approves all but `leave_waiting`."""
     parked: list[tuple[str, str]] = []
     direct = 0
+    failed = 0
     for i in range(count):
         needs = i % 3 != 2
         status, body = run_flow(base, key, "SubmitExpense", {
             "employeeEmail": f"flow1-{i}@example.test", "amount": 10 + i, "needsManagerApproval": needs,
             "status": "submitted"})
-        if not isinstance(body, dict) or not body.get("executionId"):
-            print(f"  SubmitExpense #{i}: HTTP {status} {body}", file=sys.stderr)
+        if not succeeded(body):
+            failed += 1
+            print(f"  SubmitExpense #{i}: {why_failed(status, body)}", file=sys.stderr)
             continue
         if body.get("status") == "WAITING_EVENT":
             parked.append((body["executionId"], body["correlationId"]))
         else:
             direct += 1
-    print(f"SubmitExpense: {direct} completed directly, {len(parked)} parked on approval; waiting {wait_ms} ms")
+    print(f"SubmitExpense: {direct} completed directly, {len(parked)} parked on approval, {failed} FAILED; "
+          f"waiting {wait_ms} ms")
     time.sleep(wait_ms / 1000.0)
     approved = 0
     for index, (execution_id, correlation_id) in enumerate(parked):
@@ -157,10 +198,13 @@ def seed_expense_flow(base: str, key: str, count: int, wait_ms: int, leave_waiti
             "payload": {"expenseId": execution_id, "approved": True, "reviewer": "flow1"}})
         if status in (200, 201, 202):
             approved += 1
-        elif approved == 0:
-            print(f"  publish approval {execution_id}: HTTP {status} {body}", file=sys.stderr)
+        else:
+            failed += 1
+            if approved == 0:
+                print(f"  publish approval {execution_id}: HTTP {status} {body}", file=sys.stderr)
         time.sleep(0.05)
     print(f"approved {approved}; {len(parked) - approved} still waiting")
+    return failed
 
 
 def _execution_id(body: object) -> str:
@@ -400,17 +444,19 @@ def tenancy(base: str, admin_key: str, super_key: str | None, flow: str, per_ten
             baseline[label] = sum(f["executions"] for f in body.get("flows", []) if f["flowName"] == flow)
     counts = {"A": per_tenant, "B": max(3, per_tenant // 2)}
     for label in ("A", "B"):
+        customer = caller_id(base, keys[label])
         for i in range(counts[label]):
-            status, body = run_flow(base, keys[label], flow, flow_payload(flow, i))
-            if not (isinstance(body, dict) and body.get("executionId")):
-                raise SystemExit(f"tenant {label} run #{i}: {status} {body}")
+            status, body = run_flow(base, keys[label], flow, flow_payload(flow, i, customer))
+            if not succeeded(body):
+                raise SystemExit(f"tenant {label} run #{i}: {why_failed(status, body)}")
     # a waiting + resumed flow for tenant A only
     if flow == "SubmitExpense":
-        seed_expense_flow(base, keys["A"], 6, 300, leave_waiting=1)
+        unanswered = seed_expense_flow(base, keys["A"], 6, 300, leave_waiting=1)
     else:
-        seed_human(base, keys["A"], 4, 150, answer_key=keys["A"])
+        unanswered = seed_human(base, keys["A"], 4, 150, answer_key=keys["A"])
 
     checks = Verdict()
+    checks.eq("tenant A's human-wait executions that failed", unanswered, 0)
     results: dict[str, dict] = {}
     for label in ("A", "B"):
         status, body = http("GET", f"{base}/api/v1/executions/analytics", keys[label])
@@ -501,12 +547,10 @@ def main() -> int:
     args = parser.parse_args()
     base = args.base_url.rstrip("/")
     if args.command == "seed":
-        seed(base, args.api_key, args.flow, args.count, args.human, args.human_wait_ms, args.approver_key,
-             args.quick_flow, args.quick_count)
-        return 0
+        return seed(base, args.api_key, args.flow, args.count, args.human, args.human_wait_ms, args.approver_key,
+                    args.quick_flow, args.quick_count)
     if args.command == "seed-expense":
-        seed_expense_flow(base, args.api_key, args.count, args.human_wait_ms)
-        return 0
+        return 1 if seed_expense_flow(base, args.api_key, args.count, args.human_wait_ms) else 0
     if args.command == "verify":
         verdict = verify(base, args.api_key, args.filter_flow, args.tenant)
         return 1 if verdict.failures else 0

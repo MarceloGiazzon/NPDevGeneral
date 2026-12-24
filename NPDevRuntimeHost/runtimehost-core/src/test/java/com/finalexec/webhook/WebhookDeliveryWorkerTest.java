@@ -13,15 +13,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -107,7 +104,14 @@ class WebhookDeliveryWorkerTest {
         String deliveryId = String.valueOf(((Map<?, ?>) queued.value()).get("requestId"));
         assertEquals(deliveryId, request.headers().getFirst("X-Npdev-Webhook-Delivery"));
         assertEquals("WidgetOrderPlaced", request.headers().getFirst("X-Npdev-Webhook-Event"));
-        assertEquals("sha256=" + hmacHex("s3cret", request.body()), request.headers().getFirst("X-Npdev-Webhook-Signature"));
+        // The platform's own door (npdev scheme) accepts exactly what the platform sends, and only that.
+        String signature = request.headers().getFirst("X-Npdev-Webhook-Signature");
+        assertTrue(signature.matches("t=\\d+,v1=[0-9a-f]{64}"), signature);
+        byte[] body = request.body().getBytes(StandardCharsets.UTF_8);
+        assertEquals(InboundSignatureVerifier.Result.VALID, InboundSignatureVerifier.check(null, "s3cret", body,
+                request.headers()::getFirst, "X-Npdev-Webhook-Signature", null, 0, Instant.now()));
+        assertEquals(InboundSignatureVerifier.Result.EXPIRED, InboundSignatureVerifier.check(null, "s3cret", body,
+                request.headers()::getFirst, "X-Npdev-Webhook-Signature", null, 0, Instant.now().plusSeconds(3600)));
         assertTrue(request.body().contains("\"orderId\":\"o-1\""), request.body());
         assertFalse(request.body().contains("\"url\""), "routing url is not part of the body");
         assertEquals("DELIVERED", rows().get(0).get("status"));
@@ -181,11 +185,5 @@ class WebhookDeliveryWorkerTest {
         assertEquals("WEBHOOK_NOT_CONFIGURED", result.error().code());
         assertEquals(0, new WebhookDeliveryWorker(() -> null, () -> null, store).drainOnce(Instant.now()));
         assertNotEquals(null, result.error().message());
-    }
-
-    private static String hmacHex(String secret, String body) throws Exception {
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        return HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
     }
 }

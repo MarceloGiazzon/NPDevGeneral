@@ -4,6 +4,7 @@ import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -22,9 +23,13 @@ public class GeneratedMeController {
     private final RuntimeContextService runtimeContextService;
     private final GeneratedCrudRuntimeSupport runtimeSupport;
 
-    public GeneratedMeController(RuntimeContextService runtimeContextService, GeneratedCrudRuntimeSupport runtimeSupport) {
+    private final boolean signInOn;
+
+    public GeneratedMeController(RuntimeContextService runtimeContextService, GeneratedCrudRuntimeSupport runtimeSupport,
+            @Value("${npdev.auth.mode:apikey}") String authMode) {
         this.runtimeContextService = runtimeContextService;
         this.runtimeSupport = runtimeSupport;
+        this.signInOn = "jwt".equalsIgnoreCase(authMode);
     }
 
     @GetMapping("/api/me")
@@ -56,12 +61,15 @@ public class GeneratedMeController {
     }
 
     private Map<String, Boolean> permissionsOf(String conceptName, ExecutionContext context) {
+        // With sign-in on, identity rows are changed on the Users screen: the record API refuses everyone but the
+        // platform operator, so the record screens must not offer the change.
+        boolean writable = !(signInOn && conceptName.startsWith("identity::") && !context.hasRole("SUPERUSER"));
         Map<String, Boolean> operations = new LinkedHashMap<>();
         operations.put("read", runtimeSupport.isCrudPermitted(conceptName, "READ", context));
         operations.put("list", runtimeSupport.isCrudPermitted(conceptName, "LIST", context));
-        operations.put("create", runtimeSupport.isCrudPermitted(conceptName, "CREATE", context));
-        operations.put("update", runtimeSupport.isCrudPermitted(conceptName, "UPDATE", context));
-        operations.put("delete", runtimeSupport.isCrudPermitted(conceptName, "DELETE", context));
+        operations.put("create", writable && runtimeSupport.isCrudPermitted(conceptName, "CREATE", context));
+        operations.put("update", writable && runtimeSupport.isCrudPermitted(conceptName, "UPDATE", context));
+        operations.put("delete", writable && runtimeSupport.isCrudPermitted(conceptName, "DELETE", context));
         return operations;
     }
 }

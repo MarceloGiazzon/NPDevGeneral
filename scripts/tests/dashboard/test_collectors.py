@@ -163,6 +163,60 @@ class CiCollector(unittest.TestCase):
         self.assertIsNone(ctx["ci"])
 
 
+def ci_run(run_id, workflow_id, conclusion, created):
+    return {"databaseId": run_id, "workflowDatabaseId": workflow_id, "workflowName": "w", "conclusion": conclusion,
+            "status": "completed", "createdAt": created, "url": f"https://example.invalid/runs/{run_id}",
+            "event": "push", "headSha": "a" * 40}
+
+
+class CiCollectorLive(unittest.TestCase):
+    """The `gh` path (no captured files), with `collect_ci.run` replaced."""
+
+    def collect(self, window, own=None, jobs=None):
+        def fake(argv, timeout=30, cwd=None, env=None):
+            if argv[1:3] == ["workflow", "list"]:
+                return 0, json.dumps(WORKFLOWS[:2]), ""
+            if argv[1:3] == ["run", "view"]:
+                return 0, json.dumps({"jobs": (jobs or {})[int(argv[3])]}), ""
+            if "--workflow" in argv:
+                return 0, json.dumps((own or {}).get(int(argv[argv.index("--workflow") + 1]), [])), ""
+            return 0, json.dumps(window), ""
+
+        original = collect_ci.run
+        collect_ci.run = fake
+        try:
+            ctx = ctx_for(REPO)
+            return ctx, collect_ci.collect(ctx)
+        finally:
+            collect_ci.run = original
+
+    def test_a_red_workflow_outside_the_run_window_is_still_red(self):
+        ctx, out = self.collect([ci_run(11, 1, "success", "2026-12-11T10:00:00Z")],
+                                own={2: [ci_run(21, 2, "failure", "2026-12-01T10:00:00Z")]},
+                                jobs={21: [{"conclusion": "failure", "steps": [{"name": "x"}]}]})
+        self.assertEqual([p["id"] for p in out["pending"]], ["ci:beta-gate.yml"])
+        self.assertIn("beta-gate.yml", ctx["ci"])
+
+    def test_a_run_no_runner_picked_up_judges_the_previous_run(self):
+        window = [ci_run(13, 1, "failure", "2026-12-11T10:00:00Z"), ci_run(12, 1, "success", "2026-12-10T10:00:00Z"),
+                  ci_run(21, 2, "success", "2026-12-11T09:00:00Z")]
+        jobs = {13: [{"conclusion": "success", "steps": [{"name": "x"}]}, {"conclusion": "cancelled", "steps": []}]}
+        ctx, out = self.collect(window, jobs=jobs)
+        self.assertEqual(out["pending"], [])
+        row = out["subsystems"][0]
+        self.assertEqual((row["healthy"], row["warning"], row["failing"]), (1, 1, 0))
+        self.assertIn("never started: journeys.yml", row["summary"])
+        self.assertEqual(ctx["ci"]["journeys.yml"]["databaseId"], 12)
+        self.assertEqual(ctx["ci"]["journeys.yml"]["notRun"]["url"], "https://example.invalid/runs/13")
+
+    def test_a_job_that_ran_steps_keeps_the_run_red(self):
+        window = [ci_run(13, 1, "failure", "2026-12-11T10:00:00Z"), ci_run(12, 1, "success", "2026-12-10T10:00:00Z"),
+                  ci_run(21, 2, "success", "2026-12-11T09:00:00Z")]
+        jobs = {13: [{"conclusion": "failure", "steps": [{"name": "x"}]}, {"conclusion": "cancelled", "steps": []}]}
+        _, out = self.collect(window, jobs=jobs)
+        self.assertEqual([p["id"] for p in out["pending"]], ["ci:journeys.yml"])
+
+
 class GatesCollector(unittest.TestCase):
     def test_failed_t2_fresh_pass_and_old_pass(self):
         with tempfile.TemporaryDirectory() as d:
@@ -190,6 +244,42 @@ class GatesCollector(unittest.TestCase):
             write(Path(d), "verification-cadence/verification-cadence-state.json", json.dumps(doc))
             out = collect_gates.collect(ctx_for(REPO, Path(d)))
         self.assertEqual(out["pending"][0]["severity"], "MEDIUM")
+
+    def superseded(self, gid, ci=None, report=None, git_rc=0):
+        """One failed record of `gid` at 2026-12-10, with the given newer evidence; returns its pending item."""
+        with tempfile.TemporaryDirectory() as d:
+            doc = {"runs": [{"id": gid, "tier": "T2", "lastRun": "2026-12-10T01:00:00+00:00", "result": "failed", "commit": "old"}]}
+            write(Path(d), "verification-cadence/verification-cadence-state.json", json.dumps(doc))
+            if report is not None:
+                write(Path(d), collect_gates.GATE_REPORT[gid], json.dumps(report))
+            ctx = ctx_for(Path(d), Path(d))
+            ctx["ci"] = ci
+            original = collect_gates.run
+            collect_gates.run = lambda argv, timeout=30, cwd=None, env=None: (git_rc, "", "")
+            try:
+                return collect_gates.collect(ctx)["pending"][0]
+            finally:
+                collect_gates.run = original
+
+    def test_a_newer_passing_report_of_the_same_gate_is_not_red(self):
+        report = {"status": "passed", "generatedAt": "2026-12-10T10:00:06.4215366Z"}
+        item = self.superseded("betaRelease", report=report)
+        self.assertEqual((item["kind"], item["severity"]), ("task", "LOW"))
+        self.assertIn("out of date", item["title"])
+        older = dict(report, generatedAt="2026-12-09T10:00:00Z")
+        self.assertEqual(self.superseded("betaRelease", report=older)["kind"], "error")
+        self.assertEqual(self.superseded("betaRelease", report=dict(report, status="failed"))["kind"], "error")
+
+    def test_a_green_ci_run_of_the_same_script_on_a_later_commit_is_not_red(self):
+        green = {"conclusion": "success", "createdAt": "2026-12-11T01:00:00Z", "headSha": "new"}
+        ci = {"ai-knowledge-gate.yml": green}
+        self.assertEqual(self.superseded("aiKnowledge", ci=ci)["kind"], "task")
+        self.assertEqual(self.superseded("aiKnowledge", ci=ci, git_rc=1)["kind"], "error")  # not a later commit
+        same = {"ai-knowledge-gate.yml": dict(green, headSha="old")}
+        self.assertEqual(self.superseded("aiKnowledge", ci=same)["kind"], "error")  # could have been uncommitted work
+        older = {"ai-knowledge-gate.yml": dict(green, createdAt="2026-12-09T01:00:00Z")}
+        self.assertEqual(self.superseded("aiKnowledge", ci=older)["kind"], "error")
+        self.assertEqual(self.superseded("kernel", ci=ci)["kind"], "error")  # another gate's workflow says nothing
 
     def test_missing_file_is_ok_and_leaves_cadence_none(self):
         with tempfile.TemporaryDirectory() as d:

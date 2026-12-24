@@ -127,7 +127,8 @@ public class SeedDataService {
 
     public SeedDataService(ResourceLoader resourceLoader, ConceptGateway conceptGateway, ObjectMapper objectMapper) {
         this.resourceLoader = resourceLoader;
-        this.conceptGateway = conceptGateway;
+        // REG-389: seed rows are the app's own files, never request data, so they may create identity rows.
+        this.conceptGateway = com.finalexec.auth.IdentityRowGuardConceptGateway.unguarded(conceptGateway);
         this.objectMapper = objectMapper;
     }
 

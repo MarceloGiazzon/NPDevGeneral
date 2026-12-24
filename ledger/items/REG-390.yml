@@ -1,0 +1,22 @@
+id: REG-390
+title: "`ai generate-routine --provider ai` sends the model only the typed prompt, not the context the Manager says it sends"
+type: BUG
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-24
+verification: NOT_VERIFIED
+source: Review of prompt caching, 2026-12-24.
+surface: cli, manager, ai
+actor: owner
+blocker:
+  type: owner-decision
+  ref: whether the whole payload may leave the machine
+  since: '2026-12-24'
+files: [NPDevCli/npdev_cli.py]
+detail: |
+  run_ai_generate_routine sends payload.get("prompt") or the whole payload. With a typed prompt, the app,
+  concepts, routes, routineSchema, gotchas, exemplars and the failure from `explore repair-payload` are
+  dropped, although the payload and the Manager's screen say the whole object is sent.
+  Recommendation: instructions, routineSchema, gotchas and exemplars as the system text, the whole payload as
+  the user message. It changes what data leaves the machine, so the owner decides.
+  Done when: the request carries what the screen says it carries (or the screen says what it sends), with a test.

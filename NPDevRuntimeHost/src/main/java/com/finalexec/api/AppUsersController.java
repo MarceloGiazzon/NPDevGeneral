@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
@@ -189,8 +190,10 @@ public class AppUsersController {
             if (!target.active()) {
                 throw new Refusal(HttpStatus.CONFLICT, "account_inactive");
             }
-            if (session.directory().lastSignIns(connection, session.tenantId()).containsKey(target.id())) {
-                throw new Refusal(HttpStatus.CONFLICT, "already_signed_in");
+            Optional<String> pending = session.directory()
+                    .invitationRefusal(connection, modelHolder.get(), session.tenantId(), target.id());
+            if (pending.isPresent()) {
+                throw new Refusal(HttpStatus.CONFLICT, pending.get());
             }
         } catch (Refusal refusal) {
             audit(session, "invite_again", target == null ? userId : target.username(), "DENY", refusal.code, Map.of());

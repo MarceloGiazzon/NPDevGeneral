@@ -64,9 +64,9 @@ public class DirectExecutionGateway {
         this.panelRuntime = panelRuntime;
     }
 
-    public Map<String, Object> summary() {
+    public Map<String, Object> summary(ExecutionContext viewer) {
         Map<String, Object> rules = loadRules();
-        List<Map<String, Object>> items = referenceResolver.readRecords(EXECUTION_ROOT);
+        List<Map<String, Object>> items = recordsOf(viewer);
 
         Map<String, Integer> flows = countBy(items, "flowName");
         Map<String, Integer> tenants = countBy(items, "tenantId");
@@ -93,12 +93,26 @@ public class DirectExecutionGateway {
         return response;
     }
 
-    public Map<String, Object> history() {
-        List<Map<String, Object>> items = referenceResolver.readRecords(EXECUTION_ROOT);
+    public Map<String, Object> history(ExecutionContext viewer) {
+        List<Map<String, Object>> items = recordsOf(viewer);
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("count", items.size());
         response.put("items", items);
         return response;
+    }
+
+    /**
+     * A record keeps the flow's input, so it is shown only to the tenant that sent it; the platform operator
+     * (SUPERUSER) sees every tenant's.
+     */
+    private List<Map<String, Object>> recordsOf(ExecutionContext viewer) {
+        List<Map<String, Object>> items = referenceResolver.readRecords(EXECUTION_ROOT);
+        if (viewer.hasRole("SUPERUSER")) {
+            return items;
+        }
+        return items.stream()
+                .filter(item -> viewer.tenantId().equals(item.get("requesterTenantId")))
+                .toList();
     }
 
     public Map<String, Object> execute(DirectExecutionRequest request, ExecutionContext requesterContext) {

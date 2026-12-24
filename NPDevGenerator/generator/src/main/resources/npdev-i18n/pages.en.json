@@ -122,6 +122,7 @@
   "pages.invite.errIdentityPackNotComposed": "This application has no sign-in configured.",
   "pages.invite.errInviteFailed": "The invitation could not be created.",
   "pages.invite.errAlreadySignedIn": "That person has already signed in; they can reset their own password.",
+  "pages.invite.errNoPendingInvitation": "There is no invitation waiting for that person; they can reset their own password.",
   "pages.invite.errSendFailed": "Could not send the invitation ({code}).",
   "pages.invite.invitationSent": "Invitation sent to {who}",
   "pages.invite.invitationCreated": "Invitation created for {who}.",

@@ -104,6 +104,38 @@ class DbExportImportTest(unittest.TestCase):
             self.assertIn("--tables", command)
             self.assertIn("widgets,orders", command)
 
+    def test_export_and_import_accept_the_model_folder_of_an_npdev_init_app(self):
+        """`npdev init D:\\apps\\shop` builds into `shop-app`; `--app shop` must find that app, its database plan and
+        its jar, and run Java inside it (an embedded database URL is relative to the built app)."""
+        with TemporaryDirectory(prefix="npdev-db-export-") as tmp:
+            model_dir = Path(tmp).resolve() / "shop"
+            model_dir.mkdir()
+            built = model_dir.parent / "shop-app"
+            (built / "_ops").mkdir(parents=True)
+            (built / "_ops" / "resolved-db-plan.json").write_text(
+                json.dumps({"physicalDatabase": True, "jdbcUrl": "jdbc:h2:file:./data/shop"}), encoding="utf-8")
+            (built / "build" / "libs").mkdir(parents=True)
+            with zipfile.ZipFile(built / "build" / "libs" / "FinalExec-0.1.0.jar", "w") as archive:
+                archive.writestr("BOOT-INF/lib/.keep", "")
+            libs_dir = model_dir.parent / "libs"
+            libs_dir.mkdir()
+
+            for run, args in ((npdev_cli.run_db_export, _export_args(model_dir)),
+                              (npdev_cli.run_db_import, _import_args(model_dir))):
+                with patch.object(npdev_cli, "_default_runtimehost_libs_dir", return_value=libs_dir), \
+                     patch.object(npdev_cli, "java_launcher", return_value="java"), \
+                     patch.object(npdev_cli.subprocess, "run", return_value=FakeCompletedProcess()) as mock_run:
+                    self.assertEqual(0, run(args), run.__name__)
+                self.assertIn("jdbc:h2:file:./data/shop", mock_run.call_args[0][0])
+                self.assertEqual(str(built), mock_run.call_args[1]["cwd"])
+
+    def test_an_app_folder_with_its_own_build_is_not_swapped_for_a_sibling(self):
+        with TemporaryDirectory(prefix="npdev-db-export-") as tmp:
+            app = Path(tmp).resolve() / "shop"
+            (app / "build" / "libs").mkdir(parents=True)
+            (app.parent / "shop-app" / "build" / "libs").mkdir(parents=True)
+            self.assertEqual(app, npdev_cli._built_app_root(str(app)))
+
     def test_export_no_physical_database_is_a_clean_noop(self):
         with TemporaryDirectory(prefix="npdev-db-export-") as tmp:
             tmp_path = Path(tmp)

@@ -2,7 +2,9 @@ package com.finalexec.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
+import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 import com.npdev.runtime.support.IdentityRoleLookup;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -54,6 +56,39 @@ public final class UserSessionStore {
                          Instant lastSeenAt) {
         public String shortId() {
             return sessionId.length() <= 6 ? sessionId : sessionId.substring(sessionId.length() - 6);
+        }
+    }
+
+    /**
+     * Whether the composed identity pack declares {@code User.lastLoginAt}, so the column exists. Decided from
+     * the MODEL, never from whether a query happened to work: a query that fails must stay a failure.
+     */
+    public static boolean tracksLastLogin(CompiledModel model) {
+        return model != null && model.findConcept("identity::User")
+                .map(user -> user.getFields().stream().anyMatch(field -> "lastLoginAt".equals(field.getName())))
+                .orElse(false);
+    }
+
+    /**
+     * Records that the user signed in. A session row is not enough on its own: an identity pack without
+     * {@code UserSession}, or a write that failed, would leave a password sign-in with no trace at all, and the
+     * account would look like a pending invitation. Best effort, like {@link #open}: it never fails a sign-in.
+     */
+    public static void stampLastLogin(DataSource dataSource, CompiledModel model, IdentityPackTableNames tables,
+                                      String tenantId, UUID userId) {
+        if (dataSource == null || tables == null || !tracksLastLogin(model)) {
+            return;
+        }
+        String sql = SqlIdentifierSupport.sqlWithIdentifiers(
+                "UPDATE {0} SET last_login_at = ? WHERE id = ? AND tenant_id = ?", tables.usersTable());
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.from(Instant.now()));
+            ps.setObject(2, userId);
+            ps.setString(3, tenantId);
+            ps.executeUpdate();
+        } catch (SQLException | RuntimeException failure) {
+            LOG.log(Level.WARNING, "Could not record the time of a sign-in: " + failure.getMessage());
         }
     }
 

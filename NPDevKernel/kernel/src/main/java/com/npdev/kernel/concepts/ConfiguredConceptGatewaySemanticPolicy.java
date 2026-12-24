@@ -25,8 +25,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -183,23 +185,31 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         return new AccessRules(access.getRead(), access.getWrite());
     }
 
+    /**
+     * One definition per rule, named by what the model says: the declared {@code name}, or -- for a rule without one --
+     * the expression text itself. A refusal never carries a position ({@code expressionInvariant1}), which nobody can
+     * find in a model. The concept's {@code expressionInvariants} repeat what {@code invariants} holds; each is matched
+     * to its compiled rule (keeping that order) so a rule is judged once.
+     */
     private static List<InvariantDefinition> invariantsOf(CompiledConcept concept) {
-        List<InvariantDefinition> invariants = new ArrayList<>();
-        int index = 1;
-        for (String expression : concept.getExpressionInvariants()) {
-            if (hasText(expression)) {
-                invariants.add(new InvariantDefinition("expressionInvariant" + index, expression));
-                index++;
-            }
-        }
+        Map<String, Deque<String>> namesByExpression = new LinkedHashMap<>();
         for (CompiledInvariant invariant : concept.getInvariants()) {
             if (hasText(invariant.getExpression())) {
-                invariants.add(new InvariantDefinition(
-                        hasText(invariant.getRef()) ? invariant.getRef() : "compiledInvariant" + index,
-                        invariant.getExpression()));
-                index++;
+                String expression = invariant.getExpression().trim();
+                namesByExpression.computeIfAbsent(expression, key -> new ArrayDeque<>())
+                        .add(hasText(invariant.getRef()) ? invariant.getRef() : expression);
             }
         }
+        List<InvariantDefinition> invariants = new ArrayList<>();
+        for (String expression : concept.getExpressionInvariants()) {
+            if (hasText(expression)) {
+                Deque<String> names = namesByExpression.get(expression.trim());
+                String name = names == null || names.isEmpty() ? expression.trim() : names.poll();
+                invariants.add(new InvariantDefinition(name, expression));
+            }
+        }
+        namesByExpression.forEach((expression, names) ->
+                names.forEach(name -> invariants.add(new InvariantDefinition(name, expression))));
         return List.copyOf(invariants);
     }
 
@@ -671,13 +681,21 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         if (invariants.allowed()) {
             return ConceptSemanticDecision.allow(request.data());
         }
-        // An unnamed rule carries a positional name (expressionInvariant1) that means nothing to a person.
+        // An unnamed rule is known by its expression, which a person is never shown: name the fields it reads instead.
         String rule = String.valueOf(invariants.details().get("invariant"));
-        boolean named = invariants.details().get("invariant") != null
-                && !rule.matches("(expression|compiled)Invariant\\d+");
+        String expression = String.valueOf(invariants.details().get("expression"));
+        String said = "a rule of this concept";
+        if (invariants.details().get("invariant") != null && !rule.trim().equals(expression.trim())) {
+            said = "the rule " + rule;
+        } else {
+            List<String> fields = RuleRefusalText.fieldsNamedBy(concept, expression);
+            if (!fields.isEmpty()) {
+                said += " (" + String.join(", ", fields) + ")";
+            }
+        }
         return ConceptSemanticDecision.deny(
                 "CONCEPT_RESTORE_INVARIANT_REJECTED",
-                "Cannot restore: the record no longer satisfies " + (named ? "the rule " + rule : "a rule of this concept"),
+                "Cannot restore: the record no longer satisfies " + said,
                 invariants.details());
     }
 

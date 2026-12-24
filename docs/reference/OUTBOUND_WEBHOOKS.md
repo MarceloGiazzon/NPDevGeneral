@@ -74,12 +74,14 @@ Redirects are never followed.
 
 | Header | Value |
 |---|---|
-| `X-Npdev-Webhook-Signature` | `sha256=` + lowercase hex HMAC-SHA256 of the raw request body, keyed with the shared secret. |
+| `X-Npdev-Webhook-Signature` | `t=<unix seconds>,v1=<hex>`: lowercase hex HMAC-SHA256, keyed with the shared secret, of `<t>.<delivery id>.<body>`. |
 | `X-Npdev-Webhook-Delivery` | The delivery id (a UUID). Identical on every retry and on redelivery: de-duplicate on it. |
 | `X-Npdev-Webhook-Event` | The event name, when known. |
 
-Verify by recomputing the HMAC over the exact bytes received (before any JSON re-serialisation) and
-comparing in constant time. Answer with any 2xx to acknowledge.
+Verify by recomputing the HMAC over `t`, a dot, the delivery id, a dot and the exact body bytes received
+(before any JSON re-serialisation), comparing in constant time, and refusing a `t` too far from your clock
+(NPDev's own door allows 300 seconds either way). `t` is the time of the send, so a retry or a redelivery
+carries a fresh one. Answer with any 2xx to acknowledge.
 
 ## Retries
 
@@ -145,7 +147,7 @@ never depends on pack composition.
 
 | `signature.scheme` | Provider | Header value | Signed bytes |
 |---|---|---|---|
-| `npdev` (default) | NPDev's own outbound webhooks | `X-Npdev-Webhook-Signature: [sha256=]<hex>` | body |
+| `npdev` (default) | NPDev's own outbound webhooks | `X-Npdev-Webhook-Signature: t=<unix>,v1=<hex>` plus `X-Npdev-Webhook-Delivery: <id>` | `t + "." + id + "." + body` |
 | `hmac-sha256-hex` | GitHub (`prefix: "sha256="`) | hex HMAC-SHA256 after the prefix | body |
 | `hmac-sha256-base64` | Shopify | base64 HMAC-SHA256 | body |
 | `stripe-v1` | Stripe | `t=<unix>,v1=<hex>[,v1=<hex>]`; any `v1` may match | `t + "." + body` |
@@ -153,11 +155,15 @@ never depends on pack composition.
 - `idempotencyKey` is a dot-path into the body or `$header.<Name>` (for example
   `$header.X-GitHub-Delivery`). A key already processed successfully answers 200
   `{"ok":true,"duplicate":true}` and runs nothing; the key is recorded only after the event or flow
-  succeeded, so a provider retry of a failed attempt still runs.
+  succeeded, so a provider retry of a failed attempt still runs. An `npdev` door that declares none uses
+  `$header.X-Npdev-Webhook-Delivery`; a door of another scheme that declares none runs every delivery.
 - Bodies may be JSON objects or `application/x-www-form-urlencoded`.
 - `stripe-v1` defaults its header to `Stripe-Signature` and its tolerance to 300 seconds.
+- The timestamp has an age limit. For `npdev` and `stripe-v1`, `t` must be within `signature.toleranceSeconds` of
+  the server clock, either earlier or later. The default is 300 seconds. A missing value, or a value of 0 or less,
+  uses the default. Only these two schemes accept `toleranceSeconds`.
 - The triggered flow runs synchronously inside the provider's request (providers wait about 10 s, then
   retry): keep it short. A flow that fails answers 500 `WEBHOOK_FLOW_FAILED`.
 - Rejections are 401 with `WEBHOOK_SIGNATURE_MISSING`, `WEBHOOK_SIGNATURE_INVALID`,
-  `WEBHOOK_SIGNATURE_EXPIRED` (genuine `stripe-v1` signature outside the tolerance) or
+  `WEBHOOK_SIGNATURE_EXPIRED` (genuine `npdev` or `stripe-v1` signature outside the tolerance) or
   `WEBHOOK_SECRET_NOT_CONFIGURED`; an unknown `path` is 404.

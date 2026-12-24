@@ -19,6 +19,8 @@ something a unit test can assert.
 
 from __future__ import annotations
 
+import argparse
+import io
 import os
 import re
 import shutil
@@ -276,6 +278,52 @@ class ImportToolsJarTest(unittest.TestCase):
             jar, run = self._run(Path(temp), 0, override=str(Path(temp) / "nowhere.jar"))
             self.assertIsNone(jar)
             run.assert_not_called()
+
+
+class SetupReplacesToolsJarTest(unittest.TestCase):
+    """A tools jar staged by an earlier version validates with that version's rules, so `npdev setup` never keeps it:
+    the download path removes it, the build path overwrites it with the freshly built one."""
+
+    def _setup(self, temp: Path, downloaded: bool) -> Path:
+        # A throw-away repo root: run_setup deletes `build/` folders under the root it is given.
+        repo = temp / "repo"
+        repo.mkdir()
+        wrapper = repo / "gradlew"
+        wrapper.write_text("", encoding="utf-8")
+        build_root = temp / "build"
+        stale = build_root / "ai-tools" / "npdev-ai-tools.jar"
+        stale.parent.mkdir(parents=True)
+        stale.write_bytes(b"old")
+
+        def fake_gradle(_self, command, _cwd):
+            if ":generator:aiToolsJar" in command:
+                built = build_root / "gradle" / "generator" / "build" / "ai-tools" / "npdev-ai-tools.jar"
+                built.parent.mkdir(parents=True, exist_ok=True)
+                built.write_bytes(b"new")
+
+        runtime_jar = temp / "kernel.jar"
+        runtime_jar.write_bytes(b"jar")
+        with _Env(NPDEV_BUILD_ROOT=str(build_root)), \
+                patch.object(npdev_cli, "repo_root", return_value=repo), \
+                patch.object(npdev_cli, "gradle_wrapper", return_value=wrapper), \
+                patch.object(npdev_cli, "_current_git_tag", return_value="v1" if downloaded else None), \
+                patch.object(npdev_cli, "_tag_jars_match_head", return_value=True), \
+                patch.object(npdev_cli, "_try_download_runtimehost_libs", return_value=True), \
+                patch.object(npdev_cli, "_discover_runtimehost_source_jars",
+                             return_value={"kernel.jar": runtime_jar}), \
+                patch.object(npdev_cli, "_ensure_jdbc_driver", return_value=(None, "skipped")), \
+                patch.object(npdev_cli._SetupOutput, "run", fake_gradle), \
+                patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(0, npdev_cli.run_setup(argparse.Namespace(json=False, build_local=False)))
+        return stale
+
+    def test_the_download_path_removes_the_old_tools_jar(self):
+        with tempfile.TemporaryDirectory(prefix="npdev-ai-tools-") as temp:
+            self.assertFalse(self._setup(Path(temp), downloaded=True).exists())
+
+    def test_the_build_path_replaces_the_old_tools_jar(self):
+        with tempfile.TemporaryDirectory(prefix="npdev-ai-tools-") as temp:
+            self.assertEqual(b"new", self._setup(Path(temp), downloaded=False).read_bytes())
 
 
 if __name__ == "__main__":

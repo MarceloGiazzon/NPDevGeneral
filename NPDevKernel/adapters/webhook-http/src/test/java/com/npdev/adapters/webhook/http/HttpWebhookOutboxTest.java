@@ -77,7 +77,10 @@ class HttpWebhookOutboxTest {
         assertEquals(200, attempt.httpStatus());
         assertEquals("delivery-1", seenHeaders.get().getFirst("X-Npdev-Webhook-Delivery"));
         assertEquals("WidgetCreated", seenHeaders.get().getFirst("X-Npdev-Webhook-Event"));
-        assertEquals("sha256=" + hmacHex("outbox-secret", "{\"n\":1}"), seenHeaders.get().getFirst("X-Npdev-Webhook-Signature"));
+        String signature = seenHeaders.get().getFirst("X-Npdev-Webhook-Signature");
+        assertTrue(signature.matches("t=\\d+,v1=[0-9a-f]{64}"), signature);
+        String timestamp = signature.substring(2, signature.indexOf(','));
+        assertEquals("t=" + timestamp + ",v1=" + hmacHex("outbox-secret", timestamp + ".delivery-1.{\"n\":1}"), signature);
         assertEquals("{\"n\":1}", seenBody.get());
     }
 

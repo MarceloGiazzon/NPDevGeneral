@@ -45,12 +45,17 @@
     return el("td", null, text);
   }
 
+  // One decimal at most, written the way the person's region writes it.
+  function oneDecimal(value) {
+    return (Math.round(value * 10) / 10).toLocaleString(window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined);
+  }
+
   // 1234 -> "1.2 s", 61000 -> "1 min 1 s"; null (no samples) -> "-".
   function ms(value) {
     if (value == null) return "-";
-    if (value < 1000) return (Math.round(value * 10) / 10) + " ms";
+    if (value < 1000) return oneDecimal(value) + " ms";
     var seconds = value / 1000;
-    if (seconds < 60) return (Math.round(seconds * 10) / 10) + " s";
+    if (seconds < 60) return oneDecimal(seconds) + " s";
     var minutes = Math.floor(seconds / 60);
     return minutes + " min " + Math.round(seconds - minutes * 60) + " s";
   }
@@ -189,8 +194,13 @@
     });
   }
 
-  tabAttention.addEventListener("click", function () { select("attention"); });
+  tabAttention.addEventListener("click", function () {
+    select("attention");
+    // the address stops saying #analytics, so the menu's link to it works again from this tab
+    if (window.location.hash === "#analytics") window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  });
   tabAnalytics.addEventListener("click", function () { select("analytics"); });
+  window.addEventListener("hashchange", function () { if (window.location.hash === "#analytics") select("analytics"); });
   loadButton.addEventListener("click", load);
   flowInput.addEventListener("keydown", function (event) { if (event.key === "Enter") load(); });
   // Wait for the shell (it hands the language catalogue to NPDevI18n before ready() resolves) before the first load.

@@ -65,6 +65,7 @@
   "users.err.usernameTaken": "A user with that e-mail already exists.",
   "users.err.invalidEmail": "Enter a valid e-mail address.",
   "users.err.alreadySignedIn": "This person has already signed in. They can reset the password from the sign-in page.",
+  "users.err.noPendingInvitation": "There is no invitation waiting for this account. The person can reset the password from the sign-in page.",
   "users.err.accountInactive": "Reactivate the account first.",
   "users.err.twoStepUnavailable": "Two-step sign-in is not available in this app.",
   "users.err.unavailable": "User management is not available in this app.",

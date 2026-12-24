@@ -26,7 +26,7 @@
     {
       "id": "cf-inbound-door-verifies-signature-and-resumes-await",
       "keywords": ["flowStep.awaitEvent", "awaitMatch.correlation"],
-      "description": "capabilities[].inbound opens POST /api/hooks/<name> for a third party that holds no NPDev credential (every step here sends none). payment-processor maps body.orderId to the event correlation id and publishes PaymentConfirmed. The door fails closed: an unknown source is 404, a door whose secret env var is unset (github) is 401 WEBHOOK_SECRET_NOT_CONFIGURED, and for payment-processor (the harness sets a dummy NPDEV_WEBHOOK_PAYMENT_PROCESSOR_SECRET) a missing or wrong signature is 401 and publishes NOTHING: the parked AwaitPaymentConfirmation stays WAITING_EVENT. Only the correctly signed delivery (HMAC-SHA256 of the raw body, header X-Npdev-Webhook-Signature: sha256=<hex>) publishes the event and completes the flow.",
+      "description": "capabilities[].inbound opens POST /api/hooks/<name> for a third party that holds no NPDev credential (every step here sends none). payment-processor maps body.orderId to the event correlation id and publishes PaymentConfirmed. The door fails closed: an unknown source is 404, a door whose secret env var is unset (github) is 401 WEBHOOK_SECRET_NOT_CONFIGURED, and for payment-processor (the harness sets a dummy NPDEV_WEBHOOK_PAYMENT_PROCESSOR_SECRET) a missing or wrong signature is 401 and publishes NOTHING: the parked AwaitPaymentConfirmation stays WAITING_EVENT. Only the correctly signed delivery (header X-Npdev-Webhook-Signature: t=<unix>,v1=<hex HMAC-SHA256 of t.deliveryId.body>, plus X-Npdev-Webhook-Delivery) publishes the event and completes the flow, and the same delivery id sent again is acknowledged as a duplicate even though the door declares no idempotencyKey.",
       "steps": [
         {
           "name": "park a flow on PaymentConfirmed",
@@ -69,7 +69,10 @@
           "method": "POST",
           "path": "/api/hooks/payment-processor",
           "auth": "none",
-          "headers": { "X-Npdev-Webhook-Signature": "sha256=0000000000000000000000000000000000000000000000000000000000000000" },
+          "headers": {
+            "X-Npdev-Webhook-Signature": "t=1,v1=0000000000000000000000000000000000000000000000000000000000000000",
+            "X-Npdev-Webhook-Delivery": "probe-wrong"
+          },
           "body": { "orderId": "${corr}", "txnRef": "t-${rand}" },
           "expect": { "status": 401, "json": { "$.ok": false, "$.code": "WEBHOOK_SIGNATURE_INVALID" } }
         },
@@ -84,7 +87,7 @@
           "method": "POST",
           "path": "/api/hooks/payment-processor",
           "auth": "none",
-          "sign": { "secretEnv": "NPDEV_WEBHOOK_PAYMENT_PROCESSOR_SECRET", "header": "X-Npdev-Webhook-Signature", "prefix": "sha256=" },
+          "sign": { "secretEnv": "NPDEV_WEBHOOK_PAYMENT_PROCESSOR_SECRET", "format": "npdev", "delivery": "probe-${corr}" },
           "body": { "orderId": "${corr}", "txnRef": "t-${rand}" },
           "expect": { "status": 200, "json": { "$.ok": true } }
         },
@@ -97,6 +100,15 @@
             "json": { "$.status": "COMPLETED", "$.waitingForEventName": null }
           },
           "retry": { "attempts": 5, "delaySeconds": 1 }
+        },
+        {
+          "name": "the same delivery id again is acknowledged and publishes nothing",
+          "method": "POST",
+          "path": "/api/hooks/payment-processor",
+          "auth": "none",
+          "sign": { "secretEnv": "NPDEV_WEBHOOK_PAYMENT_PROCESSOR_SECRET", "format": "npdev", "delivery": "probe-${corr}" },
+          "body": { "orderId": "${corr}", "txnRef": "t-${rand}" },
+          "expect": { "status": 200, "json": { "$.ok": true, "$.duplicate": true } }
         }
       ]
     }

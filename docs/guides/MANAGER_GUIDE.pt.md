@@ -39,6 +39,26 @@ uma segunda linha mostra as telas dele, com uma frase dizendo para que ele serve
    qual parou, qual tem problema, e os logs de cada um.
 5. **Uma vez e pronto.** **Configurações**: IA, credenciais, versões.
 
+## Cuidando dos seus apps
+
+Em **Meus apps › Todos os apps**, cada app da lista tem um botão **Mais**:
+
+- **Renomear** muda o nome mostrado no Manager. A pasta no disco continua com o nome antigo.
+- **Duplicar** faz um segundo app com o mesmo desenho (o modelo, as configurações e as partes). A cópia
+  começa vazia: não leva os registros, as senhas, as chaves, os registros de log nem o histórico de
+  mudanças. Se o original usa um servidor de banco de dados, a cópia ganha um banco próprio,
+  embutido, para que os dois nunca compartilhem registros.
+- **Cópias de segurança** salva uma cópia dos registros do app em arquivos de planilha, numa pasta
+  `Backups` dentro da pasta do app, e mostra as cópias feitas por uma atualização. **Trazer de volta**
+  leva à tela de dados com a pasta preenchida; os registros são acrescentados ao app, sem substituir o
+  que já está lá.
+- **Apagar** remove as pastas do app deste computador, inclusive a pasta de dados com todos os
+  registros. Mostra o que vai sumir e pede que você digite o nome do app. Não funciona com o app em
+  execução, registros guardados em um servidor de banco de dados continuam no servidor, e as cópias de
+  segurança que você fez ficam.
+
+Enquanto um app é criado ou montado, uma linha abaixo do botão diz em qual passo está e há quanto tempo.
+
 ## O que o NPDev instala no seu computador, e por quê
 
 Tudo abaixo da primeira tabela é opcional. Nada é instalado sem você apertar um botão, e as cópias

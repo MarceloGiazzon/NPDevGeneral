@@ -6,21 +6,77 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-24 - support endpoints show only the caller's tenant
+
+`GET /api/support/issues`, `/traces`, `/blocked-states`, the `/diagnostics` counts and the `business-persistence-evidence` row counts cover only the caller's tenant unless `SUPERUSER`. `jdbcUrl` is returned only to `SUPERUSER`, without parameters or user.
+
+## 2026-12-24 - `npdev db import` is all or nothing
+
+It writes nothing unless every table with rows can be written, and a business-scope export now holds no `npdev_*` or Flyway table except `npdev_sequence_counter`, which it newly includes. A CSV row with fewer values than the table has columns, or a file with another number of rows than the export counted (`--force` accepts it), is refused; a sql-insert script written from MySQL is not run on another engine, or the reverse.
+
+## 2026-12-24 - NPDev webhook signatures carry a timestamp and the delivery id
+
+The `npdev` scheme now sends `X-Npdev-Webhook-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<deliveryId>.<body>">` with `X-Npdev-Webhook-Delivery: <id>` (no dot); the body-only `sha256=` header is no longer sent or accepted, and a `t` more than 300 s from the receiver's clock answers 401 `WEBHOOK_SIGNATURE_EXPIRED`. `stripe-v1` and GitHub/Shopify schemes are unchanged.
+
+## 2026-12-24 - an `npdev` webhook door runs a delivery id once
+
+A door with the `npdev` scheme and no `idempotencyKey` now de-duplicates on `X-Npdev-Webhook-Delivery`: a retry or redelivery of a processed delivery answers 200 `{duplicate:true}` and runs nothing.
+
+## 2026-12-24 - generated docker-compose needs Docker Compose 2.24 or newer
+
+The app service reads an optional `env_file` (`.env.app`), and `NPDEV_MAIL_SMTP_STARTTLS` now defaults to `true`.
+
+## 2026-12-24 - a flow `$name` with no source in the flow is refused
+
+A flow value or expression that reads `$name` where no step of that flow writes `name` and the engine does not set it is a validation error; it used to reach runtime as the literal text `$name`. Write `$input.name` for a field of the flow's input.
+
+## 2026-12-24 - identity records are not writable through the record API in sign-in apps
+
+With `npdev.auth.mode=jwt`, the record API, flows and imports write identity rows only for `SUPERUSER` and the platform itself (403 `IDENTITY_ROWS_ARE_MANAGED`); manage accounts and roles on the Users screen or `/api/auth/users`. `crud.kernelControlled=false` no longer applies to identity concepts.
+
+## 2026-12-24 - system records are closed to the record API
+
+`Credential`, `PasswordResetToken`, `UserMfa` and `UserSession` are refused on the record surface (list, export, batch) for everyone but `SUPERUSER` and the platform itself (403 `SYSTEM_CONCEPT`), in every auth mode.
+
+## 2026-12-24 - flows cannot reach system records or `npdev_` tables through `persistence`
+
+A flow's `persistence` capability call naming a system concept or a platform table fails with `SYSTEM_CONCEPT`, for every caller.
+
+## 2026-12-24 - a session or identity check that cannot run answers 503
+
+A database error while checking a session answers 503 `session_unavailable` (it used to count as not revoked; a missing table or column is still tolerated), and a failure after the token's claims were read answers 503 `identity_unavailable` (it used to run as tenant `default`, role `USER`).
+
+## 2026-12-24 - the direct-execution gateway shows an `ADMIN` only its own tenant
+
+`GET /api/admin/direct-execution-gateway` and `.../history` return other tenants' records and flow inputs only to `SUPERUSER`.
+
+## 2026-12-24 - generated endpoints answer 401 without an established identity
+
+When sign-in is on and a request reaches a generated controller with no established claims, it is answered 401 instead of being treated as an anonymous `USER`. The routes that only serve the web screens are not affected.
+
+## 2026-12-24 - "Resend invitation" works only for a pending invitation
+
+`POST /api/auth/users/{username}/invite` answers 409 `no_pending_invitation` or `already_signed_in` for any other account (use "forgot password"), and refuses when it cannot check. `POST /api/app-users/{userId}/invitation` refuses the same accounts.
+
 ## 2026-12-24 - tenant ids are lower case, and `bootstrap-admin` serves the home tenant only
 
 Sign-in, `bootstrap-admin`, password reset, the ControlPanel admin user and `npdev.tenant.default-id` store and read a tenant id in lower case. `POST /api/auth/bootstrap-admin` for any other tenant answers 403 `tenant_not_bootstrappable`; the Super User creates that tenant's first administrator (`POST /api/admin/tenant-admins`). `POST /api/auth/users/{username}/invite` answers 409 `already_signed_in` for an account in use.
 
-## 2026-12-24 - creating, disabling, enabling and reconfiguring a tenant need `SUPERUSER`
+## 2026-12-24 - listing, creating, disabling, enabling and reconfiguring a tenant need `SUPERUSER`
 
-`POST /api/admin/tenants`, `.../{tenantId}/disable`, `.../enable` and `PUT .../persistence-mode` answer 403 to an `ADMIN` key; send the Super User key (`X-Super-User-Key`). `GET /api/admin/tenants` still accepts `ADMIN`.
+`GET` and `POST /api/admin/tenants`, `.../{tenantId}/disable`, `.../enable` and `PUT .../persistence-mode` answer 403 to an `ADMIN` key; send the Super User key (`X-Super-User-Key`).
 
 ## 2026-12-24 - generated docker-compose no longer mounts a volume over `/app`
 
 Compose mounts only what the app writes: `app-data-dir`, `npdev-files`, `app-logs`, `app-runtime-data`, `app-ai-packs` and `./secrets`. Existing `app-data` volumes are not migrated, and hot-reload writes under `npdev-generated` are lost when the container is recreated.
 
+## 2026-12-24 - pre-drop schema snapshots moved under `data/`
+
+Snapshots taken before a column drop moved from `runtime-data/schema-snapshot-before-drop` to `data/schema-snapshot-before-drop` inside the app folder, which a rebuild keeps.
+
 ## 2026-12-24 - a flow's persistence operations are limited to the flow's tenant
 
-`findById`, `query`, `exists`, `unique` and `save` see and write only the flow's tenant. A scheduled or webhook flow that names no tenant sees only the `default` tenant's rows.
+`findById`, `query`, `exists`, `unique` and `save` see and write only the flow's tenant. A scheduled or webhook flow that names no tenant sees only the `default` tenant's rows. This holds whatever the model calls the storage capability.
 
 ## 2026-12-24 - ending a person's sessions disconnects their OAuth apps
 

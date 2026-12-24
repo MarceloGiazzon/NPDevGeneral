@@ -4,6 +4,44 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- Security: in a sign-in app, a tenant administrator could read every account's password hash through the record list and CSV export of the identity pack's system records, and write them with a batch edit. They are now refused to everyone but the platform operator.
+- Security: a tenant administrator could change identity records through the generic record API, past the last-administrator rule and the audit. In sign-in apps those records are now written by the Users screen and its API.
+- Security: a request that reached a generated record endpoint without an established identity was treated as a signed-in user with the basic role. With sign-in on it is now answered 401.
+- Security: a webhook NPDev sends could be captured and replayed. The signature now covers a timestamp and the delivery id, and NPDev's own inbound door does not run a delivery it has already processed. A door on the `npdev` scheme may set `signature.toleranceSeconds` (300 by default).
+- Security: an `ADMIN` key could list every workspace. The list now needs the Super User key.
+- Security: a flow that took the record type from the request could read or write password hashes, reset tokens and the platform's own tables. Its `persistence` calls on them are now refused.
+- Security: a storage capability bound under any name other than `persistence` got no workspace scope, so a flow using it could read, change, add or delete another workspace's records. It is now recognised by its type.
+- Security: for such a capability, flows were also not refused password hashes, sessions or platform tables. They are now.
+- Security: in a sign-in app, a flow that took the record type from the request let an ordinary user write user and role records, and so give themselves a role. Such writes are now refused.
+- Security: a tenant administrator could see other workspaces' records and flow inputs in the direct-execution gateway history.
+- Security: when a session or identity lookup failed, the request went on as if the session were valid. A database error now refuses it with 503; an app whose identity tables have no such column is still served.
+- Screens offer New, Edit, Delete, Import and bulk changes only to a person who may use them, and identity records say where they are managed.
+- "Resend invitation" refuses when it cannot check that the invitation is still pending, and a password sign-in now records the last sign-in time.
+- `npdev upgrade --check` reports what an upgrade would do (blockers, steps, model changes) without doing it.
+- `npdev upgrade --package` no longer deletes the installed jar when the package has none.
+- `npdev validate model --watch` checks again each time a file changes; the path defaults to `model.json`.
+- `npdev init` writes `.vscode/settings.json`, so the editor checks and completes `model.json` as you type.
+- The `npdev db` commands and `npdev admin create` accept the model folder of an app made by `npdev init` or the Manager, not only the built app beside it.
+- The validator reports a misspelt `$name` in a flow step, with the spelling to use when only the case differs.
+- A refused write names the rule by its declared name, or by its expression when it has none, never `expressionInvariantN`.
+- Generated `docker-compose.yml` passes the sign-in, sign-up, invitation and PDF-signature settings and reads an optional `.env.app`.
+- On an externally managed database, a plain foreign key to the natural-key column satisfies a tenant-scoped link, so the app starts.
+- Manager: creating and building an app shows the step it is on and how long it has taken.
+- Manager: each app has Rename, Duplicate, Backups and Delete. Delete lists what will be lost, asks for the app's name, refuses while the app is running and keeps the backups you made.
+- Manager: "Bring data out" and "Bring data in" work for apps created in the Manager, and a backup holds only your app's records.
+- Project dashboard: CI workflows older than the newest 200 runs are read too, a run no hosted machine picked up is not counted as red, and a failed gate record with newer passing evidence shows as out of date.
+- Bringing records back restores multi-line text, linked records (including self and two-way links), documents and auto-number counters, all or nothing.
+- `npdev db export` works for fields and tables named like SQL words.
+- `npdev db import` refuses a cut or edited export instead of bringing in half of it.
+- Generated apps: a CSV or Excel export that had to be cut now says the file is incomplete and why.
+- Generated apps: dates and numbers follow the person's region on the screens that still ignored it, and a date-only value no longer shows the previous day.
+- Generated apps: Record History can put one past value back ("Restore this value").
+- Generated apps: the Administration group lists each platform page only to a caller that page admits (Store, Box Inspector and Promotion also in apps with no admin concepts; Executions for SUPERUSER). An ADMIN without the SUPERUSER role keeps a menu link to flow analytics.
+- Rebuilding an app no longer deletes the data snapshot taken before a column drop, and a container build no longer receives the app's `data/` folder or `.env.*` files.
+- A generated app's start scripts work from folders with spaces, apostrophes or ampersands.
+- `npdev run app` shows the generator's own error even when Gradle prints text that is not UTF-8.
+- Security: `GET /api/support/business-persistence-evidence` counted every workspace's rows. It now counts only the caller's, unless the caller is the Super User.
+- Security: the support pages for issues, traces, blocked states and diagnostics showed every workspace's flow names and error texts, and the database address was shown to an `ADMIN`. Both are now limited to the caller's workspace, with the address for the Super User only.
 - Security: a tenant administrator could create a user with the `superuser` role and so reach the platform's ControlPanel. That role is now refused, and an identity-table row with that name grants nothing.
 - Security: a tenant administrator could create, disable or enable any workspace and change its persistence mode. Those four operations now need the Super User key.
 - Security: in a sign-in app on H2 or PostgreSQL, an anonymous caller could bootstrap `Dev` next to `dev` and sign in with the real administrator's roles. Tenant ids are now lower case everywhere.

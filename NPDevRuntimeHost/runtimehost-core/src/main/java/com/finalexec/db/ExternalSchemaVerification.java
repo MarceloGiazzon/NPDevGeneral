@@ -172,9 +172,7 @@ final class ExternalSchemaVerification {
         for (SchemaLifecycleExecutor.ForeignKeyDecl wanted : manifest.businessTableForeignKeys().getOrDefault(table, List.of())) {
             boolean satisfied = false;
             for (com.finalexec.db.schemastate.CurrentForeignKey live : liveTable.foreignKeys()) {
-                satisfied = satisfied || (sameColumnSet(live.columns(), wanted.columns())
-                        && live.referencedTable() != null
-                        && live.referencedTable().equalsIgnoreCase(wanted.referencedTable()));
+                satisfied = satisfied || enforcesBond(live, wanted);
             }
             if (!satisfied) {
                 problems.add(table + " (missing foreign key on " + wanted.columns() + " -> "
@@ -215,6 +213,23 @@ final class ExternalSchemaVerification {
         }
         return sameColumnSet(liveColumns, wanted.columns())
                 || sameColumnSet(liveColumns, withoutLeadingTenantId(wanted.columns()));
+    }
+
+    /**
+     * Whether a live foreign key enforces a declared bond. A bond to a natural-key anchor is declared as
+     * {@code (tenant_id, col) -> (tenant_id, anchor)}; a schema built by hand often bonds the bare column to the bare
+     * anchor, and it must keep booting, as it does for the matching index (see {@link #servesIndex}). The bare form
+     * is accepted only when both sides are the declared columns without their leading {@code tenant_id}: a key to
+     * any other column of the same table is not this bond.
+     */
+    private static boolean enforcesBond(com.finalexec.db.schemastate.CurrentForeignKey live,
+            SchemaLifecycleExecutor.ForeignKeyDecl wanted) {
+        if (live.referencedTable() == null || !live.referencedTable().equalsIgnoreCase(wanted.referencedTable())) {
+            return false;
+        }
+        return sameColumnSet(live.columns(), wanted.columns())
+                || (sameColumnSet(live.columns(), withoutLeadingTenantId(wanted.columns()))
+                        && sameColumnSet(live.referencedColumns(), withoutLeadingTenantId(wanted.referencedColumns())));
     }
 
     /** {@code cols} of a {@code (tenant_id, cols...)} list; {@code null} when it is not one (nothing matches null). */

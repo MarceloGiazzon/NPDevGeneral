@@ -19,6 +19,7 @@
   })();
 </script>
 <link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="apps.css" />
 <link rel="stylesheet" href="monitor.css" />
 <link rel="stylesheet" href="hosting.css" />
 <link rel="stylesheet" href="cloud.css" />
@@ -234,6 +235,7 @@
       <div class="panel">
         <h2 class="panel-title">Your apps</h2>
         <div id="app-list" class="app-list"></div>
+        <p id="apps-notice" class="status-line" role="status" aria-live="polite" translate="no" hidden></p>
       </div>
 
       <form id="new-app-form" class="panel">
@@ -337,6 +339,7 @@
           <button type="button" id="new-app-start-btn" class="primary" hidden>Start it now</button>
           <p id="new-app-status" class="status-line" role="status" aria-live="polite"></p>
         </div>
+        <p id="new-app-progress" class="app-stage" hidden><span class="stage-name" role="status" aria-live="polite"></span> <span class="stage-time"></span></p>
       </form>
     </section>
 
@@ -350,6 +353,7 @@
         is unchanged, so every handler below still finds its element.
       -->
       <p id="run-state" class="run-state" role="status" aria-live="polite">The app is not running.</p>
+      <p id="run-progress" class="app-stage" hidden><span class="stage-name" role="status" aria-live="polite"></span> <span class="stage-time"></span></p>
       <div class="run-buttons run-main">
         <button id="run-start-btn" class="primary big">&#9654; Start the app</button>
         <button id="run-open-btn" class="primary big" hidden>Open in the browser</button>
@@ -1667,6 +1671,7 @@
   <script src="i18n.js"></script>
   <script src="dbsetup.js"></script>
   <script src="app.js"></script>
+  <script src="apps.js"></script>
   <script src="nav.js"></script>
   <script src="help.js"></script>
   <script src="support.js"></script>

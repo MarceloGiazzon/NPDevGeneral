@@ -39,6 +39,24 @@ second row lists its screens, with one line saying what the place is for.
    which stopped, which has a problem, and its logs.
 5. **Once, then forget.** **Settings**: AI, credentials, versions.
 
+## Looking after your apps
+
+In **My apps › All apps**, each app in the list has a **More** button:
+
+- **Rename** changes the name shown in the Manager. The folder on disk keeps its old name.
+- **Duplicate** makes a second app with the same design (the model, settings and parts). The copy
+  starts empty: it does not get the records, passwords, keys, logs or change history. If the original
+  uses a database server, the copy gets its own built-in database, so the two never share records.
+- **Backups** saves a copy of the app's records as spreadsheet files, in a `Backups` folder inside the
+  app's folder, and shows the copies an update made. **Bring back** takes you to the data screen with
+  the folder filled in; it adds the records to the app and does not replace what is there.
+- **Delete** removes the app's folders from this computer, including its data folder with every
+  record. It lists what will go and asks you to type the app's name. It does not work while the app is
+  running, records kept in a database server stay on that server, and the backups you made stay.
+
+While an app is being created or built, a line under the button says which step it is on and how long
+it has taken.
+
 ## What NPDev puts on your computer, and why
 
 Everything below the first table is optional. Nothing is installed without you pressing a button,

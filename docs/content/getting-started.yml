@@ -36,6 +36,9 @@ sections:
       did not run, so it can't be mistaken for the full check. `--semantic` still works too, as a
       documented no-op alias (it's already the default).
 
+      `./npdev validate model model.json --watch` checks the model again each time you save it, or a file it
+      includes with `$ref`. It keeps running until you press Ctrl+C.
+
       A problem that can be located carries `location` (file, line, column and the line itself with a
       caret; `--human` prints it that way, also for split models and packs). `./npdev why <code>`
       explains a validator code with a wrong and a fixed model, for the codes that have an explanation.
@@ -173,6 +176,11 @@ sections:
       and the `packs/` it refers to). The "Next:" lines `init` prints work as typed from where you are.
       `./npdev mcp install --client claude-code` (or `claude-desktop`, or `--print`) connects an AI client to NPDev's
       MCP tools -- see `docs/AUTHORING_WITH_AI.md`.
+
+      `init` also writes `../my-app/.vscode/settings.json`, which maps `model.json` to the model schema of the NPDev
+      checkout you ran it from, so VS Code completes and checks the model as you type. The path is specific to
+      that machine, so the scaffold's `.gitignore` keeps the file out of Git. Without a checkout schema, `init`
+      skips the file.
 - level: 3
   title: Driving NPDev from a program, not a terminal
   blocks:

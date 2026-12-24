@@ -2204,6 +2204,7 @@ public final class GeneratedCrudRuntimeSupport {
     }
 
     ExecutionContext resolveCurrentExecutionContext() {
+        boolean signedIn = false;
         try {
             RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
             if (!(requestAttributes instanceof ServletRequestAttributes servletRequestAttributes)) {
@@ -2217,6 +2218,7 @@ public final class GeneratedCrudRuntimeSupport {
             if (!(rawClaims instanceof Map<?, ?> rawMap)) {
                 return ExecutionContext.anonymous();
             }
+            signedIn = true;
 
             Map<String, Object> claims = mapWithStringKeys(rawMap);
             String tenantId = asNonBlankString(claims.get("tenant_id"));
@@ -2278,8 +2280,14 @@ public final class GeneratedCrudRuntimeSupport {
             // REG-227: a deliberate rejection (token_revoked above) must propagate, not be swallowed
             // into the same anonymous fallback it exists to prevent.
             throw statusException;
-        } catch (Exception ignored) {
-            return ExecutionContext.anonymous();
+        } catch (Exception failure) {
+            if (!signedIn) {
+                return ExecutionContext.anonymous();
+            }
+            // The request IS somebody. Serving it as the anonymous user would give it the default tenant and the
+            // USER role, and skip the revocation checks that did not run.
+            LOG.log(Level.WARNING, "could not resolve the signed-in caller's context", failure);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "identity_unavailable");
         }
     }
 

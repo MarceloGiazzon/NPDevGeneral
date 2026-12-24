@@ -12,6 +12,7 @@ import com.npdev.adapters.audit.inproc.InProcAuditLogStore;
 import com.npdev.adapters.authcontext.jwt.JwtAuthenticatedContextResolver;
 import com.npdev.adapters.runtime.validation.RuntimeSettings;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
+import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledRole;
 import com.npdev.generated.runtime.config.RuntimeApiKeyAuthFilter;
@@ -358,6 +359,8 @@ class AppUsersControllerTest {
         when(invitation.invite(any(), any())).thenReturn(ResponseEntity.status(201).body(Map.of("status", "invited")));
         when(invitation.resend(any(), any())).thenReturn(ResponseEntity.ok(Map.of("status", "invited")));
         UUID newcomer = user(ACME, "newcomer", true, "USER");
+        invitationToken(newcomer, ACME, false);
+        invitationToken(worker, ACME, false);
         session(worker, ACME);
 
         assertEquals(201, controller().invite(invite("manager"), as("admin-one")).getStatusCode().value());
@@ -369,6 +372,27 @@ class AppUsersControllerTest {
         execute("UPDATE identity_users SET active = FALSE WHERE id = ?", newcomer);
         refused(409, "account_inactive", controller().inviteAgain(newcomer.toString(), as("admin-one")));
         verify(invitation, times(1)).resend(any(), any());
+    }
+
+    @Test
+    void anAccountThatIsNotAPendingInvitationGetsNoNewLink() throws Exception {
+        UUID accepted = user(ACME, "accepted", true, "USER");
+        invitationToken(accepted, ACME, true);
+        UUID byHand = user(ACME, "by-hand", true, "USER");
+
+        refused(409, "already_signed_in", controller().inviteAgain(accepted.toString(), as("admin-one")));
+        refused(409, "no_pending_invitation", controller().inviteAgain(byHand.toString(), as("admin-one")));
+        verify(invitation, never()).resend(any(), any());
+    }
+
+    @Test
+    void invitingAgainIsRefusedWhenTheSignInHistoryCannotBeRead() throws Exception {
+        UUID newcomer = user(ACME, "newcomer", true, "USER");
+        invitationToken(newcomer, ACME, false);
+        execute("DROP TABLE identity_user_sessions");
+
+        refused(500, "invite_failed", controller().inviteAgain(newcomer.toString(), as("admin-one")));
+        verify(invitation, never()).resend(any(), any());
     }
 
     // ------------------------------------------------------------------------------------------ the real filters
@@ -574,7 +598,9 @@ class AppUsersControllerTest {
 
     private static CompiledModel model() {
         Map<String, CompiledConcept> concepts = new LinkedHashMap<>();
-        concept(concepts, "User", "identity_users");
+        concepts.put("identity::User", new CompiledConcept("User", "User", "identity_users",
+                List.of(new CompiledField("lastLoginAt", "datetime", "java.time.Instant", false, false, false))));
+        concept(concepts, "PasswordResetToken", "identity_password_reset_tokens");
         concept(concepts, "Role", "identity_roles");
         concept(concepts, "UserRole", "identity_user_roles");
         concept(concepts, "UserRolePermission", "identity_user_role_permissions");
@@ -606,6 +632,15 @@ class AppUsersControllerTest {
         execute("CREATE TABLE identity_user_sessions (session_id VARCHAR(120), user_id UUID, "
                 + "tenant_id VARCHAR(120), created_at TIMESTAMP, last_seen_at TIMESTAMP, revoked_at TIMESTAMP)");
         execute("CREATE TABLE identity_user_mfa (user_id UUID, tenant_id VARCHAR(120), enabled_at TIMESTAMP)");
+        execute("CREATE TABLE identity_password_reset_tokens (id UUID PRIMARY KEY, user_id UUID, "
+                + "token_hash VARCHAR(64), expires_at TIMESTAMP, used_at TIMESTAMP, tenant_id VARCHAR(120))");
+    }
+
+    private void invitationToken(UUID userId, String tenant, boolean used) throws Exception {
+        execute("INSERT INTO identity_password_reset_tokens (id, user_id, token_hash, expires_at, used_at, tenant_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?)",
+                UUID.randomUUID(), userId, UUID.randomUUID().toString(), Timestamp.from(Instant.now()),
+                used ? Timestamp.from(Instant.now()) : null, tenant);
     }
 
     private UUID user(String tenant, String username, boolean active, String... roles) throws Exception {

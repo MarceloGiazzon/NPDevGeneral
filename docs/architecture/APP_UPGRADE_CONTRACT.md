@@ -44,7 +44,14 @@ a `StrictExecutionViolationException`, not a soft warning — this is the mechan
 ```
 npdev upgrade --app <generated-app-dir> [--model m.json] [--config c.json] [--port N] [--profile dev]
               [--stop] [--allow-destructive] [--skip-db-backup] [--timeout 900]
+npdev upgrade --app <generated-app-dir> --check [--model m.json] [--config c.json] [--port N] [--stop]
 ```
+
+`--check` says what the upgrade would do, without doing it. It writes nothing inside the app and never stops it.
+It prints one JSON object. `ok` is `true` when the upgrade would start. `diagnostics` lists every refusal the
+upgrade would hit, not only the first. `steps` lists what it would run. `modelChanges` lists the concepts and
+fields added, removed, renamed or retyped against the running build; `modelChanges` is `null` when the model
+cannot be compared. The exit code is `0` when `ok` is `true` and `2` when it is not.
 
 Takes the (edited) model, regenerates and rebuilds the app **in place**, and either ends READY on the new
 version or puts the previous version back and boots it again. The model/config are inferred like

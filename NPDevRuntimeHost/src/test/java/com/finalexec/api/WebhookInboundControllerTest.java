@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -91,16 +92,24 @@ class WebhookInboundControllerTest {
         }
     }
 
+    /** The two headers the outbound webhook-http adapter sends with an npdev-scheme delivery signed at {@code at}. */
+    private static HttpHeaders npdevSigned(String body, Instant at) {
+        long t = at.getEpochSecond();
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("X-Npdev-Webhook-Signature", "t=" + t + ",v1=" + hmacHex(SECRET, t + ".d-1." + body));
+        headers.add("X-Npdev-Webhook-Delivery", "d-1");
+        return headers;
+    }
+
     @Test
     void aCorrectlySignedRequestPublishesTheMappedEventAndReturns200() throws Exception {
         CompiledWebhook webhook = webhookWithMapping(Map.of("correlationId", "orderId", "reference", "txnRef"));
         MockMvc mvc = mockMvc(webhook, resolvingSecretFor(SECRET_ENV_VAR, SECRET));
 
         String body = "{\"orderId\":\"order-123\",\"txnRef\":\"TXN-1\"}";
-        String signature = hmacHex(SECRET, body);
 
         mvc.perform(post("/api/hooks/" + SOURCE)
-                        .header("X-Npdev-Webhook-Signature", "sha256=" + signature)
+                        .headers(npdevSigned(body, Instant.now()))
                         .contentType("application/json")
                         .content(body))
                 .andExpect(status().isOk())
@@ -122,13 +131,34 @@ class WebhookInboundControllerTest {
         MockMvc mvc = mockMvc(webhook, resolvingSecretFor(SECRET_ENV_VAR, SECRET));
 
         String body = "{\"orderId\":\"order-123\"}";
-        // Well-formed hex, but not the HMAC of this body under the real secret.
-        String wrongSignature = "0".repeat(64);
+        // Well-formed and fresh, but not the HMAC of this delivery under the real secret.
+        String wrongSignature = "t=" + Instant.now().getEpochSecond() + ",v1=" + "0".repeat(64);
 
         mvc.perform(post("/api/hooks/" + SOURCE)
-                        .header("X-Npdev-Webhook-Signature", "sha256=" + wrongSignature)
+                        .header("X-Npdev-Webhook-Signature", wrongSignature)
+                        .header("X-Npdev-Webhook-Delivery", "d-1")
                         .contentType("application/json")
                         .content(body))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("WEBHOOK_SIGNATURE_INVALID"));
+
+        verify(eventStore, never()).append(any());
+    }
+
+    @Test
+    void aCapturedNpdevDeliveryExpiresAndTheBodyOnlyHeaderIsRefused() throws Exception {
+        MockMvc mvc = providerMvc(webhookWithMapping(Map.of("reference", "txnRef")));
+        String body = "{\"txnRef\":\"TXN-1\"}";
+
+        mvc.perform(post("/api/hooks/" + SOURCE)
+                        .headers(npdevSigned(body, NOW.minusSeconds(600)))
+                        .contentType("application/json").content(body))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("WEBHOOK_SIGNATURE_EXPIRED"));
+        mvc.perform(post("/api/hooks/" + SOURCE)
+                        .header("X-Npdev-Webhook-Signature", "sha256=" + hmacHex(SECRET, body))
+                        .header("X-Npdev-Webhook-Delivery", "d-1")
+                        .contentType("application/json").content(body))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("WEBHOOK_SIGNATURE_INVALID"));
 
@@ -191,7 +221,6 @@ class WebhookInboundControllerTest {
         when(compiledModel.findWebhookBySource(SOURCE)).thenReturn(Optional.of(webhook));
 
         String body = "{\"orderId\":\"order-123\"}";
-        String signature = hmacHex(SECRET, body);
         MockMvc mvc = MockMvcBuilders.standaloneSetup(
                 new WebhookInboundController(
                         compiledModel, eventStore, flowInstanceStore, new ObjectMapper(),
@@ -199,7 +228,7 @@ class WebhookInboundControllerTest {
         ).build();
 
         mvc.perform(post("/api/hooks/" + SOURCE)
-                        .header("X-Npdev-Webhook-Signature", "sha256=" + signature)
+                        .headers(npdevSigned(body, Instant.now()))
                         .contentType("application/json")
                         .content(body))
                 .andExpect(status().isOk());
@@ -219,7 +248,7 @@ class WebhookInboundControllerTest {
 
         String body = "{\"txnRef\":\"TXN-1\"}";
         mvc.perform(post("/api/hooks/" + SOURCE)
-                        .header("X-Npdev-Webhook-Signature", "sha256=" + hmacHex(SECRET, body))
+                        .headers(npdevSigned(body, Instant.now()))
                         .contentType("application/json")
                         .content(body))
                 .andExpect(status().isOk());
@@ -244,7 +273,7 @@ class WebhookInboundControllerTest {
 
         String body = "{\"txnRef\":\"TXN-1\"}";
         mvc.perform(post("/api/hooks/" + SOURCE)
-                        .header("X-Npdev-Webhook-Signature", "sha256=" + hmacHex(SECRET, body))
+                        .headers(npdevSigned(body, Instant.now()))
                         .contentType("application/json")
                         .content(body))
                 .andExpect(status().isOk());
@@ -261,7 +290,7 @@ class WebhookInboundControllerTest {
 
         String body = "{\"txnRef\":\"TXN-1\"}";
         mvc.perform(post("/api/hooks/" + SOURCE)
-                        .header("X-Npdev-Webhook-Signature", "sha256=" + hmacHex(SECRET, body))
+                        .headers(npdevSigned(body, NOW))
                         .contentType("application/json")
                         .content(body))
                 .andExpect(status().isOk());
@@ -326,6 +355,24 @@ class WebhookInboundControllerTest {
 
     private static final String STRIPE_BODY =
             "{\"id\":\"evt_1\",\"data\":{\"object\":{\"metadata\":{\"orderId\":\"o-1\"}}}}";
+
+    @Test
+    void anNpdevDoorThatDeclaresNoKeyRunsADeliveryOnceEvenWithANewerTimestamp() throws Exception {
+        MockMvc mvc = providerMvc(webhookWithMapping(Map.of("reference", "txnRef")));
+        String body = "{\"txnRef\":\"TXN-1\"}";
+
+        mvc.perform(post("/api/hooks/" + SOURCE).headers(npdevSigned(body, NOW.minusSeconds(5)))
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.eventName").value(EVENT_NAME));
+        // A retry or a redelivery: same delivery id, a fresh signature over a later time.
+        mvc.perform(post("/api/hooks/" + SOURCE).headers(npdevSigned(body, NOW))
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duplicate").value(true));
+
+        verify(eventStore, Mockito.times(1)).append(any());
+    }
 
     @Test
     void stripeDoorStartsTheFlowOnceAndAcknowledgesARetryAsDuplicate() throws Exception {

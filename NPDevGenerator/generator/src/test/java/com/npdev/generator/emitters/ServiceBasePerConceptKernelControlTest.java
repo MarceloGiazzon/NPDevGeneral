@@ -1,5 +1,7 @@
 package com.npdev.generator.emitters;
 
+import com.npdev.dsl.v1.compiled.CompiledConcept;
+import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiler.ModelCompiler;
 import com.npdev.dsl.v1.parser.JsonModelParser;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -83,6 +86,29 @@ class ServiceBasePerConceptKernelControlTest {
     void withNoOverrideEveryConceptFollowsTheAppValue() throws Exception {
         Map<String, String> on = generate(true, Map.of());
         assertTrue(on.get("Ticket").contains(PERMISSION_CHECK) && on.get("Note").contains(PERMISSION_CHECK));
+    }
+
+    /**
+     * REG-389: the identity guard sits on the concept gateway, so a service that never calls the gateway would let
+     * any signed-in user write identity rows. The opt-out does not apply to the identity pack's concepts.
+     */
+    @Test
+    void anIdentityPackConceptStaysKernelControlledWhateverTheAppSays() throws Exception {
+        CompiledConcept userRole = new CompiledConcept("identity::UserRole", "IdentityUserRole", "identity_user_roles",
+                List.of(new CompiledField("id", "uuid", "java.util.UUID", true, true, false),
+                        new CompiledField("userId", "string", "String", false, false, false)));
+        CompiledConcept note = new CompiledConcept("Note", "Note", "notes",
+                List.of(new CompiledField("id", "uuid", "java.util.UUID", true, true, false),
+                        new CompiledField("body", "string", "String", false, false, false)));
+        Path out = Files.createTempDirectory("npdev-identitykc-out-");
+
+        new ServiceEmitter(new TemplateEngine("npdev-templates/"), new GeneratedSourceWriter(out, new RegenerationPolicy()))
+                .emit(new CompiledModel("identitykc", "v1", Map.of(userRole.getName(), userRole, note.getName(), note)),
+                        false);
+
+        Path services = out.resolve("src/main/java/com/npdev/generated/services");
+        assertTrue(Files.readString(services.resolve("IdentityUserRoleServiceBase.java")).contains(PERMISSION_CHECK));
+        assertFalse(Files.readString(services.resolve("NoteServiceBase.java")).contains(PERMISSION_CHECK));
     }
 
     private static Map<String, String> generate(boolean appValue, Map<String, Boolean> conceptOverrides) throws Exception {

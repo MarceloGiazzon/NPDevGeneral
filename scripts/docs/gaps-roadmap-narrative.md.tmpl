@@ -520,7 +520,7 @@ All six of this section's original entries (`ARCH-6`, `ARCH-7`, `ARCH-loop`, `AR
 |---|---|---|
 | LNCH1-B1 | No automatic rename *inference* (uid-based identity) — renames are declared, not detected | Declare `renamedFrom` on the field/concept; the AI authoring loop can be instructed to always set it when renaming |
 | LNCH1-B2 | No expression-valued backfills — only a literal `default` is backfilled automatically for a new required field on a populated table | Declare a literal `default`, or make the field optional; an `defaultExpression`-only field is refused with a named message, not silently skipped |
-| LNCH1-B3 | No automated restore from the JSONL pre-drop snapshots — they are a manual recovery artifact | Read `runtime-data/schema-snapshot-before-drop/<timestamp>/<table>.jsonl` and re-insert via SQL, `SeedDataService`, or the REST API |
+| LNCH1-B3 | No automated restore from the JSONL pre-drop snapshots — they are a manual recovery artifact | Read `data/schema-snapshot-before-drop/<timestamp>/<table>.jsonl` and re-insert via SQL, `SeedDataService`, or the REST API |
 | LNCH1-B4 | No cross-database data migration (e.g. H2 → Postgres) — a different, unrelated feature | Export via `TenantExportController` (LNCH-9) and re-import via the seed-data mechanism on the target database |
 | LNCH1-B5 | InMemory-storage apps have no DDL — the entire schema-lifecycle mechanism no-ops for them | Regenerate with a physical `db.engine` (H2Local/H2Server/Postgres) if live schema evolution is needed |
 

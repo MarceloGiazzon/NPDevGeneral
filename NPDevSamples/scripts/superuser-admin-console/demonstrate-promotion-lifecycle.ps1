@@ -55,8 +55,9 @@ New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
 $bootLogRoot = Join-Path (Join-Path $buildRoot "schema-evolution-logs") $sampleId
 New-Item -ItemType Directory -Force -Path $bootLogRoot | Out-Null
 
-$workspaceRoot = Normalize-AbsolutePath (Join-Path $samplesRoot "..\..")
-$dbDir = Join-Path (Join-Path (Join-Path $workspaceRoot "Build") "databases") $sampleId
+# A generated app keeps its database in its own data folder, which regeneration spares -- so a rerun would
+# otherwise start at whatever stage the previous one reached.
+$dbDir = Join-Path $sample.AppRoot "data"
 
 function Remove-PersistedDatabase {
     if (Test-Path -LiteralPath $dbDir) {

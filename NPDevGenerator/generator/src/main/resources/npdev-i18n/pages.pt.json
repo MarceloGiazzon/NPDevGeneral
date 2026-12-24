@@ -122,6 +122,7 @@
   "pages.invite.errIdentityPackNotComposed": "Este aplicativo não tem login configurado.",
   "pages.invite.errInviteFailed": "Não foi possível criar o convite.",
   "pages.invite.errAlreadySignedIn": "Essa pessoa já entrou no aplicativo; ela pode redefinir a própria senha.",
+  "pages.invite.errNoPendingInvitation": "Não há convite pendente para essa pessoa; ela pode redefinir a própria senha.",
   "pages.invite.errSendFailed": "Não foi possível enviar o convite ({code}).",
   "pages.invite.invitationSent": "Convite enviado para {who}",
   "pages.invite.invitationCreated": "Convite criado para {who}.",

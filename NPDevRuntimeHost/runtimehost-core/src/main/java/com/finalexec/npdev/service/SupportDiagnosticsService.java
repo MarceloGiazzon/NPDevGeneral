@@ -101,14 +101,15 @@ public class SupportDiagnosticsService {
     public Map<String, Object> issues(ExecutionContext requesterContext) {
         List<Map<String, Object>> items = new ArrayList<>();
 
-        for (Map<String, Object> record : referenceResolver.readRecords(DIRECT_EXECUTION_ROOT)) {
+        for (Map<String, Object> record : visibleRecords(DIRECT_EXECUTION_ROOT, "requesterTenantId", requesterContext)) {
             String status = executionStatus(record);
             if ("REJECTED".equals(status) || isFailure(status)) {
                 items.add(issueFromDirectExecution(record, status));
             }
         }
 
-        for (Map<String, Object> record : referenceResolver.readRecords(CROSS_TENANT_GOVERNANCE_ROOT)) {
+        for (Map<String, Object> record
+                : visibleRecords(CROSS_TENANT_GOVERNANCE_ROOT, "requestingTenantId", requesterContext)) {
             String status = referenceResolver.extractFirstString(record, "governanceDecision", "governanceOutcome", "governanceStatus");
             if ("CROSS_TENANT_ALLOWED_WITH_AUDIT".equals(status) || "CROSS_TENANT_REJECTED".equals(status) || status.contains("REJECT")) {
                 items.add(issueFromGovernance(record, status));
@@ -127,7 +128,7 @@ public class SupportDiagnosticsService {
     public Map<String, Object> traces(ExecutionContext requesterContext) {
         List<Map<String, Object>> items = new ArrayList<>();
 
-        for (Map<String, Object> record : referenceResolver.readRecords(DIRECT_EXECUTION_ROOT)) {
+        for (Map<String, Object> record : visibleRecords(DIRECT_EXECUTION_ROOT, "requesterTenantId", requesterContext)) {
             String reference = referenceResolver.extractFirstString(record, "directExecutionReference", "directExecutionId");
             String executionId = nestedResultField(record, "executionId");
             String flowName = referenceResolver.extractFirstString(record, "flowName");
@@ -157,7 +158,7 @@ public class SupportDiagnosticsService {
     public Map<String, Object> blockedStates(ExecutionContext requesterContext) {
         List<Map<String, Object>> items = new ArrayList<>();
 
-        for (Map<String, Object> record : referenceResolver.readRecords(DIRECT_EXECUTION_ROOT)) {
+        for (Map<String, Object> record : visibleRecords(DIRECT_EXECUTION_ROOT, "requesterTenantId", requesterContext)) {
             String status = executionStatus(record);
             if ("WAITING_EVENT".equals(status) || "REJECTED".equals(status) || isFailure(status)) {
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -176,7 +177,8 @@ public class SupportDiagnosticsService {
             }
         }
 
-        for (Map<String, Object> record : referenceResolver.readRecords(PUBLICATION_FAILURE_RECOVERY_ROOT)) {
+        for (Map<String, Object> record
+                : visibleRecords(PUBLICATION_FAILURE_RECOVERY_ROOT, "tenantId", requesterContext)) {
             String status = referenceResolver.extractFirstString(record, "failureRecoveryStatus", "recoveryStatus");
             if (!status.isBlank()) {
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -213,7 +215,9 @@ public class SupportDiagnosticsService {
         try (Connection connection = dataSource.getConnection()) {
             DatabaseMetaData metaData = connection.getMetaData();
             response.put("status", "ok");
-            response.put("jdbcUrl", metaData == null ? "" : firstNonBlank(metaData.getURL()));
+            if (isSuperUser(requesterContext)) {
+                response.put("jdbcUrl", withoutCredentials(metaData == null ? "" : firstNonBlank(metaData.getURL())));
+            }
             response.put("flywayRuntimeMigrationsApplied", flywayScripts(connection, "V%__%"));
             response.put("businessMigrationsApplied", flywayScripts(connection, "R__npdev_business_%"));
 
@@ -228,16 +232,49 @@ public class SupportDiagnosticsService {
                 table.put("concept", concept.getName());
                 table.put("tableName", tableName);
                 table.put("exists", exists);
-                table.put("rowCount", exists ? rowCount(connection, tableName) : null);
+                table.put("rowCount",
+                        exists ? visibleRowCount(connection, metaData, tableName, requesterContext) : null);
                 tables.add(table);
             }
             response.put("businessTables", tables);
             return response;
         } catch (Exception exception) {
             response.put("status", "failed");
-            response.put("error", exception.getMessage() == null ? exception.getClass().getName() : exception.getMessage());
+            response.put("error", failureText(exception, requesterContext));
             return response;
         }
+    }
+
+    private static boolean isSuperUser(ExecutionContext requester) {
+        return requester != null && requester.hasRole("SUPERUSER");
+    }
+
+    /** The records of one root the requester may see: all for a SUPERUSER, else those their own tenant made. */
+    private List<Map<String, Object>> visibleRecords(Path root, String tenantField, ExecutionContext requester) {
+        List<Map<String, Object>> records = referenceResolver.readRecords(root);
+        if (isSuperUser(requester)) {
+            return records;
+        }
+        return records.stream()
+                .filter(record -> requester != null && requester.tenantId().equals(record.get(tenantField)))
+                .toList();
+    }
+
+    /** A driver's message can quote the connection URL: only a SUPERUSER reads a message, and never one with a URL. */
+    static String failureText(Exception failure, ExecutionContext requester) {
+        String message = failure.getMessage();
+        boolean readable = isSuperUser(requester) && message != null && !message.contains("jdbc:");
+        return readable ? message : failure.getClass().getName();
+    }
+
+    /** The address only: a URL naming a user is hidden whole, and everything from its first parameter on is cut. */
+    static String withoutCredentials(String url) {
+        if (url == null || url.indexOf('@') >= 0) {
+            return "";
+        }
+        String address = url.split("[?;&]", 2)[0];
+        int equals = address.indexOf('=');
+        return equals < 0 ? address : address.substring(0, address.lastIndexOf(':', equals) + 1);
     }
 
     private static List<Map<String, Object>> flywayScripts(Connection connection, String scriptLikePattern) {
@@ -276,6 +313,44 @@ public class SupportDiagnosticsService {
                 }
             } catch (Exception ignored) {
                 return false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * How many rows the requester may be told about: the whole table for a SUPERUSER, else their own tenant's rows.
+     * {@code null} (not counted) when the table keeps no tenant, so another tenant's volume is never reported.
+     */
+    private static Long visibleRowCount(
+            Connection connection,
+            DatabaseMetaData metaData,
+            String tableName,
+            ExecutionContext requester
+    ) throws Exception {
+        if (isSuperUser(requester)) {
+            return rowCount(connection, tableName);
+        }
+        if (requester == null || !hasTenantColumn(metaData, tableName)) {
+            return null;
+        }
+        try (var statement = connection.prepareStatement(
+                "SELECT COUNT(*) FROM " + tableName + " WHERE tenant_id = ?")) {
+            statement.setString(1, requester.tenantId());
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() ? rows.getLong(1) : 0L;
+            }
+        }
+    }
+
+    private static boolean hasTenantColumn(DatabaseMetaData metaData, String tableName) throws Exception {
+        for (String table : List.of(tableName, tableName.toLowerCase(), tableName.toUpperCase())) {
+            for (String column : List.of("tenant_id", "TENANT_ID")) {
+                try (ResultSet rows = metaData.getColumns(null, null, table, column)) {
+                    if (rows.next()) {
+                        return true;
+                    }
+                }
             }
         }
         return false;

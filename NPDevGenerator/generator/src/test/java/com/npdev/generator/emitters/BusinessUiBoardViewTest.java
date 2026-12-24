@@ -82,6 +82,25 @@ public class BusinessUiBoardViewTest {
     }
 
     @Test
+    void manifestMarksOnlyTheLifecycleStatusField() throws Exception {
+        String manifest = Files.readString(
+                emit().resolve("src/main/resources/static/npdev-business-ui/generated-ui-manifest.json"));
+        // Cap.status has a lifecycle; Ticket.priority is a plain enum (history may put an earlier value back).
+        assertTrue(manifest.contains("\"lifecycleStatus\" : true"), manifest);
+        com.fasterxml.jackson.databind.JsonNode concepts =
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(manifest).get("concepts");
+        java.util.List<String> marked = new java.util.ArrayList<>();
+        for (com.fasterxml.jackson.databind.JsonNode concept : concepts) {
+            for (com.fasterxml.jackson.databind.JsonNode field : concept.get("fields")) {
+                if (field.path("lifecycleStatus").asBoolean()) {
+                    marked.add(concept.get("conceptName").asText() + "." + field.get("name").asText());
+                }
+            }
+        }
+        assertEquals(java.util.List.of("Cap.status"), marked);
+    }
+
+    @Test
     void boardHelpersGroupAndRestrictMoves() throws Exception {
         Assumptions.assumeTrue(nodeOnPath(), "node not on PATH");
         Path out = emit();

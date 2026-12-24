@@ -251,6 +251,13 @@ optional (a concept step then names its own `scope`) and `description` says what
 map `{conceptName, id, tenantId, data, rowVersion}` in the next; a ref such as `$ride.status` reads the record's
 FIELDS first, as on a procedure's record, and `$ride.data.status` works too. Flow state may hold `null` values.
 
+**A `$name` must have a source.** A `$name` in a step needs a key that some step of the same flow produces (its
+`output`, `errorTarget`, `awaitRef` or a loop item), or a key the engine sets, such as `input`, `last`, `lastEvent`,
+`executionId`, `tenantId` or `actorId`. The check covers the whole flow and ignores step order and branches. A name
+that nothing produces is a validation error: `$name has no source`. Without the check, the engine would not fail at the
+typo: a value would receive the text `$name` itself. The fix is to correct the name, or to read a field of the flow's
+input with `$input.<field>`.
+
 **Screens and hooks reach flows by the old name (stage 3).** A panel action or data source, an `onRowLoad`, an aggregate hook (`onValidate`/`onCommit`/`beforeAction`...), a workbench action and an agent `photoIntake` name a `procedure`; that name may now be a flow. `ProcedureRunner` runs a declared procedure first and, only when no procedure has the name, the flow of that name through the kernel runner, answering in the procedure result shape (`state.return` = the flow output; a failed step's `CODE:` becomes `failureCode`; a flow that parks on an event is reported as `FLOW_WAITING`). Validators, the reference index and the pack composer resolve those names against `procedures[]` and `flows[]`. Each such call is a flow execution (an instance and a checkpoint per step), and the caller needs `flow.execute` like any flow start.
 
 ### Worked examples, from real sample models
@@ -764,8 +771,8 @@ subcommands remain for direct single-instance inspection or a forced retry.
 `ADMIN_CANCEL_EXECUTION` audit record. Because the Super User key is issued under tenant
 `__system__`, the tenant-scoped `/active`, `/history` and `/stuck` show it nothing — so
 `GET /api/executions/attention?tenant=<id>` (SUPERUSER, explicit tenant) lists that tenant's `FAILED`
-plus `STUCK` executions. The generated **NPDev > Executions** page
-(`/npdev-business-ui/ops/executions.html`, super-user section of the shell) drives all of it:
+plus `STUCK` executions. The generated **Executions** page
+(`/npdev-business-ui/ops/executions.html`, listed under Administration for the SUPERUSER role) drives all of it:
 tenant box, a table, and Retry / Cancel / Unstick buttons per row.
 
 **Flow analytics (FLOW-1): where the time goes.** `GET /api/executions/analytics?flow=&from=&to=&tenant=`

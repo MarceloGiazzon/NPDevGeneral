@@ -82,7 +82,7 @@
   function humanSize(bytes) {
     if (bytes < 1024) { return bytes + " B"; }
     if (bytes < 1048576) { return Math.round(bytes / 1024) + " KB"; }
-    return (bytes / 1048576).toFixed(1) + " MB";
+    return (bytes / 1048576).toLocaleString(NPDevI18n.tag ? NPDevI18n.tag() : undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " MB";
   }
 
   function renderRow(ctx, item, reload, status) {

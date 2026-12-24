@@ -1,0 +1,22 @@
+id: REG-393
+title: "A flow's own persistence calls skip the role and row rules that the record API applies"
+type: BUG
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-24
+verification: NOT_VERIFIED
+source: Authorization review, 2026-12-24.
+surface: kernel, runtime-host, identity
+actor: owner
+blocker:
+  type: owner-decision
+  ref: whether a flow runs with its author's authority or the caller's
+  since: '2026-12-24'
+detail: |
+  persistence calls written in a flow are limited to the caller's tenant, and system concepts and npdev_
+  tables are refused, but access.read / access.write and role rules are not applied, also on identity pack
+  rows. An author can therefore write a flow that lets any caller of it read or change records the screens
+  would refuse.
+  Recommendation: keep flows as server code with the author's authority, say so where flows are documented,
+  and keep identity rows behind the same guard as the record API.
+  Done when: either the rules apply to flow persistence calls, or the limit is recorded as accepted.

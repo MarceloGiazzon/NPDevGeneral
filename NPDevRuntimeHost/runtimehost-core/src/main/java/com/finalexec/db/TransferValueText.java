@@ -1,5 +1,8 @@
 package com.finalexec.db;
 
+import java.sql.Clob;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
@@ -15,6 +18,18 @@ import java.time.format.DateTimeFormatter;
 final class TransferValueText {
 
     private TransferValueText() {
+    }
+
+    /**
+     * One column of the current row, as the value {@link #text} can write: a JSON document and a
+     * large text are read as their text, not as the driver's handle or byte array.
+     */
+    static Object read(ResultSet resultSet, int column, boolean json) throws SQLException {
+        if (json) {
+            return resultSet.getString(column);
+        }
+        Object value = resultSet.getObject(column);
+        return value instanceof Clob ? resultSet.getString(column) : value;
     }
 
     static String text(Object value) {

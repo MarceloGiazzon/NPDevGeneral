@@ -37,7 +37,8 @@ class DefaultConceptGatewayTrashTest {
                 {"name":"id","type":"string","id":true,"required":true},
                 {"name":"name","type":"string"}]},
               {"name":"Item","softDelete":true,
-               "invariants":[{"name":"AmountPositive","expr":"amount == null || amount > 0"}],
+               "invariants":[{"name":"AmountPositive","expr":"amount == null || amount > 0"},
+                             {"expr":"region == null || region != 'nowhere'"}],
                "indexes":[{"name":"ux_item_region_slot","fields":["region","slot"],"unique":true}],
                "fields":[
                 {"name":"id","type":"string","id":true,"required":true},
@@ -212,8 +213,20 @@ class DefaultConceptGatewayTrashTest {
         ConceptGatewaySemanticException refused = assertThrows(ConceptGatewaySemanticException.class,
                 () -> gateway.restore(ref("Item", "bad"), ALICE));
         assertEquals("CONCEPT_RESTORE_INVARIANT_REJECTED", refused.code());
-        assertTrue(refused.getMessage().contains("no longer satisfies a rule"), refused.getMessage());
+        assertTrue(refused.getMessage().endsWith("no longer satisfies the rule AmountPositive"), refused.getMessage());
         assertTrue(store.findDeletedById(TENANT, "Item", "bad").isPresent());
+    }
+
+    @Test
+    void aRestoreThatBreaksAnUnnamedRuleSaysWhichFieldsItReads() {
+        row("Item", TENANT, "lost", Map.of("code", "D2", "region", "nowhere"));
+        store.deleteById(TENANT, "Item", "lost");
+
+        ConceptGatewaySemanticException refused = assertThrows(ConceptGatewaySemanticException.class,
+                () -> gateway.restore(ref("Item", "lost"), ALICE));
+        assertEquals("CONCEPT_RESTORE_INVARIANT_REJECTED", refused.code());
+        assertTrue(refused.getMessage().endsWith("no longer satisfies a rule of this concept (region)"),
+                refused.getMessage());
     }
 
     @Test

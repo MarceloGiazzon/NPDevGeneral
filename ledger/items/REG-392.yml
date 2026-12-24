@@ -1,0 +1,21 @@
+id: REG-392
+title: "A generated app's start script defaults to an in-memory database, so records are lost on stop"
+type: BUG
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-24
+verification: NOT_VERIFIED
+source: Backup and restore round trip, 2026-12-24.
+surface: generator, ops scripts
+actor: owner
+blocker:
+  type: owner-decision
+  ref: which profile a model without runtime.springProfile starts with
+  since: '2026-12-24'
+files: [NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/OperationalRunbookEmitter.java]
+detail: |
+  Without runtime.springProfile, _ops/Start-App.ps1 starts with dev,step0,trial. step0 is in-memory H2:
+  records disappear when the app stops, and db export finds no tables.
+  Recommendation: default to the file-backed H2 profile and keep in-memory as an explicit choice.
+  Done when: an app started with no declared profile keeps its records across a restart, or the script says
+  plainly before starting that they will be lost.

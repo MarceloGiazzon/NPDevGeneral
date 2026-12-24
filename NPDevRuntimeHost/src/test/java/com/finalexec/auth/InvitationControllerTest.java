@@ -4,6 +4,7 @@ import com.finalexec.config.ModelHolder;
 import com.npdev.adapters.audit.inproc.InProcAuditLogStore;
 import com.npdev.adapters.mail.inproc.InProcMailCapabilityAdapter;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
+import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledRole;
 import com.npdev.generated.runtime.service.RuntimeContextService;
@@ -64,7 +65,7 @@ class InvitationControllerTest {
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
             s.execute("CREATE TABLE identity_v1_users (id UUID PRIMARY KEY, username VARCHAR(120), "
                     + "display_name VARCHAR(200), email VARCHAR(200), active BOOLEAN, tenant_id VARCHAR(120), "
-                    + "token_version INT)");
+                    + "token_version INT, last_login_at TIMESTAMP)");
             s.execute("CREATE TABLE identity_v1_roles (id UUID PRIMARY KEY, name VARCHAR(120), "
                     + "description VARCHAR(400), tenant_id VARCHAR(120))");
             s.execute("CREATE TABLE identity_v1_user_roles (id UUID PRIMARY KEY, user_id UUID, role_id UUID, "
@@ -87,12 +88,16 @@ class InvitationControllerTest {
     }
 
     private InvitationController controller(boolean mailBound) {
+        return controller(mailBound, model());
+    }
+
+    private InvitationController controller(boolean mailBound, CompiledModel model) {
         CapabilityRegistry registry = new CapabilityRegistry();
         if (mailBound) {
             registry.register("mail", "EmailCapability", "mail-inproc", mailAdapter);
         }
         return new InvitationController(
-                dataSource, runtimeContextService, new ModelHolder(model()), auditLogStore, registry,
+                dataSource, runtimeContextService, new ModelHolder(model), auditLogStore, registry,
                 new RegistryCapabilityDispatcher(registry),
                 "usuarios", "user_id", "senha_hash", "entidade_id", "estabelecimento_padrao_id", "", 168);
     }
@@ -105,8 +110,18 @@ class InvitationControllerTest {
     }
 
     private static CompiledModel model() {
+        return model(false);
+    }
+
+    /** {@code withSessions}: the model declares device sessions, whose table this schema does not have. */
+    private static CompiledModel model(boolean withSessions) {
         Map<String, CompiledConcept> concepts = new LinkedHashMap<>();
-        concepts.put("identity::User", new CompiledConcept("User", "User", "identity_v1_users", List.of()));
+        concepts.put("identity::User", new CompiledConcept("User", "User", "identity_v1_users",
+                List.of(new CompiledField("lastLoginAt", "datetime", "java.time.Instant", false, false, false))));
+        if (withSessions) {
+            concepts.put("identity::UserSession", new CompiledConcept(
+                    "UserSession", "UserSession", "identity_v1_user_sessions", List.of()));
+        }
         concepts.put("identity::Role", new CompiledConcept("Role", "Role", "identity_v1_roles", List.of()));
         concepts.put("identity::UserRole", new CompiledConcept("UserRole", "UserRole", "identity_v1_user_roles", List.of()));
         concepts.put("identity::UserRolePermission", new CompiledConcept(
@@ -246,8 +261,12 @@ class InvitationControllerTest {
     @Test
     void resendWithNoEmailOnFileIs400() throws Exception {
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
-            s.execute("INSERT INTO identity_v1_users VALUES (RANDOM_UUID(), 'noemail', 'No Email', NULL, TRUE, '"
-                    + TENANT + "', 0)");
+            s.execute("INSERT INTO identity_v1_users (id, username, display_name, email, active, tenant_id, "
+                    + "token_version) VALUES ('22222222-2222-2222-2222-222222222222', 'noemail', 'No Email', NULL, "
+                    + "TRUE, '" + TENANT + "', 0)");
+            s.execute("INSERT INTO identity_v1_password_reset_tokens (id, user_id, token_hash, expires_at, tenant_id) "
+                    + "VALUES (RANDOM_UUID(), '22222222-2222-2222-2222-222222222222', 'pending', CURRENT_TIMESTAMP, '"
+                    + TENANT + "')");
         }
         ResponseEntity<Map<String, Object>> response = controller(true).resend("noemail", null);
         assertEquals(400, response.getStatusCode().value());
@@ -261,15 +280,53 @@ class InvitationControllerTest {
         InvitationController controller = controller(false);
         controller.invite(invite("working@example.test"), null);
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
-            s.execute("ALTER TABLE identity_v1_users ADD COLUMN last_login_at TIMESTAMP");
             s.execute("UPDATE identity_v1_users SET last_login_at = CURRENT_TIMESTAMP "
                     + "WHERE username = 'working@example.test'");
         }
 
-        ResponseEntity<Map<String, Object>> response = controller.resend("working@example.test", null);
+        assertRefused("already_signed_in", controller.resend("working@example.test", null));
+    }
 
+    /** Accepting the invitation sets a password; the account is in use before it has ever signed in. */
+    @Test
+    void resendAfterTheInvitationWasAcceptedIsRefused() {
+        controller(true).invite(invite("accepted@example.test"), null);
+        String body = (String) mailAdapter.deliveries().get(0).get("body");
+        String token = body.substring(body.indexOf("token=") + "token=".length()).split("\\r?\\n", 2)[0].trim();
+        assertEquals(200, resetController().confirmReset(new PasswordResetController.ConfirmResetRequest(
+                token, "a-good-passphrase", TENANT)).getStatusCode().value());
+
+        assertRefused("already_signed_in", controller(false).resend("accepted@example.test", null));
+    }
+
+    /** An account nobody invited (created with a password) has no invitation to send again. */
+    @Test
+    void resendForAnAccountThatWasNeverInvitedIsRefused() throws Exception {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("INSERT INTO identity_v1_users (id, username, display_name, email, active, tenant_id, "
+                    + "token_version) VALUES (RANDOM_UUID(), 'made@example.test', 'Made', 'made@example.test', TRUE, '"
+                    + TENANT + "', 0)");
+        }
+
+        assertRefused("no_pending_invitation", controller(false).resend("made@example.test", null));
+    }
+
+    /** "Could not look" is not "never signed in": here the sessions table the model declares cannot be queried. */
+    @Test
+    void resendIsRefusedWhenTheSignInHistoryCannotBeRead() {
+        controller(false).invite(invite("unknown@example.test"), null);
+
+        ResponseEntity<Map<String, Object>> response =
+                controller(false, model(true)).resend("unknown@example.test", null);
+
+        assertEquals(500, response.getStatusCode().value());
+        assertEquals("invite_failed", response.getBody().get("error"));
+        assertNull(response.getBody().get("acceptPath"));
+    }
+
+    private static void assertRefused(String code, ResponseEntity<Map<String, Object>> response) {
         assertEquals(409, response.getStatusCode().value());
-        assertEquals("already_signed_in", response.getBody().get("error"));
+        assertEquals(code, response.getBody().get("error"));
         assertNull(response.getBody().get("acceptPath"));
     }
 

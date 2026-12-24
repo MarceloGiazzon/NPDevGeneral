@@ -31,9 +31,9 @@ public class DirectExecutionGatewayController {
 
     @GetMapping({"/api/v1/admin/direct-execution-gateway", "/api/admin/direct-execution-gateway"})
     public Map<String, Object> getSummary(HttpServletRequest request) {
-        requireAdminContext(request);
+        ExecutionContext admin = requireAdminContext(request);
         try {
-            return directExecutionGateway.summary();
+            return directExecutionGateway.summary(admin);
         } catch (IllegalStateException ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
         }
@@ -41,9 +41,9 @@ public class DirectExecutionGatewayController {
 
     @GetMapping({"/api/v1/admin/direct-execution-gateway/history", "/api/admin/direct-execution-gateway/history"})
     public Map<String, Object> getHistory(HttpServletRequest request) {
-        requireAdminContext(request);
+        ExecutionContext admin = requireAdminContext(request);
         try {
-            return directExecutionGateway.history();
+            return directExecutionGateway.history(admin);
         } catch (IllegalStateException ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
         }
@@ -85,10 +85,11 @@ public class DirectExecutionGatewayController {
         }
     }
 
-    private void requireAdminContext(HttpServletRequest request) {
+    private ExecutionContext requireAdminContext(HttpServletRequest request) {
         ExecutionContext context = runtimeContextService.currentContext(request);
         if (!context.hasRole("ADMIN")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "forbidden");
         }
+        return context;
     }
 }

@@ -177,10 +177,12 @@ public final class ServiceEmitter extends AbstractEmitter {
             // Resolved per concept, like UnenforceableAccessRuleCheck: crud.kernelControlled is
             // overridable at concept scope, so the app-level boolean is only the fallback for a
             // caller with no resolver.
-            ctx.put("kernelControlled", settingResolver == null
-                    ? kernelControlled
+            // REG-389: identity rows are only ever written through the gateway, where the identity guard sits,
+            // so crud.kernelControlled=false does not apply to them.
+            ctx.put("kernelControlled", isIdentityPackConcept(entity) || Boolean.TRUE.equals(settingResolver == null
+                    ? Boolean.valueOf(kernelControlled)
                     : settingResolver.value(NpdevSettings.CRUD_KERNEL_CONTROLLED,
-                            SettingTarget.forConcept(entity.getModule(), entity.getName())));
+                            SettingTarget.forConcept(entity.getModule(), entity.getName()))));
             // R5.4: gates the generated restore() method -- delete() itself needs NO gating here,
             // since JdbcBusinessConceptStore#deleteById already branches on the concept's OWN
             // softDelete flag (schema-aware, via the CompiledModel it was built with); only restore
@@ -284,6 +286,11 @@ public final class ServiceEmitter extends AbstractEmitter {
                     templates.render("service-custom.mustache", ctx)
             );
         }
+    }
+
+    private static boolean isIdentityPackConcept(CompiledConcept entity) {
+        return entity.getName().startsWith("identity::")
+                || (entity.getOrigin() != null && "identity".equals(entity.getOrigin().packId()));
     }
 
     private static CompiledField idField(CompiledConcept entity) {

@@ -38,6 +38,7 @@ UPGRADED = "UPGRADED"
 REFUSED = "REFUSED"
 ROLLED_BACK = "ROLLED_BACK"
 ROLLBACK_FAILED = "ROLLBACK_FAILED"
+WOULD_UPGRADE = "WOULD_UPGRADE"  # --check only
 
 _CODE_ITEMS = ("npdev-generated", "_ops")
 
@@ -283,6 +284,258 @@ def _first_errors(report: dict, limit: int = 5) -> list[dict]:
     return errors[:limit]
 
 
+# --------------------------------------------------------------------------------------------
+# The refusals that happen before anything is touched -- shared by the upgrade and by --check
+# --------------------------------------------------------------------------------------------
+def _refusal(cli, phase: str, code: str, message: str, fix: str | None = None) -> dict:
+    return cli._diag(phase, code, message, suggested_fix=fix)
+
+
+class _App:
+    """What PREFLIGHT learns about the app at `--app` without touching it."""
+
+    def __init__(self, args: argparse.Namespace, cli, record: dict, app_input: Path):
+        self.record = record
+        self.root = Path(record.get("finalAppRoot") or app_input)
+        self.port = int(getattr(args, "port", None) or record.get("port") or 8080)
+        self.engine = str(record.get("engine") or "")
+        self.is_embedded = self.engine.upper().startswith("H2")
+        self.is_memory = self.engine.lower() == "inmemory"
+        self.data_root = (Path(record["dataRoot"]) if (self.is_embedded and record.get("dataRoot"))
+                          else self.root / "data")
+        self.listening = bool(record.get("listening")) or cli._is_port_in_use(self.port)
+
+
+def _probe(args: argparse.Namespace, cli) -> tuple["_App | None", dict | None]:
+    app_input = Path(args.app).expanduser().resolve()
+    record = cli.npdev_monitor.probe_app(app_input, include_info=False)
+    if not record.get("isAppRoot"):
+        return None, _refusal(cli, "PREFLIGHT", "NOT_AN_APP",
+                              record.get("detail") or f"not a generated NPDev app: {app_input}",
+                              "Point --app at the generated app directory (the one holding _ops/).")
+    return _App(args, cli, record, app_input), None
+
+
+def _running_refusal(cli, app: _App) -> dict:
+    return _refusal(cli, "PREFLIGHT", "APP_RUNNING",
+                    f"the app is running (something is listening on port {app.port}); a file copy of "
+                    "its data is only consistent while it is stopped.",
+                    f"Stop it first ({npdev_monitor.ops_script_hint('Stop-App.ps1')}), or pass --stop to let upgrade do it.")
+
+
+def _service_refusal(args: argparse.Namespace, cli, app: _App) -> dict | None:
+    service = service_state(str(app.record.get("name") or ""), cli._is_windows_platform())
+    if service == "yes":
+        return _refusal(cli, "PREFLIGHT", "SERVICE_INSTALLED",
+                        "an installed service/scheduled task supervises this app and would restart the old "
+                        "jar in the middle of the upgrade.",
+                        "Stop the service first (_ops/Uninstall-Service.ps1 or uninstall-service.sh), upgrade, "
+                        "then install it again.")
+    if service == "unknown" and not getattr(args, "force", False):
+        return _refusal(cli, "PREFLIGHT", "SERVICE_STATE_UNKNOWN",
+                        "could not determine whether an installed service/scheduled task supervises this app "
+                        "(the schtasks/systemctl probe did not answer); one would restart the old jar in the "
+                        "middle of the upgrade.",
+                        "Check by hand (schtasks /Query /TN npdev-<appId>, or systemctl status "
+                        "npdev-<appId>.service); if none is installed, re-run with --force.")
+    return None
+
+
+def _infer_model(args: argparse.Namespace, cli, app: _App, remaining: int) -> tuple[argparse.Namespace, dict | None]:
+    """The model/config the upgrade would generate from, inferred like `npdev run app`; else the one the app was
+    generated from."""
+    infer_args = _run_app_args(args, app.root, app.port, remaining)
+    failure = cli._infer_run_app_paths(infer_args)
+    if failure is not None:
+        fallback = app.record.get("modelPath")
+        if not getattr(args, "model", None) and fallback and Path(fallback).is_file() \
+                and (Path(fallback).parent / "config.json").is_file():
+            infer_args.model = fallback
+            infer_args.config = getattr(args, "config", None) or str(Path(fallback).parent / "config.json")
+        else:
+            return infer_args, failure
+    infer_args.output = str(app.root)
+    return infer_args, None
+
+
+def _validation_refusals(cli, model_path: Path) -> list[dict]:
+    """The diagnostics that stop an upgrade at VALIDATE; empty when the model passes."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="npdev-upgrade-validate-") as tmp:
+            report_path = Path(tmp) / "report.json"
+            cli.run_validate_semantic(model_path, report_path, quiet=True)
+            report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+    except Exception as exc:  # CliError or an unreadable report -- nothing was changed yet
+        return [_refusal(cli, "VALIDATE", "VALIDATION_UNAVAILABLE", f"could not validate the model: {exc}")]
+    if report.get("status") != "failed":
+        return []
+    errors = _first_errors(report)
+    retired = any(re.search(r"retired|alias|deprecated|legacy", f"{e.get('code', '')} {e.get('message', '')}", re.I)
+                  for e in errors)
+    refusals = [_refusal(cli, "VALIDATE", str(e.get("code") or "VALIDATION_ERROR"), str(e.get("message") or ""),
+                         e.get("suggestedFix")) for e in errors]
+    if retired:
+        refusals.append(_refusal(cli, "VALIDATE", "RETIRED_SYNTAX", "the model uses retired DSL syntax.",
+                                 f"npdev migrate dsl-2 --input {model_path} --write"))
+    # A failed report with no error row must still refuse.
+    return refusals or [_refusal(cli, "VALIDATE", "VALIDATION_ERROR", "the model did not pass validation.",
+                                 f"npdev validate {model_path}")]
+
+
+def _java_refusal(cli) -> dict | None:
+    if cli.java_launcher() is not None:
+        return None
+    return _refusal(cli, "BACKUP", "JAVA_NOT_FOUND", "No Java runtime was found (JAVA_HOME / PATH).",
+                    "Install a JDK 17+, or set JAVA_HOME. `npdev doctor` shows what is found.")
+
+
+def _db_backup_refusal(args: argparse.Namespace, cli, app: _App) -> dict | None:
+    """Fail BEFORE any build: a server database cannot be rolled back by this command."""
+    if app.is_embedded or app.is_memory or getattr(args, "skip_db_backup", False):
+        return None
+    script = app.root / "deploy" / "backup.sh"
+    if script.is_file() and shutil.which("bash") is not None:
+        return None
+    return _refusal(cli, "BACKUP", "NO_DB_BACKUP",
+                    f"engine {app.engine or 'unknown'} is a server database and there is no deploy/backup.sh "
+                    "(or no bash) to dump it with.",
+                    "back up the database yourself, then pass --skip-db-backup")
+
+
+# --------------------------------------------------------------------------------------------
+# --check: what the upgrade would do, without doing it
+# --------------------------------------------------------------------------------------------
+_COMPILED_MODEL = Path("npdev-generated") / "src" / "main" / "resources" / "npdev" / "compiled-model.json"
+
+
+def model_changes(old: dict, new: dict) -> dict:
+    """Concepts and fields added, removed or renamed (and fields whose type changed) between two COMPILED models.
+    Both sides are compiled, so packs and built-in concepts are on both and cancel out."""
+    def by_name(node: dict, key: str) -> dict:
+        return {item["name"]: item for item in (node.get(key) or []) if isinstance(item, dict) and item.get("name")}
+
+    def renames(before: dict, after: dict) -> dict:
+        return {name: item["renamedFrom"] for name, item in after.items()
+                if item.get("renamedFrom") in before and item.get("renamedFrom") not in after and name not in before}
+
+    before, after = by_name(old, "concepts"), by_name(new, "concepts")
+    renamed = renames(before, after)
+    out: dict = {
+        "addedConcepts": sorted(n for n in after if n not in before and n not in renamed),
+        "removedConcepts": sorted(n for n in before if n not in after and n not in renamed.values()),
+        "renamedConcepts": [{"from": old_name, "to": new_name} for new_name, old_name in sorted(renamed.items())],
+        "addedFields": [], "removedFields": [], "renamedFields": [], "retypedFields": [],
+    }
+    for name, concept in sorted(after.items()):
+        previous = before.get(renamed.get(name, name))
+        if previous is None:
+            continue
+        old_fields, new_fields = by_name(previous, "fields"), by_name(concept, "fields")
+        field_renames = renames(old_fields, new_fields)
+        out["addedFields"] += [f"{name}.{f}" for f in new_fields if f not in old_fields and f not in field_renames]
+        out["removedFields"] += [f"{name}.{f}" for f in old_fields
+                                 if f not in new_fields and f not in field_renames.values()]
+        out["renamedFields"] += [{"concept": name, "from": o, "to": n} for n, o in field_renames.items()]
+        for field_name, field in new_fields.items():
+            old_field = old_fields.get(field_renames.get(field_name, field_name))
+            if old_field is not None and old_field.get("dslType") != field.get("dslType"):
+                out["retypedFields"].append({"field": f"{name}.{field_name}",
+                                             "from": old_field.get("dslType"), "to": field.get("dslType")})
+    return out
+
+
+def compile_model(cli, model_path: Path, out_path: Path, timeout: int) -> bool:
+    """Write the COMPILED form of `model_path` to `out_path`, with the generator's own classifier comparing the model
+    to itself (the only compile-without-generating entry point). False when it cannot run or refuses."""
+    with tempfile.TemporaryDirectory(prefix="npdev-upgrade-compile-") as tmp:
+        resolved = cli._classifier_command(cli.repo_root(), [
+            "--current", str(model_path), "--baseline", str(model_path),
+            "--out", str(Path(tmp) / "classification.json"), "--emitCompiledModelTo", str(out_path)])
+        if resolved is None:
+            return False
+        command, cwd = resolved
+        try:
+            completed = subprocess.run(command, cwd=str(cwd), capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return completed.returncode == 0 and out_path.is_file()
+
+
+def _changes_against_running_build(cli, app: _App, model_path: Path, timeout: int) -> dict | None:
+    """None when the app has no compiled model to compare with, or the new model cannot be compiled here."""
+    current = app.root / _COMPILED_MODEL
+    if not current.is_file():
+        return None
+    with tempfile.TemporaryDirectory(prefix="npdev-upgrade-check-") as tmp:
+        candidate = Path(tmp) / "compiled-model.json"
+        if not compile_model(cli, model_path, candidate, timeout):
+            return None
+        try:
+            return model_changes(json.loads(current.read_text(encoding="utf-8")),
+                                 json.loads(candidate.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return None
+
+
+def check_app(args: argparse.Namespace, cli) -> dict:
+    """`npdev upgrade --app <dir> --check`: every refusal the upgrade would hit (all of them, not only the first),
+    the steps it would run and what changes against the running build. Writes nothing inside the app and never
+    stops it. `ok` is true when the upgrade would start."""
+    timeout = int(getattr(args, "timeout", None) or 900)
+    result: dict = {"check": True, "phase": "PREFLIGHT", "ok": False, "outcome": REFUSED, "diagnostics": []}
+    app, refusal = _probe(args, cli)
+    if app is None:
+        result["diagnostics"].append(refusal)
+        return result
+    stop_first = app.listening and bool(getattr(args, "stop", False))
+    blockers = [_running_refusal(cli, app) if app.listening and not stop_first else None,
+                _service_refusal(args, cli, app)]
+    infer_args, failure = _infer_model(args, cli, app, timeout)
+    model_path = None
+    changes = None
+    if failure is not None:
+        blockers.append(failure)
+    else:
+        model_path = Path(infer_args.model).expanduser().resolve()
+        validation = _validation_refusals(cli, model_path)
+        blockers += validation
+        if not validation:
+            changes = _changes_against_running_build(cli, app, model_path, timeout)
+    blockers += [_java_refusal(cli), _db_backup_refusal(args, cli, app)]
+    result["diagnostics"] = [b for b in blockers if b is not None]
+
+    if app.is_embedded:
+        data_backup = f"a copy of {app.data_root}"
+    elif app.is_memory:
+        data_backup = "none (the app keeps its data in memory)"
+    elif getattr(args, "skip_db_backup", False):
+        data_backup = "none (--skip-db-backup)"
+    else:
+        data_backup = "a database dump by deploy/backup.sh"
+    steps = [f"stop the app on port {app.port}"] if stop_first else []
+    steps += [
+        "back up the jar, npdev-generated/ and _ops/ to data/backups/pre-upgrade-<UTC>/; data: " + data_backup,
+        "regenerate and build in place (data/, logs/ and secrets/ are kept, everything else is rewritten)",
+        "run the schema-impact check of the new jar; a destructive change is "
+        + ("applied (--allow-destructive)" if getattr(args, "allow_destructive", False) else "refused"),
+        "boot it and check its health; on any failure restore the backup and boot the old jar",
+    ]
+    result.update(
+        app=str(app.root), engine=app.engine or None, port=app.port, running=app.listening,
+        model=str(model_path) if model_path else None, steps=steps, modelChanges=changes)
+    if changes is None:
+        result["note"] = ("the model could not be compared with the running build; the schema-impact check after "
+                          "the build still decides.")
+    else:
+        dropped = changes["removedConcepts"] + changes["removedFields"]
+        if dropped:
+            result["note"] = ("the new model no longer has " + ", ".join(dropped) + "; their data would be dropped, "
+                              "which needs --allow-destructive.")
+    if not result["diagnostics"]:
+        result.update(ok=True, outcome=WOULD_UPGRADE)
+    return result
+
+
 def upgrade_app(args: argparse.Namespace, cli) -> dict:
     started = time.monotonic()
     timeout = int(getattr(args, "timeout", None) or 900)
@@ -293,101 +546,47 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
     result: dict = {"phase": "PREFLIGHT", "ok": False, "outcome": REFUSED, "backupDir": None,
                     "diagnostics": [], "baseUrl": None}
 
-    def refuse(code: str, message: str, fix: str | None = None, phase: str | None = None) -> dict:
-        result["phase"] = phase or result["phase"]
-        result["diagnostics"].append(cli._diag(result["phase"], code, message, suggested_fix=fix))
+    def refuse(*diagnostics: dict) -> dict:
+        result["diagnostics"] += list(diagnostics)
+        result["phase"] = diagnostics[-1].get("phase") or result["phase"]
         return result
 
     # ---- PREFLIGHT ---------------------------------------------------------------------------
-    app_input = Path(args.app).expanduser().resolve()
-    record = cli.npdev_monitor.probe_app(app_input, include_info=False)
-    if not record.get("isAppRoot"):
-        return refuse("NOT_AN_APP", record.get("detail") or f"not a generated NPDev app: {app_input}",
-                      "Point --app at the generated app directory (the one holding _ops/).")
-    app_root = Path(record.get("finalAppRoot") or app_input)
-    port = getattr(args, "port", None) or record.get("port") or 8080
-    engine = str(record.get("engine") or "")
-    is_embedded = engine.upper().startswith("H2")
-    is_memory = engine.lower() == "inmemory"
-    data_root = Path(record["dataRoot"]) if (is_embedded and record.get("dataRoot")) else app_root / "data"
+    app, refusal = _probe(args, cli)
+    if app is None:
+        return refuse(refusal)
+    app_root, port, engine = app.root, app.port, app.engine
+    is_embedded, is_memory, data_root = app.is_embedded, app.is_memory, app.data_root
 
-    listening = bool(record.get("listening")) or cli._is_port_in_use(int(port))
-    if listening:
+    if app.listening:
         if not getattr(args, "stop", False):
-            return refuse("APP_RUNNING",
-                          f"the app is running (something is listening on port {port}); a file copy of "
-                          "its data is only consistent while it is stopped.",
-                          f"Stop it first ({npdev_monitor.ops_script_hint('Stop-App.ps1')}), or pass --stop to let upgrade do it.")
-        if not _stop_app(cli, app_root, record):
-            return refuse("STOP_FAILED", f"could not stop the app on port {port} with its _ops stop script.",
-                          "Stop it manually, then re-run.")
-    service = service_state(str(record.get("name") or ""), cli._is_windows_platform())
-    if service == "yes":
-        return refuse("SERVICE_INSTALLED",
-                      "an installed service/scheduled task supervises this app and would restart the old "
-                      "jar in the middle of the upgrade.",
-                      "Stop the service first (_ops/Uninstall-Service.ps1 or uninstall-service.sh), upgrade, "
-                      "then install it again.")
-    if service == "unknown" and not getattr(args, "force", False):
-        return refuse("SERVICE_STATE_UNKNOWN",
-                      "could not determine whether an installed service/scheduled task supervises this app "
-                      "(the schtasks/systemctl probe did not answer); one would restart the old jar in the "
-                      "middle of the upgrade.",
-                      "Check by hand (schtasks /Query /TN npdev-<appId>, or systemctl status "
-                      "npdev-<appId>.service); if none is installed, re-run with --force.")
+            return refuse(_running_refusal(cli, app))
+        if not _stop_app(cli, app_root, app.record):
+            return refuse(_refusal(cli, "PREFLIGHT", "STOP_FAILED",
+                                   f"could not stop the app on port {port} with its _ops stop script.",
+                                   "Stop it manually, then re-run."))
+    refusal = _service_refusal(args, cli, app)
+    if refusal is not None:
+        return refuse(refusal)
 
-    infer_args = _run_app_args(args, app_root, int(port), remaining())
-    failure = cli._infer_run_app_paths(infer_args)
+    infer_args, failure = _infer_model(args, cli, app, remaining())
     if failure is not None:
-        fallback = record.get("modelPath")
-        if not getattr(args, "model", None) and fallback and Path(fallback).is_file() \
-                and (Path(fallback).parent / "config.json").is_file():
-            infer_args.model = fallback
-            infer_args.config = getattr(args, "config", None) or str(Path(fallback).parent / "config.json")
-            infer_args.output = str(app_root)
-        else:
-            result["diagnostics"].append(failure)
-            return result
-    infer_args.output = str(app_root)
+        result["diagnostics"].append(failure)
+        return result
     model_path = Path(infer_args.model).expanduser().resolve()
 
     # ---- VALIDATE ----------------------------------------------------------------------------
     result["phase"] = "VALIDATE"
-    try:
-        with tempfile.TemporaryDirectory(prefix="npdev-upgrade-validate-") as tmp:
-            report_path = Path(tmp) / "report.json"
-            cli.run_validate_semantic(model_path, report_path, quiet=True)
-            report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
-    except Exception as exc:  # CliError or an unreadable report -- nothing was changed yet
-        return refuse("VALIDATION_UNAVAILABLE", f"could not validate the model: {exc}", None)
-    if report.get("status") == "failed":
-        errors = _first_errors(report)
-        retired = any(re.search(r"retired|alias|deprecated|legacy", f"{e.get('code', '')} {e.get('message', '')}", re.I)
-                      for e in errors)
-        for e in errors:
-            result["diagnostics"].append(cli._diag(
-                "VALIDATE", str(e.get("code") or "VALIDATION_ERROR"), str(e.get("message") or ""),
-                suggested_fix=e.get("suggestedFix")))
-        if retired:
-            result["diagnostics"].append(cli._diag(
-                "VALIDATE", "RETIRED_SYNTAX", "the model uses retired DSL syntax.",
-                suggested_fix=f"npdev migrate dsl-2 --input {model_path} --write"))
-        return result  # nothing was changed yet, so there is nothing to roll back
+    refusals = _validation_refusals(cli, model_path)
+    if refusals:
+        return refuse(*refusals)  # nothing was changed yet, so there is nothing to roll back
 
     # ---- BACKUP ------------------------------------------------------------------------------
     result["phase"] = "BACKUP"
     java = cli.java_launcher()
-    if java is None:
-        return refuse("JAVA_NOT_FOUND", "No Java runtime was found (JAVA_HOME / PATH).",
-                      "Install a JDK 17+, or set JAVA_HOME. `npdev doctor` shows what is found.")
-    if not is_embedded and not is_memory and not getattr(args, "skip_db_backup", False):
-        # Fail BEFORE any build: a server database cannot be rolled back by this command.
-        script = app_root / "deploy" / "backup.sh"
-        if not script.is_file() or shutil.which("bash") is None:
-            return refuse("NO_DB_BACKUP",
-                          f"engine {engine or 'unknown'} is a server database and there is no deploy/backup.sh "
-                          "(or no bash) to dump it with.",
-                          "back up the database yourself, then pass --skip-db-backup")
+    refusal = _java_refusal(cli) or _db_backup_refusal(args, cli, app)
+    if refusal is not None:
+        return refuse(refusal)
     dest = backup_dir_for(app_root)
     dest.mkdir(parents=True, exist_ok=True)
     result["backupDir"] = str(dest)
@@ -398,10 +597,11 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
     elif not is_memory and not getattr(args, "skip_db_backup", False):
         completed = backup_server_data(app_root)
         if completed is None or completed.returncode != 0:
-            return refuse("DB_BACKUP_FAILED",
-                          "deploy/backup.sh failed: " + ((completed.stderr or "")[-300:] if completed else "not runnable"),
-                          "Fix the backup (is the compose database up?), or pass --skip-db-backup after "
-                          "backing the database up yourself.")
+            return refuse(_refusal(
+                cli, "BACKUP", "DB_BACKUP_FAILED",
+                "deploy/backup.sh failed: " + ((completed.stderr or "")[-300:] if completed else "not runnable"),
+                "Fix the backup (is the compose database up?), or pass --skip-db-backup after "
+                "backing the database up yourself."))
         server_dump = _copy_server_dump(app_root, dest, completed)
     if old_jar is None:
         result["diagnostics"].append(cli._diag(

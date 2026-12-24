@@ -60,14 +60,15 @@ import java.util.function.Function;
  * mode) carry an explicit {@code /api/hooks/} exemption for exactly this reason -- without it, a
  * third party with no NPDev credential would be rejected before this controller ever ran.
  *
- * <p><b>HMAC verification, R6.1's exact posture reused.</b> {@code HmacSHA256} over the raw request
- * body bytes, hex-encoded, presented as {@code X-Npdev-Webhook-Signature: sha256=<hex>} -- the same
- * algorithm, encoding, and header name {@code com.npdev.adapters.webhook.http.HttpWebhookCapabilityAdapter}
- * (R6.1, {@code ledger/items/RUN-14.yml}) already sends on the outbound side, so a caller round-
- * tripping through both halves of this pair sees one convention, not two. The comparison is
- * {@link java.security.MessageDigest#isEqual(byte[], byte[])}, which the JDK documents as constant-time
- * specifically to defeat timing attacks -- never a short-circuiting {@code String.equals} /
- * {@code Arrays.equals} on the raw bytes.
+ * <p><b>HMAC verification, R6.1's exact posture reused.</b> {@code HmacSHA256}, hex-encoded, presented as
+ * {@code X-Npdev-Webhook-Signature: t=<unix>,v1=<hex>} over {@code <t>.<delivery id>.<raw body>} with the id
+ * in {@code X-Npdev-Webhook-Delivery} -- exactly what
+ * {@code com.npdev.adapters.webhook.http.HttpWebhookCapabilityAdapter} sends on the outbound side, so a caller
+ * round-tripping through both halves of this pair sees one convention, not two. A {@code t} more than 300 s
+ * away from now, past or future, is 401 {@code WEBHOOK_SIGNATURE_EXPIRED}, so a captured request cannot be
+ * replayed later. The comparison is {@link java.security.MessageDigest#isEqual(byte[], byte[])}, which the
+ * JDK documents as constant-time specifically to defeat timing attacks -- never a short-circuiting
+ * {@code String.equals} / {@code Arrays.equals} on the raw bytes.
  *
  * <p><b>Fail-closed, same as R6.1's egress guard.</b> No configured webhook for {@code source} is a
  * 404 naming the source (nothing to verify against). A webhook whose {@code hmacSecretEnvVar} does
@@ -93,13 +94,15 @@ import java.util.function.Function;
  * crypto lives in {@link InboundSignatureVerifier} and always runs over the raw bytes read once
  * below.
  *
- * <p><b>Replay de-dupe (INT-6).</b> When the door declares {@code idempotencyKey} (a body dot-path or
- * {@code $header.<Name>}), a delivery whose key was already processed SUCCESSFULLY is acknowledged
- * with 200 {@code {ok:true,duplicate:true}} and nothing is published or started. The key is recorded
- * only after the event/flow succeeded, so a provider retry of a failed first attempt still runs.
+ * <p><b>Replay de-dupe (INT-6).</b> A delivery whose key was already processed SUCCESSFULLY is acknowledged
+ * with 200 {@code {ok:true,duplicate:true}} and nothing is published or started. The key is what the door's
+ * {@code idempotencyKey} names (a body dot-path or {@code $header.<Name>}); an {@code npdev}-scheme door that
+ * declares none uses {@code $header.X-Npdev-Webhook-Delivery}, an id the signature covers. The key is
+ * recorded only after the event/flow succeeded, so a provider retry of a failed first attempt still runs.
  * Two concurrent deliveries of the same key can both pass the check (the store has no atomic
  * claim); providers retry sequentially after a failure, so this is the accepted residual window.
- * A door without {@code idempotencyKey} has no replay protection beyond the stripe timestamp window.
+ * A door of another scheme without {@code idempotencyKey} has no replay protection beyond the stripe
+ * timestamp window.
  *
  * <p><b>Event + flow (INT-6).</b> {@code eventName} is appended to the {@link EventStore} (which
  * resumes a parked {@code awaitEvent}) AND published on the {@link EventBus} so orchestration rules
@@ -291,8 +294,13 @@ public class WebhookInboundController {
         }
 
         String homeTenant = DefaultTenant.id();
-        String idempotencyKey = InboundWebhookSupport.resolveIdempotencyKey(
-                webhook.idempotencyKey(), body, httpRequest::getHeader);
+        // An npdev delivery names itself with a signed id that is the same on every retry, so a door that
+        // declares no key of its own still runs each delivery once.
+        String keySpec = webhook.idempotencyKey();
+        if ((keySpec == null || keySpec.isBlank()) && InboundSignatureVerifier.SCHEME_NPDEV.equals(scheme)) {
+            keySpec = "$header." + InboundSignatureVerifier.NPDEV_DELIVERY_HEADER;
+        }
+        String idempotencyKey = InboundWebhookSupport.resolveIdempotencyKey(keySpec, body, httpRequest::getHeader);
         if (idempotencyKey != null) {
             if (idempotencyKey.length() > InboundWebhookSupport.MAX_IDEMPOTENCY_KEY_LENGTH) {
                 return failure(HttpStatus.BAD_REQUEST, "WEBHOOK_IDEMPOTENCY_KEY_INVALID",

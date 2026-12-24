@@ -65,6 +65,7 @@
   "users.err.usernameTaken": "Já existe um usuário com esse e-mail.",
   "users.err.invalidEmail": "Informe um e-mail válido.",
   "users.err.alreadySignedIn": "Esta pessoa já acessou o sistema. Ela pode redefinir a senha pela tela de entrada.",
+  "users.err.noPendingInvitation": "Não há convite pendente para esta conta. A pessoa pode redefinir a senha pela tela de entrada.",
   "users.err.accountInactive": "Reative a conta primeiro.",
   "users.err.twoStepUnavailable": "A verificação em duas etapas não está disponível neste aplicativo.",
   "users.err.unavailable": "O gerenciamento de usuários não está disponível neste aplicativo.",

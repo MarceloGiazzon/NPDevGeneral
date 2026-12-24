@@ -6,6 +6,7 @@ import com.finalexec.auth.mfa.MfaSecretCodec;
 import com.finalexec.auth.mfa.MfaStore;
 import com.finalexec.auth.mfa.Totp;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
+import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -139,6 +140,39 @@ class LoginControllerTest {
 
         assertEquals(200, response.getStatusCode().value());
         assertNotNull(response.getBody().get("token"));
+    }
+
+    /**
+     * An identity pack without device sessions used to leave a password sign-in with no trace at all, so the
+     * account looked like a pending invitation and another administrator could get a password-setting link for it.
+     */
+    @Test
+    void aPasswordSignInIsRecordedEvenWhenThePackHasNoSessions() throws Exception {
+        createFreshSchema();
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("ALTER TABLE identity_users ADD COLUMN last_login_at TIMESTAMP");
+        }
+        Map<String, CompiledConcept> concepts = new LinkedHashMap<>(identityModel().getConcepts().stream()
+                .collect(java.util.stream.Collectors.toMap(c -> "identity::" + c.getName(), c -> c)));
+        concepts.put("identity::User", new CompiledConcept("User", "User", "identity_users",
+                List.of(new CompiledField("lastLoginAt", "datetime", "java.time.Instant", false, false, false))));
+        LoginController controller = new LoginController(
+                dataSource, new ObjectMapper(), new DefaultResourceLoader(),
+                new CompiledModel("test", "1.0.0", concepts),
+                "usuarios", "user_id", "senha_hash",
+                "classpath:npdev/security/test-jwt-private.pem",
+                "https://issuer.npdev.test", "npdev-runtime-beta", 28800L
+        );
+
+        var response = controller.login(
+                new LoginController.LoginRequest("ada", "correct-horse", TENANT), null);
+
+        assertEquals(200, response.getStatusCode().value());
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
+             java.sql.ResultSet rs = s.executeQuery("SELECT last_login_at FROM identity_users")) {
+            assertTrue(rs.next());
+            assertNotNull(rs.getTimestamp(1), "a password sign-in must leave a trace on the account");
+        }
     }
 
     @Test

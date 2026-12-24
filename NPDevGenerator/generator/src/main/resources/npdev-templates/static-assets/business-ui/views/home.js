@@ -319,6 +319,11 @@
       return node;
     }
 
+    // A tile's count in the person's region (12.500 in pt-BR); grouped from 10 000 up, like the grid.
+    function countText(count) {
+      return Number(count).toLocaleString(NPDevI18n.tag ? NPDevI18n.tag() : undefined, { useGrouping: Math.abs(count) >= 10000 });
+    }
+
     function block(titleId, title, className) {
       var section = element("section", "np-home-block " + className);
       section.setAttribute("aria-labelledby", titleId);
@@ -336,7 +341,7 @@
       if (tile.kind === "concept") {
         var value = element("span", "widget-value");
         if (tile.state === "ready") {
-          value.textContent = String(tile.count);
+          value.textContent = countText(tile.count);
         } else {
           value.className += " is-muted";
           value.textContent = "—";

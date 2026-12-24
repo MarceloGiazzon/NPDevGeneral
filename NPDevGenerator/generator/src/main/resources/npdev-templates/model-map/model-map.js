@@ -62,6 +62,11 @@
   const txt = (o, fallback) => (o.labels && Object.keys(o.labels).length ? NPDevI18n.pick(o.labels, o.label || fallback) : (o.label || fallback));
   const packName = id =>(id === '' ? NPDevI18n.t('modelmap.pack.app', 'This app') : id);
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.opacity = 0; }, 4200); }
+  // the day a shared view was saved, in the visitor's region
+  function sharedViewDate(iso) {
+    const at = new Date(iso || '');
+    return isNaN(at.getTime()) ? '' : at.toLocaleDateString(NPDevI18n.tag ? NPDevI18n.tag() : undefined);
+  }
   function fatal(msg) { const f = $('fatal'); f.textContent = msg; f.style.display = 'flex'; }
   function storageGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
   function storageSet(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* blocked storage: the page still works */ } }
@@ -1034,7 +1039,7 @@
     buildTree(); syncTree();
     await autoLayout(false);
     if (restored) applyFile(restored, NPDevI18n.t('modelmap.toast.restored', 'Your last arrangement was restored'));
-    else if (BAKED) applyFile(BAKED, NPDevI18n.t('modelmap.toast.sharedView', 'Shared view of {date}', { date: String(BAKED.savedAt || '').slice(0, 10) })); // eslint-disable-line no-undef
+    else if (BAKED) applyFile(BAKED, NPDevI18n.t('modelmap.toast.sharedView', 'Shared view of {date}', { date: sharedViewDate(BAKED.savedAt) })); // eslint-disable-line no-undef
     if (!standalone) {
       $('viewsBox').hidden = false;
       await refreshViews();

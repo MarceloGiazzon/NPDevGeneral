@@ -50,6 +50,93 @@ public final class DockerDeploymentEmitter {
      *  can turn it into a real line break inside a string literal. */
     private static final String NEWLINE = String.valueOf((char) 10);
 
+    /**
+     * App settings both compose files hand from .env to the app: a value there reaches the container only if it is
+     * listed under {@code environment:}. Defaults are application.properties' own; a number or a boolean needs a real
+     * one, because an empty string does not parse. Settings with no fixed name (generic OpenID Connect providers are
+     * named per provider) go in the optional {@code .env.app} ({@link #APP_ENV_FILE}).
+     */
+    private static final String APP_SETTINGS_ENV = """
+            # Social sign-in: blank leaves the provider off; blank allowed domains = any.
+            NPDEV_OAUTH_GOOGLE_CLIENT_ID: ${NPDEV_OAUTH_GOOGLE_CLIENT_ID:-}
+            NPDEV_OAUTH_GOOGLE_CLIENT_SECRET: ${NPDEV_OAUTH_GOOGLE_CLIENT_SECRET:-}
+            NPDEV_OAUTH_GITHUB_CLIENT_ID: ${NPDEV_OAUTH_GITHUB_CLIENT_ID:-}
+            NPDEV_OAUTH_GITHUB_CLIENT_SECRET: ${NPDEV_OAUTH_GITHUB_CLIENT_SECRET:-}
+            NPDEV_AUTH_OAUTH_GOOGLE_ALLOWED_DOMAINS: ${NPDEV_AUTH_OAUTH_GOOGLE_ALLOWED_DOMAINS:-}
+            NPDEV_AUTH_OAUTH_GITHUB_ALLOWED_DOMAINS: ${NPDEV_AUTH_OAUTH_GITHUB_ALLOWED_DOMAINS:-}
+            NPDEV_AUTH_OAUTH_SIGNUP_ENABLED: ${NPDEV_AUTH_OAUTH_SIGNUP_ENABLED:-true}
+            # Public self-signup by e-mail (needs the mail capability).
+            NPDEV_AUTH_SIGNUP_ENABLED: ${NPDEV_AUTH_SIGNUP_ENABLED:-false}
+            NPDEV_AUTH_SIGNUP_DEFAULT_ROLES: ${NPDEV_AUTH_SIGNUP_DEFAULT_ROLES:-USER}
+            NPDEV_AUTH_SIGNUP_ALLOWED_DOMAINS: ${NPDEV_AUTH_SIGNUP_ALLOWED_DOMAINS:-}
+            NPDEV_AUTH_PASSWORD_MIN_LENGTH: ${NPDEV_AUTH_PASSWORD_MIN_LENGTH:-8}
+            NPDEV_AUTH_INVITE_EXPIRY_HOURS: ${NPDEV_AUTH_INVITE_EXPIRY_HOURS:-168}
+            # PDF signing: a blank password falls back to secrets/signature/certificate.pass.
+            NPDEV_SIGNATURE_PASSWORD: ${NPDEV_SIGNATURE_PASSWORD:-}
+            NPDEV_SIGNATURE_REVOCATION: ${NPDEV_SIGNATURE_REVOCATION:-soft}
+            NPDEV_SIGNATURE_TIMESTAMP_URL: ${NPDEV_SIGNATURE_TIMESTAMP_URL:-}
+            NPDEV_SIGNATURE_PDF: ${NPDEV_SIGNATURE_PDF:-pades}
+            """;
+
+    /** The app service's optional extra settings file. {@code .env.*} is already kept out of Git and of the image. */
+    private static final String APP_ENV_FILE = """
+            # Optional: any setting not listed under environment: (one listed there is ignored here). Docker Compose 2.24+.
+            env_file:
+              - path: .env.app
+                required: false
+            """;
+
+    /**
+     * Fills the two markers of a compose template, each block indented as its marker line is: the two compose text
+     * blocks do not have the same left margin, so a block cannot carry an indentation of its own.
+     */
+    private static String withAppSettings(String compose) {
+        return splice(splice(compose, "__APP_ENV_FILE__", APP_ENV_FILE), "__APP_SETTINGS_ENV__", APP_SETTINGS_ENV);
+    }
+
+    private static String splice(String compose, String marker, String block) {
+        int at = compose.indexOf(marker);
+        int lineStart = compose.lastIndexOf(NEWLINE, at) + 1;
+        return compose.substring(0, lineStart)
+                + block.indent(at - lineStart).stripTrailing()
+                + compose.substring(at + marker.length());
+    }
+
+    /** The commented form of {@link #APP_SETTINGS_ENV} for both {@code .env.example} files. */
+    private static final String APP_SETTINGS_ENV_EXAMPLE = """
+
+            # Social sign-in (Google, GitHub): set both lines of a provider; blank = off. Allowed domains: a comma
+            # list of e-mail domains (blank = any).
+            # NPDEV_OAUTH_GOOGLE_CLIENT_ID=
+            # NPDEV_OAUTH_GOOGLE_CLIENT_SECRET=
+            # NPDEV_OAUTH_GITHUB_CLIENT_ID=
+            # NPDEV_OAUTH_GITHUB_CLIENT_SECRET=
+            # NPDEV_AUTH_OAUTH_GOOGLE_ALLOWED_DOMAINS=
+            # NPDEV_AUTH_OAUTH_GITHUB_ALLOWED_DOMAINS=
+            # false = a provider sign-in works only for people who already have an account.
+            # NPDEV_AUTH_OAUTH_SIGNUP_ENABLED=true
+            # Public self-signup by e-mail (needs the mail capability).
+            # NPDEV_AUTH_SIGNUP_ENABLED=false
+            # NPDEV_AUTH_SIGNUP_DEFAULT_ROLES=USER
+            # NPDEV_AUTH_SIGNUP_ALLOWED_DOMAINS=
+            # NPDEV_AUTH_PASSWORD_MIN_LENGTH=8
+            # NPDEV_AUTH_INVITE_EXPIRY_HOURS=168
+            # PDF signing: a blank password falls back to secrets/signature/certificate.pass.
+            # NPDEV_SIGNATURE_PASSWORD=
+            # NPDEV_SIGNATURE_REVOCATION=soft
+            # NPDEV_SIGNATURE_TIMESTAMP_URL=
+            # NPDEV_SIGNATURE_PDF=pades
+            # Real mail servers: STARTTLS is used whenever the server offers it.
+            # NPDEV_MAIL_SMTP_STARTTLS=true
+
+            # Any other setting goes in a .env.app file next to this one (optional, Docker Compose 2.24+).
+            # Generic OpenID Connect providers are set there, for one:
+            #   NPDEV_AUTH_OIDC_PROVIDERS=kc
+            #   NPDEV_AUTH_OIDC_KC_ISSUER=https://idp.example.com/realms/main
+            #   NPDEV_AUTH_OIDC_KC_CLIENT_ID=my-app
+            #   NPDEV_AUTH_OIDC_KC_CLIENT_SECRET=
+            """;
+
     public void emit(JsonNode config, Path finalAppRoot, GeneratedDatabasePlan plan) throws Exception {
         if (finalAppRoot == null) {
             return;
@@ -88,7 +175,8 @@ public final class DockerDeploymentEmitter {
         // pre-built image. The plain Dockerfile above stays the default -- building outside Docker
         // is faster and matches every other NPDev build step.
         write(root.resolve("Dockerfile.build"), dockerfileSelfBuilding(jarName, serverPort, readAppJavaVersion(root)));
-        String compose = serverEngine ? dockerComposeServer(appId, serverPort, profile) : dockerComposeStandalone(appId, serverPort);
+        String compose = withAppSettings(
+                serverEngine ? dockerComposeServer(appId, serverPort, profile) : dockerComposeStandalone(appId, serverPort));
         // R9.9/R9.10: both the scheduled-backup profile (server-engine apps only -- there is no
         // `database` service to back up on a standalone/embedded engine) and the observability
         // profile (every engine -- it only scrapes the `app` service) are spliced into the base
@@ -373,6 +461,7 @@ public final class DockerDeploymentEmitter {
                     depends_on:
                       database:
                         condition: service_healthy
+                    __APP_ENV_FILE__
                     environment:
                       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod,postgres}
                       # StartupValidator requires this whenever the 'postgres' Spring profile is
@@ -441,7 +530,8 @@ public final class DockerDeploymentEmitter {
                       NPDEV_MAIL_SMTP_USERNAME: ${NPDEV_MAIL_SMTP_USERNAME:-}
                       NPDEV_MAIL_SMTP_PASSWORD: ${NPDEV_MAIL_SMTP_PASSWORD:-}
                       NPDEV_MAIL_SMTP_FROM: ${NPDEV_MAIL_SMTP_FROM:-no-reply@example.com}
-                      NPDEV_MAIL_SMTP_STARTTLS: ${NPDEV_MAIL_SMTP_STARTTLS:-false}
+                      NPDEV_MAIL_SMTP_STARTTLS: ${NPDEV_MAIL_SMTP_STARTTLS:-true}
+                      __APP_SETTINGS_ENV__
                       # D3: writes SUPER_USER_KEY.txt to the bind-mounted ./secrets below (a host-visible
                       # file) instead of a named volume, which only docker compose exec can read.
                       NPDEV_SUPERUSER_KEYFILEDIR: /app/secrets
@@ -451,11 +541,11 @@ public final class DockerDeploymentEmitter {
                       # One volume per directory the app writes, never one over /app: app.jar and npdev-generated/
                       # live there, and a named volume is filled from the image only while it is empty, so it
                       # would keep running the FIRST jar after every redeploy.
-                      # data/: imports, saved model-map views, backups; data/files: uploaded files.
+                      # data/: imports, saved model-map views, backups, snapshots taken before a column drop; data/files: uploaded files.
                       - app-data-dir:/app/data
                       - npdev-files:/app/data/files
                       - app-logs:/app/logs
-                      # runtime-data/: governance and publication records, snapshots taken before a column drop.
+                      # runtime-data/: governance and publication records.
                       - app-runtime-data:/app/runtime-data
                       - app-ai-packs:/app/npdev-external-ai-packs
                       # The Super User key has no config-file/env-var equivalent -- SuperUserBootstrapper
@@ -675,6 +765,7 @@ public final class DockerDeploymentEmitter {
                 services:
                   app:
                     build: .
+                    __APP_ENV_FILE__
                     environment:
                       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
                       NPDEV_AUTH_MODE: ${NPDEV_AUTH_MODE:-apikey}
@@ -714,7 +805,8 @@ public final class DockerDeploymentEmitter {
                       NPDEV_MAIL_SMTP_USERNAME: ${NPDEV_MAIL_SMTP_USERNAME:-}
                       NPDEV_MAIL_SMTP_PASSWORD: ${NPDEV_MAIL_SMTP_PASSWORD:-}
                       NPDEV_MAIL_SMTP_FROM: ${NPDEV_MAIL_SMTP_FROM:-no-reply@example.com}
-                      NPDEV_MAIL_SMTP_STARTTLS: ${NPDEV_MAIL_SMTP_STARTTLS:-false}
+                      NPDEV_MAIL_SMTP_STARTTLS: ${NPDEV_MAIL_SMTP_STARTTLS:-true}
+                      __APP_SETTINGS_ENV__
                       # D3: writes SUPER_USER_KEY.txt to the bind-mounted ./secrets below (a host-visible
                       # file) instead of a named volume, which only docker compose exec can read.
                       NPDEV_SUPERUSER_KEYFILEDIR: /app/secrets
@@ -724,11 +816,11 @@ public final class DockerDeploymentEmitter {
                       # One volume per directory the app writes, never one over /app: app.jar and npdev-generated/
                       # live there, and a named volume is filled from the image only while it is empty, so it
                       # would keep running the FIRST jar after every redeploy.
-                      # data/: the embedded database, imports, saved model-map views, backups; data/files: uploads.
+                      # data/: the embedded database, imports, saved model-map views, backups, snapshots taken before a column drop; data/files: uploads.
                       - app-data-dir:/app/data
                       - npdev-files:/app/data/files
                       - app-logs:/app/logs
-                      # runtime-data/: governance and publication records, snapshots taken before a column drop.
+                      # runtime-data/: governance and publication records.
                       - app-runtime-data:/app/runtime-data
                       - app-ai-packs:/app/npdev-external-ai-packs
                       # The Super User key has no config-file/env-var equivalent -- SuperUserBootstrapper
@@ -877,7 +969,7 @@ public final class DockerDeploymentEmitter {
                 # NPDEV_MAIL_SMTP_HOST=mailhog
                 # NPDEV_MAIL_SMTP_PORT=1025
                 # NPDEV_MAIL_SMTP_FROM=no-reply@example.com
-                """;
+                """ + APP_SETTINGS_ENV_EXAMPLE;
     }
 
     /**
@@ -982,7 +1074,7 @@ public final class DockerDeploymentEmitter {
                 # NPDEV_MAIL_SMTP_HOST=mailhog
                 # NPDEV_MAIL_SMTP_PORT=1025
                 # NPDEV_MAIL_SMTP_FROM=no-reply@example.com
-                """.formatted(profile.guiLabel(), dbName, quirkNotes(profile));
+                """.formatted(profile.guiLabel(), dbName, quirkNotes(profile)) + APP_SETTINGS_ENV_EXAMPLE;
     }
 
     private static String caddyfile(int serverPort) {
@@ -1904,7 +1996,9 @@ public final class DockerDeploymentEmitter {
                 build/test-results/
                 build/tmp/
                 .env
+                .env.*
                 secrets/
+                data/
                 """;
     }
 

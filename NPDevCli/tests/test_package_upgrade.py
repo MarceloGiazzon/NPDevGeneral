@@ -298,6 +298,70 @@ class RunUpgradeUnitTest(unittest.TestCase):
             self.assertEqual(0, code, out.getvalue())
             self.assertTrue((target / "build" / "libs" / "FinalExec-1.0.0.jar").is_file())
 
+    def _installed(self, tmp_path: Path) -> Path:
+        package = self._package(tmp_path, jar_content=b"v1")
+        target = tmp_path / "installed"
+        with redirect_stdout(io.StringIO()):
+            npdev_cli.run_upgrade(argparse.Namespace(package=str(package), target=str(target), force=False))
+        return target
+
+    def test_check_writes_nothing_and_names_what_would_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            target = self._installed(tmp_path)
+            package_v2 = self._package(tmp_path, jar_name="FinalExec-2.0.0.jar", jar_content=b"v2")
+            before = npdev_cli._hash_tree(target)
+            with redirect_stdout(io.StringIO()) as out:
+                code = npdev_cli.main(["upgrade", "--package", str(package_v2), "--target", str(target), "--check"])
+            report = json.loads(out.getvalue())
+            self.assertEqual(0, code, out.getvalue())
+            self.assertEqual(before, npdev_cli._hash_tree(target))
+            self.assertTrue(report["check"])
+            self.assertFalse(report["freshInstall"])
+            self.assertEqual(["FinalExec-1.0.0.jar"], report["removedJars"])
+            self.assertEqual("FinalExec-2.0.0.jar", report["installedJar"])
+            self.assertIn("Start-App.ps1", report["updatedOpsScripts"])
+            self.assertFalse(report["wroteFreshDbPlan"])
+
+    def test_check_on_a_new_target_creates_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            package = self._package(tmp_path, jar_content=b"v1")
+            target = tmp_path / "not-there"
+            with redirect_stdout(io.StringIO()) as out:
+                code = npdev_cli.run_upgrade(argparse.Namespace(
+                    package=str(package), target=str(target), force=False, check=True))
+            self.assertEqual(0, code, out.getvalue())
+            self.assertTrue(json.loads(out.getvalue())["freshInstall"])
+            self.assertFalse(target.exists())
+
+    def test_check_reports_a_running_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            target = self._installed(tmp_path)
+            package_v2 = self._package(tmp_path, jar_content=b"v2")
+            record = {"isAppRoot": True, "finalAppRoot": str(target), "opsDir": str(target / "_ops"),
+                      "listening": True, "pid": 12345, "port": 8317}
+            with mock.patch.object(npdev_cli.npdev_monitor, "probe_app", return_value=record), \
+                    redirect_stdout(io.StringIO()) as out:
+                code = npdev_cli.run_upgrade(argparse.Namespace(
+                    package=str(package_v2), target=str(target), force=False, check=True))
+            report = json.loads(out.getvalue())
+            self.assertEqual(2, code)
+            self.assertFalse(report["ok"])
+            self.assertEqual(["APP_RUNNING"], [d["code"] for d in report["diagnostics"]])
+
+    def test_a_package_without_a_jar_leaves_the_installed_jar_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            target = self._installed(tmp_path)
+            broken = self._package(tmp_path, jar_content=b"v2")
+            for jar in (broken / "app" / "build" / "libs").glob("*.jar"):
+                jar.unlink()
+            with self.assertRaises(npdev_cli.CliError):
+                npdev_cli.run_upgrade(argparse.Namespace(package=str(broken), target=str(target), force=False))
+            self.assertEqual(b"v1", (target / "build" / "libs" / "FinalExec-1.0.0.jar").read_bytes())
+
     def test_package_without_manifest_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             not_a_package = Path(tmp) / "junk"

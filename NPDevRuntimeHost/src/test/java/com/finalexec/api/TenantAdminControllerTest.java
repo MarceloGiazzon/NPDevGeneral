@@ -21,8 +21,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Who may manage tenants: an ADMIN belongs to one tenant, so creating, suspending or reconfiguring a
- * tenant is SUPERUSER only. Listing stays open to ADMIN.
+ * Who may manage tenants: an ADMIN belongs to one tenant, so creating, suspending, reconfiguring and
+ * even listing tenants is SUPERUSER only.
  */
 class TenantAdminControllerTest {
 
@@ -70,8 +70,18 @@ class TenantAdminControllerTest {
     }
 
     @Test
-    void aTenantAdminCanStillList() {
+    void aTenantAdminCannotListTheOtherTenants() {
         authenticateAs("ADMIN");
+
+        ResponseStatusException refused =
+                assertThrows(ResponseStatusException.class, () -> controller.list(request));
+        assertEquals(HttpStatus.FORBIDDEN, refused.getStatusCode());
+        verifyNoInteractions(tenants);
+    }
+
+    @Test
+    void aSuperUserCanList() {
+        authenticateAs("SUPERUSER");
 
         assertDoesNotThrow(() -> controller.list(request));
         verify(tenants).list();

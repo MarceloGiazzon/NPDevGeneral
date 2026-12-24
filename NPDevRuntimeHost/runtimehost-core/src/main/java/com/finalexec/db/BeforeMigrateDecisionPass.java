@@ -701,7 +701,7 @@ final class BeforeMigrateDecisionPass {
                 + "includes UNKNOWN item(s) the surgical path cannot safely explain: " + unknownItems
                 + ". Because the change cannot be executed item by item, EVERY manifest-listed table is about to be "
                 + "dropped and recreated: ALL DATA IN THIS APP'S TABLES WILL BE LOST (a pre-drop snapshot is written "
-                + "first -- see runtime-data/schema-snapshot-before-drop/). Authorized by an itemized acknowledgment "
+                + "first -- see data/schema-snapshot-before-drop/). Authorized by an itemized acknowledgment "
                 + "token. Full report: " + report.stableStrings());
         // STOR-32 (boundary B7): same journalled destructive step around the whole-schema wipe -- the
         // most destructive pass in the system, explicitly named NOT idempotent in the residue.

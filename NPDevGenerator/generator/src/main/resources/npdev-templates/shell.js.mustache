@@ -1351,7 +1351,7 @@
     if (isHash) {
       if (activeRouteOf(window.location.hash) === href) { a.className = "active"; a.setAttribute("aria-current", "page"); }
     } else {
-      var linkPath = href.indexOf("/") === 0 ? href.split("/").pop() : null;
+      var linkPath = href.indexOf("/") === 0 ? href.split("#")[0].split("/").pop() : null;
       if (linkPath && linkPath === path) { a.className = "active"; a.setAttribute("aria-current", "page"); }
     }
     a.addEventListener("click", function () {
@@ -1468,30 +1468,42 @@
     roots.forEach(function (root) { renderMenuNode(container, root, childrenByParent, path); });
   }
 
-  // Auto-derived platform section. Super-user only: admin concepts (identity/workspace tables)
-  // plus the fixed INTERNAL surfaces. Never seeded into workspace::Menu -- doing so would
+  // Auto-derived platform section: admin concepts (identity/workspace tables) plus the fixed
+  // INTERNAL surfaces. Never seeded into workspace::Menu -- doing so would
   // duplicate whatever the generic business UI's own nav already lists natively for these same
   // targets (the exact trap documented in BusinessUiEmitter.menuSeedJson).
-  // The model map (REG-368) is listed for exactly the callers its API admits: the literal ADMIN or
-  // SUPERUSER role (ModelMapController.requireAdmin), so a plain ADMIN sees the section with that one link.
+  // Who is offered each surface: admin concepts, Store and Box Inspector for the app's superUserRole
+  // (state.isSuperUser, whether or not the app has admin concepts). Promotion for the super user who also has
+  // ADMIN: narrower than its API, which admits any ADMIN (PromotionController), as released apps did.
+  // Everything else follows its API: Executions needs SUPERUSER
+  // (ExecutionMonitorController.requireSuperUser). Its Analytics tab does not: the analytics of the caller's own
+  // tenant take READ_TRACES, so an ADMIN without SUPERUSER is sent straight to that tab. The model map (REG-368)
+  // takes the literal ADMIN or SUPERUSER role (ModelMapController.requireAdmin). So a plain ADMIN sees the section
+  // with those two links.
   function renderNpdevSection(container, manifest) {
     if (!manifest) return;
     var adminConcepts = state.isSuperUser ? (manifest.concepts || []).filter(function (c) { return c.admin; }) : [];
     var modelMap = state.roles.indexOf("ADMIN") !== -1 || state.roles.indexOf("SUPERUSER") !== -1;
-    if (!adminConcepts.length && !modelMap) return;
+    if (!state.isSuperUser && !modelMap) return;
 
     // T6: the platform's own surfaces sit in one "Administration" group, shut until the person opens it.
     var links = addCollapsibleSection(container, "npdev-administration",
       shellString("shell.nav.administration", "Administration"), true);
     var path = currentPath();
-    if (adminConcepts.length) {
+    if (state.isSuperUser) {
       adminConcepts.forEach(function (concept) {
         addLeafLink(links, businessHref(concept.conceptName), concept.displayName, path);
       });
       addLeafLink(links, businessHref("__store__"), shellString("shell.nav.store", "Store"), path);
       addLeafLink(links, businessHref("__boxview__"), shellString("shell.nav.boxInspector", "Box Inspector"), path);
-      addLeafLink(links, businessHref("__promotion__"), shellString("shell.nav.promotion", "Promotion"), path);
+      if (state.roles.indexOf("ADMIN") !== -1) {
+        addLeafLink(links, businessHref("__promotion__"), shellString("shell.nav.promotion", "Promotion"), path);
+      }
+    }
+    if (state.roles.indexOf("SUPERUSER") !== -1) {
       addLeafLink(links, "/npdev-business-ui/ops/executions.html", shellString("shell.nav.executions", "Executions"), path);
+    } else if (state.roles.indexOf("ADMIN") !== -1) {
+      addLeafLink(links, "/npdev-business-ui/ops/executions.html#analytics", shellString("shell.nav.analytics", "Analytics"), path);
     }
     if (modelMap) addLeafLink(links, "/model-map.html", shellString("shell.nav.modelMap", "Model map"), path);
     openIfActive(links);
@@ -2103,7 +2115,7 @@
     [0, 0.5, 1].forEach(function (t) {
       var y = padTop + innerH - t * innerH;
       var tick = svgEl("text", { x: padLeft - 6, y: y + 4, "text-anchor": "end", "font-size": "11", "class": "npdev-shell-chart-tick" });
-      tick.textContent = String(Math.round(maxValue * t));
+      tick.textContent = formatNumber(Math.round(maxValue * t));
       svg.appendChild(tick);
     });
 

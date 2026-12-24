@@ -216,6 +216,60 @@ class KernelRunnerCapabilityPolicyTest {
                 "flow-driven persistence query/list must carry the caller's tenant from the execution context");
     }
 
+    /** A persistence capability is one by its declared type: under any name it gets the same stamps. */
+    @Test
+    void stampsCallerTenantWhateverThePersistenceCapabilityIsCalled() {
+        AtomicReference<Object> seenEntity = new AtomicReference<>();
+        KernelRunner runner = new KernelRunner(
+                event -> {
+                },
+                (entityName, payload) -> List.of(),
+                new InMemoryFlowDefinitionProvider()
+                        .register(new FlowDefinition(
+                                "StoreUser",
+                                "User",
+                                List.of(
+                                        FlowStepDefinition.capabilityCall(
+                                                "save",
+                                                "pos::persistence",
+                                                "PersistenceCapability",
+                                                "inmemory",
+                                                "save",
+                                                List.of("$input"),
+                                                "$saved",
+                                                new CapabilityExecutionPolicy(1, 0, 0, 0, 0, 0, null, null)
+                                        ),
+                                        FlowStepDefinition.returnValue("return-saved", "$saved")
+                                )
+                        )),
+                (call, state) -> {
+                    seenEntity.set(call.args().get(0));
+                    return CapabilityResult.success(Map.of("id", "u-1"));
+                },
+                null,
+                null,
+                FlowInstanceStore.noop(),
+                CorrelationOwnershipStore.noop(),
+                CircuitBreakerStateStore.noop(),
+                BulkheadStore.noop(),
+                IdempotencyStore.noop(),
+                CapabilityPolicyOverrides.empty(),
+                new InMemoryJsonCodec(),
+                null,
+                MetricsSink.noop()
+        );
+
+        ExecutionResult result = runner.execute(
+                "StoreUser",
+                Map.of("email", "a@b.com", "tenantId", "someone-else"),
+                ExecutionContext.of("tenant-xyz", "actor-1")
+        );
+
+        assertEquals(ExecutionStatus.OK, result.getStatus());
+        assertEquals("tenant-xyz", ((Map<?, ?>) seenEntity.get()).get("tenantId"),
+                "a persistence save under any capability name must carry the caller's own tenant");
+    }
+
     @Test
     void opensCircuitAfterRepeatedTransientFailuresAndShortCircuitsNextCall() {
         AtomicInteger attempts = new AtomicInteger();

@@ -300,7 +300,7 @@ authorized it, which is why the second line says *via a ControlPanel pending ack
 NPDev schema lifecycle: destructive change acknowledged by itemized token (via a ControlPanel pending
   acknowledgment); executing surgically (only the affected table(s)/column(s), LNCH-1 Phase 4).
   Report: [DROP_TABLE:projects]
-NPDev schema lifecycle: pre-drop snapshot written to ...\runtime-data\schema-snapshot-before-drop\20260720-232647-895
+NPDev schema lifecycle: pre-drop snapshot written to ...\data\schema-snapshot-before-drop\20260720-232647-895
 NPDev schema lifecycle: surgical destructive changes applied: [DROP_TABLE projects]
 NPDev destructive schema recreation cleared Flyway history for schema-realization scripts: [R__npdev_schema_additive_columns.sql, V1__npdev_schema_realization.sql]
 NPDev schema lifecycle: added and backfilled new required column(s) to their declared literal default,
@@ -314,6 +314,9 @@ table was gone (its REST endpoint 404s) with all 3 of its rows preserved in the 
 column ended genuinely `NOT NULL` (a direct SQL `INSERT ... department NULL` was rejected by
 Postgres); the pending acknowledgment row was consumed; and a second boot was a clean no-op
 (`stored schema fingerprint matches generated schema fingerprint`).
+
+> The snapshot directory in the capture is shown where a current build writes it, under `data/`; the
+> 2026-07-20 run wrote it under `runtime-data/`, which a regeneration deletes.
 
 > **One line was removed from the capture above, deliberately and with disclosure.** The 2026-07-20
 > run also emitted, as its first line:
@@ -639,9 +642,9 @@ lost. This is a materially smaller gap than the pre-REG-8 state, where a pure co
 ## Snapshots and restore
 
 Every destructive drop — surgical or whole-schema — is preceded by a best-effort snapshot:
-`runtime-data/schema-snapshot-before-drop/<yyyyMMdd-HHmmss-SSS>/<table>.jsonl` (one JSON object per
-row) plus a `_summary.json` describing what was captured. The 5 most recent snapshot directories are
-retained; older ones are pruned automatically. A snapshot failure is logged loudly
+`data/schema-snapshot-before-drop/<yyyyMMdd-HHmmss-SSS>/<table>.jsonl` (one JSON object per
+row) plus a `_summary.json` describing what was captured. It sits in `data/`, which regenerating the
+app keeps. The 5 most recent snapshot directories are retained; older ones are pruned automatically. A snapshot failure is logged loudly
 (`DATA LOSS NOT SNAPSHOTTED`) but never blocks the drop it's protecting — a safety net that could
 itself crash the boot would be worse than none.
 

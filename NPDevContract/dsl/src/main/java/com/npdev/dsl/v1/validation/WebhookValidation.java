@@ -87,8 +87,8 @@ final class WebhookValidation {
     }
 
     /** INT-6: provider signature rules the schema cannot express (header required per scheme, stripe-v1
-     *  carries no prefix, tolerance only applies to stripe-v1). stripe-v1 defaults its header to
-     *  Stripe-Signature, so it needs no explicit one. */
+     *  carries no prefix, tolerance only applies to the timestamped schemes npdev and stripe-v1). stripe-v1
+     *  defaults its header to Stripe-Signature, so it needs no explicit one. */
     private static void validateSignature(String here, InboundDoorAst door, List<String> errors) {
         Map<String, Object> signature = door.signature();
         if (signature.isEmpty()) {
@@ -106,9 +106,10 @@ final class WebhookValidation {
             errors.add(here + ": signature.prefix is not valid for scheme stripe-v1"
                     + " -- suggestedFix: Remove signature.prefix; stripe-v1 parses the t=/v1= header itself.");
         }
-        if (signature.get("toleranceSeconds") != null && !"stripe-v1".equals(scheme)) {
-            errors.add(here + ": signature.toleranceSeconds only applies to scheme stripe-v1"
-                    + " -- suggestedFix: Remove signature.toleranceSeconds or switch scheme to stripe-v1.");
+        // The two schemes that sign a timestamp; the others have no time to be tolerant about.
+        if (signature.get("toleranceSeconds") != null && !"stripe-v1".equals(scheme) && !"npdev".equals(scheme)) {
+            errors.add(here + ": signature.toleranceSeconds only applies to schemes npdev and stripe-v1"
+                    + " -- suggestedFix: Remove signature.toleranceSeconds; scheme " + scheme + " signs no timestamp.");
         }
     }
 }

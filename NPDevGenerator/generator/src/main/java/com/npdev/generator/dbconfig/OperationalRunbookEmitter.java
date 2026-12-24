@@ -73,6 +73,21 @@ function Get-NpdevDataRoot {
 """;
 
     /**
+     * {@code Start-Process} joins {@code -ArgumentList} with spaces and quotes nothing, so a path below a
+     * folder with a space in its name reached {@code java} as two arguments. Every path handed to it goes
+     * through this.
+     */
+    private static final String ARGUMENT_QUOTER = """
+
+# Start-Process joins -ArgumentList with spaces and adds no quotes of its own. A backslash right before the
+# closing quote would escape it, so trailing backslashes are doubled (the Windows command-line rule).
+function ConvertTo-NpdevArgument {
+  param([string]$Value)
+  return '"' + ($Value -replace '(\\\\+)$', '$1$1') + '"'
+}
+""";
+
+    /**
      * Load {@code <app>/secrets/agent-proxy.env} into the launcher's own environment, so the app
      * process it starts inherits it.
      *
@@ -1024,7 +1039,7 @@ NPDEV_OAUTH_GITHUB_CLIENT_SECRET=replace-me
 $ErrorActionPreference = 'Stop'
 $planPath = Join-Path $PSScriptRoot 'resolved-db-plan.json'
 $plan = Get-Content -Raw -LiteralPath $planPath | ConvertFrom-Json
-""" + DATA_ROOT_HELPER + EXTERNAL_NOTICE_HELPER + RUNTIMEHOST_LIBS_HELPER + """
+""" + DATA_ROOT_HELPER + EXTERNAL_NOTICE_HELPER + RUNTIMEHOST_LIBS_HELPER + ARGUMENT_QUOTER + """
 # STOR-14: "ensure the database exists" LOSES ITS CLIENT here, and the answer is to stop trying.
 # This script can guarantee a client for a container it started -- `docker exec <container> createdb`
 # runs the client that lives INSIDE the image. A server NPDev did not start guarantees nothing, and
@@ -1377,7 +1392,7 @@ if ($plan.profile.kind -eq 'embedded-server') {
   # server one directory deeper than the client names would open <app>/data/data/<db> -- a second,
   # empty database, created silently, which is the failure mode this whole item is about.
   $appRoot = Get-NpdevAppRoot -Plan $plan
-  $serverArgs = @('-cp', $jar.FullName, 'org.h2.tools.Server', '-tcp', '-tcpPort', [string]$plan.hostPort, '-baseDir', $appRoot, '-ifNotExists')
+  $serverArgs = @('-cp', (ConvertTo-NpdevArgument $jar.FullName), 'org.h2.tools.Server', '-tcp', '-tcpPort', [string]$plan.hostPort, '-baseDir', (ConvertTo-NpdevArgument $appRoot), '-ifNotExists')
   $process = Start-Process -FilePath 'java' -ArgumentList $serverArgs -WorkingDirectory $appRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutLogFile -RedirectStandardError $stderrLogFile
   Set-Content -LiteralPath $pidFile -Value $process.Id
   Start-Sleep -Seconds 2
@@ -2195,7 +2210,7 @@ java -jar "$APP_ROOT/build/libs/FinalExec-0.1.0.jar" --server.port=__NPDEV_SERVE
 param([string]$Profile = '')
 $ErrorActionPreference = 'Stop'
 $plan = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'resolved-db-plan.json') | ConvertFrom-Json
-""" + DATA_ROOT_HELPER + """
+""" + DATA_ROOT_HELPER + ARGUMENT_QUOTER + """
 $appRoot = Get-NpdevAppRoot -Plan $plan
 
 # Ensures the database environment first, same as the PowerShell original -- now available on every
@@ -2256,7 +2271,7 @@ try {
   ($npdevProgress | ConvertTo-Json) | Set-Content -LiteralPath (Join-Path $appRoot 'npdev-run-app-progress.json') -Encoding UTF8
 } catch { }
 
-$procArgs = @('-jar', $jar.FullName, "--server.port=$($plan.serverPort)", "--spring.profiles.active=$effectiveProfile")
+$procArgs = @('-jar', (ConvertTo-NpdevArgument $jar.FullName), "--server.port=$($plan.serverPort)", "--spring.profiles.active=$effectiveProfile")
 $proc = Start-Process -FilePath 'java' -ArgumentList $procArgs -WorkingDirectory $appRoot -PassThru -RedirectStandardOutput $logFile -RedirectStandardError $errFile -WindowStyle Hidden
 $proc.Id | Set-Content -LiteralPath $pidFile -Encoding ascii
 Write-Host "Started PID $($proc.Id). Logs: $logFile"

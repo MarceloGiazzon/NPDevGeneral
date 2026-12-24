@@ -27,17 +27,19 @@
     const EXPORT_ROW_CAP = 50000;
 
 
-    // INT-9: the page walk shared by Export CSV and Export Excel -> {columns, rows, truncated}.
-    // `truncated` is true when the list endpoint said (X-List-Truncated, read by host.readListTruncation) that the
-    // free-text search behind these rows only looked at its capped list -- the file is then missing matches, and the
-    // export says so instead of looking complete.
+    // INT-9: the page walk shared by Export CSV and Export Excel -> {columns, rows, searchCapped, rowCapped}.
+    // Either flag means the file does not hold everything, and each has its own sentence (incompleteExportText):
+    // `searchCapped` when the list endpoint said (X-List-Truncated, read by host.readListTruncation) that the
+    // free-text search behind these rows only looked at its capped list; `rowCapped` when the walk stopped at
+    // EXPORT_ROW_CAP while the list still had more rows.
     async function collectExportRows(concept) {
       const panel = panelState(concept);
       const fields = visibleFields(concept, panel);
       // type + id travel with the column so buildCsv can write a number as a number (decimal comma) and nothing else.
       const columns = fields.map(function (field) { return { name: field.name, label: field.label || field.name, type: field.type, id: field.id }; });
       const rows = [];
-      let truncated = false;
+      let searchCapped = false;
+      let total = null;
       let page = 0;
       setStatus(NPDevI18n.t("panels.csv.preparingExport", "Preparing {concept} export…", { concept: concept.displayName }), false);
       while (rows.length < EXPORT_ROW_CAP) {
@@ -47,16 +49,33 @@
         const payload = await fetchJson(concept.endpointBase + "?" + params.toString(), {
           method: "GET",
           headers: headers(),
-          onResponse: function (response) { if (readListTruncation(response)) { truncated = true; } }
+          onResponse: function (response) { if (readListTruncation(response)) { searchCapped = true; } }
         });
         const content = Array.isArray(payload.content) ? payload.content : [];
         rows.push.apply(rows, content);
+        total = payload.totalElements;
         if (content.length < EXPORT_PAGE_SIZE) {
           break;
         }
         page += 1;
       }
-      return { columns: columns, rows: rows, truncated: truncated };
+      // Exactly EXPORT_ROW_CAP matching rows is a whole file; an unknown total is not assumed to be.
+      const rowCapped = rows.length >= EXPORT_ROW_CAP && !(typeof total === "number" && total <= rows.length);
+      return { columns: columns, rows: rows, searchCapped: searchCapped, rowCapped: rowCapped };
+    }
+
+
+    // The sentence for a file that does not hold everything (and why), or null when it does.
+    function incompleteExportText(concept, collected) {
+      if (collected.rowCapped) {
+        return NPDevI18n.t("panels.csv.exportIncompleteRowLimit", "{concept} export is incomplete: one export stops at {limit} rows, and the list has more than that. Use filters to split the list and export each part.",
+          { concept: concept.displayName, limit: EXPORT_ROW_CAP.toLocaleString(csvLocaleTag() || undefined) });
+      }
+      if (collected.searchCapped) {
+        return NPDevI18n.t("panels.csv.exportIncompleteSearch", "{concept} export is incomplete: the search did not look at every record, so matches further down are missing. The file holds {count} row(s). Clear the search and use a filter to export the rest.",
+          { concept: concept.displayName, count: collected.rows.length });
+      }
+      return null;
     }
 
 
@@ -64,9 +83,10 @@
       try {
         const collected = await collectExportRows(concept);
         downloadCsv(buildCsv(collected.columns, collected.rows), csvFilenameFor(concept));
-        notify(collected.truncated
-          ? NPDevI18n.t("panels.csv.exportReadyTruncated", "{concept} export ready: {count} row(s), but it is incomplete — the search did not look at every record, so matches further down are missing. Clear the search and use a filter to export the rest.", { concept: concept.displayName, count: collected.rows.length })
-          : NPDevI18n.t("panels.csv.exportReady", "{concept} export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
+        // An incomplete file is not a success: that warning stays on screen until the person dismisses it.
+        const incomplete = incompleteExportText(concept, collected);
+        notify(incomplete
+          || NPDevI18n.t("panels.csv.exportReady", "{concept} export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), incomplete !== null);
       } catch (error) {
         notify(error.message, true);
       }
@@ -83,9 +103,9 @@
         const collected = await collectExportRows(concept);
         const blob = window.NpdevXlsx.writeXlsx(collected.columns, collected.rows, concept.displayName);
         downloadBlob(blob, csvFilenameFor(concept).replace(/\.csv$/, ".xlsx"));
-        notify(collected.truncated
-          ? NPDevI18n.t("panels.csv.excelExportReadyTruncated", "{concept} Excel export ready: {count} row(s), but it is incomplete — the search did not look at every record, so matches further down are missing. Clear the search and use a filter to export the rest.", { concept: concept.displayName, count: collected.rows.length })
-          : NPDevI18n.t("panels.csv.excelExportReady", "{concept} Excel export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), false);
+        const incomplete = incompleteExportText(concept, collected);
+        notify(incomplete
+          || NPDevI18n.t("panels.csv.excelExportReady", "{concept} Excel export ready: {count} row(s).", { concept: concept.displayName, count: collected.rows.length }), incomplete !== null);
       } catch (error) {
         notify(error.message, true);
       }

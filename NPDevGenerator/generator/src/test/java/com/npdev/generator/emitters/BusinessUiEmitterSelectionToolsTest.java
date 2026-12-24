@@ -119,7 +119,9 @@ class BusinessUiEmitterSelectionToolsTest {
                 __CSV__
                 __BULK__
                 var csv = NPDevViews.module("csvIo", {});
+                var mayChange = true;
                 var bulk = NPDevViews.module("bulkActions", {
+                  conceptAllows: function () { return mayChange; },
                   buildCsv: csv.buildCsv, csvFilenameFor: csv.csvFilenameFor, neutralizeCsvFormula: csv.neutralizeCsvFormula,
                   downloadCsv: function (text, name) { downloaded = { text: text, name: name }; },
                   button: function (label, cls, fn) { return { label: label, fn: fn }; },
@@ -139,6 +141,9 @@ class BusinessUiEmitterSelectionToolsTest {
                   out.onLabels = labels(bulk.buildBulkActionsBar(on, panel));
                   out.offLabels = labels(bulk.buildBulkActionsBar(off, { records: records, selectedIds: ["1"] }));
                   out.emptyBar = bulk.buildBulkActionsBar(on, { records: records, selectedIds: [] });
+                  mayChange = false;
+                  out.refusedLabels = labels(bulk.buildBulkActionsBar(on, { records: records, selectedIds: ["1"] }));
+                  mayChange = true;
                   var bar = bulk.buildBulkActionsBar(on, panel);
                   await click(bar, "Copy selected");
                   out.copied = copied;
@@ -174,6 +179,10 @@ class BusinessUiEmitterSelectionToolsTest {
         assertTrue(result.get("offLabels").toString().contains("Delete selected"),
                 "the existing bulk actions are unaffected by the flag");
         assertTrue(result.get("emptyBar").isNull(), "no bar while nothing is ticked");
+        String refused = result.get("refusedLabels").toString();
+        assertFalse(refused.contains("Set field") || refused.contains("Delete selected"),
+                "no change is offered to someone the permissions refuse: " + refused);
+        assertTrue(refused.contains("Copy selected"), "reading the selection is still offered: " + refused);
 
         assertEquals("Id\tNote\r\n1\ta,b\r\n3\t\"line\nbreak\ttab\"", result.get("copied").asText(),
                 "copy is tab-separated with a header row, ticked rows only, in on-screen order");

@@ -244,7 +244,8 @@ function Resolve-NPDevSample([string]$SamplesRoot, [string]$SampleId) {
 
     Ensure-Directory -PathValue $sampleRoot -Label "Sample root"
     Ensure-Directory -PathValue $inputRoot -Label "Sample Input folder"
-    Ensure-Directory -PathValue $outputRoot -Label "Sample Output folder"
+    # Output is ignored build output, absent on a clean checkout: create it, never require it.
+    New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 
     return [PSCustomObject]@{
         SampleId = $SampleId

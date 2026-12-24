@@ -4,6 +4,7 @@ import com.npdev.kernel.CapabilityCall;
 import com.npdev.kernel.CapabilityErrorKind;
 import com.npdev.kernel.CapabilityResult;
 import com.npdev.kernel.ports.CapabilityAdapter;
+import com.npdev.kernel.ports.PersistenceCapabilityContract;
 import com.npdev.kernel.ports.TenantScope;
 import com.npdev.kernel.ports.TenantScopedPersistenceCapabilityContract;
 
@@ -372,69 +373,70 @@ public final class TimeBoundedPluginExecutionEngine implements AutoCloseable {
             Map<String, Object> contextState,
             Object handler
     ) {
+        // A model may name a persistence capability anything (a second store, a pack's own, "x::persistence"),
+        // so persistence is what the call declares or what the bound handler implements, not only the name.
+        boolean persistence = "persistence".equalsIgnoreCase(call.capability())
+                || "PersistenceCapability".equalsIgnoreCase(call.capabilityType())
+                || handler instanceof PersistenceCapabilityContract
+                || handler instanceof TenantScopedPersistenceCapabilityContract;
+        if (!persistence || call.args() == null) {
+            return call;
+        }
+        boolean save = "save".equalsIgnoreCase(call.operation());
+        // Name the concept first, so the tenant stamp below covers this form too.
+        CapabilityCall named = save && call.args().size() == 1 ? withConceptName(call, contextState, handler) : call;
         // REG-46: a flow's read or delete names no tenant. A tenant-scoped adapter gets the flow's own one first, as
         // the kernel's dispatcher does for an unwrapped adapter. Without it a flow reads any tenant's row by id or
         // value, and the in-memory store cannot find the row to delete.
-        if ("persistence".equalsIgnoreCase(call.capability())
-                && handler instanceof TenantScopedPersistenceCapabilityContract
-                && call.args() != null) {
-            Object tenant = contextState == null ? null : contextState.get("tenantId");
-            if (tenant == null || String.valueOf(tenant).isBlank()) {
-                return call;
-            }
-            String tenantId = String.valueOf(tenant).trim();
-            Integer unscopedArity = TENANT_PREPENDED_ARITY.get(
-                    String.valueOf(call.operation()).toLowerCase(Locale.ROOT));
-            if (unscopedArity != null && unscopedArity == call.args().size()) {
-                List<Object> scopedArgs = new ArrayList<>();
-                scopedArgs.add(TenantScope.of(tenantId));
-                scopedArgs.addAll(call.args());
-                return withArgs(call, scopedArgs);
-            }
-            // A save that names its concept is not stamped by the kernel (it stamps the one-argument form only), and
-            // the port has no scoped form of it: stamp the flow's tenant on the entity here.
-            if ("save".equalsIgnoreCase(call.operation())
-                    && call.args().size() == 2
-                    && call.args().get(1) instanceof Map<?, ?> entity) {
-                Map<String, Object> stamped = new LinkedHashMap<>();
-                entity.forEach((name, value) -> stamped.put(String.valueOf(name), value));
-                stamped.put("tenantId", tenantId);
-                List<Object> saveArgs = new ArrayList<>();
-                saveArgs.add(call.args().get(0));
-                saveArgs.add(stamped);
-                return withArgs(call, saveArgs);
-            }
+        Object tenant = contextState == null ? null : contextState.get("tenantId");
+        if (!(handler instanceof TenantScopedPersistenceCapabilityContract)
+                || tenant == null || String.valueOf(tenant).isBlank()) {
+            return named;
         }
-        if (!"persistence".equalsIgnoreCase(call.capability())
-                || !"save".equalsIgnoreCase(call.operation())
-                || call.args() == null
-                || call.args().size() != 1) {
-            return call;
+        String tenantId = String.valueOf(tenant).trim();
+        List<Object> args = named.args();
+        Integer unscopedArity = TENANT_PREPENDED_ARITY.get(
+                String.valueOf(named.operation()).toLowerCase(Locale.ROOT));
+        if (unscopedArity != null && unscopedArity == args.size()) {
+            List<Object> scopedArgs = new ArrayList<>();
+            scopedArgs.add(TenantScope.of(tenantId));
+            scopedArgs.addAll(args);
+            return withArgs(named, scopedArgs);
         }
+        // The port has no scoped form of a save that names its concept: stamp the flow's tenant on the entity,
+        // over whatever the caller put there.
+        if (save && !args.isEmpty() && args.size() <= 2 && args.get(args.size() - 1) instanceof Map<?, ?> entity) {
+            Map<String, Object> stamped = new LinkedHashMap<>();
+            entity.forEach((name, value) -> stamped.put(String.valueOf(name), value));
+            stamped.put("tenantId", tenantId);
+            List<Object> saveArgs = new ArrayList<>(args);
+            saveArgs.set(saveArgs.size() - 1, stamped);
+            return withArgs(named, saveArgs);
+        }
+        return named;
+    }
 
-        boolean hasTwoArgSave = false;
-        for (Method method : handler.getClass().getMethods()) {
-            if ("save".equals(method.getName())
-                    && method.getParameterCount() == 2
-                    && !method.getDeclaringClass().equals(Object.class)) {
-                hasTwoArgSave = true;
-                break;
-            }
-        }
-
-        if (!hasTwoArgSave) {
-            return call;
-        }
-
+    /** {@code save(entity)} names no concept: an adapter that can take one gets the flow's own entity name. */
+    private static CapabilityCall withConceptName(
+            CapabilityCall call,
+            Map<String, Object> contextState,
+            Object handler
+    ) {
         Object concept = contextState == null ? null : contextState.get("_npdevEntityName");
         if (concept == null || String.valueOf(concept).isBlank()) {
             return call;
         }
-
-        List<Object> enrichedArgs = new ArrayList<>();
-        enrichedArgs.add(concept);
-        enrichedArgs.addAll(call.args());
-        return withArgs(call, enrichedArgs);
+        for (Method method : handler.getClass().getMethods()) {
+            if ("save".equals(method.getName())
+                    && method.getParameterCount() == 2
+                    && !method.getDeclaringClass().equals(Object.class)) {
+                List<Object> enrichedArgs = new ArrayList<>();
+                enrichedArgs.add(concept);
+                enrichedArgs.addAll(call.args());
+                return withArgs(call, enrichedArgs);
+            }
+        }
+        return call;
     }
 
     private static CapabilityCall withArgs(CapabilityCall call, List<Object> args) {

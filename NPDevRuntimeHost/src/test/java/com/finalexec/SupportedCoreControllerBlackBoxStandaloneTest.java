@@ -83,7 +83,7 @@ class SupportedCoreControllerBlackBoxStandaloneTest {
                 .thenReturn(ExecutionContext.of("dev", "viewer").withRoles(Set.of("USER")));
         when(gateway.execute(any(), any())).thenThrow(new IllegalArgumentException("tenantId is required."));
         when(gateway.executePanelAction(any(), any())).thenThrow(new SecurityException("direct execution blocked"));
-        when(gateway.summary()).thenThrow(new IllegalStateException("direct execution evidence unavailable"));
+        when(gateway.summary(any())).thenThrow(new IllegalStateException("direct execution evidence unavailable"));
 
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
                 new DirectExecutionGatewayController(gateway, runtimeContextService)

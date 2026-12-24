@@ -110,6 +110,10 @@ class UpgradeAppTest(unittest.TestCase):
         self.stop_calls = 0
 
     def _upgrade(self, **overrides):
+        self._patch_world()
+        return npdev_app_upgrade.upgrade_app(_args(self.app, **overrides), npdev_cli)
+
+    def _patch_world(self):
         app = self.app
 
         def fake_validate(model_path, report_out, quiet=False):
@@ -137,7 +141,76 @@ class UpgradeAppTest(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        return npdev_app_upgrade.upgrade_app(_args(app, **overrides), npdev_cli)
+
+    def _check(self, new_model: dict | None = None, **overrides):
+        """`--check`, with the generator's compile step replaced by writing `new_model`."""
+        self._patch_world()
+
+        def fake_compile(cli, model_path, out_path, timeout):
+            if new_model is None:
+                return False
+            out_path.write_text(json.dumps(new_model), encoding="utf-8")
+            return True
+
+        with mock.patch.object(npdev_app_upgrade, "compile_model", side_effect=fake_compile):
+            return npdev_app_upgrade.check_app(_args(self.app, **overrides), npdev_cli)
+
+    def _built_model(self, model: dict):
+        path = self.app.root / "npdev-generated" / "src" / "main" / "resources" / "npdev" / "compiled-model.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(model), encoding="utf-8")
+
+    def test_check_says_what_would_happen_and_touches_nothing(self):
+        def fields(*names):
+            return [{"name": n, "dslType": "string"} for n in names]
+
+        self._built_model({"concepts": [{"name": "Order", "fields": fields("number", "note")},
+                                        {"name": "Tag", "fields": fields("label")}]})
+        before = npdev_cli._hash_tree(self.app.root)
+        self.listening = True
+        result = self._check({"concepts": [{"name": "Order", "fields": fields("number", "total")}]}, stop=True)
+        self.assertEqual(result["outcome"], "WOULD_UPGRADE")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["diagnostics"], [])
+        self.assertEqual(self.stop_calls, 0, "--check never stops the app, even with --stop")
+        self.assertEqual(self.app.calls, [], "no build, no boot")
+        self.assertEqual(npdev_cli._hash_tree(self.app.root), before)
+        self.assertEqual(self._backups(), [])
+        self.assertIn("stop the app", result["steps"][0])
+        self.assertEqual(result["modelChanges"]["removedConcepts"], ["Tag"])
+        self.assertEqual(result["modelChanges"]["addedFields"], ["Order.total"])
+        self.assertEqual(result["modelChanges"]["removedFields"], ["Order.note"])
+        self.assertIn("--allow-destructive", result["note"])
+
+    def test_check_lists_every_blocker_at_once(self):
+        self.listening = True
+        self.app.engine = "Postgres"
+        self.report = {"status": "failed", "diagnostics": [
+            {"severity": "error", "code": "BAD_FIELD", "message": "no such type"}]}
+        result = self._check()
+        self.assertEqual(result["outcome"], "REFUSED")
+        self.assertFalse(result["ok"])
+        self.assertEqual([d["code"] for d in result["diagnostics"]], ["APP_RUNNING", "BAD_FIELD", "NO_DB_BACKUP"])
+        self.assertEqual(self.app.calls, [])
+
+    def test_check_still_answers_when_the_models_cannot_be_compared(self):
+        result = self._check()
+        self.assertEqual(result["outcome"], "WOULD_UPGRADE")
+        self.assertIsNone(result["modelChanges"])
+        self.assertIn("could not be compared", result["note"])
+
+    def test_model_changes_follows_declared_renames(self):
+        old = {"concepts": [{"name": "Client", "fields": [{"name": "phone", "dslType": "string"},
+                                                        {"name": "age", "dslType": "int"}]}]}
+        new = {"concepts": [{"name": "Customer", "renamedFrom": "Client", "fields": [
+            {"name": "mobile", "renamedFrom": "phone", "dslType": "string"},
+            {"name": "age", "dslType": "string"}]}]}
+        changes = npdev_app_upgrade.model_changes(old, new)
+        self.assertEqual(changes["renamedConcepts"], [{"from": "Client", "to": "Customer"}])
+        self.assertEqual(changes["renamedFields"], [{"concept": "Customer", "from": "phone", "to": "mobile"}])
+        self.assertEqual(changes["retypedFields"], [{"field": "Customer.age", "from": "int", "to": "string"}])
+        for key in ("addedConcepts", "removedConcepts", "addedFields", "removedFields"):
+            self.assertEqual(changes[key], [], key)
 
     def _backups(self):
         return sorted(p for p in (self.app.root / "data" / "backups").glob("pre-upgrade-*"))
@@ -414,6 +487,14 @@ class UpgradeParserTest(unittest.TestCase):
             new.assert_called_once()
         with mock.patch("builtins.print"), mock.patch("sys.stderr"):
             self.assertNotEqual(npdev_cli.main(["upgrade"]), 0)
+
+    def test_app_check_never_reaches_the_upgrade(self):
+        with mock.patch.object(npdev_app_upgrade, "upgrade_app") as upgrade, \
+                mock.patch.object(npdev_app_upgrade, "check_app", return_value={"ok": False}) as check, \
+                mock.patch("builtins.print"):
+            self.assertEqual(npdev_cli.main(["upgrade", "--app", "x", "--check"]), 2)
+        check.assert_called_once()
+        upgrade.assert_not_called()
 
 
 if __name__ == "__main__":

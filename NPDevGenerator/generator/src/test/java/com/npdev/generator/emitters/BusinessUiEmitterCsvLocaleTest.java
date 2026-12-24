@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 class BusinessUiEmitterCsvLocaleTest {
 
     private static final Path NODE_TEST = Path.of("src/test/js/csv-io-locale.test.cjs");
+    private static final Path CAP_NODE_TEST = Path.of("src/test/js/csv-io-export-cap.test.cjs");
 
     private static Path emit() throws Exception {
         Path modelPath = Files.createTempFile("npdev-csv-locale-", ".json");
@@ -54,10 +55,20 @@ class BusinessUiEmitterCsvLocaleTest {
 
     @Test
     void theEmittedCsvIoWritesAndReadsTheCsvOfThePersonsLocale() throws Exception {
+        runAgainstEmittedCsvIo(NODE_TEST);
+    }
+
+    /** A file cut at the row limit, or by a capped search, is announced as incomplete with its own reason. */
+    @Test
+    void theEmittedExportSaysWhenTheFileIsIncompleteAndWhy() throws Exception {
+        runAgainstEmittedCsvIo(CAP_NODE_TEST);
+    }
+
+    private static void runAgainstEmittedCsvIo(Path nodeTest) throws Exception {
         Assumptions.assumeTrue(nodeAvailable(), "node not on PATH");
-        assertTrue(Files.exists(NODE_TEST), "the node test is part of the repo: " + NODE_TEST.toAbsolutePath());
+        assertTrue(Files.exists(nodeTest), "the node test is part of the repo: " + nodeTest.toAbsolutePath());
         Path csvIo = find(emit(), "csv-io.js");
-        ProcessBuilder builder = new ProcessBuilder("node", "--test", NODE_TEST.toAbsolutePath().toString()).redirectErrorStream(true);
+        ProcessBuilder builder = new ProcessBuilder("node", "--test", nodeTest.toAbsolutePath().toString()).redirectErrorStream(true);
         builder.environment().put("CSV_IO_JS", csvIo.toAbsolutePath().toString());
         Process run = builder.start();
         String output = new String(run.getInputStream().readAllBytes());

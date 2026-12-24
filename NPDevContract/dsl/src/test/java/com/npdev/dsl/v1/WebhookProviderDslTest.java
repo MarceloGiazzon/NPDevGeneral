@@ -139,8 +139,17 @@ class WebhookProviderDslTest {
         assertTrue(all.contains("Capability a inbound: the door does nothing"), all);
         assertTrue(all.contains("signature.header is required for scheme hmac-sha256-hex"), all);
         assertTrue(all.contains("signature.prefix is not valid for scheme stripe-v1"), all);
-        assertTrue(all.contains("toleranceSeconds only applies to scheme stripe-v1"), all);
+        assertTrue(all.contains("toleranceSeconds only applies to schemes npdev and stripe-v1"), all);
         assertTrue(all.contains("references unknown event Nope"), all);
+    }
+
+    @Test
+    void anNpdevDoorSaysHowOldASignedRequestMayBe() throws Exception {
+        // The npdev signature carries its own time, and the door honours toleranceSeconds, so a model may set it.
+        List<String> errors = new SemanticValidator().validate(parse(model(
+                "{\"name\":\"x\",\"inbound\":{\"eventName\":\"PaymentConfirmed\","
+                        + "\"signature\":{\"toleranceSeconds\":900}}}", NO_TRIGGER)));
+        assertEquals(List.of(), errors.stream().filter(error -> error.contains("toleranceSeconds")).toList());
     }
 
     @Test

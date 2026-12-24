@@ -193,6 +193,18 @@ class InitFromBothLayoutsTest(_FakeCloneCase):
         config = json.loads((self.apps / "app3" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual("flat-own-config", config["scenario"]["name"])
 
+    def test_the_app_maps_its_model_to_this_checkouts_schema_for_vs_code(self):
+        schema = self.root / "NPDevContract" / "schemas" / "model.schema.json"
+        _write_json(schema, {"type": "object"})
+        result = self.run_init("app7")
+        target = self.apps / "app7"
+
+        self.assertIn(".vscode/settings.json", result["created"]["files"])
+        settings = json.loads((target / ".vscode" / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual([{"fileMatch": ["/model.json"], "url": schema.as_uri()}], settings["json.schemas"])
+        # A machine path: not for the history.
+        self.assertIn("\n.vscode/settings.json\n", (target / ".gitignore").read_text(encoding="utf-8"))
+
     def test_plain_init_is_unchanged(self):
         result = self.run_init("app4")
         self.assertIsNone(result["created"]["fromSample"])

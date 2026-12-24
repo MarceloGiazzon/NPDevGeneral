@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("declaredPanels", function (host) {
     const {
-      button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution
+      button, el, evaluateWhen, fetchJson, fileHandleUrl, formatDateValue, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution
     } = host;
 
     // REG-349: a label the compiler baked from the platform catalogue (New/Save/Delete/...) carries its id as
@@ -50,19 +50,34 @@
     }
 
 
-    function fieldLabelFor(conceptName, fieldName) {
+    // The manifest's field behind a panel column, or null when the dataSource has no concept (or not that field).
+    function conceptFieldFor(conceptName, fieldName) {
       const name = String(fieldName === null || fieldName === undefined ? "" : fieldName);
       const concepts = (state.manifest && Array.isArray(state.manifest.concepts)) ? state.manifest.concepts : [];
       const concept = conceptName
         ? concepts.find(function (candidate) { return manifestConceptMatches(candidate.conceptName, conceptName); })
         : null;
-      if (concept && Array.isArray(concept.fields)) {
-        const lower = name.toLowerCase();
-        const field = concept.fields.find(function (candidate) { return candidate.name === name; })
-          || concept.fields.find(function (candidate) { return String(candidate.name).toLowerCase() === lower; });
-        if (field && field.label) { return field.label; }
+      if (!concept || !Array.isArray(concept.fields)) { return null; }
+      const lower = name.toLowerCase();
+      return concept.fields.find(function (candidate) { return candidate.name === name; })
+        || concept.fields.find(function (candidate) { return String(candidate.name).toLowerCase() === lower; })
+        || null;
+    }
+
+
+    function fieldLabelFor(conceptName, fieldName) {
+      const field = conceptFieldFor(conceptName, fieldName);
+      return field && field.label ? field.label : humanizeKey(String(fieldName === null || fieldName === undefined ? "" : fieldName));
+    }
+
+
+    // A read-only panel cell in the person's region: a declared date or date-time column reads as it does in the
+    // grid, every other value goes through formatValue (which localizes decimals).
+    function panelCellText(field, value) {
+      if (field && (field.type === "date" || field.type === "datetime") && typeof value === "string") {
+        return formatDateValue(field, value) || formatValue(value);
       }
-      return humanizeKey(name);
+      return formatValue(value);
     }
 
 
@@ -389,7 +404,8 @@
 
 
     function formatWidgetNumber(n) {
-      return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+      const shown = Number.isInteger(n) ? n : Math.round(n * 100) / 100;
+      return shown.toLocaleString(window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined, { useGrouping: Math.abs(shown) >= 10000 });
     }
 
 
@@ -766,11 +782,12 @@
         thead.appendChild(headerRow(headerLabels));
         table.appendChild(thead);
         const tbody = document.createElement("tbody");
+        const conceptName = entry ? declaredPanelConceptName(entry, dataSourceName, value) : "";
         value.forEach(function (item) {
           const tr = document.createElement("tr");
           props.forEach(function (prop) {
             const td = document.createElement("td");
-            td.textContent = formatValue(item[prop]);
+            td.textContent = panelCellText(conceptFieldFor(conceptName, prop), item[prop]);
             tr.appendChild(td);
           });
           if (deletable) {
@@ -896,7 +913,7 @@
             inputsByField[column.sourceField] = input;
             td.appendChild(input);
           } else {
-            td.textContent = formatValue(cellValue);
+            td.textContent = panelCellText(conceptFieldFor(dataSourceMeta && dataSourceMeta.concept, column.sourceField), cellValue);
           }
           tr.appendChild(td);
         });

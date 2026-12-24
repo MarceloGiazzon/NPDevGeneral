@@ -230,7 +230,8 @@ public class LoginController {
                 pending.put("expiresInSeconds", MfaChallengeStore.TTL_MILLIS / 1000);
                 return ResponseEntity.ok(pending);
             }
-            return issueSession(tenantId, username, identityTables, tokenVersion, null, httpRequest);
+            return issueSession(tenantId, UUID.fromString(userId), username, identityTables, tokenVersion, null,
+                    httpRequest);
         } catch (SQLException schemaCandidate) {
             // REG-39: a stale built-in-pack copy of the identity pack (missing the token_version
             // column platform code reads unconditionally, or any other column it depends on) must
@@ -352,7 +353,8 @@ public class LoginController {
                 return ResponseEntity.status(401).body(Map.of("error", "invalid_mfa_code"));
             }
             MfaChallengeStore.shared().consume(challengeId);
-            return issueSession(tenantId, username, identityTables, tokenVersion, challenge.next(), httpRequest);
+            return issueSession(tenantId, userId, username, identityTables, tokenVersion, challenge.next(),
+                    httpRequest);
         } catch (SQLException schemaCandidate) {
             if (SqlSchemaErrors.isSchemaMismatch(schemaCandidate)) {
                 LOG.log(Level.SEVERE, "MFA login failed: identity pack schema mismatch", schemaCandidate);
@@ -371,10 +373,11 @@ public class LoginController {
      * throttle, mints the JWT and sets the session cookie. {@code next} (an already-sanitized post-login
      * target) is put into the body only when non-null.
      */
-    private ResponseEntity<Map<String, Object>> issueSession(String tenantId, String username,
+    private ResponseEntity<Map<String, Object>> issueSession(String tenantId, UUID userId, String username,
                                                              IdentityPackTableNames identityTables, int tokenVersion,
                                                              String next, HttpServletRequest httpRequest) {
         throttle.recordSuccess(tenantId, username);
+        UserSessionStore.stampLastLogin(dataSource, modelHolder.get(), identityTables, tenantId, userId);
         Set<String> roles = IdentityRoleLookup.rolesFor(dataSource, identityTables, tenantId, username);
         JwtSigner signer = new JwtSigner(objectMapper, privateKey, issuer, audience, expirySeconds);
         // SESS-1: one session row per sign-in; its id rides in the token as `sid`. Null (identity pack

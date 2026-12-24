@@ -33,6 +33,8 @@
   "views.history.systemActor": "sistema",
   "views.history.title": "Histórico",
   "views.history.show": "Mostrar histórico",
+  "views.history.restore": "Restaurar este valor",
+  "views.history.restoreLabel": "Restaurar este valor de {field}",
   "views.history.loading": "Carregando…",
   "views.history.forbidden": "O histórico de alterações é visível para usuários com a permissão de auditoria.",
   "views.history.loadFailed": "Não foi possível carregar o histórico: {message}",

@@ -111,6 +111,18 @@ class IdentityRoleLookupStoredRolesTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, refused.getStatusCode());
     }
 
+    @Test
+    void aSignedInRequestWhoseContextCannotBeResolvedIsNeverServedAsTheAnonymousUser() {
+        DataSource broken = dataSource(() -> {
+            throw new IllegalStateException("pool is shut down");
+        });
+
+        ResponseStatusException refused =
+                assertThrows(ResponseStatusException.class, () -> crudContext(broken, "ana"));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, refused.getStatusCode());
+    }
+
     private Set<String> rolesFor(String tenant, String actor) {
         return IdentityRoleLookup.rolesFor(dataSource, TABLES, tenant, actor);
     }

@@ -16,8 +16,10 @@ import java.util.function.Function;
  * parse -- because every provider signs the exact bytes it sent.
  *
  * <ul>
- *   <li>{@code npdev} -- NPDev's own convention: hex HMAC-SHA256 of the body, optional
- *       {@code sha256=} prefix (the header the outbound {@code webhook-http} adapter sends).</li>
+ *   <li>{@code npdev} -- NPDev's own convention, the header the outbound {@code webhook-http} adapter sends:
+ *       {@code t=<unix>,v1=<hex>[,v1=<hex>...]}, HMAC of {@code t + "." + deliveryId + "." + body}, where the
+ *       delivery id is the {@value #NPDEV_DELIVERY_HEADER} header (required, no dot, so the three parts cannot be
+ *       re-split). The timestamp must be within {@code toleranceSeconds} of now, past or future.</li>
  *   <li>{@code hmac-sha256-hex} -- GitHub style: {@code X-Hub-Signature-256: sha256=<hex>}; the
  *       configured {@code prefix} is stripped before hex-decoding.</li>
  *   <li>{@code hmac-sha256-base64} -- Shopify style: {@code X-Shopify-Hmac-Sha256: <base64>}.</li>
@@ -36,7 +38,10 @@ public final class InboundSignatureVerifier {
     public static final String SCHEME_BASE64 = "hmac-sha256-base64";
     public static final String SCHEME_STRIPE = "stripe-v1";
 
-    /** Default {@code stripe-v1} tolerance, matching Stripe's own libraries. */
+    /** The header of an {@code npdev} delivery that names it; its value is part of what is signed. */
+    public static final String NPDEV_DELIVERY_HEADER = "X-Npdev-Webhook-Delivery";
+
+    /** Default {@code npdev} and {@code stripe-v1} tolerance, matching Stripe's own libraries. */
     public static final long DEFAULT_TOLERANCE_SECONDS = 300L;
 
     private static final String HMAC_ALGORITHM = "HmacSHA256";
@@ -54,8 +59,8 @@ public final class InboundSignatureVerifier {
      * @param headerLookup     request-header lookup (name -> value, null when absent)
      * @param headerName       header carrying the signature
      * @param prefix           literal prefix stripped from the header value (may be null)
-     * @param toleranceSeconds stripe-v1 timestamp tolerance; {@code <= 0} means the default
-     * @param now              the clock reading to compare a stripe timestamp against
+     * @param toleranceSeconds npdev and stripe-v1 timestamp tolerance; {@code <= 0} means the default
+     * @param now              the clock reading to compare a signed timestamp against
      */
     public static boolean verify(String scheme, String secret, byte[] rawBody,
                                  Function<String, String> headerLookup, String headerName, String prefix,
@@ -77,19 +82,28 @@ public final class InboundSignatureVerifier {
         }
         String effectiveScheme = scheme == null || scheme.isBlank() ? SCHEME_NPDEV : scheme;
         return switch (effectiveScheme) {
-            case SCHEME_NPDEV -> hexMatches(secret, rawBody, stripPrefix(headerValue, "sha256=", true))
-                    ? Result.VALID : Result.INVALID;
+            case SCHEME_NPDEV -> checkNpdev(secret, rawBody, headerValue, headerLookup.apply(NPDEV_DELIVERY_HEADER),
+                    toleranceSeconds, now);
             case SCHEME_HEX -> hexMatches(secret, rawBody, stripPrefix(headerValue, prefix, false))
                     ? Result.VALID : Result.INVALID;
             case SCHEME_BASE64 -> base64Matches(secret, rawBody, stripPrefix(headerValue, prefix, false))
                     ? Result.VALID : Result.INVALID;
-            case SCHEME_STRIPE -> checkStripe(secret, rawBody, headerValue, toleranceSeconds, now);
+            case SCHEME_STRIPE -> checkTimestamped(secret, "", rawBody, headerValue, toleranceSeconds, now);
             default -> Result.INVALID;
         };
     }
 
-    private static Result checkStripe(String secret, byte[] rawBody, String headerValue,
-                                      long toleranceSeconds, Instant now) {
+    private static Result checkNpdev(String secret, byte[] rawBody, String headerValue, String deliveryId,
+                                     long toleranceSeconds, Instant now) {
+        if (deliveryId == null || deliveryId.isBlank() || deliveryId.indexOf('.') >= 0) {
+            return Result.INVALID;
+        }
+        return checkTimestamped(secret, deliveryId + ".", rawBody, headerValue, toleranceSeconds, now);
+    }
+
+    /** {@code t=<unix>,v1=<hex>...} over {@code t + "." + signedPrefix + body}. */
+    private static Result checkTimestamped(String secret, String signedPrefix, byte[] rawBody, String headerValue,
+                                           long toleranceSeconds, Instant now) {
         String timestampText = null;
         java.util.List<String> signatures = new java.util.ArrayList<>();
         for (String part : headerValue.split(",")) {
@@ -113,7 +127,7 @@ public final class InboundSignatureVerifier {
             return Result.INVALID;
         }
         long timestamp = Long.parseLong(timestampText);
-        byte[] timestampBytes = (timestampText + ".").getBytes(StandardCharsets.UTF_8);
+        byte[] timestampBytes = (timestampText + "." + signedPrefix).getBytes(StandardCharsets.UTF_8);
         byte[] signedPayload = new byte[timestampBytes.length + rawBody.length];
         System.arraycopy(timestampBytes, 0, signedPayload, 0, timestampBytes.length);
         System.arraycopy(rawBody, 0, signedPayload, timestampBytes.length, rawBody.length);

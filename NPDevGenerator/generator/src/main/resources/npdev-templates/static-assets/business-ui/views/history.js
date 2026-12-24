@@ -11,7 +11,11 @@
  *   Requires Permission.READ_AUDIT (built-in ADMIN only, RolePermissions.java:34-35) -> 403 otherwise.
  *
  * ctx (built by app.js openDetails, UI-4 step 5):
- *   { concept, record, helpers: { fetchJson(url, opts), headers(), field(name), renderValue(el, field, value) } }
+ *   { concept, record, helpers: { fetchJson(url, opts), headers(), field(name), renderValue(el, field, value),
+ *     canRestore(field), restoreValue(field, value) } }
+ *
+ * A past value can be put back one field at a time. canRestore answers whether this person may edit the field;
+ * restoreValue writes it through the record's ordinary update, so the server's permissions, rules and audit apply.
  */
 (function () {
   "use strict";
@@ -49,6 +53,69 @@
     return value === null || value === undefined || value === "null" || value === "" ? "—" : String(value);
   }
 
+  // Field types whose recorded text is drawn like the record's own value (the person's region, a choice's label).
+  var TYPED = ["int", "integer", "long", "short", "byte", "double", "float", "number", "decimal", "money", "date",
+    "datetime", "boolean"];
+  var WHOLE = ["int", "integer", "long", "short", "byte", "double", "float", "number"];
+  // The history holds these only as text that cannot be read back.
+  var STRUCTURED = ["object", "array", "file"];
+
+  function fill(ctx, cell, field, value) {
+    var plain = shown(value);
+    if (field && plain !== "—" && ctx.helpers.renderValue
+        && (TYPED.indexOf(field.type) >= 0 || (field.enumValues && field.enumValues.length))) {
+      ctx.helpers.renderValue(cell, field, value);
+    } else {
+      cell.textContent = plain;
+    }
+  }
+
+  // A recorded value as the update route takes it, or undefined when it cannot be put back: a redacted (secret) value,
+  // a structure, or "empty" for a required field. A decimal stays text, so no digit is lost.
+  function pastValue(field, text) {
+    if (!field || text === "***" || STRUCTURED.indexOf(field.type) >= 0) { return undefined; }
+    if (text === null || text === undefined || text === "null") { return field.required ? undefined : null; }
+    if (field.type === "boolean") { return text === "true" ? true : (text === "false" ? false : undefined); }
+    if (WHOLE.indexOf(field.type) >= 0) {
+      var number = Number(text);
+      if (text === "" || !isFinite(number)) { return undefined; }
+      return Number.isInteger(number) && !Number.isSafeInteger(number) ? String(text) : number;
+    }
+    return String(text);
+  }
+
+  function holdsAlready(field, current, past) {
+    if (past === null) { return current === null || current === undefined || current === ""; }
+    if (current === null || current === undefined) { return false; }
+    if (typeof past === "number" || field.type === "decimal" || field.type === "money") { return Number(current) === Number(past); }
+    if (field.type === "datetime") { return Date.parse(current) === Date.parse(past); }
+    return String(current) === String(past);
+  }
+
+  // The button under a past value, or null when there is nothing to offer: only a change that happened (an allowed
+  // update), only a value the record does not hold now, only a field this person may edit.
+  function restoreButton(ctx, row, change, field) {
+    if (row.action !== "CRUD_UPDATE" || (row.outcome && row.outcome !== "ALLOW")) { return null; }
+    if (!ctx.helpers.canRestore || !field || !ctx.helpers.canRestore(field)) { return null; }
+    var past = pastValue(field, change.before);
+    if (past === undefined || holdsAlready(field, ctx.record[field.name], past)) { return null; }
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "history-restore";
+    button.textContent = NPDevI18n.t("views.history.restore", "Restore this value");
+    button.setAttribute("aria-label", NPDevI18n.t("views.history.restoreLabel", "Restore this value of {field}",
+      { field: field.label || field.name }));
+    button.addEventListener("click", async function () {
+      button.disabled = true; // one write per click; a refusal gives the button back
+      try {
+        await ctx.helpers.restoreValue(field, past);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    return button;
+  }
+
   function renderEntries(ctx, rows, target) {
     target.innerHTML = "";
     if (!rows.length) {
@@ -77,8 +144,18 @@
           var before = document.createElement("td");
           var after = document.createElement("td");
           var masked = field && field.widget === "password";
-          before.textContent = masked ? "••••" : shown(change.before);
-          after.textContent = masked ? "••••" : shown(change.after);
+          if (masked) {
+            before.textContent = "••••";
+            after.textContent = "••••";
+          } else {
+            // the value and the button have a node each: renderValue may replace what is inside the value's
+            var past = document.createElement("span");
+            fill(ctx, past, field, change.before);
+            before.appendChild(past);
+            var restore = restoreButton(ctx, row, change, field);
+            if (restore) { before.appendChild(restore); }
+            fill(ctx, after, field, change.after);
+          }
           tr.appendChild(name); tr.appendChild(before); tr.appendChild(after);
           table.appendChild(tr);
         });

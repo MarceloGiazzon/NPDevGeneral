@@ -119,6 +119,25 @@ public class BusinessUiEmitterBackOfficeTest {
         assertTrue(controller.contains("concepts.put(\"Ride\", permissionsOf(\"Ride\", context));"));
         assertTrue(controller.contains("concepts.put(\"Vehicle\", permissionsOf(\"Vehicle\", context));"));
         assertTrue(controller.contains("runtimeSupport.isCrudPermitted(conceptName, \"READ\", context)"));
+        // With sign-in on, identity rows are changed on the Users screen: no create/update/delete is offered here.
+        assertTrue(controller.contains("boolean writable = !(signInOn && conceptName.startsWith(\"identity::\")"));
+        for (String operation : new String[] {"create", "update", "delete"}) {
+            assertTrue(controller.contains("operations.put(\"" + operation + "\", writable &&"), operation);
+        }
+    }
+
+    @Test
+    void everyWayToChangeARecordIsOfferedOnlyWhenThePermissionsAllowIt() throws Exception {
+        String js = CarvedUiModules.appJsWithModules(out);
+        for (String gate : new String[] {
+                "if (conceptAllows(concept, \"update\")) {\n          rowAction(platformString(\"app.row.edit\"",
+                "if (conceptAllows(concept, \"delete\") && !(panel.deleteHints",
+                "if (conceptAllows(concept, \"create\")) {\n      actions.appendChild(button(platformString(\"app.toolbar.importCsv\"",
+                "if (conceptAllows(concept, \"update\")) {\n        bar.appendChild(button(NPDevI18n.t(\"panels.bulk.setFieldOpen\"",
+                "if (conceptAllows(concept, \"delete\")) {\n        bar.appendChild(button(NPDevI18n.t(\"panels.bulk.deleteSelected\""}) {
+            assertTrue(js.replace("\r\n", "\n").contains(gate), gate);
+        }
+        assertTrue(js.contains("app.error.identityManaged"), "the refusal has its own sentence in both languages");
     }
 
     @Test

@@ -94,18 +94,31 @@ class HttpWebhookCapabilityAdapterTest {
         assertTrue(receivedBody.get().contains("\"expenseId\":\"exp-1\""), receivedBody.get());
         assertTrue(receivedBody.get().contains("\"approved\":true"), receivedBody.get());
 
-        // Independently recompute the HMAC the way a receiver would, over the exact bytes it saw, and
-        // confirm it verifies against the header the adapter sent.
-        assertEquals("sha256=" + hmacHex("s3cr3t-hmac-key", receivedBody.get()), receivedSignature.get());
+        // Independently recompute the HMAC the way a receiver would: over the header's own timestamp, the delivery
+        // id it saw and the exact bytes it saw.
+        long timestamp = timestampOf(receivedSignature.get());
+        assertTrue(Math.abs(java.time.Instant.now().getEpochSecond() - timestamp) <= 30,
+                "the signature carries the time of the send: " + receivedSignature.get());
+        assertEquals("t=" + timestamp + ",v1=" + hmacHex("s3cr3t-hmac-key",
+                        timestamp + "." + receivedDeliveryId.get() + "." + receivedBody.get()),
+                receivedSignature.get());
+    }
+
+    /** The {@code t} of a {@code t=<unix>,v1=<hex>} signature header. */
+    private static long timestampOf(String signatureHeader) {
+        assertTrue(signatureHeader.matches("t=\\d+,v1=[0-9a-f]{64}"), signatureHeader);
+        return Long.parseLong(signatureHeader.substring(2, signatureHeader.indexOf(',')));
     }
 
     @Test
     void aDifferentSecretFailsVerification() throws IOException {
         AtomicReference<String> receivedBody = new AtomicReference<>();
         AtomicReference<String> receivedSignature = new AtomicReference<>();
+        AtomicReference<String> receivedDeliveryId = new AtomicReference<>();
         server = startStubServer("/hooks/x", exchange -> {
             receivedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             receivedSignature.set(exchange.getRequestHeaders().getFirst("X-Npdev-Webhook-Signature"));
+            receivedDeliveryId.set(exchange.getRequestHeaders().getFirst("X-Npdev-Webhook-Delivery"));
             exchange.sendResponseHeaders(200, -1);
         });
         HttpWebhookCapabilityAdapter adapter = new HttpWebhookCapabilityAdapter(
@@ -115,8 +128,10 @@ class HttpWebhookCapabilityAdapterTest {
 
         adapter.post(Map.of("url", "http://127.0.0.1:" + server.getAddress().getPort() + "/hooks/x", "n", 1));
 
-        assertEquals("sha256=" + hmacHex("correct-secret", receivedBody.get()), receivedSignature.get());
-        assertFalse(receivedSignature.get().equals("sha256=" + hmacHex("wrong-secret", receivedBody.get())),
+        long timestamp = timestampOf(receivedSignature.get());
+        String signed = timestamp + "." + receivedDeliveryId.get() + "." + receivedBody.get();
+        assertEquals("t=" + timestamp + ",v1=" + hmacHex("correct-secret", signed), receivedSignature.get());
+        assertFalse(receivedSignature.get().endsWith("v1=" + hmacHex("wrong-secret", signed)),
                 "a receiver checking against the wrong secret must NOT see the signature verify");
     }
 

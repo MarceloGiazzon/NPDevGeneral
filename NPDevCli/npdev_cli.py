@@ -2454,6 +2454,17 @@ def _init_next_steps(target: Path) -> list[str]:
     return steps
 
 
+def _write_editor_settings(target: Path, root: Path) -> None:
+    """`.vscode/settings.json` mapping model.json to this checkout's schema, so VS Code completes and checks the model
+    while it is typed. The path is this machine's, which is why the scaffold's .gitignore keeps the file out."""
+    schema = root / "NPDevContract" / "schemas" / "model.schema.json"
+    if not schema.is_file():
+        return
+    settings = {"json.schemas": [{"fileMatch": ["/model.json"], "url": schema.as_uri()}]}
+    (target / ".vscode").mkdir(exist_ok=True)
+    (target / ".vscode" / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
 def run_init(args: argparse.Namespace) -> int:
     """I3: scaffold a new app directory from a small, corpus-registered seed (NPDevSamples/
     npdev-init-seed -- 2 concepts + 1 bond, structurally derived from canonical-demo's own
@@ -2666,9 +2677,12 @@ def run_init(args: argparse.Namespace) -> int:
         "# OS/editor noise\n"
         ".DS_Store\n"
         "Thumbs.db\n"
-        "*.swp\n",
+        "*.swp\n"
+        "# Points at this machine's NPDev checkout (model completion in VS Code).\n"
+        ".vscode/settings.json\n",
         encoding="utf-8",
     )
+    _write_editor_settings(target, root)
 
     git = _scaffold_git_history(target)
     if not git.initialised:
@@ -2686,7 +2700,8 @@ def run_init(args: argparse.Namespace) -> int:
     git_note = git.notice
 
     created_files = [name for name in
-                     ("model.json", "config.json", "db.definition.json", "README.md", "STARTER.md", ".gitignore")
+                     ("model.json", "config.json", "db.definition.json", "README.md", "STARTER.md", ".gitignore",
+                      ".vscode/settings.json")
                      if (target / name).exists()]
     if (target / "npdev.lock").exists():
         created_files.append("npdev.lock")
@@ -3617,8 +3632,9 @@ def _run_bounded(command: list[str], cwd, deadline: float, **kwargs) -> subproce
     if remaining <= 1:
         raise _DeadlineExceeded()
     try:
-        return subprocess.run(command, cwd=cwd, capture_output=True, text=True,
-                               timeout=remaining, **kwargs)
+        # _run_captured, not text=True: Gradle prints localized cp1252 lines, and one undecodable byte would
+        # otherwise lose the whole output, leaving the person a UnicodeDecodeError instead of the real error.
+        return _run_captured(command, cwd=cwd, timeout=remaining, **kwargs)
     except subprocess.TimeoutExpired as exc:
         raise _DeadlineExceeded() from exc
 
@@ -5394,7 +5410,7 @@ def run_db_verify(args: argparse.Namespace) -> int:
     Exit codes, deliberately not collapsed (SchemaVerifyMain owns the real mapping; this wrapper
     passes it straight through): 0 = matches, 1 = drift found, 2 = could not determine.
     """
-    app_root = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_root = _built_app_root(args.app)
     manifest_resources_root = app_root / "npdev-generated" / "src" / "main" / "resources"
     manifest_file = manifest_resources_root / "npdev" / "db" / "schema-realization-manifest.json"
 
@@ -5528,7 +5544,7 @@ def run_db_schema_ahead(args: argparse.Namespace) -> int:
     Exit codes, passed straight through from SchemaAheadMain: 0 = not ahead, 1 = ahead (report shown),
     2 = could not determine.
     """
-    app_root = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_root = _built_app_root(args.app)
     manifest_resources_root = app_root / "npdev-generated" / "src" / "main" / "resources"
     manifest_file = manifest_resources_root / "npdev" / "db" / "schema-realization-manifest.json"
 
@@ -5715,7 +5731,7 @@ def run_db_mark_done(args: argparse.Namespace) -> int:
     Exit codes, passed straight through from MigrationMarkDoneMain: 0 = recorded (matched, or forced),
     1 = refused (drift found, no --force), 2 = could not determine.
     """
-    app_root = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_root = _built_app_root(args.app)
     manifest_resources_root = app_root / "npdev-generated" / "src" / "main" / "resources"
     manifest_file = manifest_resources_root / "npdev" / "db" / "schema-realization-manifest.json"
 
@@ -5836,7 +5852,7 @@ def run_db_reverse_migrate(args: argparse.Namespace) -> int:
     successfully), 1 = something needs attention (a ready/blocked preview, or a refusal), 2 = could not
     determine.
     """
-    app_root = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_root = _built_app_root(args.app)
     manifest_resources_root = app_root / "npdev-generated" / "src" / "main" / "resources"
     manifest_file = manifest_resources_root / "npdev" / "db" / "schema-realization-manifest.json"
 
@@ -5955,7 +5971,7 @@ def run_db_promote(args: argparse.Namespace) -> int:
     stdout). 2 = could not determine (bad arguments, no manifest, could not connect, or schema
     realization itself failed).
     """
-    app_root = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_root = _built_app_root(args.app)
     manifest_resources_root = app_root / "npdev-generated" / "src" / "main" / "resources"
     manifest_file = manifest_resources_root / "npdev" / "db" / "schema-realization-manifest.json"
 
@@ -6161,6 +6177,18 @@ def _find_ops_root(app_path: str | None) -> tuple[Path, bool] | None:
     return None
 
 
+def _built_app_root(app: str | None) -> Path:
+    """The generated app a `db` command works on. `--app` may name the model folder instead: `npdev init`'s layout
+    keeps the generated app beside it in `<name>-app`, the shape `_find_ops_root` also accepts."""
+    app_root = Path(app).expanduser().resolve() if app else Path.cwd()
+
+    def generated(folder: Path) -> bool:
+        return any((folder / mark).is_dir() for mark in ("_ops", "npdev-generated", "build/libs"))
+
+    sibling = app_root.parent / (app_root.name + "-app")
+    return sibling if not generated(app_root) and generated(sibling) else app_root
+
+
 def _find_powershell() -> str | None:
     """A PowerShell able to run the generated scripts, or None.
 
@@ -6343,7 +6371,7 @@ def run_db_restore(args: argparse.Namespace) -> int:
     calls the SAME per-table preview endpoint the single-table ControlPanel screen already uses, once
     per table in the batch, and writes nothing.
     """
-    app_dir = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_dir = _built_app_root(args.app)
     result: dict = {
         "schemaVersion": "npdev-db-restore.v1", "command": "db restore",
         "ok": False, "code": None, "message": None, "appDir": str(app_dir),
@@ -6466,7 +6494,7 @@ def run_db_adopt_ownership(args: argparse.Namespace) -> int:
     re-verifies the same exact-match condition server-side before recording anything -- this command
     never trusts its own earlier preview call either, matching OwnershipAdoption.apply's own re-check.
     """
-    app_dir = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_dir = _built_app_root(args.app)
     result: dict = {
         "schemaVersion": "npdev-db-adopt-ownership.v1", "command": "db adopt-ownership",
         "ok": False, "code": None, "message": None, "appDir": str(app_dir), "applied": bool(args.apply),
@@ -6552,7 +6580,7 @@ def run_db_explain_refusal(args: argparse.Namespace) -> int:
     Exit codes, passed straight through from ExplainRefusalMain: 0 = no refusal recorded, 1 = the
     refusal's residue (shown), 2 = could not determine.
     """
-    app_root = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_root = _built_app_root(args.app)
 
     def fail(message: str) -> int:
         print(f"npdev db explain-refusal: {message}", file=sys.stderr)
@@ -6971,7 +6999,7 @@ def run_db_export(args: argparse.Namespace) -> int:
     Exit codes, passed straight through from ExportMain: 0 = every requested table written, 1 = a
     table failed mid-export, 2 = could not determine.
     """
-    app_root = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_root = _built_app_root(args.app)
     url, user, password = _resolve_db_connection_for_data_transfer(app_root, args, "export")
     if url is None:
         return 2
@@ -7034,7 +7062,7 @@ def run_db_import(args: argparse.Namespace) -> int:
     Exit codes, passed straight through from ImportMain: 0 = clean (dry-run or --apply), 1 = at least
     one table INCOMPATIBLE or a write failed, 2 = could not determine.
     """
-    app_root = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_root = _built_app_root(args.app)
     url, user, password = _resolve_db_connection_for_data_transfer(app_root, args, "import")
     if url is None:
         return 2
@@ -7126,7 +7154,7 @@ def run_db_surplus(args: argparse.Namespace) -> int:
     refused there too (B3:surplus_not_foreign: / B3:surplus_not_present:), and nothing is dropped on
     a refusal. Never drops at boot, in a gate, or without this explicit command plus the token.
     """
-    app_dir = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_dir = _built_app_root(args.app)
     result: dict = {
         "schemaVersion": "npdev-db-surplus.v1", "command": "db surplus",
         "ok": False, "code": None, "message": None, "appDir": str(app_dir),
@@ -7254,7 +7282,7 @@ def run_admin_create(args: argparse.Namespace) -> int:
     then X-Super-User-Key) -- every expected outcome (app not running, no key on disk, the bootstrap
     credential already claimed) is a structured ok:false result, never a traceback. The NEW key is
     printed exactly once, same warning discipline SuperUserBootstrapper's own banner uses."""
-    app_dir = Path(args.app).expanduser().resolve() if args.app else Path.cwd()
+    app_dir = _built_app_root(args.app)
     result: dict = {
         "schemaVersion": "npdev-admin-create.v1", "command": "admin create",
         "ok": False, "code": None, "message": None, "appDir": str(app_dir), "actorId": args.actor_id,
@@ -10125,7 +10153,7 @@ def _pack_diff_report(old_pack: Path, new_pack: Path, out: Path | None) -> dict:
         ]
         if os.name == "nt" and wrapper.suffix.lower() == ".bat":
             gradle_args = ["cmd.exe", "/c"] + gradle_args
-        completed = subprocess.run(gradle_args, cwd=root, check=False, capture_output=True, text=True)
+        completed = _run_captured(gradle_args, cwd=root, check=False)
         if not report_target.exists():
             detail = (completed.stderr or completed.stdout or "").strip()
             raise CliError(
@@ -10206,7 +10234,7 @@ def run_pack_publish(args: argparse.Namespace) -> int:
             gradle_args.append("-Pwrite")
         if os.name == "nt" and wrapper.suffix.lower() == ".bat":
             gradle_args = ["cmd.exe", "/c"] + gradle_args
-        completed = subprocess.run(gradle_args, cwd=root, check=False, capture_output=True, text=True)
+        completed = _run_captured(gradle_args, cwd=root, check=False)
         if not report_target.exists():
             detail = (completed.stderr or completed.stdout or "").strip()
             raise CliError(
@@ -13797,7 +13825,7 @@ def load_model_xref(model_path: Path) -> dict:
         ]
         if os.name == "nt" and wrapper.suffix.lower() == ".bat":
             gradle_args = ["cmd.exe", "/c"] + gradle_args
-        completed = subprocess.run(gradle_args, cwd=root, check=False, capture_output=True, text=True)
+        completed = _run_captured(gradle_args, cwd=root, check=False)
         if not report_target.exists():
             detail = (completed.stderr or completed.stdout or "").strip()
             raise CliError(
@@ -15284,6 +15312,13 @@ PACKAGE_SPARED_DIR_NAMES = npdev_monitor._CLONE_SPARED_DIR_NAMES
 _PACKAGE_OPS_STATE_EXCLUDES = {"resolved-db-plan.json", "app.pid", "app.stderr.log", "SUPER_USER_KEY.txt"}
 
 
+def _ops_tree_files(ops_src: Path) -> list[tuple[Path, Path]]:
+    """(file, path relative to `ops_src`) for every `_ops` file that is code, not runtime state."""
+    return [(item, rel) for item in ops_src.rglob("*") if item.is_file()
+            for rel in [item.relative_to(ops_src)]
+            if rel.name not in _PACKAGE_OPS_STATE_EXCLUDES and not rel.name.endswith(".log")]
+
+
 def _copy_ops_tree(ops_src: Path, ops_dest: Path) -> list[str]:
     """Copies the WHOLE `_ops` toolbox, not a curated subset -- found live, the hard way: a first
     cut of `run_package` bundled a hand-picked 5-script list (Start/Stop-App, Start/Stop-
@@ -15298,12 +15333,7 @@ def _copy_ops_tree(ops_src: Path, ops_dest: Path) -> list[str]:
     in the first place."""
     ops_dest.mkdir(parents=True, exist_ok=True)
     copied: list[str] = []
-    for item in ops_src.rglob("*"):
-        if not item.is_file():
-            continue
-        rel = item.relative_to(ops_src)
-        if rel.name in _PACKAGE_OPS_STATE_EXCLUDES or rel.name.endswith(".log"):
-            continue
+    for item, rel in _ops_tree_files(ops_src):
         dest = ops_dest / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(item, dest)
@@ -16417,16 +16447,63 @@ def _hash_tree(root: Path) -> dict:
     return out
 
 
+def _print_upgrade_check(target_input: Path, target_record: dict, package_app_dir: Path, new_jar: Path,
+                         running: str | None) -> int:
+    """`npdev upgrade --package --target --check`: the same keys as a real upgrade's result, from reads only."""
+    fresh_install = not target_record.get("isAppRoot")
+    target = target_input if fresh_install else Path(target_record["finalAppRoot"])
+    ops_dir = (Path(target_record["opsDir"]) if not fresh_install and target_record.get("opsDir")
+               else target / "_ops")
+    package_ops_dir = package_app_dir / "_ops"
+    diagnostics = [_diag("PREFLIGHT", "APP_RUNNING", running)] if running else []
+    print(json.dumps({
+        "check": True,
+        "ok": not diagnostics,
+        "diagnostics": diagnostics,
+        "target": str(target),
+        "freshInstall": fresh_install,
+        "removedJars": [] if fresh_install else sorted(p.name for p in (target / "build" / "libs").glob("FinalExec-*.jar")),
+        "installedJar": new_jar.name,
+        "updatedOpsScripts": sorted(rel.as_posix() for _, rel in _ops_tree_files(package_ops_dir)),
+        "updatedNpdevGenerated": (package_app_dir / "npdev-generated").is_dir(),
+        "wroteFreshDbPlan": ((fresh_install or not (ops_dir / "resolved-db-plan.json").is_file())
+                             and (package_ops_dir / "resolved-db-plan.json").is_file()),
+        "sparedDirectories": sorted(PACKAGE_SPARED_DIR_NAMES),
+    }, indent=2))
+    return 2 if diagnostics else 0
+
+
 def run_upgrade(args: argparse.Namespace) -> int:
     """R9.5: install `--package` onto `--target`, or upgrade it in place, WITHOUT touching
     data/logs/secrets -- the same three directories a regeneration spares. `--target` not existing
-    (or not yet a discoverable app) is treated as a fresh install, not an error.
+    (or not yet a discoverable app) is treated as a fresh install, not an error. `--check` prints what
+    would happen and writes nothing.
     """
     manifest, package_app_dir = _read_package_manifest(args.package)
 
     target_input = Path(args.target).expanduser().resolve()
     target_record = npdev_monitor.probe_app(target_input, include_info=False)
     fresh_install = not target_record.get("isAppRoot")
+
+    # Before any write: a package without a jar must not cost the target the jar it has.
+    package_libs = package_app_dir / "build" / "libs"
+    new_jar = next(package_libs.glob("FinalExec-*.jar"), None)
+    if new_jar is None:
+        raise CliError(f"{package_app_dir} has no build/libs/FinalExec-*.jar -- not a usable package")
+
+    running = None
+    if not fresh_install and target_record.get("listening") and not getattr(args, "force", False):
+        running = (
+            f"{target_record['finalAppRoot']} looks like it is still running (pid "
+            f"{target_record.get('pid')} listening on port {target_record.get('port')}) -- "
+            f"stop it first ({npdev_monitor.ops_script_hint('Stop-App.ps1')}) or pass --force to upgrade anyway (NOT "
+            f"recommended: files on disk would be swapped underneath the running JVM)."
+        )
+
+    if getattr(args, "check", False):
+        return _print_upgrade_check(target_input, target_record, package_app_dir, new_jar, running)
+    if running:
+        raise CliError(running)
 
     if fresh_install:
         target_final_app_root = target_input
@@ -16440,13 +16517,6 @@ def run_upgrade(args: argparse.Namespace) -> int:
         target_final_app_root = Path(target_record["finalAppRoot"])
         target_ops_dir = (Path(target_record["opsDir"]) if target_record.get("opsDir")
                           else target_final_app_root / "_ops")
-        if target_record.get("listening") and not getattr(args, "force", False):
-            raise CliError(
-                f"{target_final_app_root} looks like it is still running (pid "
-                f"{target_record.get('pid')} listening on port {target_record.get('port')}) -- "
-                f"stop it first ({npdev_monitor.ops_script_hint('Stop-App.ps1')}) or pass --force to upgrade anyway (NOT "
-                f"recommended: files on disk would be swapped underneath the running JVM)."
-            )
 
     spared_before = {name: _hash_tree(target_final_app_root / name) for name in sorted(PACKAGE_SPARED_DIR_NAMES)}
 
@@ -16463,10 +16533,6 @@ def run_upgrade(args: argparse.Namespace) -> int:
             if stale.name not in removed_jars:
                 removed_jars.append(stale.name)
             stale.unlink()
-    package_libs = package_app_dir / "build" / "libs"
-    new_jar = next(package_libs.glob("FinalExec-*.jar"), None)
-    if new_jar is None:
-        raise CliError(f"{package_app_dir} has no build/libs/FinalExec-*.jar -- not a usable package")
     shutil.copy2(new_jar, target_libs / new_jar.name)
 
     # `npdev-generated/` is CODE too -- see `run_package`'s own doc for why bundling the WHOLE
@@ -17471,8 +17537,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     db_import.add_argument(
         "--force", action="store_true",
-        help="--format csv only: also import a table whose verdict is COMPATIBLE (not EQUAL) -- an "
-             "extra target column, judged safe but not identical. Never overrides INCOMPATIBLE.",
+        help="Also import what is not exactly as exported: a CSV table whose verdict is COMPATIBLE (not "
+             "EQUAL, judged safe), or a file holding another number of rows than the export counted. Never "
+             "overrides INCOMPATIBLE.",
     )
     db_import.add_argument(
         "--json", action="store_true",
@@ -17492,7 +17559,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--app", default=None, metavar="DIR",
         help="The app directory. Defaults to the current directory. The app must be RUNNING -- "
              "restore goes through the live app's own ControlPanel API, the same one "
-             "SchemaDropSnapshotRestorer uses to read the app's runtime-data/schema-snapshot-"
+             "SchemaDropSnapshotRestorer uses to read the app's data/schema-snapshot-"
              "before-drop directory and its own DataSource.",
     )
     db_restore.add_argument(
@@ -17912,7 +17979,14 @@ def build_parser() -> argparse.ArgumentParser:
     validate_model = validate_sub.add_parser(
         "model", help="Check a model's structure AND meaning. Exits non-zero on any error."
     )
-    validate_model.add_argument("path")
+    validate_model.add_argument("path", nargs="?", default="model.json",
+                                help="The model file (default: model.json in this folder).")
+    validate_model.add_argument(
+        "--watch",
+        action="store_true",
+        help="Check again each time the model, or a file it includes with $ref, is saved. Ctrl+C stops; the exit "
+             "code is the last check's.",
+    )
     validate_model.add_argument(
         "--semantic",
         action="store_true",
@@ -19277,6 +19351,10 @@ def build_parser() -> argparse.ArgumentParser:
                                 help="with --app: overall wall-clock budget in seconds (default 900)")
     upgrade_parser.add_argument("--json", action="store_true",
                                 help="with --app: accepted for symmetry; the result is always JSON")
+    upgrade_parser.add_argument("--check", action="store_true",
+                                help="say what the upgrade would do, and what would stop it, without doing it: "
+                                     "nothing is written in the app and it is not stopped (exit 2 when it would "
+                                     "refuse)")
 
     report = subparsers.add_parser(
         "report", help="Produce or bootstrap the evidence and status reports."
@@ -19843,6 +19921,71 @@ def apply_argv_shorthands(argv: list[str]) -> list[str]:
     return argv
 
 
+def _run_validate_model(args: argparse.Namespace) -> int:
+    """One `validate model` run, as the arguments ask for it."""
+    if getattr(args, "structural_only", False):
+        try:
+            validate_official_model(Path(args.path).expanduser())
+        except ModelSchemaInvalid as exc:
+            # Same exit code as the full validate for the same defect (2 = ran fine and
+            # reported a real problem; 1 stays for a missing file or a broken toolchain).
+            print(f"npdev: {exc}", file=sys.stderr)
+            _emit_json_error(args, str(exc), exit_code=2,
+                             diagnostics=_print_structural_locations(exc, Path(args.path).expanduser()))
+            return 2
+        except CliError as exc:
+            # a model that is not even JSON: say where, then report it the usual way
+            located = npdev_locate.syntax_diagnostics(Path(args.path).expanduser())
+            if not located:
+                raise
+            print(f"npdev: {exc}", file=sys.stderr)
+            for diagnostic in located:
+                print("\n".join(npdev_locate.format_location(diagnostic["location"])), file=sys.stderr)
+            _emit_json_error(args, str(exc), exit_code=1, diagnostics=located)
+            return 1
+        print("schema validation passed (semantic checks NOT run -- re-run without --structural-only)")
+        return 0
+    # F1: full structural + semantic validation is the default -- a schema-only pass used
+    # to print an unqualified "model validation passed" for a model with real semantic
+    # errors (e.g. an invariant referencing a field that doesn't exist). --semantic is kept
+    # as a no-op alias: it already asked for this, so it changes nothing.
+    report_out = Path(args.report).expanduser() if args.report else None
+    human = args.human or (not args.json and sys.stdout.isatty())
+    return run_validate_semantic(Path(args.path).expanduser(), report_out, human=human)
+
+
+def _watch_validate_model(args: argparse.Namespace) -> int:
+    """`validate model --watch`: check, then check again on every save of the model or of a file it includes, with the
+    same mtime watch `npdev dev` uses. A check that fails to run (half-saved file) does not end the watch."""
+    import dev_loop  # local import, as elsewhere
+
+    model = Path(args.path).expanduser().resolve()
+    if not model.is_file():
+        raise CliError(f"model not found: {model}")
+    code = 0
+    try:
+        while True:
+            files = {model}
+            try:
+                resolve_split_model(model, collect_sources=files)
+            except Exception:  # noqa: BLE001 -- too broken to compose: what was reached so far is still watched
+                pass
+            # Taken BEFORE the check, so a save made while it runs is not missed.
+            watch = {f: dev_loop._mtime(f) for f in files}
+            try:
+                code = _run_validate_model(args)
+            except (CliError, OSError) as exc:
+                code = 1
+                print(f"npdev: {exc}", file=sys.stderr)
+                _emit_json_error(args, str(exc))
+            sys.stdout.flush()
+            print(f"\nwatching {len(watch)} file(s) -- Ctrl+C to stop", file=sys.stderr, flush=True)
+            changed = dev_loop.wait_for_change(watch, dev_loop.Stopper())
+            print(f"--- changed: {', '.join(sorted(p.name for p in changed))}", file=sys.stderr, flush=True)
+    except KeyboardInterrupt:
+        return code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     argv = apply_argv_shorthands(sys.argv[1:] if argv is None else argv)
@@ -19860,36 +20003,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  platform      {_platform_release_tag()}  <- cite THIS in a bug report")
             return 0
         if args.command == "validate" and args.validate_command == "model":
-            if getattr(args, "structural_only", False):
-                try:
-                    validate_official_model(Path(args.path).expanduser())
-                except ModelSchemaInvalid as exc:
-                    # Same exit code as the full validate for the same defect (2 = ran fine and
-                    # reported a real problem; 1 stays for a missing file or a broken toolchain).
-                    print(f"npdev: {exc}", file=sys.stderr)
-                    _emit_json_error(args, str(exc), exit_code=2,
-                                     diagnostics=_print_structural_locations(exc, Path(args.path).expanduser()))
-                    return 2
-                except CliError as exc:
-                    # a model that is not even JSON: say where, then report it the usual way
-                    located = npdev_locate.syntax_diagnostics(Path(args.path).expanduser())
-                    if not located:
-                        raise
-                    print(f"npdev: {exc}", file=sys.stderr)
-                    for diagnostic in located:
-                        print("\n".join(npdev_locate.format_location(diagnostic["location"])), file=sys.stderr)
-                    _emit_json_error(args, str(exc), exit_code=1, diagnostics=located)
-                    return 1
-                print("schema validation passed (semantic checks NOT run -- re-run without "
-                      "--structural-only)")
-                return 0
-            # F1: full structural + semantic validation is the default -- a schema-only pass used
-            # to print an unqualified "model validation passed" for a model with real semantic
-            # errors (e.g. an invariant referencing a field that doesn't exist). --semantic is kept
-            # as a no-op alias: it already asked for this, so it changes nothing.
-            report_out = Path(args.report).expanduser() if args.report else None
-            human = args.human or (not args.json and sys.stdout.isatty())
-            return run_validate_semantic(Path(args.path).expanduser(), report_out, human=human)
+            return _watch_validate_model(args) if args.watch else _run_validate_model(args)
         if args.command == "normalize" and args.normalize_command == "ai-model":
             write_or_print_json(normalize_ai_model(Path(args.path).expanduser()), args.output)
             return 0
@@ -19977,7 +20091,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "upgrade":
             if getattr(args, "app", None):
                 import npdev_app_upgrade  # local import, as elsewhere (dev_loop does the same)
-                result = npdev_app_upgrade.upgrade_app(args, sys.modules[__name__])
+                action = npdev_app_upgrade.check_app if args.check else npdev_app_upgrade.upgrade_app
+                result = action(args, sys.modules[__name__])
                 print(json.dumps(result, indent=2, ensure_ascii=False))
                 return 0 if result.get("ok") else 2
             if not (args.package and args.target):

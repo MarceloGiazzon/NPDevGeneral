@@ -53,6 +53,14 @@
   padding: 2px 8px;
 }
 
+/* "Restore this value": a quiet text button beside the past value it puts back. */
+.history-changes .history-restore {
+  margin-left: 8px;
+  padding: 0 6px;
+  font-size: var(--np-text-sm, 12.5px);
+}
+
+
 /* PROC-5: record comments detail section (views/comments.js). */
 .detail-comments {
   margin-top: 16px;

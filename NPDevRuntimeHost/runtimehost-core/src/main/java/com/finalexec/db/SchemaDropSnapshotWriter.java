@@ -36,7 +36,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * down would be worse than no safety net.</p>
  */
 final class SchemaDropSnapshotWriter {
-    private static final Path SNAPSHOT_BASE = Paths.get("runtime-data", "schema-snapshot-before-drop");
+    // Under data/, which every regeneration spares: this is the only recovery copy of what a drop deleted.
+    static final Path SNAPSHOT_BASE = Paths.get("data", "schema-snapshot-before-drop");
     private static final DateTimeFormatter TIMESTAMP_FORMAT =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
     private static final int MAX_RETAINED_SNAPSHOTS = 5;

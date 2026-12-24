@@ -466,11 +466,19 @@ function Assert-RoutineGreen {
         [string[]]$AllowConsoleErrorSubstrings = @()
     )
     if ($null -eq $Result) { Fail ("$Label : no result returned from ScrapForAI") }
+    if (-not $Result.PSObject.Properties["status"]) {
+        Fail ("$Label : ScrapForAI did not run the routine: " + ($Result | ConvertTo-Json -Depth 6 -Compress))
+    }
 
     $status = [string]$Result.status
     $ev = $Result.evidence
     $pageErrors   = @($ev.pageErrors)
-    $consoleErrs  = @($ev.consoleErrors)
+    # A generated app ships no favicon, so a browser that asks for one logs a 404 to the console on every page.
+    # That exact request (and nothing else) is not a client bug.
+    $consoleErrs  = @($ev.consoleErrors | Where-Object {
+        $source = [string](Get-Prop (Get-Prop $_ "location") "url" "")
+        -not ($source -like "*/favicon.ico" -and [string](Get-Prop $_ "text" "") -like "*status of 404*")
+    })
     if ($AllowConsoleErrorSubstrings.Count -gt 0) {
         $consoleErrs = @($consoleErrs | Where-Object {
             $text = [string](Get-Prop $_ "text" "")

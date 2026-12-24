@@ -19,8 +19,8 @@ import java.util.Map;
 
 /**
  * Admin surface for the runtime tenant lifecycle (create / list / enable / disable / persistence
- * mode). Changing a tenant is a platform operation and needs SUPERUSER: an ADMIN belongs to one
- * tenant and must not create, suspend or reconfigure others. Listing stays open to ADMIN.
+ * mode). All of it is a platform operation and needs SUPERUSER: an ADMIN belongs to one tenant
+ * and must not create, suspend or reconfigure others, nor learn which others exist.
  * Membership (who is in a tenant with which role) is managed separately through the identity-pack
  * CRUD; this controller manages the tenants themselves and their suspension status.
  */
@@ -41,7 +41,7 @@ public class TenantAdminController {
 
     @GetMapping
     public List<Map<String, Object>> list(HttpServletRequest request) {
-        requireAdmin(request);
+        requireSuperUser(request);
         return run(tenantRegistryService::list);
     }
 
@@ -86,13 +86,6 @@ public class TenantAdminController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
         } catch (IllegalStateException exception) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
-        }
-    }
-
-    private void requireAdmin(HttpServletRequest request) {
-        ExecutionContext context = runtimeContextService.currentContext(request);
-        if (!context.roles().contains("ADMIN") && !context.roles().contains("SUPERUSER")) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "forbidden");
         }
     }
 

@@ -424,8 +424,12 @@ runs are not available there.
 ## Settings the compose file does not pass
 
 The generated `docker-compose.yml` hands the app only what is listed under `services.app.environment`; any other line in
-`.env` never reaches the app. Of the provider sign-in, password, invitation, SMTP, file-path, signing and health settings
-on this page, it passes only the `NPDEV_MAIL_SMTP_*` ones. Add the others in a `docker-compose.override.yml` next to it
+`.env` never reaches the app. The list covers the sign-in, sign-up, password, invitation, PDF signing, SMTP and file store
+settings on this page. For any other setting, put it in an optional `.env.app` file next to `docker-compose.yml`. Compose
+reads it as a second env file (Docker Compose 2.24 or later; a missing file is fine). A setting listed under
+`environment:` ignores its `.env.app` line.
+
+You can also add a setting in a `docker-compose.override.yml` next to it
 (plain `docker compose` commands read it automatically; with `-f`, name it too):
 
 ```yaml

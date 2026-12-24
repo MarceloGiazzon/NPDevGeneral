@@ -220,7 +220,7 @@ public class SchemaAcknowledgmentController {
     // ---- Move 9 B3 (docs/ACCEPTED_BOUNDARIES.md B9): operator-driven pre-drop-snapshot restore ----
 
     /**
-     * Every {@code runtime-data/schema-snapshot-before-drop/<timestamp>} directory {@link
+     * Every {@code data/schema-snapshot-before-drop/<timestamp>} directory {@link
      * com.finalexec.db.SchemaDropSnapshotWriter} has written on THIS instance, most recent first.
      * Read-only; writes nothing.
      */

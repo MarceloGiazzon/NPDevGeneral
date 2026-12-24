@@ -184,9 +184,10 @@ onto the ride) declares `"runAs":"system"`: its steps, and the flows it calls, r
 
 **A third party that calls you (a payment confirmation) needs an inbound door:** a capability entry
 `{"name":"payment-processor","inbound":{"eventName":"PaymentConfirmed","fieldMapping":{"correlationId":"orderId"}}}`
-serves `POST /api/hooks/payment-processor` with no NPDev login. The caller signs the body (HMAC-SHA256, header
-`X-Npdev-Webhook-Signature: sha256=<hex>`) with the secret in env `NPDEV_WEBHOOK_PAYMENT_PROCESSOR_SECRET`; a missing or wrong signature, or
-an unset secret, is a 401. A good delivery publishes `eventName`, which resumes a flow parked on `awaitEvent` with `match.correlation`.
+serves `POST /api/hooks/payment-processor` with no NPDev login. The caller signs with the secret in env `NPDEV_WEBHOOK_PAYMENT_PROCESSOR_SECRET`:
+`X-Npdev-Webhook-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of t.deliveryId.body>` plus `X-Npdev-Webhook-Delivery: <id>` (a provider with its own
+format sets `inbound.signature.scheme`). A missing or wrong signature, a `t` over 300 s off, or an unset secret, is a 401; a delivery id already processed
+is acknowledged without running again. A good delivery publishes `eventName`, which resumes a flow parked on `awaitEvent` with `match.correlation`.
 
 **Distances and nearest (built in, no code): the `geo` capability.** Declare
 `{"name":"geo","type":"GeoCapability","adapter":"geo-inproc","operations":["distanceKm","closest"]}` in `capabilities[]`. `args` is a list: ONE `$ref` to an object a `map` step built with these keys (plain numbers), or the values themselves in this key order:

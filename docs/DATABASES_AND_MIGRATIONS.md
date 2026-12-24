@@ -309,8 +309,8 @@ NPDev's migration story is genuinely strong on *not silently doing damage*. What
 - **Destructive changes are refused, not guessed.** A drop/narrowing/incompatible change stops the boot
   with an **itemized** message and requires an explicit acknowledgment token to proceed.
 - **Pre-drop snapshots.** Every destructive drop (surgical or whole-schema) is preceded by a best-effort
-  JSONL snapshot under `runtime-data/schema-snapshot-before-drop/<timestamp>/`, 5 most recent retained.
-  A snapshot failure is logged loudly (`DATA LOSS NOT SNAPSHOTTED`) but never blocks the drop.
+  JSONL snapshot under `data/schema-snapshot-before-drop/<timestamp>/` (regenerating the app keeps `data/`),
+  5 most recent retained. A snapshot failure is logged loudly (`DATA LOSS NOT SNAPSHOTTED`) but never blocks the drop.
 - **Platform columns are protected** (§6) — never weakened, always repaired.
 - **Schema-ahead / rollback protection (REG-8).** An older jar on a newer database is detected via
   history and refused, not allowed to silently re-add dropped columns.

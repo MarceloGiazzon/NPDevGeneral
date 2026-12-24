@@ -312,6 +312,49 @@ class SeedDataServiceGenerativeSeedTest {
     }
 
     @Test
+    void aGeneratedNumberFitsADecimalOfScaleZeroOrOneAndALong() throws Exception {
+        String model = """
+                {"dslVersion": "3.0.0", "namespace": "sample.gen", "version": "1.0",
+                 "domainTypes": [{"name": "Whole", "baseType": "decimal",
+                   "validation": {"type": "decimal", "precision": 9, "scale": 0}}],
+                 "concepts": [{"name": "Parcel", "fields": [
+                   {"name": "id", "type": "uuid", "id": true, "required": true},
+                   {"name": "weight", "type": "decimal", "precision": 6, "scale": 1},
+                   {"name": "boxes", "type": "decimal", "precision": 6, "scale": 0},
+                   {"name": "pieces", "type": "decimal", "domainType": "Whole"},
+                   {"name": "serial", "type": "long"}]}]}""";
+        String seedJson = """
+                {"id": "scales", "label": "Scales", "records": [
+                  {"concept": "Parcel", "count": 20, "data": {"weight": "$gen:decimal-range:1:10",
+                    "boxes": "$gen:decimal-range:1:10", "pieces": "$gen:decimal-range:1.5:9.5",
+                    "serial": "$gen:decimal-range:100:200"}}
+                ]}""";
+        FakeConceptGateway gateway = new FakeConceptGateway();
+        SeedDataService service = serviceFor(seedJson, gateway);
+        com.npdev.dsl.v1.compiled.CompiledModel compiled = new com.npdev.dsl.v1.compiler.ModelCompiler()
+                .compile(new com.npdev.dsl.v1.parser.JsonModelParser().parse(new ObjectMapper().readTree(model)));
+        service.setModelHolder(new com.finalexec.config.ModelHolder(compiled));
+        assertTrue(service.run("scales", CONTEXT).ok());
+
+        List<ConceptRecord> saved = gateway.savedFor("Parcel");
+        assertEquals(20, saved.size());
+        for (ConceptRecord record : saved) {
+            for (com.npdev.dsl.v1.compiled.CompiledField field : compiled.findConcept("Parcel").orElseThrow().getFields()) {
+                if (field.getName().equals("id")) {
+                    continue;
+                }
+                assertEquals(List.of(), com.npdev.dsl.v1.compiled.FieldValueConstraints.violations(
+                                "Parcel", field.getName(), field.getDslType(), field.getSchema(),
+                                record.data().get(field.getName())),
+                        record.data().toString());
+            }
+            assertEquals(0, ((BigDecimal) record.data().get("serial")).scale(), record.data().toString());
+            assertTrue(((BigDecimal) record.data().get("boxes")).scale() <= 0, record.data().toString());
+            assertTrue(((BigDecimal) record.data().get("pieces")).scale() <= 0, record.data().toString());
+        }
+    }
+
+    @Test
     void genDecimalRangeStaysWithinBounds() {
         BigDecimal min = new BigDecimal("10.00");
         BigDecimal max = new BigDecimal("20.00");

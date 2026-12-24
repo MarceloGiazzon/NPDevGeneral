@@ -6,6 +6,8 @@ import com.npdev.kernel.storage.sql.SqlDialects;
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.StringWriter;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -107,7 +109,12 @@ public final class ExportMain {
             Path directory = Path.of(outDir);
             List<DataTransferManifest.TableManifest> manifestTables = new ArrayList<>();
             boolean failed = false;
-            for (String table : tables) {
+            // A SQL script runs as written, so it is written in an order that can run.
+            ForeignKeyOrder.Plan plan = serializer instanceof SqlInsertRowSerializer
+                    ? ForeignKeyOrder.plan(connection, dialect, tables) : null;
+            StringWriter later = new StringWriter();
+            readOneMoment(connection, dialect);
+            for (String table : plan == null ? tables : plan.tables()) {
                 List<DataTransferManifest.ColumnMeta> columns = DataTransferIntrospection.listColumns(connection, dialect, table);
                 if (columns.isEmpty()) {
                     err.println("npdev db export: table '" + table + "' has no columns (does it exist?) -- skipped.");
@@ -116,10 +123,22 @@ public final class ExportMain {
                 }
                 String extension = "csv".equals(serializer.format()) ? ".csv" : ".sql";
                 Path outFile = directory.resolve(table + extension);
-                serializer.exportTable(connection, table, columns, outFile);
-                long rowCount = countRows(connection, table);
+                // The rows actually written, not a second count of the table: an import holds the file to this
+                // number, and on an engine read without a snapshot a later count could differ from the file.
+                long rowCount = serializer instanceof SqlInsertRowSerializer script
+                        ? script.exportTable(connection, table, columns, outFile,
+                                plan.deferredColumns(table), plan.keyColumns(table), later)
+                        : serializer.exportTable(connection, table, columns, outFile);
                 manifestTables.add(new DataTransferManifest.TableManifest(table, rowCount, columns));
                 out.println("  " + table + ": " + rowCount + " row(s) -> " + outFile);
+            }
+            connection.commit();
+            if (plan != null) {
+                Path laterFile = directory.resolve(SqlInsertRowSerializer.LATER_FILE);
+                Files.deleteIfExists(laterFile);
+                if (later.getBuffer().length() > 0) {
+                    Files.writeString(laterFile, later.toString());
+                }
             }
             DataTransferManifest.write(directory,
                     new DataTransferManifest.Manifest(serializer.format(), url, manifestTables));
@@ -132,10 +151,18 @@ public final class ExportMain {
         }
     }
 
-    private static long countRows(Connection connection, String table) throws SQLException {
-        String sql = "SELECT COUNT(*) FROM " + SchemaLifecycleExecutor.quotedIdentifier(table);
-        try (var statement = connection.createStatement(); var resultSet = statement.executeQuery(sql)) {
-            return resultSet.next() ? resultSet.getLong(1) : 0L;
+    /**
+     * Every read that follows sees the database as it is now, even while the app goes on writing: a copy
+     * holding a new child row without its parent could not be brought back at all.
+     */
+    static void readOneMoment(Connection connection, SqlDialect dialect) throws SQLException {
+        connection.setAutoCommit(false);
+        // H2 gives a whole-transaction view only at SERIALIZABLE; PostgreSQL and MySQL already at
+        // REPEATABLE READ. SQL Server would lock the rows the running app needs, so it is left alone.
+        if ("h2".equals(dialect.name())) {
+            connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+        } else if (!"sqlserver".equals(dialect.name())) {
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
         }
     }
 

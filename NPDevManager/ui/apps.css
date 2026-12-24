@@ -1,0 +1,36 @@
+/* The Apps list's "More" menu, the Rename/Duplicate/Delete dialog, and the step-and-time line (apps.js). */
+
+.app-more { position: relative; }
+.app-more > summary {
+  cursor: pointer; list-style: none; padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px;
+}
+.app-more > summary::-webkit-details-marker { display: none; }
+.app-more > summary::after { content: " \25BE"; }
+.app-more-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; gap: 4px;
+  min-width: 140px; padding: 6px; background: var(--t-surface-raised); border: 1px solid var(--border); border-radius: 6px;
+}
+.app-more-menu button { width: 100%; text-align: left; margin: 0; }
+
+dialog.app-dialog {
+  max-width: 560px; width: calc(100% - 40px); box-sizing: border-box; max-height: calc(100vh - 40px); overflow-y: auto;
+  background: var(--t-surface); color: var(--t-text); border: 1px solid var(--t-border-strong); border-radius: var(--t-radius);
+  padding: 18px 20px; font-size: 13px;
+}
+dialog.app-dialog::backdrop { background: color-mix(in srgb, var(--t-bg) 70%, transparent); }
+dialog.app-dialog h2 { margin: 0 0 10px; font-size: 18px; overflow-wrap: anywhere; }
+.app-dialog-field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+.app-dialog-field input { box-sizing: border-box; width: 100%; }
+.app-dialog-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+dialog.app-dialog button.destructive { margin-left: 0; }
+.app-path { overflow-wrap: anywhere; font-size: 12px; }
+.app-items { list-style: none; padding: 0; margin: 8px 0; }
+.app-items li { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-top: 1px solid var(--t-border); }
+.app-backups { max-height: 40vh; overflow: auto; }
+.app-warning { padding: 8px 10px; border-left: 3px solid var(--t-negative); }
+.app-problem { color: var(--t-negative); }
+.app-problem .app-path { display: block; }
+
+.app-stage { margin: 6px 0; font-size: 13px; }
+.app-stage .stage-time { color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.app-stage[data-busy="true"] .stage-name { font-weight: 600; }

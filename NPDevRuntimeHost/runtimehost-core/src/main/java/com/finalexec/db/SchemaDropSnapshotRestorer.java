@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -43,7 +42,7 @@ import java.util.stream.Collectors;
  */
 public final class SchemaDropSnapshotRestorer {
 
-    private static final Path SNAPSHOT_BASE = Paths.get("runtime-data", "schema-snapshot-before-drop");
+    private static final Path SNAPSHOT_BASE = SchemaDropSnapshotWriter.SNAPSHOT_BASE;
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private SchemaDropSnapshotRestorer() {

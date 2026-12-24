@@ -16,8 +16,11 @@ interface RowSerializer {
 
     String format();
 
-    /** Streams every row of {@code table} to {@code outFile}, using exactly {@code columns} in order. */
-    void exportTable(Connection connection, String table, List<DataTransferManifest.ColumnMeta> columns, Path outFile)
+    /**
+     * Streams every row of {@code table} to {@code outFile}, using exactly {@code columns} in order. Returns the
+     * number of rows written -- what the manifest records, so that an import can tell a cut file from a whole one.
+     */
+    long exportTable(Connection connection, String table, List<DataTransferManifest.ColumnMeta> columns, Path outFile)
             throws SQLException, IOException;
 
     /**

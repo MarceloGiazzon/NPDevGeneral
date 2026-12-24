@@ -948,17 +948,29 @@ async function refreshAppList() {
     container.innerHTML = `<p class="status-line">no apps yet -- create one below.</p>`;
     return;
   }
+  // escapeHtml leaves quotes as they are; these values go inside attributes.
+  const attr = (text) => escapeHtml(text).replace(/"/g, "&quot;");
   container.innerHTML = apps
-    .map(
-      (a) => `
+    .map((a) => {
+      const which = `data-app-dir="${attr(a.directory)}" data-name="${attr(a.name)}"`;
+      return `
       <div class="app-item">
-        <span class="app-item-name"><strong>${escapeHtml(a.name)}</strong><span class="found" translate="no">${escapeHtml(a.directory)}</span></span>
+        <span class="app-item-name"><strong translate="no">${escapeHtml(a.name)}</strong><span class="found" translate="no">${escapeHtml(a.directory)}</span></span>
         <span class="app-item-actions">
-          <button class="primary ws-open" data-ws-open="${escapeHtml(a.directory)}" data-name="${escapeHtml(a.name)}">Open</button>
-          <button data-open="${escapeHtml(a.directory)}">Open folder</button>
+          <button class="primary ws-open" data-ws-open="${attr(a.directory)}" data-name="${attr(a.name)}">Open</button>
+          <button data-open="${attr(a.directory)}">Open folder</button>
+          <details class="app-more">
+            <summary>More</summary>
+            <div class="app-more-menu">
+              <button type="button" data-app-action="rename" ${which}>Rename</button>
+              <button type="button" data-app-action="duplicate" ${which}>Duplicate</button>
+              <button type="button" data-app-action="backups" ${which}>Backups&hellip;</button>
+              <button type="button" class="destructive" data-app-action="delete" ${which}>Delete&hellip;</button>
+            </div>
+          </details>
         </span>
-      </div>`
-    )
+      </div>`;
+    })
     .join("");
   container.querySelectorAll("[data-open]").forEach((btn) => {
     btn.addEventListener("click", () => invoke("open_folder", { path: btn.dataset.open }));
@@ -1178,16 +1190,24 @@ async function startNewApp(name, appDir) {
     } catch (e) {
       built = false;
     }
+    const progress = window.NPDevStage.create;
+    progress.hide();
     if (built) {
       statusEl.textContent = `Starting ${name}… Follow it in Running apps.`;
+      progress.show(NPDevI18n.tr("Starting the app"));
       const failure = await window.NPDevHome.start({ name, appDir });
+      if (failure) progress.finish(NPDevI18n.tr("The app could not start."));
+      else progress.finish(NPDevI18n.tr("The start was sent. The app answers in a moment."));
       statusEl.textContent = failure
         ? `could not start ${name}: ${failure}. Open Manage for details.`
         : `Starting ${name}… Follow it in Running apps.`;
     } else {
       statusEl.textContent = `Getting ${name} ready… NPDev is building it; this can take a minute or two.`;
       document.getElementById("run-app-dir").value = appDir;
+      // The dev events drive this line too (devStage), for as long as the build takes.
+      devStageOnApps = true;
       const failure = await startFromRunScreen();
+      if (failure) devStageOnApps = false;
       statusEl.textContent = failure
         ? `could not start ${name}: ${failure}. Open Manage for details.`
         : `Starting ${name}… Follow it in Start & stop.`;
@@ -1212,12 +1232,19 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
   document.getElementById("new-app-start-btn").hidden = true;
   statusEl.textContent = "creating…";
   NPDevSupport.clearHelp(statusEl);
+  const progress = window.NPDevStage.create;
+  progress.hide();
   let provisioned = null;
   try {
     // "Create a new <engine> server in Docker" is ticked on the database card: make the container
     // FIRST, so a Docker problem is reported before an app folder exists, and fill the connection from
     // what the CLI created. Everything below then runs unchanged -- it only reads the form.
     const where = NPDevDbSetup.createWhere();
+    progress.show(
+      where
+        ? NPDevI18n.tr("Step 1 of 2: setting up the database server")
+        : NPDevI18n.tr("Writing your app's files")
+    );
     if (where) {
       const engineLabel = NPDevDbSetup.engineLabel();
       statusEl.textContent = where === "private"
@@ -1227,6 +1254,7 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
           : `Creating the ${engineLabel} server in Docker… the first time this downloads the image and can take a few minutes.`;
       const made = await NPDevDbSetup.createContainer(name);
       if (!made || !made.ok) {
+        progress.finish(NPDevI18n.tr("It stopped while setting up the database server."));
         const e = (made && made.error) || {};
         statusEl.textContent = `not created: the ${engineLabel} server could not be created.`;
         for (const line of [e.message, e.fix]) {
@@ -1252,6 +1280,7 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
       NPDevDbSetup.connectionEdited();
       NPDevDbSetup.noteFilled();
       statusEl.textContent = "creating…";
+      progress.show(NPDevI18n.tr("Step 2 of 2: writing your app's files"));
     }
     const result = await invoke("create_app", {
       name,
@@ -1272,6 +1301,7 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
         document.getElementById("new-app-externally-provisioned").checked === true,
     });
     const createdDir = (result && result.created && result.created.directory) || `${parentDir}\\${name}\\${name}`;
+    progress.finish(NPDevI18n.tr("Your app is created."));
     statusEl.textContent = `created ${name} in ${createdDir}. It is in the app list above and on Start & stop.`;
     // The same start the Home row's Start button runs (NPDevHome.start = home.js startApp), not a second path.
     const startBtn = document.getElementById("new-app-start-btn");
@@ -1306,7 +1336,10 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
     statusEl.textContent = text.includes("non-empty directory")
       ? `not created: ${parentDir}\\${name} already exists and is not empty. Pick another name or ` +
         `folder -- if you created it here earlier, it is already in the app list above.`
-      : `failed: ${text}`;
+      : text === "That name cannot be used. Use letters, numbers, spaces or dashes."
+        ? NPDevI18n.tr(text)
+        : `failed: ${text}`;
+    progress.finish(NPDevI18n.tr("The app was not created."));
     offerHelp(statusEl, { operation: "create-app", error: text, screen: "apps", appDir: `${parentDir}\\${name}` });
   } finally {
     createBtn.disabled = false;
@@ -1473,12 +1506,15 @@ async function startFromRunScreen() {
   document.getElementById("run-widgets-link").href = `http://localhost:${port}/widget-catalog.html`;
   try {
     setRunState("starting");
+    window.NPDevStage.run.hide(); // a new start gets a new clock
+    devStage(NPDevI18n.tr("Getting ready"));
     await invoke("start_dev", { appDir, port });
     devRunning = true;
     document.getElementById("run-start-btn").disabled = true;
     document.getElementById("run-stop-btn").disabled = false;
     return null;
   } catch (err) {
+    devStageEnd(NPDevI18n.tr("The app could not start."));
     const banner = document.getElementById("run-banner");
     reportableError(banner, { operation: "start-app", error: err, screen: "run", appDir, message: `could not start: ${err}` });
     banner.hidden = false;
@@ -1492,6 +1528,7 @@ document.getElementById("run-start-btn").addEventListener("click", () => startFr
 document.getElementById("run-stop-btn").addEventListener("click", async () => {
   await invoke("stop_dev");
   devRunning = false;
+  devStageEnd(NPDevI18n.tr("Stopped."));
   setRunState("stopped");
   document.getElementById("run-start-btn").disabled = false;
   document.getElementById("run-stop-btn").disabled = true;
@@ -1598,8 +1635,39 @@ document.getElementById("run-map-btn").addEventListener("click", () => {
     .catch(() => invoke("open_url", { url: `${baseUrl}/model-map.html` }));
 });
 
+// The step `npdev dev` is on, with the time since the start (or since the save that began a rebuild). The same
+// line is mirrored on the Apps screen when "Start it now" there began the build.
+let devStageOnApps = false;
+const DEV_STAGES = {
+  validate: "Step 1 of 4: checking your design",
+  hotswap: "Applying your change to the running app",
+  generate: "Step 2 of 4: writing the app",
+  build: "Step 3 of 4: building the app (the longest step)",
+  restart: "Step 4 of 4: starting the app",
+};
+
+function devStage(text) {
+  window.NPDevStage.run.show(text);
+  if (devStageOnApps) window.NPDevStage.create.show(text);
+}
+
+function devStageEnd(text) {
+  window.NPDevStage.run.finish(text);
+  if (devStageOnApps) window.NPDevStage.create.finish(text);
+  devStageOnApps = false;
+}
+
+function devStageFollow(payload) {
+  if (payload.kind === "phase" && DEV_STAGES[payload.phase]) devStage(NPDevI18n.tr(DEV_STAGES[payload.phase]));
+  else if (payload.kind === "ready") devStageEnd(NPDevI18n.tr("Your app is running."));
+  else if (payload.kind === "result" && payload.result !== "ok") devStageEnd(NPDevI18n.tr("It stopped at this step. The log says why."));
+  else if (payload.kind === "down") devStageEnd(NPDevI18n.tr("The app is not running. The log says why."));
+  else if (payload.kind === "stopped") devStageEnd(NPDevI18n.tr("Stopped."));
+}
+
 listen("dev-event", (event) => {
   const payload = event.payload;
+  devStageFollow(payload);
   const logEl = document.getElementById("run-log");
   const banner = document.getElementById("run-banner");
 

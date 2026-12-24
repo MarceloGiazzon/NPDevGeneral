@@ -696,6 +696,9 @@
       return sessionExpiredMessage();
     }
     if (status === 403) {
+      if (payload && payload.code === "IDENTITY_ROWS_ARE_MANAGED") {
+        return platformString("app.error.identityManaged", "Users and roles are changed on the Users screen.");
+      }
       return platformString("app.error.forbidden", "You don't have permission to do that.");
     }
     if (status === 404) {
@@ -979,9 +982,43 @@
           closeModal();
           return listCtx.setField(record, fieldName, value);
         },
+        canRestore: function (field) { return canRestoreField(concept, record, field); },
+        restoreValue: function (field, value) { return restoreFieldValue(concept, record, field, value); },
         close: closeModal
       }
     };
+  }
+
+  // May this person put a past value back into the field? Exactly when the edit form would let them change it: the
+  // update permission, a field the form offers, and not hidden, disabled or read-only for them on this record. The
+  // server still decides (row rules, invariants) when the value is written.
+  function canRestoreField(concept, record, field) {
+    if (!conceptAllows(concept, "update") || formFields(concept, "edit").indexOf(field) < 0) { return false; }
+    // a structure or a secret is not something the history can hand back
+    if (field.type === "object" || field.type === "array" || field.type === "file"
+        || field.widget === "multiselect" || field.widget === "password") { return false; }
+    // a lifecycle status moves only along its declared transitions: putting an earlier one back is normally refused
+    if (field.lifecycleStatus) { return false; }
+    return isFieldVisible(field, record) && isFieldEnabled(field, record) && !isFieldReadonlyByCondition(field, record);
+  }
+
+  // One field through the record's ordinary update (the edit form's own route), so permissions, validation and audit
+  // apply as to any edit. The version the person is looking at goes along: a record changed meanwhile is refused.
+  async function restoreFieldValue(concept, record, field, value) {
+    const id = record[concept.idField];
+    const payload = {};
+    payload[field.name] = value;
+    if (record.version !== undefined && record.version !== null) { payload.version = record.version; }
+    try {
+      await fetchJson(concept.endpointBase + "/" + encodeURIComponent(id), { method: "PUT", headers: headers(), body: JSON.stringify(payload) });
+    } catch (error) {
+      notify(friendlyServerMessage(error.payload, error.message, concept), true);
+      return;
+    }
+    closeModal();
+    notify(platformString("app.history.restored", "{field} was put back to its earlier value.", { field: field.label || field.name }), false);
+    await reloadAfterMutation(concept);
+    await openRecordById(concept.conceptName, id); // the record again, with what it holds now
   }
 
   // R7.3: per-column structured filters ride the SAME `where` DSL (field:op:value, comma-joined
@@ -2035,9 +2072,11 @@
     // machinery to propose into, so "propose" is a client-side CSV parse and "commit" is N
     // independently atomic single-row POSTs to the SAME create endpoint the New/Edit form already
     // uses, not one multi-row transaction. See openImportDialog.
-    actions.appendChild(button(platformString("app.toolbar.importCsv", "Import CSV"), "", function () { openImportDialog(concept); }));
+    if (conceptAllows(concept, "create")) {
+      actions.appendChild(button(platformString("app.toolbar.importCsv", "Import CSV"), "", function () { openImportDialog(concept); }));
+    }
     // DATA-IMPORT: the model's declared dataImports[] for this concept, run on the server (data-imports.js).
-    if (dataImportsFor(concept).length) {
+    if (conceptAllows(concept, "create") && dataImportsFor(concept).length) {
       actions.appendChild(button(platformString("app.toolbar.dataImports", "Imports"), "", function () { openDataImportsDialog(concept); }));
     }
     // LNCH-10 slice 2 (REG-12): prints exactly the currently loaded page -- the same filtered/sorted
@@ -2807,10 +2846,12 @@
         };
         rowAction(platformString("app.row.view", "View"), platformString("app.row.viewNamed", "View {label}", { label: rowLabel }),
           "row-action", "view", function () { openDetails(concept, record); });
-        rowAction(platformString("app.row.edit", "Edit"), platformString("app.row.editNamed", "Edit {label}", { label: rowLabel }),
-          "row-action", "edit", function () { openForm(concept, "edit", record); });
+        if (conceptAllows(concept, "update")) {
+          rowAction(platformString("app.row.edit", "Edit"), platformString("app.row.editNamed", "Edit {label}", { label: rowLabel }),
+            "row-action", "edit", function () { openForm(concept, "edit", record); });
+        }
         // REG-366: not offered where the server's access.delete rule already refused this row (see loadDeleteHints).
-        if (!(panel.deleteHints && panel.deleteHints[recordId] === false)) {
+        if (conceptAllows(concept, "delete") && !(panel.deleteHints && panel.deleteHints[recordId] === false)) {
           rowAction(platformString("app.row.delete", "Delete"), platformString("app.row.deleteNamed", "Delete {label}", { label: rowLabel }),
             "row-action danger", "delete", function () { deleteRecord(concept, record); });
         }
@@ -5763,6 +5804,11 @@
       // nested field) -- show real JSON instead of the useless default "[object Object]".
       try { return JSON.stringify(value); } catch (e) { return String(value); }
     }
+    // A decimal in a preview or a declared-panel cell takes the region's separators. A whole number is left as it
+    // is: without a field behind it, it may be a year or a code.
+    if (typeof value === "number" && !Number.isInteger(value) && /^-?\d+\.\d+$/.test(String(value))) {
+      return formatNumberValue({}, String(value));
+    }
     return String(value);
   }
 
@@ -6073,11 +6119,11 @@
 
   // CARVE-1 modules: begin (generated block; edit via views/*.js)
   const { loadStore, renderStorePanel, loadBoxView, renderBoxViewPanel, loadPromotion, renderPromotionPanel } = NPDevViews.module("adminPanels", { BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, notify, openModal, render, renderReadFailure, sectionId, setStatus, state, text, textCell, visibleConcepts });
-  const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution });
+  const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatDateValue, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution });
   const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, readListTruncation, reloadAfterMutation, setStatus, text, visibleFields });
   const { loadDataImportCatalog, dataImportsFor, openDataImportsDialog } = NPDevViews.module("dataImports", { button, fetchJson, headers, notify, openModal, reloadAfterMutation, onCatalogLoaded: function () { render(); } });
   const { createInput, createReferenceCombobox, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fetchReferenceOptionRows, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, referenceOptionsTruncatedText, renderReadFailure, setStatus, state, text, whereExpression });
-  const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
+  const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, conceptAllows, createInput,csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
   const { homeEntry, homeHasDashboard, loadHomeTasks, renderHomeSection, resetDashboard } = NPDevViews.module("home", { HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, openRecordById, panelSectionRef, refreshHome, sectionId, state });
   // CARVE-1 modules: end
   bootstrap().catch(function (error) {

@@ -10,6 +10,7 @@ import com.npdev.dsl.v1.compiled.CompiledDocument;
 import com.npdev.dsl.v1.compiled.CompiledFlow;
 import com.npdev.dsl.v1.compiled.CompiledFlowStep;
 import com.npdev.dsl.v1.compiled.CompiledField;
+import com.npdev.dsl.v1.compiled.CompiledLifecycle;
 import com.npdev.dsl.v1.compiled.CompiledPanel;
 import com.npdev.dsl.v1.compiled.CompiledEnumOption;
 import com.npdev.dsl.v1.compiled.FieldWidgetDefaults;
@@ -326,7 +327,7 @@ public final class BusinessUiEmitter extends AbstractEmitter {
      */
     static final List<String> COLLAB_ASSETS = List.of("tasks.html", "tasks.js", "collab.css", "bell.js");
 
-    /** PROC-7: the Executions operator page, linked from the shell's super-user NPDev section. */
+    /** PROC-7: the Executions operator page: the shell's Administration group links it for SUPERUSER, its Analytics tab for ADMIN. */
     static final List<String> BUSINESS_UI_OPS_ASSETS = List.of(
             "executions.html",
             "executions.js",
@@ -910,6 +911,9 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             node.put("enumOptions", enumOptionsManifest(field));
             node.put("enumName", enumName(concept, field));
             node.put("defaultEnumValue", defaultEnumValue(field));
+            if (isLifecycleStatus(concept, field)) {
+                node.put("lifecycleStatus", true);
+            }
             reference.ifPresent(value -> {
                 if (!aggregatePart) {
                     // Label-only lookup: the browser asks GET /api/concepts/_labels?from=<sourceConcept>.<sourceField>
@@ -930,6 +934,17 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             fields.add(node);
         }
         return fields;
+    }
+
+    /** The field the server moves only along declared transitions; history does not offer to put an earlier one back. */
+    private static boolean isLifecycleStatus(CompiledConcept concept, CompiledField field) {
+        CompiledLifecycle lifecycle = concept.getLifecycle();
+        if (lifecycle == null || lifecycle.getTransitions().isEmpty()) {
+            return false;
+        }
+        String statusField = lifecycle.getStatusField() == null || lifecycle.getStatusField().isBlank()
+                ? "status" : lifecycle.getStatusField().trim();
+        return statusField.equalsIgnoreCase(field.getName());
     }
 
     private static Map<String, Object> referenceTableDisplayMetadata() {

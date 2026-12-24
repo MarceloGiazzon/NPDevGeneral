@@ -218,10 +218,12 @@ public final class IdentityRoleLookup {
 
     /**
      * True when {@code rawSessionId} names a session of this tenant whose {@code revoked_at} is set.
-     * A token with no {@code sid} (minted before sessions), an app without the sessions table, a sid
-     * with no row, or any database error all answer {@code false}: the feature degrades to "off" and
-     * never turns into a sign-in outage (a revoked-by-tv token is still refused by {@link #isTokenRevoked}).
-     * Also refreshes {@code last_seen_at}, at most once per {@value #SESSION_TOUCH_MILLIS} ms.
+     * A token with no {@code sid} (minted before sessions), an app whose model has no sessions table, a sid
+     * with no row, or a table that does not match the pack (SQLState of a missing table or column) all
+     * answer {@code false}. Any other database error throws 503 {@code session_unavailable}: nobody knows
+     * then whether the session was revoked, and the request is not served on a guess.
+     * Also refreshes {@code last_seen_at}, at most once per {@value #SESSION_TOUCH_MILLIS} ms; a failed
+     * refresh never refuses the request.
      */
     public static boolean isSessionRevoked(
             Object rawSessionId, DataSource dataSource, IdentityPackTableNames tables, String tenantId) {
@@ -259,26 +261,40 @@ public final class IdentityRoleLookup {
             }
             revoked = found && revokedAt != null;
             if (found && !revoked && (lastSeen == null || now - lastSeen.getTime() >= SESSION_TOUCH_MILLIS)) {
-                String update = "UPDATE " + tables.userSessionsTable()
-                        + " SET last_seen_at = ? WHERE session_id = ? AND tenant_id = ?";
-                try (PreparedStatement statement = connection.prepareStatement(update)) {
-                    statement.setTimestamp(1, new java.sql.Timestamp(now));
-                    statement.setString(2, sid);
-                    statement.setString(3, tenant);
-                    statement.executeUpdate();
-                }
+                touchSession(connection, tables, tenant, sid, now);
             }
         } catch (SQLException unavailable) {
-            // A session table that cannot be read (stale private identity pack, transient DB error) must
-            // not lock everyone out; the token_version check above still guards the account.
-            LOG.fine("session revocation lookup unavailable: " + unavailable.getMessage());
-            return false;
+            if (isSchemaMismatch(unavailable)) {
+                // As for token_version above: a stale private identity pack must not lock every user out.
+                LOG.severe("session revocation lookup failed: identity pack schema mismatch (see "
+                        + "docs/CONFIGURATION.md#identity-pack-freshness-checked-at-boot) -- "
+                        + unavailable.getMessage());
+                return false;
+            }
+            LOG.warning("session revocation lookup failed (SQLState " + unavailable.getSQLState()
+                    + ") -- the request is refused for tenant='" + tenantId + "': " + unavailable.getMessage());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "session_unavailable");
         }
         if (SESSION_VERDICTS.size() >= SESSION_CACHE_MAX) {
             SESSION_VERDICTS.clear();
         }
         SESSION_VERDICTS.put(key, new SessionVerdict(revoked, now));
         return revoked;
+    }
+
+    private static void touchSession(
+            Connection connection, IdentityPackTableNames tables, String tenant, String sid, long now) {
+        String update = "UPDATE " + tables.userSessionsTable()
+                + " SET last_seen_at = ? WHERE session_id = ? AND tenant_id = ?";
+        try (PreparedStatement statement = connection.prepareStatement(update)) {
+            statement.setTimestamp(1, new java.sql.Timestamp(now));
+            statement.setString(2, sid);
+            statement.setString(3, tenant);
+            statement.executeUpdate();
+        } catch (SQLException exception) {
+            // Only a "last used" stamp: the revocation answer was already read.
+            LOG.fine("session last_seen_at not refreshed: " + exception.getMessage());
+        }
     }
 
     private static boolean rejectTvlessTokensNow() {

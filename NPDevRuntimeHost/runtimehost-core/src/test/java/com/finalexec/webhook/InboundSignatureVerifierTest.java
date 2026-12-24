@@ -53,15 +53,72 @@ class InboundSignatureVerifierTest {
         return hex(hmac(all));
     }
 
+    private static final String NPDEV_HEADER = "X-Npdev-Webhook-Signature";
+
+    private static Function<String, String> npdevHeaders(String signature, String deliveryId) {
+        return name -> name.equalsIgnoreCase(NPDEV_HEADER) ? signature
+                : name.equalsIgnoreCase(InboundSignatureVerifier.NPDEV_DELIVERY_HEADER) ? deliveryId : null;
+    }
+
+    private static String npdevSignature(long t, String deliveryId, byte[] body) throws Exception {
+        String signed = t + "." + deliveryId + "." + new String(body, StandardCharsets.UTF_8);
+        return "t=" + t + ",v1=" + hex(hmac(signed.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static InboundSignatureVerifier.Result npdev(String signature, String deliveryId, byte[] body) {
+        return InboundSignatureVerifier.check("npdev", SECRET, body, npdevHeaders(signature, deliveryId),
+                NPDEV_HEADER, null, 0, NOW);
+    }
+
     @Test
-    void npdevSchemeAcceptsHexWithAndWithoutPrefix() throws Exception {
-        String sig = hex(hmac(BODY));
-        assertTrue(InboundSignatureVerifier.verify("npdev", SECRET, BODY,
-                headers("X-Npdev-Webhook-Signature", sig), "X-Npdev-Webhook-Signature", null, 0, NOW));
-        assertTrue(InboundSignatureVerifier.verify(null, SECRET, BODY,
-                headers("X-Npdev-Webhook-Signature", "SHA256=" + sig), "X-Npdev-Webhook-Signature", null, 0, NOW));
-        assertFalse(InboundSignatureVerifier.verify("npdev", SECRET, "x".getBytes(StandardCharsets.UTF_8),
-                headers("X-Npdev-Webhook-Signature", sig), "X-Npdev-Webhook-Signature", null, 0, NOW));
+    void npdevSchemeAcceptsAFreshSignatureOverTimestampDeliveryIdAndBody() throws Exception {
+        long t = NOW.getEpochSecond() - 10;
+        String signature = npdevSignature(t, "d-1", BODY);
+        assertEquals(InboundSignatureVerifier.Result.VALID, npdev(signature, "d-1", BODY));
+        // no scheme means npdev
+        assertTrue(InboundSignatureVerifier.verify(null, SECRET, BODY, npdevHeaders(signature, "d-1"),
+                NPDEV_HEADER, null, 0, NOW));
+        // the delivery id and the body are both covered
+        assertEquals(InboundSignatureVerifier.Result.INVALID, npdev(signature, "d-2", BODY));
+        assertEquals(InboundSignatureVerifier.Result.INVALID,
+                npdev(signature, "d-1", "x".getBytes(StandardCharsets.UTF_8)));
+        // the timestamp is covered: a replayer cannot freshen it
+        assertEquals(InboundSignatureVerifier.Result.INVALID,
+                npdev(signature.replace("t=" + t, "t=" + NOW.getEpochSecond()), "d-1", BODY));
+        // any v1 entry may match (secret rotation)
+        assertEquals(InboundSignatureVerifier.Result.VALID,
+                npdev(signature.replace(",v1=", ",v1=" + "00".repeat(32) + ",v1="), "d-1", BODY));
+    }
+
+    @Test
+    void npdevSchemeRefusesAMissingStaleOrFutureTimestamp() throws Exception {
+        // the body-only header of before 2026-12-24 has no timestamp: refused, prefixed or not
+        assertEquals(InboundSignatureVerifier.Result.INVALID, npdev("sha256=" + hex(hmac(BODY)), "d-1", BODY));
+        assertEquals(InboundSignatureVerifier.Result.INVALID, npdev(hex(hmac(BODY)), "d-1", BODY));
+        for (long skew : new long[] {-301, 301}) {
+            long t = NOW.getEpochSecond() + skew;
+            assertEquals(InboundSignatureVerifier.Result.EXPIRED, npdev(npdevSignature(t, "d-1", BODY), "d-1", BODY),
+                    "skew " + skew);
+        }
+        for (long skew : new long[] {-300, 300}) {
+            long t = NOW.getEpochSecond() + skew;
+            assertEquals(InboundSignatureVerifier.Result.VALID, npdev(npdevSignature(t, "d-1", BODY), "d-1", BODY),
+                    "skew " + skew);
+        }
+    }
+
+    @Test
+    void npdevSchemeNeedsADeliveryIdThatCannotShiftTheSplit() throws Exception {
+        long t = NOW.getEpochSecond();
+        assertEquals(InboundSignatureVerifier.Result.INVALID, npdev(npdevSignature(t, "d-1", BODY), null, BODY));
+        assertEquals(InboundSignatureVerifier.Result.INVALID, npdev(npdevSignature(t, " ", BODY), " ", BODY));
+        // The signed bytes of ("d-1", {"n":"a.b=1"}) are also those of ("d-1.{"n":"a", b=1"}), a form body the sender
+        // never sent. A dot in the id is refused, so the split is unique.
+        byte[] sent = "{\"n\":\"a.b=1\"}".getBytes(StandardCharsets.UTF_8);
+        String signature = npdevSignature(t, "d-1", sent);
+        assertEquals(InboundSignatureVerifier.Result.VALID, npdev(signature, "d-1", sent));
+        assertEquals(InboundSignatureVerifier.Result.INVALID,
+                npdev(signature, "d-1.{\"n\":\"a", "b=1\"}".getBytes(StandardCharsets.UTF_8)));
     }
 
     @Test

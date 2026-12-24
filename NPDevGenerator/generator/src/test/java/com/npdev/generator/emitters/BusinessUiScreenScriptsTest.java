@@ -1,0 +1,54 @@
+package com.npdev.generator.emitters;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Plain-node checks of small functions of the generated screens. Each script takes the functions out of the template assets
+ * by name (they hold no Mustache tag), so the shipped text is what runs.
+ */
+class BusinessUiScreenScriptsTest {
+
+    /** Dates and numbers follow the region of the person's locale. */
+    @Test
+    void datesAndNumbersFollowThePersonsRegion() throws Exception {
+        runNodeTest(Path.of("src/test/js/locale-region.test.cjs"));
+    }
+
+    /** The super user gets the Store, Box Inspector, Promotion and Executions links without any admin concept. */
+    @Test
+    void theSuperUserGetsTheFixedSurfacesWithoutAdminConcepts() throws Exception {
+        runNodeTest(Path.of("src/test/js/shell-admin-links.test.cjs"));
+    }
+
+    /** A past value in a record's history is put back through the ordinary update, only by someone who may edit it. */
+    @Test
+    void aPastValueCanBeRestoredThroughTheOrdinaryUpdate() throws Exception {
+        runNodeTest(Path.of("src/test/js/history-restore.test.cjs"));
+    }
+
+    private static void runNodeTest(Path nodeTest) throws Exception {
+        Assumptions.assumeTrue(nodeAvailable(), "node not on PATH");
+        assertTrue(Files.exists(nodeTest), "the node test is part of the repo: " + nodeTest.toAbsolutePath());
+        Process run = new ProcessBuilder("node", "--test", nodeTest.toAbsolutePath().toString()).redirectErrorStream(true).start();
+        String output = new String(run.getInputStream().readAllBytes());
+        assertTrue(run.waitFor(120, TimeUnit.SECONDS), "node --test timed out:\n" + output);
+        assertEquals(0, run.exitValue(), output);
+    }
+
+    private static boolean nodeAvailable() {
+        try {
+            Process process = new ProcessBuilder("node", "--version").redirectErrorStream(true).start();
+            process.getInputStream().readAllBytes();
+            return process.waitFor(10, TimeUnit.SECONDS) && process.exitValue() == 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+}

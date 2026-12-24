@@ -1134,7 +1134,7 @@
     function formatTimestampMs(value) {
       const n = Number(value);
       if (!n) return "";
-      try { return new Date(n).toISOString(); } catch (e) { return String(value); }
+      try { return new Date(n).toLocaleString(NPDevI18n.tag ? NPDevI18n.tag() : undefined); } catch (e) { return String(value); }
     }
 
 

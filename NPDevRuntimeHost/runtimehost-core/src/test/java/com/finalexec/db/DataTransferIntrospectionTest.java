@@ -71,6 +71,21 @@ class DataTransferIntrospectionTest {
     }
 
     @Test
+    void businessScopeKeepsTheNumberingCountersAndDropsNpdevAndFlywayTables() throws SQLException {
+        try (Connection connection = DriverManager.getConnection(url)) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE npdev_sequence_counter (scope_key VARCHAR(100) PRIMARY KEY)");
+                statement.execute("CREATE TABLE npdev_not_in_the_list (id BIGINT PRIMARY KEY)");
+                statement.execute("CREATE TABLE flyway_schema_history (installed_rank INT PRIMARY KEY)");
+            }
+            List<String> tables = DataTransferIntrospection.resolveScope(
+                    connection, H2Dialect.INSTANCE, DataTransferIntrospection.Scope.BUSINESS, List.of())
+                    .stream().map(name -> name.toLowerCase(java.util.Locale.ROOT)).sorted().toList();
+            assertEquals(List.of("npdev_sequence_counter", "widgets"), tables);
+        }
+    }
+
+    @Test
     void allScopeIncludesInternalTables() throws SQLException {
         try (Connection connection = DriverManager.getConnection(url)) {
             List<String> tables = DataTransferIntrospection.resolveScope(

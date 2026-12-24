@@ -941,7 +941,7 @@ $keyFileSource = Join-Path $plan.appRoot 'SUPER_USER_KEY.txt'
 Remove-Item -LiteralPath $keyFileSource -Force -ErrorAction SilentlyContinue
 Write-Host 'Starting the app once with npdev.superuser.force-reissue=true...'
 Ensure-NpdevApiKey -AppRoot $plan.appRoot
-$args = @('-jar', $jar.FullName, "--server.port=$($plan.serverPort)", "--spring.profiles.active=$($plan.springProfiles)", '--npdev.superuser.force-reissue=true')
+$args = @('-jar', ('"' + $jar.FullName + '"'), "--server.port=$($plan.serverPort)", "--spring.profiles.active=$($plan.springProfiles)", '--npdev.superuser.force-reissue=true')
 $proc = Start-Process -FilePath 'java' -ArgumentList $args -WorkingDirectory $plan.appRoot -PassThru -RedirectStandardOutput $logFile -RedirectStandardError (Join-Path $PSScriptRoot 'app.err.log') -WindowStyle Hidden
 $proc.Id | Set-Content -LiteralPath $pidFile -Encoding ascii
 $newKey = $null

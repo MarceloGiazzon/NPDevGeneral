@@ -97,11 +97,13 @@ def v_ci(c, v, ctx, now):
     ts = parse_ts(run.get("createdAt"))
     days = age_days(ts, now) if ts else None
     ev, checked = [run.get("url", "")], run.get("createdAt")
+    note = "; a newer run never started on a runner" if run.get("notRun") else ""
     if run["conclusion"] != "success":
-        return _result(c, "unmet", f"last run {run['conclusion']} ({days:.1f} d ago)", evidence=ev, checked=checked)
+        return _result(c, "unmet", f"last run {run['conclusion']} ({days:.1f} d ago){note}", evidence=ev, checked=checked)
     if days is not None and days > v.get("maxAgeDays", 7):
-        return _result(c, "stale", f"last run green but {days:.1f} d old (max {v.get('maxAgeDays', 7)})", evidence=ev, checked=checked)
-    return _result(c, "met", f"last run green, {days:.1f} d ago", evidence=ev, checked=checked)
+        return _result(c, "stale", f"last run green but {days:.1f} d old (max {v.get('maxAgeDays', 7)}){note}",
+                       evidence=ev, checked=checked)
+    return _result(c, "met", f"last run green, {days:.1f} d ago{note}", evidence=ev, checked=checked)
 
 
 def _matching_ids(items, where, ctx):

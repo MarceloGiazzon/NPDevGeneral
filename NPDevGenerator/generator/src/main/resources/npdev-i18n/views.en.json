@@ -33,6 +33,8 @@
   "views.history.systemActor": "system",
   "views.history.title": "History",
   "views.history.show": "Show history",
+  "views.history.restore": "Restore this value",
+  "views.history.restoreLabel": "Restore this value of {field}",
   "views.history.loading": "Loading…",
   "views.history.forbidden": "Change history is visible to users with the audit permission.",
   "views.history.loadFailed": "Could not load history: {message}",

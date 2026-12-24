@@ -73,6 +73,42 @@ guides:
             4. **Algo deu errado.** {place:activity} mostra todos os apps deste computador: qual está rodando,
                qual parou, qual tem problema, e os logs de cada um.
             5. **Uma vez e pronto.** {place:settings}: IA, credenciais, versões.
+      - heading: { en: Looking after your apps, pt: Cuidando dos seus apps }
+        body:
+          en: |
+            In {screen:apps/apps}, each app in the list has a **More** button:
+
+            - **Rename** changes the name shown in the Manager. The folder on disk keeps its old name.
+            - **Duplicate** makes a second app with the same design (the model, settings and parts). The copy
+              starts empty: it does not get the records, passwords, keys, logs or change history. If the original
+              uses a database server, the copy gets its own built-in database, so the two never share records.
+            - **Backups** saves a copy of the app's records as spreadsheet files, in a `Backups` folder inside the
+              app's folder, and shows the copies an update made. **Bring back** takes you to the data screen with
+              the folder filled in; it adds the records to the app and does not replace what is there.
+            - **Delete** removes the app's folders from this computer, including its data folder with every
+              record. It lists what will go and asks you to type the app's name. It does not work while the app is
+              running, records kept in a database server stay on that server, and the backups you made stay.
+
+            While an app is being created or built, a line under the button says which step it is on and how long
+            it has taken.
+          pt: |
+            Em {screen:apps/apps}, cada app da lista tem um botão **Mais**:
+
+            - **Renomear** muda o nome mostrado no Manager. A pasta no disco continua com o nome antigo.
+            - **Duplicar** faz um segundo app com o mesmo desenho (o modelo, as configurações e as partes). A cópia
+              começa vazia: não leva os registros, as senhas, as chaves, os registros de log nem o histórico de
+              mudanças. Se o original usa um servidor de banco de dados, a cópia ganha um banco próprio,
+              embutido, para que os dois nunca compartilhem registros.
+            - **Cópias de segurança** salva uma cópia dos registros do app em arquivos de planilha, numa pasta
+              `Backups` dentro da pasta do app, e mostra as cópias feitas por uma atualização. **Trazer de volta**
+              leva à tela de dados com a pasta preenchida; os registros são acrescentados ao app, sem substituir o
+              que já está lá.
+            - **Apagar** remove as pastas do app deste computador, inclusive a pasta de dados com todos os
+              registros. Mostra o que vai sumir e pede que você digite o nome do app. Não funciona com o app em
+              execução, registros guardados em um servidor de banco de dados continuam no servidor, e as cópias de
+              segurança que você fez ficam.
+
+            Enquanto um app é criado ou montado, uma linha abaixo do botão diz em qual passo está e há quanto tempo.
       - heading: { en: "What NPDev puts on your computer, and why", pt: "O que o NPDev instala no seu computador, e por quê" }
         body:
           en: |

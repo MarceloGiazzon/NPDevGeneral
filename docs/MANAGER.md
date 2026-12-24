@@ -254,7 +254,7 @@ Your applications. Each one is a folder with a model file in it — that file is
 |---|---|---|
 | **Name** | Folder name for the new app. Letters, digits, hyphens. | `my-library` |
 | **Folder** | Where to create it. Anywhere you can write. | `C:\Users\ana\Projects` |
-| **Create** | Scaffolds the app and starts a git history for it. | — |
+| **Create** | Scaffolds the app and starts a git history for it. While it works, a line under the button shows the step and the time elapsed. | — |
 
 #### What Create produces
 
@@ -275,6 +275,13 @@ app anyway; there is simply no history until you install git and `git init` the 
 
 - **Open folder** — Opens the app in your file manager. It is the only button on an app's row;
   to run one, go to the **Run** screen and put its folder in **App folder**.
+
+| Operation | What it does |
+|---|---|
+| **Rename** | Changes the name shown in the Manager. The folder on disk keeps its old name. |
+| **Duplicate** | Makes a second app with the same design: the model, settings and parts. The copy starts without the records, passwords, keys, logs or change history. |
+| **Backups** | Saves the app's records as spreadsheet files in a `Backups` folder inside the app's folder. It also lists the copies an update made. Nothing is restored from this screen. |
+| **Delete** | Removes the app's folders from this computer, after you type the app's name. It refuses while the app is running. Records kept in a database server stay on that server, and your backups stay. |
 
 ## 4 · Run
 
@@ -297,7 +304,7 @@ Builds your app, starts it, and watches the model file. Save a change and it reb
 |---|---|
 | **App folder** | Which app to run. |
 | **Port** | Where it will be reachable. Default `8080`. Change it if something else is using that port. |
-| **▶ Run** | Builds, starts, then watches the model for changes. |
+| **▶ Run** | Builds, starts, then watches the model for changes. While it builds, a line under the button shows the step and the time elapsed. |
 | **■ Stop** | Stops the app and everything it started. |
 | **Link** | Opens the running app in your browser. |
 

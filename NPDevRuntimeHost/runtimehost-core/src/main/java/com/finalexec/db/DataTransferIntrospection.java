@@ -1,6 +1,7 @@
 package com.finalexec.db;
 
 import com.npdev.kernel.dbschema.NpdevInternalTables;
+import com.npdev.kernel.dbschema.NpdevSequenceCounterTable;
 import com.npdev.kernel.storage.sql.SqlDialect;
 
 import java.sql.Connection;
@@ -88,7 +89,13 @@ final class DataTransferIntrospection {
         Set<String> internal = internalTableNames();
         List<String> business = new ArrayList<>();
         for (String table : all) {
-            if (!internal.contains(table.toLowerCase(Locale.ROOT))) {
+            String name = table.toLowerCase(Locale.ROOT);
+            // NpdevInternalTables does not list every table NPDev creates, nor Flyway's own.
+            boolean notTheApps = internal.contains(name) || name.startsWith("npdev_")
+                    || name.equals("flyway_schema_history");
+            // The auto-numbering counters are the app's data: restored records without them would be
+            // numbered again from 1.
+            if (!notTheApps || name.equals(NpdevSequenceCounterTable.NAME)) {
                 business.add(table);
             }
         }

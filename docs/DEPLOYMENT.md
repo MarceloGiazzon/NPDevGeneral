@@ -38,6 +38,9 @@ copy .env.example .env                    # then fill in real secrets in .env (n
 docker compose up -d --build
 ```
 
+Settings that `docker-compose.yml` does not pass to the app go in an optional `.env.app` next to it. Compose reads
+that file as well; it needs Docker Compose 2.24 or later. See [CONFIGURATION.md](CONFIGURATION.md#settings-the-compose-file-does-not-pass).
+
 Why the jar is built outside Docker: the original reason was that generated apps depended on
 locally-staged NPDev jars (`runtimehost-libs`) and a Docker-internal Gradle build would need that
 whole cache copied into the build stage. That is historical since D1 (2026-08-28): the generator

@@ -195,6 +195,6 @@ class ModelMapEmitterTest {
                 "the Administration group links the model map page");
         // ModelMapController.requireAdmin admits the literal ADMIN or SUPERUSER role; the link must not offer more or less
         assertTrue(shell.contains("var modelMap = state.roles.indexOf(\"ADMIN\") !== -1 || state.roles.indexOf(\"SUPERUSER\") !== -1;"));
-        assertTrue(shell.contains("if (!adminConcepts.length && !modelMap) return;"), "a plain ADMIN still gets the section");
+        assertTrue(shell.contains("if (!state.isSuperUser && !modelMap) return;"), "a plain ADMIN still gets the section");
     }
 }

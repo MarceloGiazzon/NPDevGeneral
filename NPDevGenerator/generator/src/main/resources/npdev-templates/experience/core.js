@@ -253,7 +253,7 @@ export function formatValue(value, column, opts) {
       try { return asText(new Intl.NumberFormat(o.locale, { style: "currency", currency: column.currency || "USD" }).format(scaled)); }
       catch (e) { return asText(scaled.toFixed(2)); }
     case "number": return asText(new Intl.NumberFormat(o.locale, { maximumFractionDigits: 2 }).format(scaled));
-    case "distance": return asText(Math.round(scaled * 10) / 10 + " km");
+    case "distance": return asText((Math.round(scaled * 10) / 10).toLocaleString(o.locale) + " km");
     case "duration": return asText(duration(scaled));
     case "stars": { const n = Math.max(0, Math.min(5, Math.round(scaled))); return asText("\u2605".repeat(n) + "\u2606".repeat(5 - n)); }
     case "badge": {
@@ -263,12 +263,13 @@ export function formatValue(value, column, opts) {
     }
     case "relative-time": return asText(relativeTime(value, o.now == null ? Date.now() : o.now));
     case "date": case "datetime": {
-      const d = new Date(value);
+      const d = new Date(/^\d{4}-\d\d-\d\d$/.test(value) ? value + "T00:00" : value); // local day
       if (Number.isNaN(d.getTime())) return asText(String(value));
       return asText(format === "date" ? d.toLocaleDateString(o.locale) : d.toLocaleString(o.locale));
     }
     default:
       if (typeof value === "boolean") return asText(value ? NPDevI18n.t("experience.core.yes", "Yes") : NPDevI18n.t("experience.core.no", "No"));
+      if (typeof value === "number") return asText(value.toLocaleString(o.locale, { useGrouping: value >= 1e4 }));
       // a stored file handle reads as its file name; `href` lets the detail screen link to it
       if (value.key && value.originalName) return { text: String(value.originalName), kind: "text", href: "/api/files?" + new URLSearchParams({ storeId: value.storeId || "", key: value.key }) };
       return asText(typeof value === "object" ? JSON.stringify(value) : String(value));

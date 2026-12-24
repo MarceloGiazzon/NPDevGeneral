@@ -194,7 +194,7 @@ class SchemaDropSnapshotRestorerTest {
         String snapshotName = SchemaDropSnapshotRestorer.listSnapshots().stream()
                 .filter(name -> !before.contains(name)).findFirst()
                 .orElseThrow(() -> new IllegalStateException("snapshotBeforeDrop did not produce a new snapshot directory"));
-        snapshotDir = java.nio.file.Paths.get("runtime-data", "schema-snapshot-before-drop", snapshotName);
+        snapshotDir = SchemaDropSnapshotWriter.SNAPSHOT_BASE.resolve(snapshotName);
         // Something wrote to TABLE's row since the snapshot; tableB's row is untouched (already
         // identical). Neither table was recreated -- this exercises the "already-live" branches of
         // apply(), which is what a real batch call walks through per table.
@@ -300,7 +300,7 @@ class SchemaDropSnapshotRestorerTest {
         List<String> after = SchemaDropSnapshotRestorer.listSnapshots();
         String newest = after.stream().filter(name -> !before.contains(name)).findFirst()
                 .orElseThrow(() -> new IllegalStateException("snapshotBeforeDrop did not produce a new snapshot directory"));
-        snapshotDir = java.nio.file.Paths.get("runtime-data", "schema-snapshot-before-drop", newest);
+        snapshotDir = SchemaDropSnapshotWriter.SNAPSHOT_BASE.resolve(newest);
     }
 
     /** Minimal {@link DataSource} wrapping {@link DriverManager}; avoids pulling in an H2-specific compile-time dependency. */

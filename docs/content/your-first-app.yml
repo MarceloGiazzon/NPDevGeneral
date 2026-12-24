@@ -38,6 +38,9 @@ sections:
       repository with one commit. **That matters:** your model is the app, and the version you'd most
       want back if you broke something is the one you never lost.
 
+      `init` also writes `../my-library/.vscode/settings.json`, which tells VS Code to check `model.json` against the model
+      schema as you type. It points at the NPDev checkout you ran `init` from, so `.gitignore` leaves it out of Git.
+
       **Without `db.definition.json`, `generate app` would silently default to an in-memory database
       that forgets everything the moment the app stops.** `npdev init` gives you a real one (H2Local)
       from the start, for exactly the reason step 5 below needs it: proving your data survives a schema

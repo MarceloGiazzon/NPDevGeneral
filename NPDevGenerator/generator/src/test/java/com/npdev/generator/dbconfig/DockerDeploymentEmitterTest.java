@@ -79,8 +79,60 @@ class DockerDeploymentEmitterTest {
     }
 
     /**
+     * A value in .env reaches the app only when compose lists it, so sign-in, signup and signing settings used to be
+     * silently ignored, STARTTLS was off by default against a real mail server, and an OpenID Connect provider
+     * (named per provider) had no way in at all.
+     */
+    @Test
+    void bothComposeFilesPassSignInSignatureAndMailSettingsAndAnOptionalExtraFile(@TempDir Path tempDir) throws Exception {
+        for (String engine : new String[] {"Postgres", "H2Local"}) {
+            Path directory = Files.createDirectories(tempDir.resolve(engine));
+            Path appRoot = directory.resolve("app");
+
+            new DockerDeploymentEmitter().emit(null, appRoot, loadPlan(directory, engine, 5432));
+
+            String compose = Files.readString(appRoot.resolve("docker-compose.yml")).replace("\r\n", "\n");
+            // The two compose templates do not share a left margin, and a mapping is only one mapping when its keys sit
+            // in the same column: everything below is matched at the app service's own columns.
+            Matcher environment = Pattern.compile("(?m)^( *)environment:\n( *)SPRING_PROFILES_ACTIVE:").matcher(compose);
+            assertTrue(environment.find(), engine + ": no app environment in:\n" + compose);
+            String key = environment.group(1);
+            String entry = environment.group(2);
+            for (String line : new String[] {
+                    "NPDEV_OAUTH_GOOGLE_CLIENT_ID: ${NPDEV_OAUTH_GOOGLE_CLIENT_ID:-}",
+                    "NPDEV_OAUTH_GITHUB_CLIENT_SECRET: ${NPDEV_OAUTH_GITHUB_CLIENT_SECRET:-}",
+                    "NPDEV_AUTH_OAUTH_GOOGLE_ALLOWED_DOMAINS: ${NPDEV_AUTH_OAUTH_GOOGLE_ALLOWED_DOMAINS:-}",
+                    "NPDEV_AUTH_OAUTH_SIGNUP_ENABLED: ${NPDEV_AUTH_OAUTH_SIGNUP_ENABLED:-true}",
+                    "NPDEV_AUTH_SIGNUP_ENABLED: ${NPDEV_AUTH_SIGNUP_ENABLED:-false}",
+                    "NPDEV_AUTH_PASSWORD_MIN_LENGTH: ${NPDEV_AUTH_PASSWORD_MIN_LENGTH:-8}",
+                    "NPDEV_AUTH_INVITE_EXPIRY_HOURS: ${NPDEV_AUTH_INVITE_EXPIRY_HOURS:-168}",
+                    "NPDEV_SIGNATURE_PASSWORD: ${NPDEV_SIGNATURE_PASSWORD:-}",
+                    "NPDEV_SIGNATURE_PDF: ${NPDEV_SIGNATURE_PDF:-pades}",
+                    "NPDEV_MAIL_SMTP_STARTTLS: ${NPDEV_MAIL_SMTP_STARTTLS:-true}"}) {
+                assertTrue(compose.contains("\n" + entry + line + "\n"), engine + ": not under app.environment: " + line);
+            }
+            assertTrue(compose.contains("\n" + key + "env_file:\n" + key + "  - path: .env.app\n" + key
+                            + "    required: false\n" + key + "environment:\n"),
+                    engine + ": the app service needs the optional .env.app:\n" + compose);
+            assertFalse(compose.contains("__APP_"), engine + ": an unfilled marker:\n" + compose);
+
+            // Every setting .env.example offers must reach a service, or writing it in .env does nothing.
+            String example = Files.readString(appRoot.resolve(".env.example")).replace("\r\n", "\n");
+            Matcher offered = Pattern.compile("(?m)^(?:# )?(NPDEV_[A-Z0-9_]+)=").matcher(example);
+            while (offered.find()) {
+                assertTrue(compose.contains("${" + offered.group(1)),
+                        engine + ": .env.example offers a setting compose never passes: " + offered.group(1));
+            }
+            assertTrue(Files.readString(appRoot.resolve(".dockerignore")).replace("\r\n", "\n").contains("\n.env.*\n"),
+                    engine + ": .env.app holds secrets and must stay out of the image");
+            assertTrue(Files.readString(appRoot.resolve(".dockerignore")).replace("\r\n", "\n").contains("\ndata/\n"),
+                    engine + ": data/ holds the embedded database and dropped rows and must stay out of a build");
+        }
+    }
+
+    /**
      * The directories under /app that the running app writes: data/ (embedded database, imports, backups, saved
-     * views, revocation cache), data/files (uploads), logs/, runtime-data/ (governance records, drop snapshots),
+     * views, revocation cache, drop snapshots), data/files (uploads), logs/, runtime-data/ (governance records),
      * npdev-external-ai-packs/ (packs waiting for a person) and secrets/ (keys, bind-mounted from the host).
      */
     private static final List<String> APP_STATE_DIRECTORIES = List.of(

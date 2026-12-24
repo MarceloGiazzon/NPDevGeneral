@@ -22,15 +22,20 @@
     try { return localStorage.getItem(KEY) || ""; } catch (ignored) { return ""; }
   }
 
+  // Intl.* and toLocaleString throw RangeError on a tag they cannot read, so a stored value that does not start with
+  // a language ("1x-BR") counts as no choice.
+  var LANGUAGE_PART = /^[a-z]{2,3}$/i;
+
   function language() {
-    return stored().split("-")[0].toLowerCase();
+    var part = stored().split(/[-_]/)[0];
+    return LANGUAGE_PART.test(part) ? part.toLowerCase() : "";
   }
 
   // The full tag of a value that carries a region ("pt-BR", "es_mx" -> "es-MX"), or "" when it has none.
   // A script subtag ("zh-Hant-TW") is skipped; the first 2-letter or 3-digit subtag is the region.
   function tagWithRegion(value) {
     var parts = String(value || "").split(/[-_]/);
-    if (parts.length < 2 || !parts[0]) { return ""; }
+    if (parts.length < 2 || !LANGUAGE_PART.test(parts[0])) { return ""; }
     for (var i = 1; i < parts.length; i++) {
       if (/^[A-Za-z]{2}$|^[0-9]{3}$/.test(parts[i])) { return parts[0].toLowerCase() + "-" + parts[i].toUpperCase(); }
     }

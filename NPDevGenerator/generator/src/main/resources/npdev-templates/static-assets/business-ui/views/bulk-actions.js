@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("bulkActions", function (host) {
     const {
-      buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields
+      buildCsv, button, closeModal, conceptAllows, createInput, csvFilenameFor,downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields
     } = host;
 
     // ---------------------------------------------------------------------------------------------
@@ -382,8 +382,13 @@
         bar.appendChild(button(NPDevI18n.t("panels.bulk.copySelected", "Copy selected"), "", function () { copySelected(concept, panel); }));
         bar.appendChild(button(NPDevI18n.t("panels.bulk.downloadSelected", "Download selected"), "", function () { downloadSelected(concept, panel); }));
       }
-      bar.appendChild(button(NPDevI18n.t("panels.bulk.setFieldOpen", "Set field…"), "", function () { openBulkSetFieldDialog(concept, panel); }));
-      bar.appendChild(button(NPDevI18n.t("panels.bulk.deleteSelected", "Delete selected"), "danger", function () { runBulkDelete(concept, panel); }));
+      // Not offered where the server says this person may not (same answer as the row buttons).
+      if (conceptAllows(concept, "update")) {
+        bar.appendChild(button(NPDevI18n.t("panels.bulk.setFieldOpen", "Set field…"), "", function () { openBulkSetFieldDialog(concept, panel); }));
+      }
+      if (conceptAllows(concept, "delete")) {
+        bar.appendChild(button(NPDevI18n.t("panels.bulk.deleteSelected", "Delete selected"), "danger", function () { runBulkDelete(concept, panel); }));
+      }
       return bar;
     }
     return { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar };

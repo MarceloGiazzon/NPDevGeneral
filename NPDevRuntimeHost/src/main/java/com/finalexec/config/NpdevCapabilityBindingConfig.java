@@ -154,7 +154,8 @@ public class NpdevCapabilityBindingConfig {
             ModelHolder modelHolder,
             ConceptStore conceptStore,
             AuditLogStore auditLogStore,
-            ObjectProvider<org.springframework.transaction.PlatformTransactionManager> transactionManager
+            ObjectProvider<org.springframework.transaction.PlatformTransactionManager> transactionManager,
+            @Value("${npdev.auth.mode:apikey}") String authMode
     ) {
         // B18 (Move 9 A2, docs/ACCEPTED_BOUNDARIES.md): a real transaction manager (present against
         // any real DataSource-backed profile) closes the row-authz check-then-act race; its absence
@@ -174,7 +175,7 @@ public class NpdevCapabilityBindingConfig {
         // full-model-walk) policy only when modelHolder's CompiledModel reference actually changes,
         // an identity-compare cache mirroring ModelHolder's own AtomicReference idiom -- a request
         // between reloads pays one reference comparison, not a full model walk.
-        return new DefaultConceptGateway(
+        ConceptGateway gateway = new DefaultConceptGateway(
                 conceptStore,
                 PermissionEvaluator.allowAll(),
                 com.npdev.kernel.ports.TenantIsolationPolicy.STRICT_EQUALS,
@@ -183,6 +184,10 @@ public class NpdevCapabilityBindingConfig {
                 new InMemoryConceptGatewayTraceSink(),
                 transactionRunner
         );
+        // Secrets (system concepts) are never on the record surface; REG-389: with sign-in on, identity rows
+        // are changed where the identity rules live, not here.
+        return new com.finalexec.auth.IdentityRowGuardConceptGateway(
+                gateway, modelHolder::get, auditLogStore, "jwt".equalsIgnoreCase(authMode));
     }
 
     /**
@@ -635,8 +640,16 @@ public class NpdevCapabilityBindingConfig {
     }
 
     @Bean
-    public CapabilityDispatcher capabilityDispatcher(CapabilityRegistry capabilityRegistry) {
-        return new RegistryCapabilityDispatcher(capabilityRegistry);
+    public CapabilityDispatcher capabilityDispatcher(
+            CapabilityRegistry capabilityRegistry,
+            ModelHolder modelHolder,
+            @Value("${npdev.auth.mode:apikey}") String authMode) {
+        // A persistence call skips the record surface and its guard, so system concepts are refused here too.
+        // REG-389 follow-up: with sign-in on, an identity-pack (but not system) write is also refused here,
+        // the same rule conceptGateway's own IdentityRowGuardConceptGateway enforces for the record API.
+        return new com.finalexec.auth.SystemConceptCapabilityGuard(
+                new RegistryCapabilityDispatcher(capabilityRegistry), modelHolder::get,
+                "jwt".equalsIgnoreCase(authMode));
     }
 
     /** D1 Phase 2 fix (REG-237; was: "REG-208 (B28 lift): same named residual as

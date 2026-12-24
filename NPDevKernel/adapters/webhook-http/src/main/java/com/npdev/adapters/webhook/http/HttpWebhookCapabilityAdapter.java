@@ -50,11 +50,15 @@ import java.util.function.Function;
  * {@code ledger/items/RUN-4.yml} for why this lives here rather than in
  * {@code CapabilityExecutionPolicy}.
  *
- * <p><b>HMAC request signing.</b> Every outbound body is signed with HMAC-SHA256 using a secret
+ * <p><b>HMAC request signing.</b> Every outbound request is signed with HMAC-SHA256 using a secret
  * resolved at call time from an environment variable named by the matched
  * {@link WebhookDestinationProfile} -- never a literal in code, never defaulted, never committed.
- * The signature travels in {@code X-Npdev-Webhook-Signature: sha256=<hex>} so the receiver can
- * verify the body was not forged or altered in transit.
+ * The signature travels in {@code X-Npdev-Webhook-Signature: t=<unix seconds>,v1=<hex>} and covers
+ * {@code <t>.<delivery id>.<body>}, the delivery id being the {@code X-Npdev-Webhook-Delivery}
+ * header. A receiver can therefore verify the body was not forged or altered, refuse a request whose
+ * {@code t} is too old or in the future (NPDev's own door: 300 s), and de-duplicate on an id a
+ * replayer cannot change. {@code t} is the time of the send, so a queued retry or a redelivery
+ * carries a fresh one and the same delivery id.
  */
 public final class HttpWebhookCapabilityAdapter implements CapabilityAdapter {
 
@@ -200,11 +204,10 @@ public final class HttpWebhookCapabilityAdapter implements CapabilityAdapter {
         String secret = requireHmacSecret(requireAllowedDestination(host));
 
         String deliveryId = UUID.randomUUID().toString();
-        String signature = hmacHex(secret, bodyJson.getBytes(StandardCharsets.UTF_8));
         HttpRequest httpRequest = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .header("Content-Type", "application/json")
-                .header(SIGNATURE_HEADER, "sha256=" + signature)
+                .header(SIGNATURE_HEADER, signatureHeader(secret, deliveryId, bodyJson))
                 .header(DELIVERY_ID_HEADER, deliveryId)
                 .timeout(requestTimeout)
                 .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
@@ -269,7 +272,7 @@ public final class HttpWebhookCapabilityAdapter implements CapabilityAdapter {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .header("Content-Type", "application/json")
-                .header(SIGNATURE_HEADER, "sha256=" + hmacHex(secret, bodyJson.getBytes(StandardCharsets.UTF_8)))
+                .header(SIGNATURE_HEADER, signatureHeader(secret, deliveryId, bodyJson))
                 .header(DELIVERY_ID_HEADER, deliveryId)
                 .timeout(requestTimeout)
                 .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8));
@@ -399,6 +402,13 @@ public final class HttpWebhookCapabilityAdapter implements CapabilityAdapter {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Webhook HTTP retry backoff interrupted", e);
         }
+    }
+
+    /** {@code t=<now>,v1=<hex HMAC of "<t>.<deliveryId>.<body>">}; the delivery id is never blank and holds no dot. */
+    private static String signatureHeader(String secret, String deliveryId, String bodyJson) {
+        long timestamp = Instant.now().getEpochSecond();
+        String signed = timestamp + "." + deliveryId + "." + bodyJson;
+        return "t=" + timestamp + ",v1=" + hmacHex(secret, signed.getBytes(StandardCharsets.UTF_8));
     }
 
     private static String hmacHex(String secret, byte[] data) {

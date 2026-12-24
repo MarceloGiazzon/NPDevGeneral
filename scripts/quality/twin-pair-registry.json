@@ -1377,6 +1377,22 @@
         "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/HostDeploymentEmitter.java",
         "NPDevCli/npdev_host.py"
       ]
+    },
+    {
+      "id": "persistence-capability-by-declared-type",
+      "citedBy": "REG-391",
+      "description": "Each place that treats a flow's storage call specially (tenant scope, the refusal of system records) must recognise it by the declared type the compiler writes, \"PersistenceCapability\", not only by the capability name `persistence`. A model may bind storage under any name; three sites keyed on the name let such a flow read and change another tenant's rows and reach identity secrets.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "\"PersistenceCapability\""
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevContract/dsl/src/main/java/com/npdev/dsl/v1/compiler/ModelCompiler.java",
+        "NPDevKernel/kernel/src/main/java/com/npdev/kernel/CapabilityInvoker.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/TimeBoundedPluginExecutionEngine.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/auth/SystemConceptCapabilityGuard.java"
+      ]
     }
   ]
 }

@@ -1,8 +1,13 @@
 package com.finalexec.controlpanel;
 
 import com.finalexec.auth.IdentityProvisioning;
+import com.finalexec.auth.OneTimeTokens;
+import com.finalexec.auth.UserSessionStore;
 import com.finalexec.auth.mfa.MfaStore;
+import com.npdev.dsl.v1.compiled.CompiledConcept;
+import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
+import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 import com.npdev.runtime.support.IdentityRoleLookup;
 
 import java.sql.Connection;
@@ -168,10 +173,69 @@ public final class TenantUserDirectory {
         return roles;
     }
 
+    /** The account has signed in, or has set its own password through a one-time link. */
+    public static final String ALREADY_SIGNED_IN = "already_signed_in";
+    /** No invitation or sign-up is waiting for this account, so there is nothing to send again. */
+    public static final String NO_PENDING_INVITATION = "no_pending_invitation";
+
+    /**
+     * Why this account must NOT be handed a fresh invitation link, or empty when an invitation is still pending.
+     * The link sets the password, so this is the strict counterpart of {@link #lastSignIns}: a query that fails
+     * throws (the caller refuses), and only an account that has an unused one-time token and no trace of ever
+     * having been used passes. Which traces can exist is decided from the composed {@code model}, not from
+     * whether a query worked.
+     */
+    public Optional<String> invitationRefusal(Connection connection, CompiledModel model, String tenantId,
+                                              UUID userId) throws SQLException {
+        if (sessionsAvailable() && countFor(connection, SqlIdentifierSupport.sqlWithIdentifiers(
+                "SELECT COUNT(*) FROM {0} WHERE user_id = ? AND tenant_id = ?", tables.userSessionsTable()),
+                tenantId, userId) > 0) {
+            return Optional.of(ALREADY_SIGNED_IN);
+        }
+        if (UserSessionStore.tracksLastLogin(model) && countFor(connection, SqlIdentifierSupport.sqlWithIdentifiers(
+                "SELECT COUNT(last_login_at) FROM {0} WHERE id = ? AND tenant_id = ?", tables.usersTable()),
+                tenantId, userId) > 0) {
+            return Optional.of(ALREADY_SIGNED_IN);
+        }
+        String externalIdentities = model.findConcept("identity::ExternalIdentity")
+                .map(CompiledConcept::getTableName)
+                .filter(name -> name != null && !name.isBlank())
+                .orElse(null);
+        if (externalIdentities != null && countFor(connection, SqlIdentifierSupport.sqlWithIdentifiers(
+                "SELECT COUNT(*) FROM {0} WHERE user_id = ? AND tenant_id = ?", externalIdentities),
+                tenantId, userId) > 0) {
+            return Optional.of(ALREADY_SIGNED_IN);
+        }
+        String tokens = OneTimeTokens.tableName(model);
+        if (tokens == null) {
+            return Optional.of(NO_PENDING_INVITATION);
+        }
+        if (countFor(connection, SqlIdentifierSupport.sqlWithIdentifiers(
+                "SELECT COUNT(used_at) FROM {0} WHERE user_id = ? AND tenant_id = ?", tokens), tenantId, userId) > 0) {
+            return Optional.of(ALREADY_SIGNED_IN);
+        }
+        return countFor(connection, SqlIdentifierSupport.sqlWithIdentifiers(
+                "SELECT COUNT(*) FROM {0} WHERE user_id = ? AND tenant_id = ?", tokens), tenantId, userId) > 0
+                ? Optional.empty()
+                : Optional.of(NO_PENDING_INVITATION);
+    }
+
+    private static long countFor(Connection connection, String sql, String tenantId, UUID userId)
+            throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setObject(1, userId);
+            ps.setString(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
+    }
+
     /**
      * When each user last signed in: the newest device session, or {@code last_login_at} when that is newer
-     * (provider sign-in writes it). Best effort on an autocommit connection: an identity pack without either
-     * column answers "unknown", never an error.
+     * (every sign-in writes it). Best effort, for the list screen only: an identity pack without either column,
+     * or a failed query, answers "unknown". Never a permission to do anything -- {@link #invitationRefusal}.
      */
     public Map<UUID, Instant> lastSignIns(Connection connection, String tenantId) {
         Map<UUID, Instant> latest = new HashMap<>();

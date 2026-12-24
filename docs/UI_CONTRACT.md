@@ -549,7 +549,8 @@ concept node of `generated-ui-manifest.json`.
 - **Detail sections.** `NPDevViews.registerDetailSection(name, { render(ctx) })`; every registered
   section is rendered by `openDetails` below the field rows, in registration order, and a section that
   throws is logged and skipped. `ctx = { concept, record, helpers: { fetchJson, headers, field,
-  renderValue, setField(fieldName, value), notify, close } }`. The built-in section is **History**
+  renderValue, renderReadFailure, canRestore(field), restoreValue(field, value), setField(fieldName, value),
+  notify, close } }`. The built-in section is **History**
   (`views/history.js`): a "Show history" button that loads
   `GET /api/audit?resourceType=<CONCEPT UPPERCASED>&resourceId=<id>&limit=50` on click and lists each
   change (time, actor, Created/Updated/Deleted, and a field / before / after table using the concept's
@@ -560,6 +561,14 @@ concept node of `generated-ui-manifest.json`.
   default): a user without it sees "Change history is visible to users with the audit permission."
   rather than an error. Widening it to every record reader needs its own endpoint that first runs the
   record's read authorization, and is deliberately not done.
+  Under a past value, **Restore this value** puts that one field back. It is offered only for an allowed
+  update, when the value differs from what the record holds now, and when the edit form would let this
+  person change the field (the update permission; not hidden, disabled or read-only on this record; not an
+  object, array, file, multiselect or password; not the lifecycle status field, which moves only along
+  declared transitions; not a redacted value). It writes through the record's
+  ordinary update, `PUT {endpointBase}/{id}` with the record's `version`, so permissions, rules and audit
+  apply and a record changed meanwhile is refused. Row-level write rules are not predicted in the browser:
+  the server refuses and its message is shown.
 - **Comments (`views/comments.js`, PROC-5).** Rendered only for a concept whose manifest node carries
   `collaboration.comments` (model: `"collaboration": { "comments": true, "attachments": true }`). With
   `attachments`, an "Attach file" control uploads into the same thread
@@ -600,7 +609,9 @@ concept node of `generated-ui-manifest.json`.
   More than 100 records in the window shows "Showing N of M in this range".
 - **Global features (`views/search.js`).** `NPDevViews.registerGlobal(name, { init(appCtx) })`;
   `bootstrap()` calls every registered global's `init` once, right after `NPDevShell.mount`, with
-  `appCtx = { manifest, visibleConcepts(), fetchJson, headers, openDetails(conceptName, record) }`. The
+  `appCtx = { manifest, visibleConcepts(), fetchJson, headers, trackModalRoot(element, open),
+  openDetails(conceptName, record) }` (`trackModalRoot` makes the page behind a feature's own dialog
+  inert while it is open). The
   built-in global is the **search palette** (Ctrl+K / Cmd+K, `/` outside an input, or the top-bar
   button). It makes one request, `GET /api/search?q=<q>&limit=5` (also `/api/v1/search`), served by
   `GlobalSearchController` and `GlobalSearchService` on the server: the search runs once, server side,

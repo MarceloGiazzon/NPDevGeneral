@@ -264,6 +264,7 @@ final class FlowValidation {
                     new HashSet<>(),
                     errors
             );
+            FlowReferenceValidation.validate(flow, errors);
             validateAggregateTransactionalBoundary(flow, ownedConceptToAggregate, errors);
             warnCreateOrUpdateFlowWithoutPersistenceSemantics(flow, warnings);
             warnOnFailureInsideParallelForEach(flow, flow.getSteps(), warnings);

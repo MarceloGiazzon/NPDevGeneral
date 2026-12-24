@@ -321,6 +321,12 @@
         paintHistory();
       }
 
+      // An earlier run's time in the person's region and time zone, never the raw ISO instant the API returns.
+      function formatRunTime(iso) {
+        const at = new Date(iso || "");
+        return isNaN(at.getTime()) ? String(iso || "") : at.toLocaleString(NPDevI18n.tag ? NPDevI18n.tag() : undefined);
+      }
+
       function paintHistory() {
         history.innerHTML = "";
         const runs = ((state.catalog && state.catalog.runs) || []).filter(function (r) { return r.importName === recipe.name; });
@@ -331,7 +337,7 @@
         const list = el("ul");
         runs.slice(0, 5).forEach(function (r) {
           const item = el("li", null, NPDevI18n.t("panels.dataImport.historyItem", "{when} · {source} · {status} · {counts}", {
-            when: String(r.createdAt || "").replace("T", " ").slice(0, 16), source: r.source || "", status: statusLabel(r.status), counts: countsLine(r.counts)
+            when: formatRunTime(r.createdAt), source: r.source || "", status: statusLabel(r.status), counts: countsLine(r.counts)
           }));
           item.appendChild(document.createTextNode(" "));
           item.appendChild(runButtons(r, function () { paintHistory(); }));

@@ -42,7 +42,10 @@ encoded, is the whole request body (a file upload that is not multipart). ENF-1 
 -RestartRevisionVariant): --phase beforeRestart runs its steps not marked "phase": "afterRestart" and writes saved
 values/failures to --state-file; the app is regenerated from that revision (--materialize-revision) into the same
 Output, so App/data survives, and rebooted without a wipe; --phase afterRestart runs the rest and gives the verdict.
-A step may carry "sign": {"secretEnv": "<ENV>", "header": "X-Npdev-Webhook-Signature", "prefix": "sha256="} to HMAC-SHA256 its exact body with the secret in that environment variable (a signed inbound webhook, INT-6). Any other run skips it. REG-308: a step may carry "concurrent": {"copies": N, "statuses": {"200": 1, "409": N-1}}: the
+A step may carry "sign": {"secretEnv": "<ENV>", ...} to sign its exact body with the secret in that environment
+variable (a signed inbound webhook, INT-6): "format": "npdev" sends NPDev's own t=,v1= signature plus a delivery id
+(a fresh one, or "delivery": "<id>" to repeat one), otherwise header = prefix + hex HMAC of the body.
+REG-308: a step may carry "concurrent": {"copies": N, "statuses": {"200": 1, "409": N-1}}: the
 step's request is sent N times at once from N threads released together, and the multiset of answers must match
 "statuses" exactly (status -> how many copies got it) -- the way to prove a check-then-act window is closed, which no
 sequential step can. Exit code is 0 only when every probe is green.
@@ -264,15 +267,25 @@ class Probe:
             data = json.dumps(self.subst(step["body"])).encode("utf-8")
             headers["Content-Type"] = "application/json"
         if step.get("sign"):
-            # INT-6: a signed webhook delivery. {"sign": {"secretEnv": "NPDEV_WEBHOOK_X_SECRET", "header": "X-Npdev-Webhook-Signature",
-            # "prefix": "sha256="}} sets header = prefix + hex(HMAC-SHA256(secret, exact request body bytes)); the secret is read from
-            # the RUNNER's environment (run-behavior-probes.ps1 sets a dummy one for the app and the runner alike), never from a probe file.
+            # INT-6: a signed webhook delivery. {"sign": {"secretEnv": "NPDEV_WEBHOOK_X_SECRET", "format": "npdev"}} sends
+            # t=<now>,v1=hex(HMAC-SHA256(secret, "<t>.<deliveryId>.<body>")) plus X-Npdev-Webhook-Delivery ("delivery" repeats an id);
+            # without "format", header = prefix + hex(HMAC-SHA256(secret, exact request body bytes)). The secret is read from the
+            # RUNNER's environment (run-behavior-probes.ps1 sets a dummy one for the app and the runner alike), never from a probe file.
             sign = step["sign"]
             secret = os.environ.get(sign["secretEnv"], "")
             if not secret:
                 raise RuntimeError(f"step needs sign.secretEnv {sign['secretEnv']} but it is not set in the runner environment")
-            digest = hmac.new(secret.encode("utf-8"), data or b"", hashlib.sha256).hexdigest()
-            headers[sign.get("header", "X-Npdev-Webhook-Signature")] = sign.get("prefix", "sha256=") + digest
+            header = sign.get("header", "X-Npdev-Webhook-Signature")
+            if sign.get("format") == "npdev":
+                stamp = str(int(time.time()))
+                delivery = str(self.subst(sign["delivery"])) if sign.get("delivery") else str(uuid.uuid4())
+                signed = f"{stamp}.{delivery}.".encode("utf-8") + (data or b"")
+                digest = hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+                headers[header] = f"t={stamp},v1={digest}"
+                headers["X-Npdev-Webhook-Delivery"] = delivery
+            else:
+                digest = hmac.new(secret.encode("utf-8"), data or b"", hashlib.sha256).hexdigest()
+                headers[header] = sign.get("prefix", "sha256=") + digest
         request = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=60) as resp:

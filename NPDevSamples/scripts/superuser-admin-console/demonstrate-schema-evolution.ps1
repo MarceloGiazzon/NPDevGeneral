@@ -22,12 +22,11 @@ $ErrorActionPreference = "Stop"
 #
 # The Input/model.json mutation is temporary and ALWAYS restored (even on failure,
 # via try/finally) so the sample's checked-in v1 model is never left modified.
-# The H2Local database file lives outside the sample tree entirely
-# (D:\WorkSpace\NPDev\Build\databases\superuser-admin-console\*.mv.db, resolved by
-# UserDatabaseDefinitionLoader from the Input/db.definition.json's databaseName) --
-# it is deleted at the start of every run so the demo is self-contained and
+# The H2Local database file lives in the generated app's own data folder
+# (Output\App\data\*.mv.db), which regeneration spares -- that is what lets v2 boot
+# on v1's rows. The folder is deleted at the start of every run so the demo is
 # re-runnable from a guaranteed-fresh schema every time, not dependent on whatever
-# rows a prior session left behind.
+# rows a prior run left behind.
 
 . (Join-Path $PSScriptRoot "..\sample-common.ps1")
 . (Join-Path $PSScriptRoot "..\browser\scrapforai-harness.ps1")
@@ -46,8 +45,7 @@ New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
 $bootLogRoot = Join-Path (Join-Path $buildRoot "schema-evolution-logs") $sampleId
 New-Item -ItemType Directory -Force -Path $bootLogRoot | Out-Null
 
-$workspaceRoot = Normalize-AbsolutePath (Join-Path $samplesRoot "..\..")
-$dbDir = Join-Path (Join-Path (Join-Path $workspaceRoot "Build") "databases") $sampleId
+$dbDir = Join-Path $sample.AppRoot "data"
 
 function Remove-PersistedDatabase {
     if (Test-Path -LiteralPath $dbDir) {
