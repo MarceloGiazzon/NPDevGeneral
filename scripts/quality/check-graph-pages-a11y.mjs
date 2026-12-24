@@ -91,8 +91,38 @@ async function scan(page, label, where) {
     runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] },
   })).violations.map((v) => ({ id: v.id, impact: v.impact, count: v.nodes.length, example: v.nodes[0].target.join(" ") })));
   for (const v of violations) report(`${label}: axe ${v.id} (${v.impact}), ${v.count} element(s), e.g. ${v.example.slice(0, 80)}`, where);
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  if (over > 1) report(`${label}: the page scrolls sideways`, where);
+  // Linux fonts are wider than Windows ones: a page that only just fits here scrolls on CI. The narrow widths are
+  // measured a second time with slightly spaced letters, so the margin is checked on every machine.
+  for (const spacing of page.viewportSize().width <= 600 ? ["", "1px"] : [""]) {
+    const culprit = await sideways(page, spacing);
+    if (culprit) report(`${label}: the page scrolls sideways${spacing ? " with slightly wider text" : ""}, ${culprit}`, where);
+  }
+}
+
+/** "" when the page fits; otherwise names the text that reaches furthest past the right edge. */
+function sideways(page, spacing) {
+  return page.evaluate((spacing) => {
+    document.body.style.letterSpacing = spacing;
+    const width = document.documentElement.clientWidth;
+    let found = "";
+    if (document.documentElement.scrollWidth - width > 1) {
+      let right = width;
+      found = "no text reaches past the edge";
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node; (node = walker.nextNode()); ) {
+        if (node.parentElement.closest("svg")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const end = range.getBoundingClientRect().right;
+        if (end > right) {
+          right = end;
+          found = `at <${node.parentElement.tagName.toLowerCase()}> "${node.textContent.trim().slice(0, 50)}"`;
+        }
+      }
+    }
+    document.body.style.letterSpacing = "";
+    return found;
+  }, spacing);
 }
 
 async function mouseOnly(page, label) {

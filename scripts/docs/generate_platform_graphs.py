@@ -475,7 +475,7 @@ td.desc{color:var(--muted);max-width:560px}
 .stat{display:inline-block;margin-right:22px}.stat b{font-size:20px;display:block}
 .areas button{margin:3px}.areas button.on{background:var(--accent-soft);border-color:var(--accent)}
 .ports{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
-h2{font-size:1.17em}#pathOut h2,#areaOut h2{font-size:1em}.port h3{overflow-wrap:anywhere;margin:0 0 6px;font:600 13px var(--mono)}.port.none{border-style:dashed}.card .mono{overflow-wrap:anywhere}.port{min-width:0}.port .chip{max-width:100%;overflow-wrap:anywhere}
+h2{font-size:1.17em}#pathOut h2,#areaOut h2{font-size:1em}.port h3{overflow-wrap:anywhere;margin:0 0 6px;font:600 13px var(--mono)}.port.none{border-style:dashed}.card .mono,.card .muted{overflow-wrap:anywhere}.port{min-width:0}.chip{max-width:100%;overflow-wrap:anywhere}
 .fl-inproc{border-color:var(--ok)}.fl-postgres{border-color:var(--accent)}.fl-host{border-color:var(--op)}.fl-kernel{border-color:var(--warn)}
 svg text{fill:var(--text);font:12px var(--sans)}svg .lbl{fill:var(--muted);font-size:11px}
 .edge{fill:none;stroke:var(--muted);stroke-width:1.5}.edge.operator{stroke:var(--op);stroke-dasharray:5 4}
