@@ -452,7 +452,7 @@ PAGE_PLATFORM = r"""<!DOCTYPE html>
 :root{--bg:#0e1116;--panel:#161b22;--panel-2:#1c232d;--line:#2a333f;--text:#e6edf3;--muted:#8b98a8;
 --accent:#4c8dff;--accent-soft:rgba(76,141,255,.14);--ok:#5bd1a0;--warn:#f0b35a;--bad:#ff7b72;--op:#c792ea;
 --radius:10px;--mono:ui-monospace,"Cascadia Code",Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-html[data-theme=light]{--bg:#f6f8fb;--panel:#fff;--panel-2:#eef2f7;--line:#d8e0ea;--text:#1b2430;--muted:#5c6b7d;--accent-soft:rgba(76,141,255,.10)}
+html[data-theme=light]{--bg:#f6f8fb;--panel:#fff;--panel-2:#eef2f7;--line:#d8e0ea;--text:#1b2430;--muted:#5c6b7d;--accent-soft:rgba(76,141,255,.10);--accent:#1d5bc9;--ok:#0b6e4a;--warn:#8a5300;--bad:#b3261e;--op:#7a3aa8}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 var(--sans)}
 header{display:flex;gap:16px;align-items:center;padding:14px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
 header h1{font-size:16px;margin:0 12px 0 0}
@@ -467,13 +467,15 @@ input[type=search]{width:100%;padding:10px 12px;border-radius:8px;border:1px sol
 .chip{display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid var(--line);font-size:12px;margin:2px 4px 2px 0;background:var(--panel-2)}
 .t0{border-color:var(--ok);color:var(--ok)}.t1{border-color:var(--accent);color:var(--accent)}.t2{border-color:var(--warn);color:var(--warn)}.t3{border-color:var(--bad);color:var(--bad)}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600;cursor:pointer;position:sticky;top:58px;background:var(--bg)}
+.sort{all:unset;cursor:pointer}.sort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#flowSvg [tabindex]:focus{outline:none}#flowSvg g[tabindex]:focus-visible rect{stroke:var(--accent);stroke-width:3}#flowSvg path[tabindex]:focus-visible{stroke:var(--accent);stroke-opacity:.45}
+th{color:var(--muted);font-weight:600;position:sticky;top:58px;background:var(--bg)}
 td.desc{color:var(--muted);max-width:560px}
 @media (max-width:1000px){th,td{overflow-wrap:anywhere}td.desc{max-width:none}header{flex-wrap:wrap;gap:8px 16px;padding:10px 14px}th{position:static}}
 .stat{display:inline-block;margin-right:22px}.stat b{font-size:20px;display:block}
 .areas button{margin:3px}.areas button.on{background:var(--accent-soft);border-color:var(--accent)}
 .ports{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
-.port h4{margin:0 0 6px;font:600 13px var(--mono)}.port.none{border-style:dashed;opacity:.75}
+h2{font-size:1.17em}#pathOut h2,#areaOut h2{font-size:1em}.port h3{overflow-wrap:anywhere;margin:0 0 6px;font:600 13px var(--mono)}.port.none{border-style:dashed}.card .mono{overflow-wrap:anywhere}.port{min-width:0}.port .chip{max-width:100%;overflow-wrap:anywhere}
 .fl-inproc{border-color:var(--ok)}.fl-postgres{border-color:var(--accent)}.fl-host{border-color:var(--op)}.fl-kernel{border-color:var(--warn)}
 svg text{fill:var(--text);font:12px var(--sans)}svg .lbl{fill:var(--muted);font-size:11px}
 .edge{fill:none;stroke:var(--muted);stroke-width:1.5}.edge.operator{stroke:var(--op);stroke-dasharray:5 4}
@@ -512,7 +514,7 @@ select{background:var(--panel-2);color:var(--text);border:1px solid var(--line);
  <div class="card"><div class="muted" style="margin-bottom:6px">Or pick an area</div><div class="areas" id="areas"></div><div id="areaOut"></div></div>
  <div class="card"><h2 style="margin-top:0;font-size:1.17em">All check scripts</h2>
   <input type="search" id="checkFilter" placeholder="filter by name, runner, description">
-  <table id="checks"><thead><tr><th data-k="label">Check</th><th data-k="tier">Tier</th><th data-k="level">Level</th><th data-k="classification">Class</th><th data-k="costSeconds">Cost s</th><th data-k="hostedBy">Hosted by</th><th>What it protects</th></tr></thead><tbody></tbody></table>
+  <table id="checks"><thead><tr><th data-k="label"><button type="button" class="sort">Check</button></th><th data-k="tier"><button type="button" class="sort">Tier</button></th><th data-k="level"><button type="button" class="sort">Level</button></th><th data-k="classification"><button type="button" class="sort">Class</button></th><th data-k="costSeconds"><button type="button" class="sort">Cost s</button></th><th data-k="hostedBy"><button type="button" class="sort">Hosted by</button></th><th>What it protects</th></tr></thead><tbody></tbody></table>
  </div>
 </section>
 
@@ -521,7 +523,7 @@ select{background:var(--panel-2);color:var(--text);border:1px solid var(--line);
  template that consumes staged jars, and every kernel port interface with the classes that implement it
  (adapters, kernel defaults, RuntimeHost). Dashed cards: no named class implements the port.</p>
  <div class="card"><div id="mStats"></div></div>
- <div class="card"><h3 style="margin-top:0">Module dependencies</h3><svg id="modSvg" width="100%" height="260" viewBox="0 0 1000 260"></svg>
+ <div class="card"><h2 style="margin-top:0">Module dependencies</h2><svg id="modSvg" width="100%" height="260" viewBox="0 0 1000 260"></svg>
   <div class="muted">Solid: Gradle project dependency (production configurations). Dashed: staged jars / template copy. Test-only edges hidden.</div></div>
  <div class="card"><input type="search" id="portFilter" placeholder="filter ports or adapters (e.g. postgres, Event, mail)"></div>
  <div class="ports" id="ports"></div>
@@ -533,9 +535,9 @@ select{background:var(--panel-2);color:var(--text);border:1px solid var(--line);
  extractor. Click an arrow or a state.</p>
  <div class="row">
   <div class="card grow" style="flex:2"><svg id="flowSvg" width="100%" viewBox="0 0 960 440"></svg></div>
-  <div class="card grow" id="flowInfo"><span class="muted">Click a state or an arrow.</span></div>
+  <div class="card grow" id="flowInfo" aria-live="polite"><span class="muted">Click a state or an arrow.</span></div>
  </div>
- <div class="card"><h3 style="margin-top:0">Step kinds (FlowStepDefinition.Type)</h3><table id="steps"><thead><tr><th>Kind</th><th>Compiled step type → kind (flow-compiled bridge)</th><th>What it does</th><th>Moves status</th></tr></thead><tbody></tbody></table></div>
+ <div class="card"><h2 style="margin-top:0">Step kinds (FlowStepDefinition.Type)</h2><table id="steps"><thead><tr><th>Kind</th><th>Compiled step type → kind (flow-compiled bridge)</th><th>What it does</th><th>Moves status</th></tr></thead><tbody></tbody></table></div>
 </section>
 </main>
 <script>
@@ -572,8 +574,8 @@ function checkRow(n, why) {
 }
 function report(checks, twins) {
   let h = "";
-  if (checks.length) h += `<h4>Checks that trigger (${checks.length})</h4><table><tbody>${checks.map(([n, why]) => checkRow(n, why)).join("")}</tbody></table>`;
-  if (twins.length) h += `<h4>Twin-pair rules involving these files (${twins.length}) — enforced by check-twin-pair-consistency.py</h4>` +
+  if (checks.length) h += `<h2>Checks that trigger (${checks.length})</h2><table><tbody>${checks.map(([n, why]) => checkRow(n, why)).join("")}</tbody></table>`;
+  if (twins.length) h += `<h2>Twin-pair rules involving these files (${twins.length}) — enforced by check-twin-pair-consistency.py</h2>` +
     twins.map(t => `<div class="card"><b class="mono">${esc(t.label)}</b> <span class="chip">${esc(t.kind)}</span>${t.citedBy ? ` <span class="chip">${esc(t.citedBy)}</span>` : ""}
      <div class="muted">${esc(t.description)}</div><div class="mono" style="margin-top:6px">${(t.files || []).map(esc).join("<br>")}</div></div>`).join("");
   return h || `<span class="muted">No registered check or twin rule names this path. The touched module's own tests still apply, and python scripts/quality/select_checks.py is the authoritative answer.</span>`;
@@ -604,7 +606,9 @@ function drawChecks() {
   $("#checks tbody").innerHTML = rows.map(n => checkRow(n)).join("");
 }
 $("#checkFilter").oninput = drawChecks;
-document.querySelectorAll("#checks th[data-k]").forEach(th => th.onclick = () => { sortDir = sortK === th.dataset.k ? -sortDir : 1; sortK = th.dataset.k; drawChecks(); });
+function markSort() { document.querySelectorAll("#checks th[data-k]").forEach(t => t.dataset.k === sortK ? t.setAttribute("aria-sort", sortDir > 0 ? "ascending" : "descending") : t.removeAttribute("aria-sort")); }
+document.querySelectorAll("#checks th[data-k]").forEach(th => th.onclick = () => { sortDir = sortK === th.dataset.k ? -sortDir : 1; sortK = th.dataset.k; drawChecks(); markSort(); });
+markSort();
 drawChecks();
 
 /* ---------- modules ---------- */
@@ -643,7 +647,7 @@ function drawPorts() {
     const txt = (p.label + impl.map(e => e.from + e.class).join(" ")).toLowerCase();
     if (f && !txt.includes(f)) return "";
     const none = !impl.length && !sub.length;
-    return `<div class="card port ${none ? "none" : ""}"><h4>${esc(p.label)}</h4>
+    return `<div class="card port ${none ? "none" : ""}"><h3>${esc(p.label)}</h3>
       ${ext.length ? `<div class="muted">extends ${ext.map(esc).join(", ")}</div>` : ""}
       ${sub.length ? `<div class="muted">extended by ${sub.map(esc).join(", ")}</div>` : ""}
       ${impl.map(e => `<span class="chip ${flav(e.from)}" title="${esc(e.file)}">${esc(e.from.split("/").pop())} · ${esc(e.class)}</span>`).join("")}
@@ -670,22 +674,23 @@ function flowSvg() {
       const [sx, sy] = t(x1, y1, mx, my), [ex, ey] = t(x2, y2, mx, my);
       d = `M${sx},${sy} Q${mx},${my} ${ex},${ey}`; }
     h += `<path d="${d}" class="edge ${op ? "operator" : ""}" data-i="${i}" marker-end="url(#fa)"/>`;
-    h += `<path d="${d}" stroke="transparent" stroke-width="14" fill="none" data-i="${i}" style="cursor:pointer"/>`;
+    h += `<path d="${d}" stroke="transparent" stroke-width="14" fill="none" data-i="${i}" style="cursor:pointer" tabindex="0" role="button" aria-label="${esc(e.from)} to ${esc(e.to)}: ${esc(e.trigger)}"/>`;
   });
   F.nodes.forEach(n => { const p = FP[n.id]; if (!p) return;
-    h += `<g class="node ${n.terminal ? "terminal" : ""}" data-n="${esc(n.id)}" style="cursor:pointer"><rect x="${p[0]}" y="${p[1]}" width="${W}" height="${H}" rx="${n.id === "(start)" ? 21 : 8}"/>
+    h += `<g class="node ${n.terminal ? "terminal" : ""}" data-n="${esc(n.id)}" style="cursor:pointer" tabindex="0" role="button" aria-label="state ${esc(n.id)}"><rect x="${p[0]}" y="${p[1]}" width="${W}" height="${H}" rx="${n.id === "(start)" ? 21 : 8}"/>
       <text x="${p[0] + W/2}" y="${p[1]+26}" text-anchor="middle">${esc(n.label)}</text></g>`; });
   $("#flowSvg").innerHTML = h;
 }
 flowSvg();
+$("#flowSvg").onkeydown = e => { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); e.target.dispatchEvent(new MouseEvent("click", {bubbles: true})); };
 function hl(pred) { document.querySelectorAll("#flowSvg path.edge").forEach(p => p.classList.toggle("hl", pred(F.edges[p.dataset.i]))); }
 $("#flowSvg").onclick = e => {
   const i = e.target.dataset?.i; const g = e.target.closest("g[data-n]");
   if (i !== undefined) { const t = F.edges[i]; hl(x => x === t);
-    $("#flowInfo").innerHTML = `<h3 style="margin-top:0">${esc(t.from)} → ${esc(t.to)}</h3><p>${esc(t.trigger)}</p><p><span class="chip">${esc(t.actor)}</span></p><div class="mono">${t.methods.map(esc).join("()<br>")}()</div>`; }
+    $("#flowInfo").innerHTML = `<h2 style="margin-top:0">${esc(t.from)} → ${esc(t.to)}</h2><p>${esc(t.trigger)}</p><p><span class="chip">${esc(t.actor)}</span></p><div class="mono">${t.methods.map(esc).join("()<br>")}()</div>`; }
   else if (g) { const id = g.dataset.n, n = F.nodes.find(x => x.id === id); hl(x => x.from === id || x.to === id);
     const outs = F.edges.filter(x => x.from === id && x.to !== id), ins = F.edges.filter(x => x.to === id && x.from !== id);
-    $("#flowInfo").innerHTML = `<h3 style="margin-top:0">${esc(id)}</h3>${n.terminal ? '<span class="chip t3">terminal</span>' : ""}<p class="muted">${esc(n.note || "")}</p>
+    $("#flowInfo").innerHTML = `<h2 style="margin-top:0">${esc(id)}</h2>${n.terminal ? '<span class="chip t3">terminal</span>' : ""}<p class="muted">${esc(n.note || "")}</p>
       <b>Leaves to</b><br>${outs.map(x => `${esc(x.to)} <span class="muted">— ${esc(x.trigger)}</span>`).join("<br>") || "—"}<br><br><b>Reached from</b><br>${ins.map(x => `${esc(x.from)} <span class="muted">— ${esc(x.trigger)}</span>`).join("<br>") || "—"}`; }
 };
 $("#steps tbody").innerHTML = F.stepKinds.map(k => `<tr><td class="mono">${esc(k.id)}</td><td class="mono">${esc(k.dsl || "")}</td><td>${esc(k.what || "")}</td><td class="mono">${esc(k.moves || "")}</td></tr>`).join("");
@@ -715,6 +720,7 @@ PAGE_PIPELINE = """<!DOCTYPE html>
 html[data-theme="light"] {
   --bg: #f6f8fb; --panel: #ffffff; --panel-2: #eef2f7; --line: #d8e0ea;
   --text: #1b2430; --muted: #5c6b7d; --accent-soft: rgba(76,141,255,.10);
+  --accent: #1d5bc9; --java: #8a4200; --script: #085c3e; --template: #66279c; --artifact: #0a5291;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans);
@@ -757,8 +763,8 @@ h1 { font-size: 26px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.01em;
   background: var(--panel-2); color: var(--muted); flex: 1 1 280px; min-width: 0; }
 .chip b { color: var(--text); font-weight: 600; letter-spacing: .03em; font-size: 10.5px;
   text-transform: uppercase; display: block; margin-bottom: 2px; }
-.methods { max-height: 0; overflow: hidden; transition: max-height .28s var(--ease); }
-.stage.open .methods { max-height: 2400px; }
+.methods { max-height: 0; overflow: hidden; visibility: hidden; transition: max-height .28s var(--ease), visibility .28s; }
+.stage.open .methods { max-height: 2400px; visibility: visible; }
 .methods-inner { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--line);
   display: grid; gap: 8px; }
 .method { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: start;
@@ -772,7 +778,9 @@ h1 { font-size: 26px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.01em;
 .m-name { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
 .m-role { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .m-file { font-family: var(--mono); font-size: 11px; color: var(--accent); margin-top: 5px;
-  cursor: pointer; display: inline-block; word-break: break-all; }
+  cursor: pointer; display: inline-block; word-break: break-all;
+  background: none; border: 0; padding: 0; text-align: left; }
+.stage-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
 .m-file:hover { text-decoration: underline; }
 .m-file.copied { color: var(--script); }
 .connector { display: flex; align-items: center; gap: 10px; padding: 4px 0 4px 17px; }
@@ -835,11 +843,11 @@ function render(){
         <div>
           <div class="m-name">${esc(m.name)}</div>
           <div class="m-role">${esc(m.role)}</div>
-          ${m.file?`<span class="m-file" data-copy="${esc(m.file)}">${esc(m.file)}</span>`:''}${m.symbol?`<span class="m-sym">${esc(m.symbol)}</span>`:''}
+          ${m.file?`<button type="button" class="m-file" title="Copy this path" data-copy="${esc(m.file)}">${esc(m.file)}</button>`:''}${m.symbol?`<span class="m-sym">${esc(m.symbol)}</span>`:''}
         </div>
       </div>`).join('');
     el.innerHTML = `
-      <div class="stage-head">
+      <div class="stage-head" role="button" tabindex="0" aria-expanded="false">
         <div class="num">${esc((st.label||'').split('·')[0].trim()||i+1)}</div>
         <div class="stage-title">
           <div class="label">${esc(st.label)}</div>
@@ -847,14 +855,16 @@ function render(){
         </div>
         <div class="chev">▶</div>
       </div>
-      <div class="cls">${esc(st.entryClass)} &nbsp;<span class="m-file" data-copy="${esc(st.entryFile)}">${esc(st.entryFile)}</span></div>
+      <div class="cls">${esc(st.entryClass)} &nbsp;<button type="button" class="m-file" title="Copy this path" data-copy="${esc(st.entryFile)}">${esc(st.entryFile)}</button></div>
       <div class="artifacts">
         <div class="chip"><b>in</b>${esc(st.inputArtifact)}</div>
         <div class="chip"><b>out</b>${esc(st.outputArtifact)}</div>
       </div>
       <div class="methods"><div class="methods-inner">${methods}</div>
         ${st.whenItFails?`<div class="fail"><b>When this stage fails</b> — ${esc(st.whenItFails)}</div>`:''}</div>`;
-    el.querySelector('.stage-head').addEventListener('click', () => el.classList.toggle('open'));
+    const head = el.querySelector('.stage-head');
+    head.addEventListener('click', () => { el.classList.toggle('open'); head.setAttribute('aria-expanded', el.classList.contains('open')); });
+    head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); head.click(); } });
     pipe.appendChild(el);
 
     const next = DATA.stages[i+1];
@@ -903,7 +913,7 @@ document.getElementById('q').addEventListener('input', e => {
     });
     const clsHit = !q || st.querySelector('.cls').textContent.toLowerCase().includes(q) || st.querySelector('.label').textContent.toLowerCase().includes(q);
     st.classList.toggle('hidden', !(any || clsHit));
-    if(q && (any || clsHit)) st.classList.add('open');
+    if(q && (any || clsHit)) { st.classList.add('open'); st.querySelector('.stage-head').setAttribute('aria-expanded', 'true'); }
   });
 });
 
@@ -911,7 +921,7 @@ document.getElementById('q').addEventListener('input', e => {
 let allOpen = false;
 document.getElementById('expandAll').addEventListener('click', e => {
   allOpen = !allOpen;
-  document.querySelectorAll('.stage').forEach(s => s.classList.toggle('open', allOpen));
+  document.querySelectorAll('.stage').forEach(s => { s.classList.toggle('open', allOpen); s.querySelector('.stage-head').setAttribute('aria-expanded', allOpen); });
   e.target.textContent = allOpen ? 'Collapse all' : 'Expand all';
 });
 

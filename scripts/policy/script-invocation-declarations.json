@@ -395,6 +395,9 @@
     "scripts/quality/check-dsl-keyword-budget.py": {
       "invocation": "ci-gate"
     },
+    "scripts/quality/check-graph-pages-a11y.mjs": {
+      "invocation": "ci-gate"
+    },
     "scripts/quality/check-graph-sources.py": {
       "invocation": "ci-gate"
     },
