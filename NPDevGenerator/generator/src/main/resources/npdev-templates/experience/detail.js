@@ -8,8 +8,9 @@ import { rowMap } from "./map.js";
 export function rowView(ctx, row) {
   const list = h("dl", { class: "fields" });
   for (const field of selectFields(ctx.screen)) {
+    const shown = formatValue(cellValue(row, field, ctx.user), field);
     list.appendChild(h("div", { class: "field" }, h("dt", { text: field.label }),
-      h("dd", null, valueNode(formatValue(cellValue(row, field, ctx.user), field)))));
+      h("dd", null, shown.href ? h("a", { href: shown.href, target: "_blank", rel: "noopener", text: shown.text }) : valueNode(shown))));
   }
   const actions = renderActions(ctx, ctx.screen.actions, { scope: () => ({ row }) });
   // a `map` on the screen (status/detail): the row's own position, one marker (Leaflet loads only now)

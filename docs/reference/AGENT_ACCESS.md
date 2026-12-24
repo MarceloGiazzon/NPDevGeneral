@@ -213,7 +213,9 @@ To connect:
 Claude acts with that person's roles and `access` rules, so two people see different numbers and
 tasks. To disconnect: `/agent-link.html` → **Connected apps** → **Disconnect**. Claude can no longer
 renew its access, so it stops working when the current access token runs out (at most
-`accessTokenMinutes`). Resetting a password or disabling a user also cuts Claude off for that user.
+`accessTokenMinutes`). Ending a person's sessions ("Sign out everywhere" on the Users screen, "Sign out of all
+other devices" on the Security page), changing or resetting their password, or deactivating them cuts Claude
+off for that user at once; they connect again by pressing **Allow**.
 
 Set `NPDEV_PUBLIC_BASE_URL=https://<your-app>` on any app that is reachable from the internet, and
 always behind a proxy. The discovery documents carry that address; without it the app builds the

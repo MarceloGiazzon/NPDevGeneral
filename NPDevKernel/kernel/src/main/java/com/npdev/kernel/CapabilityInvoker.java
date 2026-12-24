@@ -933,9 +933,9 @@ final class CapabilityInvoker {
                 // (carried in flow state, seeded from the ExecutionContext at execute() time) into the
                 // entity payload so the capability adapter writes the tenant_id column. The tenant is
                 // taken from the execution context, never from caller-supplied data -- mirroring the
-                // generated-CRUD path. Reads via capability findById (by globally-unique UUID) are
-                // unaffected (IDs are globally-unique UUIDs, not enumerable); query()/list reads are
-                // tenant-scoped below, the same way.
+                // generated-CRUD path. findById/exists/unique/delete and the 2-arg save are scoped one
+                // layer down by the RuntimeHost's plugin wrapper (TimeBoundedPluginExecutionEngine), which
+                // hands the adapter a TenantScope; query()/list() criteria are also stamped below.
                 if (args.get(0) instanceof Map<?, ?> entityMap) {
                     Map<String, Object> stamped = new LinkedHashMap<>();
                     for (Map.Entry<?, ?> entry : entityMap.entrySet()) {

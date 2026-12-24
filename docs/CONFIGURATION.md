@@ -176,7 +176,8 @@ MFA is then reported as unavailable and sign-in behaves exactly as before.
 (browser, address, last active) and the token carries its id as the `sid` claim, so one device can be
 ended without signing out the others. The account security page (`/security.html`) lists them as "Where
 you're signed in" with a Revoke per device (`GET /api/auth/sessions`, `DELETE /api/auth/sessions/{id}`);
-sign-out, "sign out of all other devices" and a password change also end sessions. A revoked session is
+sign-out, "sign out of all other devices" and a password change also end sessions (the last two also
+disconnect OAuth-connected apps; API keys are not sessions and are not revoked). A revoked session is
 refused within **30 seconds** (each node caches the verdict that long; the node that handled the revoke
 sees it at once). Tokens minted before this feature carry no `sid` and keep working until they expire.
 Apps that keep a private copy of the identity pack older than 1.4.0 have no `identity::UserSession`

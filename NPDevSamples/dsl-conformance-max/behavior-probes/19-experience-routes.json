@@ -3,7 +3,7 @@
     {
       "id": "ex-shell-me-and-ui-flow-start-follow-the-callers-role",
       "keywords": ["flow.expose"],
-      "description": "FORM P5-T2: the sample's experience `warehouse` is for role WarehouseManager. The shell /x/<experience>/ serves the static page (unknown experience 404); GET /api/x/me hands the caller the FIRST experience whose `for` matches a role of the caller (WarehouseManager: warehouse + its 3 reachable screens with dataUrl and startUrl; ADMIN and a plain USER: experience null, they keep the back office). POST /api/x/flows/<flow>/execute is the ONLY way an `expose: ui` flow is started from a browser: it answers 200 for a flow that is an action of a screen of the caller's experience (OneFlowUiOnly) and 404 -- indistinguishable from a missing flow -- for an internal flow, for a role outside `for`, and for a flow no experience screen of the caller names. The public flow route still has no start for a ui flow.",
+      "description": "FORM P5-T2: the sample's experience `warehouse` is for role WarehouseManager. The shell /x/<experience>/ serves the static page (unknown experience 404); GET /api/x/me hands the caller the FIRST experience whose `for` matches a role of the caller (WarehouseManager: warehouse + its 4 navigation screens and the one they reach with dataUrl and startUrl; ADMIN and a plain USER: experience null, they keep the back office). POST /api/x/flows/<flow>/execute is the ONLY way an `expose: ui` flow is started from a browser: it answers 200 for a flow that is an action of a screen of the caller's experience (OneFlowUiOnly) and 404 -- indistinguishable from a missing flow -- for an internal flow, for a role outside `for`, and for a flow no experience screen of the caller names. The public flow route still has no start for a ui flow.",
       "steps": [
         {
           "name": "the shell page of a known experience is served without data",
@@ -44,7 +44,7 @@
               "$.experience.name": "warehouse",
               "$.experience.home": "suppliers",
               "$.user.roles": { "contains": "WAREHOUSEMANAGER" },
-              "$.screens": { "len": 4 },
+              "$.screens": { "len": 5 },
               "$.screens[?name=suppliers].dataUrl": { "matches": "^/api/concepts/widget_supplier" },
               "$.screens[?name=place-order].actions[0].startUrl": "/api/x/flows/PlaceWidgetOrder/execute"
             }

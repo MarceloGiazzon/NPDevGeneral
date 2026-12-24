@@ -2,6 +2,7 @@ package com.finalexec.controlpanel;
 
 import com.finalexec.auth.IdentityPackSchemaException;
 import com.finalexec.auth.IdentityProvisioning;
+import com.finalexec.config.DefaultTenant;
 import com.finalexec.config.ModelHolder;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.finalexec.auth.PasswordHasher;
@@ -134,6 +135,7 @@ public class ControlPanelTenantUsersController {
     @GetMapping
     public List<Map<String, Object>> list(@PathVariable String tenantId, HttpServletRequest httpRequest) {
         requireSuperUser(httpRequest);
+        tenantId = DefaultTenant.orDefault(tenantId);
         DataSource dataSource = requireDataSource();
         Optional<IdentityPackTableNames> identityTables = IdentityPackTableNames.tryResolve(modelHolder.get());
 
@@ -177,6 +179,7 @@ public class ControlPanelTenantUsersController {
             @RequestBody ResetPasswordRequest request, HttpServletRequest httpRequest
     ) {
         requireSuperUser(httpRequest);
+        tenantId = DefaultTenant.orDefault(tenantId);
         DataSource dataSource = requireDataSource();
 
         String password = request == null ? null : request.password();
@@ -241,6 +244,7 @@ public class ControlPanelTenantUsersController {
             @PathVariable String tenantId, @PathVariable String username, HttpServletRequest httpRequest
     ) {
         requireSuperUser(httpRequest);
+        tenantId = DefaultTenant.orDefault(tenantId);
         DataSource dataSource = requireDataSource();
         try (Connection connection = dataSource.getConnection()) {
             int updated = bumpTokenVersion(connection, tenantId, username);
@@ -282,6 +286,7 @@ public class ControlPanelTenantUsersController {
             @RequestBody RoleGrantRequest request, HttpServletRequest httpRequest
     ) {
         ExecutionContext requester = requireSuperUser(httpRequest);
+        tenantId = DefaultTenant.orDefault(tenantId);
         String requestedRole = request == null ? null : request.role();
         CompiledRole declaredRole = findDeclaredRole(requestedRole);
         if (declaredRole == null) {
@@ -320,6 +325,7 @@ public class ControlPanelTenantUsersController {
             HttpServletRequest httpRequest
     ) {
         ExecutionContext requester = requireSuperUser(httpRequest);
+        tenantId = DefaultTenant.orDefault(tenantId);
         DataSource dataSource = requireDataSource();
         IdentityPackTableNames identityTables = requireIdentityTables();
         try (Connection connection = dataSource.getConnection()) {
@@ -363,6 +369,7 @@ public class ControlPanelTenantUsersController {
             HttpServletRequest httpRequest
     ) {
         requireSuperUser(httpRequest);
+        tenantId = DefaultTenant.orDefault(tenantId);
         CompiledRole declaredRole = findDeclaredRole(role);
         if (declaredRole == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "role_not_declared_by_model"));
@@ -414,6 +421,7 @@ public class ControlPanelTenantUsersController {
             @RequestBody PermissionOverrideRequest request, HttpServletRequest httpRequest
     ) {
         ExecutionContext requester = requireSuperUser(httpRequest);
+        tenantId = DefaultTenant.orDefault(tenantId);
         CompiledRole declaredRole = findDeclaredRole(role);
         if (declaredRole == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "role_not_declared_by_model"));
@@ -473,6 +481,7 @@ public class ControlPanelTenantUsersController {
             @PathVariable String permission, HttpServletRequest httpRequest
     ) {
         ExecutionContext requester = requireSuperUser(httpRequest);
+        tenantId = DefaultTenant.orDefault(tenantId);
         CompiledRole declaredRole = findDeclaredRole(role);
         if (declaredRole == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "role_not_declared_by_model"));

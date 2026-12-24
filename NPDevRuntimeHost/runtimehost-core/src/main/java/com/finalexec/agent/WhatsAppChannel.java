@@ -25,8 +25,10 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * AGENT-1 (A10): WhatsApp Cloud API channel -- the second adapter next to {@link TelegramChannel}
@@ -91,6 +93,17 @@ public final class WhatsAppChannel {
     private volatile Instant lastInboundAt;
     private volatile Boolean lastSendOk;
     private volatile boolean tokenRejectedLogged;
+    private volatile Supplier<ChatStrings> strings = ChatStrings::english;
+
+    /** The app's language for what the channel itself says (default English). */
+    WhatsAppChannel strings(Supplier<ChatStrings> source) {
+        this.strings = source;
+        return this;
+    }
+
+    private String t(String id, String english, Object... namesAndValues) {
+        return strings.get().t(id, english, namesAndValues);
+    }
 
     public WhatsAppChannel(String phoneNumberId, String accessToken, String appSecret, String verifyToken,
             ObjectMapper mapper, AgentLinkService links, AgentConversationService conversations, String publicBaseUrl) {
@@ -204,8 +217,13 @@ public final class WhatsAppChannel {
                     String text = null;
                     String buttonId = null;
                     JsonNode media = null;
+                    if ("reaction".equals(type) || "system".equals(type)) {
+                        continue; // nothing to answer
+                    }
                     if ("text".equals(type)) {
                         text = message.path("text").path("body").asText("");
+                    } else if ("location".equals(type)) {
+                        text = locationText(message.path("location"));
                     } else if ("interactive".equals(type)
                             && "button_reply".equals(message.path("interactive").path("type").asText())) {
                         buttonId = message.path("interactive").path("button_reply").path("id").asText("");
@@ -224,6 +242,18 @@ public final class WhatsAppChannel {
             }
         }
         return out;
+    }
+
+    /** A shared location pin as a sentence the assistant can use; null when it has no coordinates. */
+    private String locationText(JsonNode location) {
+        if (!location.hasNonNull("latitude") || !location.hasNonNull("longitude")) {
+            return null;
+        }
+        String said = t("chat.location.shared", "I am sharing my location: latitude {lat}, longitude {lng}.",
+                "lat", location.path("latitude").asText(), "lng", location.path("longitude").asText());
+        String place = Stream.of(location.path("name").asText(""), location.path("address").asText(""))
+                .filter(part -> !part.isBlank()).collect(java.util.stream.Collectors.joining(", "));
+        return place.isEmpty() ? said : said + " " + t("chat.location.place", "Place: {place}", "place", place);
     }
 
     private boolean firstSighting(String messageId) {
@@ -255,7 +285,7 @@ public final class WhatsAppChannel {
             return;
         }
         if (message.text() == null) {
-            send(from, "I can only read text messages and photos.", null);
+            send(from, t("chat.channel.onlyText", "I can only read text messages, photos and locations."), null);
             return;
         }
         String text = message.text().trim();
@@ -263,7 +293,7 @@ public final class WhatsAppChannel {
             return;
         }
         if (!allow(from)) {
-            send(from, "Too many messages -- please wait a minute.", null);
+            send(from, t("chat.channel.tooMany", "Too many messages -- please wait a minute."), null);
             return;
         }
         // Telegram's slash commands, minus the slash: WhatsApp has no command menu, and a plain
@@ -277,20 +307,23 @@ public final class WhatsAppChannel {
         }
         if (lower.equals("unlink")) {
             boolean removed = links.unlink("whatsapp", from);
-            send(from, removed ? "Unlinked." : "Nothing to unlink.", null);
+            send(from, removed ? t("chat.channel.unlinked", "Unlinked.")
+                    : t("chat.channel.nothingToUnlink", "Nothing to unlink."), null);
             return;
         }
         Optional<AgentLinkService.Speaker> linked = links.speakerFor("whatsapp", from);
         if (linked.isEmpty()) {
             String where = publicBaseUrl == null || publicBaseUrl.isBlank()
-                    ? "the app's 'Connect chat' page (agent-link.html)" : publicBaseUrl + "/agent-link.html";
-            send(from, "Hi! I only talk to registered users. Sign in at " + where
-                    + ", press 'Connect WhatsApp', then send me the 'link ...' message it shows.", null);
+                    ? t("chat.channel.connectPage", "the app's 'Connect chat' page (agent-link.html)")
+                    : publicBaseUrl + "/agent-link.html";
+            send(from, t("chat.channel.whatsappWelcome", "Hi! I only talk to registered users. Sign in at {where}, "
+                    + "press 'Connect WhatsApp', then send me the 'link ...' message it shows.", "where", where), null);
             return;
         }
         AgentConversationService.Speaker speaker = speaker(from, linked.get());
         if (lower.equals("whoami")) {
-            send(from, "You are " + speaker.username() + " (roles: " + speaker.roles() + ").", null);
+            send(from, t("chat.channel.whoami", "You are {user} (roles: {roles}).",
+                    "user", speaker.username(), "roles", String.join(", ", speaker.roles())), null);
             return;
         }
         AgentConversationService.Reply reply = conversations.handleText(speaker, lower.equals("reset") ? "/reset" : text);
@@ -302,17 +335,19 @@ public final class WhatsAppChannel {
     private void handlePhoto(Inbound message) {
         String from = message.from();
         if (!allow(from)) {
-            send(from, "Too many messages -- please wait a minute.", null);
+            send(from, t("chat.channel.tooMany", "Too many messages -- please wait a minute."), null);
             return;
         }
         Optional<AgentLinkService.Speaker> linked = links.speakerFor("whatsapp", from);
         if (linked.isEmpty()) {
-            send(from, "Hi! I only talk to registered users. Link your account first, then send the photo again.", null);
+            send(from, t("chat.channel.whatsappLinkFirst",
+                    "Hi! I only talk to registered users. Link your account first, then send the photo again."), null);
             return;
         }
         byte[] bytes = downloadMedia(message.mediaId(), conversations.photoMaxBytes());
         if (bytes == null) {
-            send(from, "I couldn't download that photo from WhatsApp (or it is too large) -- please try again.", null);
+            send(from, t("chat.channel.whatsappDownloadFailed",
+                    "I couldn't download that photo from WhatsApp (or it is too large) -- please try again."), null);
             return;
         }
         AgentConversationService.Reply reply = conversations.handlePhoto(speaker(from, linked.get()), bytes,
@@ -371,9 +406,10 @@ public final class WhatsAppChannel {
             // Too long for a button message's body: send the description as text, then a short
             // prompt carrying the buttons.
             sendTextChunks(to, body);
-            body = "Confirm?";
+            body = t("chat.confirm.question", "Confirm?");
         }
-        postMessage(buttonMessage(to, body, confirmId));
+        postMessage(buttonMessage(to, body, confirmId,
+                t("chat.button.confirm", "Confirm"), t("chat.button.cancel", "Cancel")));
     }
 
     private void sendTextChunks(String to, String text) {
@@ -389,12 +425,12 @@ public final class WhatsAppChannel {
         return Map.of("messaging_product", "whatsapp", "to", to, "type", "text", "text", Map.of("body", body));
     }
 
-    static Map<String, Object> buttonMessage(String to, String body, String confirmId) {
+    static Map<String, Object> buttonMessage(String to, String body, String confirmId, String confirm, String cancel) {
         return Map.of("messaging_product", "whatsapp", "to", to, "type", "interactive",
                 "interactive", Map.of("type", "button", "body", Map.of("text", body),
                         "action", Map.of("buttons", List.of(
-                                Map.of("type", "reply", "reply", Map.of("id", "c:" + confirmId, "title", "Confirm")),
-                                Map.of("type", "reply", "reply", Map.of("id", "x:" + confirmId, "title", "Cancel"))))));
+                                Map.of("type", "reply", "reply", Map.of("id", "c:" + confirmId, "title", confirm)),
+                                Map.of("type", "reply", "reply", Map.of("id", "x:" + confirmId, "title", cancel))))));
     }
 
     private boolean allow(String from) {

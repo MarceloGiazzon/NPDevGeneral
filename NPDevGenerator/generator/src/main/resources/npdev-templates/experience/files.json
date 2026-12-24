@@ -4,6 +4,7 @@
   "app.js",
   "api.js",
   "core.js",
+  "mobile.js",
   "actions.js",
   "list.js",
   "detail.js",

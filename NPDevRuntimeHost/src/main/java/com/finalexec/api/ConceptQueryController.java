@@ -9,6 +9,7 @@ import com.npdev.kernel.ExecutionContext;
 import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.npdev.kernel.concepts.ConceptGateway;
+import com.npdev.kernel.concepts.ConceptGatewaySemanticException;
 import com.npdev.kernel.concepts.ConceptReadRequest;
 import com.npdev.kernel.concepts.ConceptPage;
 import com.npdev.kernel.concepts.ConceptQuery;
@@ -659,6 +660,11 @@ public class ConceptQueryController {
                         result.put("status", "updated");
                         succeeded++;
                     }
+                } catch (ConceptGatewaySemanticException refused) {
+                    // The message is for the person; the rule's name and expression stay readable for tools.
+                    result.put("status", "failed");
+                    result.put("reason", refused.getMessage());
+                    result.putAll(refused.rule());
                 } catch (Exception e) {
                     result.put("status", "failed");
                     result.put("reason", e.getMessage());

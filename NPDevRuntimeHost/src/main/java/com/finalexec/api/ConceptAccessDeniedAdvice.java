@@ -36,6 +36,7 @@ public class ConceptAccessDeniedAdvice {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("code", refused.code());
         body.put("message", refused.getMessage());
+        body.putAll(refused.rule()); // "invariant"/"expression" for tools; the message is for the person
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
     }
 }

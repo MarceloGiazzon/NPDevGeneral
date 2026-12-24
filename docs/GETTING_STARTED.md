@@ -26,6 +26,10 @@ useful as an inner-loop syntax check, but its success message says explicitly th
 did not run, so it can't be mistaken for the full check. `--semantic` still works too, as a
 documented no-op alias (it's already the default).
 
+A problem that can be located carries `location` (file, line, column and the line itself with a
+caret; `--human` prints it that way, also for split models and packs). `./npdev why <code>`
+explains a validator code with a wrong and a fixed model, for the codes that have an explanation.
+
 ## 2. Create and run an app of your own
 
 The README's quick path is the one that is executed nightly against a bare container, so it is
@@ -48,6 +52,11 @@ builds, boots, and then watches the model; every save re-runs the whole sequence
 NPDev keeps its build output in a `Build/` directory NEXT TO your clone, never inside it — set
 `NPDEV_BUILD_ROOT` to put it somewhere else (a clone in a read-only parent directory is the
 classic case where this matters).
+
+To start from a working app instead of the small default one, add `--from starter-field-service`,
+`--from starter-appointments` or `--from starter-shop` to `init` (`./npdev init --list` shows
+every sample). Each has demo data, roles, a status lifecycle and a dashboard, and `init` leaves a
+short "what to try first" guide in the new folder.
 
 On first boot the app writes `SUPER_USER_KEY.txt` next to its own files — log in to
 `/control-panel.html` with that key. The H2Local database keeps your data across restarts, so

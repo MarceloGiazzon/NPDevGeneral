@@ -269,6 +269,8 @@ export function formatValue(value, column, opts) {
     }
     default:
       if (typeof value === "boolean") return asText(value ? NPDevI18n.t("experience.core.yes", "Yes") : NPDevI18n.t("experience.core.no", "No"));
+      // a stored file handle reads as its file name; `href` lets the detail screen link to it
+      if (value.key && value.originalName) return { text: String(value.originalName), kind: "text", href: "/api/files?" + new URLSearchParams({ storeId: value.storeId || "", key: value.key }) };
       return asText(typeof value === "object" ? JSON.stringify(value) : String(value));
   }
 }
@@ -282,6 +284,7 @@ export function inputKind(meta) {
   const options = m.values || m.enumValues || m.options || null;
   if (options && options.length) return { control: "select", options };
   switch (m.type) {
+    case "file": return { control: "file" };
     case "boolean": return { control: "input", type: "checkbox" };
     case "integer": case "long": return { control: "input", type: "number", step: "1", inputmode: "numeric" };
     case "decimal": case "number": return { control: "input", type: "number", step: "any", inputmode: "decimal" };
@@ -296,6 +299,7 @@ export function inputKind(meta) {
 export function coerceFormValue(raw, meta) {
   const type = (meta || {}).type;
   if (type === "boolean") return { value: raw === true || raw === "true" || raw === "on" };
+  if (type === "file") return { value: raw && typeof raw === "object" ? raw : null }; // the uploaded handle
   if (raw == null || String(raw).trim() === "") return { value: null };
   const text = String(raw).trim();
   if (type === "integer" || type === "long") return /^-?\d+$/.test(text) ? { value: parseInt(text, 10) } : { error: NPDevI18n.t("experience.form.wholeNumber", "Enter a whole number.") };

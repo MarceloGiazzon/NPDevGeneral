@@ -7,6 +7,7 @@ import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledInvariant;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.expr.ComputedExpression;
+import com.npdev.kernel.i18n.RuleRefusalText;
 import com.npdev.kernel.ports.ConceptStore;
 import com.npdev.kernel.ports.InvariantEngine;
 
@@ -176,6 +177,8 @@ public final class CelInvariantEngine implements InvariantEngine {
     private final CompoundUniqueValueChecker compoundUniqueValueChecker;
     private final ConflictChecker conflictChecker;
     private final ScopeChecker scopeChecker;
+    /** Set by {@link #fromCompiledModel}: the fields' labels, to word a refusal for a person. */
+    private CompiledModel wordingModel;
 
     public CelInvariantEngine() {
         this(Collections.emptyMap(), NO_UNIQUE_CHECKER, NO_CONFLICT_CHECKER);
@@ -268,7 +271,10 @@ public final class CelInvariantEngine implements InvariantEngine {
             rules.put(entity.getName(), EntityRules.fromCompiledConcept(entity));
         }
 
-        return new CelInvariantEngine(rules, uniqueValueChecker, conflictChecker, scopeChecker, compoundUniqueValueChecker);
+        CelInvariantEngine engine =
+                new CelInvariantEngine(rules, uniqueValueChecker, conflictChecker, scopeChecker, compoundUniqueValueChecker);
+        engine.wordingModel = model;
+        return engine;
     }
 
     /**
@@ -278,8 +284,10 @@ public final class CelInvariantEngine implements InvariantEngine {
      */
     public CelInvariantEngine withLookups(Lookups lookups) {
         Objects.requireNonNull(lookups, "lookups");
-        return new CelInvariantEngine(
+        CelInvariantEngine bound = new CelInvariantEngine(
                 rulesByEntity, lookups.unique(), lookups.conflict(), lookups.scope(), lookups.compoundUnique());
+        bound.wordingModel = wordingModel;
+        return bound;
     }
 
     @Override
@@ -823,25 +831,31 @@ public final class CelInvariantEngine implements InvariantEngine {
         }
 
         String details = expressionResult.details();
+        ScopeExistsInvocation scopeInvocation = parseScopeExistsInvocation(expression);
         String message;
         if ("Resource is already reserved during this time".equals(details)) {
             message = details;
         } else {
-            message = "Entity " + entityName + ": expression invariant failed: " + expression
-                    + " (ref=" + invariantRef + ")";
-            if (details != null && !details.isBlank()) {
-                message += " (" + details + ")";
+            message = plainSentence(entityName, expression, scopeInvocation);
+            if (message == null) {
+                message = "Entity " + entityName + ": expression invariant failed: " + expression
+                        + " (ref=" + invariantRef + ")";
+                if (details != null && !details.isBlank()) {
+                    message += " (" + details + ")";
+                }
             }
         }
 
         Map<String, Object> detailMap = new LinkedHashMap<>();
         detailMap.put("expression", expression);
+        if (details != null && !details.isBlank()) {
+            detailMap.put("reason", details);
+        }
         detailMap.put("invariantRef", invariantRef);
         detailMap.put("violationKind", "expression");
         if (expressionResult.fieldPath() != null && !expressionResult.fieldPath().isBlank()) {
             detailMap.put("fieldPath", expressionResult.fieldPath());
         }
-        ScopeExistsInvocation scopeInvocation = parseScopeExistsInvocation(expression);
         if (scopeInvocation != null) {
             detailMap.put("scopeConcept", scopeInvocation.conceptName());
             detailMap.put("scopeFieldPath", scopeInvocation.fieldPath());
@@ -851,6 +865,25 @@ public final class CelInvariantEngine implements InvariantEngine {
         }
 
         return RuleEvaluationResult.fail("INVARIANT_FAIL", message, detailMap);
+    }
+
+    /** The refusal in the person's words; null when this engine has no model to take the labels from. */
+    private String plainSentence(String entityName, String expression, ScopeExistsInvocation scope) {
+        CompiledModel model = wordingModel;
+        if (model == null) {
+            return null;
+        }
+        for (CompiledConcept concept : model.getConcepts()) {
+            if (normalize(concept.getName()).equals(normalize(entityName))) {
+                // scope.exists(Other, field, mine): only "mine" is a field of this record.
+                String read = scope != null && scope.valuePath() != null && !scope.valuePath().isBlank()
+                        ? scope.valuePath()
+                        : expression;
+                return RuleRefusalText.refused(model.getSettings(), concept,
+                        RuleRefusalText.fieldsNamedBy(concept, read), RequestLocale.chosen(model.getSettings()));
+            }
+        }
+        return null;
     }
 
     private static boolean isMissing(Object value) {

@@ -149,6 +149,9 @@ final class CrudSchemaValidationSupport {
         String path = extractFieldPath(violation);
         boolean unique = uniqueInvariantRefs.contains(normalize(invariant))
                 || message.toLowerCase(Locale.ROOT).contains("unique constraint violated");
+        Object expression = violation == null || violation.details() == null
+                ? null
+                : violation.details().get("expression");
 
         return new InvariantViolationDetail(
                 "invariant_failed",
@@ -156,7 +159,8 @@ final class CrudSchemaValidationSupport {
                 invariant,
                 path,
                 message,
-                unique
+                unique,
+                expression == null ? null : String.valueOf(expression)
         );
     }
 }

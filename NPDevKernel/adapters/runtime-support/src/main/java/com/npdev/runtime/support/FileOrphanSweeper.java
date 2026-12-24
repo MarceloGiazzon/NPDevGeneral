@@ -127,7 +127,10 @@ public final class FileOrphanSweeper {
         Set<String> referenced = new HashSet<>();
         for (Map.Entry<String, List<String>> entry : fileFieldsByConcept.entrySet()) {
             String conceptName = entry.getKey();
-            for (ConceptRecord record : conceptStore.findAll(tenantId, conceptName)) {
+            // A soft-deleted row can be restored, so its files are still referenced.
+            List<ConceptRecord> records = new ArrayList<>(conceptStore.findAll(tenantId, conceptName));
+            records.addAll(conceptStore.findDeletedCapped(tenantId, conceptName, Integer.MAX_VALUE - 1).records());
+            for (ConceptRecord record : records) {
                 for (String fieldName : entry.getValue()) {
                     Object rawValue = record.data().get(fieldName);
                     if (rawValue == null) {

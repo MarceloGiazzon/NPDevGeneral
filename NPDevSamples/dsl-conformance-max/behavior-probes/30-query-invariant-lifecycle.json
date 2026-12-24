@@ -401,7 +401,7 @@
     },
     {
       "id": "qil-invariant-batch-same-as-single-endpoint",
-      "description": "PATCH /api/concepts/WidgetOrderLine/batch applies the same invariants as the single-record PUT: quantity 0 is reported failed (reason names the rejected invariant) and the row is unchanged, while a valid batch op (quantity 7) is reported updated and persisted.",
+      "description": "PATCH /api/concepts/WidgetOrderLine/batch applies the same invariants as the single-record PUT: quantity 0 is reported failed (reason names the field; expression is the rejected rule) and the row is unchanged, while a valid batch op (quantity 7) is reported updated and persisted.",
       "keywords": [
         "concept.invariants",
         "invariant.name",
@@ -443,9 +443,8 @@
             "json": {
               "$.succeeded": 0,
               "$.results[0].status": "failed",
-              "$.results[0].reason": {
-                "matches": "(?i)invariant"
-              }
+              "$.results[0].reason": {"matches": "Quantity"},
+              "$.results[0].expression": {"matches": "quantity"}
             }
           },
           "stopOnFail": false

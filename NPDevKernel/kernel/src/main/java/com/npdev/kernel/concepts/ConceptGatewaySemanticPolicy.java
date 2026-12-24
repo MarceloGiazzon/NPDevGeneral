@@ -86,6 +86,25 @@ public interface ConceptGatewaySemanticPolicy {
     }
 
     /**
+     * A restore brings a soft-deleted row back exactly as it was, so the world may have moved on: judge whether it is
+     * still allowed -- its unique values not taken by another live row, the rows it references still live, its concept
+     * invariants still true. {@code request} is the SAVE-shaped request carrying the STORED row. A denial's
+     * {@code details} may name the field(s) under {@code "field"}. The default allows: a policy with no model has
+     * nothing to judge.
+     */
+    default ConceptSemanticDecision validateRestore(ConceptGatewayRequestContext request, RestoreLookup lookup) {
+        return ConceptSemanticDecision.allow(request.data());
+    }
+
+    /** The tenant-scoped reads of LIVE rows that {@link #validateRestore} needs. */
+    interface RestoreLookup {
+        boolean liveRowExists(String conceptName, String id);
+
+        /** True when a live row other than {@code excludeId} has all of these values. */
+        boolean liveValuesExist(String conceptName, List<String> fields, List<Object> values, String excludeId);
+    }
+
+    /**
      * Reads one row of another concept for a write rule's {@code parentField(...)}: tenant-scoped,
      * no row scope of its own (the rule only learns whether it holds, never the parent's data).
      */

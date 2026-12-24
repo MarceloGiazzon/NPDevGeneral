@@ -54,9 +54,8 @@ import java.util.stream.Collectors;
  * relocate it into the `_ops` folder right after startup and announce the exact path, which is also
  * what `control-panel.html`'s own unlock instructions point to (see {@code New-ControlPanelPage.ps1}).
  * On the Docker path, the emitted compose file binds the key-file dir to a host-visible
- * {@code ./secrets} directory instead -- {@code SUPER_USER_KEY.txt} inside {@code app-data:/app}
- * (the app's other, opaque named volume) is reachable only via {@code docker compose exec}, not
- * from the host filesystem.</p>
+ * {@code ./secrets} directory instead -- a file inside one of the app's named volumes is reachable
+ * only via {@code docker compose exec}, not from the host filesystem.</p>
  *
  * <p>Recovery for a lost key: since there's no authenticated Super User yet to ask for a reissue
  * (the same chicken-and-egg problem {@code BootstrapAdminController} has), the only safe path is

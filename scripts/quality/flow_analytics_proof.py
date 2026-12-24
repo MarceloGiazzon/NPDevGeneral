@@ -381,9 +381,10 @@ def tenancy(base: str, admin_key: str, super_key: str | None, flow: str, per_ten
         tenants = {label: pair[0] for label, pair in explicit.items()}
         keys = {label: pair[1] for label, pair in explicit.items()}
     for label, tenant_id in ([] if explicit else tenants.items()):
-        status, body = http("POST", f"{base}/api/admin/tenants", admin_key, {"tenantId": tenant_id, "displayName": tenant_id})
+        status, body = http("POST", f"{base}/api/admin/tenants", None if super_key else admin_key,
+                            {"tenantId": tenant_id, "displayName": tenant_id}, super_key=super_key)  # SUPERUSER-gated
         if status not in (200, 201, 409):
-            raise SystemExit(f"create tenant {tenant_id}: {status} {body}")
+            raise SystemExit(f"create tenant {tenant_id}: {status} {body} (creating a tenant needs --super-key)")
         status, body = http("POST", f"{base}/api/admin/credentials", None if super_key else admin_key, {
             "tenantId": tenant_id, "actorId": f"actor-{label.lower()}", "roles": ["ADMIN"] if flow == "SubmitExpense" else ["ADMIN", "WarehouseManager"]},
                            super_key=super_key)  # roles must be ones the model declares  # credential issuing is SUPERUSER-gated

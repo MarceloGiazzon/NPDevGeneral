@@ -6,6 +6,50 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-24 - tenant ids are lower case, and `bootstrap-admin` serves the home tenant only
+
+Sign-in, `bootstrap-admin`, password reset, the ControlPanel admin user and `npdev.tenant.default-id` store and read a tenant id in lower case. `POST /api/auth/bootstrap-admin` for any other tenant answers 403 `tenant_not_bootstrappable`; the Super User creates that tenant's first administrator (`POST /api/admin/tenant-admins`). `POST /api/auth/users/{username}/invite` answers 409 `already_signed_in` for an account in use.
+
+## 2026-12-24 - creating, disabling, enabling and reconfiguring a tenant need `SUPERUSER`
+
+`POST /api/admin/tenants`, `.../{tenantId}/disable`, `.../enable` and `PUT .../persistence-mode` answer 403 to an `ADMIN` key; send the Super User key (`X-Super-User-Key`). `GET /api/admin/tenants` still accepts `ADMIN`.
+
+## 2026-12-24 - generated docker-compose no longer mounts a volume over `/app`
+
+Compose mounts only what the app writes: `app-data-dir`, `npdev-files`, `app-logs`, `app-runtime-data`, `app-ai-packs` and `./secrets`. Existing `app-data` volumes are not migrated, and hot-reload writes under `npdev-generated` are lost when the container is recreated.
+
+## 2026-12-24 - a flow's persistence operations are limited to the flow's tenant
+
+`findById`, `query`, `exists`, `unique` and `save` see and write only the flow's tenant. A scheduled or webhook flow that names no tenant sees only the `default` tenant's rows.
+
+## 2026-12-24 - ending a person's sessions disconnects their OAuth apps
+
+Sign out everywhere, deactivation, a password change or reset and revoke-sessions stop older refresh tokens; connect the app again. API keys are not sessions and stay, except that in `apikey` mode a key whose user is deactivated gets 401 `account_disabled`.
+
+## 2026-12-23 - `SUPERUSER` is never read from the identity tables, and a deactivated user is refused at once
+
+A role named `SUPERUSER` (any letter case) on an identity user grants nothing: it belongs to a platform API key only. `POST /api/auth/create-user` answers 400 `role_not_allowed` for it, and the role and invitation endpoints no longer accept it even when the model declares such a role. A request authenticated as a deactivated identity user is answered 401 `account_disabled`, whatever token it carries.
+
+## 2026-12-23 - soft delete keeps the record's files, and restore can be refused
+
+A soft delete no longer deletes the record's files; they stay until the row is gone. `POST /api/concepts/{route}/{id}/restore` answers 409 when a unique value is taken again and 422 when a referenced record is gone or an invariant fails. Business UI accessible names changed: row checkbox "Select {record}", row buttons "View/Edit/Delete {record}", sortable headers contain a button.
+
+## 2026-12-23 - a role-less or deactivated identity user keeps only `USER`
+
+An identity user with no role, or a deactivated one, no longer keeps the roles written in its token or API key. A role lookup that fails on a transient database error answers 503 `roles_unavailable` instead of using the token's roles.
+
+## 2026-12-23 - the role API refuses to remove the last administrator
+
+`DELETE /api/auth/users/{u}/roles/{role}` answers 409 `last_admin` for the last active administrator and 409 `cannot_remove_own_admin` for one's own ADMIN role.
+
+## 2026-12-23 - a flow delete of a soft-delete concept marks the row
+
+A flow `delete` of a `softDelete` concept now marks the row instead of removing it. `ConceptStore` decorators must override `writeThrough` if they act on writes.
+
+## 2026-12-23 - `npdev host deploy --ssh` exits 1 when the app is not healthy
+
+The deploy waits for the app's health check and exits 1 when the new version does not turn healthy; it used to exit 0.
+
 ## 2026-12-22 - seed, import, procedure and flow writes enforce the declared field rules
 
 A write through the ConceptGateway (seeds, imports, procedures, panels, aggregates) or a flow's `createConcept`/`updateConcept` step now applies the REST API's value rules (domain-type normalization, `maxLength`, `minLength`, `regex`, `checksum`, `min`, `max`, `precision`/`scale`, enum, date/datetime and nested object/array formats, numeric and boolean types) and refuses what breaks them (`CONCEPT_FIELD_CONSTRAINT`; 422 over HTTP, a failed step in a flow, a failed run for a seed); a `datetime` field no longer takes a date-only string on these paths, and a `date` field no longer takes a datetime string. A blank in an optional field means no value and is not judged.

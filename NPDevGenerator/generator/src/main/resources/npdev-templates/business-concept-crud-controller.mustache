@@ -119,7 +119,7 @@ public class GeneratedConceptCrudController {
                     meta.required(), false, false, meta.sortable(), meta.filterable(), meta.widget(), meta.enumValues()));
         }
         return new ConceptBinding<>(merged, binding.list(), binding.getById(), binding.create(),
-                binding.update(), binding.delete(), binding.page());
+                binding.update(), binding.delete(), binding.page(), binding.listDeleted(), binding.restore());
     }
 
     private ConceptBinding<ConceptRecord> toConceptBinding(com.finalexec.db.LiveConceptCrudSupport.LiveConceptOps ops) {
@@ -170,7 +170,9 @@ public class GeneratedConceptCrudController {
                 {{serviceVariable}}::create,
                 {{serviceVariable}}::update,
                 {{serviceVariable}}::delete,
-                {{serviceVariable}}::page
+                {{serviceVariable}}::page{{#trash}},
+                {{serviceVariable}}::listDeleted,
+                {{serviceVariable}}::restore{{/trash}}
         ));
     }
 
@@ -432,6 +434,60 @@ public class GeneratedConceptCrudController {
     }
 
     /**
+     * The Trash of a soft-delete concept: the deleted rows this caller may list and could restore, newest first. The
+     * service and the gateway decide (permissions, row rules, field masking, tenant); this only projects the rows.
+     */
+    @GetMapping("/{conceptName}/deleted")
+    public ResponseEntity<?> deleted(@PathVariable String conceptName, HttpServletRequest request) {
+        ConceptBinding<?> binding = resolveBinding(conceptName, request);
+        if (binding == null) {
+            return badRequest("unknown_concept", "Unknown concept: " + conceptName);
+        }
+        if (binding.listDeleted() == null) {
+            return ResponseEntity.status(404).body(error("no_trash", conceptName + " keeps no deleted records."));
+        }
+        com.npdev.kernel.concepts.ConceptListSlice<?> slice = binding.listDeleted().get();
+        List<Map<String, Object>> content = new ArrayList<>();
+        for (Object record : slice.records()) {
+            content.add(toRecord(binding.metadata(), record));
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("content", content);
+        body.put("truncated", slice.truncated());
+        return ResponseEntity.ok(body);
+    }
+
+    /** Brings one soft-deleted row back. Refusals (unique value taken, referenced row gone, rule broken) are 409/422. */
+    @PostMapping("/{conceptName}/{id}/restore")
+    public ResponseEntity<?> restore(
+            @PathVariable String conceptName, @PathVariable String id, HttpServletRequest request
+    ) {
+        ConceptBinding<?> binding = resolveBinding(conceptName, request);
+        if (binding == null) {
+            return badRequest("unknown_concept", "Unknown concept: " + conceptName);
+        }
+        if (binding.restore() == null) {
+            return ResponseEntity.status(404).body(error("no_trash", conceptName + " keeps no deleted records."));
+        }
+        UUID parsedId = parseUuid(id);
+        if (parsedId == null) {
+            return badRequest("invalid_id", "Invalid id for concept " + conceptName + ": " + id);
+        }
+        try {
+            if (!binding.restore().test(parsedId)) {
+                return ResponseEntity.status(404).body(error("not_in_trash", "No deleted record to restore: " + id));
+            }
+            return ResponseEntity.noContent().build();
+        } catch (IllegalArgumentException exception) {
+            return badRequest("invalid_request", exception.getMessage());
+        } catch (com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationException exception) {
+            return ResponseEntity.status(exception.statusCode()).body(exception.toResponseBody());
+        } catch (DataIntegrityViolationException exception) {
+            return ResponseEntity.status(409).body(error("constraint_violation", readableConstraintMessage(exception)));
+        }
+    }
+
+    /**
      * R7.8: the batched counterpart of {@link #update(String, String, Map)} /
      * {@link #delete(String, String)} for the grid's bulk-selection actions bar -- one HTTP request
      * carrying an operation ({@code "delete"} or {@code "setField"}) and a list of ids, instead of
@@ -525,7 +581,7 @@ public class GeneratedConceptCrudController {
         } catch (IllegalArgumentException exception) {
             return batchFailure(rawId, "invalid_request", exception.getMessage());
         } catch (com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationException exception) {
-            return batchFailure(rawId, "invariant_violation", exception.getMessage());
+            return batchRuleFailure(rawId, exception);
         } catch (DataIntegrityViolationException exception) {
             return batchFailure(rawId, "constraint_violation", readableConstraintMessage(exception));
         }
@@ -548,7 +604,7 @@ public class GeneratedConceptCrudController {
         } catch (IllegalArgumentException exception) {
             return batchFailure(rawId, "invalid_request", exception.getMessage());
         } catch (com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationException exception) {
-            return batchFailure(rawId, "invariant_violation", exception.getMessage());
+            return batchRuleFailure(rawId, exception);
         } catch (DataIntegrityViolationException exception) {
             return batchFailure(rawId, "constraint_violation", readableConstraintMessage(exception));
         }
@@ -567,6 +623,19 @@ public class GeneratedConceptCrudController {
         row.put("ok", false);
         row.put("code", code);
         row.put("message", message == null || message.isBlank() ? code : message);
+        return row;
+    }
+
+    /** The message is for the person; the broken rule's name and expression stay readable for tools. */
+    private static Map<String, Object> batchRuleFailure(
+            String id, com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationException exception) {
+        Map<String, Object> row = batchFailure(id, "invariant_violation", exception.getMessage());
+        Map<String, Object> refusal = exception.toResponseBody();
+        for (String key : List.of("invariant", "expression")) {
+            if (refusal.get(key) != null) {
+                row.put(key, refusal.get(key));
+            }
+        }
         return row;
     }
 
@@ -959,7 +1028,10 @@ public class GeneratedConceptCrudController {
             Function<Map<String, Object>, T> create,
             BiFunction<UUID, Map<String, Object>, Optional<T>> update,
             Predicate<UUID> delete,
-            Function<com.npdev.kernel.concepts.ConceptQuery, com.npdev.kernel.concepts.ConceptPage> page
+            Function<com.npdev.kernel.concepts.ConceptQuery, com.npdev.kernel.concepts.ConceptPage> page,
+            // Both null for a concept without a Trash (hard delete, or not kernel-controlled).
+            Supplier<com.npdev.kernel.concepts.ConceptListSlice<T>> listDeleted,
+            Predicate<UUID> restore
     ) {
         static <T> ConceptBinding<T> of(
                 ConceptMetadata metadata,
@@ -970,7 +1042,21 @@ public class GeneratedConceptCrudController {
                 Predicate<UUID> delete,
                 Function<com.npdev.kernel.concepts.ConceptQuery, com.npdev.kernel.concepts.ConceptPage> page
         ) {
-            return new ConceptBinding<>(metadata, list, getById, create, update, delete, page);
+            return new ConceptBinding<>(metadata, list, getById, create, update, delete, page, null, null);
+        }
+
+        static <T> ConceptBinding<T> of(
+                ConceptMetadata metadata,
+                Supplier<com.npdev.kernel.concepts.ConceptListSlice<T>> list,
+                Function<UUID, Optional<T>> getById,
+                Function<Map<String, Object>, T> create,
+                BiFunction<UUID, Map<String, Object>, Optional<T>> update,
+                Predicate<UUID> delete,
+                Function<com.npdev.kernel.concepts.ConceptQuery, com.npdev.kernel.concepts.ConceptPage> page,
+                Supplier<com.npdev.kernel.concepts.ConceptListSlice<T>> listDeleted,
+                Predicate<UUID> restore
+        ) {
+            return new ConceptBinding<>(metadata, list, getById, create, update, delete, page, listDeleted, restore);
         }
     }
 }

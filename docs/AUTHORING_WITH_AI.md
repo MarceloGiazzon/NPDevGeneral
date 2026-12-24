@@ -6,6 +6,13 @@ author directly. There are two ways to use an AI for this, depending on what the
 
 ## With an MCP-capable client (Claude Code, Claude Desktop, ...)
 
+**Claude Code has a plugin.** From a clone of this repository, inside Claude Code run
+`/plugin marketplace add <path to the clone>` and then `/plugin install npdev@npdev`, and say what
+app you need. It adds two skills (`/npdev:new-app`, `/npdev:run-app`), the MCP tools and a check of
+`model.json` after each edit (structure only by default; set `model_check` to `full` or `off` with
+`/plugin configure npdev@npdev`). On Linux and macOS also set its Python option to `python3` there.
+The edit check needs `bash` (Git Bash on Windows). With the plugin, skip steps 1 to 3 below.
+
 **1. Install.**
 
 ```sh
@@ -59,7 +66,9 @@ the same in substance, just relayed by hand:
    path/to/model.json` first rewrites the shapes AI authors commonly guess into canonical form and
    lists every fix on stderr -- paste that list back too.
 3. Paste the JSON report back to the AI. Each diagnostic carries `path`, `message`, and
-   `suggestedFix` — the AI does not need MCP to read structured errors, only your copy-paste.
+   `suggestedFix` (plus `location`, the file and line, when it can be found) — the AI does not need
+   MCP to read structured errors, only your copy-paste. For a code it keeps getting wrong,
+   `./npdev why <code>` prints a wrong and a fixed model to paste with it.
 4. Repeat step 2-3 until `"status": "passed"`, then generate it yourself:
    ```sh
    ./npdev generate app --model path/to/model.json --config path/to/config.json --output <dir>

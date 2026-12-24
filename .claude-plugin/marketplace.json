@@ -1,0 +1,14 @@
+{
+  "name": "npdev",
+  "description": "NPDev for Claude Code, from this clone.",
+  "owner": {
+    "name": "NPDev"
+  },
+  "plugins": [
+    {
+      "name": "npdev",
+      "source": "./NPDevMcp/claude-plugin",
+      "description": "Say what app you need and get a validated NPDev model and a running app."
+    }
+  ]
+}

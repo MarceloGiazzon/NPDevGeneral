@@ -62,7 +62,9 @@ REAL_REPORT = {
             "boundaryId": "B-7", "hint": "$: 'bogusKey' is not allowed here.",
         },
     ],
-    "autoFixable": [{"path": "$.bogusKey", "fix": "remove"}],
+    # The shape `npdev validate` really emits (npdev_cli._auto_fixable): an object, not a list.
+    "autoFixable": {"count": 1, "rules": ["desire-path"],
+                    "command": "npdev normalize desire-paths model.json --output model.json"},
 }
 
 
@@ -271,7 +273,7 @@ class OutputSchemaTest(unittest.TestCase):
             {**REAL_REPORT, "diagnostics": [{"severity": 1, "message": "m"}]},
             {**REAL_REPORT, "diagnostics": [{"severity": "error", "message": "m", "hint": 7}]},
             {**REAL_REPORT, "model": None},
-            {**REAL_REPORT, "autoFixable": {}},
+            {**REAL_REPORT, "autoFixable": []},
         ]
         for sample in good + bad:
             self.assertEqual(not list(self.validator.iter_errors(sample)),

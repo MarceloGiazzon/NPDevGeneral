@@ -18,7 +18,9 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 
 /**
  * AGENT-1 (A7.2): long-polling Telegram bot. No public URL needed (works on a laptop). One daemon
@@ -51,6 +53,17 @@ public final class TelegramChannel {
     private volatile boolean running;
     private volatile String botUsername = "";
     private volatile Instant lastPollOk;
+    private volatile Supplier<ChatStrings> strings = ChatStrings::english;
+
+    /** The app's language for what the bot itself says (default English). */
+    TelegramChannel strings(Supplier<ChatStrings> source) {
+        this.strings = source;
+        return this;
+    }
+
+    private String t(String id, String english, Object... namesAndValues) {
+        return strings.get().t(id, english, namesAndValues);
+    }
 
     public TelegramChannel(String token, ObjectMapper mapper, AgentLinkService links,
             AgentConversationService conversations, String publicBaseUrl) {
@@ -151,11 +164,15 @@ public final class TelegramChannel {
         String telegramUserId = message.path("from").path("id").asText();
         String text = message.path("text").asText("").trim();
         boolean photo = message.has("photo") || message.path("document").path("mime_type").asText("").startsWith("image/");
-        if (text.isEmpty() && !photo) {
+        String location = locationText(message);
+        boolean unreadable = !photo && text.isEmpty() && location == null
+                && Stream.of("voice", "audio", "video", "video_note", "sticker", "animation", "contact", "poll", "document")
+                        .anyMatch(message::has);
+        if (text.isEmpty() && !photo && location == null && !unreadable) {
             return;
         }
         if (!allow(chatId)) {
-            send(chatId, "Too many messages -- please wait a minute.", null);
+            send(chatId, t("chat.channel.tooMany", "Too many messages -- please wait a minute."), null);
             return;
         }
         if (text.startsWith("/start ") || text.startsWith("/link ")) {
@@ -165,15 +182,18 @@ public final class TelegramChannel {
         }
         if (text.equals("/unlink")) {
             boolean removed = links.unlink("telegram", telegramUserId);
-            send(chatId, removed ? "Unlinked." : "Nothing to unlink.", null);
+            send(chatId, removed ? t("chat.channel.unlinked", "Unlinked.")
+                    : t("chat.channel.nothingToUnlink", "Nothing to unlink."), null);
             return;
         }
         Optional<AgentLinkService.Speaker> linked = links.speakerFor("telegram", telegramUserId);
         if (linked.isEmpty()) {
             String where = publicBaseUrl == null || publicBaseUrl.isBlank()
-                    ? "the app's 'Connect chat' page (agent-link.html)" : publicBaseUrl + "/agent-link.html";
-            send(chatId, "Hi! I only talk to registered users. Sign in at " + where
-                    + ", press 'Connect Telegram', then come back here.", null);
+                    ? t("chat.channel.connectPage", "the app's 'Connect chat' page (agent-link.html)")
+                    : publicBaseUrl + "/agent-link.html";
+            send(chatId, t("chat.channel.telegramWelcome",
+                    "Hi! I only talk to registered users. Sign in at {where}, press 'Connect Telegram', then come back here.",
+                    "where", where), null);
             return;
         }
         AgentConversationService.Speaker speaker = new AgentConversationService.Speaker(
@@ -184,13 +204,31 @@ public final class TelegramChannel {
             send(chatId, reply.text(), reply.confirmId());
             return;
         }
+        if (unreadable) {
+            send(chatId, t("chat.channel.onlyText", "I can only read text messages, photos and locations."), null);
+            return;
+        }
         if (text.equals("/whoami")) {
-            send(chatId, "You are " + speaker.username() + " (roles: " + speaker.roles() + ").", null);
+            send(chatId, t("chat.channel.whoami", "You are {user} (roles: {roles}).",
+                    "user", speaker.username(), "roles", String.join(", ", speaker.roles())), null);
             return;
         }
         call("sendChatAction", Map.of("chat_id", chatId, "action", "typing"), 10);
-        AgentConversationService.Reply reply = conversations.handleText(speaker, text);
+        AgentConversationService.Reply reply = conversations.handleText(speaker, location != null ? location : text);
         send(chatId, reply.text(), reply.confirmId());
+    }
+
+    /** A shared location pin (or venue) as a sentence the assistant can use; null when there is none. */
+    private String locationText(JsonNode message) {
+        JsonNode location = message.has("venue") ? message.path("venue").path("location") : message.path("location");
+        if (!location.hasNonNull("latitude") || !location.hasNonNull("longitude")) {
+            return null;
+        }
+        String said = t("chat.location.shared", "I am sharing my location: latitude {lat}, longitude {lng}.",
+                "lat", location.path("latitude").asText(), "lng", location.path("longitude").asText());
+        String place = Stream.of(message.path("venue").path("title").asText(""), message.path("venue").path("address").asText(""))
+                .filter(part -> !part.isBlank()).collect(java.util.stream.Collectors.joining(", "));
+        return place.isEmpty() ? said : said + " " + t("chat.location.place", "Place: {place}", "place", place);
     }
 
     /** P8 (G5): picks the largest photo size within the intake field's limit (Telegram lists sizes
@@ -218,7 +256,8 @@ public final class TelegramChannel {
         String filePath = file == null ? "" : file.path("result").path("file_path").asText("");
         byte[] bytes = filePath.isEmpty() ? null : download(filePath);
         if (bytes == null) {
-            return new AgentConversationService.Reply("I couldn't download that photo from Telegram -- please try again.", null);
+            return new AgentConversationService.Reply(t("chat.channel.telegramDownloadFailed",
+                    "I couldn't download that photo from Telegram -- please try again."), null);
         }
         return conversations.handlePhoto(speaker, bytes, contentType, fileName, caption);
     }
@@ -270,8 +309,8 @@ public final class TelegramChannel {
             call("sendMessage", Map.of("chat_id", chatId, "text", remaining), 15);
         } else {
             call("sendMessage", Map.of("chat_id", chatId, "text", remaining, "reply_markup", Map.of("inline_keyboard",
-                    List.of(List.of(Map.of("text", "✅ Confirm", "callback_data", "c:" + confirmId),
-                            Map.of("text", "✖ Cancel", "callback_data", "x:" + confirmId))))), 15);
+                    List.of(List.of(Map.of("text", "✅ " + t("chat.button.confirm", "Confirm"), "callback_data", "c:" + confirmId),
+                            Map.of("text", "✖ " + t("chat.button.cancel", "Cancel"), "callback_data", "x:" + confirmId))))), 15);
         }
     }
 

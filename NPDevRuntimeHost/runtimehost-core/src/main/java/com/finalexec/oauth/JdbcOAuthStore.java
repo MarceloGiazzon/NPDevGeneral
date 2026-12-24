@@ -118,15 +118,15 @@ public final class JdbcOAuthStore implements OAuthStore {
     }
 
     @Override
-    public List<ClientConnection> connectionsOf(String tenantId, String username, Instant now) {
+    public List<ClientConnection> connectionsOf(String tenantId, String username, int tokenVersion, Instant now) {
         // Live rows of this user joined to their client; grouped by client in Java (portable).
         List<Object[]> rows = queryAll("SELECT r.client_id, c.client_name, r.created_at, r.last_used_at"
                         + " FROM " + REFRESH + " r JOIN " + CLIENT + " c ON c.client_id = r.client_id"
                         + " WHERE r.tenant_id = ? AND r.username = ? AND r.revoked_at IS NULL"
-                        + " AND r.replaced_by IS NULL AND r.expires_at > ?"
+                        + " AND r.replaced_by IS NULL AND r.expires_at > ? AND r.family_id LIKE ?"
                         + " ORDER BY r.created_at, r.client_id",
                 rs -> new Object[]{rs.getString(1), rs.getString(2), instant(rs, 3), instant(rs, 4)},
-                tenantId, username, now);
+                tenantId, username, now, "%" + FAMILY_VERSION + tokenVersion);
         Map<String, ClientConnection> byClient = new LinkedHashMap<>();
         for (Object[] row : rows) {
             String id = (String) row[0];

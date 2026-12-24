@@ -11,7 +11,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -108,18 +110,33 @@ final class OAuthTestKit {
         }
     }
 
-    /** Mints {@code access.<user>.<n>.<minutes>}; users in {@link #gone} are "deleted"; {@link #failure} simulates a fault. */
+    /**
+     * Mints {@code access.<user>.<n>.<minutes>}; users in {@link #gone} are "deleted"; {@link #signOutEverywhere}
+     * moves a user's token version on; {@link #failure} simulates a fault.
+     */
     static final class FakeMinter implements OAuthServerController.AccessTokenMinter {
         final Set<String> gone = new HashSet<>();
         volatile RuntimeException failure;
+        private final Map<String, Integer> versions = new ConcurrentHashMap<>();
         private final AtomicInteger issued = new AtomicInteger();
 
+        void signOutEverywhere(String who) {
+            versions.merge(who, 1, Integer::sum);
+        }
+
         @Override
-        public Optional<String> mint(String tenantId, String username, Duration lifetime) {
+        public OptionalInt tokenVersion(String tenantId, String username) {
             if (failure != null) {
                 throw failure;
             }
-            if (gone.contains(tenantId + "/" + username)) {
+            String who = tenantId + "/" + username;
+            return gone.contains(who) ? OptionalInt.empty() : OptionalInt.of(versions.getOrDefault(who, 0));
+        }
+
+        @Override
+        public Optional<String> mint(String tenantId, String username, int grantVersion, Duration lifetime) {
+            OptionalInt current = tokenVersion(tenantId, username);
+            if (current.isEmpty() || current.getAsInt() != grantVersion) {
                 return Optional.empty();
             }
             return Optional.of("access." + tenantId + "." + username + "." + issued.incrementAndGet() + "."

@@ -9,6 +9,7 @@ import com.npdev.kernel.concepts.ConceptAggregateEngine;
 import com.npdev.kernel.concepts.ConceptAggregateQuery;
 import com.npdev.kernel.concepts.ConceptAggregateResult;
 import com.npdev.dsl.v1.compiled.CompiledIndex;
+import com.npdev.kernel.concepts.ConceptListSlice;
 import com.npdev.kernel.concepts.ConceptRecord;
 import com.npdev.kernel.concepts.ConceptStoreOptimisticLockException;
 import com.npdev.kernel.concepts.ConceptStoreUniqueViolationException;
@@ -16,6 +17,7 @@ import com.npdev.kernel.concepts.ReferentialIntegrityException;
 import com.npdev.kernel.ports.ConceptStore;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -386,6 +388,24 @@ public final class InMemoryConceptStore implements ConceptStore {
     public synchronized Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) { // REG-365 (npdev-store-finddeleted): the twin of restore()
         String key = key(tenantId, conceptName, id);
         return softDeletedKeys.contains(key) ? Optional.ofNullable(records.get(key)) : Optional.empty();
+    }
+
+    @Override
+    public synchronized ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) { // npdev-store-listdeleted
+        String prefix = keyPrefix(tenantId, conceptName);
+        List<ConceptRecord> deleted = new ArrayList<>();
+        // softDeletedKeys keeps insertion order, i.e. deletion order: walk it and reverse for newest first.
+        for (String key : softDeletedKeys) {
+            ConceptRecord record = key.startsWith(prefix) ? records.get(key) : null;
+            if (record != null) {
+                deleted.add(record);
+            }
+        }
+        Collections.reverse(deleted);
+        int cap = Math.max(0, maxRows);
+        return deleted.size() <= cap
+                ? new ConceptListSlice<>(List.copyOf(deleted), false)
+                : new ConceptListSlice<>(List.copyOf(deleted.subList(0, cap)), true);
     }
 
     @Override

@@ -1,0 +1,169 @@
+{
+  "$schema": "../../../NPDevContract/schemas/model.schema.json",
+  "namespace": "starter.fieldservice",
+  "dslVersion": "3.0.0",
+  "version": "1.0",
+  "metadata": {
+    "purpose": "Field service: customers, technicians, work orders and parts, with a job dashboard. Start here if you send people out to fix things."
+  },
+  "concepts": [
+    {
+      "name": "Customer",
+      "fields": [
+        { "name": "name", "type": "string", "required": true, "unique": true },
+        { "name": "phone", "type": "string" },
+        { "name": "address", "type": "string" },
+        { "name": "city", "type": "string" },
+        { "name": "jobCount", "type": "integer", "default": 0, "ui": { "label": "Jobs" } }
+      ],
+      "rollups": [{ "field": "jobCount", "from": "WorkOrder", "via": "customer", "fn": "count" }]
+    },
+    {
+      "name": "Technician",
+      "fields": [
+        { "name": "name", "type": "string", "required": true },
+        { "name": "phone", "type": "string" },
+        { "name": "trade", "type": "enum", "required": true, "enumValues": ["Electrical", "Plumbing", "Heating", "Handyman"] },
+        { "name": "active", "type": "boolean", "default": true }
+      ]
+    },
+    {
+      "name": "WorkOrder",
+      "ui": { "label": "Job" },
+      "fields": [
+        { "name": "title", "type": "string", "required": true },
+        { "name": "customer", "type": "reference", "required": true, "reference": { "target": "Customer", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "technician", "type": "reference", "reference": { "target": "Technician", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "priority", "type": "enum", "required": true, "default": "Normal", "enumValues": ["Low", "Normal", "Urgent"] },
+        {
+          "name": "status",
+          "type": "enum",
+          "required": true,
+          "enumValues": [
+            { "value": "NEW", "label": "New" },
+            { "value": "SCHEDULED", "label": "Scheduled" },
+            { "value": "IN_PROGRESS", "label": "In progress" },
+            { "value": "DONE", "label": "Done" },
+            { "value": "CANCELLED", "label": "Cancelled" }
+          ]
+        },
+        { "name": "scheduledFor", "type": "datetime" },
+        { "name": "problem", "type": "string", "maxLength": 500, "ui": { "label": "What is wrong" } },
+        { "name": "outcome", "type": "string", "maxLength": 500, "ui": { "label": "What was done" } },
+        { "name": "partsTotal", "type": "decimal", "precision": 10, "scale": 2, "default": 0 }
+      ],
+      "invariants": [
+        {
+          "name": "ScheduledJobNeedsTechnicianAndTime",
+          "expr": "status == 'NEW' || status == 'CANCELLED' || (technician != null && scheduledFor != null)"
+        }
+      ],
+      "lifecycle": {
+        "statusField": "status",
+        "states": [
+          { "value": "NEW", "initial": true },
+          { "value": "SCHEDULED" },
+          { "value": "IN_PROGRESS" },
+          { "value": "DONE", "terminal": true },
+          { "value": "CANCELLED", "terminal": true }
+        ],
+        "transitions": [
+          { "from": "NEW", "to": "SCHEDULED", "actionLabel": "Schedule" },
+          { "from": "SCHEDULED", "to": "IN_PROGRESS", "actionLabel": "Start work" },
+          { "from": "IN_PROGRESS", "to": "DONE", "actionLabel": "Finish job" },
+          { "from": "NEW", "to": "CANCELLED", "actionLabel": "Cancel job" },
+          { "from": "SCHEDULED", "to": "CANCELLED", "actionLabel": "Cancel job" }
+        ]
+      },
+      "rollups": [{ "field": "partsTotal", "from": "PartUsed", "via": "workOrder", "fn": "sum", "of": "lineTotal" }],
+      "composition": {
+        "collections": [{ "name": "parts", "concept": "PartUsed", "childField": "workOrder", "ownership": "owned" }]
+      }
+    },
+    {
+      "name": "PartUsed",
+      "ui": { "label": "Part used" },
+      "fields": [
+        { "name": "workOrder", "type": "reference", "required": true, "ui": { "label": "Job" }, "reference": { "target": "WorkOrder", "displayField": "title", "previewFields": ["title"], "onDelete": "cascade" } },
+        { "name": "description", "type": "string", "required": true },
+        { "name": "quantity", "type": "integer", "required": true, "default": 1, "min": 1 },
+        { "name": "unitPrice", "type": "decimal", "required": true, "precision": 10, "scale": 2, "min": 0 },
+        { "name": "lineTotal", "type": "decimal", "precision": 10, "scale": 2, "derivedExpression": "quantity * unitPrice" }
+      ]
+    }
+  ],
+  "roles": [
+    {
+      "name": "Dispatcher",
+      "concepts": {
+        "Customer": ["read", "create", "update", "delete"],
+        "Technician": ["read", "create", "update", "delete"],
+        "WorkOrder": ["read", "create", "update", "delete"],
+        "PartUsed": ["read", "create", "update", "delete"]
+      }
+    },
+    {
+      "name": "Technician",
+      "concepts": {
+        "Customer": ["read"],
+        "Technician": ["read"],
+        "WorkOrder": ["read", "update"],
+        "PartUsed": ["read", "create", "update", "delete"]
+      }
+    }
+  ],
+  "queries": [
+    { "name": "OpenJobs", "concept": "WorkOrder", "where": "status in ['NEW', 'SCHEDULED', 'IN_PROGRESS']", "aggregates": [{ "name": "jobs", "fn": "count" }] },
+    { "name": "UrgentOpenJobs", "concept": "WorkOrder", "where": "priority == 'Urgent' && status in ['NEW', 'SCHEDULED', 'IN_PROGRESS']", "aggregates": [{ "name": "jobs", "fn": "count" }] },
+    { "name": "JobsByStatus", "concept": "WorkOrder", "groupBy": ["status"], "aggregates": [{ "name": "jobs", "fn": "count" }] },
+    { "name": "JobsByPriority", "concept": "WorkOrder", "groupBy": ["priority"], "aggregates": [{ "name": "jobs", "fn": "count" }] }
+  ],
+  "experiences": [
+    {
+      "name": "admin",
+      "admin": {
+        "pages": [
+          {
+            "name": "JobsAtAGlance",
+            "default": true,
+            "regions": { "top": true, "left": { "enabled": true, "collapsible": true } },
+            "gadgets": [
+              { "name": "openJobs", "type": "kpi", "title": "Open jobs", "query": "OpenJobs", "y": "jobs" },
+              { "name": "urgentJobs", "type": "kpi", "title": "Urgent jobs still open", "query": "UrgentOpenJobs", "y": "jobs" },
+              { "name": "jobsByStatus", "type": "donut", "title": "Jobs by status", "query": "JobsByStatus", "x": "status", "y": "jobs" },
+              { "name": "jobsByPriority", "type": "bar", "title": "Jobs by priority", "query": "JobsByPriority", "x": "priority", "y": "jobs" }
+            ]
+          }
+        ],
+        "navigation": [
+          { "label": "Jobs", "target": "WorkOrder", "group": "Work" },
+          { "label": "Customers", "target": "Customer", "group": "Work" },
+          { "label": "Parts used", "target": "PartUsed", "group": "Work" },
+          { "label": "Technicians", "target": "Technician", "group": "Team" }
+        ]
+      }
+    }
+  ],
+  "seeds": [
+    { "concept": "Customer", "alias": "bakery", "data": { "name": "Bluebird Bakery", "phone": "(555) 010-2231", "address": "18 Mill Road", "city": "Fairview" } },
+    { "concept": "Customer", "alias": "dental", "data": { "name": "Harbor View Dental", "phone": "(555) 010-4478", "address": "240 Harbor Street", "city": "Fairview" } },
+    { "concept": "Customer", "alias": "flats", "data": { "name": "Maple Court Apartments", "phone": "(555) 010-7812", "address": "3 Maple Court", "city": "Oakdale" } },
+    { "concept": "Customer", "alias": "library", "data": { "name": "Cedar Street Library", "phone": "(555) 010-9034", "address": "77 Cedar Street", "city": "Oakdale" } },
+    { "concept": "Customer", "alias": "garage", "data": { "name": "Northside Auto Repair", "phone": "(555) 010-3356", "address": "912 North Avenue", "city": "Fairview" } },
+    { "concept": "Technician", "alias": "alex", "data": { "name": "Alex R.", "phone": "(555) 010-5501", "trade": "Heating" } },
+    { "concept": "Technician", "alias": "jo", "data": { "name": "Jo M.", "phone": "(555) 010-5502", "trade": "Plumbing" } },
+    { "concept": "Technician", "alias": "sam", "data": { "name": "Sam T.", "phone": "(555) 010-5503", "trade": "Electrical" } },
+    { "concept": "WorkOrder", "alias": "oven", "data": { "title": "Oven extractor fan has stopped", "customer": "$ref:bakery", "technician": "$ref:sam", "priority": "Urgent", "status": "IN_PROGRESS", "scheduledFor": "2027-01-04T13:00:00Z", "problem": "Fan is silent and the kitchen fills with steam." } },
+    { "concept": "WorkOrder", "alias": "boiler", "data": { "title": "No hot water on the second floor", "customer": "$ref:flats", "technician": "$ref:alex", "priority": "Urgent", "status": "SCHEDULED", "scheduledFor": "2027-01-05T14:00:00Z", "problem": "Flats 2A to 2D report cold water since Sunday." } },
+    { "concept": "WorkOrder", "alias": "sink", "data": { "title": "Leaking sink in treatment room 3", "customer": "$ref:dental", "technician": "$ref:jo", "priority": "Normal", "status": "SCHEDULED", "scheduledFor": "2027-01-05T17:00:00Z", "problem": "Slow drip under the cabinet." } },
+    { "concept": "WorkOrder", "alias": "lights", "data": { "title": "Replace flickering reading-room lights", "customer": "$ref:library", "priority": "Low", "status": "NEW", "problem": "Four tubes flicker in the afternoon." } },
+    { "concept": "WorkOrder", "alias": "socket", "data": { "title": "Add a socket beside the lift bay", "customer": "$ref:garage", "priority": "Normal", "status": "NEW", "problem": "Extension cord across the floor is a trip hazard." } },
+    { "concept": "WorkOrder", "alias": "radiator", "data": { "title": "Bleed radiators before winter", "customer": "$ref:library", "technician": "$ref:alex", "priority": "Normal", "status": "DONE", "scheduledFor": "2026-12-15T13:00:00Z", "outcome": "All 11 radiators bled, pressure back to normal." } },
+    { "concept": "WorkOrder", "alias": "tap", "data": { "title": "Replace broken kitchen tap", "customer": "$ref:flats", "technician": "$ref:jo", "priority": "Normal", "status": "DONE", "scheduledFor": "2026-12-17T16:00:00Z", "outcome": "New mixer tap fitted and tested." } },
+    { "concept": "WorkOrder", "alias": "alarm", "data": { "title": "Test smoke alarms", "customer": "$ref:dental", "priority": "Low", "status": "CANCELLED", "problem": "Customer moved it to the annual visit." } },
+    { "concept": "PartUsed", "data": { "workOrder": "$ref:oven", "description": "Extractor motor", "quantity": 1, "unitPrice": 84.5 } },
+    { "concept": "PartUsed", "data": { "workOrder": "$ref:radiator", "description": "Bleed valve", "quantity": 3, "unitPrice": 4.2 } },
+    { "concept": "PartUsed", "data": { "workOrder": "$ref:tap", "description": "Mixer tap", "quantity": 1, "unitPrice": 59.0 } },
+    { "concept": "PartUsed", "data": { "workOrder": "$ref:tap", "description": "Flexible hose", "quantity": 2, "unitPrice": 6.75 } }
+  ]
+}

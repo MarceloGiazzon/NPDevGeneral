@@ -523,6 +523,15 @@ def tool_search_fix(arguments: dict[str, Any]) -> dict[str, Any]:
     message = (arguments.get("message") or "").strip()
     if not message:
         return _text_error("message is required (paste the validator diagnostic text)")
+    # A bare code (the diagnostic's own `code`, or its helpKey): `npdev why` explains it; an unexplained one
+    # falls through to the precedent search below.
+    if re.fullmatch(r"(?:validation\.[a-z-]+\.)?[A-Za-z][A-Za-z0-9]*(?:[_:][A-Za-z0-9_]+)*", message):
+        explained = run_cli(["why", message, "--json"], timeout=60)
+        if explained.get("exitCode") == 0:
+            try:
+                return _text(json.dumps(json.loads(explained.get("stdout") or "")))
+            except ValueError:
+                pass
     if normalize_signature is None:
         return _text_error("failure_signatures normalizer unavailable (scripts/ai not found)")
     limit = int(arguments.get("limit") or 5)
@@ -1247,7 +1256,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Full structural + semantic validation of a model.json (the generator's own checks), "
             "no generation. Returns npdev-validation-report.v2 with per-diagnostic "
-            "path/concept/field/suggestedFix. Loop: write -> validate -> fix -> re-validate."
+            "path/location(file, line, caret)/concept/field/suggestedFix. Loop: write -> validate -> fix -> re-validate."
         ),
         "inputSchema": {
             "type": "object",
@@ -1426,7 +1435,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Precedent fixes for a validator diagnostic, matched by normalized failure signature "
             "(identifiers templated out), else by keywords. Call it on an npdev_validate error "
-            "before guessing a correction."
+            "before guessing a correction. A bare code returns its meaning plus wrong and fixed models."
         ),
         "inputSchema": {
             "type": "object",
@@ -1890,7 +1899,7 @@ VALIDATION_REPORT_OUTPUT_SCHEMA: dict[str, Any] = {
                 },
             },
         },
-        "autoFixable": {"type": "array"},
+        "autoFixable": {"type": "object"},
     },
 }
 

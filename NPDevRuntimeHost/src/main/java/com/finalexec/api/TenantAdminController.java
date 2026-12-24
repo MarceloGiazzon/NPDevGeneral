@@ -18,7 +18,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Admin surface for the runtime tenant lifecycle (create / list / enable / disable). ADMIN-gated.
+ * Admin surface for the runtime tenant lifecycle (create / list / enable / disable / persistence
+ * mode). Changing a tenant is a platform operation and needs SUPERUSER: an ADMIN belongs to one
+ * tenant and must not create, suspend or reconfigure others. Listing stays open to ADMIN.
  * Membership (who is in a tenant with which role) is managed separately through the identity-pack
  * CRUD; this controller manages the tenants themselves and their suspension status.
  */
@@ -45,7 +47,7 @@ public class TenantAdminController {
 
     @PostMapping
     public Map<String, Object> create(HttpServletRequest request, @RequestBody CreateRequest body) {
-        requireAdmin(request);
+        requireSuperUser(request);
         return run(() -> tenantRegistryService.create(
                 body == null ? null : body.tenantId(),
                 body == null ? null : body.displayName()));
@@ -53,13 +55,13 @@ public class TenantAdminController {
 
     @PostMapping("/{tenantId}/disable")
     public Map<String, Object> disable(HttpServletRequest request, @PathVariable String tenantId) {
-        requireAdmin(request);
+        requireSuperUser(request);
         return run(() -> tenantRegistryService.setStatus(tenantId, TenantRegistryService.Status.DISABLED));
     }
 
     @PostMapping("/{tenantId}/enable")
     public Map<String, Object> enable(HttpServletRequest request, @PathVariable String tenantId) {
-        requireAdmin(request);
+        requireSuperUser(request);
         return run(() -> tenantRegistryService.setStatus(tenantId, TenantRegistryService.Status.ACTIVE));
     }
 
@@ -71,7 +73,7 @@ public class TenantAdminController {
     @PutMapping("/{tenantId}/persistence-mode")
     public Map<String, Object> setPersistenceMode(
             HttpServletRequest request, @PathVariable String tenantId, @RequestBody PersistenceModeRequest body) {
-        requireAdmin(request);
+        requireSuperUser(request);
         return run(() -> tenantRegistryService.setPersistenceMode(tenantId, body == null ? null : body.persistenceMode()));
     }
 
@@ -90,6 +92,13 @@ public class TenantAdminController {
     private void requireAdmin(HttpServletRequest request) {
         ExecutionContext context = runtimeContextService.currentContext(request);
         if (!context.roles().contains("ADMIN") && !context.roles().contains("SUPERUSER")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "forbidden");
+        }
+    }
+
+    private void requireSuperUser(HttpServletRequest request) {
+        ExecutionContext context = runtimeContextService.currentContext(request);
+        if (!context.hasRole("SUPERUSER")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "forbidden");
         }
     }

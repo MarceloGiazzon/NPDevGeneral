@@ -1,10 +1,8 @@
 param(
     [string]$BaseUrl = "http://localhost:8093",
-    # R7 Stage D: "" means "resolve the live key" (Get-NpdevLiveApiKey below) -- a hardcoded
-    # "api-dev" default stopped being reliably correct once Stage C's per-app random key can
-    # replace it, depending on how the target app was launched. Pass -AdminApiKey explicitly to
-    # force a specific value (e.g. a RED-proof against the old literal).
-    [string]$AdminApiKey = "",
+    # Managing tenants and their credentials is a platform operation, so this script signs in with the
+    # app's Super User key. "" means "read the live key file" (Get-NpdevLiveSuperUserKey).
+    [string]$SuperUserKey = "",
     [string]$OutputPath = ""
 )
 
@@ -30,9 +28,9 @@ function Normalize-BaseUrl([string]$Value) {
     return $Value.TrimEnd("/")
 }
 
-function Invoke-Json([string]$Method, [string]$Route, [string]$ApiKey, [hashtable]$Body = $null) {
+function Invoke-Json([string]$Method, [string]$Route, [string]$ApiKey, [hashtable]$Body = $null, [switch]$AsSuperUser) {
     $uri = (Normalize-BaseUrl $BaseUrl) + $Route
-    $headers = @{ "X-Api-Key" = $ApiKey }
+    $headers = if ($AsSuperUser) { @{ "X-Super-User-Key" = $script:SuperUserKey } } else { @{ "X-Api-Key" = $ApiKey } }
     try {
         if ($null -ne $Body) {
             $json = $Body | ConvertTo-Json -Depth 20
@@ -64,12 +62,12 @@ function Assert-Success([object]$Result, [string]$Label) {
 }
 
 function Get-OrCreate-PlatformTenant([string]$TenantId, [string]$DisplayName) {
-    $created = Invoke-Json -Method Post -Route "/api/admin/tenants" -ApiKey $AdminApiKey -Body @{ tenantId = $TenantId; displayName = $DisplayName }
+    $created = Invoke-Json -Method Post -Route "/api/admin/tenants" -AsSuperUser -Body @{ tenantId = $TenantId; displayName = $DisplayName }
     if ($created -is [pscustomobject] -and $created.PSObject.Properties.Name -contains "NPDevError") {
         # Re-running this script against an already-populated database: the tenant likely exists
         # already (duplicate create currently returns 503, not 400/409 -- itself a finding worth
         # flagging, see the gaps report). Re-enable it in case a prior run left it disabled, and proceed.
-        Invoke-Json -Method Post -Route ("/api/admin/tenants/" + $TenantId + "/enable") -ApiKey $AdminApiKey | Out-Null
+        Invoke-Json -Method Post -Route ("/api/admin/tenants/" + $TenantId + "/enable") -AsSuperUser | Out-Null
         Ok ("Platform tenant already existed, reused: " + $TenantId)
         return [pscustomobject]@{ tenantId = $TenantId; displayName = $DisplayName; status = "ACTIVE" }
     }
@@ -121,8 +119,8 @@ try {
 $samplesRoot = Normalize-AbsolutePath (Join-Path $PSScriptRoot "..\..")
 $sample = Resolve-NPDevSample -SamplesRoot $samplesRoot -SampleId "restaurant-saas-multitenant"
 
-if ([string]::IsNullOrWhiteSpace($AdminApiKey)) {
-    $AdminApiKey = Get-NpdevLiveApiKey -AppRoot $sample.AppRoot
+if ([string]::IsNullOrWhiteSpace($SuperUserKey)) {
+    $SuperUserKey = Get-NpdevLiveSuperUserKey -AppRoot $sample.AppRoot
 }
 
 Info "=== Step 1: create two platform tenants (npdev_tenant) ==="
@@ -130,10 +128,10 @@ $pizzaTenant = Get-OrCreate-PlatformTenant -TenantId "pizza-house" -DisplayName 
 $sushiTenant = Get-OrCreate-PlatformTenant -TenantId "sushi-bar" -DisplayName "Sushi Bar"
 
 Info "=== Step 2: issue a runtime credential for each tenant (npdev_api_credential) -- no restart ==="
-$pizzaCredential = Invoke-Json -Method Post -Route "/api/admin/credentials" -ApiKey $AdminApiKey -Body @{ tenantId = "pizza-house"; actorId = "alice"; roles = @("ADMIN") }
+$pizzaCredential = Invoke-Json -Method Post -Route "/api/admin/credentials" -AsSuperUser -Body @{ tenantId = "pizza-house"; actorId = "alice"; roles = @("ADMIN") }
 Assert-Success -Result $pizzaCredential -Label "Issued credential for pizza-house actor alice"
 $pizzaKey = [string]$pizzaCredential.apiKey
-$sushiCredential = Invoke-Json -Method Post -Route "/api/admin/credentials" -ApiKey $AdminApiKey -Body @{ tenantId = "sushi-bar"; actorId = "bob"; roles = @("ADMIN") }
+$sushiCredential = Invoke-Json -Method Post -Route "/api/admin/credentials" -AsSuperUser -Body @{ tenantId = "sushi-bar"; actorId = "bob"; roles = @("ADMIN") }
 Assert-Success -Result $sushiCredential -Label "Issued credential for sushi-bar actor bob"
 $sushiKey = [string]$sushiCredential.apiKey
 
@@ -177,21 +175,21 @@ $crossBondWrite = Invoke-Json -Method Post -Route "/api/staff_members" -ApiKey $
 Assert-StatusCode -Result $crossBondWrite -ExpectedStatusCode 422 -Label "pizza-house creating a StaffMember whose tenantRef points at sushi-bar's Tenant row"
 
 Info "=== Step 8: disabling a platform tenant denies its (still-active) credential everywhere ==="
-Invoke-Json -Method Post -Route "/api/admin/tenants/sushi-bar/disable" -ApiKey $AdminApiKey | Out-Null
+Invoke-Json -Method Post -Route "/api/admin/tenants/sushi-bar/disable" -AsSuperUser | Out-Null
 $disabledMe = Invoke-Json -Method Get -Route "/api/me" -ApiKey $sushiKey
 Assert-StatusCode -Result $disabledMe -ExpectedStatusCode 403 -Label "sushi-bar's credential, after its TENANT was disabled"
 $disabledCrud = Invoke-Json -Method Get -Route "/api/staff_members" -ApiKey $sushiKey
 Assert-StatusCode -Result $disabledCrud -ExpectedStatusCode 403 -Label "sushi-bar's credential on generated CRUD, after disable"
 
 Info "=== Step 9: re-enabling restores access ==="
-Invoke-Json -Method Post -Route "/api/admin/tenants/sushi-bar/enable" -ApiKey $AdminApiKey | Out-Null
+Invoke-Json -Method Post -Route "/api/admin/tenants/sushi-bar/enable" -AsSuperUser | Out-Null
 $restoredMe = Invoke-Json -Method Get -Route "/api/me" -ApiKey $sushiKey
 if ($restoredMe.tenantId -ne "sushi-bar") { Fail "sushi-bar credential did not resolve correctly after re-enable" }
 Ok "sushi-bar's credential works again after re-enable"
 
 Info "=== Step 10: revoke a credential directly (independent of tenant status) ==="
 $pizzaCredentialId = [string]$pizzaCredential.credentialId
-Invoke-Json -Method Post -Route ("/api/admin/credentials/" + $pizzaCredentialId + "/revoke") -ApiKey $AdminApiKey | Out-Null
+Invoke-Json -Method Post -Route ("/api/admin/credentials/" + $pizzaCredentialId + "/revoke") -AsSuperUser | Out-Null
 $revokedMe = Invoke-Json -Method Get -Route "/api/me" -ApiKey $pizzaKey
 Assert-StatusCode -Result $revokedMe -ExpectedStatusCode 401 -Label "pizza-house's credential, after being revoked"
 

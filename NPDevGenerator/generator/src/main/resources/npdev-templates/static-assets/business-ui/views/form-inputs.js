@@ -126,6 +126,10 @@
         input.value = value === null || value === undefined ? "" : String(value);
       }
       applyFieldPlaceholder(input, field);
+      // email / phone / web address: the right phone keyboard and the browser's own autofill (views/mobile.js)
+      if (window.npdevMobile && (input.type === "text" || input.type === field.widget)) {
+        window.npdevMobile.applyKeyboard(input, field.name, field.widget, field.type);
+      }
       if (field.widget === "password") {
         return wrapPasswordInput(input);
       }
@@ -1496,13 +1500,16 @@
       if (field.fileContentTypes && field.fileContentTypes.length) {
         picker.accept = field.fileContentTypes.join(",");
       }
-      picker.onchange = async function () {
-        const chosen = picker.files && picker.files[0];
+      // views/mobile.js: a large photo is made smaller before upload; on a phone a photo field also offers the camera
+      const mobile = window.npdevMobile;
+      async function upload(source) {
+        const chosen = source.files && source.files[0];
         if (!chosen) { return; }
         status.textContent = NPDevI18n.t("panels.form.uploading", "Uploading…");
         try {
+          const sent = mobile ? await mobile.shrinkImage(chosen, { maxBytes: field.fileMaxSizeBytes, contentTypes: field.fileContentTypes }) : chosen;
           const formData = new FormData();
-          formData.append("file", chosen);
+          formData.append("file", sent, sent.name || chosen.name);
           const uploadHeaders = headers();
           delete uploadHeaders["Content-Type"]; // let the browser set the multipart boundary
           const response = await fetch(
@@ -1522,7 +1529,8 @@
           status.textContent = NPDevI18n.t("panels.form.uploadFailedShort", "Upload failed");
           setStatus(error.message, true);
         }
-      };
+      }
+      picker.onchange = function () { return upload(picker); };
       fileInputSeq += 1;
       status.id = "file-status-" + fileInputSeq;
       status.setAttribute("aria-live", "polite");
@@ -1534,6 +1542,24 @@
       box.appendChild(picker);
       box.appendChild(face);
       wrapper.insertBefore(box, status); // order: [preview][button][status][download]
+
+      if (mobile && mobile.isTouch() && mobile.isPhotoField(field.name, field.fileContentTypes)) {
+        const camera = document.createElement("input");
+        camera.type = "file";
+        camera.accept = "image/*";
+        camera.setAttribute("capture", "environment");
+        camera.hidden = true;
+        camera.onchange = function () { return upload(camera); };
+        const shoot = document.createElement("button");
+        shoot.type = "button";
+        shoot.className = "file-picker-button";
+        shoot.style.pointerEvents = "auto"; // the class is the face drawn under the transparent native input, which takes no taps
+        shoot.style.cursor = "pointer";
+        shoot.textContent = NPDevI18n.t("panels.form.takePhoto", "Take photo");
+        shoot.onclick = function () { camera.click(); };
+        wrapper.insertBefore(shoot, status);
+        wrapper.appendChild(camera);
+      }
 
       return wrapper;
     }

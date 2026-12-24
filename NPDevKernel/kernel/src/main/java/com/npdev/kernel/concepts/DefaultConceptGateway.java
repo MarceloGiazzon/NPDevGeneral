@@ -647,11 +647,80 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 deleted
         );
         enforceRowDeletable(requestContext, "CONCEPT_RESTORE");
+        enforceRestorable(requestContext, effectiveContext, tenantId, deleted.get());
         boolean restored = store.restore(tenantId, request.conceptName(), request.id());
         audit(effectiveContext, "CONCEPT_RESTORE", request.conceptName(), request.id(),
                 restored ? "SUCCESS" : "NOOP", restored ? "allowed" : "nothing_to_restore", tenantId);
         trace(requestContext, "SUCCESS", "allowed", ConceptSemanticDecision.allow(deleted.get().data()));
         return restored;
+    }
+
+    /**
+     * The gate after authorization: the stored row must still be valid to make live (unique values free, references
+     * live, concept invariants true). Refused with a {@link ConceptGatewaySemanticException} carrying a
+     * {@code CONCEPT_RESTORE_*} code, after being traced and audited as DENIED.
+     */
+    private void enforceRestorable(
+            ConceptGatewayRequestContext deleteContext,
+            ExecutionContext context,
+            String tenantId,
+            ConceptRecord deleted
+    ) {
+        ConceptGatewayRequestContext writeContext = requestContext(
+                ConceptGatewayOperation.SAVE,
+                deleteContext.conceptName(),
+                deleteContext.id(),
+                tenantId,
+                deleted.data(),
+                context,
+                Optional.of(deleted)
+        );
+        ConceptSemanticDecision decision = semanticPolicy.validateRestore(writeContext, new ConceptGatewaySemanticPolicy.RestoreLookup() {
+            @Override
+            public boolean liveRowExists(String conceptName, String id) {
+                return store.findById(tenantId, conceptName, id).isPresent();
+            }
+
+            @Override
+            public boolean liveValuesExist(String conceptName, List<String> fields, List<Object> values, String excludeId) {
+                return store.existsUnique(tenantId, conceptName, fields, values, excludeId);
+            }
+        });
+        if (decision.allowed()) {
+            return;
+        }
+        trace(writeContext, "DENIED", decision.code(), decision);
+        audit(context, "CONCEPT_RESTORE", deleteContext.conceptName(), deleteContext.id(), "DENIED", decision.code(), tenantId);
+        Object field = decision.details().get("field");
+        throw new ConceptGatewaySemanticException(
+                decision.code(), decision.message(), field == null ? null : String.valueOf(field));
+    }
+
+    @Override
+    public ConceptListSlice<ConceptRecord> listDeleted(ConceptListRequest request, ExecutionContext context, int maxRows) {
+        ExecutionContext effectiveContext = normalizeContext(context);
+        String tenantId = enforceTenant(
+                request.tenantId(), effectiveContext, "CONCEPT_LIST_DELETED", request.conceptName(), "*");
+        enforcePermission(effectiveContext, "concept.list", request.conceptName(), "CONCEPT_LIST_DELETED", "*");
+        enforcePermission(effectiveContext, "concept.delete", request.conceptName(), "CONCEPT_LIST_DELETED", "*");
+
+        ConceptGatewayRequestContext requestContext = requestContext(
+                ConceptGatewayOperation.LIST, request.conceptName(), "*", tenantId, Map.of(),
+                effectiveContext, Optional.empty());
+        ConceptSemanticDecision decision = evaluateRuleProfiles(requestContext, ruleProfilesForRead(effectiveContext));
+
+        ConceptListSlice<ConceptRecord> slice = store.findDeletedCapped(tenantId, request.conceptName(), maxRows);
+        List<ConceptRecord> records = slice.records().stream()
+                .filter(item -> semanticPolicy.isRowReadable(item, requestContext))
+                .filter(item -> semanticPolicy.isRowDeletable(requestContext(
+                        ConceptGatewayOperation.DELETE, request.conceptName(), item.id(), tenantId, item.data(),
+                        effectiveContext, Optional.of(item)), store::findById))
+                .map(item -> semanticPolicy.filterVisibleFields(item, requestContext))
+                .filter(item -> matchesExact(item, request.filterField(), request.filterValue()))
+                .toList();
+        audit(effectiveContext, "CONCEPT_LIST_DELETED", request.conceptName(), "*", "SUCCESS", "allowed", tenantId);
+        trace(requestContext, "SUCCESS", "allowed", decision);
+        return new ConceptListSlice<>(records, slice.truncated());
     }
 
     /**
@@ -750,7 +819,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 safeDecision.code(),
                 request.tenantId()
         );
-        throw new ConceptGatewaySemanticException(safeDecision.code(), safeDecision.message());
+        throw new ConceptGatewaySemanticException(
+                safeDecision.code(), safeDecision.message(), null, safeDecision.details());
     }
 
     private String enforceTenant(
@@ -1106,7 +1176,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         }
         return switch (action) {
             case "CONCEPT_READ" -> ConceptGatewayOperation.READ;
-            case "CONCEPT_LIST" -> ConceptGatewayOperation.LIST;
+            case "CONCEPT_LIST", "CONCEPT_LIST_DELETED" -> ConceptGatewayOperation.LIST;
             case "CONCEPT_DELETE", "CONCEPT_RESTORE" -> ConceptGatewayOperation.DELETE;
             default -> ConceptGatewayOperation.SAVE;
         };

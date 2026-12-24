@@ -46,6 +46,9 @@ import npdev_rename_cascade
 import npdev_validation_hints
 # TRUTH-1: `npdev truth` -- per-concept truth level + the evidence behind it. Stdlib-only, like the rest.
 import npdev_truth
+# errors that teach: file/line/column + snippet on each diagnostic, and `npdev why <validator code>`
+import npdev_locate
+import npdev_why
 
 VERSION = "0.9.0"
 # REG-130: the three numbers a bug report could cite, none of them derived from the others.
@@ -404,12 +407,7 @@ def validate_json_schema(schema: Path, instance: Path) -> dict:
         raise CliError("canonical schema validator did not return JSON") from exc
     if completed.returncode != 0 or result.get("status") != "passed":
         errors = result.get("errors") or []
-        detail = "; ".join(
-            f"{error.get('path', '/')} {error.get('keyword', '')}: {error.get('message', '')}".strip()
-            + _allowed_value_suffix(error)
-            for error in errors[:5]
-            if isinstance(error, dict)
-        )
+        detail = _schema_error_detail(errors)
         # No error lines to show = the validator did not actually report on the model.
         crashed = not detail
         if not detail and completed.stderr.strip():
@@ -426,9 +424,23 @@ def validate_json_schema(schema: Path, instance: Path) -> dict:
             detail = f"validator subprocess crashed: {error_line or stderr_lines[-1]}"
         # A crashed or silent validator is a tooling failure (exit 1); a validator that ran and listed
         # errors is a real, loopable validation result (ModelSchemaInvalid -> exit 2 on `--structural-only`).
-        raise (CliError if crashed else ModelSchemaInvalid)(
-            "canonical model schema validation failed" + (f": {detail}" if detail else ""))
+        raise _schema_failure(CliError if crashed else ModelSchemaInvalid, detail, errors)
     return result
+
+
+def _schema_error_detail(errors: list) -> str:
+    return "; ".join(
+        f"{error.get('path', '/')} {error.get('keyword', '')}: {error.get('message', '')}".strip()
+        + _allowed_value_suffix(error)
+        for error in errors[:5]
+        if isinstance(error, dict)
+    )
+
+
+def _schema_failure(kind: type, detail: str, errors: list) -> CliError:
+    failure = kind("canonical model schema validation failed" + (f": {detail}" if detail else ""))
+    failure.errors = errors  # structured errors, so the caller can say where each one is
+    return failure
 
 
 def _allowed_value_suffix(error: dict) -> str:
@@ -445,15 +457,89 @@ def _allowed_value_suffix(error: dict) -> str:
     return ""
 
 
+def _node_validator_installed(root: Path) -> bool:
+    """True when the ajv validator can run as the clone stands: `node` on PATH and its packages already installed."""
+    node_modules = root / "scripts" / "quality" / "json-schema-validator" / "node_modules"
+    return _json_schema_validator_deps_ready(node_modules) and shutil.which("node") is not None
+
+
+def _as_ajv_error(error: dict) -> dict:
+    """One npdev_jsonschema error in the shape validate-json-schema.mjs reports: {path, keyword, message, params},
+    with ajv's own wording for the common keywords (npdev_locate reads `params` to point at the line)."""
+    keyword = str(error.get("keyword") or "")
+    message = str(error.get("message") or "")
+    params: dict = {}
+    if keyword == "required":
+        params = {"missingProperty": error.get("missing")}
+        message = f"must have required property '{error.get('missing')}'"
+    elif keyword == "additionalProperties":
+        params = {"additionalProperty": error.get("unexpected")}
+        message = "must NOT have additional properties"
+    elif keyword == "type":
+        params = {"type": message.removeprefix("must be ").replace(" or ", ",")}
+        message = f"must be {params['type']}"
+    elif keyword == "enum":
+        params = {"allowedValues": error.get("allowedValues")}
+        message = "must be equal to one of the allowed values"
+    elif keyword == "const":
+        params = {"allowedValue": error.get("allowedValue")}
+        message = "must be equal to constant"
+    # npdev_jsonschema adds schema steps to some paths (/allOf[0], /key<name>); ajv reports the instance only.
+    path = re.sub(r"/allOf\[\d+\]|/[^/]*<name>$", "", str(error.get("path") or "/")) or "/"
+    return {"path": path, "keyword": keyword, "message": message, "params": params}
+
+
+def _validate_model_without_node(schema: Path, model: dict) -> None:
+    """validate_json_schema's verdict from the dependency-free npdev_jsonschema, for a clone (or the CLI zip) where
+    the ajv validator is not installed: `--structural-only` must not `npm install` into the repository to answer."""
+    import npdev_jsonschema
+    try:
+        found = npdev_jsonschema.validate(json.loads(schema.read_text(encoding="utf-8-sig")), model)
+    except (OSError, ValueError, npdev_jsonschema.UnsupportedSchema) as exc:
+        raise CliError(f"canonical model schema validation failed: the schema could not be applied: {exc}") from exc
+    if found:
+        errors = [_as_ajv_error(error) for error in found]
+        raise _schema_failure(ModelSchemaInvalid, _schema_error_detail(errors), errors)
+
+
+def drop_composer_names(composed: object, errors: list) -> list:
+    """`errors` without the ones only composition can produce: it names a pack's members `pack::member`, which the
+    schema refuses in a name a person writes. Also used by the Claude Code plugin's model.json hook."""
+    def value_at(pointer: str) -> object:
+        node = composed
+        for part in pointer.split("/")[1:]:
+            if isinstance(node, list) and part.isdigit() and int(part) < len(node):
+                node = node[int(part)]
+            elif isinstance(node, dict) and part in node:
+                node = node[part]
+            else:
+                return None
+        return node
+
+    return [error for error in errors
+            if not (error.get("keyword") == "pattern" and "::" in str(value_at(str(error.get("path") or ""))))]
+
+
 def validate_official_model(path: Path) -> None:
     root = repo_root()
     model = Path(path).expanduser().resolve()
     schema = root / "NPDevContract" / "schemas" / "model.schema.json"
     resolved = resolve_split_model(model)
-    with tempfile.TemporaryDirectory(prefix="npdev-model-") as temp_dir:
-        resolved_path = Path(temp_dir) / "resolved-model.json"
-        resolved_path.write_text(json.dumps(resolved, indent=2) + "\n", encoding="utf-8")
-        validate_json_schema(schema, resolved_path)
+    try:
+        if not _node_validator_installed(root):
+            _validate_model_without_node(schema, resolved)
+            return
+        with tempfile.TemporaryDirectory(prefix="npdev-model-") as temp_dir:
+            resolved_path = Path(temp_dir) / "resolved-model.json"
+            resolved_path.write_text(json.dumps(resolved, indent=2) + "\n", encoding="utf-8")
+            validate_json_schema(schema, resolved_path)
+    except ModelSchemaInvalid as exc:
+        authored = model.read_text(encoding="utf-8-sig")
+        if '"packs"' not in authored and '"modules"' not in authored:
+            raise
+        kept = drop_composer_names(resolved, getattr(exc, "errors", []))
+        if kept or not getattr(exc, "errors", []):
+            raise _schema_failure(ModelSchemaInvalid, _schema_error_detail(kept), kept) from exc
 
 
 MODEL_ARRAY_KEYS = {
@@ -2022,6 +2108,30 @@ def gradle_wrapper(generator_root: Path) -> Path:
     return generator_root / "gradlew"
 
 
+# What cmd.exe may read as syntax rather than text, in an argument that reaches a .bat file.
+_CMD_METACHARACTERS = re.compile(r'[&|<>^%!"\r\n]')
+
+
+def _gradle_command(wrapper: Path, args: list[str]) -> list[str]:
+    """`gradlew <args>` for arguments that carry a path somebody else named, never letting cmd.exe read one as a command.
+
+    `gradlew.bat` only runs through cmd.exe, which takes `&` in an unquoted argument as "and now run this": a model
+    folder named `x&calc&y` ran calc. Such arguments go straight to the wrapper's jar with java, no shell between.
+    """
+    if os.name != "nt" or wrapper.suffix.lower() != ".bat":
+        return [str(wrapper), *args]
+    if not any(_CMD_METACHARACTERS.search(text) for text in (str(wrapper), *args)):
+        return ["cmd.exe", "/c", str(wrapper), *args]
+    jar = wrapper.parent / "gradle" / "wrapper" / "gradle-wrapper.jar"
+    java = java_launcher()
+    if java is None or not jar.is_file():
+        raise CliError(
+            "cannot run Gradle safely: a path holds a character cmd.exe reads as a command (& | < > ^ % !) and "
+            "java or gradle-wrapper.jar was not found. Rename the folder, or set JAVA_HOME."
+        )
+    return [java, "-classpath", str(jar), "org.gradle.wrapper.GradleWrapperMain", *args]
+
+
 def gradle_project_cache_args(module_key: str) -> list[str]:
     """org.gradle.projectcachedir is a Gradle START PARAMETER, read from gradle.properties before
     any -P/env override can take effect -- the root/dsl/generator/kernel gradle.properties files
@@ -2214,6 +2324,13 @@ def _resolve_init_sample(samples_root: Path, spec: str) -> Path:
                    f"samples you can start from.")
 
 
+def _starter_guide(seed_dir: Path) -> Path | None:
+    """The README of a `starter-*` sample (it sits beside the sample's `Input/`), or None."""
+    folder = seed_dir.parent if seed_dir.name == "Input" else seed_dir
+    guide = folder / "README.md"
+    return guide if folder.name.startswith("starter-") and guide.is_file() else None
+
+
 def _init_sample_description(model_dir: Path) -> str:
     """One line about a sample for `init --list`: the model's own `metadata.purpose`, else the
     sample's manifest.json `purpose`, else the names of its first concepts, else nothing. First
@@ -2250,7 +2367,9 @@ def _run_init_list(args: argparse.Namespace) -> int:
     """`npdev init --list`: the samples `--from` accepts, one line each."""
     samples_root = repo_root() / "NPDevSamples"
     rows = []
-    for name, model_dir in _init_samples(samples_root).items():
+    # The starter apps are what a newcomer should pick, so they come first.
+    for name, model_dir in sorted(_init_samples(samples_root).items(),
+                                  key=lambda item: (not item[0].startswith("starter-"), item[0].lower())):
         if name.split("/", 1)[0] in _INIT_SAMPLE_GROUPS_NOT_LISTED:
             continue
         rows.append({
@@ -2500,6 +2619,12 @@ def run_init(args: argparse.Namespace) -> int:
                            password=getattr(args, "db_password", None))
     _align_config_scaffold(target / "config.json")
 
+    # A starter says what to try first; the newcomer gets that guide beside their app. Copied, never parsed.
+    starter_guide = _starter_guide(seed_dir) if args.from_sample else None
+    if starter_guide is not None:
+        shutil.copyfile(starter_guide, target / "STARTER.md")
+    starter_note = "New here? `STARTER.md` says what to try first.\n\n" if starter_guide is not None else ""
+
     readme_text = (
         f"# {target.name}\n\n"
         f"An NPDev app, scaffolded by `npdev init`.\n\n"
@@ -2521,6 +2646,7 @@ def run_init(args: argparse.Namespace) -> int:
         f"`{target.name}-app/secrets/api-key.env`). SUPER_USER_KEY.txt is a different key, for "
         f"/control-panel.html only.\n\n"
         f"## Next\n\n"
+        f"{starter_note}"
         f"Edit `model.json` -- add a field, add a concept -- and `npdev dev` regenerates the SAME "
         f"app in place rather than starting over. See docs/YOUR_FIRST_APP.md "
         f"for the full walkthrough, including how to declare a rename so NPDev does not mistake it "
@@ -2560,7 +2686,7 @@ def run_init(args: argparse.Namespace) -> int:
     git_note = git.notice
 
     created_files = [name for name in
-                     ("model.json", "config.json", "db.definition.json", "README.md", ".gitignore")
+                     ("model.json", "config.json", "db.definition.json", "README.md", "STARTER.md", ".gitignore")
                      if (target / name).exists()]
     if (target / "npdev.lock").exists():
         created_files.append("npdev.lock")
@@ -11188,17 +11314,17 @@ def _canonicalize_model_for_sync(model_path: Path, timeout: float = 30.0) -> tup
 
     with tempfile.TemporaryDirectory(prefix="npdev-canonicalize-") as temp_dir:
         out_path = Path(temp_dir) / "canonical-model.json"
-        command = [
-            str(wrapper),
-            *gradle_project_cache_args("root"),
-            ":NPDevContract:dsl:canonicalizeModel",
-            f"-PmodelPath={model}",
-            f"-PreportOut={out_path}",
-            "-q",
-            "--console=plain",
-        ]
-        if os.name == "nt" and wrapper.suffix.lower() == ".bat":
-            command = ["cmd.exe", "/c"] + command
+        try:
+            command = _gradle_command(wrapper, [
+                *gradle_project_cache_args("root"),
+                ":NPDevContract:dsl:canonicalizeModel",
+                f"-PmodelPath={model}",
+                f"-PreportOut={out_path}",
+                "-q",
+                "--console=plain",
+            ])
+        except CliError as unsafe:
+            return False, None, str(unsafe)
         try:
             completed = subprocess.run(
                 command, cwd=root, check=False, capture_output=True, text=True, timeout=timeout)
@@ -11248,8 +11374,12 @@ def format_validation_human(report: dict, model_name: str) -> str:
         lines.append("")
         lines.append(f"{(level(d) or 'info').upper():<6} {shown}")
         lines.append(f"  {message}")
+        if isinstance(d.get("location"), dict):
+            lines.extend(npdev_locate.format_location(d["location"]))
         if d.get("hint"):
             lines.append(f"  hint: {d['hint']}")
+        if d.get("why"):
+            lines.append(f"  explain: {d['why']}")
     if len(diags) > HUMAN_VALIDATE_DIAGNOSTIC_CAP:
         lines.append("")
         lines.append(f"... {len(diags) - HUMAN_VALIDATE_DIAGNOSTIC_CAP} more (use --json)")
@@ -11316,17 +11446,14 @@ def run_validate_semantic(model_path: Path, report_out: Path | None, *, quiet: b
             wrapper = gradle_wrapper(root)
             if not wrapper.exists():
                 raise CliError(f"Gradle wrapper not found: {wrapper}")
-            command = [
-                str(wrapper),
+            command = _gradle_command(wrapper, [
                 *gradle_project_cache_args("root"),
                 ":NPDevContract:dsl:validateModel",
                 f"-PmodelPath={model}",
                 f"-PreportOut={report_target}",
                 "-q",
                 "--console=plain",
-            ]
-            if os.name == "nt" and wrapper.suffix.lower() == ".bat":
-                command = ["cmd.exe", "/c"] + command
+            ])
         # Capture the subprocess output: the Java validator echoes the report to stdout, but the
         # report FILE is the channel we read, and the CLI is the single stdout authority (printing
         # captured output too would emit two JSON docs). On failure, surface it in the error.
@@ -11352,7 +11479,12 @@ def run_validate_semantic(model_path: Path, report_out: Path | None, *, quiet: b
         auto_fixable = _auto_fixable(report, model_doc, model)
         if auto_fixable:
             report["autoFixable"] = auto_fixable
-        if written_report and (dropped or auto_fixable or any(
+        enriched = 0
+        try:
+            enriched = npdev_locate.add_locations(report, model) + npdev_why.add_pointers(report)
+        except Exception:  # a location is a convenience: it must never break validation
+            pass
+        if written_report and (dropped or auto_fixable or enriched or any(
                 "hint" in d for d in report.get("diagnostics") or [] if isinstance(d, dict))):
             written_report.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
@@ -13395,7 +13527,24 @@ def run_why(args: argparse.Namespace) -> int:
     match = _match_boundary(args.token, boundaries)
 
     if match is None:
+        explanation = npdev_why.explain(args.token)  # a validator diagnostic code, not a design limit
+        if explanation is not None:
+            if getattr(args, "json", False):
+                print(json.dumps({
+                    "schemaVersion": "npdev-cli-result.v1",
+                    "command": "why",
+                    "ok": True,
+                    "exitCode": 0,
+                    "token": args.token,
+                    "diagnostic": explanation,
+                }, indent=2))
+            else:
+                print(npdev_why.render_text(explanation))
+            return 0
         known_ids = [b["id"] for b in boundaries]
+        known_codes = npdev_why.known_codes()
+        unexplained = ("If it is a validator code, no explanation is written for it yet: the diagnostic's own "
+                       "message, hint and suggestedFix are what NPDev knows.")
         if getattr(args, "json", False):
             print(json.dumps({
                 "schemaVersion": "npdev-cli-result.v1",
@@ -13403,12 +13552,16 @@ def run_why(args: argparse.Namespace) -> int:
                 "ok": False,
                 "exitCode": 1,
                 "token": args.token,
-                "detail": f"no accepted boundary matches '{args.token}'",
+                "detail": f"no accepted boundary matches '{args.token}' and no validator code explanation. "
+                          + unexplained,
                 "knownIds": known_ids,
+                "knownCodes": known_codes,
             }, indent=2))
         else:
-            print(f"npdev why: no accepted boundary matches '{args.token}'")
+            print(f"npdev why: no accepted boundary matches '{args.token}' and no validator code explanation.")
+            print(unexplained)
             print(f"Known ids: {', '.join(known_ids)}")
+            print(f"Explained codes: {', '.join(known_codes)}")
         return 1
 
     if getattr(args, "json", False):
@@ -15872,7 +16025,7 @@ def _run_host_deploy_vps(args: argparse.Namespace, app_dir: Path) -> int:
             print("The server already has a .env -- left untouched (a missing NPDEV_AUTH_MFA_SECRET_KEY is added)"
                   + (" (--domain/--acme-email ignored; edit it on the server)." if domain else "."))
         result = npdev_vps.ssh(host, script, stdin=npdev_vps.build_bundle(app_dir, env_text))
-    except (RuntimeError, ValueError, OSError) as failure:
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as failure:
         print(f"npdev host deploy: {failure}", file=sys.stderr)
         return 1
     if result.returncode != 0:
@@ -17691,14 +17844,14 @@ def build_parser() -> argparse.ArgumentParser:
     # user (Blocker A: the user-facing fields now live in NPDevContract/schemas/accepted-boundaries.json,
     # which DOES ship).
     why_parser = subparsers.add_parser(
-        "why", help="Explain an accepted NPDev design limit by id or diagnostic code, e.g. "
-                    "`npdev why B13` or `npdev why B5:schema_ahead_detected`."
+        "why", help="Explain a validator error code (with a wrong and a fixed example) or an accepted design "
+                    "limit, e.g. `npdev why unknown_reference_target` or `npdev why B13`."
     )
     why_parser.add_argument(
         "token", metavar="<id-or-code>",
-        help="A boundary id (B13), a bare diagnostic code (schema_ahead_detected), or the prefixed "
-             "form a validator/boot error actually prints (B5:schema_ahead_detected). Whatever you "
-             "copy-pasted from the error works.",
+        help="A validator code (json_schema_required), a boundary id (B13), a bare diagnostic code "
+             "(schema_ahead_detected), or the prefixed form a validator/boot error actually prints "
+             "(B5:schema_ahead_detected). Whatever you copy-pasted from the error works.",
     )
     why_parser.add_argument("--json", action="store_true")
 
@@ -19714,8 +19867,19 @@ def main(argv: list[str] | None = None) -> int:
                     # Same exit code as the full validate for the same defect (2 = ran fine and
                     # reported a real problem; 1 stays for a missing file or a broken toolchain).
                     print(f"npdev: {exc}", file=sys.stderr)
-                    _emit_json_error(args, str(exc), exit_code=2)
+                    _emit_json_error(args, str(exc), exit_code=2,
+                                     diagnostics=_print_structural_locations(exc, Path(args.path).expanduser()))
                     return 2
+                except CliError as exc:
+                    # a model that is not even JSON: say where, then report it the usual way
+                    located = npdev_locate.syntax_diagnostics(Path(args.path).expanduser())
+                    if not located:
+                        raise
+                    print(f"npdev: {exc}", file=sys.stderr)
+                    for diagnostic in located:
+                        print("\n".join(npdev_locate.format_location(diagnostic["location"])), file=sys.stderr)
+                    _emit_json_error(args, str(exc), exit_code=1, diagnostics=located)
+                    return 1
                 print("schema validation passed (semantic checks NOT run -- re-run without "
                       "--structural-only)")
                 return 0
@@ -20043,7 +20207,22 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
-def _emit_json_error(args: argparse.Namespace | None, message: str, exit_code: int = 1) -> None:
+def _print_structural_locations(exc: ModelSchemaInvalid, model: Path) -> list:
+    """`validate model --structural-only`: print file:line:column + snippet for each listed schema error
+    (stderr) and return them for the --json error object. Never raises."""
+    try:
+        located = npdev_locate.ajv_diagnostics(getattr(exc, "errors", [])[:5], model)
+    except Exception:
+        return []
+    for diagnostic in located:
+        if "location" in diagnostic:
+            print(f"\n  {diagnostic['path']}: {diagnostic['message']}", file=sys.stderr)
+            print("\n".join(npdev_locate.format_location(diagnostic["location"])), file=sys.stderr)
+    return located
+
+
+def _emit_json_error(args: argparse.Namespace | None, message: str, exit_code: int = 1,
+                     diagnostics: list | None = None) -> None:
     """When --json was requested, a FAILURE must still produce one parseable object on stdout.
 
     Found while diagnosing the Linux AppImage selftest's step 5/5 ("npdev setup: no JSON output").
@@ -20064,6 +20243,7 @@ def _emit_json_error(args: argparse.Namespace | None, message: str, exit_code: i
         "ok": False,
         "exitCode": exit_code,
         "error": {"message": message},
+        **({"diagnostics": diagnostics} if diagnostics else {}),
     }))
 
 

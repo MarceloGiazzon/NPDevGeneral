@@ -208,8 +208,24 @@ class WhatsAppChannelTest {
     void nonTextMessageGetsAPlainExplanation() {
         channel.handle(new WhatsAppChannel.Inbound(USER, "wamid.1", null, null));
 
-        assertEquals("I can only read text messages and photos.", sent.get(0).path("text").path("body").asText());
+        assertEquals("I can only read text messages, photos and locations.",
+                sent.get(0).path("text").path("body").asText());
         verify(links, never()).speakerFor(any(), any());
+    }
+
+    @Test
+    void aLocationPinReachesTheAssistantAsASentenceAndAReactionIsIgnored() {
+        String body = """
+                {"entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"%s"},"messages":[
+                  {"from":"%s","id":"wamid.r","type":"reaction","reaction":{"emoji":"x"}},
+                  {"from":"%s","id":"wamid.l","type":"location",
+                   "location":{"latitude":-23.55,"longitude":-46.63,"name":"Depot","address":"Rua A, 1"}}]}}]}]}
+                """.formatted(PHONE_ID, USER, USER);
+
+        List<WhatsAppChannel.Inbound> messages = channel.parse(body.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(List.of(new WhatsAppChannel.Inbound(USER, "wamid.l",
+                "I am sharing my location: latitude -23.55, longitude -46.63. Place: Depot, Rua A, 1", null)), messages);
     }
 
     /** P8 (G5): media id -> Graph media lookup -> authenticated download -> handlePhoto -> buttons. */

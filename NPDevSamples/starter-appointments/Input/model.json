@@ -1,0 +1,174 @@
+{
+  "$schema": "../../../NPDevContract/schemas/model.schema.json",
+  "namespace": "starter.appointments",
+  "dslVersion": "3.0.0",
+  "version": "1.0",
+  "metadata": {
+    "purpose": "Salon bookings: clients, services, stylists and appointments, with a diary dashboard. Also fits a small clinic."
+  },
+  "concepts": [
+    {
+      "name": "Client",
+      "fields": [
+        { "name": "name", "type": "string", "required": true, "unique": true },
+        { "name": "phone", "type": "string" },
+        { "name": "notes", "type": "string", "maxLength": 500 },
+        { "name": "bookings", "type": "integer", "default": 0 }
+      ],
+      "rollups": [{ "field": "bookings", "from": "Appointment", "via": "client", "fn": "count" }]
+    },
+    {
+      "name": "StaffMember",
+      "ui": { "label": "Stylist" },
+      "fields": [
+        { "name": "name", "type": "string", "required": true },
+        { "name": "speciality", "type": "enum", "required": true, "enumValues": ["Hair", "Nails", "Skin", "Massage"] },
+        { "name": "active", "type": "boolean", "default": true }
+      ]
+    },
+    {
+      "name": "Treatment",
+      "ui": { "label": "Service" },
+      "fields": [
+        { "name": "name", "type": "string", "required": true, "unique": true },
+        { "name": "category", "type": "enum", "required": true, "enumValues": ["Hair", "Nails", "Skin", "Massage"] },
+        { "name": "durationMinutes", "type": "integer", "required": true, "default": 30, "min": 5, "ui": { "label": "Minutes" } },
+        { "name": "price", "type": "decimal", "required": true, "precision": 8, "scale": 2, "min": 0 }
+      ]
+    },
+    {
+      "name": "Appointment",
+      "fields": [
+        { "name": "client", "type": "reference", "required": true, "reference": { "target": "Client", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "treatment", "type": "reference", "required": true, "ui": { "label": "Service" }, "reference": { "target": "Treatment", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "staffMember", "type": "reference", "required": true, "ui": { "label": "Stylist" }, "reference": { "target": "StaffMember", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "startsAt", "type": "datetime", "required": true },
+        { "name": "channel", "type": "enum", "required": true, "default": "Phone", "enumValues": ["Phone", "Online", "WalkIn"], "ui": { "label": "Booked by" } },
+        {
+          "name": "status",
+          "type": "enum",
+          "required": true,
+          "enumValues": [
+            { "value": "BOOKED", "label": "Booked" },
+            { "value": "CONFIRMED", "label": "Confirmed" },
+            { "value": "COMPLETED", "label": "Completed" },
+            { "value": "NO_SHOW", "label": "Did not come" },
+            { "value": "CANCELLED", "label": "Cancelled" }
+          ]
+        },
+        { "name": "price", "type": "decimal", "precision": 8, "scale": 2, "min": 0, "ui": { "label": "Price charged" } },
+        { "name": "notes", "type": "string", "maxLength": 500 }
+      ],
+      "invariants": [
+        { "name": "CompletedVisitNeedsPrice", "expr": "status != 'COMPLETED' || price != null" },
+        { "name": "OneClientPerStylistAndTime", "type": "unique", "fields": ["staffMember", "startsAt"] }
+      ],
+      "lifecycle": {
+        "statusField": "status",
+        "states": [
+          { "value": "BOOKED", "initial": true },
+          { "value": "CONFIRMED" },
+          { "value": "COMPLETED", "terminal": true },
+          { "value": "NO_SHOW", "terminal": true },
+          { "value": "CANCELLED", "terminal": true }
+        ],
+        "transitions": [
+          { "from": "BOOKED", "to": "CONFIRMED", "actionLabel": "Confirm" },
+          { "from": "CONFIRMED", "to": "COMPLETED", "actionLabel": "Complete visit" },
+          { "from": "CONFIRMED", "to": "NO_SHOW", "actionLabel": "Did not come" },
+          { "from": "BOOKED", "to": "CANCELLED", "actionLabel": "Cancel" },
+          { "from": "CONFIRMED", "to": "CANCELLED", "actionLabel": "Cancel" }
+        ]
+      }
+    }
+  ],
+  "roles": [
+    {
+      "name": "Manager",
+      "concepts": {
+        "Client": ["read", "create", "update", "delete"],
+        "StaffMember": ["read", "create", "update", "delete"],
+        "Treatment": ["read", "create", "update", "delete"],
+        "Appointment": ["read", "create", "update", "delete"]
+      }
+    },
+    {
+      "name": "Receptionist",
+      "concepts": {
+        "Client": ["read", "create", "update"],
+        "StaffMember": ["read"],
+        "Treatment": ["read"],
+        "Appointment": ["read", "create", "update"]
+      }
+    },
+    {
+      "name": "Stylist",
+      "concepts": {
+        "Client": ["read"],
+        "StaffMember": ["read"],
+        "Treatment": ["read"],
+        "Appointment": ["read", "update"]
+      }
+    }
+  ],
+  "queries": [
+    { "name": "UpcomingVisits", "concept": "Appointment", "where": "status in ['BOOKED', 'CONFIRMED']", "aggregates": [{ "name": "visits", "fn": "count" }] },
+    { "name": "CompletedRevenue", "concept": "Appointment", "where": "status == 'COMPLETED'", "aggregates": [{ "name": "revenue", "fn": "sum", "field": "price" }] },
+    { "name": "VisitsByStatus", "concept": "Appointment", "groupBy": ["status"], "aggregates": [{ "name": "visits", "fn": "count" }] },
+    { "name": "VisitsByChannel", "concept": "Appointment", "groupBy": ["channel"], "aggregates": [{ "name": "visits", "fn": "count" }] },
+    { "name": "VisitsByDay", "concept": "Appointment", "groupBy": [{ "field": "startsAt", "bucket": "day" }], "aggregates": [{ "name": "visits", "fn": "count" }] }
+  ],
+  "experiences": [
+    {
+      "name": "admin",
+      "admin": {
+        "pages": [
+          {
+            "name": "DiaryAtAGlance",
+            "default": true,
+            "regions": { "top": true, "left": { "enabled": true, "collapsible": true } },
+            "gadgets": [
+              { "name": "upcoming", "type": "kpi", "title": "Upcoming visits", "query": "UpcomingVisits", "y": "visits" },
+              { "name": "revenue", "type": "kpi", "title": "Taken from completed visits", "query": "CompletedRevenue", "y": "revenue" },
+              { "name": "byStatus", "type": "donut", "title": "Visits by status", "query": "VisitsByStatus", "x": "status", "y": "visits" },
+              { "name": "byChannel", "type": "bar", "title": "How clients book", "query": "VisitsByChannel", "x": "channel", "y": "visits" },
+              { "name": "byDay", "type": "line", "title": "Visits per day", "query": "VisitsByDay", "x": "startsAt", "y": "visits" }
+            ]
+          }
+        ],
+        "navigation": [
+          { "label": "Appointments", "target": "Appointment", "group": "Diary" },
+          { "label": "Clients", "target": "Client", "group": "Diary" },
+          { "label": "Services", "target": "Treatment", "group": "Salon" },
+          { "label": "Stylists", "target": "StaffMember", "group": "Salon" }
+        ]
+      }
+    }
+  ],
+  "seeds": [
+    { "concept": "StaffMember", "alias": "nina", "data": { "name": "Nina", "speciality": "Hair" } },
+    { "concept": "StaffMember", "alias": "omar", "data": { "name": "Omar", "speciality": "Skin" } },
+    { "concept": "StaffMember", "alias": "leah", "data": { "name": "Leah", "speciality": "Nails" } },
+    { "concept": "Treatment", "alias": "cut", "data": { "name": "Cut and finish", "category": "Hair", "durationMinutes": 45, "price": 38 } },
+    { "concept": "Treatment", "alias": "colour", "data": { "name": "Full colour", "category": "Hair", "durationMinutes": 120, "price": 95 } },
+    { "concept": "Treatment", "alias": "facial", "data": { "name": "Deep cleansing facial", "category": "Skin", "durationMinutes": 60, "price": 55 } },
+    { "concept": "Treatment", "alias": "manicure", "data": { "name": "Gel manicure", "category": "Nails", "durationMinutes": 45, "price": 30 } },
+    { "concept": "Treatment", "alias": "massage", "data": { "name": "Back and shoulder massage", "category": "Massage", "durationMinutes": 30, "price": 32 } },
+    { "concept": "Client", "alias": "priya", "data": { "name": "Priya K.", "phone": "(555) 010-1101", "notes": "Prefers mornings." } },
+    { "concept": "Client", "alias": "marcus", "data": { "name": "Marcus L.", "phone": "(555) 010-1102" } },
+    { "concept": "Client", "alias": "elena", "data": { "name": "Elena V.", "phone": "(555) 010-1103", "notes": "Allergic to latex gloves." } },
+    { "concept": "Client", "alias": "tom", "data": { "name": "Tom W.", "phone": "(555) 010-1104" } },
+    { "concept": "Client", "alias": "grace", "data": { "name": "Grace O.", "phone": "(555) 010-1105" } },
+    { "concept": "Client", "alias": "ivan", "data": { "name": "Ivan P.", "phone": "(555) 010-1106" } },
+    { "concept": "Appointment", "data": { "client": "$ref:priya", "treatment": "$ref:cut", "staffMember": "$ref:nina", "startsAt": "2026-12-18T13:00:00Z", "channel": "Phone", "status": "COMPLETED", "price": 38 } },
+    { "concept": "Appointment", "data": { "client": "$ref:elena", "treatment": "$ref:facial", "staffMember": "$ref:omar", "startsAt": "2026-12-19T14:00:00Z", "channel": "Online", "status": "COMPLETED", "price": 55 } },
+    { "concept": "Appointment", "data": { "client": "$ref:marcus", "treatment": "$ref:massage", "staffMember": "$ref:omar", "startsAt": "2026-12-19T17:00:00Z", "channel": "WalkIn", "status": "NO_SHOW" } },
+    { "concept": "Appointment", "data": { "client": "$ref:grace", "treatment": "$ref:manicure", "staffMember": "$ref:leah", "startsAt": "2026-12-22T16:00:00Z", "channel": "Online", "status": "COMPLETED", "price": 30 } },
+    { "concept": "Appointment", "data": { "client": "$ref:tom", "treatment": "$ref:cut", "staffMember": "$ref:nina", "startsAt": "2027-01-04T13:30:00Z", "channel": "Phone", "status": "CONFIRMED" } },
+    { "concept": "Appointment", "data": { "client": "$ref:priya", "treatment": "$ref:colour", "staffMember": "$ref:nina", "startsAt": "2027-01-04T16:30:00Z", "channel": "Online", "status": "BOOKED" } },
+    { "concept": "Appointment", "data": { "client": "$ref:elena", "treatment": "$ref:manicure", "staffMember": "$ref:leah", "startsAt": "2027-01-05T14:00:00Z", "channel": "Online", "status": "CONFIRMED" } },
+    { "concept": "Appointment", "data": { "client": "$ref:ivan", "treatment": "$ref:massage", "staffMember": "$ref:omar", "startsAt": "2027-01-05T18:00:00Z", "channel": "Phone", "status": "BOOKED" } },
+    { "concept": "Appointment", "data": { "client": "$ref:marcus", "treatment": "$ref:facial", "staffMember": "$ref:omar", "startsAt": "2027-01-06T13:00:00Z", "channel": "WalkIn", "status": "BOOKED" } },
+    { "concept": "Appointment", "data": { "client": "$ref:grace", "treatment": "$ref:cut", "staffMember": "$ref:nina", "startsAt": "2027-01-06T17:30:00Z", "channel": "Phone", "status": "CANCELLED", "notes": "Client will call back." } }
+  ]
+}

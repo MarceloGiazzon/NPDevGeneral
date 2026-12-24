@@ -207,6 +207,44 @@ class ClassifierCommandTest(unittest.TestCase):
                          "cannot translate for the Gradle fallback")
 
 
+@unittest.skipUnless(os.name == "nt", "cmd.exe only reads .bat arguments on Windows")
+class UnsafePathTest(unittest.TestCase):
+    """A folder named `x&calc&y` must never reach cmd.exe: unquoted, `&` there means "and now run this"."""
+
+    def _validate(self, folder: str) -> list[str]:
+        seen: list[list[str]] = []
+
+        def captured(command, **_kwargs):
+            seen.append([str(part) for part in command])
+            return MagicMock(returncode=1, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory(prefix="npdev-unsafe-") as temp:
+            model = Path(temp) / folder / "model.json"
+            model.parent.mkdir()
+            model.write_text("{}", encoding="utf-8")
+            with patch.object(npdev_cli, "_ai_tools_command", return_value=None), \
+                    patch.object(npdev_cli, "_run_captured", side_effect=captured), \
+                    patch.object(npdev_cli, "java_launcher", return_value="java"), \
+                    self.assertRaises(npdev_cli.CliError):
+                npdev_cli.run_validate_semantic(model, None)
+        return seen[0]
+
+    def test_the_validator_never_hands_such_a_path_to_cmd(self):
+        for folder in ("x&calc&y", "a^b", "%COMSPEC%"):
+            command = self._validate(folder)
+            self.assertNotIn("cmd.exe", command, command)
+            self.assertEqual(command[0], "java")
+            self.assertIn("org.gradle.wrapper.GradleWrapperMain", command)
+            self.assertTrue(any(folder in part for part in command), "the path still arrives, as one argument")
+
+    def test_an_ordinary_path_keeps_the_wrapper_script(self):
+        self.assertEqual(self._validate("orders")[:2], ["cmd.exe", "/c"])
+
+    def test_without_java_it_refuses_instead_of_using_cmd(self):
+        with patch.object(npdev_cli, "java_launcher", return_value=None), self.assertRaises(npdev_cli.CliError):
+            npdev_cli._gradle_command(Path("repo/gradlew.bat"), ["-PmodelPath=x&calc&y/model.json"])
+
+
 class ImportToolsJarTest(unittest.TestCase):
     """`npdev import` has no Gradle task to fall back to, so a missing jar is built once, then used."""
 

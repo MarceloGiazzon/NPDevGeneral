@@ -162,12 +162,18 @@ public final class InMemoryPersistenceCapabilityAdapter
 
     @Override
     public Object findById(TenantScope scope, Object concept, Object id) {
+        if (conceptStore != null) {
+            return findInStore(scope.tenantId(), concept, id);
+        }
         Object found = findById(concept, id);
         return visibleTo(scope, found) ? found : null;
     }
 
     @Override
     public Object query(TenantScope scope, Object concept, Object criteria) {
+        if (conceptStore != null) {
+            return queryStore(scope.tenantId(), concept, criteria);
+        }
         Object rows = query(concept, criteria);
         if (!(rows instanceof List<?> list)) {
             return rows;
@@ -183,6 +189,9 @@ public final class InMemoryPersistenceCapabilityAdapter
 
     @Override
     public Object delete(TenantScope scope, Object concept, Object id) {
+        if (conceptStore != null) {
+            return deleteFromStore(scope.tenantId(), concept, id);
+        }
         // Read first: deleting a row the caller cannot see must report "nothing deleted" rather than
         // deleting it, and must not disclose that it exists.
         if (!visibleTo(scope, findById(concept, id))) {
@@ -193,6 +202,10 @@ public final class InMemoryPersistenceCapabilityAdapter
 
     @Override
     public Object exists(TenantScope scope, Object concept, Object field, Object value) {
+        // As in SQL, NULL equals nothing; a flow's optional value can be null, which Map.of would refuse.
+        if (value == null) {
+            return false;
+        }
         Object rows = query(scope, concept, Map.of(Objects.toString(field, ""), value));
         return rows instanceof List<?> list && !list.isEmpty();
     }
@@ -219,27 +232,33 @@ public final class InMemoryPersistenceCapabilityAdapter
 
     @Override
     public Object findById(Object concept, Object id) {
+        if (conceptStore != null) {
+            return findInStore("default", concept, id);
+        }
         if (id == null) {
             return null;
         }
-        Map<Object, Map<String, Object>> conceptStore = storeByConcept.get(normalizeConcept(concept));
-        if (conceptStore == null) {
+        Map<Object, Map<String, Object>> byId = storeByConcept.get(normalizeConcept(concept));
+        if (byId == null) {
             return null;
         }
-        Map<String, Object> record = conceptStore.get(id);
+        Map<String, Object> record = byId.get(id);
         return record == null ? null : immutableRecord(record);
     }
 
     @Override
     public Object query(Object concept, Object criteria) {
-        Map<Object, Map<String, Object>> conceptStore = storeByConcept.get(normalizeConcept(concept));
-        if (conceptStore == null) {
+        if (conceptStore != null) {
+            return queryStore("default", concept, criteria);
+        }
+        Map<Object, Map<String, Object>> byId = storeByConcept.get(normalizeConcept(concept));
+        if (byId == null) {
             return List.of();
         }
 
         Map<String, Object> criteriaMap = criteriaMap(criteria);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> record : conceptStore.values()) {
+        for (Map<String, Object> record : byId.values()) {
             if (matchesCriteria(record, criteriaMap)) {
                 out.add(immutableRecord(record));
             }
@@ -252,21 +271,40 @@ public final class InMemoryPersistenceCapabilityAdapter
         if (id == null) {
             return false;
         }
-        Map<Object, Map<String, Object>> conceptStore = storeByConcept.get(normalizeConcept(concept));
-        if (conceptStore == null) {
+        if (conceptStore != null) {
+            return deleteFromStore("default", concept, id);
+        }
+        Map<Object, Map<String, Object>> byId = storeByConcept.get(normalizeConcept(concept));
+        if (byId == null) {
             return false;
         }
-        return conceptStore.remove(id) != null;
+        return byId.remove(id) != null;
+    }
+
+    /** With a ConceptStore the rows live there (see {@link #save}), so a delete goes there too, upkeep included. */
+    private boolean deleteFromStore(String tenantId, Object concept, Object id) {
+        if (id == null) {
+            return false;
+        }
+        String conceptKey = normalizeConcept(concept);
+        if (conceptStore.findById(tenantId, conceptKey, String.valueOf(id)).isEmpty()) {
+            return false;
+        }
+        conceptStore.deleteById(tenantId, conceptKey, String.valueOf(id));
+        return true;
     }
 
     @Override
     public Object exists(Object concept, Object field, Object value) {
-        Map<Object, Map<String, Object>> conceptStore = storeByConcept.get(normalizeConcept(concept));
-        if (conceptStore == null) {
+        if (conceptStore != null) {
+            return exists(TenantScope.of("default"), concept, field, value);
+        }
+        Map<Object, Map<String, Object>> byId = storeByConcept.get(normalizeConcept(concept));
+        if (byId == null) {
             return false;
         }
         String fieldName = Objects.toString(field, "");
-        for (Map<String, Object> record : conceptStore.values()) {
+        for (Map<String, Object> record : byId.values()) {
             Object candidate = record.get(fieldName);
             if (Objects.equals(candidate, value)) {
                 return true;
@@ -279,6 +317,40 @@ public final class InMemoryPersistenceCapabilityAdapter
     public Object unique(Object concept, Object field, Object value) {
         boolean exists = (Boolean) exists(concept, field, value);
         return !exists;
+    }
+
+    /** With a ConceptStore the rows live there (see {@link #save}), so reads go there too, in one tenant only. */
+    private Object findInStore(String tenantId, Object concept, Object id) {
+        if (id == null) {
+            return null;
+        }
+        return conceptStore.findById(tenantId, normalizeConcept(concept), String.valueOf(id))
+                .map(InMemoryPersistenceCapabilityAdapter::rowOf)
+                .orElse(null);
+    }
+
+    private List<Map<String, Object>> queryStore(String tenantId, Object concept, Object criteria) {
+        Map<String, Object> wanted = new LinkedHashMap<>(criteriaMap(criteria));
+        // The store is already read in one tenant, and a row the CRUD API wrote carries no tenant entry to match the
+        // criterion the kernel stamps.
+        wanted.keySet().removeIf(name -> "tenantId".equalsIgnoreCase(name) || "tenant_id".equalsIgnoreCase(name));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (ConceptRecord record : conceptStore.findAll(tenantId, normalizeConcept(concept))) {
+            Map<String, Object> row = rowOf(record);
+            if (matchesCriteria(row, wanted)) {
+                out.add(row);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static Map<String, Object> rowOf(ConceptRecord record) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        if (record.data() != null) {
+            row.putAll(record.data());
+        }
+        row.putIfAbsent("id", record.id());
+        return immutableRecord(row);
     }
 
     private static String tenantOf(Map<String, Object> record) {

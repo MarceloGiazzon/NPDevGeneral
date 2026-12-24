@@ -1389,6 +1389,45 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         }
     }
 
+    /**
+     * npdev-store-listdeleted: the tenant's soft-deleted rows, newest deletion first -- {@link #findAllCapped} with the
+     * opposite deletion filter. Same LIMIT push-down ({@code maxRows + 1} to see truncation). Empty for a concept that
+     * is not soft-delete.
+     */
+    @Override
+    public ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) {
+        ConceptShape shape = shape(conceptName);
+        if (!shape.softDelete() || maxRows < 0) {
+            return new ConceptListSlice<>(List.of(), false);
+        }
+        Connection connection = openConnection();
+        try {
+            String sql = dialect.paginated("SELECT " + selectListSql(connection, shape) + " FROM " + sqlId(shape.tableName())
+                    + " WHERE tenant_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, "
+                    + sqlId(shape.idColumn()) + " ").stripTrailing();
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                int nextIndex = 1;
+                bindObject(statement, nextIndex++, tenantId);
+                for (int pageValue : dialect.limitOffset().values(maxRows + 1, 0)) {
+                    statement.setInt(nextIndex++, pageValue);
+                }
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    List<ConceptRecord> out = new ArrayList<>();
+                    while (resultSet.next()) {
+                        out.add(toRecord(shape, tenantId, resultSet));
+                    }
+                    boolean truncated = out.size() > maxRows;
+                    List<ConceptRecord> bounded = truncated ? List.copyOf(out.subList(0, maxRows)) : List.copyOf(out);
+                    return new ConceptListSlice<>(bounded, truncated);
+                }
+            }
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Failed listing deleted concept " + conceptName + " from JDBC store", exception);
+        } finally {
+            releaseConnection(connection);
+        }
+    }
+
     /** R5.4: "" for a non-soft-delete concept (identical SQL to before this feature existed) --
      *  appended, unparameterized, to every read method's {@code WHERE} clause. No bind parameter
      *  needed (a literal predicate, not a value), so string concatenation here carries no injection

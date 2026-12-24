@@ -33,6 +33,15 @@ class DefaultTenantTest {
         assertEquals("acme", DefaultTenant.orDefault("acme"));
     }
 
+    /** A case variant of a tenant is that tenant: two rows apart, one role lookup, would be a takeover. */
+    @Test
+    void aTenantIdIsOneTenantWhateverItsLetterCase() {
+        assertEquals("dev", DefaultTenant.orDefault("Dev"));
+        assertEquals("acme", DefaultTenant.orDefault(" ACME "));
+        new DefaultTenant("AcmeCorp");
+        assertEquals("acmecorp", DefaultTenant.id());
+    }
+
     @Test
     void aBlankPropertyFallsBackToDev() {
         new DefaultTenant(" ");

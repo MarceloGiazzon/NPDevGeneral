@@ -51,7 +51,8 @@
     "ExperienceController",
     "ExperienceEvalController",
     "LiveController",
-    "ModelMapController"
+    "ModelMapController",
+    "AppUsersController"
   ],
   "deferredControllers": [
   ],

@@ -8,6 +8,8 @@ Stdlib-only (unittest + unittest.mock), matching this repo's convention for CLI-
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -232,6 +234,144 @@ class ValidateJsonSchemaSelfHealTest(unittest.TestCase):
                 npdev_cli.validate_json_schema(schema, instance)
 
             self.assertEqual(len(install_calls), 1, "a corrupted ajv install must trigger exactly one npm install")
+
+
+REPO = Path(__file__).resolve().parents[2]
+_VALIDATOR = Path("scripts") / "quality" / "json-schema-validator"
+_VALID_MODEL = {
+    "dslVersion": "3.0.0",
+    "namespace": "demo",
+    "version": "1.0.0",
+    "concepts": [{"name": "Task", "fields": [{"name": "id", "type": "uuid", "id": True},
+                                             {"name": "title", "type": "string"}]}],
+}
+_INVALID_MODEL = {
+    "dslVersion": "3.0.0",
+    "namespace": "demo",
+    "concepts": [{"name": "Task", "fields": [{"name": "id", "type": "uuid", "id": True},
+                                             {"name": "title", "type": "no-such-type", "nmae": "x"},
+                                             {"type": "string"}]}],
+}
+
+
+class StructuralOnlyWithoutNodePackagesTest(unittest.TestCase):
+    """`validate model --structural-only` on a clone whose ajv packages are not installed: answered by the
+    dependency-free validator, with nothing run and nothing written into the clone."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        self.clone = self.work / "clone"
+        schema = self.clone / "NPDevContract" / "schemas" / "model.schema.json"
+        schema.parent.mkdir(parents=True)
+        schema.write_bytes((REPO / "NPDevContract" / "schemas" / "model.schema.json").read_bytes())
+        wrapper = self.clone / _VALIDATOR / "validate-json-schema.mjs"
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_text("// stub\n", encoding="utf-8")
+
+    def run_cli(self, model: dict, *extra: str) -> tuple[int, str, str]:
+        path = self.work / "model.json"
+        path.write_text(json.dumps(model, indent=2), encoding="utf-8")
+        before = sorted(self.clone.rglob("*"))
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(npdev_cli, "repo_root", return_value=self.clone), \
+             patch.object(subprocess, "run", side_effect=AssertionError("neither npm nor node may be started")), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = npdev_cli.main(["validate", "model", str(path), "--structural-only", *extra])
+        self.assertEqual(before, sorted(self.clone.rglob("*")), "nothing is written into the clone")
+        return code, out.getvalue(), err.getvalue()
+
+    def with_a_pack(self, model: dict) -> dict:
+        pack = self.work / "packs" / "p" / "pack.json"
+        pack.parent.mkdir(parents=True, exist_ok=True)
+        pack.write_text(json.dumps({"dslVersion": "3.0.0", "pack": "p", "version": "1.0.0", "namespace": "demo.p",
+                                    "functions": [{"name": "areaBand", "returns": "integer", "body": "1"}]}),
+                        encoding="utf-8")
+        return {**model, "packs": [{"$ref": "packs/p/pack.json"}]}
+
+    def test_the_name_composition_gives_a_pack_member_is_not_an_error(self):
+        code, out, err = self.run_cli(self.with_a_pack(_VALID_MODEL))  # composed as p::areaBand
+        self.assertEqual(code, 0, err)
+
+    def test_a_real_error_in_a_composed_model_is_still_reported_alone(self):
+        code, _, err = self.run_cli(self.with_a_pack(_INVALID_MODEL))
+        self.assertEqual(code, 2, err)
+        self.assertIn("must NOT have additional properties", err)
+        self.assertNotIn("must match pattern", err)
+
+    def test_a_valid_model_passes_with_the_usual_line_and_exit_0(self):
+        code, out, err = self.run_cli(_VALID_MODEL)
+        self.assertEqual(code, 0, err)
+        self.assertIn("schema validation passed (semantic checks NOT run", out)
+
+    def test_an_invalid_model_exits_2_with_the_same_report_shape(self):
+        code, out, err = self.run_cli(_INVALID_MODEL, "--json")
+        self.assertEqual(code, 2, err)
+        self.assertIn("npdev: canonical model schema validation failed: / required: must have required property "
+                      "'version'", err)
+        self.assertIn("/concepts/0/fields/1 additionalProperties: must NOT have additional properties", err)
+        self.assertIn("(allowed: 'string', 'uuid'", err)
+        report = json.loads(out)
+        self.assertEqual((report["ok"], report["exitCode"]), (False, 2))
+        found = {d["code"]: d for d in report["diagnostics"]}
+        self.assertEqual({"json_schema_required", "json_schema_enum", "json_schema_additionalproperties"}, set(found))
+        extra_key = found["json_schema_additionalproperties"]
+        self.assertEqual(extra_key["message"], "must NOT have additional properties: 'nmae'")
+        self.assertEqual(extra_key["location"]["file"], "model.json")
+        self.assertIn('"nmae"', extra_key["location"]["snippet"])
+
+    def test_missing_node_uses_the_fallback_even_when_the_packages_are_there(self):
+        _install_validator_deps(self.clone / _VALIDATOR / "node_modules")
+        with patch.object(npdev_cli.shutil, "which", return_value=None):
+            code, out, err = self.run_cli(_VALID_MODEL)
+        self.assertEqual(code, 0, err)
+
+    def test_installed_packages_and_node_still_mean_ajv(self):
+        _install_validator_deps(self.clone / _VALIDATOR / "node_modules")
+        with patch.object(npdev_cli.shutil, "which", return_value="node"):
+            self.assertTrue(npdev_cli._node_validator_installed(self.clone))
+
+    def test_schema_steps_are_taken_out_of_instance_paths(self):
+        for raw, expected in (("/allOf[0]", "/"), ("/concepts/0/allOf[1]/name", "/concepts/0/name"),
+                              ("/concepts/0/key<name>", "/concepts/0"), ("/a/0", "/a/0"), ("/", "/")):
+            got = npdev_cli._as_ajv_error({"path": raw, "keyword": "minLength", "message": "m"})
+            self.assertEqual(got["path"], expected, raw)
+
+    def test_the_fallback_understands_every_keyword_of_the_model_schema(self):
+        import npdev_jsonschema
+
+        def keywords(node):
+            if isinstance(node, list):
+                for item in node:
+                    yield from keywords(item)
+            if not isinstance(node, dict):
+                return
+            for key, value in node.items():
+                yield key
+                if key in ("properties", "patternProperties", "$defs"):
+                    for sub in value.values():
+                        yield from keywords(sub)
+                elif key not in ("enum", "const", "default", "examples", "required"):
+                    yield from keywords(value)
+
+        schema = json.loads((REPO / "NPDevContract" / "schemas" / "model.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(), set(keywords(schema)) - npdev_jsonschema.SUPPORTED)
+
+    @unittest.skipUnless(npdev_cli._node_validator_installed(REPO), "the ajv validator is not installed here")
+    def test_every_fallback_error_is_one_ajv_reports_word_for_word(self):
+        import npdev_jsonschema
+        schema = REPO / "NPDevContract" / "schemas" / "model.schema.json"
+        instance = self.work / "invalid.json"
+        instance.write_text(json.dumps(_INVALID_MODEL), encoding="utf-8")
+        with self.assertRaises(npdev_cli.ModelSchemaInvalid) as ctx:
+            npdev_cli.validate_json_schema(schema, instance)
+        ajv = [(e["path"], e["keyword"], e["message"], e["params"]) for e in ctx.exception.errors]
+        ours = [npdev_cli._as_ajv_error(e) for e in
+                npdev_jsonschema.validate(json.loads(schema.read_text(encoding="utf-8")), _INVALID_MODEL)]
+        self.assertEqual(len(ours), 4, ours)
+        for error in ours:
+            self.assertIn((error["path"], error["keyword"], error["message"], error["params"]), ajv)
 
 
 if __name__ == "__main__":

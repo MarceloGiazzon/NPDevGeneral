@@ -7,7 +7,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledEnumOption;
 import com.npdev.dsl.v1.compiled.CompiledField;
+import com.npdev.dsl.v1.compiled.CompiledFileMetadata;
 import com.npdev.dsl.v1.compiled.CompiledFlow;
+import com.npdev.dsl.v1.compiled.FieldWidgetDefaults;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledProperty;
 import com.npdev.dsl.v1.compiled.CompiledQuery;
@@ -17,6 +19,7 @@ import com.npdev.generator.templates.TemplateEngine;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -233,9 +236,37 @@ public final class ExperienceEmitter extends AbstractEmitter {
                     }
                 }
                 addReferenceMeta(meta, model, field);
+                addInputMeta(meta, concept, field);
                 return;
             }
         }
+    }
+
+    /**
+     * What a form control needs on a phone: for a file field the upload route and what it accepts (the client resizes a
+     * photo to fit), and a declared email/tel/url widget so the right keyboard opens.
+     */
+    private static void addInputMeta(ObjectNode meta, CompiledConcept concept, CompiledField field) {
+        String widget = field.getUi() == null ? null : FieldWidgetDefaults.normalize(field.getUi().getWidget());
+        if (FieldWidgetDefaults.EMAIL.equals(widget) || FieldWidgetDefaults.TEL.equals(widget) || FieldWidgetDefaults.URL.equals(widget)) {
+            meta.put("widget", widget);
+        }
+        if (!"file".equalsIgnoreCase(field.getDslType())) {
+            return;
+        }
+        meta.put("upload", "/api/files/" + pathSegment(concept.getName()) + "/" + pathSegment(field.getName()));
+        CompiledFileMetadata file = field.getFile();
+        if (file != null && !file.contentTypes().isEmpty()) {
+            ArrayNode types = meta.putArray("contentTypes");
+            file.contentTypes().forEach(types::add);
+        }
+        if (file != null && file.maxSizeBytes() != null) {
+            meta.put("maxSizeBytes", file.maxSizeBytes());
+        }
+    }
+
+    private static String pathSegment(String name) {
+        return URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     /**

@@ -69,7 +69,7 @@
     },
     // Page-level features (UI-5 global search): app.js calls impl.init(appCtx) ONCE after
     // NPDevShell.mount, with appCtx = { manifest, visibleConcepts(), fetchJson, headers,
-    // openDetails(conceptName, record) }.
+    // openDetails(conceptName, record), trackModalRoot(element, open) -- makes the page behind it inert }.
     _globals: [],
     registerGlobal: function (name, impl) {
       if (!name || !impl || typeof impl.init !== "function") {

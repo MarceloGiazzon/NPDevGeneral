@@ -83,6 +83,35 @@ class JdbcBusinessConceptStoreFindDeletedTest {
     }
 
     @Test
+    void theTrashListHoldsOnlyThatTenantsDeletedRowsAndSaysWhenItIsCut() {
+        String live = UUID.randomUUID().toString();
+        String first = UUID.randomUUID().toString();
+        String second = UUID.randomUUID().toString();
+        String foreign = UUID.randomUUID().toString();
+        store.save(new ConceptRecord(SOFT, live, TENANT_A, Map.of("code", "LIVE")));
+        store.save(new ConceptRecord(SOFT, first, TENANT_A, Map.of("code", "ONE")));
+        store.save(new ConceptRecord(SOFT, second, TENANT_A, Map.of("code", "TWO")));
+        store.save(new ConceptRecord(SOFT, foreign, TENANT_B, Map.of("code", "OTHER")));
+        store.deleteById(TENANT_A, SOFT, first);
+        store.deleteById(TENANT_A, SOFT, second);
+        store.deleteById(TENANT_B, SOFT, foreign);
+
+        var all = store.findDeletedCapped(TENANT_A, SOFT, 10);
+        assertEquals(List.of("ONE", "TWO"), all.records().stream()
+                .map(record -> String.valueOf(record.data().get("code"))).sorted().toList());
+        assertTrue(!all.truncated(), "both fit");
+
+        var cut = store.findDeletedCapped(TENANT_A, SOFT, 1);
+        assertEquals(1, cut.records().size());
+        assertTrue(cut.truncated(), "a second deleted row exists");
+
+        String hard = UUID.randomUUID().toString();
+        store.save(new ConceptRecord(HARD, hard, TENANT_A, Map.of("sku", "W-4")));
+        store.deleteById(TENANT_A, HARD, hard);
+        assertTrue(store.findDeletedCapped(TENANT_A, HARD, 10).records().isEmpty());
+    }
+
+    @Test
     void aMissingOrMalformedIdIsEmptyNeverADriverError() {
         assertTrue(store.findDeletedById(TENANT_A, SOFT, UUID.randomUUID().toString()).isEmpty());
         assertTrue(store.findDeletedById(TENANT_A, SOFT, "not-a-uuid").isEmpty());

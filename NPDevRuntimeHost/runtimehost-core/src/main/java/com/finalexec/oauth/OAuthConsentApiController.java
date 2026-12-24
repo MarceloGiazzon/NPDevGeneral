@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * SURF-8/9: the API behind {@code /oauth-consent.html} and the "Connected apps" list
@@ -45,15 +46,17 @@ public class OAuthConsentApiController {
     private final OAuthEphemeralStore ephemeral;
     private final OAuthServerController.Audit audit;
     private final CallerResolver callers;
+    private final OAuthServerController.AccessTokenMinter minter;
 
     public OAuthConsentApiController(OAuthServerController.Settings settings, OAuthStore store,
                                      OAuthEphemeralStore ephemeral, OAuthServerController.Audit audit,
-                                     CallerResolver callers) {
+                                     CallerResolver callers, OAuthServerController.AccessTokenMinter minter) {
         this.settings = settings;
         this.store = store;
         this.ephemeral = ephemeral;
         this.audit = audit;
         this.callers = callers;
+        this.minter = minter;
     }
 
     private static String who(Caller c) {
@@ -91,12 +94,16 @@ public class OAuthConsentApiController {
         if (!"allow".equals(decision) && !"deny".equals(decision)) {
             return ResponseEntity.badRequest().body(Map.of("error", "decision must be allow or deny"));
         }
-        Optional<OAuthEphemeralStore.PendingConsent> taken = ephemeral.takeConsent(consentId, who(caller.get()));
+        Caller c = caller.get();
+        // Read before the consent is consumed, so an unreadable database leaves it usable. A caller who is not
+        // an active user has no version: -1 is never current, so the code is refused at the exchange.
+        int grantVersion = "allow".equals(decision)
+                ? minter.tokenVersion(c.tenantId(), c.username()).orElse(-1) : -1;
+        Optional<OAuthEphemeralStore.PendingConsent> taken = ephemeral.takeConsent(consentId, who(c));
         if (taken.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
         OAuthEphemeralStore.PendingConsent p = taken.get();
-        Caller c = caller.get();
         if ("deny".equals(decision)) {
             audit.record("oauth.consent.denied", c.tenantId(), c.username(), Map.of("clientId", p.clientId()));
             return noStore(Map.of("redirectTo",
@@ -105,7 +112,7 @@ public class OAuthConsentApiController {
         String code = Pkce.randomToken();
         ephemeral.putCode(new OAuthEphemeralStore.AuthCode(code, p.clientId(), p.redirectUri(), p.codeChallenge(),
                 c.tenantId(), c.username(), p.scope(), p.resource(),
-                ephemeral.now().plus(OAuthEphemeralStore.CODE_TTL)));
+                ephemeral.now().plus(OAuthEphemeralStore.CODE_TTL), grantVersion));
         audit.record("oauth.consent.granted", c.tenantId(), c.username(), Map.of("clientId", p.clientId()));
         return noStore(Map.of("redirectTo",
                 OAuthServerController.withParams(p.redirectUri(), Map.of("code", code), p.state())));
@@ -119,8 +126,10 @@ public class OAuthConsentApiController {
             return ResponseEntity.notFound().build();
         }
         Instant now = ephemeral.now();
-        List<Map<String, Object>> items = store.connectionsOf(caller.get().tenantId(), caller.get().username(), now)
-                .stream().map(cc -> {
+        OptionalInt version = minter.tokenVersion(caller.get().tenantId(), caller.get().username());
+        List<OAuthStore.ClientConnection> live = version.isEmpty() ? List.of()
+                : store.connectionsOf(caller.get().tenantId(), caller.get().username(), version.getAsInt(), now);
+        List<Map<String, Object>> items = live.stream().map(cc -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("clientId", cc.clientId());
                     m.put("clientName", cc.clientName());

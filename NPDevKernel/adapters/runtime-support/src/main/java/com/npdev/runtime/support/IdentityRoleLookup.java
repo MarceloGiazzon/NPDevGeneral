@@ -1,6 +1,9 @@
 package com.npdev.runtime.support;
 
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
+import com.npdev.kernel.ExecutionContext;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -17,9 +20,8 @@ import java.util.logging.Logger;
  * <p>Shared so that BOTH context-resolution paths apply identity-backed roles uniformly: the
  * RuntimeHost {@code IdentityAwareContextResolver} (admin / business-UI controllers) and
  * {@link GeneratedCrudRuntimeSupport}'s own per-request context (generated business CRUD permission
- * checks). Returns an empty set -- meaning "no identity backing, keep the caller's claim-roles" --
- * when the actor is unknown, the user is inactive, the tenant doesn't match, or the identity tables
- * are absent ({@code internal.tables=false}). Never throws.</p>
+ * checks). See {@link #rolesFor} for the difference between "no identity row" (keep the caller's
+ * claim-roles) and "a user with no role" (the claim-roles are gone).</p>
  *
  * <p>REG-177: table names are now caller-supplied (an {@link IdentityPackTableNames}, resolved ONCE
  * by each caller from its own already-available {@code CompiledModel}) instead of hardcoded literals
@@ -33,13 +35,20 @@ public final class IdentityRoleLookup {
 
     private static final Logger LOG = Logger.getLogger(IdentityRoleLookup.class.getName());
 
+    /**
+     * The role every authenticated principal has at least ({@code ExecutionContext}'s own default). What
+     * {@link #rolesFor} answers for a known user with nothing assigned, so that no caller mistakes "no role" for
+     * "no identity row" and keeps the roles written inside the token.
+     */
+    public static final String BASELINE_ROLE = "USER";
+
+    // LEFT JOIN: a user with no role must still come back, or it cannot be told from "no such user".
     private static final String ROLE_QUERY_TEMPLATE = """
-            SELECT r.name
+            SELECT u.active, r.name
             FROM %s u
-            JOIN %s ur ON ur.user_id = u.id
-            JOIN %s r ON r.id = ur.role_id
-            WHERE u.username = ? AND u.tenant_id = ? AND u.active = TRUE
-              AND ur.tenant_id = ? AND r.tenant_id = ?
+            LEFT JOIN %s ur ON ur.user_id = u.id AND ur.tenant_id = ?
+            LEFT JOIN %s r ON r.id = ur.role_id AND r.tenant_id = ?
+            WHERE u.username = ? AND u.tenant_id = ?
             """;
 
     private static final String TOKEN_VERSION_QUERY_TEMPLATE = """
@@ -47,6 +56,16 @@ public final class IdentityRoleLookup {
             """;
 
     private IdentityRoleLookup() {
+    }
+
+    /**
+     * True for the platform role. {@code SUPERUSER} opens every tenant's ControlPanel and belongs to a platform API
+     * key only, never to an identity-pack row: a tenant ADMIN can write those rows (create-user, the role endpoints,
+     * the identity concepts' own API), so a row with that name must grant nothing. Same normalisation as
+     * {@code ExecutionContext.hasRole}.
+     */
+    public static boolean isPlatformRole(String role) {
+        return role != null && "SUPERUSER".equals(role.trim().toUpperCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -75,7 +94,7 @@ public final class IdentityRoleLookup {
         if (dataSource == null || tables == null || actorId == null || actorId.isBlank()) {
             return java.util.OptionalInt.of(0);
         }
-        String tenant = tenantId == null || tenantId.isBlank() ? "default" : tenantId;
+        String tenant = tenantKey(tenantId);
         String query = TOKEN_VERSION_QUERY_TEMPLATE.formatted(tables.usersTable());
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(query)) {
@@ -115,7 +134,17 @@ public final class IdentityRoleLookup {
 
     private static boolean isSchemaMismatch(SQLException exception) {
         String state = exception.getSQLState();
-        return state != null && state.startsWith("42");
+        if (state == null) {
+            return false;
+        }
+        // SQL Server does not use class 42 for these two: 208 invalid object name, 207 invalid column name.
+        return state.startsWith("42")
+                || state.startsWith("S0") && (exception.getErrorCode() == 208 || exception.getErrorCode() == 207);
+    }
+
+    /** The canonical tenant key every {@code ExecutionContext} applies (REG-25), so both callers agree. */
+    private static String tenantKey(String tenantId) {
+        return ExecutionContext.of(tenantId, null).tenantId();
     }
 
     /** REG-23: config property (JVM system property, bridged from Spring by RuntimeHost at boot) — an
@@ -179,8 +208,7 @@ public final class IdentityRoleLookup {
     /** Evicts one session's cached verdict on THIS node, so a revoke made here shows at once here
      *  (other nodes converge within {@value #SESSION_CACHE_MILLIS} ms). */
     public static void forgetSession(String tenantId, String sessionId) {
-        String tenant = tenantId == null || tenantId.isBlank() ? "default" : tenantId;
-        SESSION_VERDICTS.remove(tenant + "|" + sessionId);
+        SESSION_VERDICTS.remove(tenantKey(tenantId) + "|" + sessionId);
     }
 
     /** For tests: forget every cached verdict. */
@@ -204,7 +232,7 @@ public final class IdentityRoleLookup {
         if (sid.isEmpty()) {
             return false;
         }
-        String tenant = tenantId == null || tenantId.isBlank() ? "default" : tenantId;
+        String tenant = tenantKey(tenantId);
         String key = tenant + "|" + sid;
         long now = System.currentTimeMillis();
         SessionVerdict cached = SESSION_VERDICTS.get(key);
@@ -266,30 +294,56 @@ public final class IdentityRoleLookup {
         }
     }
 
+    /**
+     * The roles an identity user holds right now. Callers depend on the difference between the two answers:
+     * <ul>
+     *   <li><b>Empty</b>: there is no identity row to speak of (no actor, no DataSource, no such user in this
+     *       tenant, or the identity tables are absent or older than the query). The caller keeps the roles its own
+     *       credential carries (API keys, agent and OAuth tokens, apps without the identity pack).</li>
+     *   <li><b>Not empty</b>: the user exists and what is stored is authoritative. A user with nothing assigned,
+     *       or a deactivated one, has {@link #BASELINE_ROLE} only, whatever the token still says.</li>
+     * </ul>
+     *
+     * @throws ResponseStatusException 503 when a transient database fault leaves it unknown which of the two
+     *         applies (SEC-15: an unknown answer is never replaced by the token's roles)
+     */
     public static Set<String> rolesFor(DataSource dataSource, IdentityPackTableNames tables, String tenantId, String actorId) {
         if (dataSource == null || tables == null || actorId == null || actorId.isBlank()) {
             return Set.of();
         }
-        String tenant = tenantId == null || tenantId.isBlank() ? "default" : tenantId;
+        String tenant = tenantKey(tenantId);
         String query = ROLE_QUERY_TEMPLATE.formatted(tables.usersTable(), tables.userRolesTable(), tables.rolesTable());
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(query)) {
-            statement.setString(1, actorId);
+            statement.setString(1, tenant);
             statement.setString(2, tenant);
-            statement.setString(3, tenant);
+            statement.setString(3, actorId);
             statement.setString(4, tenant);
             try (ResultSet resultSet = statement.executeQuery()) {
+                boolean known = false;
                 Set<String> roles = new LinkedHashSet<>();
                 while (resultSet.next()) {
-                    String role = resultSet.getString(1);
-                    if (role != null && !role.isBlank()) {
+                    known = true;
+                    boolean active = resultSet.getBoolean(1);
+                    String role = resultSet.getString(2);
+                    if (active && role != null && !role.isBlank() && !isPlatformRole(role)) {
                         roles.add(role.trim());
                     }
+                }
+                if (known && roles.isEmpty()) {
+                    roles.add(BASELINE_ROLE);
                 }
                 return roles;
             }
         } catch (SQLException exception) {
-            return Set.of();
+            if (isSchemaMismatch(exception)) {
+                LOG.fine("identity roles unavailable (schema): " + exception.getMessage());
+                return Set.of();
+            }
+            LOG.warning("role lookup failed (SQLState " + exception.getSQLState() + ") -- roles unknown, so the "
+                    + "request is REFUSED for tenant='" + tenantId + "', actor='" + actorId + "': "
+                    + exception.getMessage());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "roles_unavailable");
         }
     }
 }

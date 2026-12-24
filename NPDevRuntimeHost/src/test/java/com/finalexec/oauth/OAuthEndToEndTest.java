@@ -163,7 +163,7 @@ class OAuthEndToEndTest {
         mvc = MockMvcBuilders.standaloneSetup(
                         new OAuthMetadataController(settings, baseUrl),
                         new OAuthServerController(settings, store, ephemeral, minter, recorder, baseUrl),
-                        new OAuthConsentApiController(settings, store, ephemeral, recorder, callers),
+                        new OAuthConsentApiController(settings, store, ephemeral, recorder, callers, minter),
                         new McpStub())
                 .addFilters(filter).build();
 
@@ -339,6 +339,23 @@ class OAuthEndToEndTest {
         MvcResult result = token("grant_type", "refresh_token", "refresh_token", refresh, "client_id", clientId);
         assertEquals(400, result.getResponse().getStatus());
         assertEquals("invalid_grant", json(result).get("error").asText());
+    }
+
+    @Test
+    void endingTheUsersSessionsDisconnectsTheAppAndAPendingCode() throws Exception {
+        String clientId = registerClient();
+        String refresh = exchange(clientId, allow(authorize(clientId))).get("refresh_token").asText();
+        String pending = allow(authorize(clientId));
+        // What "Sign out everywhere", a password change and a password reset all do.
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("UPDATE t_users SET token_version = 4 WHERE username = 'ana'");
+        }
+
+        MvcResult code = token("grant_type", "authorization_code", "code", pending, "client_id", clientId,
+                "redirect_uri", CLAUDE, "code_verifier", VERIFIER);
+        assertEquals("invalid_grant", json(code).path("error").asText(), code.getResponse().getContentAsString());
+        MvcResult after = token("grant_type", "refresh_token", "refresh_token", refresh, "client_id", clientId);
+        assertEquals("invalid_grant", json(after).path("error").asText(), after.getResponse().getContentAsString());
     }
 
     @Test

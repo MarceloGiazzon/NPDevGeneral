@@ -1,0 +1,139 @@
+package com.npdev.kernel.i18n;
+
+import com.npdev.dsl.v1.compiled.CompiledConcept;
+import com.npdev.dsl.v1.compiled.CompiledEnumOption;
+import com.npdev.dsl.v1.compiled.CompiledField;
+import com.npdev.dsl.v1.compiled.CompiledSettings;
+import com.npdev.dsl.v1.compiled.DisplayLabels;
+import com.npdev.dsl.v1.compiled.PlatformStrings;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * The sentence a person reads when a rule refuses a write: the fields by their labels, in their language, never the
+ * expression. The expression and the code stay in the refusal's details for tools. The texts are
+ * {@link PlatformStrings} ids ({@code server.rule.*}), English and Portuguese.
+ */
+public final class RuleRefusalText {
+
+    private static final Pattern NOT_A_FIELD = Pattern.compile("'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\"|\\$[A-Za-z_][\\w.]*");
+    private static final Pattern PATH = Pattern.compile("[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*");
+    private static final Set<String> RECORD_PREFIXES = Set.of("payload", "record", "input", "entity", "this", "state", "self");
+
+    private RuleRefusalText() {
+    }
+
+    /** The concept's own fields {@code expression} reads, in the order it names them. */
+    public static List<String> fieldsNamedBy(CompiledConcept concept, String expression) {
+        if (concept == null || expression == null) {
+            return List.of();
+        }
+        Set<String> found = new LinkedHashSet<>();
+        Matcher paths = PATH.matcher(NOT_A_FIELD.matcher(expression).replaceAll(" "));
+        while (paths.find()) {
+            String[] segments = paths.group().split("\\.");
+            // "address.city" reads the field "address"; "record.quantity" reads "quantity".
+            String name = segments.length > 1 && RECORD_PREFIXES.contains(segments[0]) ? segments[1] : segments[0];
+            CompiledField field = field(concept, name);
+            if (field != null && !field.isId()) {
+                found.add(field.getName());
+            }
+        }
+        return new ArrayList<>(found);
+    }
+
+    /** A rule refused the values. */
+    public static String refused(CompiledSettings settings, CompiledConcept concept, Collection<String> fields, String locale) {
+        String language = language(settings, locale);
+        return fields == null || fields.isEmpty()
+                ? text(language, "server.rule.refused")
+                : text(language, "server.rule.refusedFields").replace("{fields}", labels(concept, fields, language));
+    }
+
+    /** A rule refused a change of status. */
+    public static String changeRefused(CompiledSettings settings, CompiledConcept concept, String statusField,
+                                       String from, String to, Collection<String> fields, String locale) {
+        String language = language(settings, locale);
+        boolean named = fields != null && !fields.isEmpty();
+        String sentence = text(language, named ? "server.rule.changeFields" : "server.rule.change")
+                .replace("{from}", option(concept, statusField, from, language))
+                .replace("{to}", option(concept, statusField, to, language));
+        return named ? sentence.replace("{fields}", labels(concept, fields, language)) : sentence;
+    }
+
+    /** The change of status is not this person's to make. */
+    public static String notAllowed(CompiledSettings settings, CompiledConcept concept, String statusField,
+                                    String from, String to, String locale) {
+        String language = language(settings, locale);
+        return text(language, "server.rule.notAllowed")
+                .replace("{from}", option(concept, statusField, from, language))
+                .replace("{to}", option(concept, statusField, to, language));
+    }
+
+    /** The change of status needs values that are still empty. */
+    public static String needs(CompiledSettings settings, CompiledConcept concept, String statusField,
+                               String to, Collection<String> fields, String locale) {
+        String language = language(settings, locale);
+        return text(language, "server.rule.needs")
+                .replace("{to}", option(concept, statusField, to, language))
+                .replace("{fields}", labels(concept, fields, language));
+    }
+
+    /** The asked-for locale, else the app's own, else English. */
+    private static String language(CompiledSettings settings, String locale) {
+        if (locale != null && !locale.isBlank()) {
+            return locale.trim();
+        }
+        String declared = settings == null ? null : settings.getLocale();
+        return declared == null || declared.isBlank() ? "en" : declared.trim();
+    }
+
+    private static String text(String language, String id) {
+        return PlatformStrings.localeDefaults(language).getOrDefault(id, PlatformStrings.DEFAULTS.get(id));
+    }
+
+    private static String labels(CompiledConcept concept, Collection<String> fields, String language) {
+        List<String> labels = new ArrayList<>();
+        for (String name : fields) {
+            CompiledField field = concept == null ? null : field(concept, name);
+            String label = null;
+            if (field != null && field.getUi() != null) {
+                String declared = field.getUi().getLabel();
+                label = LabelResolver.resolve(declared == null || declared.isBlank() ? null : declared,
+                        field.getUi().getLabelLocales(), language);
+            }
+            labels.add(label == null || label.isBlank() ? DisplayLabels.humanize(name) : label);
+        }
+        return String.join(", ", labels);
+    }
+
+    private static String option(CompiledConcept concept, String statusField, String value, String language) {
+        CompiledField field = concept == null || statusField == null ? null : field(concept, statusField);
+        if (field != null && value != null) {
+            for (CompiledEnumOption option : field.getEnumOptions()) {
+                if (option != null && value.equalsIgnoreCase(option.getValue())) {
+                    String declared = option.getLabel() == null || option.getLabel().isBlank() ? value : option.getLabel();
+                    return LabelResolver.resolve(declared, option.getLabelLocales(), language);
+                }
+            }
+        }
+        return value == null ? "" : value;
+    }
+
+    private static CompiledField field(CompiledConcept concept, String name) {
+        String wanted = name.toLowerCase(Locale.ROOT);
+        for (CompiledField field : concept.getFields()) {
+            if (field != null && field.getName() != null && field.getName().toLowerCase(Locale.ROOT).equals(wanted)) {
+                return field;
+            }
+        }
+        return null;
+    }
+}

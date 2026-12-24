@@ -413,8 +413,8 @@
       "tier": "T1",
       "maxStaleness": "1-wave",
       "invokedBy": "scripts/quality/run-behavior-probes.ps1",
-      "run": ["pwsh", "-NoProfile", "-File", "scripts/quality/run-behavior-probes.ps1", "-SampleId", "signature-x509-proof", "-SeedSecretsFrom", "<directory holding signature/certificate.pfx, certificate.pass and trust/*.crt, OUTSIDE the repo>"],
-      "description": "REG-384: generate + boot NPDevSamples/signature-x509-proof (a signature capability bound to the signature-x509 adapter) with a throw-away TEST certificate staged into <App>/secrets by -SeedSecretsFrom, and prove through the real runtime that a tiny PDF is signed INTO the file (PAdES) and verifies, a text is signed (CAdES) and verifies, and each refusal (unsigned PDF, edited signer, changed text, an already signed PDF, no document) is paired with the same call accepted. The certificate is NOT ICP-Brasil and the level reported is ADVANCED. Needs a test PKI the operator makes first (openssl or the Bouncy Castle test generator); without -SeedSecretsFrom the app boots but every sign call is refused SIGNATURE_KEY_UNAVAILABLE.",
+      "run": ["pwsh", "-NoProfile", "-File", "scripts/quality/run-behavior-probes.ps1", "-SampleId", "signature-x509-proof"],
+      "description": "REG-384: generate + boot NPDevSamples/signature-x509-proof (a signature capability bound to the signature-x509 adapter) with a throw-away TEST certificate staged into <App>/secrets, and prove through the real runtime that a tiny PDF is signed INTO the file (PAdES) and verifies, a text is signed (CAdES) and verifies, and each refusal (unsigned PDF, edited signer, changed text, an already signed PDF, no document) is paired with the same call accepted. The certificate is NOT ICP-Brasil and the level reported is ADVANCED. The runner makes that test PKI itself under the run's evidence folder; -SeedSecretsFrom <directory> (kept outside the repo) uses one of yours instead.",
       "level": "standard",
       "protects": "correctness",
       "triggers": [

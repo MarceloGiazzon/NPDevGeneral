@@ -117,36 +117,41 @@ public final class AgentLinkService {
 
     /** @return a user-facing sentence: success, or why it failed. Throws only on a database fault. */
     public String completeLink(String provider, String subject, String code) {
+        ChatStrings strings = ChatStrings.forModel(modelHolder.get()); // the chat user reads this (app's language)
         String subjectKey = provider + ":" + subject;
         if (isLockedOut(subjectKey)) {
-            return "Too many wrong codes. Wait a few minutes and create a new one on the Connect page.";
+            return strings.t("chat.link.tooManyCodes",
+                    "Too many wrong codes. Wait a few minutes and create a new one on the Connect page.");
         }
         LinkCode entry = code == null ? null : codesByCode.get(code.trim().toUpperCase(java.util.Locale.ROOT));
         if (entry == null || !entry.liveNow()) {
             recordBadAttempt(subjectKey);
-            return "This code was already used or has expired. Create a new one on the Connect page.";
+            return strings.t("chat.link.codeExpired",
+                    "This code was already used or has expired. Create a new one on the Connect page.");
         }
         ExternalIdentityStore.Tables tables = ExternalIdentityStore.Tables.resolve(modelHolder.get());
         if (tables == null) {
-            return "This app has no identity pack composed; account linking is unavailable.";
+            return strings.t("chat.link.noIdentity", "This app has no identity pack composed; account linking is unavailable.");
         }
         Optional<String> userId = store().findUserIdByUsername(tables, entry.username, entry.tenantId);
         if (userId.isEmpty()) {
-            return "Your account could not be resolved. Create a new code on the Connect page.";
+            return strings.t("chat.link.accountUnresolved", "Your account could not be resolved. Create a new code on the Connect page.");
         }
         Optional<String> existingOwner = store().findLinkOwner(tables, provider, subject);
         if (existingOwner.isPresent() && !existingOwner.get().equals(userId.get())) {
-            return "This " + provider + " account is already connected to another user. Send /unlink first.";
+            return strings.t("chat.link.otherUser",
+                    "This {provider} account is already connected to another user. Send /unlink first.",
+                    "provider", "whatsapp".equals(provider) ? "WhatsApp" : "Telegram");
         }
         entry.used = true;
         if (existingOwner.isPresent()) {
-            return "Connected! You are " + entry.username + ".";
+            return strings.t("chat.link.connected", "Connected! You are {user}.", "user", entry.username);
         }
         boolean inserted = store().insertLink(tables, userId.get(), provider, subject, entry.tenantId);
         if (!inserted) {
-            return "Could not connect right now. Try again in a moment.";
+            return strings.t("chat.link.failed", "Could not connect right now. Try again in a moment.");
         }
-        return "Connected! You are " + entry.username + ".";
+        return strings.t("chat.link.connected", "Connected! You are {user}.", "user", entry.username);
     }
 
     public boolean unlink(String provider, String subject) {

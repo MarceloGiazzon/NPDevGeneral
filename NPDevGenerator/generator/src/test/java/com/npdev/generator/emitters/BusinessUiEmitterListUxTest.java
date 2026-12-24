@@ -98,10 +98,19 @@ public class BusinessUiEmitterListUxTest {
         assertTrue(js.contains("tr.classList.add(\"clickable-row\")"));
         // A click that expands a shortened UUID cell is not "open the row" (browser proof 2026-12-08).
         assertTrue(js.contains("closest(\"button, a, input, label, select, textarea, .cell-uuid\")"));
-        assertTrue(js.contains("th.tabIndex = 0;"));
+        // A sortable header is a real button (keyboard and screen reader behaviour come with it); aria-sort stays on the cell.
+        assertTrue(js.contains("const sortButton = button(field.label || field.name, \"sort-header\""));
+        assertTrue(js.contains("th.appendChild(sortButton);"));
         assertTrue(js.contains("\"aria-sort\""));
-        assertTrue(js.contains("event.key === \"Enter\" || event.key === \" \""));
         assertTrue(js.contains("sort-indicator"));
+    }
+
+    @Test
+    void rowActionsAreNamedAfterTheirRow() throws Exception {
+        String js = emitAppJs();
+        assertTrue(js.contains("platformString(\"app.row.viewNamed\", \"View {label}\", { label: rowLabel })"));
+        assertTrue(js.contains("platformString(\"app.row.editNamed\", \"Edit {label}\", { label: rowLabel })"));
+        assertTrue(js.contains("platformString(\"app.row.deleteNamed\", \"Delete {label}\", { label: rowLabel })"));
     }
 
     @Test

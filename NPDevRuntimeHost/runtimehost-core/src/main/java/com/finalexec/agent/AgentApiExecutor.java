@@ -156,6 +156,20 @@ public final class AgentApiExecutor {
         };
     }
 
+    /** GET one of this app's own paths as {@code credentials} (the chat confirmations read record names). */
+    public Outcome getJson(String path, Credentials credentials) {
+        try {
+            HttpResponse<String> response = http.send(get(base() + path, credentials),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return new Outcome(response.statusCode(), response.body());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return new Outcome(502, "");
+        } catch (Exception failed) {
+            return new Outcome(502, "");
+        }
+    }
+
     /** P8: POST a JSON body to one of this app's own paths (e.g. an aggregate procedure invoke or a
      *  concept create) as {@code credentials}. {@code idempotent} adds a fresh X-Idempotency-Key. */
     public Outcome postJson(String path, Map<String, Object> body, Credentials credentials, boolean idempotent) {

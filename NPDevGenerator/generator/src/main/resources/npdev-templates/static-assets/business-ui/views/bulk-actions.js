@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("bulkActions", function (host) {
     const {
-      buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields
+      buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields
     } = host;
 
     // ---------------------------------------------------------------------------------------------
@@ -147,14 +147,25 @@
     async function runBulkDelete(concept, panel) {
       const ids = selectedRecordIds(panel).slice();
       if (!ids.length) { return; }
-      if (!window.confirm(NPDevI18n.t("panels.bulk.confirmDelete", "Delete {count} selected {concept} record(s)? This cannot be undone.", { count: ids.length, concept: concept.displayName }))) {
+      // A soft-delete concept can be brought back, so its question must not say it cannot.
+      const counted = { count: ids.length, concept: concept.displayName };
+      const confirmed = concept.softDelete
+        ? window.confirm(NPDevI18n.t("panels.bulk.confirmDeleteRecoverable", "Delete {count} selected {concept} record(s)? You can restore them from Trash.", counted))
+        : window.confirm(NPDevI18n.t("panels.bulk.confirmDelete", "Delete {count} selected {concept} record(s)? This cannot be undone.", counted));
+      if (!confirmed) {
         return;
       }
       try {
         const response = await postConceptBatch(concept, "delete", ids);
         clearSelection(panel);
         showBatchResultsModal(concept, "delete", response);
-        notify(NPDevI18n.t("panels.bulk.notifyDeleted", "Deleted {succeeded} of {count} selected record(s).", { succeeded: response.succeeded || 0, count: ids.length }),(response.failed || 0) > 0);
+        const message = NPDevI18n.t("panels.bulk.notifyDeleted", "Deleted {succeeded} of {count} selected record(s).", { succeeded: response.succeeded || 0, count: ids.length });
+        const deletedIds = (Array.isArray(response.results) ? response.results : []).filter(function (row) { return row.ok; }).map(function (row) { return row.id; });
+        if (concept.softDelete && deletedIds.length) {
+          offerUndoDelete(concept, deletedIds, message);
+        } else {
+          notify(message, (response.failed || 0) > 0);
+        }
         if ((response.succeeded || 0) > 0) {
           await reloadAfterMutation(concept);
         } else {

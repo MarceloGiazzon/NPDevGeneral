@@ -4,12 +4,48 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- Security: a tenant administrator could create a user with the `superuser` role and so reach the platform's ControlPanel. That role is now refused, and an identity-table row with that name grants nothing.
+- Security: a tenant administrator could create, disable or enable any workspace and change its persistence mode. Those four operations now need the Super User key.
+- Security: in a sign-in app on H2 or PostgreSQL, an anonymous caller could bootstrap `Dev` next to `dev` and sign in with the real administrator's roles. Tenant ids are now lower case everywhere.
+- Security: an anonymous caller could create a new tenant and become its administrator through `bootstrap-admin`, which now serves the home tenant only.
+- Security: "Resend invitation" gave an administrator the password link of any account, including another administrator's. It is now only for someone who has not signed in.
+- Security: an API path written with encoded characters or `;parameters` (`/%61pi/…`) skipped the sign-in filters and reached the app as an anonymous caller. The filters now read the path the app routes.
+- Security: an older invitation or password-reset link kept working after the person had chosen a password. Setting a password now closes every open link of that account.
+- Security: an API key or a ControlPanel user operation naming a tenant with capitals stored or looked it up apart from the lower-case tenant; the tenant's administrator could not list or revoke that key.
+- A deactivated person's browser can still open the sign-in page.
+- Records of soft-delete concepts can be brought back: "Undo" right after a delete, and a Trash view with Restore. A soft delete no longer destroys the record's files.
+- Apps with sign-in have a Users screen (`/users.html`) for the workspace administrator: roles, last sign-in, invite, deactivate, reset two-step sign-in, sign out everywhere.
+- Accessibility in the Business UI: row buttons name their record, form errors get a focusable summary, column headers sort from the keyboard, content behind a dialog is inert.
+- Phones: photo fields offer the camera and shrink large photos before upload; role-experience forms upload photo and file fields; e-mail, phone and web fields open the right keyboard.
+- Telegram and WhatsApp: confirmations are readable, in the app's language, and say what they do not show; a location pin is passed to the assistant; other message types get a polite answer.
+- `npdev validate` shows file, line, column and a caret for each problem; `npdev why <code>` explains 22 validator codes. MCP `npdev_validate` no longer fails on auto-fixable models.
+- Claude Code plugin: from a clone, `/plugin marketplace add <clone>` then `/plugin install npdev@npdev`; authoring skills, the MCP tools and a `model.json` check after each edit.
+- `npdev dev` prints numbered stage lines with the time each took.
+- Three starter apps for `npdev init --from`: `starter-field-service`, `starter-appointments`, `starter-shop` (demo data, roles, lifecycle, dashboard, a "what to try first" guide). `npdev init --list` shows them first.
+- Manager 0.13.63: a new app gets a "Start it now" button; messages name the screens as the menu does.
 - Seed, import, procedure and flow writes apply the same field rules as the REST API (length, pattern, check digits, range, precision, enum, date formats); a value a rule refuses answers 422.
 - CSV import reads a Windows-1252 file (what Excel writes by default in Portuguese) and says so in the dialog.
+- The two contributor graph pages pass an accessibility check (contrast, headings, keyboard use, no sideways scroll), which now gates their publication.
 - A failed "load sample data" message is translated like other server messages.
 - `NPDEV_LANG=en` wins over a Portuguese machine locale in the hosting guides.
 - The refusal of the old `procedures` key names the flow step that replaces each procedure step.
 - Workspace layout: the sample apps and solution apps live under `Definitions`, beside the app definitions and the pack workshop.
+- Generated apps: the side menu stays on dashboard pages that declare no `regions`; a list reopened from the menu reads the server again; dashboard charts show enum labels; dashboard drill-down controls are named by their visible text; global search keeps Tab inside the dialog; an error summary link reaches file and picker fields.
+- Role grants and removals, account creation and invitations made by a workspace administrator are in the audit log, and the last administrator can no longer be removed through the role API.
+- A refused rule or guard reads as a plain sentence naming the fields, in English or Portuguese; the expression is in the response's `expression` field.
+- Flow writes (create, update, save, delete) now recompute rollups and announce the change, on JDBC and in memory.
+- A flow's delete is limited to the flow's own tenant.
+- `npdev validate model --structural-only` (MCP `npdev_validate_structural`) no longer rejects a model composed from packs for the `pack::member` names composition creates.
+- Generated `docker-compose.yml`: a redeploy now runs the new jar (the old volume over `/app` kept serving the first one).
+- Generated `docker-compose.yml`: `docker compose up` no longer fails when `NPDEV_SUPER_USER_KEY` is unset; only the observability profile needs it.
+- Generated apps serve `/actuator/prometheus` (Super User key required); it answered 404, so the observability profile collected nothing.
+- `npdev host deploy --ssh` waits for the new version to become healthy and, when it does not, puts the previous image back, keeps the new version's log and exits 1. `NPDEV_DEPLOY_HEALTH_TIMEOUT` changes the 300 s wait.
+- `npdev validate model --structural-only` (MCP `npdev_validate_structural`) no longer runs `npm install` in the repository; without the Node packages it uses the built-in validator.
+- Security: a flow could read or overwrite another tenant's record through its persistence operations. They are now limited to the flow's tenant.
+- Security: "Sign out everywhere", deactivation and a password change now disconnect OAuth-connected apps; in `apikey` mode a deactivated person's API key is refused.
+- Security: `npdev validate model` and `canonicalize` no longer pass a path with shell characters to `cmd.exe`.
+- Redeploying a generated app with Docker Compose now runs the new version; it kept running the first one.
+- With in-memory storage, a flow's `findById`, `query`, `exists` and `unique` found nothing; they now read the stored records.
 
 ## [beta1.21] - 2026-12-22
 

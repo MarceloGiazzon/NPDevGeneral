@@ -1,5 +1,6 @@
 package com.finalexec.publicread;
 
+import com.npdev.kernel.ports.RequestPaths;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
@@ -22,7 +23,7 @@ public final class PublicReadPaths {
         if (!"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method)) {
             return false;
         }
-        String uri = request.getRequestURI();
+        String uri = RequestPaths.routed(request.getRequestURI(), request.getContextPath());
         return uri != null && (uri.startsWith("/api/public/") || uri.equals("/api/public")
                 || uri.startsWith("/api/v1/public/") || uri.equals("/api/v1/public"));
     }

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-diagnostic-location-and-why",
+  "type": "recipe",
+  "title": "Reading a validation error: `location` (file, line, column) and `npdev why <code>`",
+  "body": "`npdev validate model` (and MCP `npdev_validate`) adds `location {file, line, column, snippet}` to a diagnostic whose path can be traced back to a source file, including `$ref` fragments, context modules and packs. `precision: \"enclosing\"` means it points at the containing element. No location means it could not be proven (for example a diagnostic about the whole model, or a remote pack): use `path`. `--human` prints the line with a caret.\n\n`npdev why <code>` (MCP: `npdev_search_fix` with the bare code) gives the meaning, the fix and a minimal wrong and fixed model for 22 validator codes, such as `json_schema_required`, `unknown_reference_target`, `invalid_id_field_count`, `missing_access_rule`; the first diagnostic of such a code carries `why`. Other codes have no explanation yet: rely on `suggestedFix`.",
+  "keywords": ["npdev why", "line number", "location", "snippet", "validation error", "diagnostic", "explain code", "npdev_validate", "npdev_search_fix"],
+  "appliesTo": ["model-authoring", "cli", "mcp"],
+  "sourceRefs": [
+    "NPDevCli/npdev_locate.py",
+    "NPDevCli/npdev_why.py",
+    "NPDevCli/validator-code-explanations.json"
+  ],
+  "status": "active"
+}

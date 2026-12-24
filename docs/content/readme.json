@@ -49,6 +49,16 @@
     },
     {
       "level": 2,
+      "title": "Use it from Claude Code",
+      "blocks": [
+        {
+          "type": "prose",
+          "text": "\nFrom a clone of this repository, inside Claude Code:\n\n    /plugin marketplace add <path to your NPDev clone>\n    /plugin install npdev@npdev\n\nThen say what you need, for example \"build me an app for a vet clinic\". The plugin brings the\nauthoring skill, the MCP tools and a check of `model.json` after each edit. On Linux and macOS set the\nPython option to `python3` with `/plugin configure npdev@npdev`.\n\n---\n"
+        }
+      ]
+    },
+    {
+      "level": 2,
       "title": "See it run",
       "blocks": [
         {

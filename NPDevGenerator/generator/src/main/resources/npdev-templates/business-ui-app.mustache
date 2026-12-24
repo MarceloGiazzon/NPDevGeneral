@@ -365,16 +365,22 @@
   // third non-auto-dismissing kind -- a toast reporting a flow still running must stay put until
   // resolveToast() below morphs it into success/error, exactly the async counterpart of "don't
   // vanish while the user still needs it."
-  function toast(message, kind) {
+  // An "Undo" toast stays long enough to read and click, and stops counting while the pointer or focus is on it;
+  // the Trash view does the same job with no time limit.
+  const UNDO_TOAST_TIMEOUT_MS = 20000;
+
+  // `action` (optional): {label, ariaLabel, onClick} -- one button inside the toast (Undo after a delete).
+  function toast(message, kind, action) {
     const copy = text(message).trim();
     if (!copy) {
       return null;
     }
     // The same message twice (a retried save, two loads failing alike) replaces the old toast instead of
-    // stacking a third and fourth copy (beta review 2026-12-08).
-    Array.prototype.forEach.call(el.toastHost.querySelectorAll(".toast.is-" + (kind || "info")), function (old) {
+    // stacking a third and fourth copy (beta review 2026-12-08). An Undo toast is never replaced that way:
+    // two rows with the same name are two deletes, each with its own Undo.
+    Array.prototype.forEach.call(action ? [] : el.toastHost.querySelectorAll(".toast.is-" + (kind || "info")), function (old) {
       const oldBody = old.querySelector(".toast-message");
-      if (oldBody && oldBody.textContent === copy) { dismissToast(old); }
+      if (oldBody && oldBody.textContent === copy && !old.querySelector(".toast-action")) { dismissToast(old); }
     });
     const node = document.createElement("div");
     node.className = "toast is-" + (kind || "info");
@@ -383,14 +389,44 @@
     body.className = "toast-message";
     body.textContent = copy;
     node.appendChild(body);
+    if (action) {
+      const act = button(action.label, "toast-action", function () {
+        dismissToast(node);
+        action.onClick();
+      });
+      if (action.ariaLabel) { act.setAttribute("aria-label", action.ariaLabel); }
+      node.appendChild(act);
+    }
     const dismiss = button("×", "toast-close", function () { dismissToast(node); });
     dismiss.setAttribute("aria-label", platformString("app.toast.dismiss", "Dismiss"));
     node.appendChild(dismiss);
     el.toastHost.appendChild(node);
-    if (kind !== "error" && kind !== "pending") {
+    if (action) {
+      dismissWhenUnused(node, UNDO_TOAST_TIMEOUT_MS);
+    } else if (kind !== "error" && kind !== "pending") {
       node.dataset.autoDismiss = String(setTimeout(function () { dismissToast(node); }, TOAST_TIMEOUT_MS));
     }
     return node;
+  }
+
+  function dismissWhenUnused(node, timeoutMs) {
+    function stop() {
+      if (node.dataset.autoDismiss) {
+        clearTimeout(Number(node.dataset.autoDismiss));
+        delete node.dataset.autoDismiss;
+      }
+    }
+    function start() {
+      stop();
+      if (node.parentNode) {
+        node.dataset.autoDismiss = String(setTimeout(function () { dismissToast(node); }, timeoutMs));
+      }
+    }
+    node.addEventListener("mouseenter", stop);
+    node.addEventListener("mouseleave", start);
+    node.addEventListener("focusin", stop);
+    node.addEventListener("focusout", start);
+    start();
   }
 
   function dismissToast(node) {
@@ -1858,7 +1894,18 @@
     }
     committedHash = current;
     const route = parseHashRoute(current);
-    activateTarget(resolveHashTarget(current), route.where);
+    const target = resolveHashTarget(current);
+    activateTarget(target, route.where);
+    // a drill-down's filter has already fetched
+    if (!route.where) { reloadOnVisit(target); }
+  }
+
+  // A list reached from the menu (or back / forward) shows today's rows, not the ones fetched when the page loaded:
+  // shipping an order, a flow or another person may have changed them since. Page, sort and filters stay.
+  function reloadOnVisit(target) {
+    if (!target || visibleConcepts().indexOf(target) < 0) { return; }
+    const panel = panelState(target);
+    if (!panel.loading && panel.countKnown) { loadPanel(target); }
   }
 
   window.addEventListener("hashchange", handleHashChange);
@@ -1971,6 +2018,10 @@
       panel.page = 0;
       loadPanel(concept);
     }));
+    // Deleted rows of a softDelete concept: shown only to someone who may delete (and so restore) here.
+    if (concept.softDelete && conceptAllows(concept, "delete")) {
+      actions.appendChild(button(platformString("app.toolbar.trash", "Trash"), "", function () { openTrash(concept); }));
+    }
     // R7.3: a real <button>, not an <a href>, because the CSV is now built client-side (see
     // exportPanelCsv) by walking the SAME list request the grid just made -- so the export can never
     // drift from whatever filter/sort state is currently on screen.
@@ -2653,25 +2704,18 @@
     headRow.appendChild(selectAllTh);
     fields.forEach(function (field) {
       const th = document.createElement("th");
-      th.textContent = field.label || field.name;
       if (NUMERIC_FIELD_TYPES.indexOf(field.type) >= 0 && !isReferenceField(field)) {
         th.setAttribute("data-numeric", "");
       }
-      if (field.sortable) {
+      if (!field.sortable) {
+        th.textContent = field.label || field.name;
+      } else {
         th.className = "sortable";
-        // Keyboard + screen-reader contract for a sortable header: focusable, Enter/Space sorts,
-        // aria-sort says which way (or "none"), and the arrow lives in its own aria-hidden span.
-        th.tabIndex = 0;
+        // A sortable header is a real button (Enter/Space and the screen reader's button mode come with it);
+        // aria-sort on the header cell says which way (or "none"), and the arrow lives in its own aria-hidden span.
         const sorted = panel.sort === field.name;
         th.setAttribute("aria-sort", sorted ? (panel.direction === "desc" ? "descending" : "ascending") : "none");
-        if (sorted) {
-          const indicator = document.createElement("span");
-          indicator.className = "sort-indicator";
-          indicator.setAttribute("aria-hidden", "true");
-          indicator.appendChild(npIcon(panel.direction === "desc" ? "down" : "up"));
-          th.appendChild(indicator);
-        }
-        const applySort = function () {
+        const sortButton = button(field.label || field.name, "sort-header", function () {
           if (panel.sort === field.name) {
             panel.direction = panel.direction === "asc" ? "desc" : "asc";
           } else {
@@ -2679,15 +2723,20 @@
             panel.direction = "asc";
           }
           panel.page = 0;
+          // Sorting rebuilds the grid: put focus back on this header's new button.
+          rememberPagerFocus("__sort." + field.name, concept);
           loadPanel(concept);
-        };
-        th.addEventListener("click", applySort);
-        th.addEventListener("keydown", function (event) {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            applySort();
-          }
         });
+        sortButton.dataset.filterKey = "__sort." + field.name;
+        sortButton.dataset.filterScope = concept.conceptName;
+        if (sorted) {
+          const indicator = document.createElement("span");
+          indicator.className = "sort-indicator";
+          indicator.setAttribute("aria-hidden", "true");
+          indicator.appendChild(npIcon(panel.direction === "desc" ? "down" : "up"));
+          sortButton.appendChild(indicator);
+        }
+        th.appendChild(sortButton);
       }
       appendExtensionBadge(th, field.extensionSource);
       headRow.appendChild(th);
@@ -2721,7 +2770,9 @@
         selectTd.className = "bulk-select-col";
         const rowBox = document.createElement("input");
         rowBox.type = "checkbox";
-        rowBox.setAttribute("aria-label", platformString("app.table.selectRow", "Select row"));
+        // Every row's controls are named after the row, so a screen reader can tell twenty "Edit" buttons apart.
+        const rowLabel = recordDisplayLabel(concept, record);
+        rowBox.setAttribute("aria-label", platformString("app.table.selectRowNamed", "Select {label}", { label: rowLabel }));
         rowBox.checked = isRowSelected(panel, recordId);
         rowBox.addEventListener("change", function () {
           toggleRowSelected(panel, recordId, rowBox.checked);
@@ -2749,11 +2800,19 @@
         });
         const td = document.createElement("td");
         td.className = "row-actions";
-        td.appendChild(iconButton(platformString("app.row.view", "View"), "row-action", "view", function () { openDetails(concept, record); }));
-        td.appendChild(iconButton(platformString("app.row.edit", "Edit"), "row-action", "edit", function () { openForm(concept, "edit", record); }));
+        const rowAction = function (label, accessibleName, className, icon, onClick) {
+          const action = iconButton(label, className, icon, onClick);
+          action.setAttribute("aria-label", accessibleName);
+          td.appendChild(action);
+        };
+        rowAction(platformString("app.row.view", "View"), platformString("app.row.viewNamed", "View {label}", { label: rowLabel }),
+          "row-action", "view", function () { openDetails(concept, record); });
+        rowAction(platformString("app.row.edit", "Edit"), platformString("app.row.editNamed", "Edit {label}", { label: rowLabel }),
+          "row-action", "edit", function () { openForm(concept, "edit", record); });
         // REG-366: not offered where the server's access.delete rule already refused this row (see loadDeleteHints).
         if (!(panel.deleteHints && panel.deleteHints[recordId] === false)) {
-          td.appendChild(iconButton(platformString("app.row.delete", "Delete"), "row-action danger", "delete", function () { deleteRecord(concept, record); }));
+          rowAction(platformString("app.row.delete", "Delete"), platformString("app.row.deleteNamed", "Delete {label}", { label: rowLabel }),
+            "row-action danger", "delete", function () { deleteRecord(concept, record); });
         }
         tr.appendChild(td);
         // Whole-row click opens the same details as the View button. Clicks on a control inside the
@@ -4590,6 +4649,7 @@
   }
 
   function clearFieldErrorsIn(scope) {
+    dropFromErrorSummary(scope);
     Array.prototype.forEach.call(scope.querySelectorAll(".form-field.has-error"), function (wrapper) {
       wrapper.classList.remove("has-error");
     });
@@ -4618,6 +4678,7 @@
     clearFieldErrorsIn(form);
     let addressed = 0;
     let firstWrapper = null;
+    const marked = [];
     errors.forEach(function (entry) {
       const control = formControl(form, entry.field);
       const wrapper = control ? control.closest(".form-field") : null;
@@ -4632,21 +4693,78 @@
       wrapper.appendChild(note);
       // N1: a control that stands behind a visible stand-in (the reference combobox) carries the state on the stand-in.
       const ariaTarget = control._npdevProxy || control;
-      ariaTarget.setAttribute("aria-invalid", "true");
-      addDescribedBy(ariaTarget, note.id);
+      // a widget that keeps its value in a hidden input (file, picker): the error state and the summary link belong to
+      // the control a person can focus
+      const shown = ariaTarget.type === "hidden"
+        ? wrapper.querySelector("input:not([type=hidden]), select, textarea, button") || ariaTarget
+        : ariaTarget;
+      shown.setAttribute("aria-invalid", "true");
+      addDescribedBy(shown, note.id);
       addressed += 1;
       if (!firstWrapper) {
         firstWrapper = wrapper;
       }
+      const name = wrapper.querySelector(".field-label-text");
+      marked.push({ wrapper: wrapper, control: shown, label: name ? name.textContent.trim() : entry.field, message: note.textContent });
     });
     if (firstWrapper) {
       revealFieldTab(form, firstWrapper);
-      const focusTarget = firstWrapper.querySelector("input:not([type=hidden]), select, textarea");
-      if (focusTarget && !focusTarget.disabled) {
-        focusTarget.focus();
-      }
+      showErrorSummary(form, marked);
     }
     return addressed;
+  }
+
+  // A rejected save: one focusable list at the top of the form with every problem, each a link to its field. Focus goes
+  // there, so a keyboard or screen-reader user hears what is wrong before moving to a field.
+  function showErrorSummary(form, marked) {
+    const summary = document.createElement("div");
+    summary.className = "form-error-summary";
+    summary.setAttribute("role", "alert");
+    summary.tabIndex = -1;
+    const title = document.createElement("p");
+    title.textContent = platformString("app.validation.summaryTitle", "Fields to fix: {count}", { count: marked.length });
+    summary.appendChild(title);
+    const list = document.createElement("ul");
+    marked.forEach(function (entry) {
+      if (!entry.control.id) {
+        entry.control.id = "np-error-target-" + (++fieldErrorSeq);
+      }
+      const item = document.createElement("li");
+      item._npdevWrapper = entry.wrapper;
+      const link = document.createElement("a");
+      link.href = "#" + entry.control.id;
+      link.textContent = platformString("app.validation.summaryLine", "{field}: {message}", { field: entry.label, message: entry.message });
+      link.addEventListener("click", function (event) {
+        event.preventDefault();
+        revealFieldTab(form, entry.wrapper);
+        entry.control.focus();
+      });
+      item.appendChild(link);
+      list.appendChild(item);
+    });
+    summary.appendChild(list);
+    form.insertBefore(summary, form.firstChild);
+    summary.focus();
+  }
+
+  // Editing a field takes its line out of the summary; an empty summary goes away.
+  function dropFromErrorSummary(scope) {
+    const form = scope.closest ? scope.closest("form") : null;
+    const summary = form ? form.querySelector(".form-error-summary") : null;
+    if (!summary) {
+      return;
+    }
+    Array.prototype.forEach.call(summary.querySelectorAll("li"), function (item) {
+      if (scope === form || scope === item._npdevWrapper) {
+        item.remove();
+      }
+    });
+    const left = summary.querySelectorAll("li").length;
+    if (!left) {
+      summary.remove();
+      return;
+    }
+    summary.querySelector("p").textContent = platformString("app.validation.summaryTitle", "Fields to fix: {count}", { count: left });
   }
 
   // A tabbed form can hide the offending field's whole section, which would leave the highlight
@@ -5006,13 +5124,172 @@
         headers: headers()
       });
       deleted = true;
-      notify(platformString("app.row.deleted", "Deleted \"{label}\".", { label: label }), false);
+      const message = platformString("app.row.deleted", "Deleted \"{label}\".", { label: label });
+      if (concept.softDelete) {
+        offerUndoDelete(concept, [id], message, label);
+      } else {
+        notify(message, false);
+      }
       await reloadAfterMutation(concept);
     } catch (error) {
       notify(error.message, true);
     }
     // T9: the detail dialog's Delete closes itself only when the record is really gone.
     return deleted;
+  }
+
+  // -----------------------------------------------------------------------------------------------------------------
+  // Undo and Trash (concepts with softDelete: the manifest's `softDelete`). The server decides everything -- which rows
+  // the caller may see, whether a row may come back -- and this only asks and reports.
+  // -----------------------------------------------------------------------------------------------------------------
+
+  // `label` is the row's name for a single delete; absent for a bulk delete (several ids).
+  function offerUndoDelete(concept, ids, message, label) {
+    setStatus(message, false);
+    toast(message, "success", {
+      label: platformString("app.trash.undo", "Undo"),
+      ariaLabel: label
+        ? platformString("app.trash.undoAria", "Undo deleting {label}", { label: label })
+        : platformString("app.trash.undoManyAria", "Undo deleting {count} record(s)", { count: ids.length }),
+      onClick: function () { undoDelete(concept, ids, label); }
+    });
+  }
+
+  function restoreRecord(concept, id) {
+    return fetchJson(concept.endpointBase + "/" + encodeURIComponent(id) + "/restore", {
+      method: "POST",
+      headers: headers()
+    });
+  }
+
+  // The field label(s) the server named in a restore refusal ("code", or "region, slot").
+  function restoreFieldLabels(concept, path) {
+    return localeListText(text(path).split(",").map(function (segment) { return segment.trim(); }).filter(Boolean)
+      .map(function (name) {
+        const field = (concept.fields || []).filter(function (candidate) { return candidate.name === name; })[0];
+        return field ? (field.label || field.name) : name;
+      }));
+  }
+
+  // Why a restore was refused, in the person's words (the server sends a code and the field names).
+  function restoreErrorText(concept, error) {
+    const payload = error && error.payload && typeof error.payload === "object" ? error.payload : {};
+    const fields = restoreFieldLabels(concept, payload.path);
+    if (payload.code === "CONCEPT_RESTORE_UNIQUE_CONFLICT") {
+      return platformString("app.trash.errorUnique", "Another record already uses the same {fields}. Change or delete that one first.", { fields: fields });
+    }
+    if (payload.code === "CONCEPT_RESTORE_REFERENCE_MISSING") {
+      return platformString("app.trash.errorReference", "The record named in {fields} no longer exists. Restore it first.", { fields: fields });
+    }
+    if (payload.code === "CONCEPT_RESTORE_INVARIANT_REJECTED") {
+      return platformString("app.trash.errorRule", "It no longer satisfies the rules for this kind of record.");
+    }
+    if (payload.code === "not_in_trash") {
+      return platformString("app.trash.errorGone", "It is no longer in the trash.");
+    }
+    return friendlyServerMessage(error && error.payload, error && error.message, concept);
+  }
+
+  async function undoDelete(concept, ids, label) {
+    let restored = 0;
+    let failure = null;
+    for (let i = 0; i < ids.length; i++) {
+      try {
+        await restoreRecord(concept, ids[i]);
+        restored += 1;
+      } catch (error) {
+        failure = failure || error;
+      }
+    }
+    if (failure) {
+      const reason = restoreErrorText(concept, failure);
+      notify(label
+        ? platformString("app.trash.restoreFailed", "Could not restore \"{label}\": {reason}", { label: label, reason: reason })
+        : platformString("app.trash.restoreManyFailed", "Restored {restored} of {count} record(s). {reason}", { restored: restored, count: ids.length, reason: reason }), true);
+    } else {
+      notify(label
+        ? platformString("app.trash.restored", "Restored \"{label}\".", { label: label })
+        : platformString("app.trash.restoredMany", "Restored {count} record(s).", { count: restored }), false);
+    }
+    if (restored > 0) {
+      await reloadAfterMutation(concept);
+    }
+  }
+
+  function openTrash(concept) {
+    const body = document.createElement("div");
+    body.className = "trash-view";
+    const status = document.createElement("p");
+    status.className = "trash-status";
+    status.setAttribute("role", "status");
+    status.tabIndex = -1;
+    const problem = document.createElement("p");
+    problem.className = "trash-error";
+    problem.setAttribute("role", "alert");
+    const list = document.createElement("ul");
+    list.className = "trash-list";
+    body.appendChild(status);
+    body.appendChild(problem);
+    body.appendChild(list);
+    openModal(platformString("app.trash.title", "Trash: {name}", { name: concept.displayName }), body);
+    loadTrash(concept, { status: status, problem: problem, list: list });
+  }
+
+  async function loadTrash(concept, view) {
+    view.status.textContent = platformString("app.trash.loading", "Loading…");
+    try {
+      const result = await fetchJson(concept.endpointBase + "/deleted", { headers: headers() });
+      const records = (result && result.content) || [];
+      view.list.textContent = "";
+      records.forEach(function (record) { view.list.appendChild(trashRow(concept, record, view)); });
+      view.truncated = Boolean(result && result.truncated);
+      view.status.textContent = trashStatusText(view);
+    } catch (error) {
+      view.status.textContent = "";
+      view.problem.textContent = error.message;
+    }
+  }
+
+  function trashStatusText(view) {
+    const count = view.list.children.length;
+    if (!count) {
+      return platformString("app.trash.empty", "The trash is empty.");
+    }
+    return view.truncated
+      ? platformString("app.trash.truncated", "Showing the {count} most recently deleted. Older ones are not listed.", { count: count })
+      : platformString("app.trash.count", "Deleted records: {count}. Restore puts one back.", { count: count });
+  }
+
+  function trashRow(concept, record, view) {
+    const label = recordDisplayLabel(concept, record);
+    const item = document.createElement("li");
+    item.className = "trash-row";
+    const name = document.createElement("span");
+    name.className = "trash-name";
+    name.textContent = label;
+    item.appendChild(name);
+    const restore = button(platformString("app.trash.restore", "Restore"), "trash-restore", async function () {
+      restore.disabled = true;
+      view.problem.textContent = "";
+      try {
+        await restoreRecord(concept, record[concept.idField]);
+      } catch (error) {
+        restore.disabled = false;
+        restore.focus(); // disabling the button can drop focus to <body>, where Escape no longer reaches the dialog
+        view.problem.textContent = platformString("app.trash.restoreFailed", "Could not restore \"{label}\": {reason}", { label: label, reason: restoreErrorText(concept, error) });
+        return;
+      }
+      // Focus moves to the next row's button (or the status line) before this row disappears.
+      const next = item.nextElementSibling || item.previousElementSibling;
+      item.remove();
+      (next ? next.querySelector("button") : view.status).focus();
+      view.status.textContent = trashStatusText(view);
+      notify(platformString("app.trash.restored", "Restored \"{label}\".", { label: label }), false);
+      await reloadAfterMutation(concept);
+    });
+    restore.setAttribute("aria-label", platformString("app.trash.restoreAria", "Restore {label}", { label: label }));
+    item.appendChild(restore);
+    return item;
   }
 
   async function reloadAfterMutation(concept) {
@@ -5066,6 +5343,37 @@
     });
   }
 
+  // Everything behind the topmost open dialog is `inert`: not clickable, not focusable, not read by a screen reader.
+  // The toast area stays live (an error must stay reachable), as do elements that are hidden now and open on top
+  // later (the search overlay) and the step recorder, a developer tool used over dialogs.
+  const openModalRoots = [];
+  let inertedNodes = [];
+
+  function refreshInert() {
+    inertedNodes.forEach(function (node) { node.inert = false; });
+    inertedNodes = [];
+    let node = openModalRoots[openModalRoots.length - 1];
+    while (node && node !== document.body && node.parentElement) {
+      const current = node;
+      Array.prototype.forEach.call(node.parentElement.children, function (sibling) {
+        if (sibling === current || sibling === el.toastHost || sibling.tagName === "SCRIPT" || sibling.hidden
+            || sibling.inert || sibling.id === "npdevRecorderPanel") {
+          return;
+        }
+        sibling.inert = true;
+        inertedNodes.push(sibling);
+      });
+      node = node.parentElement;
+    }
+  }
+
+  function trackModalRoot(root, open) {
+    const at = openModalRoots.indexOf(root);
+    if (at >= 0) { openModalRoots.splice(at, 1); }
+    if (open) { openModalRoots.push(root); }
+    refreshInert();
+  }
+
   function openModalInto(root, title, content, closeGuard) {
     root.innerHTML = "";
     root._npdevCloseGuard = closeGuard || null;
@@ -5088,6 +5396,7 @@
     modal.appendChild(content);
     backdrop.appendChild(modal);
     root.appendChild(backdrop);
+    trackModalRoot(root, true);
 
     function trapKeydown(event) {
       if (event.key === "Escape") {
@@ -5139,6 +5448,8 @@
 
   function closeModalIn(root) {
     root._npdevCloseGuard = null;
+    // Before the cleanup: it gives focus back to the opener, which cannot take it while inert.
+    trackModalRoot(root, false);
     if (root._npdevModalCleanup) {
       const cleanup = root._npdevModalCleanup;
       root._npdevModalCleanup = null;
@@ -5514,6 +5825,7 @@
           visibleConcepts: visibleConcepts,
           fetchJson: fetchJson,
           headers: headers,
+          trackModalRoot: trackModalRoot,
           openDetails: function (name, record) {
             const c = findConcept(name);
             if (c) { openDetails(c, record); }
@@ -5765,7 +6077,7 @@
   const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, readListTruncation, reloadAfterMutation, setStatus, text, visibleFields });
   const { loadDataImportCatalog, dataImportsFor, openDataImportsDialog } = NPDevViews.module("dataImports", { button, fetchJson, headers, notify, openModal, reloadAfterMutation, onCatalogLoaded: function () { render(); } });
   const { createInput, createReferenceCombobox, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fetchReferenceOptionRows, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, referenceOptionsTruncatedText, renderReadFailure, setStatus, state, text, whereExpression });
-  const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
+  const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, createInput, csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
   const { homeEntry, homeHasDashboard, loadHomeTasks, renderHomeSection, resetDashboard } = NPDevViews.module("home", { HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, openRecordById, panelSectionRef, refreshHome, sectionId, state });
   // CARVE-1 modules: end
   bootstrap().catch(function (error) {

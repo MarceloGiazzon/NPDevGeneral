@@ -143,8 +143,15 @@ public final class GeneratedCrudRuntimeSupport {
             String invariant,
             String path,
             String message,
-            boolean unique
+            boolean unique,
+            String expression
     ) {
+        /** A refusal that no expression decided. */
+        public InvariantViolationDetail(
+                String code, String concept, String invariant, String path, String message, boolean unique) {
+            this(code, concept, invariant, path, message, unique, null);
+        }
+
         public Map<String, Object> asMap() {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("code", code);
@@ -152,6 +159,9 @@ public final class GeneratedCrudRuntimeSupport {
             out.put("invariant", invariant);
             out.put("path", path);
             out.put("message", message);
+            if (expression != null) {
+                out.put("expression", expression); // for tools; the message is for the person
+            }
             return out;
         }
     }
@@ -191,6 +201,9 @@ public final class GeneratedCrudRuntimeSupport {
             body.put("invariant", first.invariant());
             body.put("path", first.path());
             body.put("message", first.message());
+            if (first.expression() != null) {
+                body.put("expression", first.expression());
+            }
             body.put("violations", violations.stream().map(InvariantViolationDetail::asMap).toList());
             return body;
         }
@@ -2610,6 +2623,12 @@ public final class GeneratedCrudRuntimeSupport {
             }
         }
         return null;
+    }
+
+    /** The model's app settings (declared language, reworded platform texts). */
+    com.npdev.dsl.v1.compiled.CompiledSettings settings() {
+        CompiledModel currentModel = modelSupplier.get();
+        return currentModel == null ? null : currentModel.getSettings();
     }
 
     Optional<CompiledConcept> findEntity(String name) {

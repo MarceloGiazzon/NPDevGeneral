@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -63,14 +64,22 @@ public class OAuthServerController {
         boolean cimdEnabled();
     }
 
-    /** Mints an ordinary app JWT with the user's CURRENT roles and token version. */
+    /** Mints an ordinary app JWT with the user's CURRENT roles, only for a grant that is still current. */
     public interface AccessTokenMinter {
         /**
-         * @return the token, or empty when the user is gone or disabled
+         * The user's current {@code token_version}; empty when the user is gone or disabled.
+         *
+         * @throws RuntimeException when the answer is unknown
+         */
+        OptionalInt tokenVersion(String tenantId, String username);
+
+        /**
+         * @param grantVersion the {@code token_version} the person had when they gave the grant
+         * @return the token, or empty when the user is gone or disabled, or has ended their sessions since
          * @throws RuntimeException when the answer is unknown (signing key missing, database fault): the
          *                          caller answers 503 and revokes nothing
          */
-        Optional<String> mint(String tenantId, String username, Duration lifetime);
+        Optional<String> mint(String tenantId, String username, int grantVersion, Duration lifetime);
     }
 
     /** Audit trail. Details must never carry a token, a code or a verifier. */
@@ -281,13 +290,14 @@ public class OAuthServerController {
             return oauthError(HttpStatus.BAD_REQUEST, "invalid_target", null);
         }
         Instant now = ephemeral.now();
-        Optional<String> access = minter.mint(code.tenantId(), code.username(),
+        Optional<String> access = minter.mint(code.tenantId(), code.username(), code.tokenVersion(),
                 Duration.ofMinutes(settings.accessTokenMinutes()));
         if (access.isEmpty()) {
             return oauthError(HttpStatus.BAD_REQUEST, "invalid_grant", "user unavailable");
         }
         String refresh = Pkce.randomToken();
-        store.insertRefresh(new OAuthStore.RefreshRow(Pkce.sha256Hex(refresh), UUID.randomUUID().toString(),
+        store.insertRefresh(new OAuthStore.RefreshRow(Pkce.sha256Hex(refresh),
+                OAuthStore.newFamilyId(code.tokenVersion()),
                 code.clientId(), code.tenantId(), code.username(), code.scope(), now,
                 now.plus(Duration.ofDays(settings.refreshTokenDays())), now, null, null));
         store.touchClient(code.clientId(), now);
@@ -317,7 +327,8 @@ public class OAuthServerController {
         if (!row.live(now) || !row.clientId().equals(form.getFirst("client_id"))) {
             return oauthError(HttpStatus.BAD_REQUEST, "invalid_grant", null);
         }
-        Optional<String> access = minter.mint(row.tenantId(), row.username(),
+        // Empty also when the person ended their sessions after granting this: the family dies with them.
+        Optional<String> access = minter.mint(row.tenantId(), row.username(), row.tokenVersion(),
                 Duration.ofMinutes(settings.accessTokenMinutes()));
         if (access.isEmpty()) {
             store.revokeFamily(row.familyId(), now);

@@ -158,5 +158,6 @@
   "shell.display.cvdOff": "Normal",
   "shell.display.cvdSafe": "Colour-blind safe",
   "shell.display.reset": "Reset",
-  "shell.display.close": "Close"
+  "shell.display.close": "Close",
+  "shell.users": "Users"
 }

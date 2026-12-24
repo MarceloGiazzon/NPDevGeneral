@@ -6,6 +6,7 @@ import com.npdev.dsl.v1.compiled.CompiledLifecycle;
 import com.npdev.dsl.v1.compiled.CompiledStateTransition;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.UserScopedExpressions;
+import com.npdev.kernel.i18n.RuleRefusalText;
 import com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationDetail;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -111,8 +112,8 @@ final class CrudLifecycleSupport {
                         entityName,
                         "status_transition_requires_field",
                         requiredField,
-                        "Status transition to '" + matchingTransition.getTo()
-                                + "' requires field '" + requiredField + "'",
+                        RuleRefusalText.needs(owner.settings(), entity, statusField, matchingTransition.getTo(),
+                                List.of(requiredField), RequestLocale.chosen(owner.settings())),
                         false
                 ));
             }
@@ -126,9 +127,11 @@ final class CrudLifecycleSupport {
                     entityName,
                     "status_transition_guard_failed",
                     statusField,
-                    "Status transition from '" + previousStatus + "' to '" + nextStatus
-                            + "' failed guard '" + matchingTransition.getGuard() + "'",
-                    false
+                    RuleRefusalText.changeRefused(owner.settings(), entity, statusField, previousStatus, nextStatus,
+                            RuleRefusalText.fieldsNamedBy(entity, matchingTransition.getGuard()),
+                            RequestLocale.chosen(owner.settings())),
+                    false,
+                    matchingTransition.getGuard()
             ));
         }
     }

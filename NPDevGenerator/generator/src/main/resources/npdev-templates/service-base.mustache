@@ -459,13 +459,16 @@ public class {{entityName}}ServiceBase {
         bondMembershipCleanup.run();
 {{/softDelete}}
 {{#hasFileFields}}
+{{^softDelete}}
         // HARDEN-GC-P1: cascade AFTER the record delete succeeds -- a store-delete failure is
         // logged and tolerated (never rethrown), so it can never abort the delete that already
-        // committed; a future orphan sweep reclaims any straggler bytes.
+        // committed; a future orphan sweep reclaims any straggler bytes. A soft delete keeps its files:
+        // restore() brings the row back, and a row whose files are gone would come back broken.
 {{#fileFields}}
         GeneratedCrudRuntimeSupport.deleteFileHandles(fileStoreProvider.getIfAvailable(),
                 GeneratedCrudRuntimeSupport.extractFileHandleRefs(toDelete.get().get{{capName}}()), "{{conceptName}}");
 {{/fileFields}}
+{{/softDelete}}
 {{/hasFileFields}}
 {{#codaAllowed}}
         codaHook.ifPresent(hook -> hook.afterDelete("{{conceptName}}", id, crudCtx));
@@ -507,16 +510,31 @@ public class {{entityName}}ServiceBase {
      * -- the same {@code concept.delete} permission and the same row rule as the delete it undoes
      * ({@code access.delete} when declared, else {@code access.write}), judged on the stored, deleted row --
      * so "who may remove a row" and "who may bring it back" cannot differ silently. A concept the kernel
-     * does not control keeps the direct capability-store call.
+     * does not control keeps the direct capability-store call. The gateway refuses a row that is no longer valid
+     * (unique value taken, referenced row gone, invariant false); the kernel rules only the CRUD path can evaluate
+     * (overlaps, scope lookups) run over the row once it is live, and a refusal undoes the restore.
      */
     @Transactional
     public boolean restore(UUID id) {
         ExecutionContext crudCtx = generatedCrudExecutionContext();
 {{#kernelControlled}}
         runtimeSupport.checkCrudPermission("{{conceptName}}", "DELETE", crudCtx);
-{{/kernelControlled}}
-{{#kernelControlled}}
-        boolean restored = restoreWithConceptGateway("{{conceptName}}", id);
+        if (conceptGateway == null) {
+            throw new IllegalStateException("ConceptGateway is required for generated CRUD mutations.");
+        }
+        boolean restored = conceptGateway.runAtomically(() -> {
+            if (!restoreWithConceptGateway("{{conceptName}}", id)) {
+                return false;
+            }
+            // The stored row, not persistence.findById: that one applies the caller's read rule and field masking, so
+            // someone who may delete but not read the row would bring it back unchecked, or checked on blanks.
+            {{entityTypeName}} live = conceptStore.findById(currentTenantId(), CONCEPT_NAME, String.valueOf(id))
+                    .map(this::entityFromRecord)
+                    .orElseThrow(() -> new IllegalStateException("restored {{conceptName}} row is not in the store: " + id));
+            enforceWithKernel("{{conceptName}}",
+                    runtimeSupport.buildUpdateInvariantPayload("{{conceptName}}", id, live, Map.of()));
+            return true;
+        });
 {{/kernelControlled}}
 {{^kernelControlled}}
         boolean restored = conceptStore.restore(currentTenantId(), CONCEPT_NAME, String.valueOf(id));
@@ -536,6 +554,25 @@ public class {{entityName}}ServiceBase {
         return restored;
     }
 
+{{#kernelControlled}}
+    /**
+     * The Trash: this concept's soft-deleted rows the caller may list and could restore (read and delete row rules,
+     * field masking), newest deletion first, capped like {@link #listCapped()}.
+     */
+    public com.npdev.kernel.concepts.ConceptListSlice<{{entityTypeName}}> listDeleted() {
+        ExecutionContext crudCtx = generatedCrudExecutionContext();
+        runtimeSupport.checkCrudPermission("{{conceptName}}", "LIST", crudCtx);
+        runtimeSupport.checkCrudPermission("{{conceptName}}", "DELETE", crudCtx);
+        com.npdev.kernel.concepts.ConceptListSlice<ConceptRecord> slice = conceptGateway.listDeleted(
+                new ConceptListRequest(CONCEPT_NAME, currentTenantId()), crudCtx,
+                com.npdev.kernel.concepts.ConceptQuery.MAX_LIMIT);
+        List<{{entityTypeName}}> entities = slice.records().stream()
+                .map(this::entityFromRecord)
+                .toList();
+        return new com.npdev.kernel.concepts.ConceptListSlice<>(entities, slice.truncated());
+    }
+
+{{/kernelControlled}}
 {{/softDelete}}
 {{#manyToManyBonds}}
     public List<Object> list{{capName}}Members(UUID id) {
@@ -961,6 +998,17 @@ public class {{entityName}}ServiceBase {
                     new ConceptReadRequest(conceptName, String.valueOf(id), null),
                     generatedCrudExecutionContext()
             );
+        } catch (ConceptGatewaySemanticException exception) {
+            throw new GeneratedCrudRuntimeSupport.InvariantViolationException(List.of(
+                    new GeneratedCrudRuntimeSupport.InvariantViolationDetail(
+                            exception.code(),
+                            conceptName,
+                            "restore",
+                            exception.field().isEmpty() ? null : exception.field(),
+                            exception.getMessage(),
+                            "CONCEPT_RESTORE_UNIQUE_CONFLICT".equals(exception.code())
+                    )
+            ));
         } catch (RuntimeException exception) {
             throw GeneratedCrudRuntimeSupport.mapDataIntegrityViolation(conceptName, null, exception)
                     .orElseThrow(() -> exception);

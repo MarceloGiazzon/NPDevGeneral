@@ -230,7 +230,7 @@ def rejected_payload(code: str, message: str, *, validator: str = "warm-jar", el
 
 _SEVERITY_ORDER = {"error": 0, "warning": 1}
 _DIAGNOSTIC_FIELDS = ("severity", "code", "path", "message", "suggestedFix", "hint", "layer",
-                      "concept", "section", "helpKey", "boundaryId")
+                      "concept", "section", "helpKey", "boundaryId", "location", "why")
 
 
 def _empty(value: Any) -> bool:
@@ -269,6 +269,9 @@ def build_service_response(report: dict, *, max_diagnostics: int = DEFAULT_MAX_D
         item = {k: _sanitize_deep(d[k], clean) for k in _DIAGNOSTIC_FIELDS if not _empty(d.get(k))}
         diagnostics.append(item)
     omitted = len(ordered) - len(shown)
+    auto = report.get("autoFixable") or []
+    if isinstance(auto, dict):  # the CLI reports one object; this contract's field is a list
+        auto = [auto]
 
     payload: dict[str, Any] = {
         "contractVersion": CONTRACT,
@@ -277,7 +280,7 @@ def build_service_response(report: dict, *, max_diagnostics: int = DEFAULT_MAX_D
         "nextStep": next_step(status, summary),
         "diagnostics": diagnostics,
         "truncated": {"shown": len(shown), "omitted": omitted} if omitted > 0 else None,
-        "autoFixable": _sanitize_deep(report.get("autoFixable") or [], clean),
+        "autoFixable": _sanitize_deep(auto, clean),
         "service": _service_block(elapsed_ms, validator),
     }
     if full:

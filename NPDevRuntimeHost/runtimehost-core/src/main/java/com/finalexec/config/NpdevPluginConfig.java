@@ -567,6 +567,9 @@ public class NpdevPluginConfig {
                             new TransactionAwareDataSourceProxy(dataSource), modelHolder.get());
                     // ENG-6: flow creates get the same defaulting pass as the CRUD API.
                     postgres.setSemanticPolicy(semanticPolicyProvider.getIfAvailable());
+                    // Flow writes are this adapter's own SQL: they pass through the one ConceptStore so rollups and
+                    // live-change notices follow them like every other write.
+                    postgres.setConceptStore(conceptStore);
                     return postgres;
                 }
         );

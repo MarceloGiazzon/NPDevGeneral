@@ -67,7 +67,8 @@
     overlay.hidden = true;
     overlay.innerHTML = '<div class="global-search" role="dialog">'
       + '<input type="search" class="global-search-input">'
-      + '<div class="global-search-results" role="listbox"></div></div>';
+      // a list of buttons, not a listbox (no options, no arrow-key selection); polite: "Searching…" and "No matches." are read
+      + '<div class="global-search-results" aria-live="polite"></div></div>';
     overlay.firstChild.setAttribute("aria-label", NPDevI18n.t("views.search.dialog", "Search"));
     document.body.appendChild(overlay);
     var input = overlay.querySelector(".global-search-input");
@@ -76,8 +77,10 @@
     var results = overlay.querySelector(".global-search-results");
     var timer = null, generation = 0;
 
-    function open() { overlay.hidden = false; input.focus(); input.select(); }
-    function close() { overlay.hidden = true; }
+    // Like the record dialogs: whatever is behind the open palette is inert.
+    function modal(open) { if (app.trackModalRoot) { app.trackModalRoot(overlay, open); } }
+    function open() { overlay.hidden = false; modal(true); input.focus(); input.select(); }
+    function close() { overlay.hidden = true; modal(false); }
 
     async function search(q) {
       var mine = ++generation;
@@ -146,6 +149,16 @@
       timer = setTimeout(function () { search(input.value.trim()); }, DEBOUNCE_MS);
     });
     overlay.addEventListener("click", function (e) { if (e.target === overlay) { close(); } });
+    // Tab goes round inside the palette, as in the record dialogs.
+    overlay.addEventListener("keydown", function (e) {
+      if (e.key !== "Tab") { return; }
+      var stops = [input].concat(Array.prototype.slice.call(results.querySelectorAll("button")));
+      var edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+      if (document.activeElement === edge) {
+        e.preventDefault();
+        stops[e.shiftKey ? stops.length - 1 : 0].focus();
+      }
+    });
     document.addEventListener("keydown", function (e) {
       // B1: nothing to search while the page waits for a key on its sign-in card.
       if (document.body.classList.contains("npdev-signin-required")) { return; }

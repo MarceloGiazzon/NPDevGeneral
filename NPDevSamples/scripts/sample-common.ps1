@@ -167,6 +167,28 @@ function Get-NpdevLiveApiKey([string]$AppRoot) {
     return $apiKey
 }
 
+# Changing a tenant and issuing credentials for another tenant are platform operations: they need the
+# Super User key (header X-Super-User-Key), not the app's ADMIN API key. _ops launchers move the file
+# to _ops (where `monitor probe` looks); a raw bootRun leaves it in the app folder.
+function Get-NpdevLiveSuperUserKey([string]$AppRoot) {
+    $repoRoot = Normalize-AbsolutePath (Join-Path $PSScriptRoot "..\..")
+    $cli = Join-Path $repoRoot "NPDevCli\npdev_cli.py"
+    $json = & $(if (Get-Command python -ErrorAction SilentlyContinue) { "python" } else { "python3" }) $cli monitor probe --app-dir $AppRoot --json 2>&1
+    # The app folder first: _ops launchers MOVE the file away, so one still there is from a newer raw boot.
+    $candidates = @(Join-Path $AppRoot "SUPER_USER_KEY.txt")
+    if ($LASTEXITCODE -eq 0) {
+        $probed = [string]($json | ConvertFrom-Json).superUserKeyFile
+        if (-not [string]::IsNullOrWhiteSpace($probed)) { $candidates += $probed }
+    }
+    foreach ($file in $candidates) {
+        if (Test-Path -LiteralPath $file) {
+            $key = ([string](Get-Content -LiteralPath $file -Raw)).Trim()
+            if ($key) { return $key }
+        }
+    }
+    Fail ("No Super User key found for " + $AppRoot + " (looked in: " + ($candidates -join ", ") + "). Boot the app once with a physical database, or pass the key explicitly.")
+}
+
 # T1/C2: application-dev.yml no longer seeds a known api-dev/dev-key pair, so `dev` now fails
 # closed exactly like `default` and `prod` -- StartupValidator.validateAuth() refuses to boot
 # without a key. A sample script that boots the app itself (raw `gradlew bootRun` / `java -jar`,

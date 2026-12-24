@@ -94,6 +94,9 @@ the H2 server on the same machine (the default `_ops` toolbox does).
 **Restore**: stop the app (and `H2Server` if used), unzip the chosen `data/backups/db-*.zip` over
 the database directory under `data/` (replacing the `.mv.db` file), start the app again.
 
+Under `docker compose` that `data/` is the `app-data-dir` volume, not a folder on the host: copy the zips out with
+`docker compose cp app:/app/data/backups ./h2-backups`, and copy a file back with `docker compose cp` the same way.
+
 You can still take an extra backup by hand: stop the app and copy the `.mv.db` file, or run
 `BACKUP TO 'target.zip';` from any JDBC client.
 

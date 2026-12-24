@@ -3,6 +3,7 @@ package com.finalexec.oauth;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * SURF-7: persistence port for the OAuth clients and refresh tokens of the app's own authorization
@@ -27,6 +28,25 @@ public interface OAuthStore {
         public boolean live(Instant now) {
             return revokedAt == null && replacedBy == null && expiresAt.isAfter(now);
         }
+
+        /** The {@code token_version} the person had when they granted this family; -1 (never current) if unknown. */
+        public int tokenVersion() {
+            int at = familyId == null ? -1 : familyId.lastIndexOf(FAMILY_VERSION);
+            String version = at < 0 ? "" : familyId.substring(at + FAMILY_VERSION.length());
+            return version.matches("\\d{1,9}") ? Integer.parseInt(version) : -1;
+        }
+    }
+
+    String FAMILY_VERSION = ".v";
+
+    /**
+     * A new token family. Its id carries the {@code token_version} the person had when they said "Allow", and
+     * rotation keeps the id. Ending a person's sessions (Users screen, Security page, password change or reset,
+     * ControlPanel) bumps that version, so every grant given before is dead, and no such route has to know about
+     * OAuth: a refresh for an older version is refused and the connections list leaves it out.
+     */
+    static String newFamilyId(int tokenVersion) {
+        return UUID.randomUUID() + FAMILY_VERSION + tokenVersion;
     }
 
     /** One line of "Connected apps": a client the user has a live refresh token for. */
@@ -55,8 +75,11 @@ public interface OAuthStore {
     /** Revokes every unrevoked row of one user for one client ("Disconnect"); returns the rows revoked. */
     int revokeUserClient(String tenantId, String username, String clientId, Instant at);
 
-    /** The clients this user has a live refresh token for, one entry per client (oldest connect, latest use). */
-    List<ClientConnection> connectionsOf(String tenantId, String username, Instant now);
+    /**
+     * The clients this user has a live refresh token for, one entry per client (oldest connect, latest use).
+     * Only grants given under {@code tokenVersion}, the user's current one: older ones are dead.
+     */
+    List<ClientConnection> connectionsOf(String tenantId, String username, int tokenVersion, Instant now);
 
     /** Deletes clients created before {@code olderThan} that have no live refresh row; returns how many. */
     int deleteStaleClients(Instant olderThan, Instant now);

@@ -22,17 +22,19 @@ import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * Verifies the supplement-with-fallback contract: persisted identity roles override claim-roles when
- * a matching active user exists for the (tenant, actor); otherwise the delegate's claim-roles stand.
+ * Verifies the supplement-with-fallback contract: when an identity user exists for the (tenant, actor), what is
+ * stored is authoritative -- including no role at all; with no identity row the delegate's claim-roles stand.
  */
 class IdentityAwareContextResolverTest {
 
-    // Delegate that mimics the api-key/JWT path: tenant + actor + a fixed claim-role of USER.
+    // Delegate that mimics the api-key/JWT path: tenant + actor + the claim-roles (USER unless a test names one).
     private static final AuthenticatedContextResolver CLAIMS_DELEGATE = (claims, headers) ->
             ExecutionContext.of(String.valueOf(claims.get("tenant_id")), String.valueOf(claims.get("actor_id")))
-                    .withRoles(Set.of("USER"));
+                    .withRoles(Set.of(String.valueOf(claims.getOrDefault("role", "USER"))));
 
     private DataSource dataSource;
     private IdentityAwareContextResolver resolver;
@@ -88,15 +90,64 @@ class IdentityAwareContextResolverTest {
         assertEquals(Set.of("USER"), resolve("tenantx", "nobody").roles());
     }
 
+    /** What an already issued token says, against what the database says now. */
+    private ExecutionContext resolveClaimingAdmin(IdentityAwareContextResolver from, String tenant, String actor) {
+        return from.resolveFromPrincipal(Map.of("tenant_id", tenant, "actor_id", actor, "role", "ADMIN"), Map.of());
+    }
+
     @Test
-    void inactiveUserFallsBackToClaimRoles() {
-        assertEquals(Set.of("USER"), resolve("tenantx", "dormant").roles());
+    void aDeactivatedUserKeepsNoRoleFromTheToken() {
+        assertEquals(Set.of("USER"), resolveClaimingAdmin(resolver, "tenantx", "dormant").roles());
+    }
+
+    @Test
+    void aKnownUserWithNoRoleKeepsNoRoleFromTheToken() {
+        assertEquals(Set.of("USER"), resolveClaimingAdmin(resolver, "tenantx", "eve").roles());
+    }
+
+    @Test
+    void removingEveryRoleTakesTheTokensRolesAway() throws SQLException {
+        assertEquals(Set.of("ADMIN"), resolveClaimingAdmin(resolver, "tenantx", "charlie").roles());
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("DELETE FROM identity_user_roles WHERE user_id = '11111111-1111-1111-1111-111111111111'");
+        }
+        ExecutionContext after = resolveClaimingAdmin(resolver, "tenantx", "charlie");
+        assertEquals(Set.of("USER"), after.roles());
+        assertFalse(after.hasRole("ADMIN"));
+    }
+
+    @Test
+    void aCallerWithNoIdentityRowKeepsItsClaimRoles() {
+        assertEquals(Set.of("ADMIN"), resolveClaimingAdmin(resolver, "tenantx", "nobody").roles());
+    }
+
+    @Test
+    void aTransientDatabaseFaultRefusesTheRequest() {
+        DataSource down = new SingleConnectionUrlDataSource("jdbc:h2:mem:never;IFEXISTS=TRUE") {
+            @Override public Connection getConnection() throws SQLException {
+                throw new SQLException("pool exhausted", "08001");
+            }
+        };
+        IdentityAwareContextResolver faulty =
+                new IdentityAwareContextResolver(CLAIMS_DELEGATE, new FixedProvider(down), identityModel());
+
+        org.springframework.web.server.ResponseStatusException thrown = assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> resolveClaimingAdmin(faulty, "tenantx", "charlie"));
+        assertEquals(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, thrown.getStatusCode());
+    }
+
+    @Test
+    void missingIdentityTablesLeaveTheClaimRoles() {
+        IdentityAwareContextResolver noTables = new IdentityAwareContextResolver(
+                CLAIMS_DELEGATE, new FixedProvider(emptyDataSource()), identityModel());
+        assertEquals(Set.of("ADMIN"), resolveClaimingAdmin(noTables, "tenantx", "charlie").roles());
     }
 
     @Test
     void identityLookupIsTenantScoped() {
         // Same actor name, different tenant: no identity match -> claim-roles stand.
-        assertEquals(Set.of("USER"), resolve("othertenant", "charlie").roles());
+        assertEquals(Set.of("ADMIN"), resolveClaimingAdmin(resolver, "othertenant", "charlie").roles());
     }
 
     @Test
@@ -151,7 +202,7 @@ class IdentityAwareContextResolverTest {
         @Override public DataSource getIfUnique(Supplier<DataSource> defaultSupplier) { return dataSource; }
     }
 
-    private static final class SingleConnectionUrlDataSource implements DataSource {
+    private static class SingleConnectionUrlDataSource implements DataSource {
         private final String url;
 
         private SingleConnectionUrlDataSource(String url) {

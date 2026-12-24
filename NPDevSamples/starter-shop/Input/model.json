@@ -1,0 +1,208 @@
+{
+  "$schema": "../../../NPDevContract/schemas/model.schema.json",
+  "namespace": "starter.shop",
+  "dslVersion": "3.0.0",
+  "version": "1.0",
+  "metadata": {
+    "purpose": "Small shop: products, customers, orders and stock. Shipping an order takes the items out of stock."
+  },
+  "concepts": [
+    {
+      "name": "Product",
+      "fields": [
+        { "name": "name", "type": "string", "required": true, "unique": true },
+        { "name": "category", "type": "enum", "required": true, "enumValues": ["Coffee", "Tea", "Equipment"] },
+        { "name": "price", "type": "decimal", "required": true, "precision": 8, "scale": 2, "min": 0 },
+        { "name": "stockOnHand", "type": "integer", "default": 0, "ui": { "label": "In stock" } }
+      ],
+      "rollups": [{ "field": "stockOnHand", "from": "StockMovement", "via": "product", "fn": "sum", "of": "quantity" }]
+    },
+    {
+      "name": "StockMovement",
+      "ui": { "label": "Stock movement" },
+      "fields": [
+        { "name": "product", "type": "reference", "required": true, "reference": { "target": "Product", "displayField": "name", "previewFields": ["name"], "onDelete": "cascade" } },
+        { "name": "quantity", "type": "integer", "required": true, "ui": { "label": "Change" } },
+        { "name": "reason", "type": "enum", "required": true, "enumValues": ["Delivery", "Sale", "Correction"] }
+      ]
+    },
+    {
+      "name": "Customer",
+      "fields": [
+        { "name": "name", "type": "string", "required": true, "unique": true },
+        { "name": "phone", "type": "string" },
+        { "name": "city", "type": "string" }
+      ]
+    },
+    {
+      "name": "SalesOrder",
+      "ui": { "label": "Order" },
+      "fields": [
+        { "name": "reference", "type": "string", "required": true, "unique": true },
+        { "name": "customer", "type": "reference", "required": true, "reference": { "target": "Customer", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "orderedOn", "type": "date", "required": true },
+        {
+          "name": "status",
+          "type": "enum",
+          "required": true,
+          "enumValues": [
+            { "value": "NEW", "label": "New" },
+            { "value": "PACKED", "label": "Packed" },
+            { "value": "SHIPPED", "label": "Shipped" },
+            { "value": "CANCELLED", "label": "Cancelled" }
+          ]
+        },
+        { "name": "total", "type": "decimal", "precision": 10, "scale": 2, "default": 0 }
+      ],
+      "lifecycle": {
+        "statusField": "status",
+        "states": [
+          { "value": "NEW", "initial": true },
+          { "value": "PACKED" },
+          { "value": "SHIPPED", "terminal": true },
+          { "value": "CANCELLED", "terminal": true }
+        ],
+        "transitions": [
+          { "from": "NEW", "to": "PACKED", "actionLabel": "Mark packed" },
+          { "from": "PACKED", "to": "SHIPPED", "actionLabel": "Ship order", "event": "OrderShipped" },
+          { "from": "NEW", "to": "CANCELLED", "actionLabel": "Cancel order" },
+          { "from": "PACKED", "to": "CANCELLED", "actionLabel": "Cancel order" }
+        ]
+      },
+      "rollups": [{ "field": "total", "from": "OrderLine", "via": "salesOrder", "fn": "sum", "of": "lineTotal" }],
+      "composition": {
+        "collections": [{ "name": "lines", "concept": "OrderLine", "childField": "salesOrder", "ownership": "owned" }]
+      }
+    },
+    {
+      "name": "OrderLine",
+      "ui": { "label": "Order line" },
+      "fields": [
+        { "name": "salesOrder", "type": "reference", "required": true, "ui": { "label": "Order" }, "reference": { "target": "SalesOrder", "displayField": "reference", "previewFields": ["reference"], "onDelete": "cascade" } },
+        { "name": "product", "type": "reference", "required": true, "reference": { "target": "Product", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "quantity", "type": "integer", "required": true, "default": 1, "min": 1 },
+        { "name": "unitPrice", "type": "decimal", "required": true, "precision": 8, "scale": 2, "min": 0 },
+        { "name": "lineTotal", "type": "decimal", "precision": 10, "scale": 2, "derivedExpression": "quantity * unitPrice" }
+      ]
+    }
+  ],
+  "roles": [
+    {
+      "name": "Manager",
+      "concepts": {
+        "Product": ["read", "create", "update", "delete"],
+        "StockMovement": ["read", "create", "update", "delete"],
+        "Customer": ["read", "create", "update", "delete"],
+        "SalesOrder": ["read", "create", "update", "delete"],
+        "OrderLine": ["read", "create", "update", "delete"]
+      }
+    },
+    {
+      "name": "Clerk",
+      "concepts": {
+        "Product": ["read", "update"],
+        "StockMovement": ["read", "create"],
+        "Customer": ["read", "create", "update"],
+        "SalesOrder": ["read", "create", "update"],
+        "OrderLine": ["read", "create", "update", "delete"]
+      }
+    }
+  ],
+  "events": [
+    { "name": "OrderShipped", "payload": [{ "name": "id", "type": "uuid" }] }
+  ],
+  "flows": [
+    {
+      "name": "TakeStockWhenShipped",
+      "concept": "Product",
+      "description": "When an order ships, take each line's quantity out of the product's stock.",
+      "expose": "internal",
+      "runAs": "system",
+      "trigger": { "event": "OrderShipped" },
+      "steps": [
+        { "type": "runQuery", "query": "LinesOfOrder", "params": { "order": "$input.id" }, "output": "$lines" },
+        {
+          "type": "forEach",
+          "collection": "$lines",
+          "itemKey": "line",
+          "maxLoopIterations": 200,
+          "steps": [
+            { "type": "set", "value": "0 - $line.quantity", "output": "$out" },
+            { "type": "map", "select": { "product": "$line.product", "quantity": "$out", "reason": "Sale" }, "output": "$movement" },
+            { "type": "createConcept", "scope": "StockMovement", "input": "$movement", "output": "$saved" }
+          ]
+        }
+      ]
+    }
+  ],
+  "queries": [
+    { "name": "LinesOfOrder", "concept": "OrderLine", "where": "salesOrder == $params.order", "parameters": [{ "name": "order", "type": "string", "required": true }] },
+    { "name": "OrdersToSend", "concept": "SalesOrder", "where": "status in ['NEW', 'PACKED']", "aggregates": [{ "name": "orders", "fn": "count" }] },
+    { "name": "RunningLow", "concept": "Product", "where": "stockOnHand < 10", "aggregates": [{ "name": "products", "fn": "count" }] },
+    { "name": "OrdersByStatus", "concept": "SalesOrder", "groupBy": ["status"], "aggregates": [{ "name": "orders", "fn": "count" }] },
+    { "name": "StockByCategory", "concept": "Product", "groupBy": ["category"], "aggregates": [{ "name": "units", "fn": "sum", "field": "stockOnHand" }] }
+  ],
+  "experiences": [
+    {
+      "name": "admin",
+      "admin": {
+        "pages": [
+          {
+            "name": "ShopAtAGlance",
+            "default": true,
+            "regions": { "top": true, "left": { "enabled": true, "collapsible": true } },
+            "gadgets": [
+              { "name": "toSend", "type": "kpi", "title": "Orders still to send", "query": "OrdersToSend", "y": "orders" },
+              { "name": "runningLow", "type": "kpi", "title": "Products under 10 in stock", "query": "RunningLow", "y": "products" },
+              { "name": "byStatus", "type": "donut", "title": "Orders by status", "query": "OrdersByStatus", "x": "status", "y": "orders" },
+              { "name": "byCategory", "type": "bar", "title": "Units in stock by category", "query": "StockByCategory", "x": "category", "y": "units" }
+            ]
+          }
+        ],
+        "navigation": [
+          { "label": "Orders", "target": "SalesOrder", "group": "Sales" },
+          { "label": "Customers", "target": "Customer", "group": "Sales" },
+          { "label": "Order lines", "target": "OrderLine", "group": "Sales" },
+          { "label": "Products", "target": "Product", "group": "Stock" },
+          { "label": "Stock movements", "target": "StockMovement", "group": "Stock" }
+        ]
+      }
+    }
+  ],
+  "seeds": [
+    { "concept": "Product", "alias": "house", "data": { "name": "House blend 250g", "category": "Coffee", "price": 9.5 } },
+    { "concept": "Product", "alias": "ethiopia", "data": { "name": "Ethiopia single origin 250g", "category": "Coffee", "price": 12 } },
+    { "concept": "Product", "alias": "decaf", "data": { "name": "Mountain water decaf 250g", "category": "Coffee", "price": 10.5 } },
+    { "concept": "Product", "alias": "earlgrey", "data": { "name": "Earl Grey loose leaf 100g", "category": "Tea", "price": 6.75 } },
+    { "concept": "Product", "alias": "mint", "data": { "name": "Peppermint tea 50g", "category": "Tea", "price": 4.5 } },
+    { "concept": "Product", "alias": "press", "data": { "name": "French press, 1 litre", "category": "Equipment", "price": 29 } },
+    { "concept": "Product", "alias": "filters", "data": { "name": "Paper filters, box of 100", "category": "Equipment", "price": 3.25 } },
+    { "concept": "StockMovement", "data": { "product": "$ref:house", "quantity": 40, "reason": "Delivery" } },
+    { "concept": "StockMovement", "data": { "product": "$ref:ethiopia", "quantity": 24, "reason": "Delivery" } },
+    { "concept": "StockMovement", "data": { "product": "$ref:decaf", "quantity": 8, "reason": "Delivery" } },
+    { "concept": "StockMovement", "data": { "product": "$ref:earlgrey", "quantity": 30, "reason": "Delivery" } },
+    { "concept": "StockMovement", "data": { "product": "$ref:mint", "quantity": 5, "reason": "Delivery" } },
+    { "concept": "StockMovement", "data": { "product": "$ref:press", "quantity": 12, "reason": "Delivery" } },
+    { "concept": "StockMovement", "data": { "product": "$ref:filters", "quantity": 50, "reason": "Delivery" } },
+    { "concept": "StockMovement", "data": { "product": "$ref:house", "quantity": -6, "reason": "Sale" } },
+    { "concept": "StockMovement", "data": { "product": "$ref:press", "quantity": -1, "reason": "Sale" } },
+    { "concept": "StockMovement", "data": { "product": "$ref:earlgrey", "quantity": -10, "reason": "Sale" } },
+    { "concept": "Customer", "alias": "cornercafe", "data": { "name": "Corner Table Cafe", "phone": "(555) 010-6601", "city": "Fairview" } },
+    { "concept": "Customer", "alias": "bookshop", "data": { "name": "Paper Lantern Books", "phone": "(555) 010-6602", "city": "Oakdale" } },
+    { "concept": "Customer", "alias": "studio", "data": { "name": "Willow Yoga Studio", "phone": "(555) 010-6603", "city": "Fairview" } },
+    { "concept": "Customer", "alias": "office", "data": { "name": "Brightside Accounting Office", "phone": "(555) 010-6604", "city": "Riverton" } },
+    { "concept": "SalesOrder", "alias": "a1001", "data": { "reference": "A-1001", "customer": "$ref:cornercafe", "orderedOn": "2026-12-14", "status": "SHIPPED" } },
+    { "concept": "SalesOrder", "alias": "a1002", "data": { "reference": "A-1002", "customer": "$ref:bookshop", "orderedOn": "2026-12-17", "status": "SHIPPED" } },
+    { "concept": "SalesOrder", "alias": "a1003", "data": { "reference": "A-1003", "customer": "$ref:studio", "orderedOn": "2026-12-21", "status": "PACKED" } },
+    { "concept": "SalesOrder", "alias": "a1004", "data": { "reference": "A-1004", "customer": "$ref:office", "orderedOn": "2026-12-22", "status": "NEW" } },
+    { "concept": "SalesOrder", "alias": "a1005", "data": { "reference": "A-1005", "customer": "$ref:cornercafe", "orderedOn": "2026-12-23", "status": "NEW" } },
+    { "concept": "OrderLine", "data": { "salesOrder": "$ref:a1001", "product": "$ref:house", "quantity": 6, "unitPrice": 9.5 } },
+    { "concept": "OrderLine", "data": { "salesOrder": "$ref:a1001", "product": "$ref:press", "quantity": 1, "unitPrice": 29 } },
+    { "concept": "OrderLine", "data": { "salesOrder": "$ref:a1002", "product": "$ref:earlgrey", "quantity": 10, "unitPrice": 6.75 } },
+    { "concept": "OrderLine", "data": { "salesOrder": "$ref:a1003", "product": "$ref:mint", "quantity": 3, "unitPrice": 4.5 } },
+    { "concept": "OrderLine", "data": { "salesOrder": "$ref:a1003", "product": "$ref:earlgrey", "quantity": 2, "unitPrice": 6.75 } },
+    { "concept": "OrderLine", "data": { "salesOrder": "$ref:a1004", "product": "$ref:ethiopia", "quantity": 4, "unitPrice": 12 } },
+    { "concept": "OrderLine", "data": { "salesOrder": "$ref:a1004", "product": "$ref:filters", "quantity": 2, "unitPrice": 3.25 } },
+    { "concept": "OrderLine", "data": { "salesOrder": "$ref:a1005", "product": "$ref:decaf", "quantity": 2, "unitPrice": 10.5 } }
+  ]
+}

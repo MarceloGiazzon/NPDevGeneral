@@ -4,12 +4,16 @@ import com.npdev.kernel.CapabilityCall;
 import com.npdev.kernel.CapabilityErrorKind;
 import com.npdev.kernel.CapabilityResult;
 import com.npdev.kernel.ports.CapabilityAdapter;
+import com.npdev.kernel.ports.TenantScope;
+import com.npdev.kernel.ports.TenantScopedPersistenceCapabilityContract;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
@@ -26,6 +30,10 @@ import java.util.logging.Logger;
 public final class TimeBoundedPluginExecutionEngine implements AutoCloseable {
 
     private static final Logger LOG = Logger.getLogger(TimeBoundedPluginExecutionEngine.class.getName());
+
+    /** The persistence operations that take the tenant as a first argument, with the count a flow declares. */
+    private static final Map<String, Integer> TENANT_PREPENDED_ARITY =
+            Map.of("findbyid", 2, "query", 2, "exists", 3, "unique", 3, "delete", 2);
 
     private final long timeoutMs;
     private final ExecutorService executorService;
@@ -359,11 +367,44 @@ public final class TimeBoundedPluginExecutionEngine implements AutoCloseable {
         }
     }
 
-    private static CapabilityCall adaptCallForHandler(
+    static CapabilityCall adaptCallForHandler(
             CapabilityCall call,
             Map<String, Object> contextState,
             Object handler
     ) {
+        // REG-46: a flow's read or delete names no tenant. A tenant-scoped adapter gets the flow's own one first, as
+        // the kernel's dispatcher does for an unwrapped adapter. Without it a flow reads any tenant's row by id or
+        // value, and the in-memory store cannot find the row to delete.
+        if ("persistence".equalsIgnoreCase(call.capability())
+                && handler instanceof TenantScopedPersistenceCapabilityContract
+                && call.args() != null) {
+            Object tenant = contextState == null ? null : contextState.get("tenantId");
+            if (tenant == null || String.valueOf(tenant).isBlank()) {
+                return call;
+            }
+            String tenantId = String.valueOf(tenant).trim();
+            Integer unscopedArity = TENANT_PREPENDED_ARITY.get(
+                    String.valueOf(call.operation()).toLowerCase(Locale.ROOT));
+            if (unscopedArity != null && unscopedArity == call.args().size()) {
+                List<Object> scopedArgs = new ArrayList<>();
+                scopedArgs.add(TenantScope.of(tenantId));
+                scopedArgs.addAll(call.args());
+                return withArgs(call, scopedArgs);
+            }
+            // A save that names its concept is not stamped by the kernel (it stamps the one-argument form only), and
+            // the port has no scoped form of it: stamp the flow's tenant on the entity here.
+            if ("save".equalsIgnoreCase(call.operation())
+                    && call.args().size() == 2
+                    && call.args().get(1) instanceof Map<?, ?> entity) {
+                Map<String, Object> stamped = new LinkedHashMap<>();
+                entity.forEach((name, value) -> stamped.put(String.valueOf(name), value));
+                stamped.put("tenantId", tenantId);
+                List<Object> saveArgs = new ArrayList<>();
+                saveArgs.add(call.args().get(0));
+                saveArgs.add(stamped);
+                return withArgs(call, saveArgs);
+            }
+        }
         if (!"persistence".equalsIgnoreCase(call.capability())
                 || !"save".equalsIgnoreCase(call.operation())
                 || call.args() == null
@@ -393,12 +434,16 @@ public final class TimeBoundedPluginExecutionEngine implements AutoCloseable {
         List<Object> enrichedArgs = new ArrayList<>();
         enrichedArgs.add(concept);
         enrichedArgs.addAll(call.args());
+        return withArgs(call, enrichedArgs);
+    }
+
+    private static CapabilityCall withArgs(CapabilityCall call, List<Object> args) {
         return new CapabilityCall(
                 call.capability(),
                 call.capabilityType(),
                 call.adapterId(),
                 call.operation(),
-                enrichedArgs,
+                args,
                 call.correlationId(),
                 call.idempotencyKey()
         );

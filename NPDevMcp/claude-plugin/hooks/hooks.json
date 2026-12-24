@@ -1,0 +1,18 @@
+{
+  "description": "Check an NPDev model.json after Claude edits it; silent when it is fine",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh\"",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

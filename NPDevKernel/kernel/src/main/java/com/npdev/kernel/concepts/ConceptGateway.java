@@ -172,6 +172,21 @@ public interface ConceptGateway {
     void delete(ConceptReadRequest request, ExecutionContext context);
 
     /**
+     * The Trash read behind {@link #restore}: the tenant's SOFT-DELETED rows of one concept, newest deletion first. A
+     * deleted row is both something to read and something the caller could bring back, so it takes BOTH the
+     * {@code concept.list} and {@code concept.delete} permissions, and per row the read rule ({@code access.read}) and
+     * the delete rule ({@code access.delete}, else {@code access.write}) on the stored row; fields are masked exactly as
+     * {@link #listCapped} masks them.
+     *
+     * <p>Fail-closed by default: a gateway that cannot judge the rows does not list them.
+     */
+    default ConceptListSlice<ConceptRecord> listDeleted(ConceptListRequest request, ExecutionContext context, int maxRows) {
+        throw new ConceptGatewayAccessDeniedException(
+                "AUTHORIZATION_UNAVAILABLE",
+                "This ConceptGateway cannot authorize listing deleted rows; denying " + request.conceptName() + ".");
+    }
+
+    /**
      * REG-365: the restore half of a soft delete, judged like the delete it undoes -- the {@code concept.delete}
      * permission, then the row rule ({@code access.delete} when declared, else {@code access.write}) on the STORED,
      * deleted row -- before the store clears the deletion. Refused with {@link ConceptGatewayAccessDeniedException}

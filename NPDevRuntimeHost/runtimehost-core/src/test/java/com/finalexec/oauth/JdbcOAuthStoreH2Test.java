@@ -207,23 +207,28 @@ class JdbcOAuthStoreH2Test {
         store.register(new OAuthClient("c-1", null, "Claude", List.of("https://a.example/cb"), T0, null));
         store.register(new OAuthClient("c-2", null, "Other app", List.of("https://b.example/cb"), T0, null));
         Instant now = T0.plusSeconds(100);
-        store.insertRefresh(new RefreshRow("r1", "f1", "c-1", "acme", "ann", "mcp", T0.plusSeconds(10),
+        store.insertRefresh(new RefreshRow("r1", "f1.v1", "c-1", "acme", "ann", "mcp", T0.plusSeconds(10),
                 T0.plusSeconds(3600), T0.plusSeconds(20), null, null));
-        store.insertRefresh(new RefreshRow("r2", "f1", "c-1", "acme", "ann", "mcp", T0.plusSeconds(30),
+        store.insertRefresh(new RefreshRow("r2", "f1.v1", "c-1", "acme", "ann", "mcp", T0.plusSeconds(30),
                 T0.plusSeconds(3600), T0.plusSeconds(60), null, null));
         // not connections: rotated, revoked, expired, another user, another tenant
-        store.insertRefresh(new RefreshRow("r3", "f1", "c-1", "acme", "ann", "mcp", T0, T0.plusSeconds(3600),
+        store.insertRefresh(new RefreshRow("r3", "f1.v1", "c-1", "acme", "ann", "mcp", T0, T0.plusSeconds(3600),
                 null, "r1", null));
-        store.insertRefresh(new RefreshRow("r4", "f2", "c-2", "acme", "ann", "mcp", T0, T0.plusSeconds(3600),
+        store.insertRefresh(new RefreshRow("r4", "f2.v1", "c-2", "acme", "ann", "mcp", T0, T0.plusSeconds(3600),
                 null, null, T0.plusSeconds(1)));
-        store.insertRefresh(new RefreshRow("r5", "f3", "c-2", "acme", "ann", "mcp", T0, T0.plusSeconds(50),
+        store.insertRefresh(new RefreshRow("r5", "f3.v1", "c-2", "acme", "ann", "mcp", T0, T0.plusSeconds(50),
                 null, null, null));
-        store.insertRefresh(new RefreshRow("r6", "f4", "c-2", "acme", "bob", "mcp", T0, T0.plusSeconds(3600),
+        store.insertRefresh(new RefreshRow("r6", "f4.v1", "c-2", "acme", "bob", "mcp", T0, T0.plusSeconds(3600),
                 null, null, null));
-        store.insertRefresh(new RefreshRow("r7", "f5", "c-2", "other", "ann", "mcp", T0, T0.plusSeconds(3600),
+        store.insertRefresh(new RefreshRow("r7", "f5.v1", "c-2", "other", "ann", "mcp", T0, T0.plusSeconds(3600),
+                null, null, null));
+        // given before the user's sessions were ended (version 0), and under a version that only ends in "1"
+        store.insertRefresh(new RefreshRow("r8", "f6.v0", "c-2", "acme", "ann", "mcp", T0, T0.plusSeconds(3600),
+                null, null, null));
+        store.insertRefresh(new RefreshRow("r9", "f7.v11", "c-2", "acme", "ann", "mcp", T0, T0.plusSeconds(3600),
                 null, null, null));
 
-        List<ClientConnection> connections = store.connectionsOf("acme", "ann", now);
+        List<ClientConnection> connections = store.connectionsOf("acme", "ann", 1, now);
 
         assertEquals(1, connections.size(), connections.toString());
         ClientConnection claude = connections.get(0);
@@ -231,7 +236,10 @@ class JdbcOAuthStoreH2Test {
         assertEquals("Claude", claude.clientName());
         assertEquals(T0.plusSeconds(10), claude.connectedAt(), "first created of the live rows");
         assertEquals(T0.plusSeconds(60), claude.lastUsedAt(), "latest use of the live rows");
-        assertEquals(List.of(), store.connectionsOf("acme", "nobody", now));
+        assertEquals(List.of(), store.connectionsOf("acme", "nobody", 1, now));
+        assertEquals(11, store.findRefresh("r9").orElseThrow().tokenVersion());
+        assertEquals(-1, refresh("x", "no-version", "c-1", "ann", T0, T0).tokenVersion(), "never a current version");
+        assertEquals(7, refresh("x", OAuthStore.newFamilyId(7), "c-1", "ann", T0, T0).tokenVersion());
     }
 
     @Test

@@ -37,6 +37,11 @@ sections:
     - `ui.label` equal to the humanized name (`dueDate` → "Due Date"). `missing_*_label` warnings
       are cosmetic.
 
+    The app also has these, never model them: Undo and a Trash with Restore for a concept with
+    `"softDelete": true`; a Users screen for the administrator (JWT sign-in with the identity pack); a
+    camera button on phones for a `file` field that takes only images (`file.contentTypes`, or none
+    declared and a name with photo/picture/foto).
+
     Write a flow only for work beyond saving: notify, call out, branch, wait for an event. To notify,
     use the built-in step `{"type":"notify","to":"$saved.email","message":"New request"}` -- no
     capability needed (`to` and `message` are a literal or a `$ref`). Declare a capability only for
@@ -275,4 +280,5 @@ sections:
 
     Existing app? `npdev_inspect_app` first: extend, don't duplicate. Unsure of a key?
     `npdev_get_schema`. Draft → `npdev_validate` → fix every `error` → re-validate → `npdev_generate`
-    only after validate passes.
+    only after validate passes. A diagnostic may carry `location` (file, line, column) and `why`
+    (`npdev_search_fix` with the bare code, or `npdev why <code>`: a wrong and a fixed model).

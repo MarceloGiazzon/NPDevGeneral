@@ -140,7 +140,7 @@ class AgentPhotoIntakeTest {
 
         assertNotNull(reply.confirmId(), reply.text());
         assertTrue(reply.text().contains("New Beer cap from your photo"), reply.text());
-        assertTrue(reply.text().contains("dominantColor: #123456"), reply.text());
+        assertTrue(reply.text().contains("- Dominant color: #123456"), reply.text());
         assertEquals(List.of("/api/files/Cap/image", "/api/runtime/aggregate/Cap/invoke/Identify"), paths,
                 "nothing is created before Confirm");
         assertEquals("Lech", jsonBodies.get(0).path("label").asText(), "the procedure sees the caption");
@@ -169,7 +169,7 @@ class AgentPhotoIntakeTest {
         AgentConversationService.Reply reply = service.handlePhoto(tavo(), new byte[] {1}, "image/jpeg", null, "Lech");
 
         assertNotNull(reply.confirmId(), reply.text());
-        assertTrue(reply.text().contains("Identify did not answer: Procedure Identify failed"), reply.text());
+        assertTrue(reply.text().contains("(I could not read the photo automatically.)"), reply.text());
         assertEquals("Discarded.", service.handleConfirmation(tavo(), reply.confirmId(), false).text());
         assertEquals(2, paths.size(), "cancel never reaches the create endpoint");
     }
@@ -181,7 +181,7 @@ class AgentPhotoIntakeTest {
                 .handlePhoto(tavo(), new byte[] {1}, "image/jpeg", null, "");
 
         assertNull(reply.confirmId());
-        assertTrue(reply.text().contains("missing [label]"), reply.text());
+        assertTrue(reply.text().contains("missing Label."), reply.text());
         assertTrue(reply.text().contains("Send the photo again with a caption"), reply.text());
     }
 

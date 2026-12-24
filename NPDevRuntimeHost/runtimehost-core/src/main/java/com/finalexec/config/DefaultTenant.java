@@ -1,5 +1,6 @@
 package com.finalexec.config;
 
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -17,6 +18,10 @@ import org.springframework.stereotype.Component;
  * <p>Not the kernel's {@code "default"} ({@code TenantScope.DEFAULT_TENANT_ID}): that is the
  * reserved "no tenant claim" sentinel, which provisioning and the tenant registry deliberately
  * skip. An app's home tenant must never be that sentinel.
+ *
+ * <p>A tenant id is canonical here: trimmed and lower case, the form every {@code ExecutionContext} and the tenant
+ * registry apply. A row written under {@code Dev} would be a second tenant to the sign-in queries (H2 and
+ * PostgreSQL compare case) but the SAME one to the role lookup, which hands it the real tenant's roles.
  *
  * <p>Static on purpose: the sites are plain helpers and controllers that tests construct without
  * Spring, and those must keep seeing {@value #FALLBACK}. The bean only overrides it at startup.
@@ -38,19 +43,23 @@ public class DefaultTenant {
         return configured;
     }
 
-    /** {@code tenantId} trimmed, or the home tenant when it is null/blank. */
+    /** {@code tenantId} in canonical form, or the home tenant when it is null/blank. */
     public static String orDefault(String tenantId) {
-        return tenantId == null || tenantId.isBlank() ? configured : tenantId.trim();
+        return tenantId == null || tenantId.isBlank() ? configured : canonical(tenantId);
+    }
+
+    private static String canonical(String tenantId) {
+        return tenantId.trim().toLowerCase(Locale.ROOT);
     }
 
     static String normalize(String tenantId) {
         if (tenantId == null || tenantId.isBlank()) {
             return FALLBACK;
         }
-        String trimmed = tenantId.trim();
-        if ("default".equalsIgnoreCase(trimmed)) {
+        String id = canonical(tenantId);
+        if ("default".equals(id)) {
             throw new IllegalStateException(PROPERTY + " may not be the reserved 'default' sentinel tenant");
         }
-        return trimmed;
+        return id;
     }
 }

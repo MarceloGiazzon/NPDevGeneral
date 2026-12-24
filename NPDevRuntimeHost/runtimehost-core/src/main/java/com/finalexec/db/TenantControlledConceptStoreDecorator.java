@@ -95,6 +95,12 @@ public final class TenantControlledConceptStoreDecorator implements ConceptStore
         return effectiveStore(tenantId).findDeletedById(tenantId, conceptName, id);
     }
 
+    /** npdev-store-listdeleted: forwards the Trash read to the resolved delegate (the default is empty). */
+    @Override
+    public ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) {
+        return effectiveStore(tenantId).findDeletedCapped(tenantId, conceptName, maxRows);
+    }
+
     /** LNCH-5: forwards to the resolved delegate's own SQL push-down (see AuditingConceptStoreDecorator's twin). */
     @Override
     public ConceptPage query(String tenantId, String conceptName, ConceptQuery query) {

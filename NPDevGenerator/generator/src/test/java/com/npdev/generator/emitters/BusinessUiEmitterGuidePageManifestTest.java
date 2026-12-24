@@ -121,6 +121,36 @@ public class BusinessUiEmitterGuidePageManifestTest {
     }
 
     @Test
+    void aDeclaredPageKeepsTheSideMenuUnlessItTurnsItOff() throws Exception {
+        CompiledModel model = compile("""
+                {
+                  "namespace": "guidepage.manifest.demo",
+                  "dslVersion": "3.0.0",
+                  "version": "1.0",
+                  "concepts": [
+                    { "name": "Order", "fields": [ { "name": "id", "type": "uuid", "id": true, "required": true } ] }
+                  ],
+                  "experiences": [ { "name": "admin", "admin": { "pages": [
+                    { "name": "NoRegions", "default": true,
+                      "gadgets": [ { "name": "recent", "type": "recent-items", "title": "Recent" } ] },
+                    { "name": "RightOnly", "regions": { "right": { "enabled": true } } },
+                    { "name": "NoMenu", "regions": { "left": { "enabled": false } } }
+                  ] } } ]
+                }
+                """);
+
+        String manifest = emitAndReadManifest(model, new SettingResolver(SettingStore.empty()));
+        java.util.Map<String, Boolean> left = new java.util.HashMap<>();
+        java.util.Map<String, Boolean> right = new java.util.HashMap<>();
+        for (var page : new com.fasterxml.jackson.databind.ObjectMapper().readTree(manifest).get("guidePages")) {
+            left.put(page.get("name").asText(), page.at("/regions/left/enabled").asBoolean());
+            right.put(page.get("name").asText(), page.at("/regions/right/enabled").asBoolean());
+        }
+        assertTrue(left.get("NoRegions") && left.get("RightOnly") && !left.get("NoMenu"), left.toString());
+        assertTrue(!right.get("NoRegions") && right.get("RightOnly") && !right.get("NoMenu"), right.toString());
+    }
+
+    @Test
     void pageFragmentGadgetUrlReachesTheManifest() throws Exception {
         CompiledModel model = compile("""
                 {

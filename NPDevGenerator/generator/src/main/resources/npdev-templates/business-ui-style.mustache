@@ -580,6 +580,120 @@ body:has(.modal-backdrop) .toast-host {
   color: var(--np-text);
 }
 
+/* The one button a toast may carry (Undo after a delete). */
+.toast-action {
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 0 10px;
+  font-weight: 600;
+}
+
+/* The Trash dialog: one line per deleted record with its Restore button. */
+.trash-view {
+  display: grid;
+  gap: 8px;
+  min-width: min(420px, 100%);
+}
+
+.trash-status {
+  margin: 0;
+  color: var(--np-text-muted);
+}
+
+.trash-error {
+  margin: 0;
+  color: var(--np-negative);
+  overflow-wrap: anywhere;
+}
+
+.trash-error:empty {
+  display: none;
+}
+
+.trash-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(55vh, 480px);
+  overflow-y: auto;
+}
+
+.trash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--np-border);
+}
+
+.trash-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Sortable headers are real buttons that look like the header text they replace. */
+.records th.sortable > button.sort-header {
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+}
+
+.records th.sortable > button.sort-header:hover,
+.records th.sortable > button.sort-header:active {
+  border-color: transparent;
+  background: transparent;
+  transform: none;
+}
+
+.records th.sortable > button.sort-header:focus-visible {
+  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
+  outline-offset: 2px;
+}
+
+.records th.sortable[data-numeric] > button.sort-header {
+  justify-content: flex-end;
+}
+
+/* A rejected save lists what is wrong at the top of the form; each line is a link to the field. */
+.form-error-summary {
+  grid-column: 1 / -1;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--np-negative, #a32424);
+  border-radius: var(--np-radius, 6px);
+  background: color-mix(in srgb, var(--np-negative, #a32424) 6%, var(--np-surface, #ffffff));
+}
+
+.form-error-summary:focus {
+  outline: 2px solid var(--np-negative, #a32424);
+  outline-offset: 1px;
+}
+
+.form-error-summary p {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.form-error-summary ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.form-error-summary a {
+  color: var(--np-negative);
+}
+
 .workspace {
   flex: 1;
   overflow-y: auto;
@@ -891,11 +1005,6 @@ time,
 
 .records th.sortable {
   cursor: pointer;
-}
-
-.records th.sortable:focus-visible {
-  outline: 2px solid var(--np-focus, var(--np-accent, #0b5fff));
-  outline-offset: -2px;
 }
 
 .records tbody tr.clickable-row {

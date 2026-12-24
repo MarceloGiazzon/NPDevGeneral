@@ -41,7 +41,7 @@ class OAuthEphemeralStoreTest {
 
     private AuthCode code(String value) {
         return new AuthCode(value, "client-1", "https://claude.ai/cb", "challenge", "acme", "ann", "mcp", null,
-                T0.plus(OAuthEphemeralStore.CODE_TTL));
+                T0.plus(OAuthEphemeralStore.CODE_TTL), 0);
     }
 
     @Test
@@ -110,7 +110,7 @@ class OAuthEphemeralStoreTest {
         store.putCode(code("code-1"));
         clock.advance(OAuthEphemeralStore.CODE_TTL.plusSeconds(1));
         store.putCode(new AuthCode("code-2", "client-1", "https://claude.ai/cb", "challenge", "acme", "ann", "mcp",
-                null, clock.instant().plus(OAuthEphemeralStore.CODE_TTL)));
+                null, clock.instant().plus(OAuthEphemeralStore.CODE_TTL), 0));
         assertEquals(3, store.size());
 
         store.sweep();

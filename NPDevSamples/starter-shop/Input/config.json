@@ -1,0 +1,29 @@
+{
+  "$schema": "../../../NPDevContract/schemas/config.schema.json",
+  "configVersion": "1.0",
+  "scenario": {
+    "name": "starter-shop",
+    "description": "Starter app for npdev init: orders and stock for a small shop.",
+    "outputRoot": "..\\Output"
+  },
+  "generator": {
+    "failIfModelMissing": true,
+    "failIfConfigMissing": true,
+    "cleanOutputBeforeGenerate": true,
+    "emitPluginAssets": true,
+    "emitRuntimeAssets": true,
+    "emitUiAssets": true
+  },
+  "bootstrap": { "root": "..\\..\\..\\NPDevRuntimeHost", "mergeStrategy": "clean-copy" },
+  "artifact": { "root": "..\\Output\\ArtifactNP", "generatedFolderName": "npdev-generated", "libsFolderName": "libs", "metaFolderName": "npdev-meta" },
+  "finalExec": { "root": "..\\Output\\App", "deleteBeforeMount": true },
+  "database": { "provider": "h2-local", "database": "npdev_starter_shop", "resetMode": "reset" },
+  "runtime": { "springProfile": "dev,trial", "serverPort": 8433, "javaArgs": [], "gradleTask": "bootRun" },
+  "trialDefaults": {
+    "apiKey": "dev-key",
+    "recommendedProfiles": "dev,trial",
+    "runtimeUrl": "http://localhost:8433/",
+    "databaseMode": "h2-local",
+    "notes": ["Starter app: scaffolded with npdev init --from starter-shop."]
+  }
+}

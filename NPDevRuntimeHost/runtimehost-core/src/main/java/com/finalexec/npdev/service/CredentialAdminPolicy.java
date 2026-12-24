@@ -42,8 +42,9 @@ public final class CredentialAdminPolicy {
      * the caller's own tenant (an omitted or equal request tenant) -- any other tenant is forbidden.
      */
     public static String effectiveTenant(boolean superUser, String callerTenant, String requestedTenantOrNull) {
+        // Tenant ids are lower case everywhere (ExecutionContext): a key issued for "Dev" acts in "dev".
         String requested = requestedTenantOrNull == null || requestedTenantOrNull.isBlank()
-                ? null : requestedTenantOrNull.trim();
+                ? null : requestedTenantOrNull.trim().toLowerCase(Locale.ROOT);
         if (superUser) {
             return requested;
         }

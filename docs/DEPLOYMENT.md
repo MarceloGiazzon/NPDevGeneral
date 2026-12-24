@@ -45,6 +45,27 @@ now stages the platform jars inside the app (`libs/npdev-runtime/`), so a Docker
 would work — building outside is kept anyway because it is simpler, faster, and matches how every
 other NPDev build step works; Docker's job here is packaging and orchestration, not compilation.
 
+## What survives a redeploy
+
+The image holds the code (`/app/app.jar` and `/app/npdev-generated/`). The compose file mounts storage only on the
+directories the app writes, so `docker compose up -d --build` runs the new code on the old data:
+
+| In the container | Kept in | Holds |
+|---|---|---|
+| `/app/data` | volume `app-data-dir` | the embedded database (H2 apps), imports, saved model-map views, in-app backups |
+| `/app/data/files` | volume `npdev-files` | uploaded files |
+| `/app/logs` | volume `app-logs` | `app.log` and its rolled segments |
+| `/app/runtime-data` | volume `app-runtime-data` | governance and publication records, snapshots taken before a column drop |
+| `/app/npdev-external-ai-packs` | volume `app-ai-packs` | packs waiting to be carried to an external AI |
+| `/app/secrets` | `./secrets` on the host | the Super User key, signing keys |
+
+A server engine (Postgres, MySQL, SQL Server) keeps its rows in the `dbdata` volume of the `database` service.
+Everything else written inside the container is gone when the container is recreated; that includes a metadata or
+model hot reload, which the next image replaces. Never add a volume over `/app`: Docker fills a named volume from the
+image only while the volume is empty, so the app would keep running the first jar after every later deploy.
+If you move a directory by setting (`npdev.filestore.root`, `npdev.imports.dir`, `npdev.backup.dir`,
+`npdev.signature.key-dir`), keep it under one of the rows above or add your own volume for it.
+
 ## Retrieving the Super User (ControlPanel) key
 
 `SuperUserBootstrapper` auto-issues a credential on first boot (if none is active) and writes the

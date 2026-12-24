@@ -777,6 +777,38 @@ person's local time (`yyyy-MM-ddTHH:mm[:ss[.fff]]`; a value ending in `Z` would 
 empty) and saves the control's text back as the UTC instant it names. A control the person did not touch is saved as
 the stored text itself, so open and save without a change never rewrites the value.
 
+## Delete, Undo and Trash (`softDelete`)
+
+A concept with `"softDelete": true` gets the Undo, Trash and restore described here when its CRUD goes through
+the kernel (the default). Without `softDelete`, a delete is permanent. With `softDelete` and
+`crud.kernelControlled=false`, the row is still only marked as deleted, but there is no Trash list and no Undo.
+
+**Screen.** A delete, single or bulk, shows a toast with **Undo** (about 20 seconds). The list toolbar has a
+**Trash** button, only for a person who may delete there, listing deleted rows newest first, each with
+**Restore**. Row deletes inside declared panels and admin panels offer no Undo, and the workbench page is
+unchanged. There is no empty-trash action: the rows and their files stay.
+
+**API.** A UI you write yourself uses the same two calls.
+
+| Call | Needs | Answers |
+|---|---|---|
+| `GET /api/concepts/{route}/deleted` | list and delete permission; tenant, `access.read`, `access.delete` row rules and field masking apply | `{"content": [...], "truncated": true/false}`, at most the 1000 most recently deleted (the row rules apply after that cap, so fewer can show) |
+| `POST /api/concepts/{route}/{id}/restore` | delete permission and the row's delete rule; audited | 204; 404 `not_in_trash`; 409 when a unique value it holds is taken; 422 when a referenced record is gone or an invariant no longer holds |
+
+On H2 and MySQL the unique check of a restore can race a concurrent insert of the same value.
+
+## Users screen (`/users.html`)
+
+In an app with JWT sign-in (`auth.mode: jwt`) and the identity pack, a person with the `ADMIN` role finds **Users**
+in the account menu: the people of their own workspace with roles and last sign-in; invite, change roles,
+deactivate and reactivate, reset another person's two-step sign-in, end their sessions (API under
+`/api/app-users`). The server decides: own workspace only, the caller must hold `ADMIN` in the database,
+`SUPERUSER` is never offered or granted, and through this screen nobody deactivates themselves or drops their own
+`ADMIN`. Changes and refusals by these rules are audited. A deactivated account is answered 401
+`account_disabled` even with a token that is still valid. Ending sessions also disconnects the apps the person
+connected through OAuth; API keys are not sessions and are not revoked by it. Do not generate your own
+user-management screen.
+
 ## Mobile layout (768 px breakpoint)
 
 At 768 px and below the shell injects one responsive block (`injectResponsiveShellStyle` in
@@ -786,6 +818,13 @@ right, opened by the rail toggle, which stays visible. Only one drawer is open a
 one closes the other), and the shared backdrop, Escape, or growing the viewport past 768 px closes
 them. The desktop collapsed state (and its `localStorage` key) is untouched above the breakpoint. A
 page whose GuidePage has no right region still hides both the rail and its toggle.
+
+**Photos and keyboards.** Record forms and role-experience forms behave the same (one helper, `views/mobile.js`).
+On a touch device a `file` field that takes only images (`file.contentTypes` all `image/*`, or none declared and a
+name containing photo, picture or foto) shows **Take photo**. A jpeg, png, webp, heic or bmp over 2048 px or over
+the field's byte limit is redrawn smaller in the browser before upload; if that fails the original is sent. A
+`ui.widget` of `email`, `tel` or `url` sets the matching keyboard and autofill; a plain text field whose name says
+email, phone or website gets the keyboard hint only, with no new validation.
 
 ## Tablet tier (769-1100 px) and dialogs
 

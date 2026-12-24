@@ -87,7 +87,7 @@ class OAuthAccessTokenMinterTest {
     @Test
     void mintsAnOrdinaryAppJwtWithTheUsersCurrentRolesTokenVersionAndTheOAuthLifetime() throws Exception {
         addUser("acme", "ana", true, 7, "Driver", "Staff");
-        String jwt = minter.mint("acme", "ana", Duration.ofMinutes(45)).orElseThrow();
+        String jwt = minter.mint("acme", "ana", 7, Duration.ofMinutes(45)).orElseThrow();
         JsonNode claims = verifiedClaims(jwt);
         assertEquals("ana", claims.get("sub").asText());
         assertEquals("acme", claims.get("tenant_id").asText());
@@ -99,24 +99,29 @@ class OAuthAccessTokenMinterTest {
     }
 
     @Test
-    void rolesAndTheTokenVersionAreReadFreshOnEveryMint() throws Exception {
+    void rolesAreReadFreshOnEveryMintAndAGrantFromBeforeASignOutGetsNothing() throws Exception {
         addUser("acme", "ana", true, 1, "Driver");
-        JsonNode first = verifiedClaims(minter.mint("acme", "ana", Duration.ofMinutes(5)).orElseThrow());
+        JsonNode first = verifiedClaims(minter.mint("acme", "ana", 1, Duration.ofMinutes(5)).orElseThrow());
         assertEquals(1, first.get("tv").asInt());
-        exec("UPDATE t_users SET token_version = 2 WHERE username = 'ana'");
         exec("DELETE FROM t_user_roles");
-        JsonNode second = verifiedClaims(minter.mint("acme", "ana", Duration.ofMinutes(5)).orElseThrow());
-        assertEquals(2, second.get("tv").asInt(), "a password reset bumps the version; the next refresh carries it");
-        assertEquals(0, second.get("roles").size(), "a role taken away is gone from the next token");
+        JsonNode second = verifiedClaims(minter.mint("acme", "ana", 1, Duration.ofMinutes(5)).orElseThrow());
+        assertEquals(List.of("USER"), mapper.convertValue(second.get("roles"), List.class),
+                "a role taken away is gone from the next token; only the baseline every account has stays");
+        // Ending the person's sessions (or a password change) bumps the version.
+        exec("UPDATE t_users SET token_version = 2 WHERE username = 'ana'");
+        assertTrue(minter.mint("acme", "ana", 1, Duration.ofMinutes(5)).isEmpty(), "the old grant is dead");
+        assertEquals(2, minter.tokenVersion("acme", "ana").orElseThrow());
+        assertTrue(minter.mint("acme", "ana", 2, Duration.ofMinutes(5)).isPresent(), "a new grant works");
     }
 
     @Test
     void aUnknownOrDisabledUserGetsNoToken() throws Exception {
         addUser("acme", "off", false, 0, "Driver");
-        assertTrue(minter.mint("acme", "off", Duration.ofMinutes(5)).isEmpty());
-        assertTrue(minter.mint("acme", "nobody", Duration.ofMinutes(5)).isEmpty());
+        assertTrue(minter.mint("acme", "off", 0, Duration.ofMinutes(5)).isEmpty());
+        assertTrue(minter.mint("acme", "nobody", 0, Duration.ofMinutes(5)).isEmpty());
+        assertTrue(minter.tokenVersion("acme", "off").isEmpty());
         addUser("other", "ana", true, 0);
-        assertTrue(minter.mint("acme", "ana", Duration.ofMinutes(5)).isEmpty(), "the tenant is part of the identity");
+        assertTrue(minter.mint("acme", "ana", 0, Duration.ofMinutes(5)).isEmpty(), "the tenant is part of the identity");
     }
 
     @Test
@@ -124,17 +129,17 @@ class OAuthAccessTokenMinterTest {
         addUser("acme", "ana", true, 0);
         OAuthAccessTokenMinter noKey = new OAuthAccessTokenMinter(mapper, () -> null, "i", "a", () -> dataSource,
                 () -> Optional.of(TABLES));
-        assertThrows(IllegalStateException.class, () -> noKey.mint("acme", "ana", Duration.ofMinutes(5)));
+        assertThrows(IllegalStateException.class, () -> noKey.mint("acme", "ana", 0, Duration.ofMinutes(5)));
         OAuthAccessTokenMinter noPack = new OAuthAccessTokenMinter(mapper, () -> keys.getPrivate(), "i", "a",
                 () -> dataSource, Optional::empty);
-        assertThrows(IllegalStateException.class, () -> noPack.mint("acme", "ana", Duration.ofMinutes(5)));
+        assertThrows(IllegalStateException.class, () -> noPack.mint("acme", "ana", 0, Duration.ofMinutes(5)));
         OAuthAccessTokenMinter noDb = new OAuthAccessTokenMinter(mapper, () -> keys.getPrivate(), "i", "a",
                 () -> null, () -> Optional.of(TABLES));
-        assertThrows(IllegalStateException.class, () -> noDb.mint("acme", "ana", Duration.ofMinutes(5)));
+        assertThrows(IllegalStateException.class, () -> noDb.mint("acme", "ana", 0, Duration.ofMinutes(5)));
         OAuthAccessTokenMinter badTables = new OAuthAccessTokenMinter(mapper, () -> keys.getPrivate(), "i", "a",
                 () -> dataSource, () -> Optional.of(new IdentityPackTableNames("missing", "r", "ur", "p")));
         IllegalStateException fault = assertThrows(IllegalStateException.class,
-                () -> badTables.mint("acme", "ana", Duration.ofMinutes(5)));
+                () -> badTables.mint("acme", "ana", 0, Duration.ofMinutes(5)));
         assertFalse(fault.getMessage().contains("ana"), "no user data in the fault message");
     }
 

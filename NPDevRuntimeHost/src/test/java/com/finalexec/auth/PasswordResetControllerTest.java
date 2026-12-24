@@ -169,6 +169,21 @@ class PasswordResetControllerTest {
     }
 
     @Test
+    void settingAPasswordClosesEveryOtherLinkOfThatAccount() throws Exception {
+        PasswordResetController controller = controllerWithMailBound();
+        controller.requestReset(new PasswordResetController.RequestResetRequest("ada", TENANT), null);
+        controller.requestReset(new PasswordResetController.RequestResetRequest("ada", TENANT), null);
+        String older = extractToken((String) mailAdapter.deliveries().get(0).get("body"));
+        String newer = extractToken((String) mailAdapter.deliveries().get(1).get("body"));
+
+        var chosen = controller.confirmReset(new PasswordResetController.ConfirmResetRequest(newer, "chosen-by-ada", TENANT));
+        assertEquals(200, chosen.getStatusCode().value());
+
+        var replace = controller.confirmReset(new PasswordResetController.ConfirmResetRequest(older, "chosen-by-another", TENANT));
+        assertEquals(400, replace.getStatusCode().value(), "the older link must not replace the password");
+    }
+
+    @Test
     void confirmRejectsAnExpiredToken() throws Exception {
         PasswordResetController controller = controllerWithMailBound();
         UUID tokenId = UUID.randomUUID();

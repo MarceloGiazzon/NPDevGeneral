@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-app-users-screen",
+  "type": "recipe",
+  "title": "User management is built in: /users.html for the workspace ADMIN (JWT apps with the identity pack)",
+  "body": "Do not model a users or admin screen, concept or flow. An app with `auth.mode: jwt` (config) and the identity pack serves `/users.html`, linked as Users in the account menu of a person with the ADMIN role: list with roles and last sign-in, invite (one-time link), change roles, deactivate and reactivate, reset another person's two-step sign-in, end their sessions (that also disconnects their OAuth-connected apps; API keys are not sessions and stay). API: `/api/app-users`.\n\nRules on the server: own tenant only; the caller must hold ADMIN in the database; SUPERUSER is never offered or granted (a stored SUPERUSER row grants nothing and protects nothing); through this screen nobody deactivates themselves or removes their own ADMIN; changes are audited; a deactivated account gets 401 `account_disabled` even with a valid token.\n\nAn apiKey app has no user accounts and no such page. The cross-tenant counterpart is the ControlPanel, for SUPERUSER only.",
+  "keywords": ["users screen", "users.html", "invite", "deactivate user", "change roles", "tenant admin", "account management", "two-step reset", "app-users"],
+  "appliesTo": ["auth", "tenancy", "model-authoring"],
+  "sourceRefs": [
+    "NPDevRuntimeHost/src/main/java/com/finalexec/api/AppUsersController.java",
+    "NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/UsersPageEmitter.java",
+    "docs/UI_CONTRACT.md"
+  ],
+  "status": "active"
+}

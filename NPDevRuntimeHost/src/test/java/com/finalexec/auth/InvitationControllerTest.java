@@ -1,6 +1,7 @@
 package com.finalexec.auth;
 
 import com.finalexec.config.ModelHolder;
+import com.npdev.adapters.audit.inproc.InProcAuditLogStore;
 import com.npdev.adapters.mail.inproc.InProcMailCapabilityAdapter;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledModel;
@@ -9,6 +10,7 @@ import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.CapabilityRegistry;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.RegistryCapabilityDispatcher;
+import com.npdev.kernel.ports.AuditQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -53,6 +55,7 @@ class InvitationControllerTest {
     private DataSource dataSource;
     private InProcMailCapabilityAdapter mailAdapter;
     private final RuntimeContextService runtimeContextService = Mockito.mock(RuntimeContextService.class);
+    private final InProcAuditLogStore auditLogStore = new InProcAuditLogStore();
 
     @BeforeEach
     void setUp() throws Exception {
@@ -89,7 +92,7 @@ class InvitationControllerTest {
             registry.register("mail", "EmailCapability", "mail-inproc", mailAdapter);
         }
         return new InvitationController(
-                dataSource, runtimeContextService, new ModelHolder(model()), registry,
+                dataSource, runtimeContextService, new ModelHolder(model()), auditLogStore, registry,
                 new RegistryCapabilityDispatcher(registry),
                 "usuarios", "user_id", "senha_hash", "entidade_id", "estabelecimento_padrao_id", "", 168);
     }
@@ -250,6 +253,46 @@ class InvitationControllerTest {
         assertEquals(400, response.getStatusCode().value());
         assertEquals("no_email_on_file", response.getBody().get("error"));
         assertNull(response.getBody().get("acceptPath"));
+    }
+
+    /** The link sets a password, so another administrator must not be able to get one for an account in use. */
+    @Test
+    void resendForAnAccountThatHasSignedInIsRefused() throws Exception {
+        InvitationController controller = controller(false);
+        controller.invite(invite("working@example.test"), null);
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("ALTER TABLE identity_v1_users ADD COLUMN last_login_at TIMESTAMP");
+            s.execute("UPDATE identity_v1_users SET last_login_at = CURRENT_TIMESTAMP "
+                    + "WHERE username = 'working@example.test'");
+        }
+
+        ResponseEntity<Map<String, Object>> response = controller.resend("working@example.test", null);
+
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("already_signed_in", response.getBody().get("error"));
+        assertNull(response.getBody().get("acceptPath"));
+    }
+
+    @Test
+    void theEndpointsAuditWhatTheyGrantAndTheSharedMethodsLeaveItToTheCaller() {
+        InvitationController controller = controller(true);
+
+        controller.invite(invite("quiet@example.test", "Member"), null);
+        assertEquals(List.of(), auditLogStore.search(AuditQuery.emptyForTenant(TENANT)),
+                "the Users screen calls invite() and writes its own line");
+
+        controller.inviteAndAudit(invite("new@example.test", "Member"), null);
+        controller.inviteAndAudit(invite("sneaky@example.test", "SUPERUSER"), null);
+        controller.resendAndAudit("new@example.test", null);
+
+        List<String> lines = auditLogStore.search(AuditQuery.emptyForTenant(TENANT)).stream()
+                .map(record -> record.action() + " " + record.outcome() + " " + record.resourceId())
+                .sorted()
+                .toList();
+        assertEquals(List.of(
+                "tenant_user.invite DENY sneaky@example.test",
+                "tenant_user.invite OK new@example.test",
+                "tenant_user.invite_again OK new@example.test"), lines);
     }
 
     private List<String> rolesOf(String username) throws Exception {

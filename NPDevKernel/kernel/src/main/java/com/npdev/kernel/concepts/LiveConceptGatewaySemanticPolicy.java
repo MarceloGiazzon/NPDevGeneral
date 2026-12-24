@@ -111,6 +111,11 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public ConceptSemanticDecision validateRestore(ConceptGatewayRequestContext request, RestoreLookup lookup) {
+        return current().validateRestore(request, lookup);
+    }
+
+    @Override
     public boolean hasRowReadScope(String conceptName) {
         return current().hasRowReadScope(conceptName);
     }

@@ -30,6 +30,10 @@ that forgets everything the moment the app stops.** `npdev init` gives you a rea
 from the start, for exactly the reason step 5 below needs it: proving your data survives a schema
 change.
 
+If your app is close to a job tracker, a booking diary or a small shop, start from one of the
+`starter-*` samples instead (`npdev init --list`, then `--from starter-shop`). This walkthrough
+uses the default seed.
+
 ## 2. Make it yours
 
 Open `../my-library/model.json`. Replace its `concepts` array — the scaffold's own Customer/
@@ -76,7 +80,8 @@ cd ../NPDevGeneral
 Expect `"status": "passed"`.
 
 **If it fails, read the `message` and `suggestedFix` on each diagnostic** — they name the exact
-path in your file. Fix and re-run. Getting errors here is normal and cheap; getting them after a
+path in your file, and `location` gives the line and column when it can be found. `npdev why <code>`
+explains the common codes. Fix and re-run. Getting errors here is normal and cheap; getting them after a
 five-minute build is not.
 
 ## 4. Build and run it

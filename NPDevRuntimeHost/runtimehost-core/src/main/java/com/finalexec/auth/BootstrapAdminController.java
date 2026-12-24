@@ -18,9 +18,9 @@ import com.finalexec.config.DefaultTenant;
 
 /**
  * Creates the first admin user on a fresh database, replacing manual SQL-shell seeding.
- * Self-disabling: only succeeds while {@code identity_users} is empty for the target tenant, so it
- * cannot be used to escalate privileges once a tenant has any user -- that check is the entire
- * security model, mirroring the one-time nature of the manual seed it replaces.
+ * It serves the app's home tenant ({@link DefaultTenant}) only and only while {@code identity_users} is empty for it,
+ * so an anonymous caller can neither escalate once the app has a user nor create a tenant: another tenant's first
+ * administrator is created by the Super User ({@code POST /api/admin/tenant-admins}).
  *
  * <p>Like {@link LoginController}, the credential table/column names are configurable so this works
  * for any app bonding its own credential concept to {@code identity::User} the same way. Any
@@ -72,6 +72,9 @@ public class BootstrapAdminController {
         if (username == null || username.isBlank() || displayName == null || displayName.isBlank()
                 || password == null || password.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "missing_required_field"));
+        }
+        if (!DefaultTenant.id().equals(tenantId)) {
+            return ResponseEntity.status(403).body(Map.of("error", "tenant_not_bootstrappable"));
         }
         String policyViolation = PasswordPolicy.violation(password, username);
         if (policyViolation != null) {

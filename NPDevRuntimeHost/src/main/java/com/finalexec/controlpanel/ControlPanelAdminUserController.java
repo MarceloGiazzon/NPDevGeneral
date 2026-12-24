@@ -1,6 +1,7 @@
 package com.finalexec.controlpanel;
 
 import com.finalexec.auth.IdentityProvisioning;
+import com.finalexec.config.DefaultTenant;
 import com.finalexec.config.ModelHolder;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.generated.runtime.service.RuntimeContextService;
@@ -29,7 +30,8 @@ import java.util.UUID;
  * tenant, repeatable) and {@code BootstrapAdminController} (anonymous, one-time per tenant), this is
  * SUPERUSER-ONLY and deliberately does not accept a caller-supplied role name (always creates
  * {@code ADMIN}), so this endpoint can never be used to mint a peer {@code SUPERUSER} credential --
- * that only ever happens via {@link SuperUserBootstrapper} / {@code CredentialRegistryService}.
+ * that only ever happens via {@link SuperUserBootstrapper} / {@code CredentialRegistryService}. It is also the only way
+ * to give a tenant other than the home one its first administrator.
  */
 @RestController
 @RequestMapping("/api/admin/tenant-admins")
@@ -95,7 +97,8 @@ public class ControlPanelAdminUserController {
         }
         IdentityPackTableNames identityTables = resolvedIdentityTables.get();
 
-        String tenantId = request.tenantId() == null ? null : request.tenantId().trim();
+        String tenantId = request.tenantId() == null || request.tenantId().isBlank()
+                ? null : DefaultTenant.orDefault(request.tenantId());
         String username = request.username() == null ? null : request.username().trim();
         String displayName = request.displayName() == null ? null : request.displayName().trim();
         String password = request.password();

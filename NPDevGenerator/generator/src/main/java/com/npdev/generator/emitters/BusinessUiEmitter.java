@@ -159,7 +159,8 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         for (String asset : BUSINESS_UI_VIEW_ASSETS) {
             writer.writeRelative(
                     "src/main/resources/static/npdev-business-ui/views/" + asset,
-                    templates.raw("static-assets/business-ui/views/" + asset)
+                    // mobile.js has one source, shared with the experience client (/x/)
+                    templates.raw((MOBILE_ASSET.equals(asset) ? "experience/" : "static-assets/business-ui/views/") + asset)
             );
         }
         // PROC-3: the "My tasks" page assets are static and model-free (identical for every app); only
@@ -333,8 +334,11 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             "executions-analytics.js"
     );
 
+    private static final String MOBILE_ASSET = "mobile.js";
+
     static final List<String> BUSINESS_UI_VIEW_ASSETS = List.of(
             "registry.js",
+            MOBILE_ASSET,
             "history.js",
             "comments.js",
             "board.js",
@@ -404,6 +408,19 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         return out;
     }
 
+    /**
+     * A soft-delete concept the kernel controls is the only kind with a Trash: listing deleted rows and restoring them
+     * are judged by the gateway, so a concept without it gets neither (the same switch {@code ServiceEmitter} reads).
+     */
+    private static boolean hasTrash(CompiledConcept concept, SettingResolver settingResolver) {
+        if (!concept.isSoftDelete()) {
+            return false;
+        }
+        return settingResolver == null
+                || settingResolver.value(NpdevSettings.CRUD_KERNEL_CONTROLLED,
+                        SettingTarget.forConcept(concept.getModule(), concept.getName()));
+    }
+
     private static List<Map<String, Object>> conceptTemplateModels(
             List<CompiledConcept> concepts,
             Map<String, CompiledConcept> conceptsByName,
@@ -433,6 +450,8 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             // whether an asOf query param applies to this concept -- see business-concept-crud-
             // controller.mustache's register_{{serviceVariable}} and list() for the consumer.
             view.put("temporal", concept.isTemporal());
+            // Always present (true or false) so {{#trash}} never falls back to an outer context.
+            view.put("trash", hasTrash(concept, settingResolver));
             view.put("fields", fieldTemplateModels(concept, conceptsByName, settingResolver, contexts));
             out.add(view);
         }
@@ -668,6 +687,10 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                 node.put("collaboration", collaboration);
             }
             node.put("endpointBase", endpointBase(concept, contexts));
+            if (hasTrash(concept, settingResolver)) {
+                // Undo after delete and the Trash view; present only when true, so other manifests stay byte-identical.
+                node.put("softDelete", true);
+            }
             node.put("formColumns", formColumns(concept));
             node.put("displayMode", displayMode(concept));
             node.put("formPresentation", formPresentation(concept));
@@ -1368,16 +1391,18 @@ public final class BusinessUiEmitter extends AbstractEmitter {
 
     private static Map<String, Object> guidePageRegionsNode(CompiledGuidePageRegions regions) {
         Map<String, Object> node = new LinkedHashMap<>();
-        if (regions == null) {
-            node.put("top", true);
-            node.put("left", guidePageRegionNode(null));
-            node.put("right", guidePageRegionNode(null));
-            return node;
-        }
-        node.put("top", regions.top());
-        node.put("left", guidePageRegionNode(regions.left()));
-        node.put("right", guidePageRegionNode(regions.right()));
+        node.put("top", regions == null || regions.top());
+        node.put("left", leftRegionNode(regions == null ? null : regions.left()));
+        node.put("right", guidePageRegionNode(regions == null ? null : regions.right()));
         return node;
+    }
+
+    /**
+     * The left region is the side menu, the app's way around: a page that says nothing about it keeps it (as the
+     * built-in Default page does), so only {@code "left": {"enabled": false}} hides it. The right rail stays opt-in.
+     */
+    private static Map<String, Object> leftRegionNode(CompiledGuidePageRegion region) {
+        return guidePageRegionNode(region != null ? region : new CompiledGuidePageRegion(true, true, false, 0));
     }
 
     private static Map<String, Object> guidePageRegionNode(CompiledGuidePageRegion region) {

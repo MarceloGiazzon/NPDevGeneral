@@ -528,6 +528,14 @@ port). You'll see a working page listing `User` records with an "Add" form; crea
 with a duplicate email is rejected client-side because of `EmailUnique`. This is the entire
 value of Level 2: **zero UI code, a working screen.**
 
+Three things come with the screen, and none of them is modelled. A concept with `"softDelete": true`
+can be undone: an **Undo** toast after a delete and a **Trash** button with **Restore** (which needs
+the delete permission, and is refused if a unique value has been taken or a referenced record is
+gone). On a phone, a `file` field that takes only images offers **Take photo** and shrinks large
+photos before upload. In an app with JWT sign-in and the identity pack, the administrator gets a
+**Users** screen (`/users.html`): invite, change roles, deactivate, reset two-step sign-in and sign
+a person out everywhere, within their own workspace.
+
 ---
 
 ### Level 3 — Connected data with automation (relationships, events, event-triggered flows)
@@ -784,6 +792,7 @@ above, just more of it at once.
 | Build throws about a mismatched/stale constructor | `Build\runtimehost-libs` is out of date with the engine source | Re-run `sync-runtimehost-libs.ps1 -BuildLocalJars ...` (§3) |
 | App boots against an unexpected database | `step0` left in `runtime.springProfile` while using a physical DB engine (it turns off the database-identity check) | Remove `step0`, keep `dev,trial`, for any engine other than `InMemory` (§5.2) |
 | Generation fails on `additionalProperties` | An unknown/misspelled key exists somewhere in your JSON | Every schema is strict — remove the key or check its exact spelling against §5 |
+| A validation error you cannot read | The diagnostic names a JSON path, and `location` (file, line, column) when it can be found | `npdev why <code>` gives a wrong and a fixed model for the codes it knows |
 | Builder throws "App definition not found" | `definition\` folder missing or one of `config.json`/`model.json`/`db.definition.json` missing | Recheck the required layout in §5 |
 | "Strict execution signature mismatch ... unexpected file" at boot | Something was added directly under the generated `npdev-generated\...\static` folder | Never edit generated output. Put your own static pages under your app's `web\` folder instead (§5) — they're served same-origin and are outside the signed/protected tree |
 | You edited a file under `Build\...` and it "didn't stick" | `Build\` is fully regenerated on every `Build-AppGenApp.ps1` run | Make the change in `Definitions\AppGen\apps\<YourApp>\definition\` instead, then rebuild |

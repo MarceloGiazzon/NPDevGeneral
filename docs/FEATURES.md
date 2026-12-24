@@ -42,7 +42,7 @@ processes, screens, permissions, and how it all changes over time.
 | **`sensitive`** | mark a field and its value is masked in trace, event and execution records, in audit-trail diffs (`*** -> ***`), and in external-AI review packs. A `sensitive` field with no `access.read` is omitted from every read, list and query response; the CSV/XLSX export is built from the list response, so a sensitive field reaches an export only when it declares `access.read` and the person passes that rule |
 | **`enumValues`, `minLength`, `maxItems`, `uniqueItems`, …** | 35 field properties in total — the ordinary constraints you would otherwise hand-write in three places |
 | **`lifecycle`** | a state machine on a status field: declared states and transitions (with optional `guard`, `requires` and an action button), an initial state filled in on create, and any other move refused with `CONCEPT_LIFECYCLE_TRANSITION_INVALID`, on single and batch updates |
-| **`softDelete`** | a delete only stamps `deletedAt`; every generated read hides the row, a generated restore brings it back, and a `unique` value is freed for reuse |
+| **`softDelete`** | a delete only stamps `deletedAt`; every generated read hides the row and a `unique` value is freed for reuse. The app offers **Undo** after a delete and a **Trash** view with **Restore** (`GET /api/concepts/<name>/deleted`, `POST /api/concepts/<name>/<id>/restore`); a restore is refused if the unique value was taken or a referenced record is gone. Rows and files are kept: there is no empty-trash |
 | **`temporal`** | effective-dated rows (price lists, tax rates, assignments): several rows for one entity over non-overlapping validity windows |
 | **`sequences`** | document numbers such as `INV-2026-0001`: a `defaultExpression` calls `nextNumber('name')` and the next value is allocated atomically |
 | **`rollups`** | a stored field on a parent kept equal to an aggregate over its children (`Mosaic.likeCount`), recomputed on every child save, delete and restore |
@@ -108,6 +108,7 @@ processes, screens, permissions, and how it all changes over time.
 | **Board and calendar views** | a concept's rows shown as a board (`views/board.js`) or on a calendar (`views/calendar.js`), registered as alternative views of the list |
 | **Global search palette** | Ctrl+K (Cmd+K on Mac) opens one search across the app's concepts: a single server call to `GET /api/search`, which respects read rules, tenant and field visibility, and skips sensitive fields |
 | **Installable app and offline writes** | the business UI installs to the home screen as a standalone app (manifest and `npdev-sw.js` service worker); a concept with `ui.offlineWrite` queues its creates and updates on the device while the connection is down |
+| **Phone forms** | on a touch device a `file` field that takes only images offers **Take photo**, and large photos are shrunk in the browser before upload (business screens and role experiences, which now upload file fields too); email, phone and web fields open the matching keyboard |
 | **Display menu** | a per-person Display menu: text size, motion, keyboard focus, text spacing, links, colour-blind safe status colours and a theme choice, remembered in the browser (`static-assets/display/npdev-display.js`) |
 | **Excel import** | the CSV import dialog also accepts `.xlsx` (first sheet) and runs the same propose → review → commit path as CSV (`views/csv-io.js`) |
 | **`screens[]` with `admin`** | richer back-office pages (and an aggregate's workbench) derived automatically from the model |
@@ -133,13 +134,14 @@ processes, screens, permissions, and how it all changes over time.
 |---|---|
 | **`roles` + `grants`** | declare roles and what they may do |
 | **`roles[].concepts`** | per-concept CRUD by role — `{ "Mosaic": ["read", "create"] }`; once any role names a concept, only the roles naming it reach it |
-| **Multi-role users** | `POST /api/auth/create-user` takes `roleNames[]`; a tenant ADMIN adds roles via `POST /api/auth/users/{username}/roles` and removes one at a time via `DELETE /api/auth/users/{username}/roles/{role}` |
+| **Multi-role users** | `POST /api/auth/create-user` takes `roleNames[]`; a tenant ADMIN adds roles via `POST /api/auth/users/{username}/roles` and removes one at a time via `DELETE /api/auth/users/{username}/roles/{role}`; the last active ADMIN and one's own ADMIN cannot be removed (409); every grant and removal is audited |
 | **`permissionRequirements` / `visibility`** | `permissionRequirements` on queries, procedures and panel actions, `visibility` on panels — the permissions a caller needs, declared next to the thing they protect |
 | **Row-level authorization** | restrict *which rows* a user sees, under a real transaction |
 | **`access` per concept** | per-concept `read` / `write` rules, and `public`: the fields anonymous visitors may read at `/api/public/**` |
 | **`sensitive` fields** | masked in trace, event and execution records, audit-trail diffs and external-AI review packs |
 | **JWT or API-key auth** | pick per deployment; API keys map to roles |
 | **Identity pack** | self-service sign-up, password reset, invitations, change password, authenticator-app two-factor (TOTP, with recovery codes) and session listing and revocation, with login throttling and a password policy |
+| **Users screen** (`/users.html`) | the workspace `ADMIN` of a JWT app with the identity pack sees the people of their own workspace (roles, last sign-in), invites, changes roles, deactivates and reactivates, resets another person's two-step sign-in and ends their sessions; changes are audited and `SUPERUSER` is never granted |
 | **Google, GitHub and OpenID Connect sign-in** | on top of username and password; configured by environment variables (`NPDEV_AUTH_OIDC_<ID>_…`) or the keyring, with no model change |
 | **OAuth for MCP** (`agentAccess.channels.mcp.oauth`) | Claude and Claude Code connect to `/api/mcp` with no token copy-paste: the app is the authorization server (dynamic client registration, PKCE, rotating refresh tokens, Disconnect on `/agent-link.html`); each person signs in as themselves. Needs `auth.mode: jwt` and the identity pack |
 | **Super-user bootstrap** | a key issued on first boot, written to disk — no default password to forget to change |
@@ -156,7 +158,7 @@ processes, screens, permissions, and how it all changes over time.
 | **`propertyScopes` / `properties`** | configuration that **cascades** — each property has a model `default`, overridden per tenant and per user (there is no runtime "global" scope); resolution order is declared |
 | **Multi-tenancy** | tenant isolation is built in, not bolted on |
 | **`externalAi`** | declare external AI usage explicitly, with egress validated (`denied` by default, `packOnly` or `apiEnabled`) |
-| **`agentAccess`** | an AI assistant on the app itself, over MCP, Telegram or WhatsApp (each off by default). Every tool call goes through the app's REST API as the calling or linked user, so roles and `access` rules still decide; `photoIntake` turns a photo sent to the bot into a draft record |
+| **`agentAccess`** | an AI assistant on the app itself, over MCP, Telegram or WhatsApp (each off by default). Every tool call goes through the app's REST API as the calling or linked user, so roles and `access` rules still decide; `photoIntake` turns a photo sent to the bot into a draft record. On chat channels a confirmation names records and values in the app's language (no ids), and a shared location is passed to the assistant |
 | **MCP Apps cards** (`agentAccess.channels.mcp.apps: { "enabled": true }`) | task results and dashboard tiles appear as interactive cards inside Claude's chat (a task with its buttons, tiles as numbers and bars); clients without MCP Apps still get the plain text |
 
 ## 8. Operating it
@@ -175,8 +177,11 @@ processes, screens, permissions, and how it all changes over time.
 | **`npdev doctor`** | check the machine before you spend an hour finding out |
 | **`npdev capabilities`** | what each storage engine can do — read from the dialects, so it always matches what the generator refuses |
 | **`npdev migrate`** | when NPDev's own DSL changes, a codemod rewrites your models |
-| **`npdev validate`** | typed, machine-readable diagnostics with the exact path and a suggested fix |
-| **MCP server + AI authoring** | 24 tools (`NPDevMcp/server.py`, re-counted 2026-10-12; was 16 at this doc's last full verification) so an agent can author, validate, correct itself, generate, and — added since 2026-08-05 — query the semantic reuse graph (`npdev_graph_explain`, `npdev_graph_reuse`), gate a diff before authoring (`npdev_author_diff_gate`, `npdev_author_submit`), and run one intent-to-runtime-proof loop (`npdev_close_loop`) |
+| **`npdev validate`** | typed, machine-readable diagnostics with the exact path, a suggested fix and, when it can be located, the file, line and column (`location`), also in split models and packs |
+| **`npdev why <code>`** | explains a validator code (22 so far) with a wrong and a fixed model, or an accepted design limit by its id |
+| **Starter apps** (`npdev init --from`) | `starter-field-service`, `starter-appointments` and `starter-shop`: demo data, roles, a status lifecycle and a dashboard |
+| **Claude Code plugin** | from a clone, `/plugin marketplace add <clone>` then `/plugin install npdev@npdev`: an authoring skill, the MCP tools and a check of `model.json` after each edit (needs `bash`; Git Bash on Windows) |
+| **MCP server + AI authoring** | 26 tools (`NPDevMcp/server.py`) so an agent can author, validate, correct itself, generate, and — added since 2026-08-05 — query the semantic reuse graph (`npdev_graph_explain`, `npdev_graph_reuse`), gate a diff before authoring (`npdev_author_diff_gate`, `npdev_author_submit`), and run one intent-to-runtime-proof loop (`npdev_close_loop`) |
 
 ---
 

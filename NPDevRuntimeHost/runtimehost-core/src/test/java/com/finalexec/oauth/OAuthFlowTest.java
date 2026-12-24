@@ -75,7 +75,7 @@ class OAuthFlowTest {
         store = new JdbcOAuthStore(dataSource);
         mvc = MockMvcBuilders.standaloneSetup(
                 new OAuthServerController(settings, store, ephemeral, minter, audit, new FixedBaseUrl()),
-                new OAuthConsentApiController(settings, store, ephemeral, audit, new HeaderCallers())).build();
+                new OAuthConsentApiController(settings, store, ephemeral, audit, new HeaderCallers(), minter)).build();
     }
 
     @AfterEach
@@ -228,7 +228,7 @@ class OAuthFlowTest {
         assertNotNull(store.findRefresh(Pkce.sha256Hex(refresh1)).orElseThrow().replacedBy());
         assertEquals(row1.familyId(), store.findRefresh(Pkce.sha256Hex(refresh2)).orElseThrow().familyId(),
                 "rotation stays in one family");
-        List<OAuthStore.ClientConnection> connections = store.connectionsOf("acme", "ana", clock.instant());
+        List<OAuthStore.ClientConnection> connections = store.connectionsOf("acme", "ana", 0, clock.instant());
         assertEquals(1, connections.size());
         assertEquals(OAuthTestKit.T0, connections.get(0).connectedAt(), "connected since the first consent, not the last refresh");
         assertEquals(OAuthTestKit.T0.plus(Duration.ofMinutes(50)), connections.get(0).lastUsedAt(), "last used = the last refresh");
@@ -240,7 +240,7 @@ class OAuthFlowTest {
         // ... so the NEW refresh token is dead too
         assertGrantError(refresh(clientId, refresh2), "invalid_grant");
         assertNotNull(store.findRefresh(Pkce.sha256Hex(refresh2)).orElseThrow().revokedAt());
-        assertTrue(store.connectionsOf("acme", "ana", clock.instant()).isEmpty());
+        assertTrue(store.connectionsOf("acme", "ana", 0, clock.instant()).isEmpty());
         assertEquals(List.of("authorization_code", "refresh_token"),
                 audit.of("oauth.token.issued").stream().map(e -> e.details().get("grant")).toList());
     }
@@ -321,7 +321,28 @@ class OAuthFlowTest {
         String code = obtainCode(clientId, ANA);
         minter.gone.add(ANA);
         assertGrantError(exchange(clientId, code, VERIFIER, CLAUDE), "invalid_grant");
-        assertTrue(store.connectionsOf("acme", "ana", clock.instant()).isEmpty());
+        assertTrue(store.connectionsOf("acme", "ana", 0, clock.instant()).isEmpty());
+    }
+
+    @Test
+    void signingOutEverywhereKillsTheGrantAndAPendingCode() throws Exception {
+        String clientId = register();
+        String refresh = json(exchange(clientId, obtainCode(clientId, ANA), VERIFIER, CLAUDE)).get("refresh_token").asText();
+        String bob = json(exchange(clientId, obtainCode(clientId, BOB), VERIFIER, CLAUDE)).get("refresh_token").asText();
+        String pending = obtainCode(clientId, ANA);
+
+        minter.signOutEverywhere(ANA);
+
+        assertEquals("{\"connections\":[]}", mvc.perform(get("/api/oauth/connections")
+                .header(OAuthTestKit.USER_HEADER, ANA)).andReturn().getResponse().getContentAsString(),
+                "a dead grant is not listed as connected");
+        assertGrantError(exchange(clientId, pending, VERIFIER, CLAUDE), "invalid_grant");
+        assertGrantError(refresh(clientId, refresh), "invalid_grant");
+        assertNotNull(store.findRefresh(Pkce.sha256Hex(refresh)).orElseThrow().revokedAt(), "and it is revoked");
+        assertEquals(200, refresh(clientId, bob).getResponse().getStatus(), "bob was not signed out");
+        // Connecting again is a new grant under the new version.
+        String again = json(exchange(clientId, obtainCode(clientId, ANA), VERIFIER, CLAUDE)).get("refresh_token").asText();
+        assertEquals(200, refresh(clientId, again).getResponse().getStatus());
     }
 
     // ------------------------------------------------------------------ refresh negatives

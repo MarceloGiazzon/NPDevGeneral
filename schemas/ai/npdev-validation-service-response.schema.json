@@ -47,7 +47,21 @@
           "concept": { "type": "string" },
           "section": { "type": "string" },
           "helpKey": { "type": "string" },
-          "boundaryId": { "type": "string" }
+          "boundaryId": { "type": "string" },
+          "location": {
+            "type": "object",
+            "description": "Where in the submitted text. Left out when it cannot be proven.",
+            "required": ["file", "line", "column"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string" },
+              "line": { "type": "integer", "minimum": 1 },
+              "column": { "type": "integer", "minimum": 1 },
+              "precision": { "const": "enclosing", "description": "The position is the element that contains the problem." },
+              "snippet": { "type": "string" }
+            }
+          },
+          "why": { "type": "string", "description": "The command that explains this code." }
         }
       }
     },

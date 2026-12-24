@@ -15,7 +15,8 @@ the concept's table name (e.g. `StaffMember` -> `/api/staff_members`, `DiningOrd
 ## Platform tenant-lifecycle admin surfaces
 
 These are independent of the generated CRUD routes above and govern the platform's own
-authenticated-tenant identity, not this sample's app-modeled `Tenant` concept:
+authenticated-tenant identity, not this sample's app-modeled `Tenant` concept. Creating, disabling or
+enabling a tenant and changing its persistence mode need the Super User key; an `ADMIN` may list tenants.
 
 - `GET /api/admin/tenants`, `POST /api/admin/tenants`
 - `POST /api/admin/tenants/{tenantId}/disable`, `POST /api/admin/tenants/{tenantId}/enable`

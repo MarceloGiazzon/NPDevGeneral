@@ -10,6 +10,7 @@ import com.npdev.kernel.concepts.ConceptGatewayOperation;
 import com.npdev.kernel.concepts.ConceptGatewayRequestContext;
 import com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy;
 import com.npdev.kernel.concepts.ConceptSemanticDecision;
+import com.npdev.kernel.ports.ConceptStore;
 import com.npdev.kernel.ports.PersistenceCapabilityContract;
 import com.npdev.kernel.storage.sql.H2Dialect;
 import com.npdev.kernel.storage.sql.PostgresDialect;
@@ -46,6 +47,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * JDBC-based Postgres implementation of the persistence capability.
@@ -62,6 +64,7 @@ public final class PostgresPersistenceCapabilityAdapter
     private final Map<String, TableColumns> tableColumnsCache = new ConcurrentHashMap<>();
     private final SqlDialect dialect;
     private volatile ConceptGatewaySemanticPolicy semanticPolicy;
+    private volatile ConceptStore conceptStore;
 
     public PostgresPersistenceCapabilityAdapter(DataSource dataSource) {
         this(dataSource, null);
@@ -95,6 +98,15 @@ public final class PostgresPersistenceCapabilityAdapter
         this.semanticPolicy = policy;
     }
 
+    /**
+     * The application's ConceptStore, which this adapter's writes pass through ({@link ConceptStore#writeThrough})
+     * so that rollups and live-change notices follow a flow's write as they follow every other one. Set by the host
+     * after construction; {@code null} (a bare adapter) writes the row and nothing else.
+     */
+    public void setConceptStore(ConceptStore store) {
+        this.conceptStore = store;
+    }
+
     @Override
     public Object save(Object entity) {
         return save("default", entity);
@@ -125,6 +137,25 @@ public final class PostgresPersistenceCapabilityAdapter
         // produces a phantom column that normalizeRecordForSave rejects.
         runtimeRecord.put("id", id);
 
+        Object rowId = id;
+        boolean newId = idWasGenerated;
+        CompiledConcept followed = followedConcept(concept);
+        if (followed == null) {
+            return writeRow(concept, table, runtimeRecord, rowId, newId, updateOnly, flowActor);
+        }
+        String tenant = recordTenant(runtimeRecord);
+        return conceptStore.writeThrough(tenant == null ? TenantScope.DEFAULT_TENANT_ID : tenant,
+                followed.getName(), String.valueOf(rowId),
+                () -> writeRow(concept, table, runtimeRecord, rowId, newId, updateOnly, flowActor));
+    }
+
+    /** The model's concept behind {@code concept} when this adapter's writes go through a store, else {@code null}. */
+    private CompiledConcept followedConcept(Object concept) {
+        return conceptStore == null ? null : findCompiledConcept(concept);
+    }
+
+    private Object writeRow(Object concept, String table, Map<String, Object> runtimeRecord, Object id,
+                            boolean idWasGenerated, boolean updateOnly, Object flowActor) {
         try (Connection connection = dataSource.getConnection()) {
             TableColumns tableColumns = resolveTableColumns(connection, table);
             String idColumn = resolveIdColumn(table, tableColumns);
@@ -165,6 +196,11 @@ public final class PostgresPersistenceCapabilityAdapter
             enforceLifecycleTransition(connection, concept, table, tableColumns, id, runtimeRecord,
                     tenantScoped ? recordTenant : null);
             Map<String, Object> sqlRecord = normalizeRecordForSave(table, runtimeRecord, tableColumns);
+            // TEN-1: tenantId, tenant_id and TENANT_ID name one column and the last one wins. The tenant written is
+            // the one the ownership check above used, not another spelling a caller's payload carried.
+            if (tenantScoped) {
+                sqlRecord.put(tableColumns.columnName(TENANT_COLUMN), recordTenant);
+            }
 
             List<String> columns = new ArrayList<>(sqlRecord.keySet());
             ensureColumnFirst(columns, idColumn);
@@ -572,6 +608,54 @@ public final class PostgresPersistenceCapabilityAdapter
         if (id == null) {
             return false;
         }
+        CompiledConcept followed = followedConcept(concept);
+        if (followed == null) {
+            return deleteRow(concept, id);
+        }
+        return deleteFollowed(followed, storedTenant(concept, id), id, () -> deleteRow(concept, id));
+    }
+
+    /**
+     * A delete the store follows. A {@code softDelete} concept's row must stay in the table, so the store itself flags
+     * it (never this adapter's DELETE); any other row is deleted here and the store does its upkeep around that.
+     */
+    private Object deleteFollowed(CompiledConcept followed, String tenant, Object id, Supplier<Object> rawDelete) {
+        String name = followed.getName();
+        String rowId = String.valueOf(id);
+        if (followed.isSoftDelete()) {
+            boolean live = conceptStore.findById(tenant, name, rowId).isPresent();
+            if (live) {
+                conceptStore.deleteById(tenant, name, rowId);
+            }
+            return live;
+        }
+        return conceptStore.writeThrough(tenant, name, rowId, rawDelete);
+    }
+
+    /** The tenant on the stored row; the default tenant when the table, the row or the column says nothing. */
+    private String storedTenant(Object concept, Object id) {
+        String table = tableName(concept);
+        try (Connection c = dataSource.getConnection()) {
+            TableColumns tableColumns = resolveTableColumns(c, table);
+            if (!tableColumns.hasColumn(TENANT_COLUMN)) {
+                return TenantScope.DEFAULT_TENANT_ID;
+            }
+            String idColumn = resolveIdColumn(table, tableColumns);
+            String sql = SqlIdentifierSupport.sqlWithIdentifiers(
+                    "SELECT {2} FROM {1} WHERE {0} = ?", idColumn, table, tableColumns.columnName(TENANT_COLUMN));
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
+                try (ResultSet rs = ps.executeQuery()) {
+                    String tenant = rs.next() ? rs.getString(1) : null;
+                    return tenant == null || tenant.isBlank() ? TenantScope.DEFAULT_TENANT_ID : tenant;
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Postgres persistence delete failed for table " + table + ": " + e.getMessage(), e);
+        }
+    }
+
+    private Object deleteRow(Object concept, Object id) {
         String table = tableName(concept);
 
         try (Connection c = dataSource.getConnection()) {
@@ -669,7 +753,8 @@ public final class PostgresPersistenceCapabilityAdapter
             }
             String idColumn = resolveIdColumn(table, tableColumns);
             String tenantColumn = tableColumns.columnName(TENANT_COLUMN);
-            String sql = "select " + selectListSql(concept, table, tableColumns, idColumn, tenantColumn)
+            // The tenant column is filtered on, not selected: a flow's row keeps the shape the unscoped read gives.
+            String sql = "select " + selectListSql(concept, table, tableColumns, idColumn)
                     + " from " + table + " where " + idColumn + " = ? and " + tenantColumn + " = ?";
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
@@ -697,12 +782,20 @@ public final class PostgresPersistenceCapabilityAdapter
         if (id == null) {
             return false;
         }
+        CompiledConcept followed = followedConcept(concept);
+        if (followed == null) {
+            return deleteScopedRow(scope, concept, id);
+        }
+        return deleteFollowed(followed, scope.tenantId(), id, () -> deleteScopedRow(scope, concept, id));
+    }
+
+    private Object deleteScopedRow(TenantScope scope, Object concept, Object id) {
         String table = tableName(concept);
         try (Connection c = dataSource.getConnection()) {
             TableColumns tableColumns = resolveTableColumns(c, table);
             enforceMetadataAvailableForTenantScoping(tableColumns, table, "delete");
             if (!tableColumns.hasColumn(TENANT_COLUMN)) {
-                return delete(concept, id);
+                return deleteRow(concept, id);
             }
             String idColumn = resolveIdColumn(table, tableColumns);
             String sql = "delete from " + table + " where " + idColumn + " = ? and "
@@ -772,14 +865,20 @@ public final class PostgresPersistenceCapabilityAdapter
     /** Adds the tenant as one more equality criterion, when the table carries the column. */
     private Object withTenantCriterion(Object concept, Object criteria, String tenantId) {
         String table = tableName(concept);
+        Map<String, Object> scoped = new LinkedHashMap<>(criteriaMap(criteria));
         try (Connection connection = dataSource.getConnection()) {
-            if (!resolveTableColumns(connection, table).hasColumn(TENANT_COLUMN)) {
+            TableColumns tableColumns = resolveTableColumns(connection, table);
+            enforceMetadataAvailableForTenantScoping(tableColumns, table, "query");
+            if (!tableColumns.hasColumn(TENANT_COLUMN)) {
                 return criteria;
             }
-        } catch (SQLException ignored) {
-            return criteria;
+            // Several spellings name the tenant column and the last one wins: drop every one the caller sent.
+            String tenantColumn = tableColumns.columnName(TENANT_COLUMN);
+            scoped.keySet().removeIf(name -> tenantColumn.equals(resolveColumn(table, name, tableColumns)));
+        } catch (SQLException e) {
+            throw new IllegalStateException(
+                    "Postgres persistence query failed for table " + table + ": " + e.getMessage(), e);
         }
-        Map<String, Object> scoped = new LinkedHashMap<>(criteriaMap(criteria));
         scoped.put(TENANT_COLUMN, tenantId);
         return scoped;
     }

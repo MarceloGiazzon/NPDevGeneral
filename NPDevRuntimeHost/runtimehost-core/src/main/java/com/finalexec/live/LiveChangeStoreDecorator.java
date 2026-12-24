@@ -82,6 +82,12 @@ public final class LiveChangeStoreDecorator implements ConceptStore {
         return delegate.findDeletedById(tenantId, conceptName, id);
     }
 
+    /** npdev-store-listdeleted: forwards the Trash read (the default is empty). */
+    @Override
+    public ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) {
+        return delegate.findDeletedCapped(tenantId, conceptName, maxRows);
+    }
+
     @Override
     public void writeMaintainedFields(String tenantId, String conceptName, String id, Map<String, Object> values) {
         delegate.writeMaintainedFields(tenantId, conceptName, id, values);
@@ -93,6 +99,14 @@ public final class LiveChangeStoreDecorator implements ConceptStore {
     @Override
     public <T> T runAtomically(Supplier<T> work) {
         return delegate.runAtomically(work);
+    }
+
+    /** A flow's JDBC write announces its row like any other write. */
+    @Override
+    public <T> T writeThrough(String tenantId, String conceptName, String id, Supplier<T> write) {
+        T result = delegate.writeThrough(tenantId, conceptName, id, write);
+        announce(tenantId, conceptName, id, null);
+        return result;
     }
 
     @Override

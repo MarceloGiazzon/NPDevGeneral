@@ -98,7 +98,7 @@ public final class AgentChannelsStarter {
 
         if (telegramWanted && tokenPresent) {
             TelegramChannel channel = new TelegramChannel(telegramBotToken, mapper, links, conversations(), publicBaseUrl,
-                    telegramApiBase);
+                    telegramApiBase).strings(this::chatStrings);
             this.telegramChannel = channel;
             channel.start();
         } else if (telegramWanted) {
@@ -122,7 +122,7 @@ public final class AgentChannelsStarter {
             if (missing.isEmpty()) {
                 this.whatsappChannel = new WhatsAppChannel(whatsappPhoneNumberId, whatsappAccessToken,
                         whatsappAppSecret, whatsappVerifyToken, mapper, links, conversations(), publicBaseUrl,
-                        whatsappApiBase);
+                        whatsappApiBase).strings(this::chatStrings);
                 LOG.info("WhatsApp channel ready: Meta must deliver to <public https address>/api/hooks/agent/whatsapp.");
             } else {
                 LOG.info("agentAccess.channels.whatsapp is enabled but " + String.join(", ", missing)
@@ -131,6 +131,10 @@ public final class AgentChannelsStarter {
         }
 
         logAiKeyWarningIfNeeded();
+    }
+
+    private ChatStrings chatStrings() {
+        return ChatStrings.forModel(modelHolder.get());
     }
 
     /** One conversation service for every chat channel -- {@code Speaker.key()} already carries the

@@ -3,6 +3,7 @@ package com.finalexec.config;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.npdev.generated.runtime.config.RuntimeApiKeyAuthFilter;
+import com.npdev.kernel.ports.RequestPaths;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -96,7 +97,8 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request == null ? null : request.getRequestURI();
+        // The routed path, not the raw text: /%61pi/... reaches the /api controllers too.
+        String uri = request == null ? null : RequestPaths.routed(request.getRequestURI(), request.getContextPath());
         if (uri == null) {
             return true;
         }

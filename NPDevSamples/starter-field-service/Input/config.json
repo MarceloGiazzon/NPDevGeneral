@@ -1,0 +1,29 @@
+{
+  "$schema": "../../../NPDevContract/schemas/config.schema.json",
+  "configVersion": "1.0",
+  "scenario": {
+    "name": "starter-field-service",
+    "description": "Starter app for npdev init: work orders for a field-service business.",
+    "outputRoot": "..\\Output"
+  },
+  "generator": {
+    "failIfModelMissing": true,
+    "failIfConfigMissing": true,
+    "cleanOutputBeforeGenerate": true,
+    "emitPluginAssets": true,
+    "emitRuntimeAssets": true,
+    "emitUiAssets": true
+  },
+  "bootstrap": { "root": "..\\..\\..\\NPDevRuntimeHost", "mergeStrategy": "clean-copy" },
+  "artifact": { "root": "..\\Output\\ArtifactNP", "generatedFolderName": "npdev-generated", "libsFolderName": "libs", "metaFolderName": "npdev-meta" },
+  "finalExec": { "root": "..\\Output\\App", "deleteBeforeMount": true },
+  "database": { "provider": "h2-local", "database": "npdev_starter_field_service", "resetMode": "reset" },
+  "runtime": { "springProfile": "dev,trial", "serverPort": 8431, "javaArgs": [], "gradleTask": "bootRun" },
+  "trialDefaults": {
+    "apiKey": "dev-key",
+    "recommendedProfiles": "dev,trial",
+    "runtimeUrl": "http://localhost:8431/",
+    "databaseMode": "h2-local",
+    "notes": ["Starter app: scaffolded with npdev init --from starter-field-service."]
+  }
+}

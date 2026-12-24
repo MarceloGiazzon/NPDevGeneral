@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+import time
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -1161,6 +1162,116 @@ class ValidationWarningsShownOnce(unittest.TestCase):
             self.assertEqual(result.phase, "VALIDATE")
             cli._print_boundary_limits.assert_called_once_with(report)
             cli._generate_phase_captured.assert_not_called()
+
+
+def full_cycle_cli(**overrides) -> mock.MagicMock:
+    """A cycle with no running app: validate ok, generate ok, build ok, boot ok (boot is patched by the caller)."""
+    return make_cli(
+        _generate_phase_captured=mock.MagicMock(return_value=(True, "")),
+        _build_phase=mock.MagicMock(return_value=(True, "", Path("app.jar"), False)),
+        **overrides)
+
+
+class StageLinesAndTiming(unittest.TestCase):
+    """The first run of `npdev dev` takes minutes; each of its three stages now says when it starts, how
+    long it took when it ends, and (on an interactive terminal only) that it is still working."""
+
+    def test_a_full_cycle_prints_the_three_numbered_stages_with_durations(self):
+        with TemporaryDirectory() as tmp:
+            options = make_options(Path(tmp))
+            buf = io.StringIO()
+            with mock.patch.object(dev_loop, "boot", return_value=FakeAppProcess()), redirect_stderr(buf):
+                result, _ = dev_loop.run_cycle(options, None, silent_output(), full_cycle_cli())
+        text = buf.getvalue()
+        self.assertEqual(result.phase, "READY")
+        lines = text.splitlines()
+        starts = [next(i for i, l in enumerate(lines) if marker in l)
+                  for marker in ("[1/3] Generating the app...", "[2/3] Building...", "[3/3] Starting...")]
+        self.assertEqual(starts, sorted(starts), "the stages are printed in order")
+        for number in ("1", "2", "3"):
+            self.assertRegex(text, rf"\[{number}/3\] done in \d+\.\ds")
+
+    def test_a_failed_stage_keeps_its_message_and_adds_the_elapsed_time(self):
+        with TemporaryDirectory() as tmp:
+            options = make_options(Path(tmp))
+            buf = io.StringIO()
+            cli = failing_generate_cli()
+            with redirect_stderr(buf):
+                result, _ = dev_loop.run_cycle(options, None, silent_output(), cli)
+        text = buf.getvalue()
+        self.assertEqual(result.phase, "GENERATE")
+        self.assertRegex(text, r"\[1/3\] FAILED after \d+\.\ds")
+        self.assertIn("stub generate failure", text, "the failure detail is still printed")
+        self.assertNotIn("[2/3]", text, "the build stage never started")
+        cli._build_phase.assert_not_called()
+
+    def test_the_duration_is_the_time_between_the_stage_start_and_end(self):
+        out = silent_output()
+        buf = io.StringIO()
+        with mock.patch.object(dev_loop.time, "monotonic", side_effect=[100.0, 112.5]), redirect_stderr(buf):
+            out.phase("build")
+            out.result("ok")
+        self.assertIn("[2/3] done in 12.5s", buf.getvalue())
+
+    def test_the_one_line_phases_keep_their_format(self):
+        out = silent_output()
+        buf = io.StringIO()
+        with redirect_stderr(buf):
+            out.phase("validate")
+            out.result("ok")
+        lines = buf.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("validate", lines[0])
+        self.assertTrue(lines[0].endswith(" ok"))
+        self.assertNotIn("[", lines[0])
+
+    def test_still_working_lines_appear_on_a_terminal_while_a_stage_runs(self):
+        out = silent_output()
+        buf = io.StringIO()
+        with mock.patch.object(dev_loop, "_interactive_terminal", return_value=True), \
+                mock.patch.object(dev_loop, "STILL_WORKING_SECONDS", 0.01), redirect_stderr(buf):
+            out.phase("generate")
+            time.sleep(0.2)
+            out.result("ok")
+            settled = buf.getvalue()
+            time.sleep(0.05)
+        self.assertIn("still working (", settled)
+        self.assertEqual(buf.getvalue(), settled, "no more lines once the stage has ended")
+
+    def test_no_still_working_lines_when_output_is_not_a_terminal(self):
+        out = silent_output()
+        buf = io.StringIO()
+        with mock.patch.object(dev_loop, "STILL_WORKING_SECONDS", 0.01), redirect_stderr(buf):
+            out.phase("build")
+            time.sleep(0.1)
+            out.result("ok")
+        self.assertNotIn("still working", buf.getvalue())
+        self.assertIn("[2/3] Building...", buf.getvalue())
+
+    def test_close_stops_the_ticker_of_an_interrupted_stage(self):
+        out = silent_output()
+        buf = io.StringIO()
+        with mock.patch.object(dev_loop, "_interactive_terminal", return_value=True), \
+                mock.patch.object(dev_loop, "STILL_WORKING_SECONDS", 0.01), redirect_stderr(buf):
+            out.phase("restart")
+            out.close()
+            settled = buf.getvalue()
+            time.sleep(0.05)
+        self.assertIsNone(out._ticker)
+        self.assertEqual(buf.getvalue(), settled)
+
+    def test_json_events_on_stdout_are_unchanged_by_the_stage_lines(self):
+        out = dev_loop.Output(json_events=True)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "stdout", stdout), redirect_stderr(stderr):
+            out.phase("generate")
+            out.result("ok")
+        events = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual([e["kind"] for e in events], ["phase", "result"])
+        self.assertEqual(sorted(events[0]), ["kind", "phase", "ts"])
+        self.assertEqual(sorted(events[1]), ["kind", "result", "ts"])
+        self.assertIn("[1/3] Generating the app...", stderr.getvalue(), "the stage line is narration, on stderr")
+        self.assertNotIn("Generating", stdout.getvalue())
 
 
 if __name__ == "__main__":

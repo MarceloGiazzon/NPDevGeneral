@@ -916,6 +916,7 @@
       // The server's own gate is the literal ADMIN role (CreateUserController.requireAdmin), NOT
       // manifest.superUserRole (the SUPERUSER ControlPanel role), so the entry tests the same literal.
       if (state.roles.indexOf("ADMIN") !== -1) {
+        addItem("npdev-shell-users", shellString("shell.users", "Users"), "/users.html");
         addItem("npdev-shell-invite-user", shellString("shell.inviteUser", "Invite user"), "/invite-user.html");
       }
     }
@@ -1901,6 +1902,17 @@
         .map(function (g) { return g.field; });
   }
 
+  // What a person reads for a value of `field` in a gadget: an enum value's declared label (the one the lists show),
+  // else the value as it came. The raw value stays the key everywhere else (drill-down filters, data-* attributes).
+  function categoryLabel(result, field, value) {
+    var raw = String(value == null ? "" : value);
+    var concept = ((state.manifest && state.manifest.concepts) || [])
+        .filter(function (c) { return c.conceptName === (result && result.concept); })[0];
+    var meta = ((concept && concept.fields) || []).filter(function (f) { return f.name === field; })[0];
+    var option = ((meta && meta.enumOptions) || []).filter(function (o) { return String(o.value) === raw; })[0];
+    return (option && option.label) || raw;
+  }
+
   function drilldownWhereParam(keys, row) {
     var clauses = [];
     (keys || []).forEach(function (key) {
@@ -1955,11 +1967,12 @@
   // keyboard-only user could reach every OTHER gadget's drill-down (the bar/line shapes already had
   // makeClickableSvg) but not these two. tabIndex makes the element a real Tab stop; role="button" +
   // Enter/Space keydown make it operable once reached, matching native <button> semantics.
+  // No aria-label here: it would replace the visible text (the KPI number, the row, the legend entry) in the
+  // accessible name (WCAG 2.5.3, axe label-content-name-mismatch). The title stays as the description.
   function makeClickableElement(node, label, onClick) {
     node.style.cursor = "pointer";
     node.tabIndex = 0;
     node.setAttribute("role", "button");
-    node.setAttribute("aria-label", label);
     node.title = label;
     node.addEventListener("click", onClick);
     node.addEventListener("keydown", function (event) {
@@ -2010,7 +2023,7 @@
         columns.forEach(function (c) {
           var td = document.createElement("td");
           var v = row[c];
-          td.textContent = typeof v === "number" ? formatNumber(v) : String(v == null ? "" : v);
+          td.textContent = typeof v === "number" ? formatNumber(v) : categoryLabel(result, c, v);
           tr.appendChild(td);
         });
         if (drillConcept) {
@@ -2116,7 +2129,7 @@
           var point = svgEl("circle", { cx: x, cy: y, r: "2.5" });
           point.style.fill = color;
           if (drillConcept) {
-            makeClickableSvg(point, c + (seriesField ? " / " + s : ""), function () {
+            makeClickableSvg(point, categoryLabel(result, xField, c) + (seriesField ? " / " + categoryLabel(result, seriesField, s) : ""), function () {
               navigateToDrilldown(drillConcept, drillKeys, rowByKey[c + "" + s]);
             });
           }
@@ -2137,7 +2150,7 @@
           });
           bar.style.fill = chartColor(si);
           if (drillConcept) {
-            makeClickableSvg(bar, c + (seriesField ? " / " + s : ""), function () {
+            makeClickableSvg(bar, categoryLabel(result, xField, c) + (seriesField ? " / " + categoryLabel(result, seriesField, s) : ""), function () {
               navigateToDrilldown(drillConcept, drillKeys, rowByKey[c + "" + s]);
             });
           }
@@ -2149,7 +2162,8 @@
     categories.forEach(function (c, ci) {
       var x = padLeft + catBand * (ci + 0.5);
       var label = svgEl("text", { x: x, y: padTop + innerH + 15, "text-anchor": "middle", "font-size": "11", "class": "npdev-shell-chart-label" });
-      label.textContent = c.length > 10 ? c.slice(0, 9) + "…" : c;
+      var shown = categoryLabel(result, xField, c);
+      label.textContent = shown.length > 10 ? shown.slice(0, 9) + "…" : shown;
       svg.appendChild(label);
     });
 
@@ -2164,7 +2178,7 @@
         var swatch = document.createElement("i");
         swatch.style.background = chartColor(si);
         item.appendChild(swatch);
-        item.appendChild(document.createTextNode(s));
+        item.appendChild(document.createTextNode(categoryLabel(result, seriesField, s)));
         legend.appendChild(item);
       });
       container.appendChild(legend);
@@ -2185,7 +2199,8 @@
     fetchGadgetQuery(gadget).then(function (result) {
       var rows = (result && result.rows) || [];
       var points = rows.map(function (row) {
-        return { label: String(row[gadget.x] == null ? "" : row[gadget.x]), value: Math.max(0, numberOrZero(row[gadget.y])), row: row };
+        return { key: String(row[gadget.x] == null ? "" : row[gadget.x]), label: categoryLabel(result, gadget.x, row[gadget.x]),
+          value: Math.max(0, numberOrZero(row[gadget.y])), row: row };
       });
       var total = points.reduce(function (sum, p) { return sum + p.value; }, 0);
       if (!points.length || total <= 0) { gadgetMessage(container, shellString("shell.gadgets.noData", "No data.")); return; }
@@ -2207,7 +2222,7 @@
           cx: "70", cy: "70", r: String(radius), fill: "none",
           "stroke-width": "26", "stroke-dasharray": (fraction * circumference) + " " + (circumference - fraction * circumference),
           "stroke-dashoffset": String(-offset), transform: "rotate(-90 70 70)",
-          "data-label": point.label, "data-value": String(point.value)
+          "data-label": point.key, "data-value": String(point.value)
         });
         slice.style.stroke = chartColor(i);
         var title = svgEl("title", {});
@@ -2223,7 +2238,7 @@
       points.forEach(function (point, i) {
         var item = document.createElement("li");
         item.className = "npdev-shell-gadget-legend-item";
-        item.setAttribute("data-label", point.label);
+        item.setAttribute("data-label", point.key);
         item.setAttribute("data-value", String(point.value));
         var swatch = document.createElement("i");
         swatch.style.background = chartColor(i);

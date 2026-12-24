@@ -48,6 +48,13 @@ public final class PlatformStrings {
         // so every English app's sidebar showed Portuguese headings.
         d.put("shell.navData", "Data");
         d.put("shell.navPanels", "Panels");
+        // The sentences a person reads when a rule refuses a write (kernel RuleRefusalText).
+        d.put("server.rule.refused", "A rule does not allow these values.");
+        d.put("server.rule.refusedFields", "A rule does not allow these values. Check: {fields}.");
+        d.put("server.rule.change", "A rule does not allow the change from {from} to {to}.");
+        d.put("server.rule.changeFields", "A rule does not allow the change from {from} to {to}. Check: {fields}.");
+        d.put("server.rule.notAllowed", "You are not allowed to change this from {from} to {to}.");
+        d.put("server.rule.needs", "To change to {to}, fill in: {fields}.");
         // REG-146: Map.copyOf(d) here (rather than Collections.unmodifiableMap) is what actually
         // made this nondeterministic -- JDK's ImmutableCollections implementation deliberately
         // randomizes iteration order per JVM run (a JEP 269 hash-flood mitigation), discarding the
@@ -89,6 +96,12 @@ public final class PlatformStrings {
         pt.put("shell.security", "Segurança");
         pt.put("shell.navData", "Dados");
         pt.put("shell.navPanels", "Painéis");
+        pt.put("server.rule.refused", "Uma regra não permite estes valores.");
+        pt.put("server.rule.refusedFields", "Uma regra não permite estes valores. Confira: {fields}.");
+        pt.put("server.rule.change", "Uma regra não permite a mudança de {from} para {to}.");
+        pt.put("server.rule.changeFields", "Uma regra não permite a mudança de {from} para {to}. Confira: {fields}.");
+        pt.put("server.rule.notAllowed", "Você não tem permissão para mudar de {from} para {to}.");
+        pt.put("server.rule.needs", "Para mudar para {to}, preencha: {fields}.");
         PORTUGUESE = Collections.unmodifiableMap(pt);
     }
 

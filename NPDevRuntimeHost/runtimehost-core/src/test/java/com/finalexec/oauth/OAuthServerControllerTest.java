@@ -435,7 +435,7 @@ class OAuthServerControllerTest {
     void aSigningOrDatabaseFaultIs503AndRevokesNothing() throws Exception {
         String hash = Pkce.sha256Hex("rt-live");
         store.register(new OAuthStore.OAuthClient("c-1", null, "Claude", List.of(CLAUDE), OAuthTestKit.T0, null));
-        store.insertRefresh(new OAuthStore.RefreshRow(hash, "fam-1", "c-1", "acme", "ana", "mcp",
+        store.insertRefresh(new OAuthStore.RefreshRow(hash, "fam-1.v0", "c-1", "acme", "ana", "mcp",
                 OAuthTestKit.T0, OAuthTestKit.T0.plusSeconds(3600), null, null, null));
         minter.failure = new IllegalStateException("oauth: npdev.auth.jwt.private-key-path is not configured");
         MvcResult result = tokenRaw("10.5.5.5", "grant_type", "refresh_token", "refresh_token", "rt-live",

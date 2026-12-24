@@ -21,13 +21,14 @@ import java.util.Set;
  * load-bearing for authorization, instead of trusting the roles encoded in the api-key / JWT
  * principal blindly.
  *
- * <p>Resolution is <b>supplement-with-fallback</b>, deliberately non-breaking: the wrapped delegate
- * resolves the base {@link ExecutionContext} (tenant + actor + claim-roles) exactly as before; then,
- * IF a matching active identity user with role assignments exists for that (tenant, actor), the
- * persisted roles become authoritative and replace the claim-roles. When the identity tables are
- * absent ({@code internal.tables=false}) or hold no matching user, the claim-roles stand — so apps
- * that don't use the identity pack are unaffected, and the very first ADMIN (who has no identity row
- * yet) can still bootstrap the identity data via the claim-role fallback.</p>
+ * <p>Resolution is <b>supplement-with-fallback</b>: the wrapped delegate resolves the base
+ * {@link ExecutionContext} (tenant + actor + claim-roles); then, IF an identity user exists for that
+ * (tenant, actor), what is stored is authoritative and replaces the claim-roles -- including "nothing":
+ * a user with no role, or a deactivated one, is left with the baseline USER role only
+ * ({@link IdentityRoleLookup#rolesFor}). When the identity tables are absent
+ * ({@code internal.tables=false}) or hold no matching user, the claim-roles stand — so apps that don't
+ * use the identity pack are unaffected, and the very first ADMIN (who has no identity row yet) can
+ * still bootstrap the identity data. A transient database fault refuses the request (503).</p>
  */
 public final class IdentityAwareContextResolver implements AuthenticatedContextResolver {
 

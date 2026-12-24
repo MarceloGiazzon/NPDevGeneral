@@ -11,6 +11,7 @@ import com.npdev.kernel.concepts.LiveConceptGatewaySemanticPolicy;
 import com.npdev.kernel.inproc.InMemoryConceptStore;
 import com.npdev.kernel.ports.PersistenceCapabilityContract;
 import com.npdev.kernel.ports.SequenceAllocator;
+import com.npdev.kernel.ports.TenantScope;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -60,6 +61,28 @@ class InMemoryPersistenceCapabilityAdapterTest {
         assertTrue(conceptStore.findById("dev", "user", String.valueOf(id)).isPresent());
         assertEquals("a@b.com",
                 conceptStore.findById("dev", "user", String.valueOf(id)).orElseThrow().data().get("email"));
+    }
+
+    @Test
+    void readsGoToTheSharedConceptStoreInTheCallersTenantOnly() {
+        // The runtime's wiring: rows live in the ConceptStore, so a read that looks anywhere else finds nothing.
+        InMemoryPersistenceCapabilityAdapter adapter =
+                new InMemoryPersistenceCapabilityAdapter(null, new InMemoryConceptStore());
+        Object mine = ((Map<?, ?>) adapter.save("User", Map.of("email", "a@b.com", "tenantId", "acme"))).get("id");
+        Object theirs = ((Map<?, ?>) adapter.save("User", Map.of("email", "x@y.com", "tenantId", "globex"))).get("id");
+        TenantScope acme = TenantScope.of("acme");
+
+        assertEquals("a@b.com", ((Map<?, ?>) adapter.findById(acme, "User", mine)).get("email"));
+        assertTrue((Boolean) adapter.exists(acme, "User", "email", "a@b.com"));
+        assertFalse((Boolean) adapter.unique(acme, "User", "email", "a@b.com"));
+        assertEquals(1, ((List<?>) adapter.query(acme, "User", Map.of("tenantId", "acme"))).size());
+
+        assertEquals(null, adapter.findById(acme, "User", theirs));
+        assertFalse((Boolean) adapter.exists(acme, "User", "email", "x@y.com"));
+        assertTrue((Boolean) adapter.unique(acme, "User", "email", "x@y.com"));
+        assertEquals(List.of(), adapter.query(acme, "User", Map.of("email", "x@y.com", "tenant_id", "globex")));
+
+        assertFalse((Boolean) adapter.exists(acme, "User", "email", null), "a null value matches nothing");
     }
 
     @Test

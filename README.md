@@ -82,6 +82,19 @@ troubleshooting → [`docs/MANAGER.md`](docs/MANAGER.md)
 
 ---
 
+## Use it from Claude Code
+
+From a clone of this repository, inside Claude Code:
+
+    /plugin marketplace add <path to your NPDev clone>
+    /plugin install npdev@npdev
+
+Then say what you need, for example "build me an app for a vet clinic". The plugin brings the
+authoring skill, the MCP tools and a check of `model.json` after each edit. On Linux and macOS set the
+Python option to `python3` with `/plugin configure npdev@npdev`.
+
+---
+
 ## See it run
 
 **Requires Java 17+ and Python 3** — Docker is optional, only needed for the Docker run path.

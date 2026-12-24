@@ -83,7 +83,7 @@ public class CredentialRegistryService implements ApiKeyCredentialResolver {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("credentialId", credentialId);
         body.put("apiKey", rawKey);
-        body.put("tenantId", requireNonBlank(tenantId, "tenantId"));
+        body.put("tenantId", tenantOf(tenantId));
         body.put("actorId", requireNonBlank(actorId, "actorId"));
         body.put("roles", normalizeRoles(roles));
         body.put("label", normalizeLabel(label));
@@ -105,7 +105,7 @@ public class CredentialRegistryService implements ApiKeyCredentialResolver {
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("credentialId", credentialId);
-        body.put("tenantId", requireNonBlank(tenantId, "tenantId"));
+        body.put("tenantId", tenantOf(tenantId));
         body.put("actorId", requireNonBlank(actorId, "actorId"));
         body.put("roles", normalizeRoles(roles));
         return body;
@@ -114,7 +114,7 @@ public class CredentialRegistryService implements ApiKeyCredentialResolver {
     private String insert(
             String tenantId, String actorId, Set<String> roles, String keyHash,
             String label, Long expiresAtMs, String createdBy) {
-        String tenant = requireNonBlank(tenantId, "tenantId");
+        String tenant = tenantOf(tenantId);
         String actor = requireNonBlank(actorId, "actorId");
         Set<String> normalizedRoles = normalizeRoles(roles);
         long now = clock.millis();
@@ -424,6 +424,11 @@ public class CredentialRegistryService implements ApiKeyCredentialResolver {
             }
         }
         return out.isEmpty() ? Set.of("USER") : Set.copyOf(out);
+    }
+
+    /** The stored tenant id: lower case, like the one a signed-in caller carries, so its administrator sees the key. */
+    private static String tenantOf(String tenantId) {
+        return requireNonBlank(tenantId, "tenantId").toLowerCase(Locale.ROOT);
     }
 
     private static String requireNonBlank(String value, String field) {

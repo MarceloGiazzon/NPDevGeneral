@@ -182,6 +182,11 @@ class PureHelpersTest(unittest.TestCase):
         self.assertEqual("model.json", payload["report"]["model"])
         self.assertNotIn(scratch.name, json.dumps(payload))
 
+    def test_build_response_keeps_auto_fixable_a_list_when_the_cli_reports_an_object(self):
+        auto = {"count": 1, "rules": ["r"], "command": "npdev normalize desire-paths model.json --output model.json"}
+        self.assertEqual([auto], vs.build_service_response({**_report([]), "autoFixable": auto})["autoFixable"])
+        self.assertEqual([], vs.build_service_response(_report([]))["autoFixable"])
+
     def test_parse_model_text_variants(self):
         self.assertEqual({"a": 1}, vs.parse_model_text(b'\xef\xbb\xbf{"a": 1}'))  # BOM tolerated
         self.assertEqual({"a": 1}, vs.parse_model_text('{"model": {"a": 1}}'))  # envelope

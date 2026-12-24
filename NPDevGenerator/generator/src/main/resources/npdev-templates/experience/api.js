@@ -68,9 +68,11 @@ export function createApi(deps) {
     if (loc.pathname !== target) loc.href = target + "?next=" + encodeURIComponent(loc.pathname + (loc.search || ""));
   }
 
-  async function request(method, url, body) {
+  // `form` (a FormData) goes as it is: the browser sets the multipart content type itself
+  async function request(method, url, body, form) {
     const init = { method, headers: headers(body !== undefined) };
     if (body !== undefined) init.body = JSON.stringify(body);
+    else if (form) init.body = form;
     let res;
     try { res = await fetchFn(url, init); } catch (e) { throw new ApiError(NPDevI18n.t("experience.api.unreachable", "Can't reach the server. Check your connection."), 0, null); }
     const raw = await res.text();
@@ -93,7 +95,13 @@ export function createApi(deps) {
     } catch (e) { /* a logged-out visitor just gets a 401 later */ }
   }
 
-  return { token, headers, request, adoptCookieSession,
+  function upload(url, file, name) {
+    const form = new FormData();
+    form.append("file", file, name);
+    return request("POST", url, undefined, form);
+  }
+
+  return { token, headers, request, adoptCookieSession, upload,
     get: (url) => request("GET", url), post: (url, body) => request("POST", url, body === undefined ? {} : body) };
 }
 

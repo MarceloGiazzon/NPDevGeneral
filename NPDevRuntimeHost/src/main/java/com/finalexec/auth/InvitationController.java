@@ -1,6 +1,7 @@
 package com.finalexec.auth;
 
 import com.finalexec.config.ModelHolder;
+import com.finalexec.controlpanel.TenantUserDirectory;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
@@ -9,6 +10,7 @@ import com.npdev.kernel.CapabilityCall;
 import com.npdev.kernel.CapabilityRegistry;
 import com.npdev.kernel.CapabilityResult;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.ports.AuditLogStore;
 import com.npdev.kernel.ports.CapabilityDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
@@ -60,6 +62,7 @@ public class InvitationController {
     private final DataSource dataSource;
     private final RuntimeContextService runtimeContextService;
     private final ModelHolder modelHolder;
+    private final AuditLogStore auditLogStore;
     private final CapabilityRegistry capabilityRegistry;
     private final CapabilityDispatcher capabilityDispatcher;
     private final String credentialTable;
@@ -74,6 +77,7 @@ public class InvitationController {
             DataSource dataSource,
             RuntimeContextService runtimeContextService,
             ModelHolder modelHolder,
+            AuditLogStore auditLogStore,
             CapabilityRegistry capabilityRegistry,
             CapabilityDispatcher capabilityDispatcher,
             @Value("${npdev.auth.login.credential-table:usuarios}") String credentialTable,
@@ -87,6 +91,7 @@ public class InvitationController {
         this.dataSource = dataSource;
         this.runtimeContextService = runtimeContextService;
         this.modelHolder = modelHolder;
+        this.auditLogStore = auditLogStore;
         this.capabilityRegistry = capabilityRegistry;
         this.capabilityDispatcher = capabilityDispatcher;
         this.credentialTable = credentialTable;
@@ -104,8 +109,30 @@ public class InvitationController {
     ) {
     }
 
+    /**
+     * {@code POST /api/auth/invite}: {@link #invite} plus its audit line. The Users screen calls {@code invite}
+     * itself and writes its own line, so the audit sits on the endpoint and nothing is recorded twice.
+     */
     @PostMapping("/api/auth/invite")
-    public ResponseEntity<Map<String, Object>> invite(@RequestBody InviteRequest request, HttpServletRequest httpRequest) {
+    public ResponseEntity<Map<String, Object>> inviteAndAudit(
+            @RequestBody InviteRequest request, HttpServletRequest httpRequest) {
+        ExecutionContext caller = requireAdmin(httpRequest);
+        ResponseEntity<Map<String, Object>> response = invite(request, httpRequest);
+        Map<String, Object> answer = response.getBody() == null ? Map.of() : response.getBody();
+        String roles = request.roleNames() == null || request.roleNames().isEmpty()
+                ? DEFAULT_INVITE_ROLE : String.join(",", request.roleNames().stream().map(String::valueOf).toList());
+        if (response.getStatusCode().is2xxSuccessful()) {
+            CreateUserController.audit(auditLogStore, caller, "invite", String.valueOf(answer.get("username")),
+                    "OK", null, Map.of("roles", roles));
+        } else if ("role_not_declared_by_model".equals(answer.get("error"))) {
+            String named = trimToNull(request.username()) != null ? request.username() : request.email();
+            CreateUserController.audit(auditLogStore, caller, "invite", named, "DENY",
+                    "role_not_declared_by_model", Map.of("requested", roles));
+        }
+        return response;
+    }
+
+    public ResponseEntity<Map<String, Object>> invite(InviteRequest request, HttpServletRequest httpRequest) {
         String tenantId = requireAdmin(httpRequest).tenantId();
         String email = trimToNull(request == null ? null : request.email());
         if (email == null || !email.contains("@")) {
@@ -182,9 +209,24 @@ public class InvitationController {
         return ResponseEntity.ok(Map.of("roles", CreateUserController.assignableRoles(modelHolder.get())));
     }
 
-    /** Resend: a fresh token (and mail) for an existing user in the caller's tenant with an email on file. */
+    /** {@code POST /api/auth/users/{username}/invite}: {@link #resend} plus its audit line. */
     @PostMapping("/api/auth/users/{username}/invite")
-    public ResponseEntity<Map<String, Object>> resend(@PathVariable String username, HttpServletRequest httpRequest) {
+    public ResponseEntity<Map<String, Object>> resendAndAudit(
+            @PathVariable String username, HttpServletRequest httpRequest) {
+        ExecutionContext caller = requireAdmin(httpRequest);
+        ResponseEntity<Map<String, Object>> response = resend(username, httpRequest);
+        if (response.getStatusCode().is2xxSuccessful()) {
+            CreateUserController.audit(auditLogStore, caller, "invite_again", username, "OK", null, Map.of());
+        }
+        return response;
+    }
+
+    /**
+     * Resend: a fresh token (and mail) for a user in the caller's tenant with an email on file who has never signed in.
+     * The token sets the password, and it is returned to the caller when nothing is mailed: for a working account that
+     * would hand one administrator another person's account.
+     */
+    public ResponseEntity<Map<String, Object>> resend(String username, HttpServletRequest httpRequest) {
         String tenantId = requireAdmin(httpRequest).tenantId();
         CompiledModel model = modelHolder.get();
         IdentityPackTableNames ids = IdentityPackTableNames.tryResolve(model).orElse(null);
@@ -207,6 +249,9 @@ public class InvitationController {
                     userId = UUID.fromString(String.valueOf(rs.getObject("id")));
                     email = trimToNull(rs.getString("email"));
                 }
+            }
+            if (new TenantUserDirectory(ids, null).lastSignIns(connection, tenantId).containsKey(userId)) {
+                return ResponseEntity.status(409).body(Map.of("error", "already_signed_in"));
             }
             if (email == null) {
                 return ResponseEntity.badRequest().body(Map.of("error", "no_email_on_file"));

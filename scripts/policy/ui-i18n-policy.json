@@ -130,6 +130,7 @@
     "security-page.html.mustache",
     "change-password-page.html.mustache",
     "invite-user-page.html.mustache",
+    "users-page.html.mustache",
     "agent-link-page.html.mustache",
     "oauth-consent-page.html.mustache",
     "info-page.mustache",

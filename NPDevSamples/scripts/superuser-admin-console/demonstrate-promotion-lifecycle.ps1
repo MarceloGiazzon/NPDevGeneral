@@ -108,8 +108,8 @@ function Stop-SampleAppProcess([object]$AppCtx) {
     Start-Sleep -Milliseconds 500
 }
 
-function Invoke-AdminJson([string]$Method, [string]$Route, [hashtable]$Body = $null) {
-    $headers = @{ "X-Api-Key" = $script:liveApiKey }
+function Invoke-AdminJson([string]$Method, [string]$Route, [hashtable]$Body = $null, [string]$SuperUserKey = "") {
+    $headers = if ($SuperUserKey) { @{ "X-Super-User-Key" = $SuperUserKey } } else { @{ "X-Api-Key" = $script:liveApiKey } }
     $uri = $appBaseUrl + $Route
     try {
         if ($null -ne $Body) {
@@ -130,12 +130,14 @@ function Invoke-AdminJson([string]$Method, [string]$Route, [hashtable]$Body = $n
 # missing_role rejection, recorded as a real audit event regardless of HTTP status.
 function Invoke-NonAdminMissingRoleCheck {
     Info "=== Closing the missing_role gap: issuing a non-admin credential and attempting S7 over HTTP ==="
-    $tenant = Invoke-AdminJson -Method Post -Route "/api/admin/tenants" -Body @{ tenantId = "promo-demo"; displayName = "Promotion Demo Viewer" }
+    # A new tenant and a credential for it are platform operations: Super User key, not the app's ADMIN key.
+    $superUserKey = Get-NpdevLiveSuperUserKey -AppRoot $sample.AppRoot
+    $tenant = Invoke-AdminJson -Method Post -Route "/api/admin/tenants" -SuperUserKey $superUserKey -Body @{ tenantId = "promo-demo"; displayName = "Promotion Demo Viewer" }
     if ($tenant -is [pscustomobject] -and $tenant.PSObject.Properties.Name -contains "NPDevError") {
         Info ("Platform tenant likely already exists from a prior run, re-enabling: " + $tenant.Message)
-        Invoke-AdminJson -Method Post -Route "/api/admin/tenants/promo-demo/enable" | Out-Null
+        Invoke-AdminJson -Method Post -Route "/api/admin/tenants/promo-demo/enable" -SuperUserKey $superUserKey | Out-Null
     }
-    $credential = Invoke-AdminJson -Method Post -Route "/api/admin/credentials" -Body @{ tenantId = "promo-demo"; actorId = "viewer"; roles = @("USER") }
+    $credential = Invoke-AdminJson -Method Post -Route "/api/admin/credentials" -SuperUserKey $superUserKey -Body @{ tenantId = "promo-demo"; actorId = "viewer"; roles = @("USER") }
     if ($credential -is [pscustomobject] -and $credential.PSObject.Properties.Name -contains "NPDevError") {
         Fail ("Failed to issue the non-admin credential: " + $credential.Message)
     }

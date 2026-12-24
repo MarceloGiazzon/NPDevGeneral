@@ -104,6 +104,16 @@ public interface ConceptStore {
     }
 
     /**
+     * npdev-store-listdeleted: this tenant's SOFT-DELETED rows of one concept, newest deletion first, at most
+     * {@code maxRows} of them -- the list behind a Trash view. Empty for a concept that is not soft-delete. The default
+     * is empty (a store with no schema knowledge of {@code softDelete} has nothing to offer). A schema-aware store
+     * overrides it; every decorator must forward it, exactly as it forwards {@link #findDeletedById}.
+     */
+    default ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) {
+        return new ConceptListSlice<>(List.of(), false);
+    }
+
+    /**
      * REG-267: runs {@code work} as one all-or-nothing unit against THIS store. A runtime exception
      * escaping {@code work} undoes every write this store accepted from the calling thread inside
      * it, then propagates. The default is a bare passthrough: a database-backed store is made
@@ -112,6 +122,19 @@ public interface ConceptStore {
      */
     default <T> T runAtomically(java.util.function.Supplier<T> work) {
         return work.get();
+    }
+
+    /**
+     * A write that reaches this concept's table without going through {@link #save} or {@link #deleteById}:
+     * the JDBC persistence capability behind a flow's {@code createConcept} / {@code persistence.save} /
+     * {@code persistence.delete} step writes with its own SQL. It hands that write to the store, so what the
+     * store maintains around its own writes (concept {@code rollups[]}, live-change notices) follows it too.
+     * A decorator that maintains something overrides this; the default only runs the write.
+     *
+     * @param write does the write and returns its result; an exception from it propagates unchanged
+     */
+    default <T> T writeThrough(String tenantId, String conceptName, String id, java.util.function.Supplier<T> write) {
+        return write.get();
     }
 
     /**

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import gzip
 import io
 import json
 import os
@@ -34,6 +35,12 @@ APP_PORT=8080
 # NPDEV_ACME_EMAIL=you@example.com
 NPDEV_AUTH_APIKEYS=change-me=prod:deploy:ADMIN
 """
+
+
+def _remote_text(argument: str) -> str:
+    """The script an ssh argument carries: unpacked when it travels compressed."""
+    packed = re.match(r'npdev_script=\$\(echo ([A-Za-z0-9+/=]+) \| base64 -d \| gunzip\) ', argument)
+    return gzip.decompress(base64.b64decode(packed.group(1))).decode("utf-8") if packed else argument
 
 
 def _write(path: Path, text: str) -> None:
@@ -117,6 +124,14 @@ class VpsModuleTest(unittest.TestCase):
         self.assertNotIn("--profile backup up -d backup", npdev_vps.remote_script("shop", ["proxy"]))
         self.assertEqual(npdev_vps.ssh("u@h", script, dry_run=True), ["ssh", "-o", "BatchMode=yes", "u@h", script])
 
+    def test_a_long_script_travels_compressed_and_fits_a_windows_ssh(self) -> None:
+        script = npdev_vps.remote_script("a-rather-long-application-name-for-a-shop", ["proxy"], backup_service=True)
+        wire = npdev_vps.wire_command(script)
+        self.assertGreater(len(script), 8192)
+        self.assertLess(len(wire), 8192)
+        self.assertEqual(_remote_text(wire), script)
+        self.assertEqual(npdev_vps.wire_command("echo ok"), "echo ok")
+
     def test_app_id_is_sanitised_for_the_remote_path(self) -> None:
         self.assertEqual(npdev_vps.safe_app_id("a b;rm -rf /"), "a-b-rm--rf")
         self.assertEqual(npdev_vps.safe_app_id(""), "app")
@@ -176,8 +191,10 @@ class VpsModuleTest(unittest.TestCase):
     def test_every_docker_call_ahead_of_the_tar_leaves_the_bundle_stream_alone(self) -> None:
         script = npdev_vps.remote_script("shop", ["proxy"], backup_service=True)
         before_tar = script[:script.index("tar -xzf -")]
-        calls = re.findall(r"(?:docker compose ps|docker inspect|docker tag \"|bash deploy/backup\.sh)[^;]*", before_tar)
-        self.assertEqual(len(calls), 6, calls)          # ps database, the dump, ps app, two inspects, the tag
+        calls = re.findall(r"(?:docker compose ps|docker (?:image )?inspect|docker tag (?:\"|npdev-rollback-shop:healthy)|bash deploy/backup\.sh)[^;]*", before_tar)
+        # ps database, the dump, ps app, its health; unhealthy: the healthy image kept earlier, the app's image name, the
+        # retag; otherwise: two inspects and the tag
+        self.assertEqual(len(calls), 10, calls)
         for call in calls:
             self.assertIn("</dev/null", call, call)
 
@@ -193,14 +210,34 @@ _NEEDS_SH = unittest.skipUnless(_SH and shutil.which("tar") and shutil.which("ba
 
 _FAKE_DOCKER = """#!/bin/sh
 # Records the call, and swallows stdin the way `docker compose exec -T` does: a call without </dev/null eats the bundle.
+# $FAKE_STATE holds which version the app container runs: nothing (the one before the deploy), "new" or "old" again.
 cat > /dev/null
 echo "docker $*" >> "$FAKE_LOG"
-case "$1 $2 $3 $4" in
+version=$(cat "$FAKE_STATE/version" 2>/dev/null)
+case "$*" in
   "compose ps -q database") [ -n "$FAKE_DB_UP" ] && echo db-container ;;
-  "compose ps -q app") [ -n "$FAKE_APP_UP" ] && echo app-container ;;
+  "image inspect "*) [ -n "$FAKE_HAS_HEALTHY" ] && exit 0; exit 1 ;;
+  "compose ps -aq app") if [ -n "$version" ]; then echo "app-$version"; elif [ -n "$FAKE_APP_UP" ]; then echo app-container; fi ;;
+  "compose --profile proxy up -d --build")
+    if [ -n "$FAKE_BUILD_FAIL" ]; then echo "build error" >&2; exit 1; fi
+    echo new > "$FAKE_STATE/version"
+    [ -z "$FAKE_UP_FAIL" ] || exit 1 ;;
+  "compose up -d --no-build --no-deps --force-recreate app")
+    [ -z "$FAKE_ROLLBACK_FAIL" ] || exit 1
+    echo old > "$FAKE_STATE/version" ;;
+  "compose logs --no-color app") echo "app log of the $version version: boom" ;;
 esac
 if [ "$1" = inspect ]; then
-  case "$*" in *Config.Image*) echo shop-app ;; *) echo sha256:0123abc ;; esac
+  case "$*" in
+    *State.Health*)
+      if [ -z "$version" ]; then echo "${FAKE_BEFORE_HEALTH:-healthy}"; exit 0; fi  # asked before anything is replaced
+      if [ "$version" = old ]; then echo "${FAKE_OLD_HEALTH:-healthy}"; exit 0; fi
+      asked=$(cat "$FAKE_STATE/asked" 2>/dev/null); asked=$((${asked:-0} + 1)); echo "$asked" > "$FAKE_STATE/asked"
+      if [ -n "$FAKE_STARTING_TIMES" ] && [ "$asked" -le "$FAKE_STARTING_TIMES" ]; then echo starting; else echo "${FAKE_NEW_HEALTH:-healthy}"; fi ;;
+    *State.Running*) [ -z "$version" ] && [ -n "$FAKE_APP_UP" ] && echo true ;;
+    *Config.Image*) echo shop-app ;;
+    *) echo sha256:0123abc ;;
+  esac
 fi
 exit 0
 """
@@ -219,10 +256,9 @@ echo dump > "$out"
 """
 
 
-@_NEEDS_SH
-class RemoteScriptOnARealShellTest(unittest.TestCase):
-    """Runs the generated script with a real sh, a fake `docker` and a fake `bash` (which hands deploy/backup.sh to sh): the order,
-    the stdin guard and the key rules are proved by what the shell did, not by what the string contains."""
+class _RealShellCase(unittest.TestCase):
+    """A fake server: a home folder and, first on PATH, a fake `docker`, a `bash` that hands deploy/backup.sh to sh and a
+    `sleep` that does not sleep. It has no tests of its own."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -232,9 +268,11 @@ class RemoteScriptOnARealShellTest(unittest.TestCase):
         self.fakebin = self.root / "fakebin"
         self.log = self.root / "docker.log"
         self.server = self.home / "npdev-apps" / "shop"
+        self.state = self.root / "state"
         self.home.mkdir()
         self.fakebin.mkdir()
-        for name, text in (("docker", _FAKE_DOCKER), ("bash", '#!/bin/sh\nexec sh "$@"\n')):
+        self.state.mkdir()
+        for name, text in (("docker", _FAKE_DOCKER), ("bash", '#!/bin/sh\nexec sh "$@"\n'), ("sleep", "#!/bin/sh\nexit 0\n")):
             self.put(self.fakebin / name, text)
             os.chmod(self.fakebin / name, 0o755)
         self.app = _fake_app(self.root / "app")
@@ -254,17 +292,32 @@ class RemoteScriptOnARealShellTest(unittest.TestCase):
         if override is not None:
             self.put(self.server / "docker-compose.override.yml", override)
 
+    def fake_environ(self, **fake: str) -> dict:
+        """The fake docker's knobs are FAKE_* variables; anything inherited from the outer environment is dropped."""
+        clean = {key: value for key, value in os.environ.items() if not key.startswith("FAKE_")}
+        return {**clean, "HOME": str(self.home), "PATH": str(self.fakebin) + os.pathsep + os.environ["PATH"],
+                "FAKE_LOG": self.log.as_posix(), "FAKE_STATE": self.state.as_posix(), **fake}
+
     def run_script(self, script: str, *, env_text: str | None = None, db_up: bool = False, app_up: bool = False, backup_fail: bool = False,
-                   backup_silent: bool = False):
-        environ = {**os.environ, "HOME": str(self.home), "PATH": str(self.fakebin) + os.pathsep + os.environ["PATH"],
-                   "FAKE_LOG": self.log.as_posix(), "FAKE_DB_UP": "1" if db_up else "", "FAKE_APP_UP": "1" if app_up else "",
-                   "FAKE_BACKUP_FAIL": "1" if backup_fail else "", "FAKE_BACKUP_SILENT": "1" if backup_silent else ""}
+                   backup_silent: bool = False, shell: str | None = None, **fake: str):
+        environ = self.fake_environ(FAKE_DB_UP="1" if db_up else "", FAKE_APP_UP="1" if app_up else "",
+                                    FAKE_BACKUP_FAIL="1" if backup_fail else "", FAKE_BACKUP_SILENT="1" if backup_silent else "", **fake)
         self.log.write_text("", encoding="utf-8")
-        done = subprocess.run([_SH, "-c", script], input=npdev_vps.build_bundle(self.app, env_text), env=environ, capture_output=True, timeout=60)
+        for left_over in self.state.iterdir():
+            left_over.unlink()
+        # The way ssh sends it: the server's shell gets the packed form of a long script.
+        done = subprocess.run([shell or _SH, "-c", npdev_vps.wire_command(script)], input=npdev_vps.build_bundle(self.app, env_text),
+                              env=environ, capture_output=True, timeout=60)
         return done, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace"), self.log.read_text(encoding="utf-8").splitlines()
 
     def env_keys(self) -> list[str]:
         return re.findall(r"(?m)^NPDEV_AUTH_MFA_SECRET_KEY=(\S+)$", (self.server / ".env").read_text(encoding="utf-8"))
+
+
+@_NEEDS_SH
+class RemoteScriptOnARealShellTest(_RealShellCase):
+    """Runs the generated script with a real sh and the fakes above: the order, the stdin guard and the key rules are
+    proved by what the shell did, not by what the string contains."""
 
     def test_a_redeploy_dumps_first_keeps_the_running_image_then_replaces(self) -> None:
         self.seed_server()
@@ -343,7 +396,7 @@ class RemoteScriptOnARealShellTest(unittest.TestCase):
         env_text = npdev_vps.first_env(self.app, public_host=None, acme_email=None)
         done, out, err, log = self.run_script(npdev_vps.remote_script("shop", ["proxy"], backup_service=True), env_text=env_text)
         self.assertEqual(done.returncode, 0, err)
-        self.assertFalse([line for line in log if "backup.sh" in line or "docker tag" in line])
+        self.assertFalse([line for line in log if "backup.sh" in line or line.endswith("npdev-rollback-shop:previous")])
         self.assertIn("docker compose --profile proxy up -d --build", log)
         self.assertEqual(len(self.env_keys()), 1, "the key first_env made is kept; the server adds no second one")
         self.assertNotIn("Generated NPDEV_AUTH_MFA_SECRET_KEY", out)
@@ -410,6 +463,236 @@ class RemoteScriptOnARealShellTest(unittest.TestCase):
         self.assertNotIn("WARNING", out)
 
 
+@_NEEDS_SH
+class HealthGateOnARealShellTest(_RealShellCase):
+    """A new version that never turns healthy is taken back out: the same real sh and fake docker, with the health
+    answers scripted. `health_timeout=0` means one question and no waiting."""
+
+    UP = "docker compose --profile proxy up -d --build"
+    BACK = "docker compose up -d --no-build --no-deps --force-recreate app"
+    TAG = "docker tag npdev-rollback-shop:previous shop-app"
+    OLD_COMPOSE = "services: {}\n# the version that was running\n"
+
+    def seed_running_app(self) -> None:
+        self.seed_server()
+        self.put(self.server / "docker-compose.yml", self.OLD_COMPOSE)
+
+    def gated(self, *, backup_service: bool = True, timeout: int = 0, db_up: bool = True, app_up: bool = True, **fake: str):
+        script = npdev_vps.remote_script("shop", ["proxy"], backup_service=backup_service, health_timeout=timeout)
+        return self.run_script(script, db_up=db_up, app_up=app_up, **fake)
+
+    def compose(self, name: str = "docker-compose.yml") -> str:
+        return (self.server / name).read_text(encoding="utf-8")
+
+    def kept_logs(self) -> list[Path]:
+        folder = self.server / "deploy-failed"
+        return sorted(folder.glob("*.log")) if folder.is_dir() else []
+
+    def test_a_healthy_redeploy_changes_nothing_else(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated()
+        self.assertEqual(done.returncode, 0, err)
+        self.assertIn("The new version is healthy.", out)
+        self.assertNotIn(self.BACK, log)
+        self.assertEqual(self.kept_logs(), [])
+        self.assertEqual(self.compose(), "services: {}\n", "the new compose file stays")
+        self.assertIn("docker compose --profile backup up -d backup", log)
+        self.assertIn("docker tag sha256:0123abc npdev-rollback-shop:healthy", log, "remembered for a later deploy")
+        self.assertEqual(self.compose("docker-compose.healthy.yml"), "services: {}\n")
+
+    def test_a_slow_start_is_waited_for(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(timeout=30, FAKE_STARTING_TIMES="3")
+        self.assertEqual(done.returncode, 0, err)
+        # one question before anything is replaced, then the three "starting" answers and the healthy one
+        self.assertEqual(len([line for line in log if "State.Health" in line]), 5, log)
+        self.assertNotIn(self.BACK, log)
+
+    def test_an_unhealthy_redeploy_puts_the_previous_image_back_and_leaves_the_database_alone(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(FAKE_NEW_HEALTH="unhealthy")
+        self.assertNotEqual(done.returncode, 0)
+        # the new version's log is taken before its container is replaced; then the image goes back, only the app
+        saved = log.index("docker compose logs --no-color app")
+        self.assertLess(log.index(self.UP), saved)
+        self.assertLess(saved, log.index(self.TAG))
+        self.assertLess(log.index(self.TAG), log.index(self.BACK))
+        self.assertEqual(self.compose(), self.OLD_COMPOSE, "the previous compose file too")
+        self.assertEqual(self.compose("docker-compose.failed.yml"), "services: {}\n")
+        [kept] = self.kept_logs()
+        self.assertIn("app log of the new version: boom", kept.read_text(encoding="utf-8"))
+        for wanted in ("did not become healthy", "previous version was put back and is healthy again",
+                       f"deploy-failed/{kept.name}", "did not touch the database", "backups/pre-deploy/npdev-new.sql",
+                       "bash deploy/restore.sh backups/pre-deploy/npdev-new.sql --yes && docker compose restart app"):
+            self.assertIn(wanted, err[-1200:], "inside the part of stderr the CLI shows")
+        self.assertFalse([line for line in log if "restore" in line or (" database" in line and "ps -q" not in line)], log)
+        self.assertNotIn("docker compose --profile backup up -d backup", log, "a failed deploy starts nothing else")
+        self.assertNotIn("The new version is healthy", out)
+        if os.name == "posix":
+            self.assertEqual(kept.stat().st_mode & 0o077, 0, "logs may hold data: owner only")
+
+    def test_a_previous_version_that_does_not_come_back_is_said_so(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(FAKE_NEW_HEALTH="unhealthy", FAKE_OLD_HEALTH="unhealthy")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("put back but is NOT healthy either", err)
+        self.assertIn("bash deploy/restore.sh backups/pre-deploy/npdev-new.sql --yes", err)
+
+    def test_a_rollback_that_fails_gives_the_commands_to_do_it_by_hand(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(FAKE_NEW_HEALTH="starting", FAKE_ROLLBACK_FAIL="1")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("putting the previous version back FAILED", err)
+        self.assertIn("docker tag npdev-rollback-shop:previous shop-app && docker compose up -d --no-build app", err)
+
+    def test_a_first_deploy_that_never_turns_healthy_says_there_is_nothing_to_go_back_to(self) -> None:
+        env_text = npdev_vps.first_env(self.app, public_host=None, acme_email=None)
+        script = npdev_vps.remote_script("shop", ["proxy"], backup_service=True, health_timeout=0)
+        done, out, err, log = self.run_script(script, env_text=env_text, FAKE_NEW_HEALTH="unhealthy")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("first deploy, so there is no previous version to go back to", err)
+        self.assertNotIn("restore", err, "there was no data before it")
+        self.assertFalse([line for line in log if line.startswith("docker tag") or line == self.BACK], log)
+        self.assertEqual(len(self.kept_logs()), 1)
+
+    def test_a_server_with_files_but_no_app_container_has_nothing_to_go_back_to(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(db_up=False, app_up=False, FAKE_NEW_HEALTH="unhealthy")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("no previous app image was found", err)
+        self.assertIn("no dump was taken before this deploy", err)
+        self.assertNotIn(self.BACK, log)
+
+    def test_a_build_that_fails_leaves_the_running_version_alone(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(FAKE_BUILD_FAIL="1")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("was not replaced and is still running", err)
+        self.assertEqual(self.compose(), self.OLD_COMPOSE, "so the next deploy keeps the right file as the previous one")
+        self.assertNotIn(self.BACK, log)
+        self.assertFalse([line for line in log[log.index(self.UP):] if "State.Health" in line],
+                         "after a failed build the old container's health proves nothing")
+
+    def test_a_failed_up_that_replaced_the_container_is_health_checked_like_any_other(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(FAKE_UP_FAIL="1", FAKE_NEW_HEALTH="unhealthy")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(self.BACK, log)
+        self.seed_running_app()
+        done, out, err, log = self.gated(FAKE_UP_FAIL="1")
+        self.assertNotEqual(done.returncode, 0, "compose reported an error even though the app answers")
+        self.assertIn("another part of the stack did not start", err)
+        self.assertNotIn(self.BACK, log)
+
+    def test_an_app_without_its_own_dump_is_told_so(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(backup_service=False, FAKE_NEW_HEALTH="unhealthy")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(self.BACK, log)
+        self.assertIn("There is no pre-deploy dump", err)
+        self.assertNotIn("restore.sh", err)
+
+    def test_a_container_without_a_healthcheck_is_not_rolled_back_but_is_said_so(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(FAKE_NEW_HEALTH="no-healthcheck-running")
+        self.assertEqual(done.returncode, 0, err)
+        self.assertIn("no healthcheck", err)
+        self.assertNotIn(self.BACK, log)
+
+    def test_a_second_bad_deploy_goes_back_to_the_last_version_that_came_up_healthy(self) -> None:
+        self.seed_running_app()
+        self.put(self.server / "docker-compose.healthy.yml", "services: {}\n# the last healthy one\n")
+        done, out, err, log = self.gated(FAKE_BEFORE_HEALTH="unhealthy", FAKE_HAS_HEALTHY="1", FAKE_NEW_HEALTH="unhealthy")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn("docker tag sha256:0123abc npdev-rollback-shop:previous", log, "the broken image is not tagged")
+        self.assertIn("docker tag npdev-rollback-shop:healthy npdev-rollback-shop:previous", log)
+        self.assertIn("a rollback goes to the last version that came up healthy", out)
+        self.assertIn(self.TAG, log)
+        self.assertNotIn("docker tag sha256:0123abc npdev-rollback-shop:healthy", log)
+        self.assertEqual(self.compose(), "services: {}\n# the last healthy one\n")
+
+    def test_an_unhealthy_app_with_no_healthy_version_recorded_goes_back_to_what_was_running(self) -> None:
+        self.seed_running_app()
+        done, out, err, log = self.gated(FAKE_BEFORE_HEALTH="unhealthy", FAKE_NEW_HEALTH="unhealthy")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("docker tag sha256:0123abc npdev-rollback-shop:previous", log)
+        self.assertIn(self.BACK, log)
+        self.assertEqual(self.compose(), self.OLD_COMPOSE)
+
+    def test_a_script_that_does_not_unpack_fails_and_runs_nothing(self) -> None:
+        wire = npdev_vps.wire_command(npdev_vps.remote_script("shop", ["proxy"], backup_service=True))
+        start = wire.index("echo ") + len("echo ")
+        broken = wire[:start] + wire[start + 40:]  # the start of the packed text is lost, so it is not gzip any more
+        self.seed_running_app()
+        self.log.write_text("", encoding="utf-8")
+        done = subprocess.run([_SH, "-c", broken], input=b"", env=self.fake_environ(), capture_output=True, timeout=60)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(b"nothing was run", done.stderr)
+        self.assertEqual(self.log.read_text(encoding="utf-8"), "")
+
+    def test_only_the_newest_failed_logs_are_kept(self) -> None:
+        self.seed_running_app()
+        for n in range(12):
+            old = self.server / "deploy-failed" / f"app-old-{n:02d}.log"
+            self.put(old, "o")
+            os.utime(old, (1_000_000 + n * 100, 1_000_000 + n * 100))
+        done, out, err, _ = self.gated(FAKE_NEW_HEALTH="unhealthy")
+        self.assertNotEqual(done.returncode, 0)
+        names = [p.name for p in self.kept_logs()]
+        self.assertEqual(len(names), npdev_vps.FAILED_LOGS_KEEP, names)
+        self.assertNotIn("app-old-02.log", names)
+        self.assertIn("app-old-03.log", names)
+
+    @unittest.skipUnless(shutil.which("dash"), "no dash on PATH")
+    def test_the_rollback_runs_the_same_under_dash(self) -> None:
+        self.seed_running_app()
+        script = npdev_vps.remote_script("shop", ["proxy"], backup_service=True, health_timeout=0)
+        done, out, err, log = self.run_script(script, db_up=True, app_up=True, shell=shutil.which("dash"), FAKE_NEW_HEALTH="unhealthy")
+        self.assertEqual(done.returncode, 1, err)
+        self.assertIn("put back and is healthy again", err)
+
+    def test_the_cli_exits_non_zero_and_shows_what_happened(self) -> None:
+        self.seed_running_app()
+
+        def fake_ssh(host, script, *, stdin=None, dry_run=False):
+            if script.startswith("test -f"):
+                return mock.Mock(returncode=0, stdout=b"yes", stderr=b"")
+            return subprocess.run([_SH, "-c", npdev_vps.wire_command(script)], input=stdin,
+                                  env=self.fake_environ(FAKE_DB_UP="1", FAKE_APP_UP="1", FAKE_NEW_HEALTH="unhealthy"),
+                                  capture_output=True, timeout=60)
+        self.log.write_text("", encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("shutil.which", return_value="ssh"), mock.patch.object(npdev_vps, "ssh", fake_ssh), \
+                mock.patch.dict(os.environ, {npdev_vps.HEALTH_TIMEOUT_ENV: "1"}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = npdev_cli.main(["host", "deploy", "--app", str(self.app), "--ssh", "u@h"])
+        self.assertEqual(code, 1)
+        self.assertIn("the previous version was put back and is healthy again", err.getvalue())
+        self.assertIn("bash deploy/restore.sh backups/pre-deploy/npdev-new.sql", err.getvalue())
+
+
+class HealthTimeoutTest(unittest.TestCase):
+    def test_the_default_the_override_and_its_limits(self) -> None:
+        self.assertEqual(npdev_vps.health_timeout_seconds({}), 300)
+        self.assertEqual(npdev_vps.health_timeout_seconds({npdev_vps.HEALTH_TIMEOUT_ENV: " 90 "}), 90)
+        self.assertEqual(npdev_vps.health_timeout_seconds({npdev_vps.HEALTH_TIMEOUT_ENV: "99999"}), 600)
+        for bad in ("soon", "0", "-5", "1.5"):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(npdev_vps.health_timeout_seconds({npdev_vps.HEALTH_TIMEOUT_ENV: bad}), 300, bad)
+            self.assertIn("not a number of seconds", err.getvalue())
+
+    def test_the_wait_is_bounded_in_the_script(self) -> None:
+        self.assertIn("wait_s=45; ", npdev_vps.remote_script("shop", ["proxy"], health_timeout=45))
+        script = npdev_vps.remote_script("shop", ["proxy"], backup_service=True)
+        self.assertLess(script.index("up -d --build"), script.index("wait_s="))
+        self.assertLess(script.index("wait_s="), script.index("--profile backup up -d backup"))
+        # the fake docker does not read the templates: a brace lost to Python formatting would only show on a server
+        for template in ("'{{.Image}}'", "'{{.Config.Image}}'", "'{{.State.Running}}'",
+                         "'{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck-{{.State.Status}}{{end}}'"):
+            self.assertIn(template, script)
+
+
 class HostDeployDryRunTest(unittest.TestCase):
     def _run(self, argv: list[str]) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -468,7 +751,8 @@ class HostDeployDryRunTest(unittest.TestCase):
             self.assertIn(str(local), out.getvalue())
             mfa = re.search(r"(?m)^NPDEV_AUTH_MFA_SECRET_KEY=(\S+)$", env_text).group(1)
             self.assertTrue(npdev_vps.is_mfa_secret_key(mfa))
-            self.assertNotIn(mfa, out.getvalue() + err.getvalue() + calls[1][0][-1], "the key is in the .env only, not on the ssh command line")
+            self.assertNotIn(mfa, out.getvalue() + err.getvalue() + _remote_text(calls[1][0][-1]),
+                             "the key is in the .env only, not on the ssh command line")
 
     def test_sqlserver_apps_get_the_backup_sidecar_and_the_pre_deploy_dump(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -486,7 +770,8 @@ class HostDeployDryRunTest(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 code = npdev_cli.main(["host", "deploy", "--app", str(app), "--ssh", "u@h"])
             self.assertEqual(code, 0)
-            script = calls[1][0][-1]
+            self.assertLess(len(calls[1][0][-1]), 8192, "Git for Windows' ssh cuts a longer command line")
+            script = _remote_text(calls[1][0][-1])
             self.assertLess(script.index("bash deploy/backup.sh"), script.index("tar -xzf -"), "dump first, replace after")
             self.assertLess(script.index("tar -xzf -"), script.index("up -d --build"))
 

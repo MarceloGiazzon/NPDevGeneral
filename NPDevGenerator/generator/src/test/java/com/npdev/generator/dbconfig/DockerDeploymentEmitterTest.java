@@ -5,8 +5,15 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -69,6 +76,67 @@ class DockerDeploymentEmitterTest {
         }
         assertTrue(backup.contains("pg_dump"), "Postgres backup must use pg_dump: " + backup);
         assertTrue(restore.contains("psql"), "Postgres restore must use psql: " + restore);
+    }
+
+    /**
+     * The directories under /app that the running app writes: data/ (embedded database, imports, backups, saved
+     * views, revocation cache), data/files (uploads), logs/, runtime-data/ (governance records, drop snapshots),
+     * npdev-external-ai-packs/ (packs waiting for a person) and secrets/ (keys, bind-mounted from the host).
+     */
+    private static final List<String> APP_STATE_DIRECTORIES = List.of(
+            "data", "data/files", "logs", "runtime-data", "npdev-external-ai-packs", "secrets");
+
+    /** A volume line of a compose service, `- <source>:<target>[:ro]`, with a target at or under /app. */
+    private static final Pattern APP_MOUNT = Pattern.compile("(?m)^\\s*- ([^\\s:]+):(/app(?:/[^\\s:]+)?)(?::ro)?\\s*$");
+
+    @Test
+    void composeKeepsOnlyWhatTheAppWritesAndNeverMountsOverTheJar(@TempDir Path tempDir) throws Exception {
+        for (String engine : new String[] {"Postgres", "H2Local"}) {
+            Path directory = Files.createDirectories(tempDir.resolve(engine));
+            GeneratedDatabasePlan plan = loadPlan(directory, engine, 5432);
+            Path appRoot = directory.resolve("app");
+
+            new DockerDeploymentEmitter().emit(null, appRoot, plan);
+
+            String compose = Files.readString(appRoot.resolve("docker-compose.yml")).replace("\r\n", "\n");
+            Map<String, String> mounts = new LinkedHashMap<>();
+            Matcher matcher = APP_MOUNT.matcher(compose);
+            while (matcher.find()) {
+                mounts.put(matcher.group(2), matcher.group(1));
+            }
+            // A named volume is filled from the image only while it is empty: one over /app keeps the FIRST jar
+            // forever, and every later deploy still looks healthy.
+            assertFalse(mounts.containsKey("/app"), engine + ": no volume over /app, where app.jar lives: " + compose);
+            assertFalse(mounts.containsKey("/app/npdev-generated"),
+                    engine + ": npdev-generated is the code of this version, it must come from the image");
+            assertEquals(APP_STATE_DIRECTORIES.stream().map(d -> "/app/" + d).collect(Collectors.toSet()),
+                    mounts.keySet(), engine + ": exactly what the app writes survives a redeploy");
+            assertEquals("./secrets", mounts.get("/app/secrets"), engine + ": keys stay readable on the host");
+            String declared = compose.substring(compose.lastIndexOf("volumes:\n"));
+            mounts.values().stream().filter(source -> !source.startsWith("./")).forEach(source -> assertTrue(
+                    Pattern.compile("(?m)^\\s*" + Pattern.quote(source) + ":\\s*$").matcher(declared).find(),
+                    engine + ": named volume not declared: " + source + " in " + declared));
+            // The old whole-/app volume was called app-data: a new one must not inherit its content.
+            assertFalse(mounts.containsValue("app-data"), engine + ": the old volume name holds a whole old /app");
+
+            // A volume takes the ownership of the image directory it covers; a missing one is created root-owned.
+            for (String dockerfileName : new String[] {"Dockerfile", "Dockerfile.build"}) {
+                String dockerfile = Files.readString(appRoot.resolve(dockerfileName)).replace("\r\n", "\n");
+                String prepare = dockerfile.lines().filter(line -> line.startsWith("RUN mkdir -p ")).findFirst()
+                        .orElse("");
+                assertTrue(prepare.endsWith(" && chown -R npdev:npdev /app"),
+                        dockerfileName + " must create the mount points and then hand /app to npdev: " + dockerfile);
+                Set<String> created = Set.of(prepare.substring("RUN mkdir -p ".length(), prepare.indexOf(" && "))
+                        .split(" "));
+                for (String directoryName : APP_STATE_DIRECTORIES) {
+                    // `mkdir -p` creates the parents too: data/files also makes data.
+                    assertTrue(created.stream().anyMatch(c -> c.equals(directoryName) || c.startsWith(directoryName + "/")),
+                            dockerfileName + " is missing the mount point " + directoryName + ": " + prepare);
+                }
+                assertTrue(dockerfile.indexOf(prepare) < dockerfile.indexOf("\nUSER npdev"),
+                        dockerfileName + " must prepare the directories while still root");
+            }
+        }
     }
 
     @Test

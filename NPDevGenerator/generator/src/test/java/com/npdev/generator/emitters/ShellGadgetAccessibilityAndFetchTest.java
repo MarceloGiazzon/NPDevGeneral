@@ -81,6 +81,15 @@ class ShellGadgetAccessibilityAndFetchTest {
     }
 
     @Test
+    @DisplayName("A drill-down KPI, row or legend entry is named by its visible text (label-content-name-mismatch)")
+    void htmlDrillDownControlsKeepTheirVisibleTextAsName() {
+        String clickable = fn(raw("shell.js.mustache"), "makeClickableElement");
+        assertFalse(clickable.contains("setAttribute(\"aria-label\""),
+                "aria-label would replace the visible text in the accessible name (WCAG 2.5.3)");
+        assertTrue(clickable.contains("node.title = label"), "the 'View ...' text stays as the description");
+    }
+
+    @Test
     @DisplayName("REG-381: the donut ring (role=img) carries an accessible name from a catalogue id (svg-img-alt)")
     void donutRingHasAnAccessibleName() {
         String donut = fn(raw("shell.js.mustache"), "renderDonutGadget");

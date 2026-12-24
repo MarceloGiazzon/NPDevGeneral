@@ -2,6 +2,7 @@ package {{configPackage}};
 
 import com.npdev.kernel.ports.ApiKeyCredentialResolver;
 import com.npdev.kernel.ports.ApiKeyMappings;
+import com.npdev.kernel.ports.RequestPaths;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,7 +51,8 @@ public class RuntimeApiKeyAuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request == null ? null : request.getRequestURI();
+        // The routed path, not the raw text: /%61pi/... reaches the /api controllers too.
+        String uri = request == null ? null : RequestPaths.routed(request.getRequestURI(), request.getContextPath());
         if (uri == null) {
             return true;
         }

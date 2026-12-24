@@ -93,6 +93,18 @@ public class BusinessUiEmitterViewAssetsTest {
     }
 
     @Test
+    void phoneHelpersAreTheExperienceClientsOwnFileLoadedBeforeTheFormInputs() throws Exception {
+        Path out = emit();
+        assertEquals(new TemplateEngine("npdev-templates/").raw("experience/mobile.js"),
+                Files.readString(out.resolve(STATIC + "views/mobile.js")), "one source for both UIs");
+        String index = Files.readString(out.resolve(STATIC + "index.html"));
+        assertTrue(index.contains("./views/mobile.js"));
+        assertTrue(index.indexOf("./views/mobile.js") < index.indexOf("./views/form-inputs.js"));
+        assertTrue(Files.readString(out.resolve("src/main/resources/static/npdev-sw.js"))
+                .contains("/npdev-business-ui/views/mobile.js"), "precached for offline use");
+    }
+
+    @Test
     void historySectionIsEmittedAndLoadedBeforeAppJs() throws Exception {
         Path out = emit();
         Path history = out.resolve(STATIC + "views/history.js");

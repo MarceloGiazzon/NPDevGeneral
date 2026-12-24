@@ -126,6 +126,11 @@ class RuntimeApiKeyAuthFilterTest {
         assertTrue(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/api/public/menu")));
         assertFalse(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/api/orders")));
         assertFalse(passesThroughUnfiltered(filter, new MockHttpServletRequest("POST", "/api/public/menu")));
+        // the router decodes the path, so the filter must too
+        assertFalse(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/%61pi/orders")));
+        assertFalse(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/api;x=1/orders")));
+        assertFalse(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "//api//orders")));
+        assertTrue(passesThroughUnfiltered(filter, new MockHttpServletRequest("GET", "/%61pi/public/menu")));
     }
 
     @Test

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-starter-apps-and-claude-plugin",
+  "type": "recipe",
+  "title": "Start from a working app (starter-field-service, starter-appointments, starter-shop) or the Claude Code plugin",
+  "body": "When the request is close to one of these, start from it: `npdev init <dir> --from starter-field-service` (customers, technicians, work orders, parts), `starter-appointments` (salon or clinic diary) or `starter-shop` (products, orders, stock). Each has demo data, roles, a status lifecycle and an admin dashboard, and `init` writes its first steps to `STARTER.md`. `npdev init --list` lists every sample. Then `npdev dev --model model.json`.\n\nClaude Code: from a clone of NPDev, `/plugin marketplace add <clone>` then `/plugin install npdev@npdev` adds the skills `/npdev:new-app` and `/npdev:run-app`, the NPDev MCP tools and a check of `model.json` after each edit (setting `model_check`: fast, full or off; needs bash, so Git Bash on Windows; on Linux and macOS set its `python` setting to `python3`).",
+  "keywords": ["starter app", "template", "init --from", "field service", "appointments", "shop", "claude code", "plugin", "marketplace", "new app"],
+  "appliesTo": ["cli", "model-authoring", "mcp"],
+  "sourceRefs": [
+    "NPDevSamples/starter-shop/Input/model.json",
+    "NPDevMcp/claude-plugin/.claude-plugin/plugin.json",
+    "docs/AUTHORING_WITH_AI.md"
+  ],
+  "status": "active"
+}

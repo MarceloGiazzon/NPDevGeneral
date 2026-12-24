@@ -342,4 +342,38 @@ class ExperienceEmitterTest {
         assertFalse(reference.has("linkWithoutRead"), "only when declared");
         assertFalse(meta.path("title").has("reference"), "a plain field carries no reference");
     }
+
+    @Test
+    void aFileFieldCarriesItsUploadRouteAndLimitsAndAKeyboardWidgetIsSent() throws Exception {
+        String model = """
+                {
+                  "namespace": "experience.files",
+                  "dslVersion": "3.0.0",
+                  "version": "1.0",
+                  "concepts": [
+                    { "name": "Visit", "fields": [
+                      { "name": "id", "type": "uuid", "id": true, "required": true },
+                      { "name": "photo", "type": "file", "file": { "contentTypes": ["image/jpeg", "image/png"], "maxSizeBytes": 5000000 } },
+                      { "name": "report", "type": "file" },
+                      { "name": "contact", "type": "string", "ui": { "widget": "email" } },
+                      { "name": "note", "type": "string" } ] }
+                  ],
+                  "roles": [ { "name": "Agent", "concepts": { "Visit": ["read"] } } ],
+                  "experiences": [ { "name": "field", "for": ["Agent"], "home": "visits" } ],
+                  "screens": [ { "name": "visits", "kind": "list", "concept": "Visit", "columns": ["photo", "report", "contact", "note"] } ]
+                }
+                """;
+        Path out = tempDir.resolve("out-file");
+        emitter(out, "experience-emitter-test/").emit(compile(model));
+        JsonNode meta = screen(MAPPER.readTree(Files.readString(out.resolve(OUT))), "visits").path("fieldMeta");
+        assertEquals("/api/files/Visit/photo", meta.path("photo").path("upload").asText());
+        assertEquals("image/jpeg", meta.path("photo").path("contentTypes").path(0).asText());
+        assertEquals(5_000_000L, meta.path("photo").path("maxSizeBytes").asLong());
+        assertEquals("/api/files/Visit/report", meta.path("report").path("upload").asText());
+        assertFalse(meta.path("report").has("contentTypes"), "nothing declared, nothing sent");
+        assertFalse(meta.path("report").has("maxSizeBytes"));
+        assertEquals("email", meta.path("contact").path("widget").asText());
+        assertFalse(meta.path("note").has("widget"));
+        assertFalse(meta.path("note").has("upload"));
+    }
 }

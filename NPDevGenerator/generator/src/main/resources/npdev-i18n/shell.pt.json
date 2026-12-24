@@ -158,5 +158,6 @@
   "shell.display.cvdOff": "Padrão",
   "shell.display.cvdSafe": "Seguro para daltônicos",
   "shell.display.reset": "Redefinir",
-  "shell.display.close": "Fechar"
+  "shell.display.close": "Fechar",
+  "shell.users": "Usuários"
 }

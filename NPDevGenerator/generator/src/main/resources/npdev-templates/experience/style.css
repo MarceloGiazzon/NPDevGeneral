@@ -101,6 +101,8 @@ input[type="checkbox"].control { width: 28px; min-height: 28px; }
 /* F4: a reference choice that was cut, or that fell back to an id box, says so under the control. */
 .field-note { color: var(--np-text-muted, #5b6470); font-size: .85rem; }
 .field-note:empty { display: none; }
+.file-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.file-preview { max-width: 100%; max-height: 160px; border-radius: var(--np-radius, 6px); }
 
 /* buttons */
 .actions { display: grid; gap: 8px; margin-top: 16px; }

@@ -16,6 +16,7 @@ import com.npdev.generator.emitters.ChangePasswordPageEmitter;
 import com.npdev.generator.emitters.InviteUserPageEmitter;
 import com.npdev.generator.emitters.ResetPasswordPageEmitter;
 import com.npdev.generator.emitters.SecurityPageEmitter;
+import com.npdev.generator.emitters.UsersPageEmitter;
 import com.npdev.generator.emitters.ControllerEmitter;
 import com.npdev.generator.emitters.DtoEmitter;
 import com.npdev.generator.emitters.EntityEmitter;
@@ -431,6 +432,10 @@ public final class GeneratorFacade {
                     jwtMode, model);
             // SEC-12: signed-in account-security screen (authenticator-app second factor), same gating.
             new SecurityPageEmitter(templates, writer).emit(
+                    model == null ? "" : model.getNamespace(),
+                    jwtMode, model);
+            // The tenant administrator's Users screen (backed by AppUsersController), same jwt-mode gating.
+            new UsersPageEmitter(templates, writer).emit(
                     model == null ? "" : model.getNamespace(),
                     jwtMode, model);
             // SEC-4: logged-out "forgot password" screen (mailed single-use code), same jwt-mode gating.

@@ -1139,6 +1139,25 @@
       ]
     },
     {
+      "id": "concept-store-listdeleted-forwarding",
+      "citedBy": "CHANGELOG: Trash view with Restore (2026-12-23)",
+      "description": "The Trash view lists a concept's soft-deleted rows through ConceptStore.findDeletedCapped, whose default is EMPTY. A decorator that forwards restore() and forgets findDeletedCapped() does not fail loudly: the Trash is simply empty for every concept behind it. The JDBC store and the in-memory store implement it; the decorators (auditing, rollup, tenant-controlled, live-change) must forward it. Each carries the marker token beside it, the port included.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "npdev-store-listdeleted"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevKernel/kernel/src/main/java/com/npdev/kernel/ports/ConceptStore.java",
+        "NPDevKernel/kernel/src/main/java/com/npdev/kernel/inproc/InMemoryConceptStore.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/JdbcBusinessConceptStore.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/AuditingConceptStoreDecorator.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/RollupConceptStoreDecorator.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/TenantControlledConceptStoreDecorator.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/live/LiveChangeStoreDecorator.java"
+      ]
+    },
+    {
       "id": "model-map-standalone-markers",
       "citedBy": "REG-368 (model map: /model-map page, share as page, npdev model-map bake)",
       "description": "A standalone model-map page (the page's own 'Share as page' and `npdev model-map bake`) is made by filling four one-line markers in model-map.html -- `const EMBEDDED_GRAPH = ...; //GRAPH_END`, `const BAKED = ...; //BAKED_END`, `const FOCUS_PACK = ...; //FOCUS_END`, `const COMPARE_GRAPH = ...; //COMPARE_END` (optional: pages generated before it have three) -- and inlining every /npdev-model-map/ script (the map and its extra views: access-matrix.js, event-map.js, version-diff.js). The markers are written in the page template, matched by the page's own share code (model-map.js fillMarkers) and matched by the CLI bake (npdev_model_map.py fill_markers). Renaming a marker in one place makes the other produce a page that silently opens EMPTY (no graph), because the line is no longer found -- the CLI refuses loudly, the browser share does not.",

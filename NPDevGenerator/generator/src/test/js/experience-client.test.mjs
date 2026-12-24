@@ -47,7 +47,7 @@ const html = (n) => (n instanceof Text ? esc(n.text) : "<" + n.tag + ">" + n.chi
 function makeFetch(routes) {
   const calls = [];
   const fn = async (url, init) => {
-    calls.push({ url, init: init || {}, body: init && init.body ? JSON.parse(init.body) : undefined });
+    calls.push({ url, init: init || {}, body: init && typeof init.body === "string" ? JSON.parse(init.body) : init && init.body });
     const key = (init && init.method ? init.method : "GET") + " " + String(url).split("?")[0];
     const hit = routes[key];
     const r = typeof hit === "function" ? hit(url, init) : hit || { status: 404, body: { message: "no route" } };
@@ -1400,6 +1400,124 @@ await test("form: a refused reference list falls back to a paste-the-id box and 
   const box = byTag(root, "input").find((e) => e.attrs.name === "boxId");
   assert.ok(box && box.attrs.type === "text", "an id box under the same name");
   assert.ok(/paste the id/i.test(byClass(root, "field-note")[0].textContent));
+});
+
+// ---- on a phone: photos (mobile.js) and keyboards ----------------------------------------------------------------
+const mobile = globalThis.npdevMobile; // set by form.js's import "./mobile.js"
+
+// stands for the browser's decoder and canvas: a `width` x `height` picture whose encoded size follows pixels x quality
+function imageEnv(width, height, fail) {
+  const calls = { options: [], draws: [] };
+  return { calls, File,
+    createImageBitmap: async (file, options) => { calls.options.push(options); if (fail) throw new Error("cannot decode"); return { width, height }; },
+    document: { createElement: () => {
+      const canvas = { width: 0, height: 0,
+        getContext: () => ({ fillRect() {}, drawImage: (p, x, y, w, h) => calls.draws.push([w, h]) }),
+        toBlob: (done, type, quality) => done(new Blob([new Uint8Array(Math.round(canvas.width * canvas.height * quality / 100))], { type })) };
+      return canvas;
+    } } };
+}
+const picture = (name, type, bytes) => new File([new Uint8Array(bytes)], name, { type });
+
+await test("keyboard: a declared widget wins, else the field name says email / phone / web address", () => {
+  for (const name of ["email", "contactEmail", "e_mail", "emailAddress"]) assert.equal(mobile.kindOf(name, "text", "string"), "email", name);
+  for (const name of ["phone", "mobileNumber", "whatsapp", "telefone", "customer_tel"]) assert.equal(mobile.kindOf(name, undefined, "string"), "tel", name);
+  for (const name of ["website", "photoUrl"]) assert.equal(mobile.kindOf(name, null, "string"), "url", name);
+  for (const name of ["name", "mail", "mailingAddress", "jobSite", "phoneModel", "hotel"]) assert.equal(mobile.kindOf(name, "text", "string"), null, name);
+  assert.equal(mobile.kindOf("note", "email", "string"), "email");
+  assert.equal(mobile.kindOf("email", "textarea", "string"), null);
+  assert.equal(mobile.kindOf("phone", "text", "integer"), null);
+});
+
+await test("photo resize: a large photo is turned upright and made smaller, never larger", async () => {
+  assert.deepEqual(mobile.fitSize(4000, 3000, 2048), { width: 2048, height: 1536, scaled: true });
+  assert.deepEqual(mobile.fitSize(800, 600, 2048), { width: 800, height: 600, scaled: false });
+  const env = imageEnv(4000, 3000);
+  const big = picture("IMG_1.JPG", "image/jpeg", 200000);
+  const small = await mobile.shrinkImage(big, {}, env);
+  assert.deepEqual([small.name, small.type, small.size < big.size], ["IMG_1.jpg", "image/jpeg", true]);
+  assert.deepEqual(env.calls.draws, [[2048, 1536]]);
+  assert.deepEqual(env.calls.options, [{ imageOrientation: "from-image" }]);
+});
+
+await test("photo resize: non-images, small photos, gifs and anything that fails go up untouched", async () => {
+  const pdf = picture("a.pdf", "application/pdf", 9);
+  const env = imageEnv(4000, 3000);
+  assert.equal(await mobile.shrinkImage(pdf, {}, env), pdf);
+  const gif = picture("a.gif", "image/gif", 9);
+  assert.equal(await mobile.shrinkImage(gif, {}, env), gif);
+  assert.equal(env.calls.options.length, 0, "neither was decoded");
+  const fine = picture("a.jpg", "image/jpeg", 9);
+  const still = imageEnv(800, 600);
+  assert.equal(await mobile.shrinkImage(fine, { maxBytes: 100, contentTypes: ["image/jpeg"] }, still), fine);
+  assert.equal(still.calls.draws.length, 0, "not redrawn");
+  assert.equal(await mobile.shrinkImage(fine, {}, imageEnv(4000, 3000, true)), fine);
+});
+
+await test("photo resize: the byte limit and the accepted types are respected", async () => {
+  const env = imageEnv(4000, 3000);
+  const out = await mobile.shrinkImage(picture("p.jpg", "image/jpeg", 100000), { maxBytes: 10000 }, env);
+  assert.ok(out.size <= 10000, String(out.size));
+  const converted = await mobile.shrinkImage(picture("p.heic", "image/heic", 9), { contentTypes: ["image/jpeg", "image/png"] }, imageEnv(800, 600));
+  assert.deepEqual([converted.name, converted.type], ["p.jpg", "image/jpeg"]);
+  const png = await mobile.shrinkImage(picture("p.png", "image/png", 200000), { contentTypes: ["image/png"] }, imageEnv(4000, 3000));
+  assert.equal(png.type, "image/png");
+});
+
+const HANDLE = { storeId: "inproc", key: "dev/abc", contentType: "image/jpeg", sizeBytes: 3, originalName: "leak.jpg" };
+const VISIT = { name: "visit", title: "Visit", kind: "form", concept: "Visit",
+  fieldMeta: { photo: { type: "file", required: true, upload: "/api/files/Visit/photo", contentTypes: ["image/jpeg", "image/png"], maxSizeBytes: 5000000 },
+    contactEmail: { type: "string", widget: "email" }, phone: { type: "string" }, note: { type: "string" } },
+  fields: ["photo", "contactEmail", "phone", "note"], actions: [{ label: "Send", flow: "Send", startUrl: "/api/x/flows/Send/execute" }] };
+const visitApp = (routes) => boot(Object.assign({ "GET /api/x/me": { body: Object.assign({}, ME, { screens: [VISIT] }) } }, routes), "#/visit");
+const fileInputs = (root) => byTag(root, "input").filter((e) => e.attrs.type === "file");
+
+await test("form: email and phone fields get the phone's keyboard and autofill", async () => {
+  const app = await visitApp({});
+  const input = (name) => byTag(app.main(), "input").find((e) => e.attrs.name === name).attrs;
+  assert.deepEqual([input("contactEmail").type, input("contactEmail").inputmode, input("contactEmail").autocomplete], ["email", "email", "email"]);
+  assert.deepEqual([input("phone").type, input("phone").inputmode, input("phone").autocomplete], ["text", "tel", "tel"], "guessed from the name: no format check");
+  assert.equal(input("note").autocomplete, "off");
+  assert.equal(input("note").inputmode, undefined);
+});
+
+await test("form: on a phone a photo field offers the camera; the upload's handle is what the flow receives", async () => {
+  globalThis.matchMedia = () => ({ matches: true });
+  try {
+    const app = await visitApp({ "POST /api/files/Visit/photo": { body: HANDLE }, "POST /api/x/flows/Send/execute": { body: { status: "OK" } } });
+    const [choose, camera] = fileInputs(app.main());
+    assert.deepEqual([choose.attrs.accept, choose.attrs.capture], ["image/jpeg,image/png", undefined]);
+    assert.deepEqual([camera.attrs.accept, camera.attrs.capture], ["image/*", "environment"]);
+    assert.deepEqual(byTag(app.main(), "button").map((b) => b.textContent), ["Take photo", "Choose file", "Send"]);
+    const send = byTag(app.main(), "button")[2];
+    await send.click();
+    assert.ok(!app.fetch.calls.some((c) => c.init.method === "POST"), "a required photo blocks the request");
+    camera.files = [picture("leak.jpg", "image/jpeg", 3)];
+    await camera.fire("change");
+    const upload = app.fetch.calls.find((c) => c.url === "/api/files/Visit/photo");
+    assert.ok(upload.body instanceof FormData && upload.body.get("file").name === "leak.jpg");
+    assert.equal(upload.init.headers["Content-Type"], undefined, "the browser writes the multipart boundary");
+    assert.ok(withText(app.main(), "leak.jpg").length === 1);
+    await send.click();
+    assert.deepEqual(app.fetch.calls.find((c) => c.url === "/api/x/flows/Send/execute").body, { photo: HANDLE });
+  } finally { delete globalThis.matchMedia; }
+});
+
+await test("form: without touch there is one chooser; a refused upload says why", async () => {
+  const app = await visitApp({ "POST /api/files/Visit/photo": { status: 413, body: { message: "PAYLOAD_TOO_LARGE" } } });
+  const inputs = fileInputs(app.main());
+  assert.equal(inputs.length, 1);
+  inputs[0].files = [picture("big.jpg", "image/jpeg", 3)];
+  await inputs[0].fire("change");
+  assert.ok(withText(app.main(), "This file is too big.").length === 1);
+});
+
+await test("a stored file reads as its name, and the detail screen links to it", () => {
+  const shown = core.formatValue(HANDLE, { value: "photo" });
+  assert.deepEqual(shown, { text: "leak.jpg", kind: "text", href: "/api/files?storeId=inproc&key=dev%2Fabc" });
+  const view = detailMod.rowView({ screen: { name: "v", fields: ["photo"], fieldMeta: { photo: { type: "file" } }, actions: [] }, user: USER }, { photo: HANDLE });
+  const link = byTag(view, "a")[0];
+  assert.deepEqual([link.textContent, link.attrs.href], ["leak.jpg", shown.href]);
 });
 
 console.log(failures.length ? failures.join("\n") : "");

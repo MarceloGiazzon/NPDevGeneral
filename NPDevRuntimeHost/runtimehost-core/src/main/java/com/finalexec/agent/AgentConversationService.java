@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.logging.Logger;
 
 /**
  * AGENT-1 (A7.1): the channel-agnostic chat loop -- Telegram ({@link TelegramChannel}, this phase)
@@ -48,10 +49,11 @@ public final class AgentConversationService {
     }
 
     /** P8: a photo's assembled row, waiting for Confirm; not part of the LLM conversation. */
-    private record PendingPhoto(Speaker speaker, String route, String conceptLabel, Map<String, Object> draft,
-            Instant createdAt) {
+    private record PendingPhoto(Speaker speaker, String route, com.npdev.dsl.v1.compiled.CompiledConcept concept,
+            Map<String, Object> draft, Instant createdAt) {
     }
 
+    private static final Logger LOG = Logger.getLogger(AgentConversationService.class.getName());
     private static final String PHOTO_PREFIX = "ph-";
 
     private static final int MAX_TURNS_KEPT = 24;
@@ -93,10 +95,19 @@ public final class AgentConversationService {
         this.modelId = modelId;
     }
 
+    /** The app's language, read per reply so a model reload takes effect. */
+    private ChatStrings strings() {
+        return ChatStrings.forModel(model.get());
+    }
+
+    private ChatReadable readable(ChatStrings strings, AgentApiExecutor.Credentials credentials) {
+        return new ChatReadable(model.get(), strings, executor, credentials, mapper);
+    }
+
     public Reply handleText(Speaker speaker, String text) {
         if (text.equalsIgnoreCase("/reset")) {
             history.remove(speaker.key());
-            return Reply.text("Conversation cleared.");
+            return Reply.text(strings().t("chat.conversation.cleared", "Conversation cleared."));
         }
         resetIfIdle(speaker);
         List<ExternalAiChatTurn> turns = history.computeIfAbsent(speaker.key(), k -> new ArrayList<>());
@@ -114,7 +125,7 @@ public final class AgentConversationService {
         Pending action = pending.remove(confirmId);
         if (action == null || !action.speaker().key().equals(speaker.key())
                 || action.createdAt().plus(PENDING_TTL).isBefore(Instant.now())) {
-            return Reply.text("That confirmation has expired. Please ask again.");
+            return Reply.text(strings().t("chat.conversation.expired", "That confirmation has expired. Please ask again."));
         }
         List<ExternalAiChatTurn> turns = history.computeIfAbsent(speaker.key(), k -> new ArrayList<>());
         synchronized (turns) {
@@ -143,16 +154,20 @@ public final class AgentConversationService {
      * sweeper. Every call goes through the app's REST API as the linked user.
      */
     public Reply handlePhoto(Speaker speaker, byte[] bytes, String contentType, String fileName, String caption) {
+        ChatStrings strings = strings();
         AgentPhotoIntake.Target target = AgentPhotoIntake.target(model.get()).orElse(null);
         if (target == null) {
-            return Reply.text("I can't do anything with photos in this app -- please send text.");
+            return Reply.text(strings.t("chat.photo.unsupported",
+                    "I can't do anything with photos in this app -- please send text."));
         }
         AgentApiExecutor.Credentials credentials = credentialsFor(speaker);
+        ChatReadable readable = readable(strings, credentials);
         AgentApiExecutor.Outcome upload = executor.uploadFile(target.concept().getName(),
                 target.intake().getImageField(), bytes, contentType, fileName, credentials);
         Map<String, Object> handle = readMap(upload.body());
         if (!upload.ok() || handle == null) {
-            return Reply.text("I couldn't store that photo (" + upload.status() + "): " + errorText(upload.body()));
+            return Reply.text(strings.t("chat.photo.storeFailed", "I couldn't store that photo: {reason}",
+                    "reason", readable.refusal(target.concept(), upload.body())));
         }
         Map<String, Object> state = null;
         String procedureNote = "";
@@ -162,46 +177,53 @@ public final class AgentConversationService {
                     AgentPhotoIntake.procedureInput(target, handle, caption), credentials, false);
             state = invoked.ok() ? readMap(invoked.body()) : null;
             if (state == null) {
-                procedureNote = "\n(" + target.intake().getProcedure() + " did not answer: " + errorText(invoked.body()) + ")";
+                LOG.info("photo intake procedure " + target.intake().getProcedure() + " did not answer (HTTP "
+                        + invoked.status() + ")");
+                procedureNote = "\n" + strings.t("chat.photo.notIdentified", "(I could not read the photo automatically.)");
             }
         }
         Map<String, Object> draft = AgentPhotoIntake.draft(target, speaker.username(), handle, caption, state);
-        String label = target.concept().getUi() != null && target.concept().getUi().getLabel() != null
-                ? target.concept().getUi().getLabel() : target.concept().getName();
+        String label = readable.conceptLabel(target.concept());
         List<String> missing = AgentPhotoIntake.missingRequired(target, draft);
         if (!missing.isEmpty()) {
-            String hint = target.intake().getCaptionField() != null && missing.contains(target.intake().getCaptionField())
-                    ? " Send the photo again with a caption -- it becomes the " + target.intake().getCaptionField() + "." : "";
-            return Reply.text("I can't make a " + label + " from that photo yet: missing " + missing + "." + hint + procedureNote);
+            String captionField = target.intake().getCaptionField();
+            String hint = captionField != null && missing.contains(captionField)
+                    ? " " + strings.t("chat.photo.captionHint", "Send the photo again with a caption -- it becomes the {field}.",
+                            "field", readable.fieldLabel(target.concept(), captionField)) : "";
+            String fields = String.join(", ", missing.stream()
+                    .map(name -> readable.fieldLabel(target.concept(), name)).toList());
+            return Reply.text(strings.t("chat.photo.missing", "I can't make a {what} from that photo yet: missing {fields}.",
+                    "what", label, "fields", fields) + hint + procedureNote);
         }
         String id = PHOTO_PREFIX + UUID.randomUUID().toString().substring(0, 8);
-        pendingPhotos.put(id, new PendingPhoto(speaker, target.route(), label, draft, Instant.now()));
-        StringBuilder text = new StringBuilder("New " + label + " from your photo:\n");
-        draft.forEach((key, value) -> {
-            if (!key.equalsIgnoreCase(target.intake().getImageField())) {
-                text.append("- ").append(key).append(": ").append(value).append('\n');
-            }
-        });
-        return new Reply(text.append("Save it?").append(procedureNote).toString(), id);
+        pendingPhotos.put(id, new PendingPhoto(speaker, target.route(), target.concept(), draft, Instant.now()));
+        String text = strings.t("chat.photo.new", "New {what} from your photo:", "what", label)
+                + readable.draftLines(target.concept(), draft, target.intake().getImageField());
+        return new Reply(text + "\n" + strings.t("chat.photo.save", "Save it?") + procedureNote, id);
     }
 
     private Reply confirmPhoto(Speaker speaker, String confirmId, boolean approved) {
+        ChatStrings strings = strings();
         PendingPhoto photo = pendingPhotos.remove(confirmId);
         if (photo == null || !photo.speaker().key().equals(speaker.key())
                 || photo.createdAt().plus(PENDING_TTL).isBefore(Instant.now())) {
-            return Reply.text("That photo has expired. Please send it again.");
+            return Reply.text(strings.t("chat.photo.expired", "That photo has expired. Please send it again."));
         }
         if (!approved) {
-            return Reply.text("Discarded.");
+            return Reply.text(strings.t("chat.photo.discarded", "Discarded."));
         }
+        AgentApiExecutor.Credentials credentials = credentialsFor(speaker);
         AgentApiExecutor.Outcome created = executor.postJson(
-                "/api/concepts/" + enc(photo.route()), photo.draft(), credentialsFor(speaker), true);
+                "/api/concepts/" + enc(photo.route()), photo.draft(), credentials, true);
+        ChatReadable readable = readable(strings, credentials);
+        String label = readable.conceptLabel(photo.concept());
         if (!created.ok()) {
             return Reply.text(created.status() == 403
-                    ? "You are not allowed to add a " + photo.conceptLabel() + "."
-                    : "I couldn't save it (" + created.status() + "): " + errorText(created.body()));
+                    ? strings.t("chat.photo.notAllowed", "You are not allowed to add a {what}.", "what", label)
+                    : strings.t("chat.photo.saveFailed", "I couldn't save it: {reason}",
+                            "reason", readable.refusal(photo.concept(), created.body())));
         }
-        return Reply.text("Saved -- the " + photo.conceptLabel() + " is in the app.");
+        return Reply.text(strings.t("chat.photo.saved", "Saved -- the {what} is in the app.", "what", label));
     }
 
     @SuppressWarnings("unchecked")
@@ -212,13 +234,6 @@ public final class AgentConversationService {
         } catch (Exception notJson) {
             return null;
         }
-    }
-
-    private String errorText(String body) {
-        Map<String, Object> map = readMap(body);
-        Object message = map == null ? null : map.getOrDefault("message", map.get("error"));
-        String text = message != null ? String.valueOf(message) : body == null ? "" : body;
-        return text.length() > 300 ? text.substring(0, 300) + "..." : text;
     }
 
     private static String enc(String value) {
@@ -235,13 +250,16 @@ public final class AgentConversationService {
                 result = ai.chatWithTools(new ExternalAiToolChatRequest(
                         vendorId, modelId, systemPrompt(speaker), specs, List.copyOf(turns), effort));
             } catch (RuntimeException failed) {
-                return Reply.text("Sorry, the assistant is unavailable right now (" + failed.getClass().getSimpleName() + ").");
+                LOG.warning("the assistant call failed: " + failed.getClass().getSimpleName());
+                return Reply.text(strings().t("chat.conversation.unavailable",
+                        "Sorry, the assistant is unavailable right now."));
             }
             turns.add(result.assistantTurn());
             trim(turns);
             if (!result.wantsTools()) {
                 String text = result.assistantTurn().text();
-                return Reply.text(text == null || text.isBlank() ? "(no answer)" : text);
+                return Reply.text(text == null || text.isBlank()
+                        ? strings().t("chat.conversation.noAnswer", "(no answer)") : text);
             }
             List<ExternalAiToolCall> calls = result.assistantTurn().toolCalls();
             for (int c = 0; c < calls.size(); c++) {
@@ -264,13 +282,14 @@ public final class AgentConversationService {
                     }
                     String id = "p-" + UUID.randomUUID().toString().substring(0, 8);
                     pending.put(id, new Pending(id, speaker, tool, call.arguments(), call, Instant.now()));
-                    return new Reply(describe(tool, call.arguments()), id);
+                    return new Reply(readable(strings(), credentialsFor(speaker)).confirmation(tool, call.arguments()), id);
                 }
                 String resultJson = executor.execute(tool, call.arguments(), credentialsFor(speaker)).toToolResultJson(mapper);
                 turns.add(ExternalAiChatTurn.toolResult(call.id(), call.name(), resultJson));
             }
         }
-        return Reply.text("I could not finish that in a few steps. Could you say it more simply?");
+        return Reply.text(strings().t("chat.conversation.tooManySteps",
+                "I could not finish that in a few steps. Could you say it more simply?"));
     }
 
     private AgentApiExecutor.Credentials credentialsFor(Speaker speaker) {
@@ -298,18 +317,13 @@ public final class AgentConversationService {
                 - If a tool returns status 403, tell the user they are not allowed to do that. Do not retry.
                 - If a tool returns an error, explain it in plain words and suggest what to change.
                 - Keep answers short; this is a chat app.
+                - Write your answers in %s unless the user writes in another language.
+                - Never show the user record ids (UUIDs), internal field names or raw JSON; use names and labels.
+                - When the user shares a location, use its coordinates for latitude/longitude fields; if nothing needs a
+                  location, say you received it and that there is nowhere to save it.
                 %s
                 """.formatted(assistantName, model.get().getNamespace(), speaker.username(), speaker.roles(),
-                speaker.channel(), instructions);
-    }
-
-    private String describe(AgentToolCatalog.AgentTool tool, Map<String, Object> args) {
-        try {
-            return "I am about to: " + tool.title() + "\n" + mapper.writerWithDefaultPrettyPrinter().writeValueAsString(args)
-                    + "\nConfirm?";
-        } catch (Exception e) {
-            return "I am about to: " + tool.title() + ". Confirm?";
-        }
+                speaker.channel(), "pt".equals(strings().language()) ? "Brazilian Portuguese" : "English", instructions);
     }
 
     private void resetIfIdle(Speaker speaker) {

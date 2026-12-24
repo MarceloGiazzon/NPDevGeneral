@@ -32,7 +32,7 @@
         },
         {
           "type": "prose",
-          "text": "\nThis one command gives you `model.json` (a small, valid, already-runnable example), `config.json`,\n`db.definition.json`, a `README.md`, a `.gitignore` — and a git history: the directory is already a\nrepository with one commit. **That matters:** your model is the app, and the version you'd most\nwant back if you broke something is the one you never lost.\n\n**Without `db.definition.json`, `generate app` would silently default to an in-memory database\nthat forgets everything the moment the app stops.** `npdev init` gives you a real one (H2Local)\nfrom the start, for exactly the reason step 5 below needs it: proving your data survives a schema\nchange.\n"
+          "text": "\nThis one command gives you `model.json` (a small, valid, already-runnable example), `config.json`,\n`db.definition.json`, a `README.md`, a `.gitignore` — and a git history: the directory is already a\nrepository with one commit. **That matters:** your model is the app, and the version you'd most\nwant back if you broke something is the one you never lost.\n\n**Without `db.definition.json`, `generate app` would silently default to an in-memory database\nthat forgets everything the moment the app stops.** `npdev init` gives you a real one (H2Local)\nfrom the start, for exactly the reason step 5 below needs it: proving your data survives a schema\nchange.\n\nIf your app is close to a job tracker, a booking diary or a small shop, start from one of the\n`starter-*` samples instead (`npdev init --list`, then `--from starter-shop`). This walkthrough\nuses the default seed.\n"
         }
       ]
     },
@@ -70,7 +70,7 @@
         },
         {
           "type": "prose",
-          "text": "\nExpect `\"status\": \"passed\"`.\n\n**If it fails, read the `message` and `suggestedFix` on each diagnostic** — they name the exact\npath in your file. Fix and re-run. Getting errors here is normal and cheap; getting them after a\nfive-minute build is not.\n"
+          "text": "\nExpect `\"status\": \"passed\"`.\n\n**If it fails, read the `message` and `suggestedFix` on each diagnostic** — they name the exact\npath in your file, and `location` gives the line and column when it can be found. `npdev why <code>`\nexplains the common codes. Fix and re-run. Getting errors here is normal and cheap; getting them after a\nfive-minute build is not.\n"
         }
       ]
     },

@@ -98,6 +98,13 @@ public final class AuditingConceptStoreDecorator implements ConceptStore {
         return delegate.findDeletedById(tenantId, conceptName, id);
     }
 
+    /** npdev-store-listdeleted: forwards the Trash read (the default is empty). */
+    @Override
+    public ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) {
+        log("findDeletedCapped", "");
+        return delegate.findDeletedCapped(tenantId, conceptName, maxRows);
+    }
+
     /**
      * LNCH-5: forwards to the delegate's own {@code query} override (the JDBC adapter's SQL
      * push-down) rather than falling through to {@link ConceptStore}'s default (fetch-all + in-memory

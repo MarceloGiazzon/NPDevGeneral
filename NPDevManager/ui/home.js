@@ -489,15 +489,19 @@
     return parts.slice(-2).join("\\");
   }
 
+  // The one start path for an app: the Home row's Start button and the Apps screen's "Start it now" both
+  // call this. Resolves to null when the start was asked for, else to the error text (also shown on the row).
   async function startApp(a) {
     pending.set(a.appDir, "starting");
     redraw();
     try {
       await invoke("start_app", { appDir: a.appDir });
       pollUntilSettled();
+      return null;
     } catch (e) {
       pending.set(a.appDir, String(e));
       redraw();
+      return String(e);
     }
   }
 
@@ -698,5 +702,5 @@
       /* nothing to clear */
     }
   }
-  window.NPDevHome = { refresh, pick, gather, reset, relayClosed, decisionsLoaded: () => decisions.length };
+  window.NPDevHome = { refresh, pick, gather, reset, relayClosed, start: startApp, decisionsLoaded: () => decisions.length };
 })();

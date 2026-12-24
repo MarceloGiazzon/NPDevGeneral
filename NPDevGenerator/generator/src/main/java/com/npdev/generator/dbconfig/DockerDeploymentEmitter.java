@@ -217,13 +217,11 @@ public final class DockerDeploymentEmitter {
                 # in governed mode" when this COPY was missing). It's small (JSON manifests + a
                 # handful of generated .java files), so shipping it alongside the jar is cheap.
                 COPY npdev-generated ./npdev-generated
-                # Chown the WHOLE directory, not just the jar: docker-compose.yml mounts a named
-                # volume over /app to persist SUPER_USER_KEY.txt, and Docker seeds a fresh named
-                # volume from the image's existing directory content INCLUDING ownership. WORKDIR
-                # creates /app as root before this RUN runs, so without this line the seeded volume
-                # root stays root-owned and the non-root npdev user can't create npdev-files/ or
-                # data/ under it (confirmed live: AccessDeniedException: /app/npdev-files).
-                RUN chown -R npdev:npdev /app
+                # These are the directories the app writes; docker-compose.yml mounts a volume on each. A new
+                # named volume takes the content AND ownership of the image directory it covers, and a mount
+                # point missing from the image is created root-owned, so create them all and hand /app to the
+                # non-root user before the first run (else: AccessDeniedException at boot).
+                RUN mkdir -p data/files logs runtime-data npdev-external-ai-packs secrets && chown -R npdev:npdev /app
                 USER npdev
 
                 EXPOSE %d
@@ -284,13 +282,8 @@ public final class DockerDeploymentEmitter {
                 # comment on the identical COPY. Copied from the build stage here since there is no
                 # local checkout in the runtime stage to copy it from directly.
                 COPY --from=build /src/npdev-generated ./npdev-generated
-                # Chown the WHOLE directory, not just the jar: docker-compose.yml mounts a named
-                # volume over /app to persist SUPER_USER_KEY.txt, and Docker seeds a fresh named
-                # volume from the image's existing directory content INCLUDING ownership. WORKDIR
-                # creates /app as root before this RUN runs, so without this line the seeded volume
-                # root stays root-owned and the non-root npdev user can't create npdev-files/ or
-                # data/ under it (confirmed live: AccessDeniedException: /app/npdev-files).
-                RUN chown -R npdev:npdev /app
+                # The directories the app writes -- see ../Dockerfile's comment on the identical line.
+                RUN mkdir -p data/files logs runtime-data npdev-external-ai-packs secrets && chown -R npdev:npdev /app
                 USER npdev
 
                 EXPOSE %d
@@ -450,21 +443,25 @@ public final class DockerDeploymentEmitter {
                       NPDEV_MAIL_SMTP_FROM: ${NPDEV_MAIL_SMTP_FROM:-no-reply@example.com}
                       NPDEV_MAIL_SMTP_STARTTLS: ${NPDEV_MAIL_SMTP_STARTTLS:-false}
                       # D3: writes SUPER_USER_KEY.txt to the bind-mounted ./secrets below (a host-visible
-                      # file) instead of the app-data named volume, which only docker compose exec can read.
+                      # file) instead of a named volume, which only docker compose exec can read.
                       NPDEV_SUPERUSER_KEYFILEDIR: /app/secrets
                     ports:
                       - "${APP_PORT:-%d}:%d"
                     volumes:
+                      # One volume per directory the app writes, never one over /app: app.jar and npdev-generated/
+                      # live there, and a named volume is filled from the image only while it is empty, so it
+                      # would keep running the FIRST jar after every redeploy.
+                      # data/: imports, saved model-map views, backups; data/files: uploaded files.
+                      - app-data-dir:/app/data
                       - npdev-files:/app/data/files
-                      # Mounting a named volume over /app persists app state (and anything an
-                      # older image version wrote straight to the working directory) across
-                      # container recreation; Docker seeds a fresh named volume from the image's
-                      # existing /app content on first use, so app.jar is not lost.
-                      - app-data:/app
+                      - app-logs:/app/logs
+                      # runtime-data/: governance and publication records, snapshots taken before a column drop.
+                      - app-runtime-data:/app/runtime-data
+                      - app-ai-packs:/app/npdev-external-ai-packs
                       # The Super User key has no config-file/env-var equivalent -- SuperUserBootstrapper
                       # generates one on first boot (if none is active yet) and, per
                       # NPDEV_SUPERUSER_KEYFILEDIR above, writes it to SUPER_USER_KEY.txt here -- a
-                      # host-visible bind mount, not the opaque app-data volume. Retrieve it with:
+                      # host-visible bind mount. Retrieve it with:
                       # cat ./secrets/SUPER_USER_KEY.txt (this directory is also where an
                       # agent-proxy.env you create by hand is read from).
                       - ./secrets:/app/secrets
@@ -591,8 +588,11 @@ public final class DockerDeploymentEmitter {
 
                 volumes:
                   dbdata:
+                  app-data-dir:
                   npdev-files:
-                  app-data:
+                  app-logs:
+                  app-runtime-data:
+                  app-ai-packs:
                   caddy-data:
                   objectstore-data:
                 """.formatted(
@@ -716,21 +716,25 @@ public final class DockerDeploymentEmitter {
                       NPDEV_MAIL_SMTP_FROM: ${NPDEV_MAIL_SMTP_FROM:-no-reply@example.com}
                       NPDEV_MAIL_SMTP_STARTTLS: ${NPDEV_MAIL_SMTP_STARTTLS:-false}
                       # D3: writes SUPER_USER_KEY.txt to the bind-mounted ./secrets below (a host-visible
-                      # file) instead of the app-data named volume, which only docker compose exec can read.
+                      # file) instead of a named volume, which only docker compose exec can read.
                       NPDEV_SUPERUSER_KEYFILEDIR: /app/secrets
                     ports:
                       - "${APP_PORT:-%d}:%d"
                     volumes:
+                      # One volume per directory the app writes, never one over /app: app.jar and npdev-generated/
+                      # live there, and a named volume is filled from the image only while it is empty, so it
+                      # would keep running the FIRST jar after every redeploy.
+                      # data/: the embedded database, imports, saved model-map views, backups; data/files: uploads.
+                      - app-data-dir:/app/data
                       - npdev-files:/app/data/files
-                      # Mounting a named volume over /app persists app state (and anything an
-                      # older image version wrote straight to the working directory) across
-                      # container recreation; Docker seeds a fresh named volume from the image's
-                      # existing /app content on first use, so app.jar is not lost.
-                      - app-data:/app
+                      - app-logs:/app/logs
+                      # runtime-data/: governance and publication records, snapshots taken before a column drop.
+                      - app-runtime-data:/app/runtime-data
+                      - app-ai-packs:/app/npdev-external-ai-packs
                       # The Super User key has no config-file/env-var equivalent -- SuperUserBootstrapper
                       # generates one on first boot (if none is active yet) and, per
                       # NPDEV_SUPERUSER_KEYFILEDIR above, writes it to SUPER_USER_KEY.txt here -- a
-                      # host-visible bind mount, not the opaque app-data volume. Retrieve it with:
+                      # host-visible bind mount. Retrieve it with:
                       # cat ./secrets/SUPER_USER_KEY.txt (this directory is also where an
                       # agent-proxy.env you create by hand is read from).
                       - ./secrets:/app/secrets
@@ -793,8 +797,11 @@ public final class DockerDeploymentEmitter {
                     restart: unless-stopped
 
                 volumes:
+                  app-data-dir:
                   npdev-files:
-                  app-data:
+                  app-logs:
+                  app-runtime-data:
+                  app-ai-packs:
                   caddy-data:
                 """.formatted(appId, serverPort, serverPort, serverPort);
     }
@@ -860,6 +867,8 @@ public final class DockerDeploymentEmitter {
                 # yet) and writes it to SUPER_USER_KEY.txt in the ./secrets bind mount (see
                 # docker-compose.yml). After first `docker compose up`, retrieve it with:
                 #   cat ./secrets/SUPER_USER_KEY.txt
+                # Only the observability profile (`docker compose --profile observability up`) reads it from here:
+                # NPDEV_SUPER_USER_KEY=
 
                 # LNCH-11: SMTP config for the mail-smtp adapter -- OPTIONAL, only consumed if this
                 # app's model bound the "mail" capability to adapter mail-smtp. Defaults point at
@@ -951,6 +960,8 @@ public final class DockerDeploymentEmitter {
                 # yet) and writes it to SUPER_USER_KEY.txt in the ./secrets bind mount (see
                 # docker-compose.yml). After first `docker compose up`, retrieve it with:
                 #   cat ./secrets/SUPER_USER_KEY.txt
+                # Only the observability profile (`docker compose --profile observability up`) reads it from here:
+                # NPDEV_SUPER_USER_KEY=
 
                 # LNCH-14: object storage -- OPTIONAL. Leave NPDEV_FILESTORE_PROVIDER unset (defaults
                 # to inproc) unless you bring the `objectstore` compose profile up (`docker compose
@@ -1630,8 +1641,14 @@ public final class DockerDeploymentEmitter {
         out.append(line(child, "app:"));
         out.append(line(grand, "condition: service_healthy"));
         out.append(line(prop, "environment:"));
-        out.append(line(child, "NPDEV_SUPER_USER_KEY: ${NPDEV_SUPER_USER_KEY:?NPDEV_SUPER_USER_KEY must be set in .env to use the observability profile -- see docker compose exec app cat SUPER_USER_KEY.txt}"));
+        // Compose interpolates every service, active profile or not: a required `${VAR:?}` here stopped a plain
+        // `docker compose up`. The sidecar refuses to start instead.
+        out.append(line(child, "NPDEV_SUPER_USER_KEY: ${NPDEV_SUPER_USER_KEY:-}"));
         out.append(line(child, "NGINX_ENVSUBST_FILTER: NPDEV_SUPER_USER_KEY"));
+        out.append(line(prop, "entrypoint:"));
+        out.append(line(child, "- /bin/sh"));
+        out.append(line(child, "- -c"));
+        out.append(line(child, "- 'test -n \"$$NPDEV_SUPER_USER_KEY\" || { echo \"Set NPDEV_SUPER_USER_KEY in .env to use the observability profile: cat ./secrets/SUPER_USER_KEY.txt\"; exit 1; }; exec /docker-entrypoint.sh nginx -g \"daemon off;\"'"));
         out.append(line(prop, "volumes:"));
         out.append(line(child, "- ./deploy/observability/actuator-proxy.conf.template:/etc/nginx/templates/default.conf.template:ro"));
         out.append(composeLoggingBlock(prop, child, grand));

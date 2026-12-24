@@ -32,8 +32,10 @@ public final class OAuthEphemeralStore implements AutoCloseable {
         }
     }
 
+    /** {@code tokenVersion} is the person's when they said "Allow": a code from before a sign-out is dead. */
     public record AuthCode(String code, String clientId, String redirectUri, String codeChallenge,
-                           String tenantId, String username, String scope, String resource, Instant expiresAt) { }
+                           String tenantId, String username, String scope, String resource, Instant expiresAt,
+                           int tokenVersion) { }
 
     private final Map<String, PendingConsent> consents = new ConcurrentHashMap<>();
     private final Map<String, AuthCode> codes = new ConcurrentHashMap<>();

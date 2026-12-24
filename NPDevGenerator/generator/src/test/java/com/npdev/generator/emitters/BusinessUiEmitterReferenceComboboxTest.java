@@ -245,9 +245,11 @@ class BusinessUiEmitterReferenceComboboxTest {
         assertTrue(app.contains("control._npdevSetState(control.disabled, readonly);"),
                 "disabled and read-only by rule reach the visible box, Browse and clear, not only the hidden id");
         assertTrue(app.contains("const ariaTarget = control._npdevProxy || control;"));
-        assertTrue(app.contains("ariaTarget.setAttribute(\"aria-invalid\", \"true\");"));
-        assertTrue(app.contains("firstWrapper.querySelector(\"input:not([type=hidden]), select, textarea\")"),
-                "the save error lands the focus on the visible box, not on the hidden input");
+        assertTrue(app.contains("shown.setAttribute(\"aria-invalid\", \"true\");"));
+        // a rejected save focuses the error summary; its links must point at the visible box, not at a hidden input
+        assertTrue(app.contains("wrapper.querySelector(\"input:not([type=hidden]), select, textarea, button\")"),
+                "an error on a widget whose value sits in a hidden input goes to its visible control");
+        assertTrue(app.contains("control: shown,"), "the error summary links to that control");
         String hook = formInputs();
         assertTrue(hook.contains("hidden._npdevSetState = function (isDisabled, isReadOnly) {"));
         assertTrue(hook.contains("hidden._npdevProxy = input;"));

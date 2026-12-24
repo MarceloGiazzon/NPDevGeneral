@@ -115,6 +115,34 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
         return delegate.runAtomically(work);
     }
 
+    /** A flow's JDBC write: the same upkeep as {@link #save} and {@link #deleteById}, around someone else's SQL. */
+    @Override
+    public <T> T writeThrough(String tenantId, String conceptName, String id, Supplier<T> write) {
+        Index current = index();
+        List<Sourced> sourced = current.bySource(conceptName);
+        List<CompiledRollup> own = current.byParent(conceptName);
+        Optional<ConceptRecord> previous = sourced.isEmpty()
+                ? Optional.empty()
+                : delegate.findById(tenantId, conceptName, id);
+        T result = delegate.writeThrough(tenantId, conceptName, id, write);
+        if (!sourced.isEmpty()) {
+            Optional<ConceptRecord> stored = delegate.findById(tenantId, conceptName, id);
+            for (Sourced entry : sourced) {
+                String before = previous.map(p -> parentId(p, entry.rollup().via())).orElse(null);
+                String after = stored.map(p -> parentId(p, entry.rollup().via())).orElse(null);
+                recompute(tenantId, entry, after);
+                if (before != null && !before.equalsIgnoreCase(after == null ? "" : after)) {
+                    recompute(tenantId, entry, before);
+                }
+            }
+        }
+        // The write may have carried its own value for a rollup field of this very row.
+        for (CompiledRollup rollup : own) {
+            recompute(tenantId, new Sourced(conceptName, rollup), id);
+        }
+        return result;
+    }
+
     @Override
     public boolean restore(String tenantId, String conceptName, String id) {
         boolean restored = delegate.restore(tenantId, conceptName, id);
@@ -122,6 +150,10 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
             List<Sourced> sourced = index().bySource(conceptName);
             if (!sourced.isEmpty()) {
                 recomputeParentsOf(tenantId, sourced, delegate.findById(tenantId, conceptName, id));
+            }
+            // A deleted parent misses its children's later writes, so its own rollups are stale when it comes back.
+            for (CompiledRollup own : index().byParent(conceptName)) {
+                recompute(tenantId, new Sourced(conceptName, own), id);
             }
         }
         return restored;
@@ -131,6 +163,12 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
     @Override
     public Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) {
         return delegate.findDeletedById(tenantId, conceptName, id);
+    }
+
+    /** npdev-store-listdeleted: forwards the Trash read (the default is empty). */
+    @Override
+    public ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) {
+        return delegate.findDeletedCapped(tenantId, conceptName, maxRows);
     }
 
     @Override

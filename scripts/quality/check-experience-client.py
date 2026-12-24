@@ -47,7 +47,10 @@ TABLE_MARKER = "/*@stdlib-table*/[]/*@end*/"
 # 120 KB -> 122 KB (frontend close-out F4, 2026-12-10): a single reference on a `form` screen is a choice of the target's
 # records instead of a raw-id box (referenceControl in form.js, ~1.7 KB with its four catalogue texts, plus .field-note in
 # style.css). Nothing else grew; the budget rises by 2 KB, about what was added.
-MAX_TOTAL_BYTES = 122 * 1024
+# 122 KB -> 132 KB (usable on a phone, 2026-12-23): mobile.js (6 KB: email/phone/url keyboards and resizing a photo before
+# upload, shared with the Business UI) plus the photo/file field in form.js, its upload call and file links (~4.5 KB).
+# The budget rises by 10 KB, about what was added.
+MAX_TOTAL_BYTES = 132 * 1024
 # Vendored third-party code (Leaflet, FORM P5-T6, owner decision D12) is pinned and hash-verified, not reviewed line by
 # line, so it has its OWN budget and the budget above keeps meaning "our code". Leaflet 1.9.4 needs 170,256 bytes
 # (leaflet.js 147,552 + leaflet.css 14,806 + 5 marker/layer PNGs 6,503 + LICENSE 1,395) plus VENDOR.json (< 1 KB): 172 KB.

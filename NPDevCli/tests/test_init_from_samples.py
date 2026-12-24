@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import filecmp
 import io
 import json
 import os
@@ -150,6 +151,21 @@ class InitFromBothLayoutsTest(_FakeCloneCase):
         self.assertTrue((target / "db.definition.json").is_file())
         # Folders init does not carry over are reported, not silently dropped; Requests/ is not app content.
         self.assertEqual(["web"], result["created"]["notCopied"])
+
+    def test_a_starter_comes_first_in_the_list_and_brings_its_guide(self):
+        starter = self.root / "NPDevSamples" / "starter-zoo"
+        _write_json(starter / "Input" / "model.json", _model("Animal"))
+        (starter / "README.md").write_text("# Zoo starter\n", encoding="utf-8")
+
+        listed = [row["name"] for row in json.loads(self.list_samples(as_json=True))["samples"]]
+        self.assertEqual("starter-zoo", listed[0], "starters come before the alphabet")
+
+        result = self.run_init("zoo", from_sample="starter-zoo")
+        self.assertTrue(filecmp.cmp(starter / "README.md", self.apps / "zoo" / "STARTER.md", shallow=False))
+        self.assertIn("STARTER.md", result["created"]["files"])
+        # Any other sample keeps to its model: no guide.
+        self.run_init("app9", from_sample="consumer")
+        self.assertFalse((self.apps / "app9" / "STARTER.md").exists())
 
     def test_sample_without_config_falls_back_to_the_default_seed_config_adapted(self):
         result = self.run_init("app2", from_sample="bare")

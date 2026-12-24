@@ -49,6 +49,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -69,6 +70,12 @@ REFUSAL_BLOCK_MAX_LINES = 40
 # The generated app's own list of concepts, each with the REAL route its REST API is served at.
 UI_MANIFEST_RELATIVE = Path("src/main/resources/static/npdev-business-ui/generated-ui-manifest.json")
 MAX_WARNINGS_SHOWN = 5
+# The three stages of a full (non-hot-swap) cycle, numbered for the person watching a first run:
+# phase name -> (stage number, what it is doing). Validate and hot swap stay one-line phases.
+STAGES = {"generate": (1, "Generating the app"), "build": (2, "Building"), "restart": (3, "Starting")}
+STAGE_COUNT = len(STAGES)
+# While a stage runs on an interactive terminal, a "still working" line every this many seconds.
+STILL_WORKING_SECONDS = 20
 
 
 # =====================================================================================
@@ -921,10 +928,21 @@ def _print_boundary_limits(cli, report_path: Path) -> None:
 # Output -- narration to stderr, events to stdout
 # =====================================================================================
 
+def _interactive_terminal() -> bool:
+    """Is narration going to a person's terminal (not a pipe, file or test buffer)?"""
+    try:
+        return bool(sys.stderr.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
 class Output:
     def __init__(self, json_events: bool):
         self.json_events = json_events
         self._open = False
+        self._phase = ""
+        self._phase_started = 0.0
+        self._ticker: tuple[threading.Event, threading.Thread] | None = None
         self._warned: set[str] = set()
 
     def _w(self, text: str = "") -> None:
@@ -954,15 +972,58 @@ class Output:
         self.event(kind="changed", files=[str(p) for p in paths])
 
     def phase(self, name: str) -> None:
-        print(f"  {time.strftime('%H:%M:%S')}  {name} ".ljust(52, "."), end=" ", file=sys.stderr, flush=True)
         self._open = True
+        self._phase = name
+        self._phase_started = time.monotonic()
         self.event(kind="phase", phase=name)
+        stage = STAGES.get(name)
+        if stage is None:
+            print(f"  {time.strftime('%H:%M:%S')}  {name} ".ljust(52, "."), end=" ", file=sys.stderr, flush=True)
+            return
+        number, what = stage
+        self._w(f"  {time.strftime('%H:%M:%S')}  [{number}/{STAGE_COUNT}] {what}...")
+        self._start_ticker()
 
     def result(self, text: str) -> None:
         if self._open:
-            print(text, file=sys.stderr, flush=True)
+            self._stop_ticker()
+            if self._phase in STAGES:
+                number, _ = STAGES[self._phase]
+                took = time.monotonic() - self._phase_started
+                verdict = "done in" if text == "ok" else f"{text} after"
+                self._w(f"  {time.strftime('%H:%M:%S')}  [{number}/{STAGE_COUNT}] {verdict} {took:.1f}s")
+            else:
+                print(text, file=sys.stderr, flush=True)
             self._open = False
         self.event(kind="result", result=text)
+
+    def _start_ticker(self) -> None:
+        """A "still working (NN s)" line every STILL_WORKING_SECONDS while a stage runs -- only on an
+        interactive terminal, so a redirected log or a CI run gets no extra lines."""
+        if not _interactive_terminal():
+            return
+        stop = threading.Event()
+        started = self._phase_started
+
+        def tick() -> None:
+            while not stop.wait(STILL_WORKING_SECONDS):
+                self._w(f"  {time.strftime('%H:%M:%S')}  still working ({int(time.monotonic() - started)} s)")
+
+        thread = threading.Thread(target=tick, name="npdev-dev-ticker", daemon=True)
+        self._ticker = (stop, thread)
+        thread.start()
+
+    def _stop_ticker(self) -> None:
+        if self._ticker is None:
+            return
+        stop, thread = self._ticker
+        self._ticker = None
+        stop.set()
+        thread.join(timeout=2)
+
+    def close(self) -> None:
+        """Stop the still-working ticker, if a stage was interrupted before it ended."""
+        self._stop_ticker()
 
     def classification(self, applied_live: bool, detail: str = "") -> None:
         self.note("change applied live (model-reload)" if applied_live
@@ -1258,6 +1319,7 @@ def dev(args: argparse.Namespace, cli) -> int:
         return 0
     finally:
         # Never orphan a JVM, on any exit path including an exception.
+        out.close()
         if app is not None:
             out.note("stopping the app")
             app.stop()

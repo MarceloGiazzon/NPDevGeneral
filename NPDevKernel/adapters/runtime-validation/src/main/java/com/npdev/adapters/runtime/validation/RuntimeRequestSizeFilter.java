@@ -1,5 +1,6 @@
 package com.npdev.adapters.runtime.validation;
 
+import com.npdev.kernel.ports.RequestPaths;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -26,7 +27,7 @@ public class RuntimeRequestSizeFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request == null ? null : request.getRequestURI();
+        String uri = request == null ? null : RequestPaths.routed(request.getRequestURI(), request.getContextPath());
         if (uri == null) {
             return true;
         }

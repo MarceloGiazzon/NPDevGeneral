@@ -5,16 +5,20 @@ import com.npdev.dsl.v1.compiled.CompiledConceptAccess;
 import com.npdev.dsl.v1.compiled.CompiledDomainType;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledFieldAccess;
+import com.npdev.dsl.v1.compiled.CompiledIndex;
 import com.npdev.dsl.v1.compiled.CompiledInvariant;
 import com.npdev.dsl.v1.compiled.CompiledLifecycle;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledSchema;
 import com.npdev.dsl.v1.compiled.CompiledSequence;
+import com.npdev.dsl.v1.compiled.CompiledSettings;
 import com.npdev.dsl.v1.compiled.CompiledStateMachineState;
 import com.npdev.dsl.v1.compiled.CompiledStateTransition;
+import com.npdev.dsl.v1.compiled.ReferenceLabelSpec;
 import com.npdev.dsl.v1.expr.ComputedExpression;
 import com.npdev.dsl.v1.expr.SequenceNumberFormat;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.i18n.RuleRefusalText;
 import com.npdev.kernel.ports.SequenceAllocator;
 
 import java.math.BigDecimal;
@@ -42,6 +46,8 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     private final List<CompiledDomainType> domainTypes;
     private final Map<String, CompiledSequence> sequencesByName;
     private final SequenceAllocator sequenceAllocator;
+    /** Filled only by {@link #fromCompiledModel}: the app's language and reworded platform texts. */
+    private CompiledSettings settings;
 
     public ConfiguredConceptGatewaySemanticPolicy(List<ConceptDefinition> concepts) {
         this(concepts, List.of(), SequenceAllocator.inMemory());
@@ -113,9 +119,11 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         for (CompiledConcept concept : compiledModel.getConcepts()) {
             definitions.add(toConceptDefinition(concept));
         }
-        return new ConfiguredConceptGatewaySemanticPolicy(
+        ConfiguredConceptGatewaySemanticPolicy policy = new ConfiguredConceptGatewaySemanticPolicy(
                 definitions, compiledModel.getSequences(), sequenceAllocator,
                 compiledModel.getConcepts(), compiledModel.getDomainTypes());
+        policy.settings = compiledModel.getSettings();
+        return policy;
     }
 
     private static ConceptDefinition toConceptDefinition(CompiledConcept concept) {
@@ -423,8 +431,8 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 && !UserScopedExpressions.evaluate(userGuard, data, request.executionContext())) {
             return ConceptSemanticDecision.deny(
                     "CONCEPT_LIFECYCLE_GUARD_FAILED",
-                    "Concept lifecycle transition " + previous + " -> " + next + " is not allowed for this user"
-                            + " (guard: " + userGuard + ")",
+                    RuleRefusalText.notAllowed(settings, compiledConceptsByName.get(normalizeKey(request.conceptName())),
+                            statusField, previous, next, request.executionContext().locale()),
                     Map.of("concept", request.conceptName(), "statusField", statusField, "from", previous, "to", next,
                             "guard", userGuard)
             );
@@ -480,9 +488,11 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             boolean passed = verdict;
             rulesEvaluated.add(ruleDetail(invariant, passed ? "passed" : "failed", passed));
             if (!passed) {
+                CompiledConcept compiled = compiledConceptsByName.get(normalizeKey(request.conceptName()));
                 return ConceptSemanticDecision.deny(
                         "CONCEPT_INVARIANT_REJECTED",
-                        "Concept invariant rejected operation: " + invariant.name(),
+                        RuleRefusalText.refused(settings, compiled, RuleRefusalText.fieldsNamedBy(compiled, expression),
+                                request.executionContext().locale()),
                         Map.of(
                                 "concept", request.conceptName(),
                                 "invariant", invariant.name(),
@@ -636,6 +646,129 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         Map<String, Object> subject = request.previousRecord().map(ConceptRecord::data).orElse(request.data());
         return UserScopedExpressions.evaluate(
                 concept.access().delete(), subject, request.executionContext(), parentFieldsOf(concept, request.tenantId(), lookup));
+    }
+
+    /**
+     * Restore brings a row back as it was, so it is refused when a unique value it holds is taken by another live row,
+     * a row it references is gone, or a concept invariant is no longer true. Field format rules are not re-judged: they
+     * passed when the row was written, and re-running them would strand rows a later rule tightening would reject.
+     * Store-dependent invariants (overlaps, scope functions) are not evaluated here -- the generated service runs the
+     * kernel engine over the restored row inside the same transaction.
+     */
+    @Override
+    public ConceptSemanticDecision validateRestore(ConceptGatewayRequestContext request, RestoreLookup lookup) {
+        CompiledConcept concept = compiledConceptsByName.get(normalizeKey(request.conceptName()));
+        if (concept != null) {
+            ConceptSemanticDecision refused = missingReference(concept, request, lookup);
+            if (refused == null) {
+                refused = takenUniqueValue(concept, request, lookup);
+            }
+            if (refused != null) {
+                return refused;
+            }
+        }
+        ConceptSemanticDecision invariants = evaluateRuleProfiles(request, List.of());
+        if (invariants.allowed()) {
+            return ConceptSemanticDecision.allow(request.data());
+        }
+        // An unnamed rule carries a positional name (expressionInvariant1) that means nothing to a person.
+        String rule = String.valueOf(invariants.details().get("invariant"));
+        boolean named = invariants.details().get("invariant") != null
+                && !rule.matches("(expression|compiled)Invariant\\d+");
+        return ConceptSemanticDecision.deny(
+                "CONCEPT_RESTORE_INVARIANT_REJECTED",
+                "Cannot restore: the record no longer satisfies " + (named ? "the rule " + rule : "a rule of this concept"),
+                invariants.details());
+    }
+
+    private ConceptSemanticDecision missingReference(
+            CompiledConcept concept, ConceptGatewayRequestContext request, RestoreLookup lookup) {
+        for (CompiledField field : concept.getFields()) {
+            var semantics = field.getReferenceSemantics();
+            String target = semantics != null && hasText(semantics.getTarget()) ? semantics.getTarget() : field.getReferenceTarget();
+            if (field.isId() || !hasText(target) || (semantics != null && semantics.isMultiple())) {
+                continue;
+            }
+            CompiledConcept referenced = compiledConceptsByName.get(normalizeKey(target));
+            if (referenced == null || referenced.isSystem() || !hasText(referenced.getTableName())
+                    || ReferenceLabelSpec.isBuiltinPackConcept(referenced.getName())) {
+                continue;
+            }
+            Object value = valueOf(request.data(), field.getName());
+            if (isBlankValue(value)) {
+                continue;
+            }
+            String idName = referenced.getFields().stream().filter(CompiledField::isId).map(CompiledField::getName)
+                    .findFirst().orElse(null);
+            if (idName == null) {
+                continue;
+            }
+            String anchor = ReferenceLabelSpec.anchorField(field, referenced);
+            boolean live = anchor.equals(idName)
+                    ? lookup.liveRowExists(referenced.getName(), String.valueOf(value))
+                    : lookup.liveValuesExist(referenced.getName(), List.of(anchor), List.of(value), null);
+            if (!live) {
+                return ConceptSemanticDecision.deny(
+                        "CONCEPT_RESTORE_REFERENCE_MISSING",
+                        "Cannot restore: the record referenced by " + field.getName() + " no longer exists",
+                        Map.of("field", field.getName()));
+            }
+        }
+        return null;
+    }
+
+    private ConceptSemanticDecision takenUniqueValue(
+            CompiledConcept concept, ConceptGatewayRequestContext request, RestoreLookup lookup) {
+        List<List<String>> uniqueSets = new ArrayList<>();
+        Map<String, String> declared = new LinkedHashMap<>();
+        for (CompiledField field : concept.getFields()) {
+            declared.put(normalizeKey(field.getName()), field.getName());
+            if (field.isUnique() && !field.isId()) {
+                uniqueSets.add(List.of(field.getName()));
+            }
+        }
+        for (CompiledIndex index : concept.getIndexes()) {
+            if (!index.isUnique()) {
+                continue;
+            }
+            // An index may name a platform column (tenantId) that is not a declared field: the lookup is tenant-scoped.
+            List<String> fields = index.getFields().stream()
+                    .map(name -> declared.get(normalizeKey(name)))
+                    .filter(Objects::nonNull)
+                    .toList();
+            if (!fields.isEmpty()) {
+                uniqueSets.add(fields);
+            }
+        }
+        for (List<String> fields : uniqueSets) {
+            List<Object> values = new ArrayList<>(fields.size());
+            for (String name : fields) {
+                values.add(valueOf(request.data(), name));
+            }
+            if (values.stream().anyMatch(Objects::isNull)) {
+                continue;
+            }
+            if (lookup.liveValuesExist(concept.getName(), fields, values, request.id())) {
+                String names = String.join(", ", fields);
+                return ConceptSemanticDecision.deny(
+                        "CONCEPT_RESTORE_UNIQUE_CONFLICT",
+                        "Cannot restore: another record already uses this value for " + names,
+                        Map.of("field", names));
+            }
+        }
+        return null;
+    }
+
+    private static Object valueOf(Map<String, Object> data, String fieldName) {
+        if (data.containsKey(fieldName)) {
+            return data.get(fieldName);
+        }
+        for (Map.Entry<String, Object> entry : data.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(fieldName)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     /**

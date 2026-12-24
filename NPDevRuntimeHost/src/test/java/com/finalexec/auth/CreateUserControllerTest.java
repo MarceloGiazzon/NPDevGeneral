@@ -1,11 +1,16 @@
 package com.finalexec.auth;
 
 import com.finalexec.config.ModelHolder;
+import com.npdev.adapters.audit.inproc.InProcAuditLogStore;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledRole;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.audit.AuditRecord;
+import com.npdev.kernel.ports.AuditQuery;
+import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
+import com.npdev.runtime.support.IdentityRoleLookup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -22,9 +27,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,6 +56,7 @@ class CreateUserControllerTest {
 
     private DataSource dataSource;
     private final RuntimeContextService runtimeContextService = Mockito.mock(RuntimeContextService.class);
+    private final InProcAuditLogStore auditLogStore = new InProcAuditLogStore();
 
     @BeforeEach
     void setUp() {
@@ -56,7 +66,7 @@ class CreateUserControllerTest {
 
     private CreateUserController controller(CompiledModel model) {
         return new CreateUserController(
-                dataSource, runtimeContextService, new ModelHolder(model),
+                dataSource, runtimeContextService, new ModelHolder(model), auditLogStore,
                 "usuarios", "user_id", "senha_hash",
                 "entidade_id", "estabelecimento_padrao_id"
         );
@@ -121,6 +131,8 @@ class CreateUserControllerTest {
             s.execute("CREATE TABLE identity_roles (id UUID PRIMARY KEY, name VARCHAR(120), "
                     + "description VARCHAR(400), tenant_id VARCHAR(120))");
             s.execute("CREATE TABLE identity_user_roles (id UUID PRIMARY KEY, user_id UUID, role_id UUID, "
+                    + "tenant_id VARCHAR(120))");
+            s.execute("CREATE TABLE identity_user_role_permissions (id UUID PRIMARY KEY, user_role_id UUID, "
                     + "tenant_id VARCHAR(120))");
             s.execute("CREATE TABLE usuarios (id UUID PRIMARY KEY, user_id UUID, senha_hash VARCHAR(200), "
                     + "tenant_id VARCHAR(120), entidade_id UUID, estabelecimento_padrao_id UUID)");
@@ -326,6 +338,51 @@ class CreateUserControllerTest {
     }
 
     @Test
+    void aTenantAdminCannotMintThePlatformRole() throws Exception {
+        createSchema();
+        authenticateAs(TENANT, "ADMIN");
+        // Even a model that declares a role with that name must not let a tenant hand it out.
+        CompiledModel model = identityModelWithRoles(new CompiledRole("superuser", List.of("EXECUTE_FLOW")));
+        CreateUserController controller = controller(model);
+
+        for (String spelling : List.of("superuser", " SuperUser ", "SUPERUSER")) {
+            var created = controller.createUser(new CreateUserController.CreateUserRequest(
+                    "mallory", "Mallory", "pw-1-correct-horse", null, null, null, null, List.of(spelling)), null);
+            assertEquals(400, created.getStatusCode().value(), spelling);
+            assertEquals("role_not_allowed", created.getBody().get("error"));
+        }
+        assertEquals(List.of(), rolesInDb("mallory"));
+
+        controller.createUser(new CreateUserController.CreateUserRequest(
+                "tavo", "Tavo", "pw-1-correct-horse", null, "USER", null, null), null);
+        var assigned = controller.assignRoles("tavo",
+                new CreateUserController.AssignRolesRequest(List.of("superuser")), null);
+        assertEquals(400, assigned.getStatusCode().value());
+        assertEquals(List.of("USER"), rolesInDb("tavo"));
+    }
+
+    /** The second road in: a tenant ADMIN writing the identity rows through the concepts' own API. */
+    @Test
+    void aPlatformRoleRowInTheIdentityTablesGrantsNothing() throws Exception {
+        createSchema();
+        authenticateAs(TENANT, "ADMIN");
+        CompiledModel model = identityModel();
+        controller(model).createUser(new CreateUserController.CreateUserRequest(
+                "tavo", "Tavo", "pw-1-correct-horse", null, "USER", null, null), null);
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("INSERT INTO identity_roles (id, name, tenant_id) VALUES "
+                    + "('00000000-0000-0000-0000-000000000001', 'SuperUser', '" + TENANT + "')");
+            s.execute("INSERT INTO identity_user_roles (id, user_id, role_id, tenant_id) SELECT "
+                    + "'00000000-0000-0000-0000-000000000002', id, '00000000-0000-0000-0000-000000000001', '"
+                    + TENANT + "' FROM identity_users WHERE username = 'tavo'");
+        }
+
+        assertEquals(List.of("SuperUser", "USER"), rolesInDb("tavo"), "the row is there");
+        assertEquals(Set.of("USER"), IdentityRoleLookup.rolesFor(
+                dataSource, IdentityPackTableNames.tryResolve(model).orElseThrow(), TENANT, "tavo"));
+    }
+
+    @Test
     void assignRejectsRolesTheModelDoesNotDeclare() throws Exception {
         createSchema();
         authenticateAs(TENANT, "ADMIN");
@@ -341,6 +398,125 @@ class CreateUserControllerTest {
         assertEquals("role_not_declared_by_model", response.getBody().get("error"));
         assertEquals(List.of("Overlord"), response.getBody().get("rejected"));
         assertEquals(List.of("Member"), rolesInDb("tavo"), "a rejected request changes nothing");
+    }
+
+    private void addUser(CreateUserController controller, String username, String role) {
+        assertEquals(201, controller.createUser(new CreateUserController.CreateUserRequest(
+                username, username, "pw-1-correct-horse", null, role, null, null), null).getStatusCode().value());
+    }
+
+    private List<AuditRecord> audit() {
+        return auditLogStore.search(AuditQuery.emptyForTenant(TENANT));
+    }
+
+    private AuditRecord audited(String action, String outcome, String targetUser) {
+        return audit().stream()
+                .filter(record -> action.equals(record.action()) && outcome.equals(record.outcome())
+                        && targetUser.equals(record.resourceId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no " + outcome + " " + action + " for " + targetUser));
+    }
+
+    @Test
+    void theLastActiveAdministratorKeepsTheRole() throws Exception {
+        createSchema();
+        authenticateAs(TENANT, "ADMIN");
+        CreateUserController controller = controller(identityModel());
+        addUser(controller, "alice", "ADMIN");
+        addUser(controller, "bob", "ADMIN");
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("UPDATE identity_users SET active = FALSE WHERE username = 'bob'");
+        }
+
+        var refused = controller.revokeRole("alice", "admin", null);
+
+        assertEquals(409, refused.getStatusCode().value(), "a deactivated administrator does not count");
+        assertEquals("last_admin", refused.getBody().get("error"));
+        assertEquals(List.of("ADMIN"), rolesInDb("alice"));
+        assertEquals("last_admin", audited("tenant_user.roles", "DENY", "alice").reasonCode());
+        assertEquals(200, controller.revokeRole("bob", "ADMIN", null).getStatusCode().value(),
+                "taking ADMIN from a deactivated account removes no active administrator");
+
+        addUser(controller, "carol", "ADMIN");
+        assertEquals(200, controller.revokeRole("alice", "ADMIN", null).getStatusCode().value());
+        assertEquals(List.of(), rolesInDb("alice"));
+    }
+
+    @Test
+    void nobodyRemovesTheirOwnAdminRole() throws Exception {
+        createSchema();
+        authenticateAs(TENANT, "ADMIN");
+        CompiledModel model = identityModelWithRoles(new CompiledRole("Member", List.of("EXECUTE_FLOW")));
+        CreateUserController controller = controller(model);
+        // "caller" is the signed-in user of authenticateAs.
+        addUser(controller, "caller", "ADMIN");
+        addUser(controller, "bob", "ADMIN");
+        controller.assignRoles("caller", new CreateUserController.AssignRolesRequest(List.of("Member")), null);
+
+        var refused = controller.revokeRole("caller", "Admin", null);
+
+        assertEquals(409, refused.getStatusCode().value());
+        assertEquals("cannot_remove_own_admin", refused.getBody().get("error"));
+        assertEquals(List.of("ADMIN", "Member"), rolesInDb("caller"));
+        assertEquals("cannot_remove_own_admin",
+                audited("tenant_user.roles", "DENY", "caller").reasonCode());
+        assertEquals(200, controller.revokeRole("caller", "Member", null).getStatusCode().value(),
+                "another role of one's own can go");
+    }
+
+    @Test
+    void twoRemovalsAtTheSameMomentCannotLeaveNoAdministrator() throws Exception {
+        createSchema();
+        authenticateAs(TENANT, "ADMIN");
+        CreateUserController controller = controller(identityModel());
+        addUser(controller, "alice", "ADMIN");
+        addUser(controller, "bob", "ADMIN");
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try (Connection holder = dataSource.getConnection()) {
+            // Hold the lock both removals must take, so both are under way before either can count.
+            holder.setAutoCommit(false);
+            try (PreparedStatement ps = holder.prepareStatement(
+                    "UPDATE identity_roles SET name = name WHERE tenant_id = 'acme' AND UPPER(name) = 'ADMIN'")) {
+                assertEquals(1, ps.executeUpdate());
+            }
+            var first = threads.submit(() -> controller.revokeRole("alice", "ADMIN", null));
+            var other = threads.submit(() -> controller.revokeRole("bob", "ADMIN", null));
+            Thread.sleep(500);
+            assertFalse(first.isDone() || other.isDone(), "both wait for the administrators lock");
+            holder.commit();
+
+            assertEquals(Set.of(200, 409), Set.of(
+                    first.get(10, TimeUnit.SECONDS).getStatusCode().value(),
+                    other.get(10, TimeUnit.SECONDS).getStatusCode().value()));
+        } finally {
+            threads.shutdownNow();
+        }
+        assertEquals(1, rolesInDb("alice").size() + rolesInDb("bob").size());
+    }
+
+    @Test
+    void grantsAndRemovalsAreAudited() throws Exception {
+        createSchema();
+        authenticateAs(TENANT, "ADMIN");
+        CompiledModel model = identityModelWithRoles(new CompiledRole("Member", List.of("EXECUTE_FLOW")));
+        CreateUserController controller = controller(model);
+
+        addUser(controller, "tavo", "USER");
+        controller.assignRoles("tavo", new CreateUserController.AssignRolesRequest(List.of("Member")), null);
+        assertEquals("USER", audited("tenant_user.create", "OK", "tavo").tags().get("roles"));
+        AuditRecord granted = audited("tenant_user.roles", "OK", "tavo");
+        assertEquals("caller", granted.actorId());
+        assertEquals("USER", granted.tags().get("before"));
+        assertEquals("Member,USER", granted.tags().get("after"));
+
+        controller.revokeRole("tavo", "Member", null);
+        assertTrue(audit().stream().anyMatch(record -> "tenant_user.roles".equals(record.action())
+                && "Member,USER".equals(record.tags().get("before"))
+                && "USER".equals(record.tags().get("after"))), "the removal is recorded");
+
+        controller.createUser(new CreateUserController.CreateUserRequest(
+                "mallory", "Mallory", "pw-1-correct-horse", null, "superuser", null, null), null);
+        assertEquals("role_not_allowed", audited("tenant_user.create", "DENY", "mallory").reasonCode());
     }
 
     @Test

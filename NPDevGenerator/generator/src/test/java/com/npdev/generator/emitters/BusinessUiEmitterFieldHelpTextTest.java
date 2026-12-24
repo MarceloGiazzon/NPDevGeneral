@@ -99,7 +99,7 @@ class BusinessUiEmitterFieldHelpTextTest {
         String mergeFn = app.substring(merge, app.indexOf("function appendFieldHelp", merge));
         assertTrue(mergeFn.contains("split(/\\s+/)") && mergeFn.contains("ids.push(id)") && mergeFn.contains("ids.join(\" \")"),
                 "expected addDescribedBy to merge, not replace:\n" + mergeFn);
-        assertTrue(app.contains("addDescribedBy(ariaTarget, note.id);"), "a rejected save's note joins the help instead of replacing it");
+        assertTrue(app.contains("addDescribedBy(shown, note.id);"), "a rejected save's note joins the help instead of replacing it");
         String clear = app.substring(app.indexOf("function clearFieldErrorsIn(scope)"), app.indexOf("function applyFieldErrors(form, errors)"));
         assertTrue(clear.contains("id.indexOf(\"np-field-error-\") !== 0"), "clearing an error must keep the help link:\n" + clear);
         assertFalse(clear.contains("control.removeAttribute(\"aria-describedby\");\n    });"), "the old blanket removal would drop the help link");

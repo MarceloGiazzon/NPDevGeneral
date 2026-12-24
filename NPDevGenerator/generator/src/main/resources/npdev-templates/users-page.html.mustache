@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Users — {{appName}}</title>
+<link rel="stylesheet" href="/np-page.css">
+<link rel="stylesheet" href="/theme.css" onerror="this.remove()">
+<style>
+  /* C5: shared auth block of /np-page.css (body.npa); only the Users page's own parts are below. */
+  .npa { --npa-card-w: 68rem; --npa-primary-w: auto; align-items: flex-start; padding: 2rem 0; }
+  .npa h1 { margin: .5rem 0 .35rem; }
+  .npa summary { cursor: pointer; font-weight: 600; padding: .35rem 0; }
+  .npa details { border-top: 1px solid var(--np-border); border-bottom: 1px solid var(--np-border); padding: .35rem 0; margin-bottom: 1rem; }
+  .npa details form { max-width: 26rem; margin-top: .6rem; }
+  .npa fieldset { border: 1px solid var(--np-border); border-radius: var(--np-radius); margin: 0 0 .85rem; padding: .5rem .7rem; }
+  .npa legend { font-size: .85rem; color: var(--np-text-muted); padding: 0 .3rem; }
+  .npa label.role { display: flex; align-items: center; gap: .5rem; margin: .25rem 0; color: var(--np-text); }
+  .npa button.small { padding: .35rem .65rem; min-height: 1.9rem; border: 1px solid var(--np-border-strong); border-radius: var(--np-radius);
+               background: var(--np-surface); color: var(--np-text); font-size: .82rem; cursor: pointer; }
+  .npa button.danger { color: var(--np-negative); border-color: var(--np-negative); }
+  .npa button:disabled { opacity: .55; cursor: not-allowed; }
+  .searchrow { display: flex; gap: .5rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: .6rem; }
+  .npa .searchrow label { flex: 1; min-width: 12rem; margin: 0; }
+  .linkrow { display: flex; gap: .5rem; margin-bottom: .85rem; }
+  .npa .linkrow input { flex: 1; margin: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: .6rem .5rem; border-top: 1px solid var(--np-border); vertical-align: top; }
+  th { font-size: .8rem; font-weight: 600; color: var(--np-text-muted); border-top: 0; }
+  .who { font-weight: 600; word-break: break-word; }
+  .meta { font-size: .8rem; color: var(--np-text-muted); word-break: break-word; }
+  .off .who { color: var(--np-text-muted); }
+  .chip { display: inline-block; border: 1px solid var(--np-border-strong); border-radius: var(--np-radius-sm);
+          padding: .05rem .4rem; margin: 0 .25rem .25rem 0; font-size: .8rem; }
+  .actions { display: flex; gap: .35rem; flex-wrap: wrap; }
+  @media (max-width: 48rem) {
+    table, tbody, tr, td { display: block; width: 100%; }
+    thead { position: absolute; left: -999rem; }
+    tr { border-top: 1px solid var(--np-border); padding: .4rem 0; }
+    td { border-top: 0; padding: .25rem 0; }
+    td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--np-text-muted); }
+  }
+</style>
+<script src="/npdev-i18n.js"></script>
+<script>NPDevI18n.use({{{i18nJson}}});</script>
+<script src="/npdev-display.js"></script>
+<script>if (window.NPDevDisplay) { NPDevDisplay.boot(); }</script>
+</head>
+<body class="npa" data-app-name="{{appName}}">
+<main class="card">
+  <a href="/" data-i18n="users.page.back">Back to the app</a>
+  <h1 data-i18n="users.page.heading">Users</h1>
+  <p class="note" data-i18n="users.page.note">People who can sign in to this workspace. Changes take effect right away.</p>
+
+  <p id="loading" class="note" data-i18n="users.page.loading">Loading…</p>
+  <p id="forbidden" class="banner error hidden" data-i18n="users.page.forbidden">Only administrators can manage users.</p>
+  <p id="signedOut" class="note hidden"><span data-i18n="users.page.signedOut">Your session expired.</span> <a href="/login.html" data-i18n="users.page.signIn">Sign in again</a>.</p>
+
+  <p id="errorBanner" class="banner error hidden" role="alert"></p>
+  <p id="okBanner" class="banner ok hidden" role="status"></p>
+  <div id="linkBox" class="hidden">
+    <p class="note" data-i18n="users.invite.passOn">No e-mail was sent. Pass this link on to the person (it works once):</p>
+    <div class="linkrow">
+      <input id="linkValue" type="text" readonly data-i18n-attrs="aria-label=users.invite.link" aria-label="Invitation link">
+      <button class="small" id="copyBtn" type="button" data-i18n="users.invite.copy">Copy</button>
+    </div>
+  </div>
+
+  <div id="content" class="hidden">
+    <details id="invitePanel">
+      <summary data-i18n="users.invite.open">Invite a person</summary>
+      <form id="inviteForm" autocomplete="off">
+        <p class="note" data-i18n="users.invite.note">They receive a one-time link to choose their own password; you never see it.</p>
+        <label><span data-i18n="users.invite.email">E-mail</span>
+          <input id="inviteEmail" type="email" autocomplete="off" required>
+        </label>
+        <label><span data-i18n="users.invite.displayName">Display name (optional)</span>
+          <input id="inviteName" type="text" autocomplete="off">
+        </label>
+        <fieldset>
+          <legend data-i18n="users.invite.roles">Roles</legend>
+          <div id="inviteRoles"></div>
+        </fieldset>
+        <button class="primary" id="inviteBtn" type="submit" data-i18n="users.invite.send">Send invitation</button>
+      </form>
+    </details>
+
+    <form id="searchForm" class="searchrow" autocomplete="off">
+      <label><span data-i18n="users.list.search">Search by name or e-mail</span>
+        <input id="search" type="search">
+      </label>
+      <button class="small" type="submit" data-i18n="users.list.searchButton">Search</button>
+    </form>
+
+    <table>
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="users.list.person">Person</th>
+          <th scope="col" data-i18n="users.list.roles">Roles</th>
+          <th scope="col" data-i18n="users.list.status">Status</th>
+          <th scope="col" data-i18n="users.list.lastSignIn">Last sign-in</th>
+          <th scope="col" data-i18n="users.list.actions">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="emptyNote" class="note hidden" data-i18n="users.list.empty">No users found.</p>
+    <p id="truncatedNote" class="note hidden"></p>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  // REG-349: the page's static text is translated once the DOM is ready; dynamic messages call NPDevI18n.t directly.
+  document.addEventListener("DOMContentLoaded", function () { NPDevI18n.apply(document); });
+  document.title = NPDevI18n.t("users.page.title", "Users — {appName}", { appName: document.body.getAttribute("data-app-name") });
+  var TOKEN_KEYS = ["npdev.shell.token", "npdev.businessUi.apiKey"];
+  var API = "/api/app-users";
+
+  var MESSAGES = {
+    last_admin: NPDevI18n.t("users.err.lastAdmin", "This is the only active administrator. Make someone else an administrator first."),
+    cannot_remove_own_admin: NPDevI18n.t("users.role.keepAdmin", "You cannot remove your own administrator role."),
+    cannot_deactivate_self: NPDevI18n.t("users.err.deactivateSelf", "You cannot deactivate your own account."),
+    cannot_reset_own_two_step: NPDevI18n.t("users.err.ownTwoStep", "Turn off your own two-step sign-in on the Security page."),
+    cannot_end_own_sessions: NPDevI18n.t("users.err.ownSessions", "End your own sessions on the Security page."),
+    role_not_allowed: NPDevI18n.t("users.err.roleNotAllowed", "One of those roles cannot be assigned."),
+    role_not_declared_by_model: NPDevI18n.t("users.err.roleNotAllowed", "One of those roles cannot be assigned."),
+    role_required: NPDevI18n.t("users.err.roleRequired", "Choose at least one role."),
+    user_not_found: NPDevI18n.t("users.err.userNotFound", "That user no longer exists."),
+    username_taken: NPDevI18n.t("users.err.usernameTaken", "A user with that e-mail already exists."),
+    invalid_email: NPDevI18n.t("users.err.invalidEmail", "Enter a valid e-mail address."),
+    already_signed_in: NPDevI18n.t("users.err.alreadySignedIn", "This person has already signed in. They can reset the password from the sign-in page."),
+    account_inactive: NPDevI18n.t("users.err.accountInactive", "Reactivate the account first."),
+    two_step_unavailable: NPDevI18n.t("users.err.twoStepUnavailable", "Two-step sign-in is not available in this app."),
+    not_available: NPDevI18n.t("users.err.unavailable", "User management is not available in this app."),
+    identity_pack_not_composed: NPDevI18n.t("users.err.unavailable", "User management is not available in this app."),
+    database_unavailable: NPDevI18n.t("users.err.unavailable", "User management is not available in this app."),
+    invite_unavailable: NPDevI18n.t("users.err.unavailable", "User management is not available in this app.")
+  };
+
+  var roles = [];
+
+  function $(id) { return document.getElementById(id); }
+  function currentToken() {
+    for (var i = 0; i < TOKEN_KEYS.length; i++) {
+      var v = localStorage.getItem(TOKEN_KEYS[i]);
+      if (v) { return v; }
+    }
+    return null;
+  }
+  function toggle(id, visible) { $(id).classList.toggle("hidden", !visible); }
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) { node.className = className; }
+    if (text !== undefined && text !== null) { node.textContent = text; }
+    return node;
+  }
+  function clearBanners() { toggle("errorBanner", false); toggle("okBanner", false); toggle("linkBox", false); }
+  function showError(code) {
+    $("errorBanner").textContent = MESSAGES[code] || NPDevI18n.t("users.err.generic", "Something went wrong ({code}).", { code: code });
+    toggle("errorBanner", true);
+    $("errorBanner").scrollIntoView({ block: "nearest" });
+  }
+  function showOk(text) {
+    $("okBanner").textContent = text;
+    toggle("okBanner", true);
+    $("okBanner").scrollIntoView({ block: "nearest" });
+  }
+  function lockOut(id) {
+    toggle("loading", false);
+    toggle("content", false);
+    toggle(id, true);
+  }
+
+  function api(method, path, body) {
+    var headers = { "X-NPDev-Request": "1", "Authorization": "Bearer " + currentToken() };
+    var init = { method: method, headers: headers };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(body);
+    }
+    return fetch(API + path, init).then(function (r) {
+      return r.text().then(function (text) {
+        var parsed = {};
+        try { parsed = text ? JSON.parse(text) : {}; } catch (e) { parsed = {}; }
+        if (r.status === 401) { lockOut("signedOut"); }
+        return { status: r.status, body: parsed };
+      });
+    });
+  }
+  // A ResponseStatusException answers with "message" where our own refusals answer with "error".
+  function errorCode(res) {
+    var body = res.body || {};
+    if (body.error && MESSAGES[body.error]) { return body.error; }
+    if (body.message && MESSAGES[body.message]) { return body.message; }
+    return body.error || body.message || "request_failed";
+  }
+
+  function formatWhen(iso) {
+    if (!iso) { return NPDevI18n.t("users.row.never", "Never"); }
+    var parsed = new Date(iso);
+    if (isNaN(parsed.getTime())) { return String(iso); }
+    try {
+      return new Intl.DateTimeFormat(NPDevI18n.tag(), { dateStyle: "medium", timeStyle: "short" }).format(parsed);
+    } catch (e) {
+      return parsed.toLocaleString();
+    }
+  }
+
+  function roleBoxes(container, offered, checked, locked) {
+    container.textContent = "";
+    offered.forEach(function (name) {
+      var row = el("label", "role");
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = name;
+      box.checked = checked.indexOf(name.toUpperCase()) !== -1;
+      box.disabled = locked.indexOf(name.toUpperCase()) !== -1;
+      row.appendChild(box);
+      row.appendChild(document.createTextNode(name));
+      container.appendChild(row);
+    });
+  }
+  function checkedValues(container) {
+    var values = [];
+    container.querySelectorAll("input[type=checkbox]").forEach(function (box) { if (box.checked) { values.push(box.value); } });
+    return values;
+  }
+  function upper(list) { return (list || []).map(function (name) { return String(name).toUpperCase(); }); }
+
+  // One change to one user: confirm, call, report, reload.
+  function act(button, user, suffix, question, done, body, method) {
+    clearBanners();
+    if (question && !window.confirm(question)) { return; }
+    button.disabled = true;
+    api(method || "POST", "/" + encodeURIComponent(user.userId) + suffix, body).then(function (res) {
+      button.disabled = false;
+      if (res.status === 401) { return; }
+      if (res.status !== 200 && res.status !== 201) { showError(errorCode(res)); return; }
+      showOutcome(res.body, done);
+      load();
+    }).catch(function () { button.disabled = false; showError("request_failed"); });
+  }
+
+  function showOutcome(body, done) {
+    if (body && body.acceptPath) {
+      $("linkValue").value = window.location.origin + body.acceptPath;
+      toggle("linkBox", true);
+    }
+    showOk(done);
+  }
+
+  function actionButton(text, name, danger, onClick) {
+    var button = el("button", danger ? "small danger" : "small", text);
+    button.type = "button";
+    button.setAttribute("aria-label", NPDevI18n.t("users.row.actionFor", "{action}: {name}", { action: text, name: name }));
+    button.addEventListener("click", function () { onClick(button); });
+    return button;
+  }
+
+  function actionsCell(user, name, row) {
+    var cell = el("td");
+    cell.setAttribute("data-label", NPDevI18n.t("users.list.actions", "Actions"));
+    var box = el("div", "actions");
+    box.appendChild(actionButton(NPDevI18n.t("users.row.changeRoles", "Change roles"), name, false, function () { editRoles(user, name, row); }));
+    if (user.self) {
+      var security = el("a", "meta", NPDevI18n.t("users.row.securityLink", "Your sign-in settings"));
+      security.href = "/security.html";
+      box.appendChild(security);
+      cell.appendChild(box);
+      return cell;
+    }
+    if (user.active && !user.lastSignInAt) {
+      box.appendChild(actionButton(NPDevI18n.t("users.row.inviteAgain", "Send invitation again"), name, false, function (b) {
+        act(b, user, "/invitation", null, NPDevI18n.t("users.invite.created", "Invitation created for {who}.", { who: name }));
+      }));
+    }
+    if (user.active) {
+      box.appendChild(actionButton(NPDevI18n.t("users.row.endSessions", "Sign out everywhere"), name, false, function (b) {
+        act(b, user, "/end-sessions", NPDevI18n.t("users.confirm.endSessions", "Sign {name} out of every device? Apps connected to the account are disconnected too. API keys are not sessions: this does not revoke them.", { name: name }),
+          NPDevI18n.t("users.msg.sessionsEnded", "{name} was signed out everywhere.", { name: name }));
+      }));
+    }
+    if (user.twoStep) {
+      box.appendChild(actionButton(NPDevI18n.t("users.row.resetTwoStep", "Reset two-step sign-in"), name, true, function (b) {
+        act(b, user, "/reset-two-step",
+          NPDevI18n.t("users.confirm.resetTwoStep", "Reset two-step sign-in for {name}? They can then sign in with the password only, until they turn it on again.", { name: name }),
+          NPDevI18n.t("users.msg.twoStepReset", "Two-step sign-in was reset for {name}.", { name: name }));
+      }));
+    }
+    if (user.active) {
+      box.appendChild(actionButton(NPDevI18n.t("users.row.deactivate", "Deactivate"), name, true, function (b) {
+        act(b, user, "/deactivate",
+          NPDevI18n.t("users.confirm.deactivate", "Deactivate {name}? They are signed out at once and cannot sign in until you reactivate them.", { name: name }),
+          NPDevI18n.t("users.msg.deactivated", "{name} was deactivated.", { name: name }));
+      }));
+    } else {
+      box.appendChild(actionButton(NPDevI18n.t("users.row.reactivate", "Reactivate"), name, false, function (b) {
+        act(b, user, "/reactivate", null, NPDevI18n.t("users.msg.reactivated", "{name} was reactivated.", { name: name }));
+      }));
+    }
+    cell.appendChild(box);
+    return cell;
+  }
+
+  function editRoles(user, name, row) {
+    var next = row.nextSibling;
+    if (next && next.className === "editor") { next.parentNode.removeChild(next); return; }
+    var editor = el("tr", "editor");
+    var cell = el("td");
+    cell.colSpan = 5;
+    var set = el("fieldset");
+    set.appendChild(el("legend", null, NPDevI18n.t("users.role.legend", "Roles of {name}", { name: name })));
+    var boxes = el("div");
+    var held = upper(user.roles);
+    var locked = user.self && held.indexOf("ADMIN") !== -1 ? ["ADMIN"] : [];
+    roleBoxes(boxes, roles, held, locked);
+    set.appendChild(boxes);
+    if (locked.length) { set.appendChild(el("p", "note", NPDevI18n.t("users.role.keepAdmin", "You cannot remove your own administrator role."))); }
+    var buttons = el("div", "actions");
+    var save = el("button", "small", NPDevI18n.t("users.role.save", "Save roles"));
+    save.type = "button";
+    save.addEventListener("click", function () {
+      var wanted = checkedValues(boxes);
+      var promotes = upper(wanted).indexOf("ADMIN") !== -1 && held.indexOf("ADMIN") === -1;
+      act(save, user, "/roles",
+        promotes ? NPDevI18n.t("users.confirm.grantAdmin", "Make {name} an administrator? Administrators manage every user of this workspace.", { name: name }) : null,
+        NPDevI18n.t("users.msg.rolesSaved", "Roles saved for {name}.", { name: name }), { roles: wanted }, "PUT");
+    });
+    var cancel = el("button", "small", NPDevI18n.t("users.role.cancel", "Cancel"));
+    cancel.type = "button";
+    cancel.addEventListener("click", function () { editor.parentNode.removeChild(editor); });
+    buttons.appendChild(save);
+    buttons.appendChild(cancel);
+    set.appendChild(buttons);
+    cell.appendChild(set);
+    editor.appendChild(cell);
+    row.parentNode.insertBefore(editor, row.nextSibling);
+    var first = boxes.querySelector("input:not([disabled])");
+    if (first) { first.focus(); }
+  }
+
+  function userRow(user) {
+    var name = user.displayName || user.username;
+    var row = el("tr", user.active ? null : "off");
+
+    var person = el("td");
+    person.appendChild(el("div", "who", user.self ? name + " " + NPDevI18n.t("users.row.you", "(you)") : name));
+    person.appendChild(el("div", "meta", user.email && user.email !== user.username ? user.username + " · " + user.email : user.username));
+    row.appendChild(person);
+
+    var held = el("td");
+    held.setAttribute("data-label", NPDevI18n.t("users.list.roles", "Roles"));
+    (user.roles || []).forEach(function (role) { held.appendChild(el("span", "chip", role)); });
+    if (!user.roles || !user.roles.length) { held.appendChild(el("span", "meta", NPDevI18n.t("users.row.noRoles", "No roles"))); }
+    row.appendChild(held);
+
+    var status = el("td");
+    status.setAttribute("data-label", NPDevI18n.t("users.list.status", "Status"));
+    status.appendChild(el("div", null, user.active ? NPDevI18n.t("users.row.active", "Active") : NPDevI18n.t("users.row.deactivated", "Deactivated")));
+    if (user.twoStep) { status.appendChild(el("div", "meta", NPDevI18n.t("users.row.twoStep", "Two-step sign-in on"))); }
+    row.appendChild(status);
+
+    var seen = el("td", null, formatWhen(user.lastSignInAt));
+    seen.setAttribute("data-label", NPDevI18n.t("users.list.lastSignIn", "Last sign-in"));
+    row.appendChild(seen);
+
+    row.appendChild(actionsCell(user, name, row));
+    return row;
+  }
+
+  function render(data) {
+    var users = data.users || [];
+    roles = data.assignableRoles || [];
+    var rows = $("rows");
+    rows.textContent = "";
+    users.forEach(function (user) { rows.appendChild(userRow(user)); });
+    toggle("emptyNote", !users.length);
+    if (data.truncated) {
+      $("truncatedNote").textContent = NPDevI18n.t("users.list.truncated", "Showing the first {count}. Search to find the others.", { count: users.length });
+    }
+    toggle("truncatedNote", !!data.truncated);
+    if (!$("inviteRoles").firstChild) { roleBoxes($("inviteRoles"), roles, ["USER"], []); }
+  }
+
+  function load() {
+    var term = $("search").value.trim();
+    return api("GET", term ? "?q=" + encodeURIComponent(term) : "").then(function (res) {
+      if (res.status === 401) { return; }
+      if (res.status === 403) { lockOut("forbidden"); return; }
+      toggle("loading", false);
+      if (res.status !== 200) { showError(errorCode(res)); return; }
+      toggle("content", true);
+      render(res.body);
+    }).catch(function () { toggle("loading", false); showError("request_failed"); });
+  }
+
+  $("searchForm").addEventListener("submit", function (ev) { ev.preventDefault(); clearBanners(); load(); });
+  $("inviteForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    clearBanners();
+    var email = $("inviteEmail").value.trim();
+    var displayName = $("inviteName").value.trim();
+    var payload = { email: email, roles: checkedValues($("inviteRoles")) };
+    if (displayName) { payload.displayName = displayName; }
+    if (upper(payload.roles).indexOf("ADMIN") !== -1
+        && !window.confirm(NPDevI18n.t("users.confirm.grantAdmin", "Make {name} an administrator? Administrators manage every user of this workspace.", { name: email }))) {
+      return;
+    }
+    $("inviteBtn").disabled = true;
+    api("POST", "/invitations", payload).then(function (res) {
+      $("inviteBtn").disabled = false;
+      if (res.status === 401) { return; }
+      if (res.status !== 201) { showError(errorCode(res)); return; }
+      showOutcome(res.body, res.body.emailed
+        ? NPDevI18n.t("users.invite.sent", "Invitation sent to {who}.", { who: email })
+        : NPDevI18n.t("users.invite.created", "Invitation created for {who}.", { who: email }));
+      $("inviteForm").reset();
+      $("inviteRoles").textContent = "";
+      load();
+    }).catch(function () { $("inviteBtn").disabled = false; showError("request_failed"); });
+  });
+  $("copyBtn").addEventListener("click", function () {
+    var input = $("linkValue");
+    input.select();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(input.value).then(function () { showOk(NPDevI18n.t("users.invite.copied", "Copied.")); },
+        function () { document.execCommand("copy"); });
+    } else {
+      document.execCommand("copy");
+    }
+  });
+
+  if (!currentToken()) { lockOut("signedOut"); } else { load(); }
+})();
+</script>
+</body>
+</html>

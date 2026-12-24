@@ -192,6 +192,9 @@ public class PasswordResetController {
             }
 
             markTokenUsed(connection, tokensTable, record.tokenId());
+            // Every other link still open for this account (an invitation sent twice, a second reset request)
+            // dies with it: it would replace the password just chosen.
+            markAllTokensUsed(connection, tokensTable, record.userId(), tenantId);
             bumpTokenVersion(connection, identityTables.usersTable(), record.userId(), tenantId);
             return ResponseEntity.ok(Map.of("ok", true));
         } catch (IdentityPackSchemaException schemaException) {
@@ -261,6 +264,17 @@ public class PasswordResetController {
                 }
                 return new ResetTokenRecord((UUID) rs.getObject("id"), (UUID) rs.getObject("user_id"));
             }
+        }
+    }
+
+    private void markAllTokensUsed(Connection connection, String tokensTable, UUID userId, String tenantId) throws Exception {
+        String sql = SqlIdentifierSupport.sqlWithIdentifiers(
+                "UPDATE {0} SET used_at = ? WHERE user_id = ? AND tenant_id = ? AND used_at IS NULL", tokensTable);
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.from(Instant.now()));
+            ps.setObject(2, userId);
+            ps.setString(3, tenantId);
+            ps.executeUpdate();
         }
     }
 

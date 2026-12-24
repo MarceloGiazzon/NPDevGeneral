@@ -16,7 +16,7 @@ import org.springframework.http.ResponseCookie;
  * exact cookie to survive a redirect FROM the provider. {@code secure} mirrors the inbound request's
  * own scheme so local http dev works while a TLS-terminated deployment gets the flag automatically.</p>
  */
-final class SessionCookies {
+public final class SessionCookies {
 
     static final String NAME = "npdev_jwt";
 
@@ -33,7 +33,7 @@ final class SessionCookies {
                 .build();
     }
 
-    static ResponseCookie expired(boolean secure) {
+    public static ResponseCookie expired(boolean secure) {
         return session("", 0, secure);
     }
 }

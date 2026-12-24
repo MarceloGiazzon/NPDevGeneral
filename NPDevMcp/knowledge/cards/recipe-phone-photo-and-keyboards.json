@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-phone-photo-and-keyboards",
+  "type": "recipe",
+  "title": "Phones: how to get the camera button, smaller photo uploads and the right keyboard",
+  "body": "For a photo taken in the field use a `type: file` field, with `file.contentTypes` all `image/*` (or none declared and a field name containing photo, picture or foto). On a touch device the form shows Take photo. A jpeg, png, webp, heic or bmp over 2048 px or over `file.maxSizeBytes` is redrawn smaller in the browser before upload; gif, svg and non-images are sent as they are. This applies to business record forms and to role-experience forms (which now upload file fields).\n\n`ui.widget` of `email`, `tel` or `url` sets input type, keyboard and autofill. A plain string field whose name says email, phone or website gets the keyboard hint only, with no new validation.\n\nNot covered: the aggregate workbench header upload and comment attachments; a `multiple` file field takes one file at a time; file links in an apiKey-only app can answer 401.",
+  "keywords": ["phone", "mobile", "camera", "take photo", "photo upload", "resize image", "keyboard", "inputmode", "file field", "field service"],
+  "appliesTo": ["model-authoring", "business-ui", "experiences"],
+  "sourceRefs": [
+    "NPDevGenerator/generator/src/main/resources/npdev-templates/experience/mobile.js",
+    "docs/UI_CONTRACT.md"
+  ],
+  "status": "active"
+}

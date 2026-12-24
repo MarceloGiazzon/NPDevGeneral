@@ -63,6 +63,18 @@ class JwtBearerAuthFilterMcpNoCredentialTest {
     }
 
     @Test
+    void anEncodedOrParameterisedApiPathAsksForTheSameCredential() throws Exception {
+        for (String uri : new String[] {"/%61pi/mcp", "/api;x=1/mcp", "//api/mcp", "/a%70i/concepts/Order"}) {
+            MockFilterChain chain = new MockFilterChain();
+
+            MockHttpServletResponse response = run(new MockHttpServletRequest("GET", uri), chain);
+
+            assertEquals(401, response.getStatus(), uri);
+            assertNull(chain.getRequest(), uri + " must not reach a controller");
+        }
+    }
+
+    @Test
     void aWrongAuthorizationSchemeOrGarbageTokenIsAlso401() throws Exception {
         MockHttpServletRequest basic = mcpPost();
         basic.addHeader("Authorization", "Basic dXNlcjpwYXNz");

@@ -422,8 +422,12 @@ public class GeneratorTestModelLoaderTest {
                 "Expected generated UI script to use execution summaries endpoint");
 
         String actuatorPropsContent = Files.readString(runtimeActuatorProps);
-        assertTrue(actuatorPropsContent.contains("management.endpoints.web.exposure.include=health,info,metrics"),
-                "Expected generated actuator defaults to expose metrics");
+        assertTrue(actuatorPropsContent.contains("management.endpoints.web.exposure.include=health,info,metrics,prometheus"),
+                "Expected generated actuator defaults to expose metrics and the Prometheus scrape");
+        // Everything is disabled by default here, so an exposed endpoint that is not enabled answers 404: the
+        // observability profile scraped nothing that way (/actuator/prometheus, SUPERUSER-gated at the filter).
+        assertTrue(actuatorPropsContent.contains("management.endpoint.prometheus.enabled=true"),
+                "Expected the Prometheus scrape endpoint to be enabled");
         assertTrue(actuatorPropsContent.contains("management.endpoint.metrics.enabled=true"),
                 "Expected generated actuator defaults to enable metrics endpoint");
         assertTrue(actuatorPropsContent.contains("management.info.env.enabled=true"),

@@ -1,0 +1,138 @@
+{
+  "about": "`npdev why <code>`: plain words plus a minimal wrong model and the fixed one. NPDevCli/tests/test_why_codes.py runs every pair through the validator: `wrong` must raise the code, `fixed` must not. `base` fills the keys a model always needs.",
+  "base": {"namespace": "demo", "dslVersion": "3.0.0", "version": "1.0"},
+  "codes": {
+    "json_schema_additionalproperties": {
+      "meaning": "A key is not part of the model format at this place (a misspelling, or a key that lives somewhere else).",
+      "fix": "Read the diagnostic's hint: it names the right key or lists the allowed ones. Rename, move or delete the key.",
+      "wrong": {"concepts": [{"name": "Task", "label": "Task", "fields": [{"name": "title", "type": "string"}]}]},
+      "fixed": {"concepts": [{"name": "Task", "ui": {"label": "Task"}, "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "json_schema_required": {
+      "meaning": "An object is missing a property it must have.",
+      "fix": "Add the property named in the message. An enum field needs enumValues; a reference field needs reference.target.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "status", "type": "enum"}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "status", "type": "enum", "enumValues": ["OPEN", "DONE"]}]}]}
+    },
+    "json_schema_type": {
+      "meaning": "A value has the wrong JSON type, for example a quoted \"true\" where a boolean is wanted.",
+      "fix": "Write the value with the JSON type the message asks for: true/false without quotes, numbers without quotes, [] for a list.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string", "required": "yes"}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string", "required": true}]}]}
+    },
+    "json_schema_enum": {
+      "meaning": "A value is not one of the fixed list of values the format accepts.",
+      "fix": "Use one of the listed values. The diagnostic's hint usually names the closest one.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "text"}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "json_schema_const": {
+      "meaning": "A property accepts exactly one value and has another.",
+      "fix": "Use the required value, or delete the property when it is optional (schemaVersion is).",
+      "wrong": {"schemaVersion": "2.0.0", "concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]},
+      "fixed": {"schemaVersion": "1.0.0", "concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "json_schema_minlength": {
+      "meaning": "A text value is empty or shorter than the format allows.",
+      "fix": "Give it a real value.",
+      "wrong": {"version": "", "concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]},
+      "fixed": {"version": "1.0", "concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "json_schema_minitems": {
+      "meaning": "A list is empty (or too short) and the format needs at least one entry.",
+      "fix": "Add an entry, or remove the list when it is optional.",
+      "wrong": {"concepts": []},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "json_schema_pattern": {
+      "meaning": "A text value has the wrong shape (spaces or punctuation in a name, usually).",
+      "fix": "Match the pattern in the message. Names are letters, digits and underscores; no spaces.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "number", "type": "string"}]}], "sequences": [{"name": "task number", "format": "T-{seq:6}"}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "number", "type": "string"}]}], "sequences": [{"name": "task_number", "format": "T-{seq:6}"}]}
+    },
+    "STRUCTURAL_ERROR": {
+      "meaning": "The model could not even be read: broken JSON, a missing namespace or version, a bad $ref, an unsupported dslVersion. The message says which.",
+      "fix": "Do what the message says. The other checks only run once the model loads.",
+      "wrong": {"namespace": "", "concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "LEGACY_PANELS_ROOT_KEY": {
+      "meaning": "The model uses a root key that older versions had and the current format removed (here `panels`; other LEGACY_* codes are the same idea).",
+      "fix": "Move the content to its new home: a hand-written panel is a screens[] entry with a `panel` block. `npdev normalize desire-paths` or `npdev migrate` can do it.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}], "panels": []},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "LEGACY_MODEL_ROOT_KEY": {
+      "meaning": "The model has a root key `model`, an old alias of the model's name that was removed.",
+      "fix": "Delete `model`, or rename it to `namespace` when the model has no `namespace`. `npdev normalize desire-paths` does it for you.",
+      "wrong": {"model": "demo", "concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "unknown_reference_target": {
+      "meaning": "A reference field points at a concept that does not exist (check spelling and capital letters).",
+      "fix": "Make reference.target the exact name of a concept, or add that concept.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "owner", "type": "reference", "reference": {"target": "Persn"}}]}, {"name": "Person", "fields": [{"name": "name", "type": "string"}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "owner", "type": "reference", "reference": {"target": "Person"}}]}, {"name": "Person", "fields": [{"name": "name", "type": "string"}]}]}
+    },
+    "invalid_id_field_count": {
+      "meaning": "A concept has more than one field marked \"id\": true.",
+      "fix": "Keep \"id\": true on one field only, or on none: NPDev then adds the id field itself.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "id", "type": "uuid", "id": true}, {"name": "code", "type": "string", "id": true}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "id", "type": "uuid", "id": true}, {"name": "code", "type": "string"}]}]}
+    },
+    "concept_invariant_error": {
+      "meaning": "Something is wrong in an invariant (most often it names a field the concept does not have). The message says what.",
+      "fix": "Use real field names in the invariant, or declare the missing field.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}], "invariants": [{"name": "TitleUnique", "type": "unique", "fields": ["titel"]}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}], "invariants": [{"name": "TitleUnique", "type": "unique", "fields": ["title"]}]}]}
+    },
+    "concept_field_error": {
+      "meaning": "Something is wrong in one field (for example enumValues on a field that is not an enum). The message says what.",
+      "fix": "Do what the message says for that field.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "status", "type": "string", "enumValues": ["OPEN", "DONE"]}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "status", "type": "enum", "enumValues": ["OPEN", "DONE"]}]}]}
+    },
+    "concept_error": {
+      "meaning": "Something is wrong in a concept as a whole. This code is a bucket: the message says what.",
+      "fix": "Do what the message says for that concept.",
+      "wrong": {"concepts": [{"name": "Task", "satelliteOf": "Task", "fields": [{"name": "title", "type": "string"}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "flow_error": {
+      "meaning": "Something is wrong in a flow as a whole. This code is a bucket: the message says what.",
+      "fix": "Do what the message says for that flow. Common cases: an unknown concept, or (a warning) a create/update flow with no step that saves the data.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}], "flows": [{"name": "AddTask", "input": {"concept": "Tsk", "mode": "create"}, "steps": ["create Task from $input as saved", "return saved"]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}], "flows": [{"name": "AddTask", "input": {"concept": "Task", "mode": "create"}, "steps": ["create Task from $input as saved", "return saved"]}]}
+    },
+    "semantic_validation_error": {
+      "meaning": "The model is well-formed but something in it does not fit together (a name declared twice, or a query, panel, role or rule that names something missing). This code is the general bucket: read the message, it is the real explanation.",
+      "fix": "Change the name or the value the message points at.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}], "queries": [{"name": "OpenTasks", "concept": "Tsk"}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}], "queries": [{"name": "OpenTasks", "concept": "Task"}]}
+    },
+    "semantic_validation_warning": {
+      "meaning": "A warning that does not stop generation; the message says which. The most common one: the model declares no roles, so every signed-in user can read and write everything.",
+      "fix": "For that one, declare roles[] with concept grants, or an access rule per concept. Keep it if that is what you want.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]},
+      "fixed": {"roles": [{"name": "Member", "concepts": {"Task": ["read", "create", "update"]}}], "concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "missing_access_rule": {
+      "meaning": "The model declares roles, but this concept is granted to none of them, so nobody could use it (access is denied by default).",
+      "fix": "Grant the concept to a role (roles[].concepts, verbs read/create/update/delete) or give the concept its own access rule.",
+      "wrong": {"roles": [{"name": "Member", "concepts": {"Task": ["read", "create"]}}], "concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}, {"name": "Note", "fields": [{"name": "text", "type": "string"}]}]},
+      "fixed": {"roles": [{"name": "Member", "concepts": {"Task": ["read", "create"], "Note": ["read", "create"]}}], "concepts": [{"name": "Task", "fields": [{"name": "title", "type": "string"}]}, {"name": "Note", "fields": [{"name": "text", "type": "string"}]}]}
+    },
+    "missing_concept_label": {
+      "meaning": "A warning: a concept has no human-facing label, so screens show the technical name.",
+      "fix": "Add \"ui\": {\"label\": \"...\"} to the concept.",
+      "wrong": {"concepts": [{"name": "WorkOrder", "fields": [{"name": "title", "type": "string"}]}]},
+      "fixed": {"concepts": [{"name": "WorkOrder", "ui": {"label": "Work order"}, "fields": [{"name": "title", "type": "string"}]}]}
+    },
+    "missing_field_label": {
+      "meaning": "A warning: a field has no human-facing label, so forms show the technical name.",
+      "fix": "Add \"ui\": {\"label\": \"...\"} to the field.",
+      "wrong": {"concepts": [{"name": "Task", "fields": [{"name": "dueDate", "type": "date"}]}]},
+      "fixed": {"concepts": [{"name": "Task", "fields": [{"name": "dueDate", "type": "date", "ui": {"label": "Due date"}}]}]}
+    }
+  }
+}

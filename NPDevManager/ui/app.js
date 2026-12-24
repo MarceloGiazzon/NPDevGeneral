@@ -892,7 +892,7 @@ function renderAppPaths() {
   const status = document.getElementById("apppaths-status");
   status.textContent = monitoredPaths.length
     ? `${monitoredPaths.length} folder(s) monitored.`
-    : "none yet -- the Monitor and the Run tab will show only apps this Manager created.";
+    : "none yet -- Running apps and Start & stop will show only apps this Manager created.";
 }
 
 // Every mutation persists immediately: a list that is only saved on some later action is a list
@@ -1159,6 +1159,45 @@ function useDetectedDatabase(db) {
   // one that called this), so nothing is written here.
 }
 
+// "Start it now" on the Apps screen. A built app starts through the Home row's Start path (start_app). An app
+// that is not built yet is prepared and run the way Manage does it: the Start & stop screen's start (start_dev),
+// which generates and builds it first. A click while one is running does nothing.
+let newAppStartBusy = false;
+async function startNewApp(name, appDir) {
+  if (newAppStartBusy) return;
+  newAppStartBusy = true;
+  const statusEl = document.getElementById("new-app-status");
+  const startBtn = document.getElementById("new-app-start-btn");
+  startBtn.disabled = true;
+  try {
+    let built = false;
+    try {
+      const scan = await invoke("monitor_scan", { includeInfo: false });
+      const found = ((scan && scan.apps) || []).find((a) => a.appDir === appDir);
+      built = !!(found && found.jarPath);
+    } catch (e) {
+      built = false;
+    }
+    if (built) {
+      statusEl.textContent = `Starting ${name}… Follow it in Running apps.`;
+      const failure = await window.NPDevHome.start({ name, appDir });
+      statusEl.textContent = failure
+        ? `could not start ${name}: ${failure}. Open Manage for details.`
+        : `Starting ${name}… Follow it in Running apps.`;
+    } else {
+      statusEl.textContent = `Getting ${name} ready… NPDev is building it; this can take a minute or two.`;
+      document.getElementById("run-app-dir").value = appDir;
+      const failure = await startFromRunScreen();
+      statusEl.textContent = failure
+        ? `could not start ${name}: ${failure}. Open Manage for details.`
+        : `Starting ${name}… Follow it in Start & stop.`;
+    }
+  } finally {
+    startBtn.disabled = false;
+    newAppStartBusy = false;
+  }
+}
+
 document.getElementById("new-app-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const name = document.getElementById("new-app-name").value.trim();
@@ -1170,6 +1209,7 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
   // first one had just filled, and its refusal overwrote "created." -- a success reported as a failure.
   if (createBtn.disabled) return;
   createBtn.disabled = true;
+  document.getElementById("new-app-start-btn").hidden = true;
   statusEl.textContent = "creating…";
   NPDevSupport.clearHelp(statusEl);
   let provisioned = null;
@@ -1232,7 +1272,11 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
         document.getElementById("new-app-externally-provisioned").checked === true,
     });
     const createdDir = (result && result.created && result.created.directory) || `${parentDir}\\${name}\\${name}`;
-    statusEl.textContent = `created ${name} in ${createdDir}. It is in the app list above and on the Run tab.`;
+    statusEl.textContent = `created ${name} in ${createdDir}. It is in the app list above and on Start & stop.`;
+    // The same start the Home row's Start button runs (NPDevHome.start = home.js startApp), not a second path.
+    const startBtn = document.getElementById("new-app-start-btn");
+    startBtn.hidden = false;
+    startBtn.onclick = () => startNewApp(name, createdDir);
     if (provisioned) {
       const detail = document.createElement("span");
       detail.className = "field-hint db-detail";
@@ -1411,12 +1455,15 @@ document.getElementById("run-open-btn").addEventListener("click", () => {
   if (href && !href.endsWith("#")) openRunApp(href);
 });
 
-document.getElementById("run-start-btn").addEventListener("click", async () => {
+// The Start & stop screen's start: generate, build and run the app in dev mode (start_dev). It is also
+// what Manage does for an app that is not ready yet, so the Apps screen's "Start it now" calls it too.
+// Reads the folder and port from the screen; resolves to null when started, else to the error text.
+async function startFromRunScreen() {
   const appDir = document.getElementById("run-app-dir").value.trim();
   const port = parseInt(document.getElementById("run-port").value, 10) || 8080;
   if (!appDir) {
     alert(NPDevI18n.tr("pick an app folder first"));
-    return;
+    return "pick an app folder first";
   }
   const logEl = document.getElementById("run-log");
   logEl.textContent = "";
@@ -1430,13 +1477,17 @@ document.getElementById("run-start-btn").addEventListener("click", async () => {
     devRunning = true;
     document.getElementById("run-start-btn").disabled = true;
     document.getElementById("run-stop-btn").disabled = false;
+    return null;
   } catch (err) {
     const banner = document.getElementById("run-banner");
     reportableError(banner, { operation: "start-app", error: err, screen: "run", appDir, message: `could not start: ${err}` });
     banner.hidden = false;
     setRunState("failed");
+    return String(err);
   }
-});
+}
+
+document.getElementById("run-start-btn").addEventListener("click", () => startFromRunScreen());
 
 document.getElementById("run-stop-btn").addEventListener("click", async () => {
   await invoke("stop_dev");

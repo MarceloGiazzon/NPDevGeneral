@@ -5,6 +5,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -235,8 +238,25 @@ class DockerDeploymentEmitterBackupObservabilityTest {
         String compose = Files.readString(appRoot.resolve("docker-compose.yml"));
         assertTrue(compose.contains("NGINX_ENVSUBST_FILTER: NPDEV_SUPER_USER_KEY"),
                 "must restrict envsubst to only the one intended variable: " + compose);
-        assertTrue(compose.contains("NPDEV_SUPER_USER_KEY:?"),
-                "must fail loudly if the operator hasn't supplied the key yet: " + compose);
+        assertTrue(compose.contains("test -n \"$$NPDEV_SUPER_USER_KEY\""),
+                "the sidecar must refuse to start if the operator hasn't supplied the key yet: " + compose);
+    }
+
+    @Test
+    void everyVariableComposeRequiresIsSetByTheEnvExample(@TempDir Path tempDir) throws Exception {
+        // Compose interpolates the whole file, profiles included: one `${VAR:?}` that .env.example does not set
+        // stops the documented `cp .env.example .env && docker compose up`.
+        for (Map.Entry<String, Integer> engine : Map.of("Postgres", 5432, "MySQL", 3306, "H2Local", 9092).entrySet()) {
+            Path appRoot = emit(tempDir, engine.getKey(), engine.getValue());
+            String env = Files.readString(appRoot.resolve(".env.example"));
+            Matcher required = Pattern.compile("\\$\\{([A-Z0-9_]+):\\?")
+                    .matcher(Files.readString(appRoot.resolve("docker-compose.yml")));
+            while (required.find()) {
+                String name = required.group(1);
+                assertTrue(env.lines().anyMatch(line -> line.startsWith(name + "=")),
+                        engine.getKey() + ": docker-compose.yml requires " + name + ", .env.example does not set it");
+            }
+        }
     }
 
     @Test

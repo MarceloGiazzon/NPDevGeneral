@@ -40,6 +40,14 @@ translate in their head.
 
 **Real app:** `NPDevSamples/npdev-canary` — two concepts, a full working app.
 
+**Forgiveness and phones, for free.** `"softDelete": true` on a concept adds **Undo** after a delete
+and a **Trash** view with **Restore**; the rows and their files are kept, and there is no
+empty-trash. On a touch device a `file` field that takes only images (`file.contentTypes`, or
+none declared and a name containing photo, picture or foto) offers **Take photo**, and a large photo
+is shrunk in the browser first. A `ui.widget` of `email`, `tel` or `url` opens the matching keyboard.
+Apps with JWT sign-in and the identity pack also get a **Users** screen for the administrator
+(`/users.html`).
+
 ## 2. The five ways to get a screen
 
 **What it is.** NPDev will not make you hand-write a screen, but it will let you. There are

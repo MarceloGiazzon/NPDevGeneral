@@ -1,0 +1,31 @@
+{
+  "name": "npdev",
+  "displayName": "NPDev",
+  "version": "0.1.0",
+  "description": "Say what app you need and get a validated NPDev model and a running app: authoring skill, the NPDev MCP tools, and a check of model.json after each edit.",
+  "author": {
+    "name": "NPDev"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["low-code", "app-generator", "spring-boot", "crud"],
+  "userConfig": {
+    "npdev_root": {
+      "type": "directory",
+      "title": "NPDev folder",
+      "description": "The folder where NPDev is cloned. Leave empty when the plugin is installed from that clone.",
+      "default": ""
+    },
+    "python": {
+      "type": "string",
+      "title": "Python command",
+      "description": "python on Windows; python3 on most Linux and macOS machines.",
+      "default": "python"
+    },
+    "model_check": {
+      "type": "string",
+      "title": "Check after editing model.json",
+      "description": "fast (structure only, about a second), full (also meaning; needs a JDK, slower) or off.",
+      "default": "fast"
+    }
+  }
+}

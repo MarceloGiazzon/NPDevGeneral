@@ -112,9 +112,13 @@ public class {{entityName}}ControllerBase {
      *  cannot distinguish "never existed" from "already live" from this response alone, matching
      *  {@link #deleteBase}'s own not-found-vs-already-gone ambiguity. */
     protected ResponseEntity<?> restoreBase(UUID id) {
-        boolean restored = service.restore(id);
-        if (!restored) return ResponseEntity.notFound().build();
-        return ResponseEntity.noContent().build();
+        try {
+            boolean restored = service.restore(id);
+            if (!restored) return ResponseEntity.notFound().build();
+            return ResponseEntity.noContent().build();
+        } catch (com.npdev.runtime.support.GeneratedCrudRuntimeSupport.InvariantViolationException ex) {
+            return ResponseEntity.status(ex.statusCode()).body(ex.toResponseBody());
+        }
     }
 
 {{/softDelete}}

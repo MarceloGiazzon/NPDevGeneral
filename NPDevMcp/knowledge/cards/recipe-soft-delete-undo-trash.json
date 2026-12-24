@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-soft-delete-undo-trash",
+  "type": "recipe",
+  "title": "Deleting safely: softDelete gives Undo, a Trash view and Restore without modelling anything",
+  "body": "When a user wants to recover deleted records, set `\"softDelete\": true` on the concept. Do not add a `deletedAt` field, a status value or a restore flow.\n\nThe generated app then shows an Undo toast after a single or bulk delete and a Trash button (for people who may delete) with Restore. API: `GET /api/concepts/{route}/deleted` (list and delete permission; at most the 1000 most recently deleted) and `POST /api/concepts/{route}/{id}/restore` (delete permission and delete row rule; audited): 204, 404 `not_in_trash`, 409 when a unique value it holds is taken, 422 when a referenced record is gone or an invariant fails.\n\nLimits: needs kernel-controlled CRUD (the default); no Undo for row deletes inside declared panels or admin panels; no empty-trash, rows and files are kept; on H2 and MySQL the restore unique check can race an insert.",
+  "keywords": ["softDelete", "undo", "trash", "restore", "deleted rows", "recover", "delete by mistake", "recycle bin"],
+  "appliesTo": ["model-authoring", "business-ui", "rest-api"],
+  "sourceRefs": [
+    "NPDevContract/schemas/model.schema.json",
+    "NPDevGenerator/generator/src/main/resources/npdev-templates/business-concept-crud-controller.mustache",
+    "docs/UI_CONTRACT.md"
+  ],
+  "status": "active"
+}

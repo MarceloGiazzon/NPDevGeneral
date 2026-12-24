@@ -4,7 +4,7 @@
   "dslVersion": "3.0.0",
   "version": "1.0",
   "metadata": {
-    "purpose": "Path A P5.4 golden regeneration-survival probe: proves a real, hand-edited javaHook file, declared regenerationIntent=preserve in the sibling customization-provenance.json, survives a real end-to-end regenerate that ALSO changes the model elsewhere (see model.v2.json, the 'changed model' variant check-golden-regeneration-survival.py swaps in for the second generation). Deliberately minimal -- one concept, one javaHook conversion."
+    "purpose": "Path A P5.4: the 'changed model' half of the golden regeneration-survival probe -- identical to model.json except SurvivalRecord gains a new field. check-golden-regeneration-survival.py copies this OVER model.json for the second (regenerate) pass, proving that ordinary model changes still take effect (the new field shows up in the regenerated entity) at the same time the hand-edited javaHook file survives untouched."
   },
   "concepts": [
     {
@@ -18,6 +18,11 @@
         },
         {
           "name": "summary",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "note",
           "type": "string",
           "required": false
         }
