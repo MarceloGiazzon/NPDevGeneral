@@ -167,7 +167,7 @@ sections:
       reports every change -- run it on an AI draft before `validate model` (`--output` writes the fixed
       model, `--report` the list of fixes). AIs author canonical `model.json` only; `normalize ai-model`
       survives just to convert a legacy, deprecated `ai-model.v1` draft. `./npdev report bootstrap`
-      regenerates the maintainer status reports under `scripts/reports/out/`.
+      regenerates the maintainer status reports in the git-ignored `out` folder of `scripts/reports/`.
 
       `./npdev init my-app` scaffolds a new app directory (model/config/a real database/README/git
       history) instead of copying `canonical-demo` by hand -- see `docs/YOUR_FIRST_APP.md`. `./npdev init

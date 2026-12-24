@@ -4,6 +4,8 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- MCP: two one-call tools, `npdev_new_app` (create an app folder) and `npdev_run` (build and start the app in a folder).
+- Generated screens declare a tab icon.
 - Security: in a sign-in app, a tenant administrator could read every account's password hash through the record list and CSV export of the identity pack's system records, and write them with a batch edit. They are now refused to everyone but the platform operator.
 - Security: a tenant administrator could change identity records through the generic record API, past the last-administrator rule and the audit. In sign-in apps those records are now written by the Users screen and its API.
 - Security: a request that reached a generated record endpoint without an established identity was treated as a signed-in user with the basic role. With sign-in on it is now answered 401.

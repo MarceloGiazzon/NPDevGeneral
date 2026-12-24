@@ -182,7 +182,7 @@ processes, screens, permissions, and how it all changes over time.
 | **`npdev why <code>`** | explains a validator code (22 so far) with a wrong and a fixed model, or an accepted design limit by its id |
 | **Starter apps** (`npdev init --from`) | `starter-field-service`, `starter-appointments` and `starter-shop`: demo data, roles, a status lifecycle and a dashboard |
 | **Claude Code plugin** | from a clone, `/plugin marketplace add <clone>` then `/plugin install npdev@npdev`: an authoring skill, the MCP tools and a check of `model.json` after each edit (needs `bash`; Git Bash on Windows) |
-| **MCP server + AI authoring** | 26 tools (`NPDevMcp/server.py`) so an agent can author, validate, correct itself, generate, and — added since 2026-08-05 — query the semantic reuse graph (`npdev_graph_explain`, `npdev_graph_reuse`), gate a diff before authoring (`npdev_author_diff_gate`, `npdev_author_submit`), and run one intent-to-runtime-proof loop (`npdev_close_loop`) |
+| **MCP server + AI authoring** | 28 tools (`NPDevMcp/server.py`) so an agent can author, validate, correct itself, generate, and — added since 2026-08-05 — query the semantic reuse graph (`npdev_graph_explain`, `npdev_graph_reuse`), gate a diff before authoring (`npdev_author_diff_gate`, `npdev_author_submit`), and run one intent-to-runtime-proof loop (`npdev_close_loop`) |
 
 ---
 

@@ -709,5 +709,43 @@ class ToolCloseLoopTest(unittest.TestCase):
         self.assertTrue(payload["ok"])
 
 
+class ToolNewAppAndRunTest(unittest.TestCase):
+    """The two one-call tools are argv builders over `npdev init` and `npdev run app`; these pin the argv."""
+
+    def test_a_relative_or_missing_folder_never_reaches_the_cli(self):
+        with patch("server.run_cli") as mock_run_cli:
+            for arguments in ({}, {"folder": ""}, {"folder": "my-app"}, {"folder": 5}):
+                self.assertTrue(server.tool_new_app(arguments)["isError"], arguments)
+                self.assertTrue(server.tool_run(arguments)["isError"], arguments)
+
+        mock_run_cli.assert_not_called()
+
+    def test_new_app_runs_init_with_the_optional_sample_and_engine(self):
+        folder = str(Path(tempfile.gettempdir()) / "one-call-app")
+        with patch("server.run_cli", return_value={"ok": True, "stdout": "{}"}) as mock_run_cli:
+            server.tool_new_app({"folder": folder})
+            server.tool_new_app({"folder": folder, "from_sample": "dom-helpdesk", "engine": "postgres"})
+
+        self.assertEqual(
+            [["init", folder, "--json"],
+             ["init", folder, "--json", "--from=dom-helpdesk", "--engine=postgres"]],
+            [call.args[0] for call in mock_run_cli.call_args_list])
+
+    def test_run_derives_model_config_and_output_from_the_folder(self):
+        with tempfile.TemporaryDirectory() as parent, \
+                patch("server.run_cli", return_value={"ok": True, "stdout": "{}"}) as mock_run_cli:
+            folder = Path(parent) / "shop"
+            folder.mkdir()
+            self.assertTrue(server.tool_run({"folder": str(folder)})["isError"], "no model.json yet")
+            (folder / "model.json").write_text("{}", encoding="utf-8")
+            server.tool_run({"folder": str(folder), "port": 8181})
+
+        mock_run_cli.assert_called_once()
+        self.assertEqual(
+            ["run", "app", "--model", str(folder / "model.json"), "--config", str(folder / "config.json"),
+             "--output", str(Path(parent) / "shop-app"), "--port", "8181", "--timeout", "420"],
+            mock_run_cli.call_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()

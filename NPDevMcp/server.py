@@ -27,6 +27,8 @@ that exposes the NPDev authoring pipeline as typed tools. It wraps the portable 
   - npdev_impact         : ONE change-preview report -- migration classification + xref usage + the
                            authoring diff-gate (model.json pair), or pack diff (pack.json pair)
   - npdev_generate       : run the real generator (slow/mutating -- gate in your client)
+  - npdev_new_app        : create a new app folder (`npdev init`)
+  - npdev_run            : npdev_build_and_run for an app folder, paths derived from it
   - npdev_build_and_run  : GENERATE + BUILD + BOOT + health-check in one call (Move 10 D1)
   - npdev_close_loop     : intent (manifest 'request') -> validated model -> generated app ->
                            runtime proof, in ONE call: diffGate -> validate -> classify ->
@@ -1128,6 +1130,46 @@ def tool_build_and_run(arguments: dict[str, Any]) -> dict[str, Any]:
     return _passthrough(result)
 
 
+def _app_folder(arguments: dict[str, Any]) -> Path | None:
+    """The 'folder' argument as a path. Absolute only: the CLI runs with the NPDev clone as its cwd, so a
+    relative folder would silently point inside the clone."""
+    folder = arguments.get("folder")
+    if not isinstance(folder, str) or not folder or not Path(folder).is_absolute():
+        return None
+    return Path(folder)
+
+
+def tool_new_app(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Wraps `npdev init`, which refuses a non-empty folder or one inside the clone."""
+    folder = _app_folder(arguments)
+    if folder is None:
+        return _text_error("folder is required and must be an absolute path")
+    args = ["init", str(folder), "--json"]
+    if arguments.get("from_sample"):
+        args.append(f"--from={arguments['from_sample']}")
+    if arguments.get("engine"):
+        args.append(f"--engine={arguments['engine']}")
+    return _passthrough(run_cli(args))
+
+
+def tool_run(arguments: dict[str, Any]) -> dict[str, Any]:
+    """`npdev_build_and_run` for an app folder: model.json and config.json inside it, output beside it as
+    '<folder>-app' (the CLI's own convention)."""
+    folder = _app_folder(arguments)
+    if folder is None:
+        return _text_error("folder is required and must be an absolute path")
+    model = folder / "model.json"
+    if not model.is_file():
+        return _text_error(f"no model.json in {folder} -- npdev_new_app creates one")
+    passed = {key: arguments[key] for key in ("port", "timeout") if arguments.get(key)}
+    return tool_build_and_run({
+        **passed,
+        "model": str(model),
+        "config": str(folder / "config.json"),
+        "output": str(folder.parent / (folder.name + "-app")),
+    })
+
+
 def tool_close_loop(arguments: dict[str, Any]) -> dict[str, Any]:
     """P7.2: wraps `npdev loop run` -- the AI loop's other missing half. `npdev_build_and_run`
     proves GENERATE->BUILD->BOOT; this proves the whole authoring chain in ONE call: the manifest's
@@ -1673,6 +1715,39 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "npdev_new_app",
+        "description": (
+            "Create a new app folder (model.json, config.json, database, first git commit). The folder "
+            "must be empty or absent and outside the NPDev clone. Then edit model.json, npdev_validate, "
+            "npdev_run."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "folder": {"type": "string", "description": "Absolute path of the folder to create."},
+                "from_sample": {"type": "string", "description": "Optional sample to start from (`npdev init --list`)."},
+                "engine": {"type": "string", "description": "Optional database engine (`npdev engines`). Default h2local."},
+            },
+            "required": ["folder"],
+        },
+    },
+    {
+        "name": "npdev_run",
+        "description": (
+            "Build and start the app in a folder, into '<folder>-app'. Same result and codes as "
+            "npdev_build_and_run. Slow, writes to disk -- confirm first."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "folder": {"type": "string", "description": "Absolute path of the folder holding model.json."},
+                "port": {"type": "integer", "description": "Server port. Default 8080."},
+                "timeout": {"type": "integer", "description": "Seconds for generate, build and boot. Default 420."},
+            },
+            "required": ["folder"],
+        },
+    },
+    {
         "name": "npdev_build_and_run",
         "description": (
             "GENERATE -> BUILD -> BOOT -> READY in one call. Returns {phase, ok, diagnostics"
@@ -1841,6 +1916,10 @@ TOOL_META: dict[str, tuple[str, dict[str, bool]]] = {
     # Same clean rebuild, then builds it and leaves a JVM listening on `port` (a second call is refused with
     # PORT_IN_USE unless keep_running): not idempotent.
     "npdev_build_and_run": ("Build and run app", _writes(destructive=True, idempotent=False)),
+    # `npdev init` refuses a non-empty folder, so it never replaces anything and a second call is refused.
+    "npdev_new_app": ("Create a new app", _writes(destructive=False, idempotent=False)),
+    # build_and_run with the paths derived from the app folder: the same clean rebuild and listening JVM.
+    "npdev_run": ("Run an app folder", _writes(destructive=True, idempotent=False)),
     # build_and_run plus a diff-gate report and the acceptance scenarios driven against the booted app.
     "npdev_close_loop": ("Run closed authoring loop", _writes(destructive=True, idempotent=False)),
     # One <manifestSha256>.json under the review-pack output directory, named by its own content hash.
@@ -1950,6 +2029,8 @@ TOOL_HANDLERS = {
     "npdev_author_submit": tool_author_submit,
     "npdev_impact": tool_impact,
     "npdev_generate": tool_generate,
+    "npdev_new_app": tool_new_app,
+    "npdev_run": tool_run,
     "npdev_build_and_run": tool_build_and_run,
     "npdev_close_loop": tool_close_loop,
     "npdev_build_review_pack": tool_build_review_pack,

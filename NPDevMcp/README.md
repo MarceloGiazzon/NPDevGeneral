@@ -29,6 +29,8 @@ Model Context Protocol server (JSON-RPC 2.0 over stdio) that wraps the portable 
 | `npdev_impact` | One change-preview report for a baseline/current pair: migration classification, xref usage and the other composed checks. |
 | `npdev_migration_diff` | Classify a schema change safe-additive vs destructive; dry-run migration plan. |
 | `npdev_generate` | Run the real generator. **Slow + writes to disk — gate behind confirmation.** |
+| `npdev_new_app` | Create a new app folder from one absolute path (wraps `npdev init`). Writes to disk; refuses a non-empty folder. |
+| `npdev_run` | `npdev_build_and_run` for an app folder: model, config and output come from the path. Slow + writes to disk. |
 | `npdev_build_and_run` | Generate -> build -> boot -> ready in one call, returning structured diagnostics (`npdev_generate` stops at generate). Slow. |
 | `npdev_close_loop` | Natural-language intent -> validated semantic model -> generated app -> runtime proof in one call (wraps `npdev loop run`). |
 | `npdev_build_review_pack` | ADR-0009: builds a redacted, chunked external-AI review pack for one mission, written locally; fails closed if the sanitizer finds a secret. |

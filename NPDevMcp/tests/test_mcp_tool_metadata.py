@@ -34,6 +34,8 @@ WRITING_TOOLS = {
     # name: (destructiveHint, idempotentHint)
     "npdev_author_submit": (False, True),
     "npdev_generate": (True, True),
+    "npdev_new_app": (False, False),
+    "npdev_run": (True, False),
     "npdev_build_and_run": (True, False),
     "npdev_close_loop": (True, False),
     "npdev_build_review_pack": (False, True),
@@ -114,7 +116,7 @@ class ToolMetadataTest(unittest.TestCase):
         self.tools = {t["name"]: t for t in _rpc("tools/list")["result"]["tools"]}
 
     def test_the_decision_covers_exactly_the_tools_the_server_has(self):
-        self.assertEqual(26, len(self.tools))
+        self.assertEqual(28, len(self.tools))
         self.assertEqual(set(self.tools), READ_ONLY_TOOLS | set(WRITING_TOOLS))
         self.assertFalse(READ_ONLY_TOOLS & set(WRITING_TOOLS))
         self.assertEqual(set(self.tools), set(server.TOOL_HANDLERS))
