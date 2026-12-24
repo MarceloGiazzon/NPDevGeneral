@@ -354,6 +354,58 @@ class SeedDataServiceGenerativeSeedTest {
         }
     }
 
+    /** Rounding to the field's scale must not carry a value past the token's own bounds. */
+    @Test
+    void roundingToTheFieldScaleStaysInsideTheDeclaredRange() throws Exception {
+        String model = """
+                {"dslVersion": "3.0.0", "namespace": "sample.gen", "version": "1.0",
+                 "concepts": [{"name": "Crate", "fields": [
+                   {"name": "id", "type": "uuid", "id": true, "required": true},
+                   {"name": "units", "type": "int"},
+                   {"name": "weight", "type": "decimal", "precision": 6, "scale": 1}]}]}""";
+        String seedJson = """
+                {"id": "ranges", "label": "Ranges", "records": [
+                  {"concept": "Crate", "count": 500, "data": {"units": "$gen:decimal-range:1.4:2.5",
+                    "weight": "$gen:decimal-range:2.04:2.25"}}
+                ]}""";
+        FakeConceptGateway gateway = new FakeConceptGateway();
+        SeedDataService service = serviceFor(seedJson, gateway);
+        service.setModelHolder(new com.finalexec.config.ModelHolder(new com.npdev.dsl.v1.compiler.ModelCompiler()
+                .compile(new com.npdev.dsl.v1.parser.JsonModelParser().parse(new ObjectMapper().readTree(model)))));
+        SeedDataService.SeedRunResult result = service.run("ranges", CONTEXT);
+        assertTrue(result.ok(), () -> "expected success, got: " + result.failureMessage());
+
+        for (ConceptRecord record : gateway.savedFor("Crate")) {
+            BigDecimal units = (BigDecimal) record.data().get("units");
+            BigDecimal weight = (BigDecimal) record.data().get("weight");
+            assertEquals(0, units.compareTo(new BigDecimal("2")), "the only whole number in 1.4..2.5: " + units);
+            assertFalse(weight.compareTo(new BigDecimal("2.04")) < 0 || weight.compareTo(new BigDecimal("2.25")) > 0,
+                    "weight " + weight);
+            assertTrue(weight.scale() <= 1, "weight " + weight);
+        }
+    }
+
+    @Test
+    void aRangeHoldingNoValueOfTheFieldScaleIsRefused() throws Exception {
+        String model = """
+                {"dslVersion": "3.0.0", "namespace": "sample.gen", "version": "1.0",
+                 "concepts": [{"name": "Crate", "fields": [
+                   {"name": "id", "type": "uuid", "id": true, "required": true},
+                   {"name": "units", "type": "int"}]}]}""";
+        String seedJson = """
+                {"id": "gap", "label": "Gap", "records": [
+                  {"concept": "Crate", "data": {"units": "$gen:decimal-range:1.4:1.6"}}
+                ]}""";
+        SeedDataService service = serviceFor(seedJson, new FakeConceptGateway());
+        service.setModelHolder(new com.finalexec.config.ModelHolder(new com.npdev.dsl.v1.compiler.ModelCompiler()
+                .compile(new com.npdev.dsl.v1.parser.JsonModelParser().parse(new ObjectMapper().readTree(model)))));
+
+        SeedDataService.SeedRunResult result = service.run("gap", CONTEXT);
+
+        assertFalse(result.ok());
+        assertTrue(result.failureMessage().contains("no value with 0 decimal places"), result.failureMessage());
+    }
+
     @Test
     void genDecimalRangeStaysWithinBounds() {
         BigDecimal min = new BigDecimal("10.00");

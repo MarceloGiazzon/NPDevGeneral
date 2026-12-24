@@ -16,7 +16,9 @@ for what a role must NOT see. This tool checks exactly that.
   Finding none is an error (exit 2), never a silent pass.
 - SYSTEM concepts (identity Credential, reset tokens, MFA secrets, sessions) have no route any more. They are
   probed anyway, by name, for EVERY user including admin: each must answer non-2xx or zero rows. Their record
-  surface (/api/concepts/identity::Credential/page and export.csv, ...) must refuse every user who is not SUPERUSER.
+  surface (/api/concepts/identity::Credential/page and export.csv, ...) must refuse every user who is not SUPERUSER
+  (the tenant ADMIN included). When the app's model declares the concept, only HTTP 403 counts as that refusal: a
+  401, 404 or 500 would let a probe pass without ever having reached the guard.
 - The direct-execution history, where reachable, must hold only the caller's own tenant (SUPERUSER excepted).
 - READ: GET /api/concepts/<route>?size=100 -> HTTP status + totalElements (page size is capped at 100).
 - WRITE (only with --write-probe): for every endpoint a user is expected NOT to see ("none") or that looks sensitive,
@@ -108,30 +110,45 @@ def plural_snake(name):
     return snake + "s"
 
 
+def _system_concept_names(text):
+    """The qualified names of the `system` concepts one generated JSON file declares."""
+    if '"system"' not in text:
+        return []
+    try:
+        node = json.loads(text)
+    except ValueError:
+        return []
+    concepts = (node.get("concepts") or []) if isinstance(node, dict) else []
+    return [str(c["name"]) for c in concepts if isinstance(c, dict) and c.get("system") is True and c.get("name")]
+
+
+def _generated_texts(app_dir: Path):
+    root = app_dir / "npdev-generated"
+    for path in root.rglob("*.json") if root.is_dir() else []:
+        try:
+            yield path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+
+
 def discover(app_dir: Path):
     """(business routes, system routes, typed system routes) found in the generated app."""
     routes, system, typed = set(), set(FALLBACK_SYSTEM_ROUTES), set(FALLBACK_TYPED_SYSTEM_ROUTES)
-    root = app_dir / "npdev-generated"
-    if not root.is_dir():
+    if not (app_dir / "npdev-generated").is_dir():
         return [], sorted(system), sorted(typed)
-    for path in root.rglob("*.json"):
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
+    for text in _generated_texts(app_dir):
         routes.update(ENDPOINT.findall(text))
-        if '"system"' in text:
-            try:
-                node = json.loads(text)
-            except ValueError:
-                continue
-            for concept in (node.get("concepts") or []) if isinstance(node, dict) else []:
-                if isinstance(concept, dict) and concept.get("system") is True and concept.get("name"):
-                    qualified = str(concept["name"])
-                    system.add(plural_snake(qualified.split("::")[-1]))
-                    prefix, _, local = qualified.rpartition("::")
-                    typed.add((re.sub(r"(?<!^)(?=[A-Z])", "_", prefix).lower() + "_" if prefix else "") + plural_snake(local))
+        for qualified in _system_concept_names(text):
+            system.add(plural_snake(qualified.split("::")[-1]))
+            prefix, _, local = qualified.rpartition("::")
+            typed.add((re.sub(r"(?<!^)(?=[A-Z])", "_", prefix).lower() + "_" if prefix else "") + plural_snake(local))
     return sorted(routes - system), sorted(system), sorted(typed)
+
+
+def declared_record_concepts(app_dir: Path):
+    """The RECORD_SYSTEM_CONCEPTS this app's model really marks `system`: there the refusal has to be a 403."""
+    declared = {name.lower() for text in _generated_texts(app_dir) for name in _system_concept_names(text)}
+    return [concept for concept in RECORD_SYSTEM_CONCEPTS if concept.lower() in declared]
 
 
 def login(base, user, password):
@@ -144,12 +161,14 @@ def login(base, user, password):
     return None, f"login failed (HTTP {status}{', ' + str(reason) if reason else ''})"
 
 
-def scan(base, routes, system_routes, typed_system_routes, users, tokens, admins, expect, write_probe=False, heuristic="violation"):
+def scan(base, routes, system_routes, typed_system_routes, users, tokens, admins, expect, write_probe=False, heuristic="violation",
+         declared_concepts=()):
     """Run the matrix against a RUNNING app. Returns (matrix, violations, warnings).
 
     `heuristic` decides what a non-admin reading a route whose NAME looks sensitive (credential/password/secret/token/
     session/mfa) with no expectation set is: "violation" (the CLI's rule) or "warning" (the pack workshop: a pack may
-    legitimately own a `Session` concept, so a name alone must not reject it). Every other finding is a violation."""
+    legitimately own a `Session` concept, so a name alone must not reject it). Every other finding is a violation.
+    `declared_concepts` (see declared_record_concepts) are the system concepts whose record surface must answer 403."""
     matrix, violations, warnings = {}, [], []
     admin_rows = {}
 
@@ -198,6 +217,9 @@ def scan(base, routes, system_routes, typed_system_routes, users, tokens, admins
                 matrix.setdefault(route, {})[user] = {"read": status, "rows": 0}
                 if 200 <= status < 300:
                     violations.append(f"{user} gets HTTP {status} from {route} (the record surface of a system concept must refuse)")
+                elif concept in declared_concepts and status != 403:
+                    violations.append(f"{user} gets HTTP {status} from {route}, expected 403 (the app declares {concept}; "
+                                      "any other answer does not show the refusal)")
         # A direct-execution record keeps the flow's input: a tenant may only see its own.
         status, history = call("GET", base + EXECUTION_HISTORY, tokens[user])
         matrix.setdefault(EXECUTION_HISTORY, {})[user] = {"read": status, "rows": 0}
@@ -274,22 +296,30 @@ def main(argv):
             print("LOGIN " + p, file=sys.stderr)
         return 2
 
-    matrix, violations, _ = scan(base, routes, system_routes, typed_system_routes, users, tokens, admins, expect, opts.write_probe)
+    declared = declared_record_concepts(Path(opts.app_dir))
+    matrix, violations, _ = scan(base, routes, system_routes, typed_system_routes, users, tokens, admins, expect, opts.write_probe,
+                                 declared_concepts=declared)
 
-    width = max(len(r) for r in routes + system_routes) + 2
+    record_routes = [r for r in matrix if "::" in r]
+    listed = routes + [r for r in system_routes if r not in routes] + record_routes
+    width = max(len(r) for r in listed) + 2
     print("endpoint".ljust(width) + "".join(u.rjust(12) for u in users))
-    for route in routes + [r for r in system_routes if r not in routes]:
-        tag = "  [system]" if route in system_routes else ""
+    for route in listed:
+        tag = "  [system]" if route in system_routes else "  [record surface]" if route in record_routes else ""
         cells = []
         for u in users:
             c = matrix.get(route, {}).get(u)
-            text = "-" if c is None else (str(c["rows"]) if 200 <= c["read"] < 300 else str(c["read"]))
+            # A record-surface cell is always the HTTP status (no rows are counted there).
+            text = "-" if c is None else (str(c["rows"]) if 200 <= c["read"] < 300 and route not in record_routes else str(c["read"]))
             if c and "write" in c:
                 text += "/w" + str(c["write"])
             cells.append(text.rjust(12))
         print(route.ljust(width) + "".join(cells) + tag)
+    print(f"record surface: the app declares {len(declared)} of {len(RECORD_SYSTEM_CONCEPTS)} system concepts "
+          "(each non-SUPERUSER must get 403 there); SUPERUSER is not probed")
     if opts.out:
-        Path(opts.out).write_text(json.dumps({"matrix": matrix, "violations": violations}, indent=2), encoding="utf-8")
+        Path(opts.out).write_text(json.dumps({"matrix": matrix, "violations": violations,
+                                              "declaredSystemConcepts": declared}, indent=2), encoding="utf-8")
     for v in violations:
         print("VIOLATION " + v)
     print("OK" if not violations else f"{len(violations)} violation(s)")

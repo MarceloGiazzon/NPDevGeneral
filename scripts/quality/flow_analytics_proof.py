@@ -60,6 +60,8 @@ def http(method: str, url: str, key: str | None = None, body: object | None = No
 # A flow that FAILS (capability error, validation) still writes a trace and answers with an executionId, so
 # the id says a run HAPPENED, not that it worked. Only these two statuses are a run that did its work.
 SUCCESS_STATUSES = ("OK", "WAITING_EVENT")
+# What the task-answer route reports for a resumed run that did NOT work, under an HTTP 200.
+FAILED_RUN_STATUSES = ("FAILED", "FAILED_PERMANENT", "STUCK")
 
 
 def succeeded(body: object) -> bool:
@@ -132,7 +134,8 @@ def seed(base: str, key: str, flow: str, count: int, human: int, human_wait_ms: 
 def seed_human(base: str, key: str, count: int, wait_ms: int, flow: str = "AwaitCatalogEntryApproval",
                answer_key: str | None = None) -> int:
     """Start `count` executions that wait on a person and answer all but two. Returns the failures: a start
-    that did not wait, or (only when the caller named an approver key) an answer that was refused."""
+    that did not wait, an answer that errored, or an answered run that then ended failed. A 403 for the
+    seeding key (no --approver-key: it may not hold the task's role) is not one."""
     started = []
     failed = 0
     for i in range(count):
@@ -152,15 +155,16 @@ def seed_human(base: str, key: str, count: int, wait_ms: int, flow: str = "Await
             continue
         status, body = http("POST", f"{base}/api/tasks/{execution_id}/complete", answer_key or key, {
             "stepName": "await-catalog-approval", "outcome": "APPROVED", "values": {"comment": "ok"}})
-        if status == 200:
+        resumed = body.get("executionStatus") if isinstance(body, dict) else None
+        if status == 200 and resumed not in FAILED_RUN_STATUSES:
             answered += 1
         else:
-            failed += 1 if answer_key else 0
+            failed += 1 if answer_key or status != 403 else 0
             if answered == 0:
                 print(f"  complete {execution_id}: HTTP {status} {body}", file=sys.stderr)
         # stagger the answers so the waits differ
         time.sleep(0.05)
-    print(f"answered {answered} tasks; {len(started) - answered} still waiting")
+    print(f"answered {answered} tasks; {len(started) - answered} not answered")
     if not answered and not answer_key:
         print("  no task was answered (no --approver-key): the analytics will show no human wait")
     return failed
@@ -189,7 +193,7 @@ def seed_expense_flow(base: str, key: str, count: int, wait_ms: int, leave_waiti
     print(f"SubmitExpense: {direct} completed directly, {len(parked)} parked on approval, {failed} FAILED; "
           f"waiting {wait_ms} ms")
     time.sleep(wait_ms / 1000.0)
-    approved = 0
+    published: list[str] = []
     for index, (execution_id, correlation_id) in enumerate(parked):
         if index >= len(parked) - leave_waiting:
             continue
@@ -197,14 +201,21 @@ def seed_expense_flow(base: str, key: str, count: int, wait_ms: int, leave_waiti
             "eventName": "ExpenseApproved", "correlationId": correlation_id,
             "payload": {"expenseId": execution_id, "approved": True, "reviewer": "flow1"}})
         if status in (200, 201, 202):
-            approved += 1
+            published.append(execution_id)
         else:
             failed += 1
-            if approved == 0:
+            if not published:
                 print(f"  publish approval {execution_id}: HTTP {status} {body}", file=sys.stderr)
         time.sleep(0.05)
-    print(f"approved {approved}; {len(parked) - approved} still waiting")
-    return failed
+    # An accepted event says nothing about the resumed run (it resumes inside the publish call): its trace does.
+    traces = fetch_all_traces(base, key, "SubmitExpense") if published else []
+    ended_ok = {t["meta"]["executionId"] for t in traces if t["outcome"] == "OK"}
+    broken = [execution_id for execution_id in published if execution_id not in ended_ok]
+    for execution_id in broken[:3]:
+        print(f"  approved {execution_id} did not end OK (no OK trace)", file=sys.stderr)
+    print(f"approved {len(published) - len(broken)}, {len(broken)} FAILED after approval; "
+          f"{len(parked) - len(published)} left waiting")
+    return failed + len(broken)
 
 
 def _execution_id(body: object) -> str:

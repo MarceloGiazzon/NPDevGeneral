@@ -20,12 +20,54 @@ public record ConceptQuery(
         List<Filter> filters,
         List<Sort> sorts,
         int offset,
-        int limit
+        int limit,
+        CallerSearch callerSearch
 ) {
     /** Default page size when a caller does not specify a limit. */
     public static final int DEFAULT_LIMIT = 50;
     /** Hard ceiling so a single page can never request an unbounded scan. */
     public static final int MAX_LIMIT = 1000;
+    /**
+     * A caller's query that cannot be windowed in the store (the concept has a row rule, or a queried field has its own
+     * read rule) is judged row by row; this is how many matching rows that judges before it says so
+     * ({@link ConceptPage#truncated()}).
+     */
+    public static final int MAX_CALLER_SCAN_ROWS = 100 * MAX_LIMIT;
+
+    /** The plain contract: no free text, and filter values are trusted as the model's own. */
+    public ConceptQuery(List<Filter> filters, List<Sort> sorts, int offset, int limit) {
+        this(filters, sorts, offset, limit, null);
+    }
+
+    /**
+     * What a person's own list request adds to a query. The gateway resolves it and no store ever receives it:
+     * <ul>
+     *   <li>{@code text} (blank = none) is a case-insensitive substring search, OR-combined over {@code fields} and
+     *       AND-combined with {@link #filters()}; {@code %} and {@code _} are ordinary characters;</li>
+     *   <li>the text, the filters and the sort never work on a value this caller cannot read;</li>
+     *   <li>{@code offset}, {@code limit} and the total count only the rows the caller may read.</li>
+     * </ul>
+     */
+    public record CallerSearch(String text, List<String> fields) {
+        public CallerSearch {
+            text = text == null ? "" : text.trim();
+            fields = fields == null ? List.of() : List.copyOf(fields);
+        }
+
+        public boolean hasText() {
+            return !text.isEmpty();
+        }
+    }
+
+    /** This query as a person's own list request -- see {@link CallerSearch}. */
+    public ConceptQuery forCaller(String text, List<String> fields) {
+        return new ConceptQuery(filters, sorts, offset, limit, new CallerSearch(text, fields));
+    }
+
+    /** The same query over another page window. */
+    public ConceptQuery window(int windowOffset, int windowLimit) {
+        return new ConceptQuery(filters, sorts, windowOffset, windowLimit, callerSearch);
+    }
 
     public ConceptQuery {
         filters = filters == null ? List.of() : List.copyOf(filters);

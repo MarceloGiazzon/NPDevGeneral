@@ -584,6 +584,29 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     }
 
     @Override
+    public java.util.Set<String> neverReadableFields(String conceptName) {
+        ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
+        if (concept == null) {
+            return java.util.Set.of();
+        }
+        return concept.hiddenFields().stream()
+                .map(name -> name.toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    @Override
+    public java.util.Set<String> recordDependentReadFields(String conceptName) {
+        ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
+        if (concept == null) {
+            return java.util.Set.of();
+        }
+        return concept.fields().values().stream()
+                .filter(field -> field.access() != null && hasText(field.access().read()))
+                .map(field -> field.name().toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    @Override
     public Optional<String> rowReadRule(String conceptName) {
         ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
         return concept == null || concept.access() == null || !hasText(concept.access().read())

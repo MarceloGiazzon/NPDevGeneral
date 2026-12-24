@@ -540,7 +540,7 @@ public class SeedDataService {
             case "name" -> genName(random);
             case "words" -> genWords(args, random);
             case "date-range" -> fitToField(concept, field, genDateRange(args, random));
-            case "decimal-range" -> fitToField(concept, field, genDecimalRange(args, random));
+            case "decimal-range" -> keepInRange(args, fitToField(concept, field, genDecimalRange(args, random)));
             case "enum-pick" -> genEnumPick(args, random);
             case "ref-pick-random" -> genRefPickRandom(args, idsByConcept, random);
             case "cpf" -> BrazilianIds.cpf(random);
@@ -576,6 +576,30 @@ public class SeedDataService {
             return scale != null && scale < number.scale() ? number.setScale(scale, RoundingMode.HALF_UP) : number;
         }
         return "datetime".equals(type) ? generated + "T00:00:00Z" : generated;
+    }
+
+    /**
+     * Rounding to the field's scale can carry a value past the token's own bounds (2.245 in 2.04..2.25 becomes
+     * 2.3 at one decimal). Such a value moves to the nearest one of that scale inside them.
+     */
+    private Object keepInRange(String args, Object fitted) {
+        if (!(fitted instanceof BigDecimal number)) {
+            return fitted;
+        }
+        String[] parts = requireGenArgs("decimal-range", args, 2);
+        BigDecimal min = parseGenDecimal("decimal-range", parts[0]);
+        BigDecimal max = parseGenDecimal("decimal-range", parts[1]);
+        if (number.compareTo(min) >= 0 && number.compareTo(max) <= 0) {
+            return number;
+        }
+        BigDecimal bounded = number.compareTo(min) < 0
+                ? min.setScale(number.scale(), RoundingMode.CEILING)
+                : max.setScale(number.scale(), RoundingMode.FLOOR);
+        if (bounded.compareTo(min) < 0 || bounded.compareTo(max) > 0) {
+            throw new IllegalArgumentException("$gen:decimal-range:" + args + " -- no value with " + number.scale()
+                    + " decimal places (the field's scale) lies between the bounds");
+        }
+        return bounded;
     }
 
     /**

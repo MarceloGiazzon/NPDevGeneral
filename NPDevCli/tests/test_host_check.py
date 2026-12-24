@@ -599,7 +599,7 @@ class ApplyFixesTest(unittest.TestCase):
 
 class HostCheckCliTest(unittest.TestCase):
 
-    def test_check_reports_exit_1_when_something_needs_fixing(self):
+    def test_check_reports_exit_2_when_something_needs_fixing(self):
         import io
         from contextlib import redirect_stdout
 
@@ -610,7 +610,7 @@ class HostCheckCliTest(unittest.TestCase):
             buffer = io.StringIO()
             with redirect_stdout(buffer):
                 code = npdev_cli.main(["host", "check", "--app", str(app_dir), "--json"])
-            self.assertEqual(code, 1)
+            self.assertEqual(code, 2)  # findings: 2; 1 stays for "could not check"
             result = json.loads(buffer.getvalue())
             self.assertFalse(result["ok"])
             self.assertGreater(result["counts"]["fix"], 0)
@@ -804,8 +804,8 @@ class HostCheckCliTargetTest(unittest.TestCase):
             buffer = io.StringIO()
             with redirect_stdout(buffer):
                 code = npdev_cli.main(["host", "check", "--target", app.url, "--json"])
-            self.assertIn(code, (0, 1))  # plain http -> remote-tls is FIX -> 1; never argparse's 2
-            result = json.loads(buffer.getvalue())
+            result = json.loads(buffer.getvalue())  # a report on stdout: not argparse's own exit 2
+            self.assertEqual(code, 0 if result["ok"] else 2)
             by_id = _findings_by_id(result["findings"])
             self.assertEqual(by_id["remote-auth-fail-closed"]["status"], "ok")
             self.assertEqual(result["remote"], app.url)

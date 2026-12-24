@@ -1,6 +1,9 @@
 package com.finalexec.agent;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.kernel.ports.ExternalAiCapabilityContract;
 import com.npdev.kernel.ports.ExternalAiChatTurn;
 import com.npdev.kernel.ports.ExternalAiToolCall;
@@ -11,6 +14,7 @@ import com.npdev.kernel.ports.ExternalAiToolSpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,6 +30,10 @@ import java.util.logging.Logger;
  * by {@code AgentAccessExposureAst#getConfirmWrites()} -- including placeholder tool results for
  * every OTHER call in the same assistant turn, since OpenAI/Anthropic reject a request that leaves
  * any {@code tool_use}/{@code tool_call} without a matching result.
+ *
+ * <p>The write waiting for Confirm is kept in {@link PendingActionStore} and survives a restart; the
+ * conversation does not. A Confirm whose question is no longer in the conversation is carried out and
+ * answered directly, without the assistant.
  */
 public final class AgentConversationService {
 
@@ -44,14 +52,21 @@ public final class AgentConversationService {
         }
     }
 
-    private record Pending(String id, Speaker speaker, AgentToolCatalog.AgentTool tool, Map<String, Object> args,
-            ExternalAiToolCall call, Instant createdAt) {
+    /** What is stored for a write waiting for Confirm: names only, resolved again against the model. */
+    private record ToolPayload(String tool, Map<String, Object> args, String callId, String callName) {
     }
 
     /** P8: a photo's assembled row, waiting for Confirm; not part of the LLM conversation. */
-    private record PendingPhoto(Speaker speaker, String route, com.npdev.dsl.v1.compiled.CompiledConcept concept,
-            Map<String, Object> draft, Instant createdAt) {
+    private record PhotoPayload(String concept, Map<String, Object> draft) {
     }
+
+    /** The tool call at the end of a speaker's conversation that still has no result. */
+    private record Awaiting(String confirmId, ExternalAiToolCall call) {
+    }
+
+    /** Its own mapper, so an app's JSON settings cannot drop a null or round a decimal of a stored write. */
+    private static final ObjectMapper STORED = new ObjectMapper()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
     private static final Logger LOG = Logger.getLogger(AgentConversationService.class.getName());
     private static final String PHOTO_PREFIX = "ph-";
@@ -63,8 +78,8 @@ public final class AgentConversationService {
 
     private final Map<String, List<ExternalAiChatTurn>> history = new ConcurrentHashMap<>();
     private final Map<String, Instant> lastSeen = new ConcurrentHashMap<>();
-    private final Map<String, Pending> pending = new ConcurrentHashMap<>();
-    private final Map<String, PendingPhoto> pendingPhotos = new ConcurrentHashMap<>();
+    private final Map<String, Awaiting> awaiting = new ConcurrentHashMap<>();
+    private final PendingActionStore pending;
 
     private final Supplier<com.npdev.dsl.v1.compiled.CompiledModel> model;
     private final ExternalAiCapabilityContract ai;
@@ -85,6 +100,13 @@ public final class AgentConversationService {
     public AgentConversationService(Supplier<com.npdev.dsl.v1.compiled.CompiledModel> model,
             ExternalAiCapabilityContract ai, AgentApiExecutor executor, AgentLinkService links, ObjectMapper mapper,
             String vendorId, String modelId, String effort) {
+        this(model, ai, executor, links, mapper, vendorId, modelId, effort, new PendingActionStore(() -> null));
+    }
+
+    AgentConversationService(Supplier<com.npdev.dsl.v1.compiled.CompiledModel> model,
+            ExternalAiCapabilityContract ai, AgentApiExecutor executor, AgentLinkService links, ObjectMapper mapper,
+            String vendorId, String modelId, String effort, PendingActionStore pending) {
+        this.pending = pending;
         this.effort = effort;
         this.model = model;
         this.ai = ai;
@@ -107,11 +129,18 @@ public final class AgentConversationService {
     public Reply handleText(Speaker speaker, String text) {
         if (text.equalsIgnoreCase("/reset")) {
             history.remove(speaker.key());
+            awaiting.remove(speaker.key());
             return Reply.text(strings().t("chat.conversation.cleared", "Conversation cleared."));
         }
         resetIfIdle(speaker);
         List<ExternalAiChatTurn> turns = history.computeIfAbsent(speaker.key(), k -> new ArrayList<>());
         synchronized (turns) {
+            Awaiting unanswered = awaiting.remove(speaker.key());
+            if (unanswered != null) {
+                // They typed instead of pressing a button: the vendor refuses a tool call left without a result.
+                turns.add(ExternalAiChatTurn.toolResult(unanswered.call().id(), unanswered.call().name(),
+                        "{\"status\":0,\"body\":\"Not run yet: the user has not pressed Confirm or Cancel.\"}"));
+            }
             turns.add(ExternalAiChatTurn.user(text));
             return runLoop(speaker, turns);
         }
@@ -122,19 +151,105 @@ public final class AgentConversationService {
         if (confirmId.startsWith(PHOTO_PREFIX)) {
             return confirmPhoto(speaker, confirmId, approved);
         }
-        Pending action = pending.remove(confirmId);
-        if (action == null || !action.speaker().key().equals(speaker.key())
-                || action.createdAt().plus(PENDING_TTL).isBefore(Instant.now())) {
-            return Reply.text(strings().t("chat.conversation.expired", "That confirmation has expired. Please ask again."));
+        ToolPayload action;
+        try {
+            action = claim(confirmId, speaker, ToolPayload.class);
+        } catch (IllegalStateException fault) {
+            return storeUnavailable(fault);
         }
+        if (action == null) {
+            return expired();
+        }
+        // Stored is not trusted: it must still be a write offered to this user now; the app's API then authorizes it.
+        AgentToolCatalog.AgentTool tool = AgentToolCatalog
+                .find(AgentToolCatalog.toolsFor(model.get(), speaker.roles()), action.tool())
+                .filter(AgentToolCatalog.AgentTool::write).orElse(null);
         List<ExternalAiChatTurn> turns = history.computeIfAbsent(speaker.key(), k -> new ArrayList<>());
         synchronized (turns) {
-            String resultJson = approved
-                    ? executor.execute(action.tool(), action.args(), credentialsFor(speaker)).toToolResultJson(mapper)
-                    : "{\"status\":0,\"body\":\"The user cancelled this action. Do not retry it unless they ask again.\"}";
-            turns.add(ExternalAiChatTurn.toolResult(action.call().id(), action.call().name(), resultJson));
+            Awaiting asked = awaiting.get(speaker.key());
+            if (asked == null || !asked.confirmId().equals(confirmId) || !awaiting.remove(speaker.key(), asked)) {
+                return confirmOutsideConversation(speaker, tool, action.args(), approved);
+            }
+            String resultJson;
+            if (!approved) {
+                resultJson = "{\"status\":0,\"body\":\"The user cancelled this action. Do not retry it unless they ask again.\"}";
+            } else if (tool == null) {
+                resultJson = "{\"status\":403,\"body\":\"This action is no longer available to this user.\"}";
+            } else {
+                resultJson = executor.execute(tool, action.args(), credentialsFor(speaker)).toToolResultJson(mapper);
+            }
+            turns.add(ExternalAiChatTurn.toolResult(action.callId(), action.callName(), resultJson));
             return runLoop(speaker, turns);
         }
+    }
+
+    /**
+     * The question is no longer in the conversation (restart, reset, or the user went on talking), so there is no
+     * tool call a result could answer: do what was confirmed and say how it went.
+     */
+    private Reply confirmOutsideConversation(Speaker speaker, AgentToolCatalog.AgentTool tool,
+            Map<String, Object> args, boolean approved) {
+        ChatStrings strings = strings();
+        if (!approved) {
+            return Reply.text(strings.t("chat.confirm.cancelled", "Cancelled -- nothing was changed."));
+        }
+        if (tool == null) {
+            return expired();
+        }
+        AgentApiExecutor.Credentials credentials = credentialsFor(speaker);
+        AgentApiExecutor.Outcome outcome = executor.execute(tool, args, credentials);
+        if (outcome.ok()) {
+            return Reply.text(strings.t("chat.confirm.done", "Done."));
+        }
+        CompiledConcept concept = tool.conceptName() == null ? null
+                : model.get().findConcept(tool.conceptName()).orElse(null);
+        return Reply.text(strings.t("chat.confirm.failed", "I couldn't do it: {reason}",
+                "reason", readable(strings, credentials).refusal(concept, outcome.body())));
+    }
+
+    private Reply expired() {
+        return Reply.text(strings().t("chat.conversation.expired", "That confirmation has expired. Please ask again."));
+    }
+
+    private Reply storeUnavailable(IllegalStateException fault) {
+        LOG.warning(fault.getMessage());
+        return Reply.text(strings().t("chat.conversation.unavailable", "Sorry, the assistant is unavailable right now."));
+    }
+
+    /** The stored action, taken for good; null when there is none this speaker may still answer. */
+    private <T> T claim(String confirmId, Speaker speaker, Class<T> type) {
+        String payload = pending.claim(confirmId, speaker, Instant.now()).orElse(null);
+        if (payload == null) {
+            return null;
+        }
+        try {
+            return STORED.readValue(payload, type);
+        } catch (JsonProcessingException unreadable) {
+            throw new IllegalStateException("a stored chat action could not be read", unreadable);
+        }
+    }
+
+    private String hold(String idPrefix, Speaker speaker, Object payload) {
+        String id = idPrefix + UUID.randomUUID().toString().replace("-", "");
+        try {
+            pending.put(id, speaker, STORED.writeValueAsString(payload), Instant.now().plus(PENDING_TTL));
+        } catch (JsonProcessingException impossible) {
+            throw new IllegalStateException("a chat action is not valid JSON", impossible);
+        }
+        return id;
+    }
+
+    /** Only what the call would send: a concept write drops every argument the tool does not expose. */
+    private static Map<String, Object> storedArguments(AgentToolCatalog.AgentTool tool, Map<String, Object> args) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (args != null) {
+            args.forEach((key, value) -> {
+                if (tool.kind() != AgentToolCatalog.Kind.CONCEPT || key.equals("id") || tool.exposedFields().contains(key)) {
+                    out.put(key, value);
+                }
+            });
+        }
+        return out;
     }
 
     /** P8: the image field's size limit (bytes), so a channel can pick a photo size that fits; null =
@@ -195,8 +310,7 @@ public final class AgentConversationService {
             return Reply.text(strings.t("chat.photo.missing", "I can't make a {what} from that photo yet: missing {fields}.",
                     "what", label, "fields", fields) + hint + procedureNote);
         }
-        String id = PHOTO_PREFIX + UUID.randomUUID().toString().substring(0, 8);
-        pendingPhotos.put(id, new PendingPhoto(speaker, target.route(), target.concept(), draft, Instant.now()));
+        String id = hold(PHOTO_PREFIX, speaker, new PhotoPayload(target.concept().getName(), draft));
         String text = strings.t("chat.photo.new", "New {what} from your photo:", "what", label)
                 + readable.draftLines(target.concept(), draft, target.intake().getImageField());
         return new Reply(text + "\n" + strings.t("chat.photo.save", "Save it?") + procedureNote, id);
@@ -204,9 +318,16 @@ public final class AgentConversationService {
 
     private Reply confirmPhoto(Speaker speaker, String confirmId, boolean approved) {
         ChatStrings strings = strings();
-        PendingPhoto photo = pendingPhotos.remove(confirmId);
-        if (photo == null || !photo.speaker().key().equals(speaker.key())
-                || photo.createdAt().plus(PENDING_TTL).isBefore(Instant.now())) {
+        PhotoPayload photo;
+        try {
+            photo = claim(confirmId, speaker, PhotoPayload.class);
+        } catch (IllegalStateException fault) {
+            return storeUnavailable(fault);
+        }
+        // The route comes from the model as it is now; a photo for another concept than intake's is refused.
+        AgentPhotoIntake.Target target = photo == null ? null : AgentPhotoIntake.target(model.get())
+                .filter(t -> t.concept().getName().equals(photo.concept())).orElse(null);
+        if (target == null) {
             return Reply.text(strings.t("chat.photo.expired", "That photo has expired. Please send it again."));
         }
         if (!approved) {
@@ -214,14 +335,14 @@ public final class AgentConversationService {
         }
         AgentApiExecutor.Credentials credentials = credentialsFor(speaker);
         AgentApiExecutor.Outcome created = executor.postJson(
-                "/api/concepts/" + enc(photo.route()), photo.draft(), credentials, true);
+                "/api/concepts/" + enc(target.route()), photo.draft(), credentials, true);
         ChatReadable readable = readable(strings, credentials);
-        String label = readable.conceptLabel(photo.concept());
+        String label = readable.conceptLabel(target.concept());
         if (!created.ok()) {
             return Reply.text(created.status() == 403
                     ? strings.t("chat.photo.notAllowed", "You are not allowed to add a {what}.", "what", label)
                     : strings.t("chat.photo.saveFailed", "I couldn't save it: {reason}",
-                            "reason", readable.refusal(photo.concept(), created.body())));
+                            "reason", readable.refusal(target.concept(), created.body())));
         }
         return Reply.text(strings.t("chat.photo.saved", "Saved -- the {what} is in the app.", "what", label));
     }
@@ -280,8 +401,9 @@ public final class AgentConversationService {
                                 "{\"status\":0,\"body\":\"Not run: waiting for the user to confirm an earlier action. "
                                         + "Issue it again afterwards if still needed.\"}"));
                     }
-                    String id = "p-" + UUID.randomUUID().toString().substring(0, 8);
-                    pending.put(id, new Pending(id, speaker, tool, call.arguments(), call, Instant.now()));
+                    String id = hold("p-", speaker, new ToolPayload(tool.name(),
+                            storedArguments(tool, call.arguments()), call.id(), call.name()));
+                    awaiting.put(speaker.key(), new Awaiting(id, call));
                     return new Reply(readable(strings(), credentialsFor(speaker)).confirmation(tool, call.arguments()), id);
                 }
                 String resultJson = executor.execute(tool, call.arguments(), credentialsFor(speaker)).toToolResultJson(mapper);
@@ -331,6 +453,7 @@ public final class AgentConversationService {
         Instant last = lastSeen.put(speaker.key(), now);
         if (last != null && last.plus(IDLE_RESET).isBefore(now)) {
             history.remove(speaker.key());
+            awaiting.remove(speaker.key());
         }
     }
 

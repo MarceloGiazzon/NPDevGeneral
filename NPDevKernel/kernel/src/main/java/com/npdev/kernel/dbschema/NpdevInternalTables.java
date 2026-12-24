@@ -29,7 +29,8 @@ public final class NpdevInternalTables {
                 NpdevRecordCommentTable.definition(),
                 NpdevNotificationTable.definition(),
                 NpdevOAuthClientTable.definition(),
-                NpdevOAuthRefreshTokenTable.definition()
+                NpdevOAuthRefreshTokenTable.definition(),
+                NpdevAgentPendingActionTable.definition()
         );
     }
 }

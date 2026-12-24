@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -162,13 +163,15 @@ public class BusinessUiEmitterViewAssetsTest {
     }
 
     @Test
-    void freeTextFilterOverConceptWithNoFilterableFieldMatchesNothing() throws Exception {
+    void freeTextSearchRunsInTheStoreOverEveryRowAsTheCallersOwnQuery() throws Exception {
         String controller = Files.readString(emit().resolve(
                 "src/main/java/com/npdev/generated/controllers/GeneratedConceptCrudController.java"));
-        int at = controller.indexOf("if (filterableFields.isEmpty())");
-        assertTrue(at > 0, "filterRows must special-case an empty filterable list");
-        String body = controller.substring(at, controller.indexOf('}', at));
-        assertTrue(body.contains("return List.of();"), body);
+        // The gateway resolves the search (DefaultConceptGatewayCallerSearchTest), over the filterable fields.
+        assertTrue(controller.contains(".forCaller(filter, searchableFields(binding.metadata()))"), controller);
+        assertTrue(controller.contains("filter(FieldMetadata::filterable)"), controller);
+        // No fetch-a-capped-list-then-filter-in-the-JVM path is left.
+        assertFalse(controller.contains("listCapped"), controller);
+        assertFalse(controller.contains("filterRows"), controller);
     }
 
     @Test

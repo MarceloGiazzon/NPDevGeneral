@@ -1206,9 +1206,10 @@
     return concept.endpointBase + "?" + params.toString();
   }
 
-  // The list endpoint answers a free-text `filter` over at most ConceptQuery.MAX_LIMIT rows and says so in its response
-  // headers (X-List-Truncated: "true" + X-List-Limit: <cap>, business-concept-crud-controller.mustache). Without reading
-  // them a match beyond the cap is silently missing from the grid and from a filtered export. -> null when the answer is
+  // The list endpoint searches every record. Only when it had to judge rows one by one (a row or field read rule) and
+  // stopped at its ceiling (ConceptQuery.MAX_CALLER_SCAN_ROWS) does it say so in its response headers
+  // (X-List-Truncated: "true" + X-List-Limit: <cap>, business-concept-crud-controller.mustache). Without reading them a
+  // match beyond the ceiling is silently missing from the grid and from a filtered export. -> null when the answer is
   // complete, else { limit } (limit is null when the header is absent or not a positive number).
   function readListTruncation(response) {
     const responseHeaders = response && response.headers ? response.headers : null;

@@ -1072,6 +1072,22 @@ class BootBudgetTest(unittest.TestCase):
                     ws.default_boot(None, {"folder": Path("no-such-consumer"), "outputRoot": Path("no-such-out"), "packs": packs}, {})
         self.assertEqual(seen, [("generate", 300), ("generate", 900)])
 
+    def test_default_boot_generates_into_the_folder_it_then_reads(self):
+        """The build script names the folder <-BuildRoot>/<app name>; scenario.outputRoot does not move it."""
+        for root in ("Throwaway", "generated-finalapps"):
+            seen = []
+
+            def fake_run(script, args, log, deadline, label, budget=ws.BOOT_BUDGET_SECONDS):
+                seen.append(list(args))
+                raise ws.BootUnavailable("stop after the first step")
+
+            out = Path("build") / root / "packprobe-leads-1-0-0"
+            with mock.patch.object(ws, "_run_script", fake_run):
+                with self.assertRaises(ws.BootUnavailable):
+                    ws.default_boot(None, {"folder": Path("no-such-consumer"), "outputRoot": out}, {})
+            self.assertIn("-BuildRoot", seen[0], root)
+            self.assertEqual(Path(seen[0][seen[0].index("-BuildRoot") + 1]) / out.name, out)
+
     def test_the_budget_message_names_the_budget_that_ran_out(self):
         with self.assertRaises(ws.BootUnavailable) as caught:
             ws._run_script(Path("x.ps1"), [], Path(tempfile.gettempdir()) / "npdev-boot-budget.log", 0.0, "generate", 900)

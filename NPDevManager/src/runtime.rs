@@ -90,11 +90,20 @@ pub async fn resolve_jdk(major: u32) -> Result<DownloadTarget, String> {
         .user_agent("npdev-manager/0.1")
         .build()
         .map_err(|e| e.to_string())?;
-    let assets: Vec<AdoptiumAsset> = client
+    let response = client
         .get(&url)
         .send()
         .await
-        .map_err(|e| format!("Adoptium API request failed: {e}"))?
+        .map_err(|e| format!("Adoptium API request failed: {e}"))?;
+    // An outage answers with an HTML page: say so, instead of failing to parse it as JSON.
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!(
+            "The Java download service (Adoptium) answered HTTP {}. It is probably down: try again later.",
+            status.as_u16()
+        ));
+    }
+    let assets: Vec<AdoptiumAsset> = response
         .json()
         .await
         .map_err(|e| format!("Adoptium API response did not parse: {e}"))?;

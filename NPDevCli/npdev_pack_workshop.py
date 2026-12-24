@@ -354,13 +354,36 @@ _ASCII_FOR = {"‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―":
               "‘": "'", "’": "'", "“": '"', "”": '"', "…": "...", " ": " "}
 
 
+def _publish_gate_notes(path: Path, raw: str) -> list[str]:
+    """What `npdev pack push` refuses and the ladder's own static rung lets through. Warnings here, so a verdict does not
+    change; `npdev pack lint` runs the gate itself and reports them as errors. The gate is not loosened to match."""
+    import npdev_pack_push
+    import npdev_redact
+
+    notes: list[str] = []
+    size = path.stat().st_size
+    if size > npdev_pack_push.MAX_PACK_BYTES:
+        notes.append(f"pack.json - `pack push` refuses it: {size} bytes, a public part must stay under "
+                     f"{npdev_pack_push.MAX_PACK_BYTES} - split it into smaller parts")
+    # the ladder reads the text with object-valued keys renamed (_scan_text); the gate reads it as written
+    redacted, counts = npdev_redact.redact_text(raw, classes=("secret",))
+    if counts and not npdev_redact.redact_text(_scan_text(raw), classes=("secret",))[1]:
+        hit = [f"line {number}: {before.strip()[:60]}"
+               for number, (before, after) in enumerate(zip(raw.splitlines(), redacted.splitlines()), 1) if before != after]
+        notes.append(f"pack.json - `pack push` refuses it: it reads a property name as a key or password "
+                     f"({'; '.join(hit[:3])}) - rename that property")
+    return notes
+
+
 def lint_pack(path: Path) -> tuple[list[str], list[str]]:
     """Static checks for mistakes the schema validator cannot see (from the authoring guide's validate_pack.py).
     Returns (errors, warnings), each line written as where - what - how to fix."""
-    raw = path.read_bytes().decode("utf-8", "replace")
+    raw = path.read_bytes().decode("utf-8-sig", "replace")
     doc = json.loads(raw)
+    if not isinstance(doc, dict):
+        return ["pack.json - it must be one JSON object - start from `npdev pack new`"], []
     errors: list[str] = []
-    warnings: list[str] = []
+    warnings: list[str] = _publish_gate_notes(path, raw)
     first_at: dict[str, int] = {}
     count: dict[str, int] = {}
     for i, ch in enumerate(raw):
@@ -1021,7 +1044,10 @@ def default_boot(cli, consumer: dict, env: dict):
     deadline = time.monotonic() + budget
     logs = consumer["folder"] / "logs"
     out: Path = consumer["outputRoot"]
-    _run_script(_repo_root() / "scripts" / "appgen" / "Build-NpdevApp.ps1", ["-AppFolder", str(consumer["folder"])],
+    # -BuildRoot: the script takes only the app's NAME from the config and ignores scenario.outputRoot, so without it
+    # a plain pack's probe app landed in generated-finalapps while this function looked for it in Throwaway.
+    _run_script(_repo_root() / "scripts" / "appgen" / "Build-NpdevApp.ps1",
+                ["-AppFolder", str(consumer["folder"]), "-BuildRoot", str(out.parent)],
                 logs / "generate.log", deadline, "generate", budget)
     ops = out / "App" / "_ops"
     if not ops.is_dir():
@@ -1063,7 +1089,8 @@ def _default_exposure(base_url: str, app_dir: Path, users: list[dict], keys: dic
     tokens = {u["name"]: module.ApiKey(keys[u["name"]]) for u in users}
     admins = {u["name"] for u in users if str(u.get("role", "")).upper() == "ADMIN"}
     matrix, violations, warnings = module.scan(base_url, routes, system_routes, typed_routes, list(tokens), tokens, admins, {},
-                                               heuristic="warning")
+                                               heuristic="warning",
+                                               declared_concepts=module.declared_record_concepts(app_dir))
     return {"routes": len(routes), "matrix": matrix, "violations": violations, "warnings": warnings}
 
 

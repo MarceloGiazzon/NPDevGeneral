@@ -81,8 +81,9 @@ public final class GlobalSearchService {
             if (fields.isEmpty()) {
                 continue;
             }
-            ConceptQuery conceptQuery = new ConceptQuery(
-                    List.of(orOfContains(fields, text)), List.of(), 0, perConcept);
+            // A caller search, never a plain filter: a plain filter can match a value this person cannot read.
+            ConceptQuery conceptQuery = new ConceptQuery(List.of(), List.of(), 0, perConcept)
+                    .forCaller(text, fields);
             ConceptPage page;
             try {
                 page = conceptGateway.query(new ConceptQueryRequest(concept.getName(), context.tenantId(), conceptQuery), context);
@@ -122,14 +123,6 @@ public final class GlobalSearchService {
             }
         }
         return names;
-    }
-
-    private static ConceptQuery.Filter orOfContains(List<String> fields, String text) {
-        List<List<ConceptQuery.Filter>> groups = new ArrayList<>();
-        for (String field : fields) {
-            groups.add(List.of(new ConceptQuery.Filter(field, ConceptQuery.Operator.CONTAINS, text)));
-        }
-        return ConceptQuery.Filter.orGroups(groups);
     }
 
     private static Hit toHit(String concept, List<String> fields, ConceptRecord record, String text) {

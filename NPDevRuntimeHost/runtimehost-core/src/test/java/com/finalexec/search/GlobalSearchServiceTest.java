@@ -136,7 +136,7 @@ class GlobalSearchServiceTest {
     }
 
     @Test
-    void theQueryIsOneOrGroupPerSearchableFieldWithoutIdOrSensitiveFields() throws Exception {
+    void theQueryIsACallerSearchOverSearchableFieldsWithoutIdOrSensitiveFields() throws Exception {
         FakeGateway gateway = new FakeGateway(Map.of());
         GlobalSearchService service = new GlobalSearchService(() -> safeModel(), () -> gateway);
 
@@ -146,15 +146,12 @@ class GlobalSearchServiceTest {
                 .filter(r -> "Customer".equals(r.conceptName())).findFirst().orElseThrow();
         assertEquals("t1", customer.tenantId());
         assertEquals(7, customer.query().limit());
-        ConceptQuery.Filter or = customer.query().filters().get(0);
-        assertEquals(ConceptQuery.Operator.OR_GROUPS, or.operator());
-        @SuppressWarnings("unchecked")
-        List<List<ConceptQuery.Filter>> groups = (List<List<ConceptQuery.Filter>>) or.value();
-        assertEquals(List.of("email", "name"),
-                groups.stream().map(g -> g.get(0).field()).sorted().toList(),
+        // A caller search, not a plain filter: only that path refuses to match a value the caller cannot read.
+        assertTrue(customer.query().callerSearch() != null, "the search must go through the caller path");
+        assertTrue(customer.query().filters().isEmpty());
+        assertEquals("acme", customer.query().callerSearch().text());
+        assertEquals(List.of("email", "name"), customer.query().callerSearch().fields().stream().sorted().toList(),
                 "string fields only: not id, not the sensitive taxCode, not the integer age");
-        assertTrue(groups.stream().allMatch(g -> g.size() == 1
-                && g.get(0).operator() == ConceptQuery.Operator.CONTAINS && "acme".equals(g.get(0).value())));
     }
 
     @Test

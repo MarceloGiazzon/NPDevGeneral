@@ -129,6 +129,22 @@ public interface ConceptGatewaySemanticPolicy {
         return false;
     }
 
+    /**
+     * Lower-cased names of the fields {@link #filterVisibleFields} omits for EVERY caller. A caller's query
+     * ({@link ConceptQuery.CallerSearch}) never searches, filters or sorts on one.
+     */
+    default java.util.Set<String> neverReadableFields(String conceptName) {
+        return java.util.Set.of();
+    }
+
+    /**
+     * Lower-cased names of the fields {@link #filterVisibleFields} omits or keeps depending on the record and the
+     * caller. A caller's query matching on one is judged row by row.
+     */
+    default java.util.Set<String> recordDependentReadFields(String conceptName) {
+        return java.util.Set.of();
+    }
+
     /** The concept's raw {@code access.read} text, when it declares one -- what
      *  {@link DefaultConceptGateway#aggregate} pushes down via {@code AccessReadPredicate}. */
     default Optional<String> rowReadRule(String conceptName) {

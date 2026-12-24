@@ -27,9 +27,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * AGENT-1 (A6.2): links a Telegram/WhatsApp account to an app user via a short, human-typeable
  * code, and mints the short-lived JWT a chat channel uses to call the app's own REST API as the
- * linked user. All in-memory, on purpose (A1's design table): conversation memory, pending
- * confirmations and link codes are a single app instance's working state -- a restart forgetting
- * them is an acceptable trade for not adding a new persisted table.
+ * linked user. Link codes are in memory on purpose (A1's design table), like the conversation memory:
+ * a single app instance's working state that a restart may forget. A write waiting for Confirm is not --
+ * see {@link PendingActionStore}.
  */
 @Component
 public final class AgentLinkService {

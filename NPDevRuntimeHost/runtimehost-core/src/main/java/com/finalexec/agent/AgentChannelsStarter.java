@@ -13,6 +13,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.stereotype.Component;
 
+import javax.sql.DataSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
@@ -35,6 +36,7 @@ public final class AgentChannelsStarter {
     private final AgentLinkService links;
     private final AgentApiExecutor executor;
     private final ObjectProvider<ExternalAiCapabilityContract> aiProvider;
+    private final ObjectProvider<DataSource> dataSourceProvider;
     private final String telegramBotToken;
     private final String telegramApiBase;
     private final String publicBaseUrl;
@@ -56,6 +58,7 @@ public final class AgentChannelsStarter {
             AgentLinkService links,
             AgentApiExecutor executor,
             ObjectProvider<ExternalAiCapabilityContract> aiProvider,
+            ObjectProvider<DataSource> dataSourceProvider,
             @Value("${NPDEV_TELEGRAM_BOT_TOKEN:}") String telegramBotToken,
             // P8: a self-hosted Bot API server (telegram-bot-api, no 20 MB download cap) or a test fake;
             // blank = api.telegram.org. Shape: "<base>/bot" -- files are then served from "<base>/file/bot".
@@ -75,6 +78,7 @@ public final class AgentChannelsStarter {
         this.links = links;
         this.executor = executor;
         this.aiProvider = aiProvider;
+        this.dataSourceProvider = dataSourceProvider;
         this.telegramBotToken = telegramBotToken;
         this.telegramApiBase = telegramApiBase;
         this.publicBaseUrl = publicBaseUrl;
@@ -153,7 +157,8 @@ public final class AgentChannelsStarter {
                     model.getExternalAi() == null ? List.of() : model.getExternalAi().getVendors());
             conversations = new AgentConversationService(
                     modelHolder::get, ai == null ? new DenyingAi() : ai, executor, links, mapper,
-                    choice.vendor(), choice.model(), choice.effort());
+                    choice.vendor(), choice.model(), choice.effort(),
+                    new PendingActionStore(dataSourceProvider::getIfAvailable));
         }
         return conversations;
     }

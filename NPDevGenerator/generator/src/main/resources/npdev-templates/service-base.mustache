@@ -135,8 +135,7 @@ public class {{entityName}}ServiceBase {
      * truncated the tenant's table -- used by the typed REST list endpoint
      * (controller-base.mustache's {@code listBase()}) to set the {@code X-List-Truncated}/
      * {@code X-List-Limit} response headers. {@link #list()} itself keeps its historical
-     * {@code List<{{entityName}}>} signature (another caller: the generic concepts controller's
-     * free-text-filter fallback) since that one has no channel for a second return value.
+     * {@code List<{{entityName}}>} signature since it has no channel for a second return value.
      * {@code listBy*} reference finders below are a different case since RUN-28 (2026-08-25): they
      * DO have a truncation channel now ({@code ConceptListSlice}, surfaced the same way).
      */

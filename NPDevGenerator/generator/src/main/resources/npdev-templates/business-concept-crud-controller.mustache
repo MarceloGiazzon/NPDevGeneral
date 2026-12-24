@@ -16,7 +16,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -118,7 +117,7 @@ public class GeneratedConceptCrudController {
                     meta.name(), meta.label(), meta.columnName(), meta.type(),
                     meta.required(), false, false, meta.sortable(), meta.filterable(), meta.widget(), meta.enumValues()));
         }
-        return new ConceptBinding<>(merged, binding.list(), binding.getById(), binding.create(),
+        return new ConceptBinding<>(merged, binding.getById(), binding.create(),
                 binding.update(), binding.delete(), binding.page(), binding.listDeleted(), binding.restore());
     }
 
@@ -131,7 +130,7 @@ public class GeneratedConceptCrudController {
                     field.required(), field.id(), field.id(), true, true, "text", List.of()));
         }
         return ConceptBinding.of(
-                metadata, ops.list(), ops.getById(), ops.create(), ops.update(), ops.delete(), ops.page());
+                metadata, ops.getById(), ops.create(), ops.update(), ops.delete(), ops.page());
     }
 
 {{#concepts}}
@@ -165,7 +164,6 @@ public class GeneratedConceptCrudController {
 {{/fields}}
         bindings.put("{{route}}", ConceptBinding.of(
                 {{serviceVariable}}Metadata,
-                {{serviceVariable}}::listCapped,
                 {{serviceVariable}}::getById,
                 {{serviceVariable}}::create,
                 {{serviceVariable}}::update,
@@ -217,89 +215,61 @@ public class GeneratedConceptCrudController {
                 return badRequest("invalid_request",
                         "asOf is only supported for a concept declaring temporal:true: " + conceptName);
             }
-            if (filter != null && !filter.isBlank()) {
-                return badRequest("invalid_request",
-                        "asOf is not supported together with the free-text filter param -- use where= instead");
-            }
             try {
                 effectiveAsOf = java.time.LocalDate.parse(asOf.trim()).toString();
             } catch (java.time.format.DateTimeParseException exception) {
                 return badRequest("invalid_asOf", "asOf must be an ISO-8601 date (yyyy-MM-dd): " + asOf);
             }
-        } else if (binding.metadata().temporal() && (filter == null || filter.isBlank())) {
-            // Only defaulted when the pushdown branch below is actually the one that will run --
-            // the legacy free-text-filter branch applies no asOf filtering at all (see its own
-            // "not supported together with filter" rejection above), so defaulting here too would
-            // report an asOf in the response that was never actually applied.
+        } else if (binding.metadata().temporal()) {
             effectiveAsOf = java.time.LocalDate.now().toString();
         } else {
             effectiveAsOf = null;
         }
 
-        // LNCH-5: the free-text 'filter' param is an OR-across-every-filterable-field substring
-        // search, which the single-field AND-combined ConceptQuery contract can't express -- so it
-        // stays on the legacy fetch-then-in-memory-filter path below. Every OTHER request shape
-        // (no filter; only structured 'where' clauses, which ARE single-field comparisons) pushes the
-        // filter/sort/page window down to the store instead of streaming the whole table through the
-        // JVM. This is the common case: a grid with no search box open on a large concept.
-        //
-        // RUN-1 (R8a): the free-text path is now bounded (binding.list() is capped at
-        // ConceptQuery.MAX_LIMIT -- see ServiceBase#listCapped), so a search over a concept larger
-        // than the cap can miss a match beyond it. X-List-Truncated/X-List-Limit below say so rather
-        // than returning a silently incomplete search result with no signal at all.
-        if (filter == null || filter.isBlank()) {
-            WhereClausesResult parsedClauses = parseWhereClauses(binding.metadata(), where);
-            if (parsedClauses.error() != null) {
-                return badRequest("invalid_filter", parsedClauses.error());
-            }
-            List<com.npdev.kernel.concepts.ConceptQuery.Filter> queryFilters = new ArrayList<>();
-            for (WhereClause clause : parsedClauses.clauses()) {
-                queryFilters.add(new com.npdev.kernel.concepts.ConceptQuery.Filter(
-                        clause.field(), toConceptQueryOperator(clause.operator()), clause.value()));
-            }
-            if (effectiveAsOf != null) {
-                queryFilters.add(new com.npdev.kernel.concepts.ConceptQuery.Filter(
-                        "validFrom", com.npdev.kernel.concepts.ConceptQuery.Operator.LTE, effectiveAsOf));
-                queryFilters.add(new com.npdev.kernel.concepts.ConceptQuery.Filter(
-                        "validTo", com.npdev.kernel.concepts.ConceptQuery.Operator.GTE, effectiveAsOf));
-            }
-            com.npdev.kernel.concepts.ConceptQuery query = new com.npdev.kernel.concepts.ConceptQuery(
-                    queryFilters,
-                    List.of(new com.npdev.kernel.concepts.ConceptQuery.Sort(sortField, "desc".equals(safeDirection))),
-                    safePage * safeSize,
-                    safeSize
-            );
-            com.npdev.kernel.concepts.ConceptPage pushedDown = binding.page().apply(query);
-            List<Map<String, Object>> content = new ArrayList<>(pushedDown.items().size());
-            for (com.npdev.kernel.concepts.ConceptRecord record : pushedDown.items()) {
-                content.add(toRecordFromConceptRecord(binding.metadata(), record));
-            }
-            return ResponseEntity.ok(listResponse(
-                    content, safePage, safeSize, pushedDown.total(), sortField, safeDirection, filter, where, effectiveAsOf));
+        WhereClausesResult parsedClauses = parseWhereClauses(binding.metadata(), where);
+        if (parsedClauses.error() != null) {
+            return badRequest("invalid_filter", parsedClauses.error());
+        }
+        List<com.npdev.kernel.concepts.ConceptQuery.Filter> queryFilters = new ArrayList<>();
+        for (WhereClause clause : parsedClauses.clauses()) {
+            queryFilters.add(new com.npdev.kernel.concepts.ConceptQuery.Filter(
+                    clause.field(), toConceptQueryOperator(clause.operator()), clause.value()));
+        }
+        if (effectiveAsOf != null) {
+            queryFilters.add(new com.npdev.kernel.concepts.ConceptQuery.Filter(
+                    "validFrom", com.npdev.kernel.concepts.ConceptQuery.Operator.LTE, effectiveAsOf));
+            queryFilters.add(new com.npdev.kernel.concepts.ConceptQuery.Filter(
+                    "validTo", com.npdev.kernel.concepts.ConceptQuery.Operator.GTE, effectiveAsOf));
+        }
+        List<com.npdev.kernel.concepts.ConceptQuery.Sort> sorts = new ArrayList<>();
+        sorts.add(new com.npdev.kernel.concepts.ConceptQuery.Sort(sortField, "desc".equals(safeDirection)));
+        if (!sortField.equals(binding.metadata().idField())) {
+            // rows with equal sort values must keep one order across pages
+            sorts.add(com.npdev.kernel.concepts.ConceptQuery.Sort.asc(binding.metadata().idField()));
         }
 
-        com.npdev.kernel.concepts.ConceptListSlice<?> slice = binding.list().get();
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (Object record : slice.records()) {
-            rows.add(toRecord(binding.metadata(), record));
+        // Search, where= and sort run in the store over every row, never over a value this caller cannot read, and
+        // the page and total count only the rows they may read (ConceptQuery.CallerSearch).
+        com.npdev.kernel.concepts.ConceptQuery query = new com.npdev.kernel.concepts.ConceptQuery(
+                queryFilters, sorts, safePage * safeSize, safeSize
+        ).forCaller(filter, searchableFields(binding.metadata()));
+        com.npdev.kernel.concepts.ConceptPage found = binding.page().apply(query);
+        List<Map<String, Object>> content = new ArrayList<>(found.items().size());
+        for (com.npdev.kernel.concepts.ConceptRecord record : found.items()) {
+            content.add(toRecordFromConceptRecord(binding.metadata(), record));
         }
-        FilterResult filteredByWhere = applyWhere(binding.metadata(), rows, where);
-        if (filteredByWhere.error() != null) {
-            return badRequest("invalid_filter", filteredByWhere.error());
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (found.truncated()) {
+            response.header("X-List-Truncated", "true").header("X-List-Limit",
+                    String.valueOf(com.npdev.kernel.concepts.ConceptQuery.MAX_CALLER_SCAN_ROWS));
         }
-        rows = filterRows(binding.metadata(), filteredByWhere.rows(), filter);
-        rows.sort(rowComparator(sortField, safeDirection));
+        return response.body(listResponse(
+                content, safePage, safeSize, found.total(), sortField, safeDirection, filter, where, effectiveAsOf));
+    }
 
-        int total = rows.size();
-        int from = Math.min(total, safePage * safeSize);
-        int to = Math.min(total, from + safeSize);
-        List<Map<String, Object>> content = rows.subList(from, to);
-
-        return ResponseEntity.ok()
-                .header("X-List-Truncated", String.valueOf(slice.truncated()))
-                .header("X-List-Limit", String.valueOf(com.npdev.kernel.concepts.ConceptQuery.MAX_LIMIT))
-                .body(listResponse(
-                        content, safePage, safeSize, total, sortField, safeDirection, filter, where, effectiveAsOf));
+    /** The fields the free-text search box looks in: the ones the manifest marks filterable. */
+    private static List<String> searchableFields(ConceptMetadata metadata) {
+        return metadata.fields().stream().filter(FieldMetadata::filterable).map(FieldMetadata::name).toList();
     }
 
     private static Map<String, Object> listResponse(
@@ -669,72 +639,9 @@ public class GeneratedConceptCrudController {
         return "desc".equalsIgnoreCase(direction == null ? "" : direction.trim()) ? "desc" : "asc";
     }
 
-    private static List<Map<String, Object>> filterRows(
-            ConceptMetadata metadata,
-            List<Map<String, Object>> rows,
-            String filter
-    ) {
-        if (filter == null || filter.isBlank()) {
-            return rows;
-        }
-        String needle = filter.trim().toLowerCase(Locale.ROOT);
-        List<String> filterableFields = metadata.fields().stream()
-                .filter(FieldMetadata::filterable)
-                .map(FieldMetadata::name)
-                .toList();
-        if (filterableFields.isEmpty()) {
-            // A free-text search over a concept with nothing searchable used to return the whole
-            // table (every row "matched"); with no filterable field nothing can match.
-            return List.of();
-        }
-        List<Map<String, Object>> filtered = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            for (String field : filterableFields) {
-                Object value = row.get(field);
-                if (value != null && String.valueOf(value).toLowerCase(Locale.ROOT).contains(needle)) {
-                    filtered.add(row);
-                    break;
-                }
-            }
-        }
-        return filtered;
-    }
-
-
-    private static FilterResult applyWhere(
-            ConceptMetadata metadata,
-            List<Map<String, Object>> rows,
-            String where
-    ) {
-        WhereClausesResult parsedClauses = parseWhereClauses(metadata, where);
-        if (parsedClauses.error() != null) {
-            return new FilterResult(rows, parsedClauses.error());
-        }
-        List<WhereClause> clauses = parsedClauses.clauses();
-        if (clauses.isEmpty()) {
-            return new FilterResult(rows, null);
-        }
-        List<Map<String, Object>> filtered = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            boolean keep = true;
-            for (WhereClause clause : clauses) {
-                if (!matchesWhere(row.get(clause.field()), clause.operator(), clause.value())) {
-                    keep = false;
-                    break;
-                }
-            }
-            if (keep) {
-                filtered.add(row);
-            }
-        }
-        return new FilterResult(filtered, null);
-    }
-
     /**
      * Parses and validates the {@code where} DSL (field:op:value, comma/semicolon-separated) against
-     * declared field metadata -- shared by the legacy in-memory {@link #applyWhere} path and the
-     * LNCH-5 push-down path in {@link #list}, so both agree on exactly the same syntax and error
-     * messages.
+     * declared field metadata, for {@link #list}.
      */
     private static WhereClausesResult parseWhereClauses(ConceptMetadata metadata, String where) {
         List<WhereClause> clauses = new ArrayList<>();
@@ -803,75 +710,6 @@ public class GeneratedConceptCrudController {
             return null;
         }
         return new WhereClause(field, operator, value);
-    }
-
-    private static boolean matchesWhere(Object rawValue, String operator, String expected) {
-        String actual = rawValue == null ? "" : String.valueOf(rawValue);
-        return switch (operator) {
-            case "eq" -> actual.equalsIgnoreCase(expected);
-            case "ne" -> !actual.equalsIgnoreCase(expected);
-            case "contains" -> actual.toLowerCase(Locale.ROOT).contains(expected.toLowerCase(Locale.ROOT));
-            // UI-6: ordered comparison (calendar view range queries, column filters, integrators).
-            // A null value never satisfies a range operator, same as the pushdown evaluator.
-            case "gt" -> orderedMatch(rawValue, expected, "gt");
-            case "gte" -> orderedMatch(rawValue, expected, "gte");
-            case "lt" -> orderedMatch(rawValue, expected, "lt");
-            case "lte" -> orderedMatch(rawValue, expected, "lte");
-            default -> false;
-        };
-    }
-
-    /**
-     * Ordering for the range where-operators. Numbers compare numerically ('10' must sort after
-     * '9', which the string fallback of {@link #compareValues} gets wrong); everything else
-     * (ISO dates and datetimes, text) goes through compareValues' case-insensitive string
-     * compare, which is correct for ISO-8601. A null value or an unparsable number never matches.
-     */
-    private static boolean orderedMatch(Object rawValue, String expected, String operator) {
-        if (rawValue == null) {
-            return false;
-        }
-        int cmp;
-        if (rawValue instanceof Number) {
-            try {
-                cmp = new java.math.BigDecimal(String.valueOf(rawValue)).compareTo(new java.math.BigDecimal(expected));
-            } catch (NumberFormatException e) {
-                return false;
-            }
-        } else {
-            cmp = compareValues(String.valueOf(rawValue), expected);
-        }
-        return switch (operator) {
-            case "gt" -> cmp > 0;
-            case "gte" -> cmp >= 0;
-            case "lt" -> cmp < 0;
-            default -> cmp <= 0;
-        };
-    }
-
-    private static Comparator<Map<String, Object>> rowComparator(String sortField, String direction) {
-        Comparator<Map<String, Object>> comparator = (left, right) -> compareValues(left.get(sortField), right.get(sortField));
-        if ("desc".equals(direction)) {
-            comparator = comparator.reversed();
-        }
-        return comparator;
-    }
-
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private static int compareValues(Object left, Object right) {
-        if (left == null && right == null) {
-            return 0;
-        }
-        if (left == null) {
-            return 1;
-        }
-        if (right == null) {
-            return -1;
-        }
-        if (left instanceof Comparable comparable && left.getClass().isInstance(right)) {
-            return comparable.compareTo(right);
-        }
-        return String.valueOf(left).compareToIgnoreCase(String.valueOf(right));
     }
 
     private static Map<String, Object> toRecord(ConceptMetadata metadata, Object source) {
@@ -1009,9 +847,6 @@ public class GeneratedConceptCrudController {
     ) {
     }
 
-    private record FilterResult(List<Map<String, Object>> rows, String error) {
-    }
-
     private record WhereClause(String field, String operator, String value) {
     }
 
@@ -1020,10 +855,6 @@ public class GeneratedConceptCrudController {
 
     private record ConceptBinding<T>(
             ConceptMetadata metadata,
-            // RUN-1 (R8a): capped, not a plain Supplier<List<T>> -- see #list's own call site
-            // (the free-text-filter fallback) for why this generic controller needs the truncation
-            // flag too, not just the typed per-entity controller.
-            Supplier<com.npdev.kernel.concepts.ConceptListSlice<T>> list,
             Function<UUID, Optional<T>> getById,
             Function<Map<String, Object>, T> create,
             BiFunction<UUID, Map<String, Object>, Optional<T>> update,
@@ -1035,19 +866,17 @@ public class GeneratedConceptCrudController {
     ) {
         static <T> ConceptBinding<T> of(
                 ConceptMetadata metadata,
-                Supplier<com.npdev.kernel.concepts.ConceptListSlice<T>> list,
                 Function<UUID, Optional<T>> getById,
                 Function<Map<String, Object>, T> create,
                 BiFunction<UUID, Map<String, Object>, Optional<T>> update,
                 Predicate<UUID> delete,
                 Function<com.npdev.kernel.concepts.ConceptQuery, com.npdev.kernel.concepts.ConceptPage> page
         ) {
-            return new ConceptBinding<>(metadata, list, getById, create, update, delete, page, null, null);
+            return new ConceptBinding<>(metadata, getById, create, update, delete, page, null, null);
         }
 
         static <T> ConceptBinding<T> of(
                 ConceptMetadata metadata,
-                Supplier<com.npdev.kernel.concepts.ConceptListSlice<T>> list,
                 Function<UUID, Optional<T>> getById,
                 Function<Map<String, Object>, T> create,
                 BiFunction<UUID, Map<String, Object>, Optional<T>> update,
@@ -1056,7 +885,7 @@ public class GeneratedConceptCrudController {
                 Supplier<com.npdev.kernel.concepts.ConceptListSlice<T>> listDeleted,
                 Predicate<UUID> restore
         ) {
-            return new ConceptBinding<>(metadata, list, getById, create, update, delete, page, listDeleted, restore);
+            return new ConceptBinding<>(metadata, getById, create, update, delete, page, listDeleted, restore);
         }
     }
 }

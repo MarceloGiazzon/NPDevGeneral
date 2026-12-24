@@ -10164,6 +10164,45 @@ def _pack_diff_report(old_pack: Path, new_pack: Path, out: Path | None) -> dict:
         return read_json(report_target)
 
 
+def run_pack_new(args: argparse.Namespace) -> int:
+    """`npdev pack new`: see npdev_pack_author."""
+    import npdev_pack_author
+
+    try:
+        path = npdev_pack_author.create(args.pack_id, Path(args.out_dir), concept=args.concept,
+                                        description=args.description, author=args.author)
+    except npdev_pack_author.PackAuthorError as refusal:
+        raise CliError(str(refusal)) from None
+    if args.json:
+        print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "pack new", "ok": True,
+                          "pack": args.pack_id, "path": str(path)}, indent=2))
+    else:
+        print(f"Wrote {path}\nEdit it, then check it: npdev pack lint \"{path.parent}\"")
+    return 0
+
+
+def run_pack_lint(args: argparse.Namespace) -> int:
+    """`npdev pack lint`: 0 no errors, 2 errors found, 1 nothing could be checked. See npdev_pack_author."""
+    import npdev_pack_author
+
+    checkout = Path(args.npr_checkout) if args.npr_checkout else None
+    try:
+        report = npdev_pack_author.lint(sys.modules[__name__], Path(args.pack_path), npr_checkout=checkout)
+    except npdev_pack_author.PackAuthorError as refusal:
+        raise CliError(str(refusal)) from None
+    if args.json:
+        print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "pack lint", **report}, indent=2))
+    else:
+        for line in report["errors"]:
+            print(f"ERROR   {line}")
+        for line in report["warnings"]:
+            print(f"warning {line}")
+        if not report["versionChecked"]:
+            print("note    the version bump was not checked: pass --npr-checkout <your clone of the catalog>")
+        print(f"{report['pack']}: {len(report['errors'])} error(s), {len(report['warnings'])} warning(s)")
+    return 0 if report["ok"] else 2
+
+
 def run_pack_diff(args: argparse.Namespace) -> int:
     """PK-4 Stage A: see `_pack_diff_report`. Purely informational, same as the Java CLI it wraps:
     exit code is always 0 once both files were readable and diffable, whatever the classification
@@ -15643,7 +15682,7 @@ def run_host_check(args: argparse.Namespace) -> int:
             "ok": all_clear, "remote": remote, "rung": plan.get("rung"), "target": plan.get("target"),
             "changes": changes, "findings": findings, "counts": counts,
         }, indent=2))
-        return 0 if all_clear else 1
+        return 0 if all_clear else 2
 
     if remote:
         print(f"remote: {remote}")
@@ -15667,7 +15706,7 @@ def run_host_check(args: argparse.Namespace) -> int:
     elif not all_clear:
         print("Resolve the FIX rows above -- a remote check has no --fix; apply the fix locally, "
               "redeploy, then check again.")
-    return 0 if all_clear else 1
+    return 0 if all_clear else 2  # 2 = ran fine and found something (the CLI's convention); 1 = could not check
 
 
 def run_host_guide(args: argparse.Namespace) -> int:
@@ -16077,7 +16116,7 @@ def _run_host_deploy_vps(args: argparse.Namespace, app_dir: Path) -> int:
     if fixes:
         print("Resolve the FIX rows above (a fresh Let's Encrypt certificate can take a minute: "
               f"re-run `npdev host check --target https://{domain}`).")
-    return 0 if fixes == 0 else 1
+    return 0 if fixes == 0 else 2  # deployed; the check found something, the same code `host check` gives
 
 
 def _host_engine_mismatch(command: str, engine: str | None, target_id: str, requires: str, as_json: bool) -> int:
@@ -18340,6 +18379,27 @@ def build_parser() -> argparse.ArgumentParser:
                                     help="where to write catalog-index.json (default: "
                                          "<repo-dir>/catalog-index.json)")
 
+    pack_new = pack_sub.add_parser(
+        "new", help="Write a small pack.json that validates and passes `pack lint`, ready to edit."
+    )
+    pack_new.add_argument("pack_id", metavar="<packId>", help="small letters, digits and '-', for example expense-claims")
+    pack_new.add_argument("--out-dir", dest="out_dir", default=".",
+                          help="directory to write <packId>/pack.json under (default: the current directory)")
+    pack_new.add_argument("--concept", default=None, help="name of the first record type (default: from <packId>)")
+    pack_new.add_argument("--description", default=None, help="one or two English sentences saying what the part does")
+    pack_new.add_argument("--author", default=None, help="attribution (default: none)")
+    pack_new.add_argument("--json", action="store_true")
+
+    pack_lint = pack_sub.add_parser(
+        "lint",
+        help="Say what the publish gate (`pack push`) and the access lint would refuse, without touching a catalog. "
+             "Exit 0 = no errors, 2 = errors, 1 = could not check.",
+    )
+    pack_lint.add_argument("pack_path", metavar="<pack.json|folder>")
+    pack_lint.add_argument("--npr-checkout", default=None,
+                           help="your local clone of the catalog: also check the version bump against what it holds")
+    pack_lint.add_argument("--json", action="store_true")
+
     # R8.2: multi-member "export a working concept into a reusable pack" verb, replacing the
     # external one-concept PowerShell script (NPDevSamples/scripts/packs/export-concept-to-pack.ps1)
     # as the real path -- see run_pack_export's own docstring for the reference-rewriting rules.
@@ -20057,6 +20117,10 @@ def main(argv: list[str] | None = None) -> int:
             return run_pack_list(args)
         if args.command == "pack" and args.pack_command == "why":
             return run_pack_why(args)
+        if args.command == "pack" and args.pack_command == "new":
+            return run_pack_new(args)
+        if args.command == "pack" and args.pack_command == "lint":
+            return run_pack_lint(args)
         if args.command == "pack" and args.pack_command == "export":
             return run_pack_export(args)
         if args.command == "pack" and args.pack_command == "diff":

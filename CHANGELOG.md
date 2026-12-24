@@ -4,6 +4,11 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- Security: a list filter or search, and the global search, could be used to guess a value the person is not allowed to see. They now never match on such a field.
+- Fixed: the grid search looks at every record, not the first 1000, and counts only the rows you may see. Lists with a row rule return full pages and a correct total.
+- A chat write waiting for Confirm now survives a restart (new table `npdev_agent_pending_action`).
+- `npdev pack new` scaffolds a pack that passes lint; `npdev pack lint` reports what `pack push` would refuse.
+- Fixed: `pack push --dry-run` refuses a published version with changed content, `pack workshop test` boots plain packs again, and generated seed decimals stay inside their declared bounds.
 - MCP: two one-call tools, `npdev_new_app` (create an app folder) and `npdev_run` (build and start the app in a folder).
 - Generated screens declare a tab icon.
 - Security: in a sign-in app, a tenant administrator could read every account's password hash through the record list and CSV export of the identity pack's system records, and write them with a batch edit. They are now refused to everyone but the platform operator.

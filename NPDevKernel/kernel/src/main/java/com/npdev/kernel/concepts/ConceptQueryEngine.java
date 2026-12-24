@@ -23,6 +23,10 @@ public final class ConceptQueryEngine {
 
     public static ConceptPage apply(List<ConceptRecord> records, ConceptQuery query) {
         ConceptQuery effective = query == null ? ConceptQuery.firstPage() : query;
+        if (effective.callerSearch() != null) {
+            // Fail closed: evaluating the rest would return rows the search was meant to exclude.
+            throw new IllegalStateException("A caller search is resolved by the ConceptGateway, never by a store");
+        }
         List<ConceptRecord> filtered = new ArrayList<>();
         for (ConceptRecord record : records == null ? List.<ConceptRecord>of() : records) {
             if (matchesAll(record, effective.filters())) {

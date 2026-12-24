@@ -121,6 +121,16 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public java.util.Set<String> neverReadableFields(String conceptName) {
+        return current().neverReadableFields(conceptName);
+    }
+
+    @Override
+    public java.util.Set<String> recordDependentReadFields(String conceptName) {
+        return current().recordDependentReadFields(conceptName);
+    }
+
+    @Override
     public Optional<String> rowReadRule(String conceptName) {
         return current().rowReadRule(conceptName);
     }

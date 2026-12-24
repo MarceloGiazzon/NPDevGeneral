@@ -46,11 +46,13 @@ import java.util.Set;
  * grid over a 100k-row concept therefore streams one page, not the whole table.
  *
  * <p>{@code GET /api/v1/concepts/{concept}/page} accepts {@code offset}/{@code limit} (or Spring-style
- * {@code page}/{@code size}), {@code sort} + {@code direction}, and every other query parameter as an
+ * {@code page}/{@code size}), {@code sort} + {@code direction}, {@code filter} (the grid's free-text
+ * search, over the concept's string and enum fields), and every other query parameter as an
  * equality filter on that field. It returns {@code {items, total, hasMore, offset, limit}}. Tenant,
- * permission, and field-visibility enforcement are the gateway's, identical to a normal list; the
- * JDBC store rejects filter/sort fields that are not declared columns, so this is not an injection
- * surface.
+ * permission, row-rule and field-visibility enforcement are the gateway's, identical to a normal list
+ * ({@link ConceptQuery.CallerSearch}); the JDBC store rejects filter/sort fields that are not declared
+ * columns, so this is not an injection surface. {@code where} is refused here (400) rather than ignored:
+ * it belongs to {@code GET /api/concepts/{name}}.
  */
 @RestController
 @RequestMapping({"/api/v1/concepts", "/api/concepts"})
@@ -425,7 +427,7 @@ public class ConceptQueryController {
         if (conceptGateway == null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "concept gateway not configured");
         }
-        ConceptQuery query = parseConceptQuery(request.getParameterMap());
+        ConceptQuery query = callerQuery(concept, request.getParameterMap());
         ExecutionContext context = authorized(request, concept, "LIST");
         try {
             ConceptPage result = conceptGateway.query(new ConceptQueryRequest(concept, context.tenantId(), query), context);
@@ -442,6 +444,9 @@ public class ConceptQueryController {
             response.put("hasMore", result.hasMore());
             response.put("offset", query.offset());
             response.put("limit", query.limit());
+            if (result.truncated()) {
+                response.put("truncated", true);
+            }
             return response;
         } catch (IllegalArgumentException ex) {
             // Unknown concept or a filter/sort on a field the concept does not declare.
@@ -449,17 +454,51 @@ public class ConceptQueryController {
         }
     }
 
+    /**
+     * {@link #parseConceptQuery} as this caller's own list request: the {@code filter} text searched over the
+     * concept's string and enum fields (the ones the generated grid marks filterable), values they cannot read
+     * never matched, and the window counted over the rows they may read.
+     */
+    private ConceptQuery callerQuery(String concept, Map<String, String[]> params) {
+        String where = firstParam(params, "where");
+        if (where != null && !where.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "where is not supported on this route; use GET /api/concepts/{name}");
+        }
+        String filter = firstParam(params, "filter");
+        List<String> searchFields = filter == null || filter.isBlank() ? List.of() : searchableFields(concept);
+        return parseConceptQuery(params).forCaller(filter, searchFields);
+    }
+
+    private List<String> searchableFields(String concept) {
+        CompiledConcept compiled = modelHolder == null || modelHolder.get() == null
+                ? null
+                : ReferenceLabelSpec.persistedConceptsByName(modelHolder.get()).get(concept);
+        if (compiled == null) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>();
+        for (CompiledField field : compiled.getFields()) {
+            String type = field.getDslType() == null || field.getDslType().isBlank()
+                    ? "string" : field.getDslType().trim().toLowerCase(Locale.ROOT);
+            if ("string".equals(type) || "enum".equals(type)) {
+                names.add(field.getName());
+            }
+        }
+        return names;
+    }
+
     private static final int EXPORT_PAGE_SIZE = ConceptQuery.MAX_LIMIT;
 
     /**
-     * LNCH-10 slice 1: exports the concept's current filtered/sorted view as CSV -- same
-     * {@code filter}/{@code sort}/{@code where}-shaped query params {@link #page} accepts (parsed
-     * through the identical {@link #parseConceptQuery}), so "what the grid shows" and "what
-     * exports" are provably the same query. Streams page-by-page through {@link ConceptGateway
-     * #query} (bounded at {@link ConceptQuery#MAX_LIMIT} rows in memory at any one time, flushed
-     * to the response after each page) rather than materializing the whole result set, so a
-     * 100k-row concept exports without holding more than one page in the JVM at once -- the same
-     * lesson LNCH-5's grid pagination already established for this store contract.
+     * LNCH-10 slice 1: exports the concept's current filtered/sorted view as CSV -- the same
+     * {@code filter}/{@code sort}/equality query params {@link #page} accepts (parsed through the
+     * identical {@link #callerQuery}), so both routes answer the same query. Streams page-by-page
+     * through {@link ConceptGateway#query} (bounded at {@link ConceptQuery#MAX_LIMIT} rows in memory
+     * at any one time, flushed to the response after each page) rather than materializing the whole
+     * result set, so a 100k-row concept exports without holding more than one page in the JVM at
+     * once. An export that stops at {@link ConceptQuery#MAX_CALLER_SCAN_ROWS} says so with
+     * {@code X-List-Truncated: true}.
      *
      * <p>The first page is fetched (and any unknown-concept/field error surfaced as a normal 400)
      * before any response header is written, so a bad request never produces a half-written CSV
@@ -474,10 +513,10 @@ public class ConceptQueryController {
         if (conceptGateway == null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "concept gateway not configured");
         }
-        ConceptQuery baseQuery = parseConceptQuery(request.getParameterMap());
+        ConceptQuery baseQuery = callerQuery(concept, request.getParameterMap());
         ExecutionContext context = authorized(request, concept, "LIST");   // before any header or row leaves
 
-        ConceptQuery firstPageQuery = new ConceptQuery(baseQuery.filters(), baseQuery.sorts(), 0, EXPORT_PAGE_SIZE);
+        ConceptQuery firstPageQuery = baseQuery.window(0, EXPORT_PAGE_SIZE);
         ConceptPage firstPage;
         try {
             firstPage = conceptGateway.query(new ConceptQueryRequest(concept, context.tenantId(), firstPageQuery), context);
@@ -487,6 +526,9 @@ public class ConceptQueryController {
 
         response.setContentType("text/csv;charset=UTF-8");
         response.setHeader("Content-Disposition", "attachment; filename=\"" + csvFilename(concept) + "\"");
+        if (firstPage.truncated()) {
+            response.setHeader("X-List-Truncated", "true");
+        }
         PrintWriter writer = response.getWriter();
 
         List<String> columns = resolveColumns(firstPage.items());
@@ -503,7 +545,7 @@ public class ConceptQueryController {
             if (!page.hasMore() || page.items().isEmpty()) {
                 break;
             }
-            ConceptQuery nextPageQuery = new ConceptQuery(baseQuery.filters(), baseQuery.sorts(), offset, EXPORT_PAGE_SIZE);
+            ConceptQuery nextPageQuery = baseQuery.window(offset, EXPORT_PAGE_SIZE);
             page = conceptGateway.query(new ConceptQueryRequest(concept, context.tenantId(), nextPageQuery), context);
         }
     }

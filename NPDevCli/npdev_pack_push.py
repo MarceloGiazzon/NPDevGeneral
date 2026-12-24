@@ -78,6 +78,25 @@ def check_pack(cli, pack_dir: Path, checkout: Path, work: Path, validate) -> tup
     return pack, previous, problems, report
 
 
+def immutable_problem(cli, pack_dir: Path, checkout: Path, pack: dict) -> str | None:
+    """The refusal `_push_pack_to_catalog` would raise for a version the clone already holds with other content, said early:
+    check_pack compares versions only when they differ, so without this a --dry-run passes what the push then refuses."""
+    published = checkout / "packs" / str(pack.get("pack")) / "pack.json"
+    if not published.is_file():
+        return None
+    try:
+        existing = json.loads(published.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(existing, dict) or existing.get("version") != pack.get("version"):
+        return None
+    mine = cli._pack_content_digest({"pack.json": (pack_dir / "pack.json").read_bytes()})  # noqa: SLF001 -- the writer's own rule
+    if cli._pack_content_digest_of_dir(published.parent) == mine:  # noqa: SLF001
+        return None
+    return (f"Version {pack.get('version')} of this part is already in the catalog with different content. A published version "
+            f"cannot change: raise \"version\" and try again.")
+
+
 PUBLIC_PT = "Qualquer pessoa na internet poderá ver e usar esta parte."
 
 
@@ -114,6 +133,9 @@ def push(cli, *, pack_dir, npr_checkout, dry_run=False, confirm_public=None, rem
         pack, previous, problems, report = check_pack(cli, pack_dir, checkout, Path(tmp), validate)
         if pack is None or problems:
             return _fail(problems, error="checks-failed")
+        refusal = immutable_problem(cli, pack_dir, checkout, pack)
+        if refusal:
+            return _fail([refusal], error="immutable-version")
         summary = summary_of(pack, previous, report, checkout, language)
     pack_id, version = pack["pack"], pack["version"]
     needed = f"{pack_id}@{version}"

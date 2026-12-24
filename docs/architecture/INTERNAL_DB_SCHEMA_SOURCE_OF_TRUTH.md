@@ -67,6 +67,7 @@ Java dbschema definitions
 The current actual Java dbschema registry must cover only the current implemented internal/system tables:
 
 ```text
+npdev_agent_pending_action
 npdev_api_credential
 npdev_audit_log
 npdev_circuit_breaker

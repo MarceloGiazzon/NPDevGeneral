@@ -889,12 +889,17 @@ class DialectConformanceTierATest {
         // A literal search term that itself contains LIKE's own metacharacters must be matched
         // LITERALLY -- a user searching for "50%_off" must not have that '%'/'_' interpreted as a
         // wildcard by the engine once the pattern is bound.
-        assertEquals("%50\\%\\_off%", dialect.containsPattern("50%_off"), dialect.name());
-        assertEquals("50\\%\\_off%", dialect.startsWithPattern("50%_off"), dialect.name());
+        assertEquals("%50!%!_off%", dialect.containsPattern("50%_off"), dialect.name());
+        assertEquals("50!%!_off%", dialect.startsWithPattern("50%_off"), dialect.name());
         // The engine's own escape character, if it ever appeared in a user term, must itself be
-        // escaped FIRST -- otherwise a term containing a literal backslash could re-arm one of the
+        // escaped FIRST -- otherwise a term containing a literal '!' could re-arm one of the
         // '%'/'_' escapes that follows it.
-        assertEquals("%a\\\\b%", dialect.containsPattern("a\\b"), dialect.name());
+        assertEquals("%a!!b%", dialect.containsPattern("a!b"), dialect.name());
+        // A backslash is an ordinary character.
+        assertEquals("%a\\b%", dialect.containsPattern("a\\b"), dialect.name());
+        // '[' opens a character class on SQL Server only.
+        assertEquals("sqlserver".equals(dialect.name()) ? "%![a]%" : "%[a]%", dialect.containsPattern("[a]"),
+                dialect.name());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -912,9 +917,9 @@ class DialectConformanceTierATest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("dialects")
-    @DisplayName("R4.3: likeEscapeClause is the literal ESCAPE '\\' fragment every engine accepts identically")
+    @DisplayName("R4.3: likeEscapeClause is the literal ESCAPE '!' fragment every engine reads identically")
     void likeEscapeClauseIsUniform(SqlDialect dialect) {
-        assertEquals("ESCAPE '\\'", dialect.likeEscapeClause(), dialect.name());
+        assertEquals("ESCAPE '!'", dialect.likeEscapeClause(), dialect.name());
     }
 
     @ParameterizedTest(name = "{0}")

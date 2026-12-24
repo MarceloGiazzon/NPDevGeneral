@@ -1794,7 +1794,7 @@ pub async fn run_host_check(
         args.push("--target".to_string());
         args.push(url.to_string());
     }
-    // `host check` exits 1 when findings need fixing, and `host deploy` exits 1 on ENGINE_MISMATCH
+    // `host check` exits 2 when findings need fixing, and `host deploy` exits 1 on ENGINE_MISMATCH
     // (see run_host_deploy below). Both are STATES this screen renders, not transport failures --
     // run_json/parse_single_json already parse stdout regardless of exit code, so no exit-code
     // check belongs here.

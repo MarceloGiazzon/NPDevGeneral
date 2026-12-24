@@ -88,6 +88,13 @@ public final class SqlServerDialect implements SqlDialect {
     public String caseInsensitiveTextExpression(String expression) {
         return "LOWER(CAST(" + expression + " AS NVARCHAR(MAX)))";
     }
+
+    /** T-SQL's {@code LIKE} has a third wildcard: {@code [} opens a character class. */
+    @Override
+    public String likeWildcardEscape(String term) {
+        return SqlDialect.super.likeWildcardEscape(term).replace("[", "![");
+    }
+
     @Override
     public String name() {
         return "sqlserver";

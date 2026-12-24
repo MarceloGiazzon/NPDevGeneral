@@ -155,14 +155,17 @@ assuming.
 
 ### List reads are capped, and say so
 
-`GET /api/{route}` (direct CRUD's plain list endpoint) and `GET /api/concepts/{route}`'s
-free-text-search fallback both cap at `ConceptQuery.MAX_LIMIT` (1000 rows) instead of returning an
-entire tenant table (RUN-1/R8a). Every response from either carries:
+`GET /api/{route}` (direct CRUD's plain list endpoint) caps at `ConceptQuery.MAX_LIMIT` (1000 rows)
+instead of returning an entire tenant table (RUN-1/R8a). `GET /api/concepts/{route}?page=&size=&filter=`
+pages, searches and sorts in the store over every row and counts only the rows the caller may read; it
+is cut short only when a concept with a row or field read rule holds more than
+`ConceptQuery.MAX_CALLER_SCAN_ROWS` (100,000) matching rows. The plain list endpoint sends these headers
+on every response; the paged one and the CSV export send them only when cut (the export sends the first only):
 
 | Header | Meaning |
 |---|---|
 | `X-List-Truncated` | `"true"` if more rows existed than this response carries; `"false"` if this response is the complete list. |
-| `X-List-Limit` | The cap that was applied (currently always `1000`). |
+| `X-List-Limit` | The cap that was applied: `1000` on the plain list, `100000` on the paged one. |
 
 A caller that sees `X-List-Truncated: true` should switch to `GET /api/concepts/{route}?page=&size=`
 (pushed-down SQL `LIMIT`/`OFFSET`, no cap on total rows reachable via paging) rather than assume the

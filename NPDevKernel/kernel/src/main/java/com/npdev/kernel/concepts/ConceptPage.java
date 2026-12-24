@@ -8,13 +8,20 @@ import java.util.List;
  * grid can render a pager; {@code hasMore} is true when rows beyond this window remain. Adapters that
  * push the window to SQL compute {@code total} with a matching {@code COUNT(*)} rather than by
  * materializing every row.
+ *
+ * <p>{@code truncated} is true only when the answer is known to be incomplete: a caller's query judged row by row
+ * stopped at {@link ConceptQuery#MAX_CALLER_SCAN_ROWS}, so {@code total} counts only the rows it reached.
  */
-public record ConceptPage(List<ConceptRecord> items, long total, boolean hasMore) {
+public record ConceptPage(List<ConceptRecord> items, long total, boolean hasMore, boolean truncated) {
     public ConceptPage {
         items = items == null ? List.of() : List.copyOf(items);
         if (total < 0) {
             total = items.size();
         }
+    }
+
+    public ConceptPage(List<ConceptRecord> items, long total, boolean hasMore) {
+        this(items, total, hasMore, false);
     }
 
     public static ConceptPage of(List<ConceptRecord> items, long total, int offset) {

@@ -6,6 +6,18 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-24 - list search and filters run in the store, over every row
+
+`GET /api/concepts/{concept}/page` and `/export.csv` honour `filter` and reject `where` (400); they ignored both before, and a filter on a related record's field is rejected. A filter or search on a field the caller can never read matches nothing. `ConceptQuery` and `ConceptPage` gained a record component (old constructors kept), and `SqlDialect` LIKE patterns escape with `!`, not backslash.
+
+## 2026-12-24 - `npdev host check` exits 2 when it finds something
+
+It exited 1 (so did the remote check after `npdev host deploy --ssh`); 1 now means it could not check.
+
+## 2026-12-24 - a seed decimal range with no value at the field's scale is refused
+
+`$gen:decimal-range` used to round out of the declared bounds instead.
+
 ## 2026-12-24 - support endpoints show only the caller's tenant
 
 `GET /api/support/issues`, `/traces`, `/blocked-states`, the `/diagnostics` counts and the `business-persistence-evidence` row counts cover only the caller's tenant unless `SUPERUSER`. `jdbcUrl` is returned only to `SUPERUSER`, without parameters or user.

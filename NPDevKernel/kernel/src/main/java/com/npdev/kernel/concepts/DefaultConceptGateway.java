@@ -261,6 +261,15 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 ruleProfilesForRead(effectiveContext)
         );
 
+        // A person's own list request (the generated grid, its export, /page): see CallerQueryExecutor.
+        if (request.query().callerSearch() != null) {
+            ConceptPage result = new CallerQueryExecutor(store, semanticPolicy)
+                    .run(tenantId, request.conceptName(), request.query(), requestContext);
+            audit(effectiveContext, "CONCEPT_LIST", request.conceptName(), "*", "SUCCESS", "allowed", tenantId);
+            trace(requestContext, "SUCCESS", "allowed", decision);
+            return result;
+        }
+
         // Push the filter/sort/page window down to the store (SQL LIMIT/OFFSET on JDBC), then apply
         // per-record field visibility to the returned page only -- never materialize the whole table.
         ConceptPage page = store.query(tenantId, request.conceptName(), request.query());

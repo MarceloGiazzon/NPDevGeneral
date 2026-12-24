@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * mechanism the generated app's picker dialog already sends server-side as a {@code where} query
  * param ({@code business-ui-app.mustache}'s {@code loadPickerRows}) and the generated CRUD controller
  * already enforces against real rows ({@code business-concept-crud-controller.mustache}'s
- * {@code applyWhere}/{@code parseWhereClauses}) -- proven end to end at the generation layer here;
+ * {@code parseWhereClauses}) -- proven end to end at the generation layer here;
  * the enforcement itself is unchanged, proven code this fix deliberately does not touch.
  *
  * <p>BOUNDARY_LIFT_PLAN_2026-09-02.md Wave 4 package 4.3 (B16) Step 1: {@code

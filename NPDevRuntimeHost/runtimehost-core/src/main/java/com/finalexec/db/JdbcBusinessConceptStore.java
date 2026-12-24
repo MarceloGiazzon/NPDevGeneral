@@ -436,6 +436,10 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
     public ConceptPage query(String tenantId, String conceptName, ConceptQuery query) {
         ConceptShape shape = shape(conceptName);
         ConceptQuery effective = query == null ? ConceptQuery.firstPage() : query;
+        if (effective.callerSearch() != null) {
+            // Fail closed: rendering the rest would return rows the search was meant to exclude.
+            throw new IllegalStateException("A caller search is resolved by the ConceptGateway, never by a store");
+        }
         String baseAlias = "npdev_base";
 
         Map<String, JoinPlan> joinsByChainKey = new LinkedHashMap<>();
@@ -792,9 +796,15 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             return " ORDER BY " + baseAlias + "." + sqlId(shape.idColumn());
         }
         List<String> terms = new ArrayList<>();
+        boolean byId = false;
         for (ConceptQuery.Sort sort : sorts) {
             String column = requireColumn(shape, sort.field());
+            byId = byId || column.equalsIgnoreCase(shape.idColumn());
             terms.add(baseAlias + "." + sqlId(column) + (sort.descending() ? " DESC" : " ASC"));
+        }
+        if (!byId) {
+            // Rows that tie on the sort fall back to the primary key, so consecutive windows never repeat or skip one.
+            terms.add(baseAlias + "." + sqlId(shape.idColumn()) + " ASC");
         }
         return " ORDER BY " + String.join(", ", terms);
     }

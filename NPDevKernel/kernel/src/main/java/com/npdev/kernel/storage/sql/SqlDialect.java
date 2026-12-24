@@ -828,7 +828,7 @@ public interface SqlDialect {
      * R4.3 (Roadmap Wave 1): the escaping/binding primitives a `contains`/`startsWith`/`in`
      * predicate needs to render correctly on every engine WITHOUT string-concatenating a caller's
      * value into SQL text. Every method here is a default, uniform across engines -- the same shape
-     * as #nullsFirstAscending/#trimmedText above, and for the same reason: `LIKE ... ESCAPE '\'` and
+     * as #nullsFirstAscending/#trimmedText above, and for the same reason: `LIKE ... ESCAPE '!'` and
      * `IN (?, ?, ...)` are plain ANSI SQL every engine this platform supports has always accepted
      * identically, so there is no per-engine fact to encode. What VARIES per engine (whether LOWER()
      * accepts a non-text column outright, as Postgres refuses and H2 silently coerces -- see
@@ -887,17 +887,17 @@ public interface SqlDialect {
         if (term == null) {
             return "";
         }
-        return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return term.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     /**
      * The {@code ESCAPE} clause fragment to append after a {@code LIKE ?} predicate whose bound
-     * parameter came from {@link #containsPattern}/{@link #startsWithPattern} -- {@code ESCAPE '\'},
-     * identical on every engine this platform supports (Postgres, H2, MySQL and SQL Server all
-     * accept a backslash escape character in a {@code LIKE} predicate with no syntax difference).
+     * parameter came from {@link #containsPattern}/{@link #startsWithPattern} -- {@code ESCAPE '!'}.
+     * Not a backslash: MySQL reads {@code '\'} as an unterminated string literal (backslash escapes
+     * there), while {@code !} means the same in the SQL text of every engine here.
      */
     default String likeEscapeClause() {
-        return "ESCAPE '\\'";
+        return "ESCAPE '!'";
     }
 
     /**
