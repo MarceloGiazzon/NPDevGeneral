@@ -781,6 +781,7 @@ h1 { font-size: 26px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.01em;
   cursor: pointer; display: inline-block; word-break: break-all;
   background: none; border: 0; padding: 0; text-align: left; }
 .stage-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+.stage, .seam { overflow-wrap: anywhere; }
 .m-file:hover { text-decoration: underline; }
 .m-file.copied { color: var(--script); }
 .connector { display: flex; align-items: center; gap: 10px; padding: 4px 0 4px 17px; }
