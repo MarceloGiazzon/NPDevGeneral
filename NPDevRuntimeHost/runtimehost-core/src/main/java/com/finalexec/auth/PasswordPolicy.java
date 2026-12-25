@@ -5,7 +5,7 @@ import java.util.Set;
 
 /**
  * SEC-3: the ONE password rule every path that hashes a new password applies -- create-user,
- * bootstrap-admin, change-password, password-reset confirm, ControlPanel admin reset, and (SEC-5)
+ * change-password, password-reset confirm, ControlPanel admin user and admin reset, and (SEC-5)
  * invitation accept / (SEC-9) self-signup. NIST SP 800-63B shape: a minimum length, a hard maximum
  * (bounds PBKDF2 work per request), a small block-list of the most common passwords, and "not equal
  * to the username". Deliberately NO composition rules (upper/digit/symbol).

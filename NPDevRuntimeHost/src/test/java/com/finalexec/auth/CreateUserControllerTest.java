@@ -43,7 +43,7 @@ import static org.mockito.Mockito.when;
 /**
  * QUAL-41/EXT-10: targeted first-run coverage for {@link CreateUserController}, the ADMIN-gated
  * "mint another login in my own tenant" path exercised the moment a real user (not just the
- * anonymous {@link BootstrapAdminController} bootstrap) needs a second account. REG-177's own
+ * first administrator) needs a second account. REG-177's own
  * regression -- an eagerly-{@code resolve()}d {@code IdentityPackTableNames} crashing Spring bean
  * construction for any app that sets {@code npdev.auth.mode=jwt} without composing the identity
  * pack -- landed in exactly this class's constructor shape before being fixed to the graceful,

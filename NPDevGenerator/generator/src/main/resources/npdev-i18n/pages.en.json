@@ -4,6 +4,7 @@
   "pages.login.username": "Username",
   "pages.login.password": "Password",
   "pages.login.forgotPassword": "Forgot password?",
+  "pages.login.firstAccount": "New app with no accounts yet? Its owner creates the first one in the Control Panel.",
   "pages.login.mfaNote": "Enter the 6-digit code from your authenticator app.",
   "pages.login.mfaLabel": "Authentication code",
   "pages.login.verify": "Verify",

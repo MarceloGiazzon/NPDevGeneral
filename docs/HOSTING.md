@@ -154,6 +154,20 @@ why. Environment variable names strip the hyphen from their property name; the c
 spelling the generated files use is the hyphen-stripped one (`npdev.auth.api-keys` → `NPDEV_AUTH_APIKEYS`); plain `@Value` reads
 also resolve the underscore spelling for this property (`NPDEV_AUTH_API_KEYS`), see `docs/CONFIGURATION.md`.
 
+**The sign-in mode is the app's own.** A plan's `authMode` is what the app was configured with (`auth.mode` in its
+`config.json`); to change it, change it there and generate the app again. The same mode is the
+default in the generated `docker-compose.yml` and `.env.example`, and it decides what `requiredEnv` asks for:
+
+- `apikey` — `NPDEV_AUTH_APIKEYS`, `source: you`. Nothing ships a key: `.env.example` leaves the line empty and
+  Compose refuses to start until you set one. The app refuses a `change-me` key and, under the `prod` profile, a key
+  shorter than 24 characters. Make one with `openssl rand -hex 32` (or `npdev host keys --new --app <dir>`) and write
+  it as `<key>=tenant:actor:ROLE`.
+- `jwt` (accounts with a password) — no API key. `NPDEV_AUTH_JWT_ISSUER`, `NPDEV_AUTH_JWT_AUDIENCE`,
+  `NPDEV_AUTH_JWT_PUBLICKEYPATH` and `NPDEV_AUTH_JWT_PRIVATEKEYPATH` come already filled (`source: npdev`). The app
+  makes its own signing pair on the first start under `/app/data/jwt`; in Compose that is a named volume, so restarts
+  and redeploys keep people signed in. On a target with no persistent disk, every restart makes a new pair and signs
+  everyone out.
+
 **How many proxies are in front.** The login, signup and password-reset throttles take the client address from
 `X-Forwarded-For`. The default trusts one proxy (the shipped Caddy setup) and reads the right-most entry. If your
 host puts two or more proxies in front, everybody shares one address and a few dozen failed logins lock out all
@@ -193,7 +207,7 @@ remote checks against `https://<domain>` and prints them like `npdev host check 
 
 What it does for you on the server, and what it leaves alone:
 
-- **The server's `.env` is made once and never overwritten.** It gets a random API key, a random database
+- **The server's `.env` is made once and never overwritten.** It gets a random API key (an API-key app), a random database
   password and a random `NPDEV_AUTH_MFA_SECRET_KEY` (the key that encrypts authenticator-app secrets at rest;
   see `docs/CONFIGURATION.md`). A server whose `.env` is older and has no such key gets one added on the next
   deploy, made on the server and never printed or sent over the connection. Once there it is never replaced:
@@ -274,7 +288,7 @@ whatever it finds replaces this text.
 Oracle reclaims an Always Free instance it considers idle (see the `vps` target's caveats in
 `scripts/policy/hosting-targets.json`): a real app that gets visitors is not idle, an empty one may be.
 
-The server's `.env` is created **once**, with a random API key (`NPDEV_AUTH_APIKEYS`) and database
+The server's `.env` is created **once**, with a random API key (`NPDEV_AUTH_APIKEYS`, an API-key app) and database
 password, plus `NPDEV_PUBLIC_HOST`/`NPDEV_ACME_EMAIL` when given. A copy is saved locally at
 `<app>/secrets/deploy-<user@host>.env` (the command prints that path, never the values). Later
 deploys never overwrite the server's `.env`: it holds the password the database volume was initialised

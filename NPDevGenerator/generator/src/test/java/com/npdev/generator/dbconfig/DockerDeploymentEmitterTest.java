@@ -1,5 +1,7 @@
 package com.npdev.generator.dbconfig;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -429,6 +431,122 @@ class DockerDeploymentEmitterTest {
     private static Path emitAndReadEnvExample(Path appRoot, GeneratedDatabasePlan plan) throws Exception {
         new DockerDeploymentEmitter().emit(null, appRoot, plan);
         return appRoot.resolve(".env.example");
+    }
+
+    /** The server-engine and the standalone flavour: they are two templates, so every sign-in rule is checked on both. */
+    private static final String[] BOTH_FLAVOURS = {"Postgres", "H2Local"};
+
+    private static final String COMPOSE = "docker-compose.yml";
+    private static final String ENV_EXAMPLE = ".env.example";
+
+    private static JsonNode config(String authMode) throws Exception {
+        return authMode == null ? null
+                : new ObjectMapper().readTree("{\"defaults\":{\"auth.mode\":\"" + authMode + "\"}}");
+    }
+
+    private static String emitted(Path directory, String engine, JsonNode config, String file) throws Exception {
+        Files.createDirectories(directory);
+        Path appRoot = directory.resolve("app");
+        new DockerDeploymentEmitter().emit(config, appRoot, loadPlan(directory, engine, 5432));
+        return Files.readString(appRoot.resolve(file)).replace("\r\n", "\n");
+    }
+
+    @Test
+    void envExampleShipsNoUsableApiKeyAndSaysHowToMakeOne(@TempDir Path tempDir) throws Exception {
+        for (String engine : BOTH_FLAVOURS) {
+            String example = emitted(tempDir.resolve(engine), engine, null, ENV_EXAMPLE);
+
+            // Copying the file to .env unchanged must not give anybody a working key.
+            example.lines().filter(line -> !line.strip().startsWith("#"))
+                    .filter(line -> line.matches("\\s*(export\\s+)?NPDEV_AUTH_API_?KEYS\\s*=.*"))
+                    .forEach(line -> assertEquals("", line.substring(line.indexOf('=') + 1).strip(),
+                            engine + ": a shipped API key is a key everybody knows: " + line));
+            assertTrue(example.lines().anyMatch("NPDEV_AUTH_APIKEYS="::equals),
+                    engine + ": the empty line to fill in must be there:\n" + example);
+            assertTrue(example.contains("npdev host keys --new"), engine + ": how to make a key:\n" + example);
+            assertTrue(example.contains("openssl rand -hex 32"), engine + ": how to make a key without npdev");
+
+            // ...and compose refuses to start while it is still empty.
+            String compose = emitted(tempDir.resolve(engine + "-compose"), engine, null, COMPOSE);
+            assertTrue(compose.contains("NPDEV_AUTH_APIKEYS: ${NPDEV_AUTH_APIKEYS:?"), engine + ":\n" + compose);
+        }
+    }
+
+    @Test
+    void composeAndEnvExampleUseTheSignInModeTheAppWasConfiguredWith(@TempDir Path tempDir) throws Exception {
+        // config.json defaults.auth.mode -> the mode both deployment files must say (null = no config at all)
+        String[][] cases = {{null, "apikey"}, {"apiKey", "apikey"}, {"jwt", "jwt"}, {"JWT", "jwt"}};
+        for (String engine : BOTH_FLAVOURS) {
+            for (String[] c : cases) {
+                Path directory = tempDir.resolve(engine + "-" + c[0] + "-" + c[1]);
+                String compose = emitted(directory, engine, config(c[0]), COMPOSE);
+                String example = Files.readString(directory.resolve("app").resolve(ENV_EXAMPLE)).replace("\r\n", "\n");
+
+                assertTrue(compose.contains("NPDEV_AUTH_MODE: ${NPDEV_AUTH_MODE:-" + c[1] + "}\n"),
+                        engine + " configured " + c[0] + ":\n" + compose);
+                assertEquals(List.of("NPDEV_AUTH_MODE=" + c[1]),
+                        example.lines().filter(line -> line.startsWith("NPDEV_AUTH_MODE=")).toList(),
+                        engine + " configured " + c[0] + ":\n" + example);
+            }
+        }
+    }
+
+    @Test
+    void aJwtAppStartsWithWorkingSignInDefaultsAndNeedsNoApiKey(@TempDir Path tempDir) throws Exception {
+        for (String engine : BOTH_FLAVOURS) {
+            Path directory = tempDir.resolve(engine);
+            String compose = emitted(directory, engine, config("jwt"), COMPOSE);
+
+            assertTrue(compose.contains("NPDEV_AUTH_APIKEYS: ${NPDEV_AUTH_APIKEYS:-}\n"), engine + ":\n" + compose);
+            assertTrue(compose.contains("NPDEV_AUTH_JWT_ISSUER: ${NPDEV_AUTH_JWT_ISSUER:-npdev-app}\n"), compose);
+            assertTrue(compose.contains("NPDEV_AUTH_JWT_AUDIENCE: ${NPDEV_AUTH_JWT_AUDIENCE:-npdev-runtime}\n"), compose);
+            String publicKey = "/app/data/jwt/jwt-public.pem";
+            String privateKey = "/app/data/jwt/jwt-private-pkcs8.pem";
+            assertTrue(compose.contains("NPDEV_AUTH_JWT_PUBLICKEYPATH: ${NPDEV_AUTH_JWT_PUBLICKEYPATH:-" + publicKey
+                    + "}\n"), compose);
+            // '-' and not ':-': an empty value in .env must stay empty (an app that only verifies tokens).
+            assertTrue(compose.contains("NPDEV_AUTH_JWT_PRIVATEKEYPATH: ${NPDEV_AUTH_JWT_PRIVATEKEYPATH-" + privateKey
+                    + "}\n"), compose);
+            // The app writes the key pair on its first start, so it needs a volume the container user can write and
+            // that outlives the container: a named one, never a host folder.
+            assertTrue(Pattern.compile("(?m)^\\s*- app-data-dir:/app/data\\s*$").matcher(compose).find(), compose);
+
+            String example = Files.readString(directory.resolve("app").resolve(ENV_EXAMPLE)).replace("\r\n", "\n");
+            assertTrue(example.lines().noneMatch(line -> line.startsWith("NPDEV_AUTH_APIKEYS=")), example);
+            assertTrue(example.lines().noneMatch(line -> line.startsWith("NPDEV_AUTH_JWT_")),
+                    "an uncommented empty line would override the compose default: " + example);
+            assertTrue(example.contains("# NPDEV_AUTH_JWT_PRIVATEKEYPATH=" + privateKey + "\n"), example);
+        }
+    }
+
+    @Test
+    void anApikeyAppKeepsTheJwtSettingsEmpty(@TempDir Path tempDir) throws Exception {
+        for (String engine : BOTH_FLAVOURS) {
+            String compose = emitted(tempDir.resolve(engine), engine, config("apiKey"), COMPOSE);
+            for (String name : new String[] {"ISSUER", "AUDIENCE", "PUBLICKEYPATH", "PRIVATEKEYPATH"}) {
+                assertTrue(compose.contains("NPDEV_AUTH_JWT_" + name + ": ${NPDEV_AUTH_JWT_" + name + ":-}\n"), compose);
+            }
+        }
+    }
+
+    @Test
+    void anOlderHostDefinitionDoesNotChangeTheAppsSignInMode(@TempDir Path tempDir) throws Exception {
+        for (String engine : BOTH_FLAVOURS) {
+            Path directory = Files.createDirectories(tempDir.resolve(engine));
+            Files.writeString(directory.resolve("host.definition.json"),
+                    "{\"schemaVersion\":\"npdev-host-definition.v1\",\"rung\":1,\"authMode\":\"jwt\"}");
+
+            String compose = emitted(directory, engine, config("apiKey"), COMPOSE);
+
+            assertTrue(compose.contains("NPDEV_AUTH_MODE: ${NPDEV_AUTH_MODE:-apikey}\n"), compose);
+
+            Files.writeString(directory.resolve("host.definition.json"),
+                    "{\"schemaVersion\":\"npdev-host-definition.v1\",\"rung\":1,\"authMode\":\"apikey\"}");
+
+            compose = emitted(directory, engine, config("jwt"), COMPOSE);
+
+            assertTrue(compose.contains("NPDEV_AUTH_MODE: ${NPDEV_AUTH_MODE:-jwt}\n"), compose);
+        }
     }
 
     @Test

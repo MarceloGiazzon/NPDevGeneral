@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 public final class StartupValidator implements InitializingBean {
     private static final String CONFIG_DOC = "docs/CONFIGURATION.md";
@@ -38,6 +39,11 @@ public final class StartupValidator implements InitializingBean {
     private static final String IDENTITY_PACK_ANCHOR = "identity-pack-freshness-checked-at-boot";
     private static final String IDENTITY_USER_CONCEPT = "identity::User";
     private static final String TOKEN_VERSION_FIELD = "tokenVersion";
+    private static final String PLACEHOLDER_API_KEY_PREFIX = "change-me";
+    private static final int PROD_MIN_API_KEY_LENGTH = 24;
+    private static final String NEW_API_KEY_HINT =
+            "Make one with `openssl rand -hex 32` (or `npdev host keys --new`) and set it as "
+                    + "NPDEV_AUTH_APIKEYS=<key>=tenant:actor:ROLE.";
 
     private final RuntimeSettings settings;
     private final DataSource dataSource;
@@ -332,6 +338,30 @@ public final class StartupValidator implements InitializingBean {
             throw configError("npdev.auth.api-keys must define at least one mapping of the form "
                     + ApiKeyMappings.SHAPE + " when auth is enabled" + unparseable, AUTH_ANCHOR);
         }
+        validateApiKeyStrength(mappings.byApiKey().keySet());
+    }
+
+    /**
+     * A key that an example file shows is a key everybody knows, so {@code change-me...} is refused in every profile;
+     * under {@code prod} a key must also be too long to guess. The messages never carry the key.
+     */
+    private void validateApiKeyStrength(Set<String> apiKeys) {
+        boolean prod = isProfileActive("prod");
+        for (String apiKey : apiKeys) {
+            if (apiKey.toLowerCase(Locale.ROOT).startsWith(PLACEHOLDER_API_KEY_PREFIX)) {
+                throw configError("npdev.auth.api-keys holds the placeholder key 'change-me': anybody can know it. "
+                        + NEW_API_KEY_HINT, AUTH_ANCHOR);
+            }
+            if (prod && apiKey.length() < PROD_MIN_API_KEY_LENGTH) {
+                throw configError("npdev.auth.api-keys holds a key shorter than " + PROD_MIN_API_KEY_LENGTH
+                        + " characters, which the 'prod' profile refuses. " + NEW_API_KEY_HINT, AUTH_ANCHOR);
+            }
+        }
+    }
+
+    private boolean isProfileActive(String profile) {
+        return environment != null && Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(active -> active != null && profile.equalsIgnoreCase(active.trim()));
     }
 
     private void validateJwtSettings() {

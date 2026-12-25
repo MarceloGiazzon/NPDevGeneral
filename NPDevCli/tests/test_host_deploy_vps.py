@@ -33,7 +33,7 @@ DB_PASSWORD=change-me-to-a-real-secret
 APP_PORT=8080
 # NPDEV_PUBLIC_HOST=app.example.com
 # NPDEV_ACME_EMAIL=you@example.com
-NPDEV_AUTH_APIKEYS=change-me=prod:deploy:ADMIN
+NPDEV_AUTH_APIKEYS=
 """
 
 
@@ -114,6 +114,22 @@ class VpsModuleTest(unittest.TestCase):
             again = npdev_vps.first_env(app, public_host=None, acme_email=None)
             self.assertNotEqual(password, re.search(r"(?m)^DB_PASSWORD=(\S+)$", again).group(1))
             self.assertIn("# NPDEV_PUBLIC_HOST=app.example.com", again)
+
+    def test_first_env_keeps_the_identity_an_example_line_already_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _fake_app(Path(tmp))
+            _write(app / ".env.example", "NPDEV_AUTH_APIKEYS=old-value=acme:ops:ADMIN\n")
+            text = npdev_vps.first_env(app, public_host=None, acme_email=None)
+            self.assertRegex(text, r"(?m)^NPDEV_AUTH_APIKEYS=[0-9a-f]{64}=acme:ops:ADMIN$")
+            self.assertNotIn("old-value", text)
+
+    def test_first_env_makes_no_api_key_for_an_app_with_accounts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _fake_app(Path(tmp))
+            _write(app / ".env.example", "NPDEV_AUTH_MODE=jwt\n# NPDEV_AUTH_APIKEYS=<your key>=prod:deploy:ADMIN\n")
+            text = npdev_vps.first_env(app, public_host=None, acme_email=None)
+            self.assertNotRegex(text, r"(?m)^NPDEV_AUTH_APIKEYS=")
+            self.assertIn("NPDEV_AUTH_MODE=jwt\n", text)
 
     def test_remote_script_and_ssh_command(self) -> None:
         script = npdev_vps.remote_script("shop", ["proxy"], backup_service=True)

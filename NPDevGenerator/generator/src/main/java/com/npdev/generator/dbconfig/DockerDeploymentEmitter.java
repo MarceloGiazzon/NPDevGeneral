@@ -102,6 +102,108 @@ public final class DockerDeploymentEmitter {
                 + compose.substring(at + marker.length());
     }
 
+    /** The sign-in settings of both compose files for an app configured with API keys (see {@link AppAuthMode}). */
+    private static final String APIKEY_AUTH_ENV = """
+            NPDEV_AUTH_MODE: ${NPDEV_AUTH_MODE:-apikey}
+            # NOTE the missing underscore before KEYS: Spring Boot's relaxed env-var
+            # binding strips hyphens from the property name entirely rather than mapping
+            # them to underscores, so 'npdev.auth.api-keys' binds from NPDEV_AUTH_APIKEYS,
+            # not the more intuitive NPDEV_AUTH_API_KEYS (which would silently no-op).
+            NPDEV_AUTH_APIKEYS: ${NPDEV_AUTH_APIKEYS:?NPDEV_AUTH_APIKEYS must be set in .env}
+            # REG-9: JWT signing/verification keys, supplied by env var so no key file is
+            # baked into the image. Only consumed when NPDEV_AUTH_MODE=jwt (harmless empty
+            # in the default apikey mode), so these are optional rather than fail-fast.
+            # Same relaxed-binding hyphen-stripping as APIKEYS above: 'private-key-path'
+            # binds from NPDEV_AUTH_JWT_PRIVATEKEYPATH (no underscore before KEYPATH), NOT
+            # NPDEV_AUTH_JWT_PRIVATE_KEY_PATH (which silently no-ops). Point these at files
+            # mounted into the container (e.g. via a secrets volume), not into the image.
+            # A verify-only deployment sets only the PUBLIC key; a full issuer sets both.
+            # StartupValidator fails fast at boot if a path is set but unreadable.
+            NPDEV_AUTH_JWT_ISSUER: ${NPDEV_AUTH_JWT_ISSUER:-}
+            NPDEV_AUTH_JWT_AUDIENCE: ${NPDEV_AUTH_JWT_AUDIENCE:-}
+            NPDEV_AUTH_JWT_PUBLICKEYPATH: ${NPDEV_AUTH_JWT_PUBLICKEYPATH:-}
+            NPDEV_AUTH_JWT_PRIVATEKEYPATH: ${NPDEV_AUTH_JWT_PRIVATEKEYPATH:-}
+            """;
+
+    /**
+     * The same settings for an app configured with {@code jwt} sign-in: it starts with working defaults and needs no API
+     * key. The private key path uses {@code -} and not {@code :-}, so an empty value in .env stays empty (an app that
+     * only verifies tokens).
+     */
+    private static final String JWT_AUTH_ENV = """
+            # This app was configured with jwt sign-in (accounts with a password), so that is the default here.
+            NPDEV_AUTH_MODE: ${NPDEV_AUTH_MODE:-jwt}
+            # Not used while the mode is jwt; with NPDEV_AUTH_MODE=apikey the app refuses to start without a key.
+            # No underscore before KEYS: Spring Boot strips hyphens from 'npdev.auth.api-keys'.
+            NPDEV_AUTH_APIKEYS: ${NPDEV_AUTH_APIKEYS:-}
+            # The app signs its own sign-in tokens. With no file at these paths it makes an RSA pair on its first start,
+            # under /app/data (a named volume: kept across restarts and redeploys; removing it signs everyone out).
+            # Your own keys: put them in ./secrets and point the paths at /app/secrets/. An app that only verifies
+            # tokens sets the private key path to nothing in .env.
+            NPDEV_AUTH_JWT_ISSUER: ${NPDEV_AUTH_JWT_ISSUER:-%s}
+            NPDEV_AUTH_JWT_AUDIENCE: ${NPDEV_AUTH_JWT_AUDIENCE:-%s}
+            NPDEV_AUTH_JWT_PUBLICKEYPATH: ${NPDEV_AUTH_JWT_PUBLICKEYPATH:-%s}
+            NPDEV_AUTH_JWT_PRIVATEKEYPATH: ${NPDEV_AUTH_JWT_PRIVATEKEYPATH-%s}
+            """.formatted(AppAuthMode.JWT_ISSUER, AppAuthMode.JWT_AUDIENCE,
+            AppAuthMode.JWT_PUBLIC_KEY_PATH, AppAuthMode.JWT_PRIVATE_KEY_PATH);
+
+    /**
+     * The mode and API key lines of both {@code .env.example} files. The key line is EMPTY on purpose: a value shipped
+     * here would be a key everybody knows, in every app copied from this file.
+     */
+    private static final String APIKEY_AUTH_EXAMPLE = """
+            NPDEV_AUTH_MODE=apikey
+            # The API keys this app accepts, sent as X-Api-Key. Empty on purpose: compose refuses to start until you set
+            # one, and the app refuses a 'change-me' key and, under the prod profile, a key shorter than 24 characters.
+            # Make your own with one of:
+            #   npdev host keys --new --app <this app's folder>    (prints it; also rewrites its secrets/api-key.env)
+            #   openssl rand -hex 32
+            # and write it as <key>=tenant:actor:ROLE, for example NPDEV_AUTH_APIKEYS=<your key>=prod:deploy:ADMIN
+            # Format: key=tenant:actor:ROLE1|ROLE2;another-key=tenant:actor:ROLE
+            # NOTE: the env var name has no underscore before "APIKEYS" -- Spring Boot's relaxed
+            # binding strips hyphens from 'npdev.auth.api-keys' rather than mapping them to
+            # underscores. See the comment in docker-compose.yml if this looks like a typo.
+            NPDEV_AUTH_APIKEYS=
+            """;
+
+    private static final String JWT_AUTH_EXAMPLE = """
+            # This app signs people in with accounts (jwt): that is what it was configured with.
+            NPDEV_AUTH_MODE=jwt
+            # API keys are not used while the mode is jwt. Only if you change NPDEV_AUTH_MODE to apikey, make a key
+            # (`npdev host keys --new --app <this app's folder>` or `openssl rand -hex 32`) and set it:
+            # NPDEV_AUTH_APIKEYS=<your key>=prod:deploy:ADMIN
+            """;
+
+    /** The JWT key lines of the {@code .env.example} of an API-key app: all off. */
+    private static final String APIKEY_JWT_EXAMPLE = """
+            # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
+            # Supply keys via mounted files so nothing is baked into the image. Same relaxed-binding
+            # hyphen stripping as APIKEYS: use NPDEV_AUTH_JWT_PRIVATEKEYPATH / _PUBLICKEYPATH (no
+            # underscore before KEYPATH), NOT ..._PRIVATE_KEY_PATH (silently no-ops). A verify-only
+            # deployment sets only the PUBLIC key; a full token issuer sets both. Startup fails fast
+            # if a path is set but unreadable.
+            # NPDEV_AUTH_JWT_ISSUER=https://issuer.example.com
+            # NPDEV_AUTH_JWT_AUDIENCE=npdev-runtime
+            # NPDEV_AUTH_JWT_PUBLICKEYPATH=/run/secrets/jwt-public.pem
+            # NPDEV_AUTH_JWT_PRIVATEKEYPATH=/run/secrets/jwt-private.pem
+            """;
+
+    /** The same lines for a jwt app: the compose defaults, commented so nothing here overrides them. */
+    private static final String JWT_JWT_EXAMPLE = """
+            # Sign-in tokens (jwt). Nothing to set: with no key at these paths the app makes its own RSA signing pair on
+            # its first start, in the data volume, and keeps it across restarts and redeploys (removing that volume signs
+            # everyone out). These are the defaults:
+            # NPDEV_AUTH_JWT_ISSUER=%s
+            # NPDEV_AUTH_JWT_AUDIENCE=%s
+            # NPDEV_AUTH_JWT_PUBLICKEYPATH=%s
+            # NPDEV_AUTH_JWT_PRIVATEKEYPATH=%s
+            # Your own keys instead: put them in ./secrets, readable by the container user (chmod 644), and point the two
+            # paths at /app/secrets/<file>. An app that only checks tokens another system issues needs the public key only:
+            # set the private key path with nothing after the '='. Same hyphen stripping as APIKEYS: the name ends in
+            # PRIVATEKEYPATH, not PRIVATE_KEY_PATH (which silently does nothing).
+            """.formatted(AppAuthMode.JWT_ISSUER, AppAuthMode.JWT_AUDIENCE,
+            AppAuthMode.JWT_PUBLIC_KEY_PATH, AppAuthMode.JWT_PRIVATE_KEY_PATH);
+
     /** The commented form of {@link #APP_SETTINGS_ENV} for both {@code .env.example} files. */
     private static final String APP_SETTINGS_ENV_EXAMPLE = """
 
@@ -175,8 +277,10 @@ public final class DockerDeploymentEmitter {
         // pre-built image. The plain Dockerfile above stays the default -- building outside Docker
         // is faster and matches every other NPDev build step.
         write(root.resolve("Dockerfile.build"), dockerfileSelfBuilding(jarName, serverPort, readAppJavaVersion(root)));
-        String compose = withAppSettings(
-                serverEngine ? dockerComposeServer(appId, serverPort, profile) : dockerComposeStandalone(appId, serverPort));
+        boolean jwtSignIn = AppAuthMode.JWT.equals(AppAuthMode.of(config));
+        String compose = withAppSettings(splice(
+                serverEngine ? dockerComposeServer(appId, serverPort, profile) : dockerComposeStandalone(appId, serverPort),
+                "__AUTH_ENV__", jwtSignIn ? JWT_AUTH_ENV : APIKEY_AUTH_ENV));
         // R9.9/R9.10: both the scheduled-backup profile (server-engine apps only -- there is no
         // `database` service to back up on a standalone/embedded engine) and the observability
         // profile (every engine -- it only scrapes the `app` service) are spliced into the base
@@ -210,7 +314,10 @@ public final class DockerDeploymentEmitter {
         String dbName = serverEngine && plan.resolvedDatabaseName() != null && !plan.resolvedDatabaseName().isBlank()
                 ? plan.resolvedDatabaseName()
                 : appId.replace('-', '_');
-        write(root.resolve(".env.example"), serverEngine ? envExampleServer(dbName, profile) : envExampleStandalone());
+        String envExample = serverEngine ? envExampleServer(dbName, profile) : envExampleStandalone();
+        write(root.resolve(".env.example"), splice(
+                splice(envExample, "__AUTH_EXAMPLE__", jwtSignIn ? JWT_AUTH_EXAMPLE : APIKEY_AUTH_EXAMPLE),
+                "__JWT_EXAMPLE__", jwtSignIn ? JWT_JWT_EXAMPLE : APIKEY_JWT_EXAMPLE));
         write(root.resolve("deploy").resolve("Caddyfile"), caddyfile(serverPort));
         write(root.resolve(".dockerignore"), dockerIgnore());
         if (hasBackup) {
@@ -481,25 +588,7 @@ public final class DockerDeploymentEmitter {
                       SPRING_DATASOURCE_DRIVER_CLASS_NAME: %s
                       SPRING_DATASOURCE_USERNAME: ${DB_USER:-npdev}
                       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
-                      NPDEV_AUTH_MODE: ${NPDEV_AUTH_MODE:-apikey}
-                      # NOTE the missing underscore before KEYS: Spring Boot's relaxed env-var
-                      # binding strips hyphens from the property name entirely rather than mapping
-                      # them to underscores, so 'npdev.auth.api-keys' binds from NPDEV_AUTH_APIKEYS,
-                      # not the more intuitive NPDEV_AUTH_API_KEYS (which would silently no-op).
-                      NPDEV_AUTH_APIKEYS: ${NPDEV_AUTH_APIKEYS:?NPDEV_AUTH_APIKEYS must be set in .env}
-                      # REG-9: JWT signing/verification keys, supplied by env var so no key file is
-                      # baked into the image. Only consumed when NPDEV_AUTH_MODE=jwt (harmless empty
-                      # in the default apikey mode), so these are optional rather than fail-fast.
-                      # Same relaxed-binding hyphen-stripping as APIKEYS above: 'private-key-path'
-                      # binds from NPDEV_AUTH_JWT_PRIVATEKEYPATH (no underscore before KEYPATH), NOT
-                      # NPDEV_AUTH_JWT_PRIVATE_KEY_PATH (which silently no-ops). Point these at files
-                      # mounted into the container (e.g. via a secrets volume), not into the image.
-                      # A verify-only deployment sets only the PUBLIC key; a full issuer sets both.
-                      # StartupValidator fails fast at boot if a path is set but unreadable.
-                      NPDEV_AUTH_JWT_ISSUER: ${NPDEV_AUTH_JWT_ISSUER:-}
-                      NPDEV_AUTH_JWT_AUDIENCE: ${NPDEV_AUTH_JWT_AUDIENCE:-}
-                      NPDEV_AUTH_JWT_PUBLICKEYPATH: ${NPDEV_AUTH_JWT_PUBLICKEYPATH:-}
-                      NPDEV_AUTH_JWT_PRIVATEKEYPATH: ${NPDEV_AUTH_JWT_PRIVATEKEYPATH:-}
+                      __AUTH_ENV__
                       # SEC-10: base64 of 32 random bytes; encrypts the authenticator-app (MFA) secrets
                       # at rest. Blank = stored unencrypted, with a warning at boot. Never change it
                       # once set: secrets encrypted with the old key can no longer be read.
@@ -768,25 +857,7 @@ public final class DockerDeploymentEmitter {
                     __APP_ENV_FILE__
                     environment:
                       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-                      NPDEV_AUTH_MODE: ${NPDEV_AUTH_MODE:-apikey}
-                      # NOTE the missing underscore before KEYS: Spring Boot's relaxed env-var
-                      # binding strips hyphens from the property name entirely rather than mapping
-                      # them to underscores, so 'npdev.auth.api-keys' binds from NPDEV_AUTH_APIKEYS,
-                      # not the more intuitive NPDEV_AUTH_API_KEYS (which would silently no-op).
-                      NPDEV_AUTH_APIKEYS: ${NPDEV_AUTH_APIKEYS:?NPDEV_AUTH_APIKEYS must be set in .env}
-                      # REG-9: JWT signing/verification keys, supplied by env var so no key file is
-                      # baked into the image. Only consumed when NPDEV_AUTH_MODE=jwt (harmless empty
-                      # in the default apikey mode), so these are optional rather than fail-fast.
-                      # Same relaxed-binding hyphen-stripping as APIKEYS above: 'private-key-path'
-                      # binds from NPDEV_AUTH_JWT_PRIVATEKEYPATH (no underscore before KEYPATH), NOT
-                      # NPDEV_AUTH_JWT_PRIVATE_KEY_PATH (which silently no-ops). Point these at files
-                      # mounted into the container (e.g. via a secrets volume), not into the image.
-                      # A verify-only deployment sets only the PUBLIC key; a full issuer sets both.
-                      # StartupValidator fails fast at boot if a path is set but unreadable.
-                      NPDEV_AUTH_JWT_ISSUER: ${NPDEV_AUTH_JWT_ISSUER:-}
-                      NPDEV_AUTH_JWT_AUDIENCE: ${NPDEV_AUTH_JWT_AUDIENCE:-}
-                      NPDEV_AUTH_JWT_PUBLICKEYPATH: ${NPDEV_AUTH_JWT_PUBLICKEYPATH:-}
-                      NPDEV_AUTH_JWT_PRIVATEKEYPATH: ${NPDEV_AUTH_JWT_PRIVATEKEYPATH:-}
+                      __AUTH_ENV__
                       # SEC-10: see the single-container compose -- MFA secrets encryption key.
                       NPDEV_AUTH_MFA_SECRET_KEY: ${NPDEV_AUTH_MFA_SECRET_KEY:-}
                       # Trusted proxies in front of the app: the login limits read that many entries of X-Forwarded-For.
@@ -919,12 +990,7 @@ public final class DockerDeploymentEmitter {
                 # NPDEV_PUBLIC_HOST=app.example.com
                 # NPDEV_ACME_EMAIL=you@example.com
                 SPRING_PROFILES_ACTIVE=prod
-                NPDEV_AUTH_MODE=apikey
-                # Format: key=tenant:actor:ROLE1|ROLE2;another-key=tenant:actor:ROLE
-                # NOTE: the env var name has no underscore before "APIKEYS" -- Spring Boot's relaxed
-                # binding strips hyphens from 'npdev.auth.api-keys' rather than mapping them to
-                # underscores. See the comment in docker-compose.yml if this looks like a typo.
-                NPDEV_AUTH_APIKEYS=change-me=prod:deploy:ADMIN
+                __AUTH_EXAMPLE__
 
                 # SEC-10: encrypts authenticator-app (MFA) secrets at rest. Base64 of exactly 32 random
                 # bytes, e.g. `openssl rand -base64 32`. Set it once and never change it.
@@ -943,16 +1009,7 @@ public final class DockerDeploymentEmitter {
                 # The public https address of this app; set it on any app reachable from the internet.
                 # NPDEV_PUBLIC_BASE_URL=https://app.example.com
 
-                # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
-                # Supply keys via mounted files so nothing is baked into the image. Same relaxed-binding
-                # hyphen stripping as APIKEYS: use NPDEV_AUTH_JWT_PRIVATEKEYPATH / _PUBLICKEYPATH (no
-                # underscore before KEYPATH), NOT ..._PRIVATE_KEY_PATH (silently no-ops). A verify-only
-                # deployment sets only the PUBLIC key; a full token issuer sets both. Startup fails fast
-                # if a path is set but unreadable.
-                # NPDEV_AUTH_JWT_ISSUER=https://issuer.example.com
-                # NPDEV_AUTH_JWT_AUDIENCE=npdev-runtime
-                # NPDEV_AUTH_JWT_PUBLICKEYPATH=/run/secrets/jwt-public.pem
-                # NPDEV_AUTH_JWT_PRIVATEKEYPATH=/run/secrets/jwt-private.pem
+                __JWT_EXAMPLE__
 
                 # The ControlPanel Super User key is NOT set here -- it has no config property at all.
                 # SuperUserBootstrapper generates one automatically on first boot (if none is active
@@ -1012,12 +1069,7 @@ public final class DockerDeploymentEmitter {
                 # NPDEV_PUBLIC_HOST=app.example.com
                 # NPDEV_ACME_EMAIL=you@example.com
                 SPRING_PROFILES_ACTIVE=prod,postgres
-                NPDEV_AUTH_MODE=apikey
-                # Format: key=tenant:actor:ROLE1|ROLE2;another-key=tenant:actor:ROLE
-                # NOTE: the env var name has no underscore before "APIKEYS" -- Spring Boot's relaxed
-                # binding strips hyphens from 'npdev.auth.api-keys' rather than mapping them to
-                # underscores. See the comment in docker-compose.yml if this looks like a typo.
-                NPDEV_AUTH_APIKEYS=change-me=prod:deploy:ADMIN
+                __AUTH_EXAMPLE__
 
                 # SEC-10: encrypts authenticator-app (MFA) secrets at rest. Base64 of exactly 32 random
                 # bytes, e.g. `openssl rand -base64 32`. Set it once and never change it.
@@ -1036,16 +1088,7 @@ public final class DockerDeploymentEmitter {
                 # The public https address of this app; set it on any app reachable from the internet.
                 # NPDEV_PUBLIC_BASE_URL=https://app.example.com
 
-                # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
-                # Supply keys via mounted files so nothing is baked into the image. Same relaxed-binding
-                # hyphen stripping as APIKEYS: use NPDEV_AUTH_JWT_PRIVATEKEYPATH / _PUBLICKEYPATH (no
-                # underscore before KEYPATH), NOT ..._PRIVATE_KEY_PATH (silently no-ops). A verify-only
-                # deployment sets only the PUBLIC key; a full token issuer sets both. Startup fails fast
-                # if a path is set but unreadable.
-                # NPDEV_AUTH_JWT_ISSUER=https://issuer.example.com
-                # NPDEV_AUTH_JWT_AUDIENCE=npdev-runtime
-                # NPDEV_AUTH_JWT_PUBLICKEYPATH=/run/secrets/jwt-public.pem
-                # NPDEV_AUTH_JWT_PRIVATEKEYPATH=/run/secrets/jwt-private.pem
+                __JWT_EXAMPLE__
 
                 # The ControlPanel Super User key is NOT set here -- it has no config property at all.
                 # SuperUserBootstrapper generates one automatically on first boot (if none is active

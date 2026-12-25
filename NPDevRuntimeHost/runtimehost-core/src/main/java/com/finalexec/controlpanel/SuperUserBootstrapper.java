@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * The ControlPanel's equivalent of {@code BootstrapAdminController}/{@code WorkspaceMenuSeeder}'s
+ * The ControlPanel's equivalent of {@code WorkspaceMenuSeeder}'s
  * self-disabling first-boot seed: on every boot, if no ACTIVE credential with role
  * {@code SUPERUSER} exists yet, issues one via {@link CredentialRegistryService} (hash-at-rest,
  * shown here exactly once) and prints it prominently. Deliberately NOT part of the identity pack
@@ -57,8 +57,8 @@ import java.util.stream.Collectors;
  * {@code ./secrets} directory instead -- a file inside one of the app's named volumes is reachable
  * only via {@code docker compose exec}, not from the host filesystem.</p>
  *
- * <p>Recovery for a lost key: since there's no authenticated Super User yet to ask for a reissue
- * (the same chicken-and-egg problem {@code BootstrapAdminController} has), the only safe path is
+ * <p>Recovery for a lost key: since there's no authenticated Super User yet to ask for a reissue,
+ * the only safe path is
  * operator/filesystem-level, not a network endpoint -- starting the app once with
  * {@code npdev.superuser.force-reissue=true} (see the {@code Reissue-SuperUserKey.ps1} ops script)
  * revokes any existing ACTIVE SUPERUSER credential first, so this bootstrapper's normal

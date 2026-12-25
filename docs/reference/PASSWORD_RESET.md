@@ -8,7 +8,7 @@ reset (no email needed) remains available in ControlPanel for accounts/apps that
 
 Both are `@ConditionalOnProperty(npdev.auth.mode=jwt)`, like `LoginController`, and are explicitly
 exempted from `JwtBearerAuthFilter`'s bearer-token requirement (`com.finalexec.config.JwtBearerAuthFilter`)
-the same way `/api/auth/login` and `/api/auth/bootstrap-admin` are — self-service reset is, by
+the same way `/api/auth/login` is — self-service reset is, by
 definition, something an unauthenticated caller must be able to start.
 
 ```
@@ -46,8 +46,8 @@ under the old password, mirroring `ControlPanelTenantUsersController`'s admin-fo
    (`id`, `userId` → `User` cascade, `tokenHash` unique, `expiresAt`, `usedAt`), schema-realized
    into `identity_v1_password_reset_tokens` the same way `identity_users` etc. already are.
 2. **A populated `identity_users.email`** — previously always `NULL` at every registration path
-   (`BootstrapAdminController`, `CreateUserController`, `ControlPanelAdminUserController`); all
-   three now accept an optional `email` field and thread it through
+   (`CreateUserController`, `ControlPanelAdminUserController`); both
+   now accept an optional `email` field and thread it through
    `IdentityProvisioning.insertIdentityUser` (a 7-arg overload that takes `email`; a 6-arg overload
    delegates with `email=null`, so nothing already calling it breaks). An account with no email on
    file can't use self-service reset — same treatment as an unknown username, and the fallback is
@@ -89,10 +89,9 @@ types into the page's "I have a code" pane.
   with its `User` bond resolved, using the real shipped pack file (not an inline copy).
 - Live end-to-end: a scratch sample (`packs:["identity"]` + `Usuario` credential concept bonded to
   `identity::User` + `mail`/`mail-smtp`, JWT auth mode, generated RSA keypair) proved the full
-  round trip against a real booted app — bootstrap an admin with an email, log in, request a
+  round trip against a real booted app — create an admin with an email, log in, request a
   reset, retrieve the real token from a real SMTP send via MailHog, confirm the reset, verify the
   old password now fails and the new one works, and verify a JWT minted *before* the reset is
   rejected afterward (`token_version` bump). **Caught a real bug this way**: `JwtBearerAuthFilter`
   didn't exempt the two new endpoints, so every request 401'd with `missing_bearer_token` before
-  reaching the controller at all — fixed alongside the two existing chicken-and-egg exemptions
-  (`login`, `bootstrap-admin`).
+  reaching the controller at all — fixed alongside the existing exemption for `login`.

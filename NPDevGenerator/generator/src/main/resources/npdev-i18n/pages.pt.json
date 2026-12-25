@@ -4,6 +4,7 @@
   "pages.login.username": "Usuário",
   "pages.login.password": "Senha",
   "pages.login.forgotPassword": "Esqueceu a senha?",
+  "pages.login.firstAccount": "Aplicativo novo, ainda sem contas? O dono cria a primeira no Painel de Controle.",
   "pages.login.mfaNote": "Digite o código de 6 dígitos do seu aplicativo autenticador.",
   "pages.login.mfaLabel": "Código de autenticação",
   "pages.login.verify": "Verificar",

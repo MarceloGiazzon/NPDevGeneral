@@ -94,9 +94,18 @@ This is existing, correct platform behavior, not a Docker-specific limitation.
 
 `NPDEV_AUTH_MODE=jwt` needs a token **verification** (public) key, and — only if this instance also
 **mints** tokens via `POST /api/auth/login` — a **signing** (private) key. Supply both by path via
-environment variable so no key material is baked into the image. The generated `docker-compose.yml`
-and `.env.example` already carry the four variables (live in `docker-compose.yml` with empty defaults; commented out in
-`.env.example` — uncomment and point them at mounted files):
+environment variable so no key material is baked into the image. The sign-in mode in the generated
+`docker-compose.yml` and `.env.example` is the app's own (`auth.mode` in its `config.json`), and
+`.env` can still change it.
+
+**An app configured with jwt needs nothing here.** Compose gives the four variables working defaults (issuer
+`npdev-app`, audience `npdev-runtime`, key files `/app/data/jwt/jwt-public.pem` and `jwt-private-pkcs8.pem`), no API key
+is asked for, and on its first start the app makes its own RSA pair there. `/app/data` is a named volume, so the pair
+survives restarts and redeploys; removing the volume (`docker compose down -v`) signs everyone out. To use your own
+keys, or an issuer elsewhere, set the variables below in `.env`.
+
+**An app configured with API keys** carries the four with empty defaults (commented out in `.env.example` — uncomment
+and point them at mounted files):
 
 ```
 NPDEV_AUTH_MODE=jwt
@@ -111,7 +120,8 @@ lands them at those paths. Two deployment shapes are supported:
 
 - **Verify-only** (e.g. the `external-beta` profile): set only `NPDEV_AUTH_JWT_PUBLICKEYPATH`. The
   app validates externally-issued tokens; `POST /api/auth/login` returns `503
-  token_issuance_unavailable`. No private key file is needed anywhere.
+  token_issuance_unavailable`. No private key file is needed anywhere. In an app configured with jwt, write
+  `NPDEV_AUTH_JWT_PRIVATEKEYPATH=` with nothing after it, or the default path stays.
 - **Full issuer**: set both. The app both mints and validates its own tokens.
 
 **Env-var name gotcha** (identical to `NPDEV_AUTH_APIKEYS`): Spring Boot's relaxed binding strips
@@ -243,10 +253,11 @@ NPDev then issues zero schema DDL against it and only verifies compatibility at 
 `SPRING_PROFILES_ACTIVE` above defaults to `prod` (or `prod,postgres` for a Postgres-engine app),
 backed by `application-prod.properties` — deliberately minimal: it does not seed a storage mode (the storage mode is baked at generation into
 `application-npdev-db.properties`; see `docs/CONFIGURATION.md#mode-and-profile-contract`) and does not seed an admin API key
-(neither does `application-dev.yml` any more — T1/C2 removed its known `api-dev`/`dev-key` pair). Startup refuses to proceed until
-`NPDEV_AUTH_APIKEYS` is supplied — this compose file already enforces that
-(`${NPDEV_AUTH_APIKEYS:?NPDEV_AUTH_APIKEYS must be set in .env}`), so a container that boots at all
-has a real, operator-supplied key, never the dev default.
+(neither does `application-dev.yml` any more — T1/C2 removed its known `api-dev`/`dev-key` pair). In API-key mode startup
+refuses to proceed until `NPDEV_AUTH_APIKEYS` is supplied — the compose file already enforces that
+(`${NPDEV_AUTH_APIKEYS:?NPDEV_AUTH_APIKEYS must be set in .env}`), and `.env.example` ships the line empty. Make your own
+with `openssl rand -hex 32` and write it as `<key>=prod:deploy:ADMIN`. The app also refuses a `change-me` key in every
+profile and, under `prod`, a key shorter than 24 characters. An app configured with jwt asks for no API key.
 
 ## Known gaps (deliberately out of scope for LNCH-7)
 

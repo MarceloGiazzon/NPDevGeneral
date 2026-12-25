@@ -86,7 +86,7 @@ def _github(*, needed: bool) -> cloud.GitHubClient | None:
 
 # ---- keys: the app's own login, made once and kept in secrets/ ---------------------------------------------------------
 def _fresh_key() -> str:
-    return secrets.token_urlsafe(24).replace("-", "").replace("_", "")
+    return secrets.token_hex(32)  # always past the 24 characters the prod profile asks of an API key
 
 
 def cloud_keys(app_dir: Path) -> dict[str, str]:

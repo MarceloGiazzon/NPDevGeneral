@@ -69,6 +69,20 @@ class SystemConceptCapabilityGuardTest {
     }
 
     @Test
+    void aNameThatReachesNoDeclaredConceptIsRefused() {
+        // A database may match more spellings than this class folds (accents, wide letters), so what is not
+        // recognised is refused instead of trusted.
+        for (String unknown : List.of("some_other_table", "identity_v1_us\u00e9r_roles", "\uff49dentity_v1_user_roles", "")) {
+            for (String operation : List.of("findById", "query", "save", "delete")) {
+                assertRefusedWith(guard.invoke(persistence(operation, unknown, Map.of()), Map.of()),
+                        SystemConceptCapabilityGuard.UNDECLARED_CODE, operation + " " + unknown);
+            }
+        }
+        assertTrue(reached.isEmpty(), "a refused call reached the adapter: " + reached);
+        assertTrue(guard.invoke(persistence("findById", "invoices", "i1"), Map.of()).ok(), "a declared concept's table");
+    }
+
+    @Test
     void aPersistenceCapabilityUnderAnotherNameIsStillOne() {
         CapabilityCall byModel = new CapabilityCall("records", null, null, "findById", List.of(CREDENTIAL, "c1"));
         // REG-389 follow-up: the DSL's real type string is "PersistenceCapability" (see
@@ -115,6 +129,35 @@ class SystemConceptCapabilityGuardTest {
                 "identity write, ordinary actor");
         assertRefusedWith(jwtGuard.invoke(delete, ordinaryUser), IdentityRowGuardConceptGateway.MANAGED_CODE,
                 "identity delete, ordinary actor");
+        assertTrue(localReached.isEmpty(), "a refused write reached the adapter: " + localReached);
+    }
+
+    @Test
+    void anIdentityWriteIsJudgedByItsTableHoweverItIsNamedInJwtMode() {
+        List<CapabilityCall> localReached = new ArrayList<>();
+        SystemConceptCapabilityGuard jwtGuard = new SystemConceptCapabilityGuard(
+                (call, state) -> {
+                    localReached.add(call);
+                    return CapabilityResult.success("row");
+                },
+                SystemConceptCapabilityGuardTest::model, true);
+        Map<String, Object> ordinaryUser = Map.of("actorRoles", List.of("USER"));
+
+        for (String spelling : List.of("identity_v1_user_roles", "identity_v1_user_role", "IdentityV1UserRole",
+                "\"identity_v1_user_roles\"", "[identity_v1_user_roles]", " IDENTITY::USERROLE ",
+                "identity user role")) {
+            for (String capability : List.of("persistence", "records")) {
+                assertRefusedWith(jwtGuard.invoke(new CapabilityCall(capability, null, null, "save",
+                                List.of(spelling, Map.of("userId", "u1", "roleId", "r1"))), ordinaryUser),
+                        IdentityRowGuardConceptGateway.MANAGED_CODE, capability + " save " + spelling);
+                assertRefusedWith(jwtGuard.invoke(new CapabilityCall(capability, null, null, "delete",
+                                List.of(TenantScope.of("t1"), spelling, "existing-row")), ordinaryUser),
+                        IdentityRowGuardConceptGateway.MANAGED_CODE, capability + " delete " + spelling);
+            }
+        }
+        assertRefusedWith(jwtGuard.invoke(persistence("save", Map.of("userId", "u1")),
+                        Map.of("actorRoles", List.of("USER"), "_npdevEntityName", "identity_v1_user_roles")),
+                IdentityRowGuardConceptGateway.MANAGED_CODE, "save by the flow's own entity");
         assertTrue(localReached.isEmpty(), "a refused write reached the adapter: " + localReached);
     }
 

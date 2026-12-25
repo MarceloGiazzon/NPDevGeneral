@@ -34,7 +34,7 @@ import com.finalexec.config.DefaultTenant;
  * the default rows BusinessUiEmitter derived at generation time from the app's own persisted
  * concepts/declared Panels, plus any hand-authored companion pages declared in
  * definition/pages.json -- so both the generic business UI and any app's own shell.js get a
- * working nav with zero manual setup. Self-disabling exactly like BootstrapAdminController: once
+ * working nav with zero manual setup. Self-disabling: once
  * any row exists, this never touches the table again, so an app author's edits via generic CRUD
  * are permanent.
  *
@@ -49,7 +49,7 @@ import com.finalexec.config.DefaultTenant;
  * the whole bean a no-op for any app that doesn't compose the workspace pack) and
  * {@code npdev-seed/workspace-menu-pages-seed.json} (optional -- written by Build-NpdevApp.ps1
  * directly under the app's own, non-generated resources from definition/pages.json). They can't
- * be merged into one file before the build the way BootstrapAdminController-style seeding might
+ * be merged into one file before the build the way first-boot seeding might
  * suggest: StrictExecutionValidator hashes the entire npdev-generated/ tree at generation time and
  * refuses to boot on any later edit to a file inside it (confirmed live) -- so the page-derived
  * rows have to live in a second, separate, non-generated file instead.</p>

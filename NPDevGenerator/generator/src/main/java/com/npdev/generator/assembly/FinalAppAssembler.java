@@ -952,7 +952,7 @@ public final class FinalAppAssembler {
                 + "or in Docker:\n"
                 + "\n"
                 + "```sh\n"
-                + "cp .env.example .env    # set NPDEV_AUTH_APIKEYS at minimum\n"
+                + "cp .env.example .env    # fill in what it leaves empty (an API-key app: NPDEV_AUTH_APIKEYS)\n"
                 + "docker compose up\n"
                 + "```\n"
                 + "\n"

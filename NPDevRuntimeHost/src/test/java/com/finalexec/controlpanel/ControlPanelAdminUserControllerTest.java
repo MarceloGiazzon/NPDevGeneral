@@ -35,7 +35,7 @@ import static org.mockito.Mockito.when;
 /**
  * QUAL-41/EXT-10: targeted first-run coverage for {@link ControlPanelAdminUserController}, the
  * SUPERUSER-only "create an admin for any tenant" action -- registered UNCONDITIONALLY in every
- * generated app (never gated on the identity pack, unlike {@code BootstrapAdminController}/
+ * generated app (never gated on the identity pack, unlike
  * {@code CreateUserController}'s {@code npdev.auth.mode=jwt} gate). That unconditional registration
  * is exactly why REG-177's original eager {@code IdentityPackTableNames.resolve()} call in this
  * class's constructor was a live packaged-app boot crash (BeanCreationException ->
@@ -223,6 +223,22 @@ class ControlPanelAdminUserControllerTest {
                                     + "list without waiting for TenantAutoRegistrationRunner's next boot sweep)");
                 }
             }
+        }
+    }
+
+    @Test
+    void noWorkspaceNamedMeansTheHomeWorkspace() throws Exception {
+        createSchema();
+        authenticateAs("SUPERUSER");
+
+        for (String blank : new String[] {null, " "}) {
+            var response = controller(dataSource, identityModel()).create(
+                    new ControlPanelAdminUserController.CreateTenantAdminRequest(
+                            blank, "first" + (blank == null ? "" : "-2"), "First", "s3cret!-horse", null),
+                    null);
+
+            assertEquals(201, response.getStatusCode().value());
+            assertEquals(com.finalexec.config.DefaultTenant.id(), response.getBody().get("tenantId"));
         }
     }
 

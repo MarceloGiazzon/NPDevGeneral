@@ -1,0 +1,28 @@
+{
+  "scenarioName": "journeys-control-panel-first-admin-golden-scenario",
+  "targetPath": "/login.html",
+  "options": { "headless": true, "screenshots": "always", "collectDomOnFailure": true, "viewport": { "width": 1000, "height": 800 } },
+  "variables": { "username": "PLACEHOLDER", "displayName": "First Administrator" },
+  "steps": [
+    { "action": "goto", "url": "$targetUrl" },
+    { "action": "waitForSelector", "selector": "#signinForm", "state": "visible", "label": "The sign-in page is up" },
+    { "action": "click", "selector": "a[data-i18n=\"pages.login.firstAccount\"]", "label": "Follow the first-account link" },
+    { "action": "waitForUrlContains", "value": "/control-panel.html", "label": "The link leads to the Control Panel page" },
+    { "action": "waitForLoadState", "state": "load", "label": "The page's button handlers are attached" },
+    { "action": "waitForSelector", "selector": "#key", "state": "visible" },
+    { "action": "fill", "selector": "#key", "valueFromCredential": "superUserKey" },
+    { "action": "click", "selector": "#saveKey", "label": "Unlock with the Super User key" },
+    { "action": "waitForSelector", "selector": "#gate", "state": "visible", "label": "The key is accepted" },
+    { "action": "waitForSelector", "selector": "#tenantsTable > *", "state": "attached", "label": "The workspace list has loaded" },
+    { "action": "assertCount", "selector": "#tuTenantId option[value=\"\"]:checked", "operator": "=", "count": 1, "label": "The workspace stays on the blank option (the app's own workspace)" },
+    { "action": "fill", "selector": "#tuUsername", "valueFromVariable": "username" },
+    { "action": "fill", "selector": "#tuDisplayName", "valueFromVariable": "displayName" },
+    { "action": "fill", "selector": "#tuPassword", "valueFromCredential": "newPassword" },
+    { "action": "click", "selector": "#createTenantAdmin", "label": "Create login" },
+    { "action": "waitForSelector", "selector": "#tenantAdminResult:not(:empty)", "state": "visible" },
+    { "action": "assertTextContains", "selector": "#tenantAdminResult", "text": "Created \"", "label": "The page says the login was created" },
+    { "action": "assertTextContains", "selector": "#tenantAdminResult", "text": "in workspace \"dev\".", "label": "It was created in the app's own workspace" },
+    { "action": "screenshot", "name": "control_panel_first_admin_created" },
+    { "action": "collect", "what": ["console", "pageErrors"] }
+  ]
+}

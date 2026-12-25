@@ -135,11 +135,11 @@
       </div>
 
       <div class="cp-adv">
-        <h3 class="cp-h3" data-i18n="controlpanel.addLogin.heading">Add another login</h3>
-        <p class="npp-sub" data-i18n="controlpanel.addLogin.intro">Creates one more login for an existing workspace (not a Super User — a regular Admin, same as Quick Start's first login).</p>
+        <h3 class="cp-h3" data-i18n="controlpanel.addLogin.heading">Add a login</h3>
+        <p class="npp-sub" data-i18n="controlpanel.addLogin.intro">Creates a login for a workspace (not a Super User — a regular Admin, same as Quick Start's first login). In a new app, this is how the first administrator is created.</p>
         <form id="addLoginForm" onsubmit="return false;">
           <div class="cp-cols">
-            <div class="npp-field"><label for="tuTenantId" data-i18n="controlpanel.fields.workspace">Workspace</label><select id="tuTenantId"><option value="" data-i18n="controlpanel.common.chooseWorkspace">(choose a workspace)</option></select></div>
+            <div class="npp-field"><label for="tuTenantId" data-i18n="controlpanel.fields.workspace">Workspace</label><select id="tuTenantId"><option value="" data-i18n="controlpanel.addLogin.homeWorkspace">(this app's own workspace)</option></select></div>
             <div class="npp-field"><label for="tuUsername" data-i18n="controlpanel.fields.username">Username</label><input type="text" id="tuUsername" autocomplete="username" /></div>
             <div class="npp-field"><label for="tuDisplayName" data-i18n="controlpanel.fields.theirName">Their name</label><input type="text" id="tuDisplayName" autocomplete="name" /></div>
             <div class="npp-field"><label for="tuPassword" data-i18n="controlpanel.fields.password">Password</label><input type="password" id="tuPassword" autocomplete="new-password" /></div>
@@ -370,7 +370,7 @@ async function toggleUsersRow(tenantId, tr, btn) {
     if (!users || !users.length) {
       const none = document.createElement('span');
       none.className = 'muted';
-      none.textContent = NPDevI18n.t('controlpanel.users.none', 'No logins in this workspace yet — add one below under "Add another login".');
+      none.textContent = NPDevI18n.t('controlpanel.users.none', 'No logins in this workspace yet — add one below under "Add a login".');
       cell.appendChild(none);
     } else {
       const declaredRoles = await loadDeclaredRoles();
@@ -572,8 +572,8 @@ async function createTenantAdmin() {
     displayName: $('tuDisplayName').value.trim(),
     password: $('tuPassword').value
   };
-  if (!body.tenantId || !body.username || !body.displayName || !body.password) {
-    $('tenantAdminResult').textContent = NPDevI18n.t('controlpanel.addLogin.allRequired', 'All fields are required.');
+  if (!body.username || !body.displayName || !body.password) {
+    $('tenantAdminResult').textContent = NPDevI18n.t('controlpanel.addLogin.allRequired', 'Fill in the username, the name and the password.');
     return;
   }
   try {

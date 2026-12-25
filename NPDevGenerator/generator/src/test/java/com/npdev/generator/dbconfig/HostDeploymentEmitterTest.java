@@ -111,6 +111,54 @@ class HostDeploymentEmitterTest {
         assertFalse(json.path("requiredEnv").has("NPDEV_AUTH_MFA_SECRET_KEY"));
     }
 
+    private static JsonNode jwtConfig() throws Exception {
+        return new ObjectMapper().readTree("{\"defaults\":{\"auth.mode\":\"jwt\"}}");
+    }
+
+    @Test
+    void aJwtAppAsksForNoApiKeyAndCarriesWorkingSignInSettings(@TempDir Path tempDir) throws Exception {
+        Path definitionDir = Files.createDirectories(tempDir.resolve("src"));
+        Path appRoot = tempDir.resolve("app");
+        GeneratedDatabasePlan plan = loadPlan(definitionDir, "Postgres");
+        writeHostDefinition(definitionDir, 3, "render-neon");
+
+        JsonNode json = new ObjectMapper()
+                .readTree(new HostPlanEmitter().emit(null, jwtConfig(), appRoot, plan).toFile());
+
+        assertEquals("jwt", json.path("authMode").asText());
+        assertFalse(json.path("requiredEnv").has("NPDEV_AUTH_APIKEYS"), json.path("requiredEnv").toString());
+        // Word for word and in the same order as npdev_host.required_env (NPDevCli/tests/test_host_plan.py).
+        java.util.List<String> order = new java.util.ArrayList<>();
+        json.path("requiredEnv").fieldNames().forEachRemaining(order::add);
+        assertEquals(java.util.List.of("NPDEV_AUTH_JWT_ISSUER", "NPDEV_AUTH_JWT_AUDIENCE",
+                        "NPDEV_AUTH_JWT_PUBLICKEYPATH", "NPDEV_AUTH_JWT_PRIVATEKEYPATH", "NPDEV_AUTH_MFA_SECRET_KEY"),
+                order.subList(0, 5));
+        for (String name : order.subList(0, 4)) {
+            assertEquals("npdev", json.path("requiredEnv").path(name).path("source").asText(), name);
+            assertFalse(json.path("requiredEnv").path(name).path("value").asText().isBlank(), name);
+        }
+        assertEquals("/app/data/jwt/jwt-private-pkcs8.pem",
+                json.path("requiredEnv").path("NPDEV_AUTH_JWT_PRIVATEKEYPATH").path("value").asText());
+    }
+
+    @Test
+    void anOlderHostDefinitionDoesNotChangeTheAppsSignInMode(@TempDir Path tempDir) throws Exception {
+        Path definitionDir = Files.createDirectories(tempDir.resolve("src"));
+        Path appRoot = tempDir.resolve("app");
+        GeneratedDatabasePlan plan = loadPlan(definitionDir, "Postgres");
+        Files.writeString(definitionDir.resolve("host.definition.json"), """
+                { "schemaVersion": "npdev-host-definition.v1", "rung": 3, "target": "render-neon",
+                  "reachableBy": { "kind": "platform-edge" }, "authMode": "apikey" }
+                """);
+
+        JsonNode json = new ObjectMapper()
+                .readTree(new HostPlanEmitter().emit(null, jwtConfig(), appRoot, plan).toFile());
+
+        assertEquals("jwt", json.path("authMode").asText());
+        assertFalse(json.path("requiredEnv").has("NPDEV_AUTH_APIKEYS"));
+        assertTrue(json.path("requiredEnv").has("NPDEV_AUTH_JWT_ISSUER"));
+    }
+
     @Test
     void deploymentEmitterWritesNothingWhenThePlanNamesNoTarget(@TempDir Path tempDir) throws Exception {
         Path definitionDir = Files.createDirectories(tempDir.resolve("src"));

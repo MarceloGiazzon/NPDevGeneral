@@ -6,6 +6,18 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-24 - generated Docker files carry no API key and follow the app's sign-in mode
+
+`.env.example` ships `NPDEV_AUTH_APIKEYS=` empty; make a key with `npdev host keys --new`. An app refuses to start with a `change-me` key, and under `prod` with a key shorter than 24 characters. Compose starts an app with sign-in in `jwt` mode, needs no API key for it and keeps its signing keys in the data volume; set `NPDEV_AUTH_JWT_PRIVATEKEYPATH=` empty for an app that only verifies tokens. `npdev host plan --auth-mode` and `authMode` in `host.definition.json` are removed: the mode is `auth.mode` in the app's `config.json`; a value left in an older file is ignored.
+
+## 2026-12-24 - `POST /api/auth/bootstrap-admin` is removed
+
+The first administrator of a sign-in app is created with the Super User key: open `/control-panel.html`, paste the key from `SUPER_USER_KEY.txt` and use "Add a login", or send `POST /api/admin/tenant-admins` with `X-Super-User-Key` (a blank `tenantId` means the app's home tenant).
+
+## 2026-12-24 - a flow's `persistence` calls reach only declared concepts
+
+A `persistence` call that names something the model does not declare is refused with `UNDECLARED_CONCEPT`. A declared concept can still be named by its table.
+
 ## 2026-12-24 - list search and filters run in the store, over every row
 
 `GET /api/concepts/{concept}/page` and `/export.csv` honour `filter` and reject `where` (400); they ignored both before, and a filter on a related record's field is rejected. A filter or search on a field the caller can never read matches nothing. `ConceptQuery` and `ConceptPage` gained a record component (old constructors kept), and `SqlDialect` LIKE patterns escape with `!`, not backslash.
@@ -70,9 +82,9 @@ When sign-in is on and a request reaches a generated controller with no establis
 
 `POST /api/auth/users/{username}/invite` answers 409 `no_pending_invitation` or `already_signed_in` for any other account (use "forgot password"), and refuses when it cannot check. `POST /api/app-users/{userId}/invitation` refuses the same accounts.
 
-## 2026-12-24 - tenant ids are lower case, and `bootstrap-admin` serves the home tenant only
+## 2026-12-24 - tenant ids are lower case
 
-Sign-in, `bootstrap-admin`, password reset, the ControlPanel admin user and `npdev.tenant.default-id` store and read a tenant id in lower case. `POST /api/auth/bootstrap-admin` for any other tenant answers 403 `tenant_not_bootstrappable`; the Super User creates that tenant's first administrator (`POST /api/admin/tenant-admins`). `POST /api/auth/users/{username}/invite` answers 409 `already_signed_in` for an account in use.
+Sign-in, password reset, the ControlPanel admin user and `npdev.tenant.default-id` store and read a tenant id in lower case. `POST /api/auth/users/{username}/invite` answers 409 `already_signed_in` for an account in use.
 
 ## 2026-12-24 - listing, creating, disabling, enabling and reconfiguring a tenant need `SUPERUSER`
 

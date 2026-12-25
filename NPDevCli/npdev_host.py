@@ -280,6 +280,22 @@ def _demo_header(target: dict) -> list[str]:
     return [f"# {line}" for line in demo_lines(target)]
 
 
+def app_auth_mode(app_dir: Path) -> str:
+    """The sign-in mode the generated app was configured with, ``jwt`` or ``apikey``.
+
+    Read from ``application-npdev-auth.properties``, which the generator writes when the app's
+    ``auth.mode`` is set. No file means the app was never generated or kept the default: ``apikey``.
+    Twin: AppAuthMode.of (Java). An ``authMode`` left in an older ``host.definition.json`` is ignored.
+    """
+    text = _read_text(Path(app_dir) / "npdev-generated" / "src" / "main" / "resources"
+                      / "application-npdev-auth.properties")
+    for line in text.splitlines():
+        name, _, value = line.partition("=")
+        if name.strip() == "npdev.auth.mode":
+            return "jwt" if value.strip().lower() == "jwt" else "apikey"
+    return "apikey"
+
+
 def resolve_plan(app_dir: Path, definition: dict) -> dict:
     """Merges the authored `host.definition.json` with resolved facts from
     `_ops/resolved-db-plan.json` into the full host plan -- the Python-side twin of what
@@ -339,7 +355,7 @@ def resolve_plan(app_dir: Path, definition: dict) -> dict:
             "domain": reachable_by.get("domain"),
             "terminatesTlsElsewhere": reachable_kind != "nobody",
         },
-        "authMode": definition.get("authMode", "apikey"),
+        "authMode": app_auth_mode(app_dir),
         "acknowledged": list(definition.get("acknowledged", [])),
     }
 
@@ -365,6 +381,23 @@ MFA_SECRET_KEY_WHY = (
 )
 
 
+#: What a jwt app starts with when the operator sets nothing. Twins: AppAuthMode.JWT_* and
+#: HostPlanEmitter.JWT_*_WHY (Java) -- same keys, same order, same values, same words.
+JWT_ENV = (
+    ("NPDEV_AUTH_JWT_ISSUER", "npdev-app",
+     "Written into every sign-in token and checked on every request. Any name works; changing it signs "
+     "everyone out."),
+    ("NPDEV_AUTH_JWT_AUDIENCE", "npdev-runtime",
+     "Checked together with the issuer on every sign-in token. Any name works; changing it signs everyone out."),
+    ("NPDEV_AUTH_JWT_PUBLICKEYPATH", "/app/data/jwt/jwt-public.pem",
+     "Where the app keeps the public half of its token signing key. With no file at this path nor at the private "
+     "one, the app makes the pair on its first start."),
+    ("NPDEV_AUTH_JWT_PRIVATEKEYPATH", "/app/data/jwt/jwt-private-pkcs8.pem",
+     "Where the app keeps the private half of its token signing key. It lasts as long as this path is on a disk "
+     "that survives restarts; on a host without one, every restart makes a new pair and signs everyone out."),
+)
+
+
 def required_env(plan: dict) -> dict[str, dict]:
     """The complete environment contract for `plan`: which variables this deployment shape needs,
     and for each, whether NPDev already resolved it (`source: npdev`, a concrete `value`) or an
@@ -381,12 +414,17 @@ def required_env(plan: dict) -> dict[str, dict]:
     target = _target_by_id(plan.get("target"))
 
     if reachable_kind != "nobody":
-        env["NPDEV_AUTH_APIKEYS"] = {
-            "value": None,
-            "source": "you",
-            "why": "An app with no key refuses to boot (fail-closed by design) -- anyone with the "
-                   "link reaches your data without one. Mint with `npdev host keys --new`.",
-        }
+        if plan.get("authMode") == "jwt":
+            # People sign in with accounts: no API key, and the values that let the app boot and sign tokens.
+            for name, value, why in JWT_ENV:
+                env[name] = {"value": value, "source": "npdev", "why": why}
+        else:
+            env["NPDEV_AUTH_APIKEYS"] = {
+                "value": None,
+                "source": "you",
+                "why": "An app with no key refuses to boot (fail-closed by design) -- anyone with the "
+                       "link reaches your data without one. Mint with `npdev host keys --new`.",
+            }
         # SEC-10: optional but recommended (docs/CONFIGURATION.md) -- the app boots without it, so it is a
         # `you` secret whose `why` says "recommended" and, above all, "make it ONCE". Same words as
         # HostPlanEmitter.requiredEnv; `npdev host deploy --ssh|--api` already make and keep it (npdev_vps).
@@ -462,7 +500,7 @@ Finding = dict  # {"id", "status" (ok|warn|fix), "title", "detail", "fix", "fixa
 
 _PROD_PROPERTIES_REL = Path("src", "main", "resources", "application-prod.properties")
 _MAIN_PROPERTIES_REL = Path("src", "main", "resources", "application.properties")
-_KNOWN_DEFAULT_KEY_FRAGMENTS = ("dev-key",)
+_KNOWN_DEFAULT_KEY_FRAGMENTS = ("dev-key", "change-me")
 
 
 def _finding(check_id: str, status: str, title: str, detail: str, *,
@@ -892,7 +930,8 @@ def mint_api_key(final_app_root: Path, *, tenant: str = "dev", actor: str = "dev
     """
     import secrets as _secrets
 
-    key = _secrets.token_urlsafe(24).replace("-", "").replace("_", "")
+    # 64 hex characters: always longer than the 24 the prod profile asks for, and no separator of the key grammar.
+    key = _secrets.token_hex(32)
     path = Path(final_app_root) / "secrets" / "api-key.env"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(f"NPDEV_AUTH_APIKEYS={key}={tenant}:{actor}:{role}\n".encode("utf-8"))

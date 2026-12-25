@@ -21,8 +21,8 @@ import java.util.function.Supplier;
  * secrets, sign-in sessions and the platform's own {@code npdev_} tables.
  *
  * <p>A {@code system} concept is kept by the platform alone, so it is refused here for every caller. The adapters
- * derive a table name from a name they do not know, so the refusal matches the table as well as the concept name,
- * however it is spelled.
+ * derive a table name from a name they do not know, so every rule here is judged on the concept whose name or table
+ * the call reaches, however it is spelled, and a name that reaches no declared concept is refused.
  */
 public final class SystemConceptCapabilityGuard implements CapabilityDispatcher {
 
@@ -40,6 +40,7 @@ public final class SystemConceptCapabilityGuard implements CapabilityDispatcher 
      */
     private static final String PERSISTENCE_TYPE = "PersistenceCapability";
     private static final String PLATFORM_TABLE_PREFIX = "npdev";
+    static final String UNDECLARED_CODE = "UNDECLARED_CONCEPT";
 
     private final CapabilityDispatcher delegate;
     private final Supplier<CompiledModel> model;
@@ -67,14 +68,22 @@ public final class SystemConceptCapabilityGuard implements CapabilityDispatcher 
     @Override
     public CapabilityResult invoke(CapabilityCall call, Map<String, Object> contextState) {
         String target = call == null ? null : persistenceTarget(call, contextState);
+        CompiledModel compiled = target == null ? null : model.get();
         if (target != null) {
-            if (isPlatformOwned(target)) {
+            List<CompiledConcept> reached = conceptsReached(compiled, target);
+            if (reached.stream().anyMatch(CompiledConcept::isSystem)
+                    || (reached.isEmpty() && key(target).startsWith(PLATFORM_TABLE_PREFIX))) {
                 return refusal(call, IdentityRowGuardConceptGateway.SYSTEM_CODE,
                         "These records are kept by the platform and are not available to flows");
             }
-            if (guardIdentityWrites && isWrite(call) && isUnmanagedIdentityWrite(target, contextState)) {
+            if (guardIdentityWrites && isWrite(call) && !isOperatorOrPlatform(contextState)
+                    && reached.stream().anyMatch(IdentityRowGuardConceptGateway::isIdentityConcept)) {
                 return refusal(call, IdentityRowGuardConceptGateway.MANAGED_CODE,
                         "Users and roles are changed on the Users screen, not through a flow");
+            }
+            if (compiled != null && reached.isEmpty() && !isFlowsOwnEntity(target, contextState)) {
+                return refusal(call, UNDECLARED_CODE,
+                        "A flow can only store and read the concepts the model declares");
             }
         }
         return delegate.invoke(call, contextState);
@@ -93,19 +102,9 @@ public final class SystemConceptCapabilityGuard implements CapabilityDispatcher 
         return "save".equalsIgnoreCase(operation) || "delete".equalsIgnoreCase(operation);
     }
 
-    /** The target is an identity-pack concept, but not {@code system} (already refused above), and the caller
-     * is not SUPERUSER/the platform itself. */
-    private boolean isUnmanagedIdentityWrite(String target, Map<String, Object> contextState) {
-        CompiledModel compiled = model.get();
-        if (compiled == null) {
-            return false;
-        }
-        for (CompiledConcept concept : compiled.getConcepts()) {
-            if (concept.getName().equalsIgnoreCase(target)) {
-                return IdentityRowGuardConceptGateway.isIdentityConcept(concept) && !isOperatorOrPlatform(contextState);
-            }
-        }
-        return false;
+    /** The entity the model gives the flow itself; the kernel sets it, never the caller. */
+    private static boolean isFlowsOwnEntity(String target, Map<String, Object> contextState) {
+        return contextState != null && target.equals(contextState.get("_npdevEntityName"));
     }
 
     /**
@@ -172,31 +171,24 @@ public final class SystemConceptCapabilityGuard implements CapabilityDispatcher 
         return false;
     }
 
-    private boolean isPlatformOwned(String target) {
-        CompiledModel compiled = model.get();
-        if (compiled != null) {
-            for (CompiledConcept concept : compiled.getConcepts()) {
-                if (concept.getName().equalsIgnoreCase(target)) {
-                    // A name the model declares resolves to that concept's own table and nothing else.
-                    return concept.isSystem();
-                }
+    /**
+     * The declared concepts a target reaches. A declared name reaches that concept alone, as it does in the adapters;
+     * any other text reaches every concept whose name or table it folds into.
+     */
+    private static List<CompiledConcept> conceptsReached(CompiledModel compiled, String target) {
+        if (compiled == null) {
+            return List.of();
+        }
+        for (CompiledConcept concept : compiled.getConcepts()) {
+            if (concept.getName().equalsIgnoreCase(target)) {
+                return List.of(concept);
             }
         }
         String wanted = key(target);
-        if (wanted.startsWith(PLATFORM_TABLE_PREFIX)) {
-            return true;
-        }
-        if (compiled == null) {
-            return false;
-        }
-        for (CompiledConcept concept : compiled.getConcepts()) {
-            if (concept.isSystem()
-                    && (wanted.equals(key(concept.getName()))
-                    || wanted.equals(key(SqlIdentifierSupport.tableName(concept))))) {
-                return true;
-            }
-        }
-        return false;
+        return compiled.getConcepts().stream()
+                .filter(concept -> wanted.equals(key(concept.getName()))
+                        || wanted.equals(key(SqlIdentifierSupport.tableName(concept))))
+                .toList();
     }
 
     /**

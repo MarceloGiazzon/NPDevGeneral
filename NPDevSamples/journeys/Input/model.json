@@ -37,6 +37,53 @@
       ]
     }
   ],
+  "roles": [
+    {
+      "name": "USER",
+      "grants": [ "EXECUTE_FLOW" ],
+      "concepts": { "JourneyNote": [ "read", "create" ] }
+    }
+  ],
+  "flows": [
+    {
+      "name": "CreateJourneyNote",
+      "description": "Fixture: an ordinary create flow. Owning a create is what gives every signed-in role the right to call a capability, so the flow below runs with the rights a real app gives.",
+      "input": {
+        "concept": "JourneyNote",
+        "mode": "create"
+      },
+      "steps": [
+        {
+          "name": "save-note",
+          "type": "createConcept",
+          "scope": "JourneyNote",
+          "input": "$input",
+          "output": "$saved"
+        },
+        {
+          "name": "return-note",
+          "type": "return",
+          "value": "$saved"
+        }
+      ]
+    },
+    {
+      "name": "SaveNamedRecord",
+      "description": "Fixture: a flow whose record type comes from the request. The journey suite proves a signed-in user can save an ordinary record through it, and never an account, a role or a platform row, however the type is spelled.",
+      "input": { "concept": "JourneyNote", "mode": "query" },
+      "steps": [
+        {
+          "name": "save-record",
+          "type": "capabilityCall",
+          "capability": "persistence",
+          "operation": "save",
+          "args": [ "$input.recordType", "$input.record" ],
+          "output": "$saved"
+        },
+        { "name": "return-saved", "type": "return", "value": "$saved" }
+      ]
+    }
+  ],
   "capabilities": [
     {
       "name": "persistence",

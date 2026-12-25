@@ -13,7 +13,7 @@ import java.util.UUID;
 /**
  * Shared JDBC identity-provisioning steps (identity pack's User/Role/UserRole tables + an app's own
  * credential table) used by every controller that mints a login against the identity pack:
- * {@link BootstrapAdminController}, {@link CreateUserController}, and the ControlPanel's
+ * {@link CreateUserController} and the ControlPanel's
  * cross-tenant admin-user/tenant-users controllers. Callers own the transaction (commit/rollback).
  *
  * <p>Physical table names are resolved from the compiled model ({@link IdentityPackTableNames#resolve})
@@ -28,18 +28,6 @@ import java.util.UUID;
 public final class IdentityProvisioning {
 
     private IdentityProvisioning() {
-    }
-
-    public static int countUsersInTenant(Connection connection, IdentityPackTableNames tables, String tenantId)
-            throws Exception {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT COUNT(*) FROM " + tables.usersTable() + " WHERE tenant_id = ?")) {
-            ps.setString(1, tenantId);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return rs.getInt(1);
-            }
-        }
     }
 
     public static boolean usernameTaken(Connection connection, IdentityPackTableNames tables, String tenantId,
@@ -86,8 +74,8 @@ public final class IdentityProvisioning {
      * Belt-and-suspenders companion to {@code TenantAutoRegistrationRunner} (which reconciles at
      * every boot): registers a tenant the moment its first identity user is provisioned, in the
      * SAME transaction, so a tenant created via a path that never calls
-     * {@code TenantRegistryService.create()} directly (e.g. an anonymous first-boot
-     * {@code BootstrapAdminController} signup) still shows up in the ControlPanel's workspace list
+     * {@code TenantRegistryService.create()} directly (e.g. the ControlPanel's
+     * first administrator) still shows up in the ControlPanel's workspace list
      * immediately, not just after the next restart. Skips the reserved "default" sentinel (see
      * {@code TenantRegistryService.RESERVED_DEFAULT_TENANT_ID}) and silently no-ops if the row
      * already exists (idempotent, race-safe).
@@ -161,7 +149,7 @@ public final class IdentityProvisioning {
 
     /**
      * Optional link columns are omitted from the INSERT entirely (not even NULL-bound) when their
-     * id is blank, so callers with no link columns at all (e.g. {@link BootstrapAdminController})
+     * id is blank, so callers with no link columns at all (e.g. the ControlPanel's admin user)
      * can just pass two nulls for the link column names.
      */
     public static void insertCredential(

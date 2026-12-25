@@ -4,6 +4,11 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- Security: the generated `.env.example` no longer holds a working example API key, and an app refuses to start with one.
+- Fixed: an app with sign-in keeps its sign-in when started with the generated Docker files; they always switched it to API keys.
+- Fixed: `npdev setup` downloads the published jars only when they were built from the sources in your checkout, and builds them locally otherwise.
+- Security: the first administrator of a sign-in app is now created with the Super User key, in the Control Panel. `POST /api/auth/bootstrap-admin` is removed.
+- Security: a flow that takes the record type from the request is now held to the concepts the model declares.
 - Security: a list filter or search, and the global search, could be used to guess a value the person is not allowed to see. They now never match on such a field.
 - Fixed: the grid search looks at every record, not the first 1000, and counts only the rows you may see. Lists with a row rule return full pages and a correct total.
 - A chat write waiting for Confirm now survives a restart (new table `npdev_agent_pending_action`).
@@ -52,7 +57,6 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 - Security: a tenant administrator could create a user with the `superuser` role and so reach the platform's ControlPanel. That role is now refused, and an identity-table row with that name grants nothing.
 - Security: a tenant administrator could create, disable or enable any workspace and change its persistence mode. Those four operations now need the Super User key.
 - Security: in a sign-in app on H2 or PostgreSQL, an anonymous caller could bootstrap `Dev` next to `dev` and sign in with the real administrator's roles. Tenant ids are now lower case everywhere.
-- Security: an anonymous caller could create a new tenant and become its administrator through `bootstrap-admin`, which now serves the home tenant only.
 - Security: "Resend invitation" gave an administrator the password link of any account, including another administrator's. It is now only for someone who has not signed in.
 - Security: an API path written with encoded characters or `;parameters` (`/%61pi/…`) skipped the sign-in filters and reached the app as an anonymous caller. The filters now read the path the app routes.
 - Security: an older invitation or password-reset link kept working after the person had chosen a password. Setting a password now closes every open link of that account.

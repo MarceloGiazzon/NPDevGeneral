@@ -246,7 +246,7 @@ class CommandTest(unittest.TestCase):
             app = _generated_app(tmp)
             npdev_host.write_definition(app, {
                 "schemaVersion": "npdev-host-definition.v1", "rung": 3, "target": "render-neon",
-                "reachableBy": {"kind": "platform-edge", "through": "direct"}, "authMode": "apikey"})
+                "reachableBy": {"kind": "platform-edge", "through": "direct"}})
             code, out = _run("--app", str(app), "--json", "--lang", "en")
             self.assertEqual(code, 0)
             guide = json.loads(out)["guide"]

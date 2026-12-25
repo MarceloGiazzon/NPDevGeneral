@@ -42,13 +42,11 @@ import java.util.logging.Logger;
 /**
  * Creates an additional login within the caller's own tenant, for use cases like WmsOffice's
  * "Novo Estabelecimento" page where a fresh business record (not a fresh tenant) wants its own
- * operator login. Unlike {@link BootstrapAdminController}, this is repeatable -- there is no
- * empty-tenant guard -- so it requires the caller to already be authenticated as ADMIN
+ * operator login. It requires the caller to already be authenticated as ADMIN
  * ({@link RuntimeContextService}), matching the pattern used by
  * {@code com.npdev.generated.runtime.api.AdminController#requireAdminContext}.
  *
- * <p>The credential table/column names are configurable like {@link LoginController}/
- * {@link BootstrapAdminController}. Two additional nullable link columns (defaulting to
+ * <p>The credential table/column names are configurable like {@link LoginController}. Two additional nullable link columns (defaulting to
  * WmsOffice's own {@code Usuario} field names) may be populated when the caller supplies them, so
  * the new login can be tied back to the business record that prompted its creation (e.g. an
  * {@code Entidade}) without a separate follow-up write.</p>

@@ -3182,8 +3182,10 @@ def run_generate(args: argparse.Namespace) -> None:
         f"  3. Open:    http://localhost:8080  -- paste the API key printed on first boot "
         f"(saved in secrets/api-key.env)\n"
         f"  4. Admin:   /control-panel.html takes a different key, SUPER_USER_KEY.txt\n"
+        f"              (an app with sign-in: create its first account there, under \"Add a login\")\n"
         f"\n"
-        f"  Docker instead? cp .env.example .env && docker compose up\n"
+        f"  Docker instead? cp .env.example .env, fill in what it leaves empty (an API-key app:\n"
+        f"              NPDEV_AUTH_APIKEYS), then docker compose up\n"
     )
 
 
@@ -3807,6 +3809,14 @@ class _SetupOutput:
 # fallback is not optional -- a fork, an offline machine, or an untagged commit must still work).
 _RUNTIMEHOST_LIBS_RELEASE_REPO = "MarceloGiazzon/NPDevGeneral"
 
+# What those jars are built from: the trees Get-NPDevRuntimeHostLibsSourceDirs (scripts/npdev-common.ps1)
+# lists, without the tests, which are in no jar.
+_RUNTIMEHOST_LIBS_SOURCES = (
+    "NPDevContract", "NPDevGenerator", "NPDevKernel", "NPDevRuntimeHost/runtimehost-core",
+    "NPDevCli/ai-providers.json",  # copied into the dsl and external-ai-http jars
+    ":(exclude,glob)**/src/test/**",
+)
+
 
 def _current_git_tag(root: Path) -> str | None:
     """The nearest reachable tag, or None -- an untagged shallow clone has nothing published to
@@ -3831,15 +3841,29 @@ def _current_git_tag(root: Path) -> str | None:
 
 
 def _tag_jars_match_head(tag: str, root: Path) -> bool:
-    """Is `tag` an ancestor of HEAD? If not, the tag points at a divergent line (a fork, or a
-    rebase that orphaned it) and its jars must NOT be used even though they are publishable --
-    see the A3 gate at the setup call site."""
+    """Were `tag`'s jars built from the sources in this checkout? Two questions: is the tag an ancestor
+    of HEAD (a divergent line -- a fork, or a rebase that orphaned it -- is refused), and is every
+    source the jars are built from unchanged since it, uncommitted edits and new files included? Jars older than the
+    sources either fail to compile with them or, worse, quietly run the old code, security fixes
+    missing. Anything git cannot answer means no: the caller then builds locally."""
     try:
-        completed = subprocess.run(
+        ancestor = subprocess.run(
             ["git", "merge-base", "--is-ancestor", tag, "HEAD"],
             cwd=root, capture_output=True, text=True, timeout=10,
         )
-        return completed.returncode == 0
+        if ancestor.returncode != 0:
+            return False
+        changed = subprocess.run(
+            ["git", "diff", "--quiet", tag, "--", *_RUNTIMEHOST_LIBS_SOURCES],
+            cwd=root, capture_output=True, text=True, timeout=60,
+        )
+        if changed.returncode != 0:
+            return False
+        added = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "--", *_RUNTIMEHOST_LIBS_SOURCES],
+            cwd=root, capture_output=True, text=True, timeout=60,
+        )
+        return added.returncode == 0 and not added.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -4078,9 +4102,8 @@ def run_setup(args: argparse.Namespace) -> int:
         # starts (an exact-match-only lookup meant a plain `git clone` of main -- a few commits
         # past the tag -- never found the asset and always compiled). But the nearest tag may be
         # older than HEAD's source, so gate it: only use the asset when the tag is an ancestor of
-        # HEAD (an ordinary clone of main is; a fork with its own history, or a rebase that
-        # orphaned the tag, is NOT -- its jars were built from a divergent line and must not be
-        # used even though they are publishable).  --build-local skips this whole decision.
+        # HEAD and nothing the jars are built from changed since (_tag_jars_match_head).
+        # --build-local skips this whole decision.
         tag = _current_git_tag(root)
         if tag and _tag_jars_match_head(tag, root):
             if _try_download_runtimehost_libs(tag, libs_dir, out):
@@ -4092,8 +4115,8 @@ def run_setup(args: argparse.Namespace) -> int:
                 downloaded_tag = tag
                 jars_source = "download"
         elif tag and not _tag_jars_match_head(tag, root):
-            out.narrate(f"npdev setup: tag {tag} is not an ancestor of HEAD -- refusing its prebuilt "
-                        f"jars (built from a divergent line), building locally.")
+            out.narrate(f"npdev setup: the jars published for {tag} were not built from the sources in "
+                        f"this checkout -- building locally instead (about 10 minutes).")
 
     if jars_source == "download":
         # _try_download_runtimehost_libs already staged the jars + manifest into libs_dir. A tools jar left by an
@@ -15592,7 +15615,6 @@ def run_host_plan(args: argparse.Namespace) -> int:
         "rung": rung,
         "target": target_id,
         "reachableBy": reachable_by,
-        "authMode": getattr(args, "auth_mode", None) or "apikey",
     }
 
     written_path = npdev_host.write_definition(app_dir, definition)
@@ -19222,7 +19244,6 @@ def build_parser() -> argparse.ArgumentParser:
                                  "3 external free tier | 4 external paid host")
     host_plan.add_argument("--target", default=None, help="target id from hosting-targets.json")
     host_plan.add_argument("--provider", default=None, help="tunnel provider for rung 1 (default cloudflared)")
-    host_plan.add_argument("--auth-mode", dest="auth_mode", default=None, choices=["apikey", "jwt"])
     host_plan.add_argument("--yes", action="store_true", help="skip interactive prompts; requires --rung")
     host_plan.add_argument("--list-targets", dest="list_targets", action="store_true",
                             help="print scripts/policy/hosting-targets.json's targets, each annotated "

@@ -145,6 +145,13 @@ class AuthFailClosedTest(unittest.TestCase):
             findings = _findings_by_id(npdev_host.run_checks(app_dir, plan=_local_plan()))
             self.assertEqual(findings["auth-fail-closed"]["status"], "fix")
 
+    def test_fix_when_only_a_placeholder_key_is_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = _app(tmp, server_port=1)
+            _write_text(app_dir / "secrets" / "api-key.env", "NPDEV_AUTH_APIKEYS=change-me=prod:deploy:ADMIN\n")
+            findings = _findings_by_id(npdev_host.run_checks(app_dir, plan=_local_plan()))
+            self.assertEqual(findings["auth-fail-closed"]["status"], "fix")
+
     def test_ok_when_a_real_key_is_present(self):
         with tempfile.TemporaryDirectory() as tmp:
             app_dir = _app(tmp, server_port=1)

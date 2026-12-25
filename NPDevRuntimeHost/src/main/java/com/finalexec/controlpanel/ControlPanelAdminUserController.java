@@ -27,11 +27,11 @@ import java.util.UUID;
 /**
  * ControlPanel action: create an Admin User for ANY tenant (new or existing), at any time -- not
  * just at first-setup. Unlike {@code CreateUserController} (ADMIN-gated, scoped to the caller's own
- * tenant, repeatable) and {@code BootstrapAdminController} (anonymous, one-time per tenant), this is
+ * tenant, repeatable), this is
  * SUPERUSER-ONLY and deliberately does not accept a caller-supplied role name (always creates
  * {@code ADMIN}), so this endpoint can never be used to mint a peer {@code SUPERUSER} credential --
  * that only ever happens via {@link SuperUserBootstrapper} / {@code CredentialRegistryService}. It is also the only way
- * to give a tenant other than the home one its first administrator.
+ * to give any tenant its first administrator; no tenant named means the app's home tenant ({@link DefaultTenant}).
  */
 @RestController
 @RequestMapping("/api/admin/tenant-admins")
@@ -97,13 +97,12 @@ public class ControlPanelAdminUserController {
         }
         IdentityPackTableNames identityTables = resolvedIdentityTables.get();
 
-        String tenantId = request.tenantId() == null || request.tenantId().isBlank()
-                ? null : DefaultTenant.orDefault(request.tenantId());
+        String tenantId = DefaultTenant.orDefault(request.tenantId());
         String username = request.username() == null ? null : request.username().trim();
         String displayName = request.displayName() == null ? null : request.displayName().trim();
         String password = request.password();
 
-        if (tenantId == null || tenantId.isBlank() || username == null || username.isBlank()
+        if (username == null || username.isBlank()
                 || displayName == null || displayName.isBlank() || password == null || password.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "missing_required_field"));
         }

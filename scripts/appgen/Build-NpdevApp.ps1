@@ -918,7 +918,7 @@ exit $code
 Set-Content -LiteralPath (Join-Path $OpsDir 'Migrate-Only.ps1') -Value $MigrateOnlyApp -Encoding UTF8
 
 # Recovery for a lost Super User key: no network endpoint can safely do this (there's no
-# authenticated Super User yet to ask, same chicken-and-egg BootstrapAdminController has), so this
+# authenticated Super User yet to ask), so this
 # requires filesystem/process access to the server -- the appropriate trust boundary for "reissue
 # the app's own master credential." Starts the app once with npdev.superuser.force-reissue=true
 # (SuperUserBootstrapper revokes any existing Super User credential then issues a fresh one),

@@ -496,7 +496,8 @@ function Get-NPDevRuntimeHostLibsDir([string]$WorkspaceRoot) {
 # sources silently tests old code -- 2026-10-23 a cross-tenant probe "reproduced" a bug fixed seven
 # hours earlier, because the stage predated the fix.
 function Get-NPDevRuntimeHostLibsSourceDirs {
-    return @("NPDevContract", "NPDevGenerator", "NPDevKernel", "NPDevRuntimeHost/runtimehost-core")
+    # ai-providers.json is one file, copied into the dsl and external-ai-http jars.
+    return @("NPDevContract", "NPDevGenerator", "NPDevKernel", "NPDevRuntimeHost/runtimehost-core", "NPDevCli/ai-providers.json")
 }
 
 # One fingerprint per source dir: its committed tree id, plus a hash of any uncommitted change

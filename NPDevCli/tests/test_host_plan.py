@@ -49,7 +49,6 @@ class DefinitionRoundTripTest(unittest.TestCase):
                 "rung": 1,
                 "target": None,
                 "reachableBy": {"kind": "tunnel", "provider": "cloudflared", "through": "shared-ingress"},
-                "authMode": "apikey",
                 "acknowledged": ["data-disappears-on-restart"],
             }
             written_path = npdev_host.write_definition(app_dir, definition)
@@ -206,7 +205,6 @@ class ResolvePlanTest(unittest.TestCase):
                 "rung": 3,
                 "target": "render-neon",
                 "reachableBy": {"kind": "platform-edge"},
-                "authMode": "apikey",
                 "acknowledged": ["data-disappears-on-restart"],
             }
 
@@ -241,6 +239,73 @@ class ResolvePlanTest(unittest.TestCase):
             self.assertEqual(plan["dataLivesOn"]["kind"], "this-machine")
             self.assertTrue(plan["dataLivesOn"]["survivesRestart"])
             self.assertFalse(plan["dataLivesOn"]["survivesThisMachineDying"])
+
+
+class AppAuthModeTest(unittest.TestCase):
+    """With no authMode in host.definition.json the plan says the app's own sign-in mode."""
+
+    DEFINITION = {
+        "schemaVersion": "npdev-host-definition.v1", "rung": 3, "target": "render-neon",
+        "reachableBy": {"kind": "platform-edge"}, "acknowledged": [],
+    }
+
+    def _generated_app(self, root: Path, auth_properties: str | None) -> Path:
+        _write_json(root / "_ops" / "resolved-db-plan.json", _minimal_resolved_db_plan(engine="Postgres"))
+        if auth_properties is not None:
+            target = root / "npdev-generated" / "src" / "main" / "resources" / "application-npdev-auth.properties"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(auth_properties, encoding="utf-8")
+        return root
+
+    def test_a_generated_jwt_app_is_planned_as_jwt(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = self._generated_app(Path(tmp), "npdev.auth.enabled=true\nnpdev.auth.mode=jwt\n")
+
+            plan = npdev_host.resolve_plan(app_dir, dict(self.DEFINITION))
+
+            self.assertEqual(plan["authMode"], "jwt")
+            env = plan["requiredEnv"]
+            self.assertNotIn("NPDEV_AUTH_APIKEYS", env)
+            self.assertEqual(
+                list(env)[:5],
+                ["NPDEV_AUTH_JWT_ISSUER", "NPDEV_AUTH_JWT_AUDIENCE", "NPDEV_AUTH_JWT_PUBLICKEYPATH",
+                 "NPDEV_AUTH_JWT_PRIVATEKEYPATH", "NPDEV_AUTH_MFA_SECRET_KEY"],
+            )
+            self.assertEqual(env["NPDEV_AUTH_JWT_PRIVATEKEYPATH"]["value"], "/app/data/jwt/jwt-private-pkcs8.pem")
+            self.assertEqual(env["NPDEV_AUTH_JWT_ISSUER"]["source"], "npdev")
+
+    def test_a_generated_app_without_the_setting_is_planned_as_apikey(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = self._generated_app(Path(tmp), None)
+
+            plan = npdev_host.resolve_plan(app_dir, dict(self.DEFINITION))
+
+            self.assertEqual(plan["authMode"], "apikey")
+            self.assertIn("NPDEV_AUTH_APIKEYS", plan["requiredEnv"])
+            self.assertNotIn("NPDEV_AUTH_JWT_ISSUER", plan["requiredEnv"])
+
+    def test_an_app_not_generated_yet_counts_as_apikey(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(npdev_host.app_auth_mode(Path(tmp)), "apikey")
+
+    def test_an_auth_mode_left_in_an_older_definition_changes_nothing(self):
+        """`host plan` used to write "apikey" in every definition; such a file must not drop sign-in."""
+        import tempfile
+
+        for own, written in (("jwt", "apikey"), ("apikey", "jwt")):
+            with self.subTest(own=own), tempfile.TemporaryDirectory() as tmp:
+                app_dir = self._generated_app(Path(tmp), f"npdev.auth.mode={own}\n")
+
+                plan = npdev_host.resolve_plan(app_dir, {**self.DEFINITION, "authMode": written})
+
+                self.assertEqual(plan["authMode"], own)
+                self.assertEqual("NPDEV_AUTH_APIKEYS" in plan["requiredEnv"], own == "apikey")
 
 
 class RequiredEnvTest(unittest.TestCase):

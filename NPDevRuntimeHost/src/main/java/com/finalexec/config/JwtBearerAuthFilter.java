@@ -56,6 +56,33 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
             "/oauth/revoke",
             "/oauth-consent.html");
     private static final String MCP_PATH = "/api/mcp";
+    /**
+     * The exact API paths a caller with no credential reaches (each also under {@code /api/v1}). Nothing here creates
+     * a user or a role on its own: the first administrator is created in the ControlPanel with the Super User key.
+     * {@code JwtBearerAuthFilterAnonymousPathsTest} pins this list, so adding a path is a deliberate act.
+     */
+    static final Set<String> ANONYMOUS_API_PATHS = Set.of(
+            // Pre-credential probe of the mode the app enforces (AuthModeController): the shell asks it before
+            // sign-in so it need not fire /api/me and friends into a guaranteed 401. Side-effect free, reveals
+            // nothing the static manifest does not.
+            "/api/auth/mode",
+            // Issues the bearer token this filter validates on every other request.
+            "/api/auth/login",
+            // SEC-13: the second step of a two-step sign-in. The caller has no token yet; the unguessable,
+            // short-lived, attempt-limited challenge id returned by the password step is the credential.
+            "/api/auth/login/mfa",
+            // SEC-2: must work with an expired/invalid cookie (that is when a stale session most needs clearing),
+            // and forging a call to it only signs the victim out.
+            "/api/auth/logout",
+            // LNCH-4: for someone who cannot sign in. Neither leaks anything: request always returns the same
+            // generic response, confirm only succeeds against a valid single-use token.
+            "/api/auth/password-reset/request",
+            "/api/auth/password-reset/confirm",
+            // SEC-14: opt-in self-signup. The controller answers 404 unless npdev.auth.signup.enabled, and
+            // otherwise always the same generic 200 (no enumeration).
+            "/api/auth/signup",
+            // Only reports which sign-in providers are on; the sign-in page fetches it pre-credential.
+            "/api/auth/oauth/config");
 
     private final ObjectMapper objectMapper;
     private final ResourceLoader resourceLoader;
@@ -102,45 +129,7 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
         if (uri == null) {
             return true;
         }
-        // Pre-credential probe of the mode the app enforces (AuthModeController): the shell asks it before
-        // sign-in so it need not fire /api/me and friends into a guaranteed 401. Exact paths, GET only,
-        // side-effect free, reveals nothing the static manifest does not.
-        if (uri.equals("/api/auth/mode") || uri.equals("/api/v1/auth/mode")) {
-            return true;
-        }
-        // The login endpoint issues the bearer token this filter validates on every other
-        // request -- it must itself be reachable without one, the same chicken-and-egg exemption
-        // every JWT-based login flow needs.
-        if (uri.equals("/api/auth/login") || uri.equals("/api/v1/auth/login")) {
-            return true;
-        }
-        // SEC-13: the second step of a two-step sign-in. The caller has no token yet; the unguessable,
-        // short-lived, attempt-limited challenge id returned by the password step is the credential.
-        if (uri.equals("/api/auth/login/mfa") || uri.equals("/api/v1/auth/login/mfa")) {
-            return true;
-        }
-        // SEC-2: logout must work with an expired/invalid cookie (that is when a stale session most
-        // needs clearing), and forging a call to it only signs the victim out.
-        if (uri.equals("/api/auth/logout") || uri.equals("/api/v1/auth/logout")) {
-            return true;
-        }
-        // Self-disabling: BootstrapAdminController only succeeds while identity_users is empty for
-        // the target tenant, so exempting it here doesn't widen the attack surface beyond a one-time
-        // first-admin creation -- same chicken-and-egg reasoning as the login exemption above.
-        if (uri.equals("/api/auth/bootstrap-admin") || uri.equals("/api/v1/auth/bootstrap-admin")) {
-            return true;
-        }
-        // LNCH-4: password-reset request/confirm are, by design, reachable by someone who is NOT
-        // yet authenticated (that's the whole point of self-service reset) -- same chicken-and-egg
-        // exemption as login/bootstrap-admin above. Neither leaks anything: request always returns
-        // the same generic response, confirm only succeeds against a valid single-use token.
-        if (uri.equals("/api/auth/password-reset/request") || uri.equals("/api/v1/auth/password-reset/request")
-                || uri.equals("/api/auth/password-reset/confirm") || uri.equals("/api/v1/auth/password-reset/confirm")) {
-            return true;
-        }
-        // SEC-14: opt-in self-signup. Reachable by someone with no account by definition; the controller answers
-        // 404 unless npdev.auth.signup.enabled, and otherwise always the same generic 200 (no enumeration).
-        if (uri.equals("/api/auth/signup") || uri.equals("/api/v1/auth/signup")) {
+        if (ANONYMOUS_API_PATHS.contains(uri.startsWith("/api/v1/") ? "/api/" + uri.substring("/api/v1/".length()) : uri)) {
             return true;
         }
         // SEC-11 (OAuth browser round trip): the provider redirects the browser back to
@@ -150,8 +139,7 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
         // LINK leg starts from a same-site navigation that DOES carry the npdev_jwt cookie, and a
         // cookie-bearing request falls through to the normal JWT validation below exactly like any
         // other -- a link attempt with a stale or missing session is refused here with the ordinary
-        // missing_bearer_token, never silently accepted. The /oauth/config probe is unconditional
-        // (it only reports whether OAuth is enabled; the login screen fetches it pre-credential).
+        // missing_bearer_token, never silently accepted.
         //
         // Wave 3 (NPDEV_FEATURE_PLAN_2026-09-24): this used to hardcode the literal "google" path
         // segment -- a real bug caught live on Pigmentampa's GitHub sign-in button, which this filter
@@ -160,9 +148,6 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
         // this fix) ever ran. Match ANY provider segment instead of enumerating providers here a
         // second time -- a third provider added to that controller needs no matching edit in this
         // filter.
-        if (uri.equals("/api/auth/oauth/config") || uri.equals("/api/v1/auth/oauth/config")) {
-            return true;
-        }
         if (isOauthAuthorizeOrCallbackPath(uri)) {
             return normalize(request.getHeader("Authorization")) == null && sessionCookieValue(request) == null;
         }

@@ -86,6 +86,10 @@ Only checked when `npdev.auth.enabled` (default `true`).
   variable is `NPDEV_AUTH_APIKEYS` (see the gotcha above — `NPDEV_AUTH_API_KEYS` also works for this
   specific property, but prefer the canonical form).
 
+  **A key anybody can guess is refused at startup:** `change-me`, or anything that starts with it, in every profile;
+  and under the `prod` profile any key shorter than 24 characters. Make one with `openssl rand -hex 32` (or
+  `npdev host keys --new --app <dir>`). The short keys in the example below are for `dev` only.
+
   **Grammar:** entries are separated by `;`, each is `apiKey=tenant:actor[:ROLE[|ROLE…]]`.
 
   | Part | Required | What it sets |
@@ -262,7 +266,9 @@ openssl pkey -in secrets/jwt-private.pem -pubout -out secrets/jwt-public.pem
 chmod 644 secrets/jwt-private.pem secrets/jwt-public.pem
 ```
 
-Set these in `.env` (keep the `NPDEV_AUTH_APIKEYS` line: the compose file requires it in every mode):
+Set these in `.env`. An app configured with jwt sign-in needs no `NPDEV_AUTH_APIKEYS`; in an app configured with API
+keys the compose file still requires one in every mode, so give it a key of your own (`openssl rand -hex 32`, written as
+`<key>=prod:deploy:ADMIN`):
 
 ```text
 NPDEV_AUTH_MODE=jwt

@@ -6,6 +6,9 @@ mail the app "sent" from the SMTP sink's JSON-lines file. These are the paths an
 while every gate was green (password reset broken in every generated app, sign-out leaving the
 cookie alive), so each check asserts the OUTCOME a user would see, never an implementation detail:
 
+  stranger   a caller with no credential creates no account and no administrator, by any path or spelling; the
+             first administrator is created with the Super User key; a signed-up person cannot write an
+             account, a role or a platform row through a flow that takes the record type from the request
   signup     the Create-account link is mailed, choosing a password works, signing in works, a second
              signup for a finished account mails nothing, every outcome answers the same generic 200
   reset      request -> mailed link -> new password signs in, the old one no longer does, the link is
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -44,16 +48,18 @@ OPENER = urllib.request.build_opener(NoRedirect)
 
 
 class Suite:
-    def __init__(self, base_url: str, mail_file: Path) -> None:
+    def __init__(self, base_url: str, mail_file: Path, super_user_key: str) -> None:
         self.base = base_url.rstrip("/")
         self.mail_file = mail_file
+        self.super_user_key = super_user_key
         self.results: list[dict] = []
         self.journey = "setup"
 
     # -- plumbing ---------------------------------------------------------------------------
 
     def call(self, method: str, path: str, body=None, token: str | None = None,
-             cookie: str | None = None, user_agent: str = "journeys-suite/1") -> tuple[int, dict, object]:
+             cookie: str | None = None, user_agent: str = "journeys-suite/1",
+             super_user_key: str | None = None) -> tuple[int, dict, object]:
         data = None if body is None else json.dumps(body).encode("utf-8")
         request = urllib.request.Request(self.base + path, data=data, method=method)
         request.add_header("User-Agent", user_agent)
@@ -63,6 +69,8 @@ class Suite:
             request.add_header("Authorization", "Bearer " + token)
         if cookie:
             request.add_header("Cookie", "npdev_jwt=" + cookie)
+        if super_user_key:
+            request.add_header("X-Super-User-Key", super_user_key)
         try:
             response = OPENER.open(request, timeout=30)
         except urllib.error.HTTPError as failure:
@@ -109,11 +117,31 @@ class Suite:
 
     # -- journeys ---------------------------------------------------------------------------
 
+    def stranger(self) -> None:
+        """Runs on the empty database, before any account exists: the moment an app is most exposed."""
+        self.journey = "stranger"
+        account = {"username": "stranger", "displayName": "Stranger", "password": "Stranger-journey-pass-1",
+                   "email": "stranger@example.test"}
+        for path in ("/api/auth/bootstrap-admin", "/api/v1/auth/bootstrap-admin", "/api/auth/create-user",
+                     "/api/auth/invite", "/api/admin/tenants", "/api/admin/tenant-admins"):
+            status, _, body = self.call("POST", path, account)
+            self.check(f"no credential: POST {path} is refused", status == 401, f"{status} {body}")
+        # Written another way, the same path must not get past the check. The server may also reject the spelling.
+        for path in ("/%61pi/admin/tenant-admins", "/api/%61dmin/tenant-admins", "/api;x=1/admin/tenant-admins",
+                     "/api/admin/tenant-admins;x=1", "//api/admin/tenant-admins"):
+            status, _, body = self.call("POST", path, account)
+            self.check(f"no credential: POST {path} is refused", status in (400, 401, 403, 404), f"{status} {body}")
+        status, _, body = self.call("POST", "/api/admin/tenant-admins", account, super_user_key="x" * 32)
+        self.check("a wrong Super User key is refused", status in (401, 403), f"{status} {body}")
+        status, token, _, _ = self.login("stranger", "Stranger-journey-pass-1")
+        self.check("no account came out of it", status == 401 and not token, f"{status}")
+
     def setup(self) -> str | None:
-        status, _, body = self.call("POST", "/api/auth/bootstrap-admin", {
+        self.journey = "setup"
+        status, _, body = self.call("POST", "/api/admin/tenant-admins", {
             "username": ADMIN_USER, "displayName": "Journey Admin", "password": ADMIN_PASSWORD,
-            "email": ADMIN_EMAIL})
-        self.check("bootstrap the first admin", status == 201, f"{status} {body}")
+            "email": ADMIN_EMAIL}, super_user_key=self.super_user_key)
+        self.check("the Super User creates the first admin", status == 201, f"{status} {body}")
         status, token, _, _ = self.login(ADMIN_USER, ADMIN_PASSWORD)
         self.check("admin signs in", status == 200 and bool(token), f"{status}")
         return token
@@ -135,6 +163,9 @@ class Suite:
         self.check("the mailed link lets the person choose a password", status == 200, f"{status} {body}")
         status, jwt, _, _ = self.login(address, password)
         self.check("the new account signs in", status == 200 and bool(jwt), f"{status}")
+        if jwt:
+            self.own_role(jwt)
+            self.journey = "signup"
         before = len(self.mails())
         self.call("POST", "/api/auth/signup", {"email": address, "displayName": "Again"})
         again = self.mail_for(address, before, timeout=3.0)
@@ -142,6 +173,32 @@ class Suite:
         status, _, other = self.call("POST", "/api/auth/signup", {"email": "not-an-address"})
         self.check("an invalid address gets the same generic answer", status == 200 and isinstance(other, dict)
                    and other.get("ok") is True, f"{status} {other}")
+
+    def own_role(self, token: str) -> None:
+        """What a person who just signed up can write through a flow whose record type comes from the request."""
+        self.journey = "stranger"
+
+        def save(record_type: str, record: dict) -> tuple[int, str]:
+            status, _, body = self.call("POST", "/api/v1/flows/SaveNamedRecord/execute",
+                                        {"recordType": record_type, "record": record}, token=token)
+            return status, json.dumps(body)
+
+        status, body = save("JourneyNote", {"id": str(uuid.uuid4()), "title": "An ordinary record"})
+        self.check("a signed-up person saves an ordinary record through the flow",
+                   status == 200 and "An ordinary record" in body, f"{status} {body}")
+        role = {"id": str(uuid.uuid4()), "userId": str(uuid.uuid4()), "roleId": str(uuid.uuid4())}
+        for record_type, code in (
+                ("identity::UserRole", "IDENTITY_ROWS_ARE_MANAGED"),
+                ("identity_v1_user_roles", "IDENTITY_ROWS_ARE_MANAGED"),
+                ("IdentityV1UserRole", "IDENTITY_ROWS_ARE_MANAGED"),
+                (" identity_v1_user_role ", "IDENTITY_ROWS_ARE_MANAGED"),
+                ("identity_v1_users", "IDENTITY_ROWS_ARE_MANAGED"),
+                ("identity_v1_roles", "IDENTITY_ROWS_ARE_MANAGED"),
+                ("identity_v1_password_reset_tokens", "SYSTEM_CONCEPT"),
+                ("npdev_tenant", "SYSTEM_CONCEPT"),
+                ("some_other_table", "UNDECLARED_CONCEPT")):
+            status, body = save(record_type, role)
+            self.check(f"the flow does not save a {record_type!r}", code in body, f"{status} {body}")
 
     def reset(self, admin_token: str) -> None:
         self.journey = "reset"
@@ -262,9 +319,14 @@ def main() -> int:
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--mail-file", required=True, help="JSON-lines file written by smtp_sink.py")
     parser.add_argument("--report", help="write the JSON report here")
+    parser.add_argument("--super-user-key", default=os.environ.get("NPDEV_SUPERUSER_BOOTSTRAPKEYRAW", ""),
+                        help="the app's Super User key (default: the NPDEV_SUPERUSER_BOOTSTRAPKEYRAW it was started with)")
     args = parser.parse_args()
+    if not args.super_user_key:
+        parser.error("the Super User key is needed to create the first administrator (--super-user-key)")
 
-    suite = Suite(args.base_url, Path(args.mail_file))
+    suite = Suite(args.base_url, Path(args.mail_file), args.super_user_key)
+    suite.stranger()
     admin_token = suite.setup()
     if admin_token:
         suite.signup()

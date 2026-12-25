@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * QUAL-41/EXT-10: targeted first-run coverage for {@link IdentityProvisioning}, the shared JDBC
  * step library behind every first-account-on-a-fresh-database path in RuntimeHost
- * ({@code BootstrapAdminController}, {@code CreateUserController}, and the ControlPanel's
+ * ({@code CreateUserController} and the ControlPanel's
  * tenant-admin actions -- see this class's own javadoc). Not itself measured by
  * {@code check-coverage-ratchet.py}'s RuntimeHost JaCoCo report (runtimehost-core is a separate
  * Gradle module with no jacoco plugin applied -- confirmed by this exact baseline's own
@@ -53,17 +53,6 @@ class IdentityProvisioningTest {
         }
         tables = new IdentityPackTableNames(
                 "identity_users", "identity_roles", "identity_user_roles", "identity_user_role_permissions");
-    }
-
-    @Test
-    void countUsersInTenantCountsOnlyMatchingTenant() throws Exception {
-        UUID a = UUID.randomUUID();
-        UUID b = UUID.randomUUID();
-        IdentityProvisioning.insertIdentityUser(connection, tables, a, "ada", "Ada", TENANT);
-        IdentityProvisioning.insertIdentityUser(connection, tables, b, "bob", "Bob", "other-tenant");
-
-        assertEquals(1, IdentityProvisioning.countUsersInTenant(connection, tables, TENANT));
-        assertEquals(0, IdentityProvisioning.countUsersInTenant(connection, tables, "nobody-tenant"));
     }
 
     @Test

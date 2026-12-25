@@ -45,6 +45,18 @@ public final class HostPlanEmitter {
             + "change it on a later deploy: a new value cannot read the secrets stored under the old one, so those users "
             + "would have to enrol again. `npdev host deploy --ssh` and `--api` make and keep it for you.";
 
+    /** What {@code requiredEnv} says about a jwt app's sign-in settings. Twins: {@code npdev_host.JWT_*_WHY}. */
+    static final String JWT_ISSUER_WHY =
+            "Written into every sign-in token and checked on every request. Any name works; changing it signs everyone out.";
+    static final String JWT_AUDIENCE_WHY =
+            "Checked together with the issuer on every sign-in token. Any name works; changing it signs everyone out.";
+    static final String JWT_PUBLIC_KEY_WHY =
+            "Where the app keeps the public half of its token signing key. With no file at this path nor at the private "
+            + "one, the app makes the pair on its first start.";
+    static final String JWT_PRIVATE_KEY_WHY =
+            "Where the app keeps the private half of its token signing key. It lasts as long as this path is on a disk "
+            + "that survives restarts; on a host without one, every restart makes a new pair and signs everyone out.";
+
     public Path emit(CompiledModel compiled, JsonNode config, Path finalAppRoot, GeneratedDatabasePlan databasePlan)
             throws Exception {
         JsonNode definition = readHostDefinition(databasePlan);
@@ -110,7 +122,8 @@ public final class HostPlanEmitter {
         putTextOrNull(reachableBy, "domain", reachableByDef == null ? null : text(reachableByDef, "domain"));
         reachableBy.put("terminatesTlsElsewhere", !"nobody".equals(reachableKind));
 
-        plan.put("authMode", definition == null ? "apikey" : text(definition, "authMode", "apikey"));
+        String authMode = AppAuthMode.of(config);
+        plan.put("authMode", authMode);
 
         ArrayNode acknowledged = plan.putArray("acknowledged");
         if (definition != null && definition.has("acknowledged") && definition.get("acknowledged").isArray()) {
@@ -119,7 +132,7 @@ public final class HostPlanEmitter {
             }
         }
 
-        plan.set("requiredEnv", requiredEnv(dataKind, engineName, reachableKind, target));
+        plan.set("requiredEnv", requiredEnv(dataKind, engineName, reachableKind, target, authMode));
 
         Path opsDir = finalAppRoot.resolve("_ops");
         Files.createDirectories(opsDir);
@@ -157,15 +170,24 @@ public final class HostPlanEmitter {
      * (engine, dataKind, reachableKind, target) combination requires, and why.
      */
     private static ObjectNode requiredEnv(String dataKind, String engineName, String reachableKind,
-                                           Optional<HostTargetProfile> target) {
+                                           Optional<HostTargetProfile> target, String authMode) {
         ObjectNode env = MAPPER.createObjectNode();
 
         if (!"nobody".equals(reachableKind)) {
-            ObjectNode entry = env.putObject("NPDEV_AUTH_APIKEYS");
-            entry.putNull("value");
-            entry.put("source", "you");
-            entry.put("why", "An app with no key refuses to boot (fail-closed by design) -- anyone "
-                    + "with the link reaches your data without one. Mint with `npdev host keys --new`.");
+            if (AppAuthMode.JWT.equals(authMode)) {
+                // People sign in with accounts: no API key, and the values that let the app boot and sign tokens.
+                // Twin: npdev_host.required_env -- same keys, same order, same words.
+                resolved(env, "NPDEV_AUTH_JWT_ISSUER", AppAuthMode.JWT_ISSUER, JWT_ISSUER_WHY);
+                resolved(env, "NPDEV_AUTH_JWT_AUDIENCE", AppAuthMode.JWT_AUDIENCE, JWT_AUDIENCE_WHY);
+                resolved(env, "NPDEV_AUTH_JWT_PUBLICKEYPATH", AppAuthMode.JWT_PUBLIC_KEY_PATH, JWT_PUBLIC_KEY_WHY);
+                resolved(env, "NPDEV_AUTH_JWT_PRIVATEKEYPATH", AppAuthMode.JWT_PRIVATE_KEY_PATH, JWT_PRIVATE_KEY_WHY);
+            } else {
+                ObjectNode entry = env.putObject("NPDEV_AUTH_APIKEYS");
+                entry.putNull("value");
+                entry.put("source", "you");
+                entry.put("why", "An app with no key refuses to boot (fail-closed by design) -- anyone "
+                        + "with the link reaches your data without one. Mint with `npdev host keys --new`.");
+            }
 
             // SEC-10: optional but recommended -- the app boots without it, so a `you` secret whose text says
             // "recommended" and "make it ONCE". Twin: npdev_host.MFA_SECRET_KEY_WHY -- same words.
@@ -237,6 +259,14 @@ public final class HostPlanEmitter {
         }
 
         return env;
+    }
+
+    /** A variable NPDev has already resolved: its value goes into the plan and the manifests. */
+    private static void resolved(ObjectNode env, String name, String value, String why) {
+        ObjectNode entry = env.putObject(name);
+        entry.put("value", value);
+        entry.put("source", "npdev");
+        entry.put("why", why);
     }
 
     private static void putTextOrNull(ObjectNode node, String field, String value) {

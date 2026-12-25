@@ -150,7 +150,10 @@ $app = $null
 $mocks = @()
 $savedEnv = @{}
 # Secrets are environment variables, never model or config values (the mock keys below are public test values).
+# The first administrator is created with the Super User key; one throwaway key per run, given to the app and the driver.
+$superUserKey = "npk_" + [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
 $envToSet = @{
+    "NPDEV_SUPERUSER_BOOTSTRAPKEYRAW"  = $superUserKey
     "NPDEV_AUTH_MODE"                  = "jwt"
     "NPDEV_AUTH_JWT_ISSUER"            = "ride-hailing"
     "NPDEV_AUTH_JWT_AUDIENCE"          = "ride-hailing-api"
@@ -175,7 +178,7 @@ try {
     Start-Sleep -Seconds 2
     foreach ($m in $mocks) { if ($m.HasExited) { throw "A mock exited immediately; see $evidenceDir\*.stderr.log." } }
 
-    # Regeneration spares <App>/data, and bootstrap-admin refuses a tenant that already has a user.
+    # Regeneration spares <App>/data, and the acceptance script expects no user yet.
     $dataDir = Join-Path $appRoot "data"
     if ((Test-Path -LiteralPath $dataDir) -and $dataDir.StartsWith($sample.OutputRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
         Remove-Item -LiteralPath $dataDir -Recurse -Force

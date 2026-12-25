@@ -36,11 +36,6 @@
         "domain": { "type": ["string", "null"] }
       }
     },
-    "authMode": {
-      "enum": ["apikey", "jwt"],
-      "default": "apikey",
-      "description": "Mirrors npdev.auth.mode. Fail-closed in every profile -- an app with no key refuses to boot."
-    },
     "acknowledged": {
       "type": "array",
       "items": { "enum": ["data-does-not-leave-this-machine", "data-disappears-on-restart", "app-sleeps-when-idle"] },

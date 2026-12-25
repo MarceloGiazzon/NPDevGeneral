@@ -8,7 +8,7 @@ one PASS/FAIL line per check, then a summary. Exit 0 only when every selected ch
   python -I drive_s2.py --base http://localhost:8150 --stages all --psp http://127.0.0.1:8701 --push http://127.0.0.1:8702
 
 Stages (each assumes the earlier ones ran in the SAME invocation -- `setup` is always run first):
-  setup    bootstrap admin, create users rider1/rider2/driver1/driver2/driver3/disp1, their Rider/Driver rows, two zones
+  setup    first admin (with the Super User key), create users rider1/rider2/driver1/driver2/driver3/disp1, their Rider/Driver rows, two zones
   roles    objective 3: who may read/write what (positive AND negative checks)
   offer    objective 5: offer -> accept; offer -> decline -> next driver; offer -> timeout -> next driver; all ignore -> NO_DRIVER
   pay      objective 1: tok_ok, tok_async (webhook), tok_decline, tok_flaky (retry), tok_nowebhook (timeout -> NEEDS_REVIEW)
@@ -22,7 +22,7 @@ Stages (each assumes the earlier ones ran in the SAME invocation -- `setup` is a
               CompleteRide, RateDriver, SetDriverStatus) work for the right user and are refused for the wrong one
 
 Endpoints are the platform's (verified 2026-11-11 from the source; re-check in SPIKE S-01 if a call 404s):
-  POST /api/auth/bootstrap-admin, POST /api/auth/login, POST /api/auth/create-user (roleNames[])
+  POST /api/admin/tenant-admins (X-Super-User-Key), POST /api/auth/login, POST /api/auth/create-user (roleNames[])
   /api/concepts/<collection> (POST create, GET list, GET /{id}, PUT /{id})   collection = snake plural:
       riders, drivers, rides, ride_offers, payments, zones
   POST /api/v1/flows/<FlowName>/execute   body = the flow input
@@ -42,7 +42,7 @@ import urllib.request
 import uuid
 
 DEFAULT_ENDPOINTS = {
-    "bootstrap": "/api/auth/bootstrap-admin",
+    "tenantAdmins": "/api/admin/tenant-admins",
     "login": "/api/auth/login",
     "createUser": "/api/auth/create-user",
     "collection": "/api/concepts/{collection}",
@@ -53,6 +53,8 @@ DEFAULT_ENDPOINTS = {
     "notifications": "/api/notifications",
 }
 PASSWORD = "Ride-hailing-S2-pass-1"
+# The key the app was started with. run-ride-hailing.ps1 sets it; by hand, copy it from SUPER_USER_KEY.txt.
+SUPER_USER_KEY = os.environ.get("NPDEV_SUPERUSER_BOOTSTRAPKEYRAW", "")
 OFFER_WINDOW_S = 20
 TICK_SLACK_S = 8
 
@@ -72,10 +74,10 @@ class Run:
         self.seen_rides: set[str] = set()
 
     # ---- http ---------------------------------------------------------------------------------
-    def call(self, method, path, body=None, who=None, base=None):
+    def call(self, method, path, body=None, who=None, base=None, headers=None):
         url = (base or self.base) + path
         data = json.dumps(body).encode() if body is not None else None
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        headers = {"Content-Type": "application/json", "Accept": "application/json", **(headers or {})}
         if who:
             headers["Authorization"] = "Bearer " + self.tokens[who]
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
@@ -198,9 +200,10 @@ class Run:
 
 # ---- stages ---------------------------------------------------------------------------------------
 def stage_setup(r: Run):
-    s, b = r.call("POST", r.ep["bootstrap"], {"username": "admin", "displayName": "Admin", "password": PASSWORD,
-                                               "email": "admin@example.test"})
-    r.check("setup: bootstrap admin (201, or 409 when the DB was not wiped)", s in (201, 409), f"{s} {b}")
+    s, b = r.call("POST", r.ep["tenantAdmins"], {"username": "admin", "displayName": "Admin", "password": PASSWORD,
+                                               "email": "admin@example.test"},
+                  headers={"X-Super-User-Key": SUPER_USER_KEY})
+    r.check("setup: first admin (201, or 409 when the DB was not wiped)", s in (201, 409), f"{s} {b}")
     s, b = r.call("POST", r.ep["login"], {"username": "admin", "password": PASSWORD})
     if not r.check("setup: admin signs in", s == 200 and b.get("token"), f"{s} {b}"):
         raise SystemExit("cannot continue without an admin token")

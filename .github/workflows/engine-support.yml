@@ -622,12 +622,19 @@ jobs:
             echo "::error::could not derive a sane DB_NAME from .env.example (got '$DB_NAME')"
             exit 1
           fi
+          echo "ASSERT: .env.example ships no API key (the line is there, and empty)"
+          if ! grep -qx 'NPDEV_AUTH_APIKEYS=' .env.example; then
+            echo "::error::.env.example must ship 'NPDEV_AUTH_APIKEYS=' with no value"
+            exit 1
+          fi
           cp .env.example .env
-          sed -i -E '/^(DB_PASSWORD|NPDEV_SUPER_USER_KEY)=/d' .env
+          sed -i -E '/^(DB_PASSWORD|NPDEV_SUPER_USER_KEY|NPDEV_AUTH_APIKEYS)=/d' .env
           {
             printf '\n'
             printf "DB_PASSWORD='%s'\n" "$SA_PASSWORD"
             printf 'NPDEV_SUPER_USER_KEY=ci-throwaway-not-a-secret\n'
+            # The drill's own API key, as .env.example tells an operator to make one.
+            printf 'NPDEV_AUTH_APIKEYS=%s=prod:deploy:ADMIN\n' "$(openssl rand -hex 32)"
           } >> .env
           echo "drill database name: $DB_NAME"
 
@@ -808,6 +815,57 @@ jobs:
             exit 1
           fi
           echo "### sqlserver backup drill: PASS (backup sidecar -> .bak -> backup-verify RESTORE + DBCC CHECKDB -> 3 rows read back)" >> "$GITHUB_STEP_SUMMARY"
+
+      # The same stack with the app in it, as an operator starts it: a placeholder key must not open it.
+      # After the backup steps, so a failure here never hides their result.
+      - name: Compose drill (sqlserver) -- boot the app and check which keys it accepts
+        if: ${{ !cancelled() && matrix.engine == 'sqlserver' && ((github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine) }}
+        env:
+          DRILL: ${{ runner.temp }}/bkp-drill
+          SA_PASSWORD: 'Npdev!Probe123'
+        run: |
+          set -euo pipefail
+          SRC="$NPDEV_BUILD_ROOT/engine-proof/sqlserver/App"
+          cd "$DRILL"
+          cp "$SRC/Dockerfile" .
+          cp "$SRC/.dockerignore" . 2>/dev/null || true
+          mkdir -p build/libs secrets
+          # A bind mount: the container's non-root user writes SUPER_USER_KEY.txt into it.
+          chmod 777 secrets
+          cp "$SRC/build/libs/FinalExec-0.1.0.jar" build/libs/
+          cp -r "$SRC/npdev-generated" .
+
+          # A database of its own (the drill's holds the restore probe); this container has no login but sa.
+          sql() { docker compose exec -T database /opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P "$SA_PASSWORD" "$@"; }
+          sql -Q "IF DB_ID(N'npdev_boot') IS NULL CREATE DATABASE [npdev_boot];"
+          DB_NAME=npdev_boot DB_USER=sa APP_PORT=18080 timeout 420 docker compose up -d --build --no-deps app
+
+          url=http://127.0.0.1:18080
+          healthy=
+          for _ in $(seq 1 60); do
+            if curl -fsS "$url/actuator/health" >/dev/null 2>&1; then healthy=1; break; fi
+            sleep 5
+          done
+          if [ -z "$healthy" ]; then
+            echo "::error::the composed app never became healthy"
+            docker compose logs --no-color app | tail -120 || true
+            exit 1
+          fi
+
+          status() { curl -s -o /dev/null -w '%{http_code}' -H "X-Api-Key: $1" "$url/api/concepts/probe_records"; }
+          refused="$(status change-me)"
+          echo "ASSERT: 'X-Api-Key: change-me' is answered 401 -> got '$refused'"
+          if [ "$refused" != "401" ]; then
+            echo "::error::the composed app did not answer 401 to the placeholder key (got '$refused')"
+            exit 1
+          fi
+          # The control: the 401 above is about that key, not about the endpoint.
+          accepted="$(status "$(grep -E '^NPDEV_AUTH_APIKEYS=' .env | cut -d= -f2)")"
+          echo "ASSERT: the drill's own key is recognised -> got '$accepted'"
+          if [ "$accepted" = "401" ]; then
+            echo "::error::the composed app refused the key set in .env"
+            exit 1
+          fi
 
       - name: Backup drill (sqlserver) -- collect logs and tear the stack down
         if: ${{ always() && matrix.engine == 'sqlserver' && ((github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine) }}

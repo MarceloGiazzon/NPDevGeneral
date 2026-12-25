@@ -130,15 +130,60 @@ class StartupValidatorTest {
         assertDoesNotThrow(authEnabledValidator("k=dev:developer:admin;")::validate);
     }
 
+    /** A key everybody can read in an example file is no key, whatever the profile. */
+    @Test
+    void shouldRefuseAPlaceholderApiKeyInEveryProfile() {
+        String[] placeholders = {"change-me", "CHANGE-ME", "Change-Me-please", "change-me-to-a-long-random-key-0123456789"};
+        for (String profile : new String[] {null, "dev", "prod"}) {
+            for (String key : placeholders) {
+                IllegalStateException failure = assertThrows(IllegalStateException.class,
+                        authEnabledValidator(key + "=prod:deploy:ADMIN", profile)::validate, profile + " " + key);
+
+                assertTrue(failure.getMessage().contains("openssl rand -hex 32"), failure.getMessage());
+                assertTrue(failure.getMessage().contains("#authentication"), failure.getMessage());
+            }
+            // one placeholder among good keys is still a way in
+            assertThrows(IllegalStateException.class, authEnabledValidator(
+                    "0123456789abcdef0123456789abcdef=t:a:ADMIN;change-me=t:b:USER", profile)::validate);
+        }
+    }
+
+    @Test
+    void shouldRefuseAShortApiKeyUnderTheProdProfileOnly() {
+        String short23 = "s3cretKey-0123456789abc";
+        String long24 = "s3cretKey-0123456789abcd";
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                authEnabledValidator(short23 + "=t:a:ADMIN", "prod")::validate);
+        assertTrue(failure.getMessage().contains("24"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("openssl rand -hex 32"), failure.getMessage());
+        assertFalse(failure.getMessage().contains(short23), "the error must not leak the key: " + failure.getMessage());
+
+        assertDoesNotThrow(authEnabledValidator(long24 + "=t:a:ADMIN", "prod")::validate);
+        assertThrows(IllegalStateException.class,
+                authEnabledValidator(long24 + "=t:a:ADMIN;short=t:b:USER", "prod")::validate);
+        // a local start keeps working with whatever short key it has
+        assertDoesNotThrow(authEnabledValidator("dev-key=t:a:ADMIN", "dev")::validate);
+        assertDoesNotThrow(authEnabledValidator("dev-key=t:a:ADMIN", null)::validate);
+    }
+
     private StartupValidator authEnabledValidator(String apiKeyMappings) {
+        return authEnabledValidator(apiKeyMappings, null);
+    }
+
+    private StartupValidator authEnabledValidator(String apiKeyMappings, String profile) {
         RuntimeSettings settings = new RuntimeSettings(
                 "inproc", false, 100, 2000, true, 1024, 64, null, null, null, 5, 30, 10, 4096, null, true);
+        MockEnvironment environment = new MockEnvironment();
+        if (profile != null) {
+            environment.setActiveProfiles(profile);
+        }
         return new StartupValidator(
                 settings,
                 null,
                 eventStore(),
                 flowInstanceStore(),
-                new MockEnvironment(),
+                environment,
                 "apikey",
                 apiKeyMappings,
                 null,

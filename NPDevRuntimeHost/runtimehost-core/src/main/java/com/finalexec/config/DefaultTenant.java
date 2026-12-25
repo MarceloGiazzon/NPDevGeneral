@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * The ONE tenant an app's data lives in when a caller names none: a tenant-less login, OAuth
- * sign-in, bootstrap-admin, the auth-disabled dev context, the model seeder, the menu seeder and the
+ * sign-in, the ControlPanel's admin user, the auth-disabled dev context, the model seeder, the menu seeder and the
  * anonymous public-read surface all resolve through {@link #orDefault(String)}. Configured by
  * {@value #PROPERTY} (default {@value #FALLBACK}); the per-feature properties
  * ({@code npdev.public-read.tenant-id}, {@code npdev.seed.model-seed.tenant-id},

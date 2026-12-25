@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    JRN-1: the real-journey suite -- sign up, password reset, accept an invitation, change password,
+    JRN-1: the real-journey suite -- what a stranger cannot do, sign up, password reset, accept an invitation, change password,
     sign out and per-device session revocation, driven against ONE freshly generated, wiped
     jwt-mode app (NPDevSamples/journeys).
 
@@ -36,7 +36,8 @@
 
 .PARAMETER SkipBrowser
     Run only the REST journeys. The default also drives the login page and the reset-password page
-    in a real headless browser (ScrapForAI): sign in (wrong then right password), Create-account tab,
+    in a real headless browser (ScrapForAI): an administrator created on the Control Panel page (reached
+    from the sign-in page) signs in, sign in (wrong then right password), Create-account tab,
     the mailed link, choosing a password, and signing in with it; then a reset requested from the
     reset page, its mailed link, and signing in with the newest password.
 
@@ -129,6 +130,11 @@ Write-Section "Generating $SampleId"
 if ($LASTEXITCODE -ne 0) { throw "Generation failed for $SampleId." }
 $report.stages.generate = "passed"
 
+# The sample generator runs GeneratorMain only, which emits no control-panel.html (the AppGen and `npdev generate app`
+# paths add it afterwards), and the first-administrator browser journey needs it. Into the App module's own static
+# folder, before the build.
+& (Join-Path $repoRoot "scripts\appgen\New-ControlPanelPage.ps1") -StaticDir (Join-Path $appRoot "src\main\resources\static") -AppId $SampleId -Port $Port -OutRoot $sample.OutputRoot
+
 $gradlew = Get-NPDevGradleWrapperExecutable $appRoot
 Ensure-File -PathValue $gradlew -Label "Generated app Gradle wrapper"
 
@@ -158,13 +164,17 @@ New-Item -ItemType Directory -Force -Path $keysDir | Out-Null
 # application-dev.yml hardcodes mode apikey and pigmentampas gets its jwt block from a profile baked
 # into the shared RuntimeHost template, so this fixture supplies the same settings through the
 # environment (highest precedence). The keypair is auto-provisioned at these paths on first boot
-# (JwtKeyPairEnvironmentPostProcessor), under the run's own Output tree.
+# (JwtKeyPairEnvironmentPostProcessor), under the run's own Output tree. The names are the ones the
+# generated docker-compose.yml passes, so this run proves them too.
+# The first administrator is created with the Super User key; one throwaway key per run, given to the app and the driver.
+$superUserKey = "npk_" + [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
 $envToSet = @{
+    "NPDEV_SUPERUSER_BOOTSTRAPKEYRAW"           = $superUserKey
     "NPDEV_AUTH_MODE"                           = "jwt"
     "NPDEV_AUTH_JWT_ISSUER"                     = "journeys"
     "NPDEV_AUTH_JWT_AUDIENCE"                   = "journeys-api"
-    "NPDEV_AUTH_JWT_PUBLIC_KEY_PATH"            = (Join-Path $keysDir "jwt-public.pem")
-    "NPDEV_AUTH_JWT_PRIVATE_KEY_PATH"           = (Join-Path $keysDir "jwt-private-pkcs8.pem")
+    "NPDEV_AUTH_JWT_PUBLICKEYPATH"              = (Join-Path $keysDir "jwt-public.pem")
+    "NPDEV_AUTH_JWT_PRIVATEKEYPATH"             = (Join-Path $keysDir "jwt-private-pkcs8.pem")
     "NPDEV_AUTH_JWT_EXPIRY_SECONDS"             = "3600"
     "NPDEV_AUTH_SIGNUP_ENABLED"                 = "true"
     "NPDEV_AUTH_PASSWORD_RESET_LINK_BASE_URL"   = "http://127.0.0.1:$Port/reset-password.html?token="
@@ -184,8 +194,8 @@ try {
         [Environment]::SetEnvironmentVariable($key, $envToSet[$key])
     }
 
-    # Regeneration spares <App>/data (CLAUDE.md), and bootstrap-admin refuses a tenant that already has a
-    # user, so a daily suite must start from an empty database every run.
+    # Regeneration spares <App>/data (CLAUDE.md), and the stranger journey is about an app with no account yet,
+    # so a daily suite must start from an empty database every run.
     $dataDir = Join-Path $appRoot "data"
     if ((Test-Path -LiteralPath $dataDir) -and $dataDir.StartsWith($sample.OutputRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
         Remove-Item -LiteralPath $dataDir -Recurse -Force
@@ -254,11 +264,12 @@ try {
         function Get-MailCount { if (Test-Path -LiteralPath $mailFile) { return @(Get-Content -LiteralPath $mailFile | Where-Object { $_.Trim() }).Count } else { return 0 } }
 
         function Invoke-BrowserJourney {
-            param([string]$RoutineName, [hashtable]$Variables = @{}, [string]$TargetPath = "")
+            # Secrets go in -Credentials, never -Variables: the engine redacts credential values from its results.
+            param([string]$RoutineName, [hashtable]$Variables = @{}, [string]$TargetPath = "", [hashtable]$Credentials = @{}, [object[]]$ExtraSteps = @())
             $name = [System.IO.Path]::GetFileNameWithoutExtension($RoutineName)
             Info ("=== Browser journey: " + $name + " ===")
             $status = "passed"; $message = "green"
-            $result = Invoke-ScrapRoutine -Context $scrapCtx -RoutinePath (Join-Path $routineDir $RoutineName) -Variables $Variables -TargetPathOverride $TargetPath
+            $result = Invoke-ScrapRoutine -Context $scrapCtx -RoutinePath (Join-Path $routineDir $RoutineName) -Variables $Variables -TargetPathOverride $TargetPath -Credentials $Credentials -ExtraSteps $ExtraSteps
             try { Assert-RoutineGreen -Result $result -Label $name -AllowConsoleErrorSubstrings $allowed | Out-Null }
             catch { $status = "failed"; $message = $_.Exception.Message; $script:browserGreen = $false }
             Save-RoutineEvidence -Result $result -OutDir $browserDir -Name $name | Out-Null
@@ -273,6 +284,15 @@ try {
 
             # 0. THM-8: the login page follows a chosen theme (the choice is pre-seeded the way the Display menu stores it)
             Invoke-BrowserJourney "journeys-login-theme-verify-routine.json" | Out-Null
+
+            # The app's owner: sign-in page -> first-account link -> Control Panel, unlocked with the Super User key,
+            # creates an administrator of the app's own workspace, who then signs in.
+            $owner = "owner-$runStamp"
+            $ownerPassword = "Owner-journey-pass-1"
+            $createdLine = @{ action = "assertTextContains"; selector = "#tenantAdminResult"; text = "Created `"$owner`" in workspace `"dev`"."; label = "The result names the new login and the app's own workspace" }
+            if (Invoke-BrowserJourney "journeys-control-panel-first-admin-verify-routine.json" @{ username = $owner } -Credentials @{ superUserKey = $superUserKey; newPassword = $ownerPassword } -ExtraSteps @($createdLine)) {
+                Invoke-BrowserJourney "journeys-signin-verify-routine.json" @{ username = $owner; password = $ownerPassword } | Out-Null
+            }
 
             # 1. the admin the REST half created signs in through the real login page
             Invoke-BrowserJourney "journeys-signin-verify-routine.json" @{ username = "journey-admin"; password = "Admin-journey-pass-1" } | Out-Null
