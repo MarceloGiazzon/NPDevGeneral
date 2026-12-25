@@ -203,7 +203,7 @@ CONSTRUCTS = {
     # construct was ADDED (not present when the gate first shipped), which is why it is documented as
     # having gone RED against that exact site before the fix -- see ledger/items/RUN-3.yml.
     "boolean-literal": (
-        r"(?-i:\b(?:WHERE|AND|OR|SET)\b.*=\s*(?:TRUE|FALSE)\b)",
+        r"(?-i:(?:\bWHERE|\bAND|\bOR|\bSET)\b.*=\s*(?:TRUE|FALSE)\b)",
         "a bound parameter (`= ?` with setBoolean) -- SQL Server has no TRUE/FALSE and reads the word "
         "as a column name",
     ),

@@ -1,7 +1,7 @@
 id: REG-395
-title: "An app with sign-in on SQL Server is not covered by any run, and six account queries cast ids in a way its driver does not support"
+title: "An app with sign-in does not work on SQL Server, and probably not on MySQL; no run covers either"
 type: BUG
-severity: MEDIUM
+severity: HIGH
 status: OPEN
 opened: 2026-12-24
 verification: NOT_VERIFIED
@@ -13,9 +13,12 @@ files:
   - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/workspace/WorkspaceMenuSeeder.java
   - NPDevRuntimeHost/src/main/java/com/finalexec/controlpanel/ControlPanelTenantUsersController.java
 detail: |
-  The engine workflow boots an app with API keys only. These files read an id with `(UUID) rs.getObject(..)`;
-  the SQL Server driver answers a String for that column type, so creating an account with an existing role,
-  a password reset and the workspace menu are expected to fail there. Read in the code, not executed.
-  Six queries that compared with the word TRUE, which SQL Server does not know, were already corrected.
-  Done when: the identity journeys pass on SQL Server, and the casts go through one helper that accepts
-  both forms.
+  Postgres and H2 are not affected, and neither are apps with API keys. Read in the code, not executed.
+  - SQL Server: IdentityProvisioning.insertIdentityUser and two WorkspaceMenuSeeder inserts write the words
+    TRUE/FALSE as values, which that engine does not know, so no account can be created.
+  - SQL Server and MySQL: six reads cast `(UUID) rs.getObject(..)`, and both drivers answer a String.
+  - MySQL: the sign-in code binds ids with a raw `setObject(UUID)`, which its driver does not store as text.
+  The engine workflow boots an app with API keys only, so nothing caught it.
+  Fix: one helper for ids over ValueCoercionSupport.toUuid (read) and SqlDialect.bindableValue (bind), bound
+  booleans, and check-dialect-sites.py extended to these forms.
+  Done when: the identity journeys pass on SQL Server and MySQL in CI.
