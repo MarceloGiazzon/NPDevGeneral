@@ -4,6 +4,7 @@ import com.finalexec.db.schemastate.Resolution;
 import com.finalexec.db.schemastate.SchemaDiff;
 import com.finalexec.db.schemastate.SchemaDiffItem;
 import com.finalexec.db.schemastate.SafetyClass;
+import com.npdev.kernel.storage.sql.SqlDialects;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -173,8 +174,8 @@ public final class ImpactReport {
                 Matcher matcher = di.after() == null ? null : SIZED_CHAR_TYPE.matcher(di.after());
                 if (matcher != null && matcher.find()) {
                     int newSize = Integer.parseInt(matcher.group(1));
-                    sql = "SELECT COUNT(*) FROM " + safe(di.table()) + " WHERE LENGTH(" + safe(di.column())
-                            + ") > " + newSize;
+                    sql = "SELECT COUNT(*) FROM " + safe(di.table()) + " WHERE "
+                            + SqlDialects.active().characterLength(safe(di.column())) + " > " + newSize;
                 } else {
                     // Non-varchar narrowing (numeric precision, type family change): worst-case is every
                     // non-null value, and it needs a human to judge convertibility.

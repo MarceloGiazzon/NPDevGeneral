@@ -199,7 +199,6 @@ final class CrudLifecycleSupport {
             query.setParameter("id", id.toString());
             // REG-294: the read is scoped to the caller's tenant, like the REG-287/288 lookups.
             query.setParameter("tenantId", normalizeTenantForBondCheck(resolveCurrentExecutionContext().tenantId()));
-            query.setMaxResults(1);
             List<?> rows = query.getResultList();
             if (rows == null || rows.isEmpty()) {
                 return null;

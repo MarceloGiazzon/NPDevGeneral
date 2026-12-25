@@ -57,4 +57,20 @@ class SqlServerDialectReadValueTest {
                 SqlServerDialect.INSTANCE.readValue(LocalDateTime.parse("2026-11-25T15:33:11")),
                 "a zoneless DATETIME2 is still restored as UTC");
     }
+
+    @Test
+    @DisplayName("an id column reads in lower case; other text keeps its case")
+    void anIdReadsInLowerCase() {
+        String upper = "6F9619FF-8B86-D011-B42D-00CF4FC964FF";
+        assertEquals(upper.toLowerCase(java.util.Locale.ROOT), SqlServerDialect.INSTANCE.readValue(upper, "uniqueidentifier"));
+        assertEquals(upper, SqlServerDialect.INSTANCE.readValue(upper, "nvarchar"));
+        assertEquals(upper, PostgresDialect.INSTANCE.readValue(upper, "uniqueidentifier"));
+    }
+
+    @Test
+    @DisplayName("text longer than NVARCHAR holds is the unbounded type")
+    void longTextIsUnbounded() {
+        assertEquals("NVARCHAR(4000)", SqlServerDialect.INSTANCE.portableColumnType("VARCHAR(4000)"));
+        assertEquals("NVARCHAR(MAX)", SqlServerDialect.INSTANCE.portableColumnType("VARCHAR(4001)"));
+    }
 }

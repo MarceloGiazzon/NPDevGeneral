@@ -17,6 +17,7 @@ detail: |
   that only those two engines take. Fixed in the code: ids and instants go through com.finalexec.db.SqlIds, booleans
   are bound, row limits and LIKE escapes come from the dialect, and check-dialect-sites.py scans both RuntimeHost
   trees for these forms.
-  What is left: the job `journeys-on-engine` in engine-support.yml, which runs the sign-in journeys on MySQL and on
-  SQL Server, has not run yet.
+  First run of the job `journeys-on-engine` (2026-12-25): MySQL green; SQL Server stopped at boot, because the table
+  script of an app with relations is not valid there. Fixed with REG-396; the 65 journeys then passed on a local
+  SQL Server 2022.
   Done when: that job is green on both engines.

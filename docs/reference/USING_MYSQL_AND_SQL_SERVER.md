@@ -238,7 +238,7 @@ what the failure actually says before re-running.
 
 ---
 
-## 5. SQL Server: the two things that are genuinely different
+## 5. SQL Server: the three things that are genuinely different
 
 ### 5.1 Text columns are `NVARCHAR`, and that matters
 
@@ -258,6 +258,13 @@ without one, and NPDev refuses it on *every* engine rather than injecting an arb
 one that needs it. An injected order still returns overlapping pages; that would trade a loud failure
 for a silent wrong answer.
 
+### 5.3 A delete reaches each table by one path only
+
+SQL Server refuses to create foreign keys whose `cascade` or `nullify` actions reach one table twice, or reach the
+table they started from (error 1785). Two typical cases are two `nullify` relations to the same concept and a concept
+that points at itself. NPDev keeps the first path (`cascade` before `nullify`) and turns the others into `restrict`,
+so the delete is refused while the record is still in use. Generation prints one `WARNING` per relation it changes.
+
 ---
 
 ## 6. What is still not proven
@@ -267,9 +274,8 @@ Kept here deliberately, because a page that lists only strengths is not a status
 - **Only the pinned container versions have been exercised** — MySQL 8.4, SQL Server 2022,
   PostgreSQL 16. Other versions are unmeasured, not unsupported.
 - **No production-scale data has been run through either engine.** The probes are small by design.
-- **The application-level workflow is dispatch-triggered**, not per-push: it generates and compiles a
-  Spring Boot app per engine, which is minutes rather than seconds. The raw-JDBC conformance suite
-  *is* per-push.
+- **An app on each engine is exercised on every push to `main` and on every tag**, not on a change before it
+  lands: that takes minutes rather than seconds.
 - **Mongo, Firebase and other document engines are not supported and not in progress.** The
   capability model makes a document engine safe to add later — the generator refuses a model needing
   something the engine lacks — but shipping two SQL engines properly is worth more than a broader,

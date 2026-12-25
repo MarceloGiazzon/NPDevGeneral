@@ -1217,14 +1217,14 @@
     {
       "id": "bond-junction-on-delete-in-memory-twin",
       "citedBy": "REG-373 (in-memory many-to-many membership ignored ON DELETE)",
-      "description": "A many-to-many bond's delete rules live in the JDBC junction DDL (SchemaRealizationEmitter.appendBondConstraints: source FK ON DELETE CASCADE, target FK ON DELETE <policy> via BondModelSupport.onDeleteSql). The in-memory engine has no junction: the generated service's delete() calls GeneratedCrudRuntimeSupport.beforeConceptDelete, which applies the same cascade/nullify/restrict rules to InMemoryBondMemberships. A change to the policy names (onDelete) on one side without the other makes the two engines answer the same DELETE differently (204 vs 422).",
+      "description": "A many-to-many bond's delete rules live in the JDBC junction DDL (planned by ReferentialActions, written by SchemaRealizationEmitter.appendBondConstraints: source FK ON DELETE CASCADE, target FK ON DELETE <policy> via BondModelSupport.onDeleteSql). The in-memory engine has no junction: the generated service's delete() calls GeneratedCrudRuntimeSupport.beforeConceptDelete, which applies the same cascade/nullify/restrict rules to InMemoryBondMemberships. A change to the policy names (onDelete) on one side without the other makes the two engines answer the same DELETE differently (204 vs 422).",
       "kind": "field-in-all-files",
       "trackedFields": [
         "onDelete"
       ],
       "caseSensitive": false,
       "files": [
-        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/SchemaRealizationEmitter.java",
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/ReferentialActions.java",
         "NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java"
       ]
     },

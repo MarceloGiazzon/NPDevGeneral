@@ -201,6 +201,10 @@ CONSTRUCTS = {
         r"::\s*(?:text|int|integer|bigint|uuid|jsonb|timestamptz|boolean|numeric)\b",
         "dialect.cast(expression, SqlType.X)",
     ),
+    "cast-as-varchar": (
+        r"\bAS\s+VARCHAR\s*\)",
+        "dialect.cast(expression, SqlType.TEXT) -- a syntax error on MySQL, and 30 characters on SQL Server",
+    ),
 
     # RUN-3 (R8b). JdbcFlowInstanceStore.findWaitingEligibleToResume was the only site in the whole
     # Java tree spelling NULLS FIRST/LAST inline: Postgres and H2 accept it natively, MySQL has never

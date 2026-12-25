@@ -1512,7 +1512,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             // the generated OffsetDateTime DTO cannot bind -- after a write that already succeeded
             // (STOR-10).
             Object value = SqlDialects.forConnection(resultSet.getStatement().getConnection())
-                    .readValue(resultSet.getObject(index));
+                    .readValue(resultSet.getObject(index), metaData.getColumnTypeName(index));
             // LNCH-16: row_version is tracked as its own ConceptRecord component, not a DSL field --
             // exclude it from data() so it never leaks into REST responses/generated entities.
             if ("row_version".equalsIgnoreCase(column)) {

@@ -275,9 +275,9 @@ final class JavaMigrationHookRunner {
                 Object primaryKeyValue = write.containsKey(primaryKeyColumn) ? write.get(primaryKeyColumn) : write.get("id");
                 int index = 1;
                 for (String column : claimedColumns) {
-                    statement.setObject(index++, write.get(column));
+                    statement.setObject(index++, SqlDialects.active().bindableValue(write.get(column)));
                 }
-                statement.setObject(index, primaryKeyValue);
+                statement.setObject(index, SqlDialects.active().bindableValue(primaryKeyValue));
                 statement.addBatch();
             }
             statement.executeBatch();

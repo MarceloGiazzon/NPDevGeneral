@@ -22,7 +22,7 @@ import java.util.Map;
  *
  * <p>Keyed by tenant first: the in-memory ConceptStore is tenant-keyed, and this store must not let
  * tenant B read or overwrite tenant A's set for a record that happens to share an id string.
- * Targets are identified by their string form (the JDBC path compares {@code CAST(col AS VARCHAR)}
+ * Targets are identified by their string form (the JDBC path compares the column as text
  * the same way), kept in insertion order, and handed back sorted by that string so a read is
  * deterministic.
  */

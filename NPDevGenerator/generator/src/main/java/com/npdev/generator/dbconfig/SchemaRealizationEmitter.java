@@ -123,6 +123,10 @@ public final class SchemaRealizationEmitter {
             return;
         }
 
+        ReferentialActions actions = ReferentialActions.plan(model, plan.engine());
+        for (String note : plan.createBusinessTables() ? actions.notes() : List.<String>of()) {
+            System.out.println("npdev generate app: WARNING -- " + note + ".");
+        }
         StringBuilder sql = new StringBuilder();
         sql.append("-- NPDev schema realization\n");
         sql.append("-- Engine: ").append(plan.engine().externalName()).append("\n");
@@ -145,7 +149,7 @@ public final class SchemaRealizationEmitter {
                 appendBusinessTable(sql, concept, plan.engine(), conceptsByName,
                         implicitIndexFields.getOrDefault(concept.getName().toLowerCase(Locale.ROOT), Set.of()));
             }
-            appendBonds(sql, model, plan.engine(), conceptsByName);
+            appendBonds(sql, model, plan.engine(), actions);
         }
         Files.writeString(schemaDir.resolve("V1__npdev_schema_realization.sql"), sql.toString(), StandardCharsets.UTF_8);
 
@@ -203,7 +207,7 @@ public final class SchemaRealizationEmitter {
             if (plan.createBusinessTables()) {
                 Map<String, CompiledConcept> conceptsByName = BondModelSupport.conceptsByName(model);
                 for (CompiledConcept concept : model.getConcepts()) {
-                    appendAdditiveColumns(additive, concept, plan.engine(), conceptsByName);
+                    appendAdditiveColumns(additive, concept, plan.engine(), conceptsByName, actions);
                 }
             }
 
@@ -221,7 +225,7 @@ public final class SchemaRealizationEmitter {
                     appendBusinessTableConstraints(additive, concept, plan.engine(), conceptsByName,
                             implicitIndexFields.getOrDefault(concept.getName().toLowerCase(Locale.ROOT), Set.of()));
                 }
-                appendBondConstraints(additive, model, plan.engine());
+                appendBondConstraints(additive, model, plan.engine(), actions);
             }
 
             Files.writeString(schemaDir.resolve("R__npdev_schema_additive_columns.sql"), additive.toString(), StandardCharsets.UTF_8);
@@ -307,7 +311,7 @@ public final class SchemaRealizationEmitter {
      * schema-fingerprint destructive-recreate path instead.
      */
     private static void appendAdditiveColumns(StringBuilder sql, CompiledConcept concept, DatabaseEngine engine,
-            Map<String, CompiledConcept> conceptsByName) {
+            Map<String, CompiledConcept> conceptsByName, ReferentialActions actions) {
         String table = SqlIdentifierSupport.tableName(concept);
         // DEFAULT 'default' backfills pre-existing rows when tenant_id is added to a table in place
         // (the safe-additive path). Without it, an in-place upgrade would leave legacy rows NULL and
@@ -389,8 +393,7 @@ public final class SchemaRealizationEmitter {
                         + " FOREIGN KEY (" + String.join(", ", sqlIds(engine, bondSourceColumns(resolvedBond, column))) + ")"
                         + " REFERENCES " + sqlId(engine, resolvedBond.targetTable())
                         + " (" + String.join(", ", sqlIds(engine, bondTargetColumns(resolvedBond))) + ")"
-                        + resolvedBond.onUpdateSqlClause()
-                        + " ON DELETE " + resolvedBond.onDeleteSql();
+                        + actions.clause(resolvedBond);
                 sql.append(addConstraintIfMissing(engine, table, constraint, constraintSql));
             }
         }
@@ -633,7 +636,7 @@ public final class SchemaRealizationEmitter {
                 appendGuardedCreateIndex(sql, engine, uniqueIndex, table,
                         "CREATE UNIQUE INDEX " + uniqueIndex + " ON " + sqlId(engine, table)
                                 + " (tenant_id, " + sqlId(engine, column) + ")"
-                                + softDeleteFilterClause(concept, engine) + ";");
+                                + uniqueFilterClause(concept, List.of(field), engine) + ";");
             }
         }
 
@@ -649,15 +652,18 @@ public final class SchemaRealizationEmitter {
                 continue;
             }
             List<String> columns = new ArrayList<>();
+            List<CompiledField> uniqueFields = new ArrayList<>();
             for (String fieldName : invariant.getFields()) {
                 CompiledField field = fieldsByLowerName.get(fieldName.toLowerCase(Locale.ROOT));
                 if (field != null) {
                     columns.add(SqlIdentifierSupport.columnName(field));
+                    uniqueFields.add(field);
                 }
             }
             if (columns.size() < 2) {
                 continue;
             }
+            String filter = uniqueFilterClause(concept, uniqueFields, engine);
             List<String> quotedColumns = columns.stream().map(c -> sqlId(engine, c)).toList();
             if (concept.isSoftDelete() && !supportsFilteredUniqueIndex(engine)) {
                 // R5.4: same reasoning as the per-field branch above -- no DB-level uniqueness at all
@@ -667,7 +673,7 @@ public final class SchemaRealizationEmitter {
                 appendGuardedCreateIndex(sql, engine, plainIndex, table,
                         "CREATE INDEX " + plainIndex + " ON " + sqlId(engine, table)
                                 + " (tenant_id, " + String.join(", ", quotedColumns) + ");");
-            } else if (concept.isSoftDelete()) {
+            } else if (!filter.isEmpty()) {
                 // R5.4: a table-level UNIQUE CONSTRAINT cannot carry a WHERE predicate in ANSI SQL --
                 // only an INDEX can -- so a soft-deletable concept's compound-unique invariant emits
                 // as a filtered unique INDEX instead of the CONSTRAINT the non-soft-delete path below
@@ -677,7 +683,7 @@ public final class SchemaRealizationEmitter {
                 appendGuardedCreateIndex(sql, engine, uniqueIndex, table,
                         "CREATE UNIQUE INDEX " + uniqueIndex + " ON " + sqlId(engine, table)
                                 + " (tenant_id, " + String.join(", ", quotedColumns) + ")"
-                                + softDeleteFilterClause(concept, engine) + ";");
+                                + filter + ";");
             } else {
                 String constraint = truncate("uq_" + table + "_" + String.join("_", columns));
                 String constraintSql = "ALTER TABLE " + sqlId(engine, table)
@@ -810,12 +816,27 @@ public final class SchemaRealizationEmitter {
      * non-soft-delete concept already gets -- correct SQL on every engine, just not yet the
      * live-rows-only guarantee at the database layer on that engine (existsUnique's own deleted-row
      * exclusion is unaffected either way).
+     *
+     * <p>On an engine whose unique index holds a single empty value
+     * ({@link SqlDialect#uniqueIndexHoldsOneNull()}) the clause also leaves out the rows with an optional
+     * column empty, so any number of records may leave a unique field empty, as on the other engines.
      */
-    private static String softDeleteFilterClause(CompiledConcept concept, DatabaseEngine engine) {
-        if (!concept.isSoftDelete() || !supportsFilteredUniqueIndex(engine)) {
+    private static String uniqueFilterClause(CompiledConcept concept, List<CompiledField> fields, DatabaseEngine engine) {
+        if (!supportsFilteredUniqueIndex(engine)) {
             return "";
         }
-        return " WHERE deleted_at IS NULL";
+        List<String> conditions = new ArrayList<>();
+        if (concept.isSoftDelete()) {
+            conditions.add("deleted_at IS NULL");
+        }
+        if (engine.dialect().uniqueIndexHoldsOneNull()) {
+            for (CompiledField field : fields) {
+                if (!field.isRequired() && !field.isId()) {
+                    conditions.add(sqlId(engine, SqlIdentifierSupport.columnName(field)) + " IS NOT NULL");
+                }
+            }
+        }
+        return conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
     }
 
     /** R5.4: whether this engine can filter a unique index at all -- see
@@ -845,15 +866,18 @@ public final class SchemaRealizationEmitter {
         }
         for (CompiledIndex index : concept.getIndexes()) {
             List<String> columns = new ArrayList<>();
+            List<CompiledField> indexFields = new ArrayList<>();
             for (String fieldName : index.getFields()) {
                 CompiledField field = fieldsByLowerName.get(fieldName.toLowerCase(Locale.ROOT));
                 if (field != null) {
                     columns.add(SqlIdentifierSupport.columnName(field));
+                    indexFields.add(field);
                 }
             }
             if (columns.isEmpty()) {
                 continue;
             }
+            String filter = uniqueFilterClause(concept, indexFields, engine);
             String baseName = (index.getName() != null && !index.getName().isBlank())
                     ? index.getName()
                     : String.join("_", columns);
@@ -864,12 +888,12 @@ public final class SchemaRealizationEmitter {
                 appendGuardedCreateIndex(sql, engine, plainIndex, table,
                         "CREATE INDEX " + plainIndex + " ON " + sqlId(engine, table) + " (tenant_id, "
                                 + String.join(", ", sqlIds(engine, columns)) + ");");
-            } else if (index.isUnique() && concept.isSoftDelete()) {
+            } else if (index.isUnique() && !filter.isEmpty()) {
                 String uniqueIndex = truncate("uqx_" + table + "_" + baseName);
                 appendGuardedCreateIndex(sql, engine, uniqueIndex, table,
                         "CREATE UNIQUE INDEX " + uniqueIndex + " ON " + sqlId(engine, table) + " (tenant_id, "
                                 + String.join(", ", sqlIds(engine, columns)) + ")"
-                                + softDeleteFilterClause(concept, engine) + ";");
+                                + filter + ";");
             } else if (index.isUnique()) {
                 String constraint = truncate("uqx_" + table + "_" + baseName);
                 String constraintSql = "ALTER TABLE " + sqlId(engine, table)
@@ -1442,9 +1466,9 @@ public final class SchemaRealizationEmitter {
      * indexes exist so every referenced anchor column is already present.
      */
     private static void appendBonds(StringBuilder sql, CompiledModel model, DatabaseEngine engine,
-            Map<String, CompiledConcept> conceptsByName) {
+            ReferentialActions actions) {
         appendJunctionTableShapes(sql, model, engine);
-        appendBondConstraints(sql, model, engine);
+        appendBondConstraints(sql, model, engine, actions);
     }
 
     /**
@@ -1491,7 +1515,8 @@ public final class SchemaRealizationEmitter {
      * #appendBusinessTableShape}, {@link #appendJunctionTableShapes}) and the additive ALTER TABLE
      * section -- a bond FK may reference a column either group just created or restored.
      */
-    private static void appendBondConstraints(StringBuilder sql, CompiledModel model, DatabaseEngine engine) {
+    private static void appendBondConstraints(StringBuilder sql, CompiledModel model, DatabaseEngine engine,
+            ReferentialActions actions) {
         List<Bond> bonds = BondModelSupport.allBonds(model);
         if (bonds.isEmpty()) {
             return;
@@ -1513,7 +1538,7 @@ public final class SchemaRealizationEmitter {
                     + " FOREIGN KEY (" + sqlId(engine, sourceColumn) + ")"
                     + " REFERENCES " + sqlId(engine, bond.sourceTable())
                     + " (" + sqlId(engine, SqlIdentifierSupport.columnName(sourceId)) + ")"
-                    + " ON DELETE CASCADE";
+                    + actions.junctionSourceClause(bond);
             sql.append(addConstraintIfMissing(engine, junctionTable, sourceConstraint, sourceConstraintSql));
             String targetConstraint = SqlIdentifierSupport.safeSqlIdentifier("fk_" + junctionTable + "_" + targetColumn);
             String targetConstraintSql = "ALTER TABLE " + sqlId(engine, junctionTable)
@@ -1521,8 +1546,7 @@ public final class SchemaRealizationEmitter {
                     + " FOREIGN KEY (" + sqlId(engine, targetColumn) + ")"
                     + " REFERENCES " + sqlId(engine, bond.targetTable())
                     + " (" + sqlId(engine, bond.anchorColumn()) + ")"
-                    + bond.onUpdateSqlClause()
-                    + " ON DELETE " + bond.onDeleteSql();
+                    + actions.clause(bond);
             sql.append(addConstraintIfMissing(engine, junctionTable, targetConstraint, targetConstraintSql)).append("\n");
         }
 
@@ -1538,8 +1562,7 @@ public final class SchemaRealizationEmitter {
                     + " FOREIGN KEY (" + String.join(", ", sqlIds(engine, bondSourceColumns(bond, bond.sourceColumn()))) + ")"
                     + " REFERENCES " + sqlId(engine, bond.targetTable())
                     + " (" + String.join(", ", sqlIds(engine, bondTargetColumns(bond))) + ")"
-                    + bond.onUpdateSqlClause()
-                    + " ON DELETE " + bond.onDeleteSql();
+                    + actions.clause(bond);
             sql.append(addConstraintIfMissing(engine, bond.sourceTable(), constraint, constraintSql));
         }
         sql.append("\n");

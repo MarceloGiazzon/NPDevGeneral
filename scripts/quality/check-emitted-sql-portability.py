@@ -165,6 +165,20 @@ CONSTRUCTS = {
         "dialect.jsonColumnType()",
         False,
     ),
+    "on-delete-restrict": (
+        re.compile(r"\bON\s+(?:DELETE|UPDATE)\s+RESTRICT\b", re.IGNORECASE),
+        "ON DELETE RESTRICT",
+        {"postgres": True, "h2": True, "mysql": True, "sqlserver": False},
+        "dialect.restrictReferentialAction()",
+        False,
+    ),
+    "nvarchar-over-4000": (
+        re.compile(r"\bNVARCHAR\s*\(\s*(?:[5-9]\d{3}|4\d{2}[1-9]|4\d[1-9]\d|4[1-9]\d{2}|\d{5,})\s*\)", re.IGNORECASE),
+        "NVARCHAR longer than 4000",
+        {"postgres": False, "h2": True, "mysql": True, "sqlserver": False},
+        "dialect.portableColumnType(...) -- the unbounded type from there on",
+        False,
+    ),
 }
 
 ALL_DIALECTS = ["postgres", "h2", "mysql", "sqlserver"]

@@ -62,16 +62,6 @@ class GeneratedCrudRuntimeNamingTest {
     }
 
     @Test
-    void runtimeExistsByIdUsesActualCompiledIdColumn() {
-        CompiledConcept order = orderConceptWithCustomId();
-        CompiledField orderId = order.getFields().get(0);
-
-        String sql = SqlNamingSupport.existsByIdSql(order, orderId);
-
-        assertEquals("SELECT 1 FROM orders WHERE CAST(order_id AS VARCHAR) = :id", sql);
-    }
-
-    @Test
     void runtimeFetchCurrentStatusUsesActualCompiledIdColumn() {
         CompiledConcept order = orderConceptWithCustomId();
         CompiledField orderId = order.getFields().get(0);
@@ -79,7 +69,7 @@ class GeneratedCrudRuntimeNamingTest {
         String sql = SqlNamingSupport.fetchCurrentStatusSql(order, orderId, "status");
 
         // REG-294: the lifecycle status read is tenant-scoped.
-        assertEquals("SELECT status FROM orders WHERE CAST(order_id AS VARCHAR) = :id AND tenant_id = :tenantId", sql);
+        assertEquals("SELECT status FROM orders WHERE " + SqlNamingSupport.asText("order_id") + " = :id AND tenant_id = :tenantId", sql);
     }
 
     private static CompiledConcept productConcept() {

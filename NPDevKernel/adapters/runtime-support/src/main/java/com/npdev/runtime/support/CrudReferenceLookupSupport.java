@@ -8,6 +8,7 @@ import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptListRequest;
 import com.npdev.kernel.concepts.ConceptReadRequest;
 import com.npdev.kernel.concepts.ConceptRecord;
+import com.npdev.runtime.support.crud.sqlnaming.SqlNamingSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import java.time.OffsetDateTime;
@@ -100,11 +101,10 @@ final class CrudReferenceLookupSupport {
 
         try {
             Query query = entityManager.createNativeQuery(
-                    "SELECT 1 FROM " + table + " WHERE CAST(" + column + " AS VARCHAR) = :value AND tenant_id = :tenantId"
+                    SqlNamingSupport.existsSql(table, SqlNamingSupport.asText(column) + " = :value AND tenant_id = :tenantId")
             );
             query.setParameter("value", String.valueOf(value));
             query.setParameter("tenantId", callerTenant());
-            query.setMaxResults(1);
             List<?> rows = query.getResultList();
             return rows != null && !rows.isEmpty();
         } catch (RuntimeException failure) {
@@ -243,9 +243,9 @@ final class CrudReferenceLookupSupport {
             Query query = entityManager.createNativeQuery(
                     "SELECT " + idColumn + ", " + startsAtColumn + ", " + durationColumn + " "
                             + "FROM " + table + " "
-                            + "WHERE CAST(" + resourceColumn + " AS VARCHAR) = :resourceId "
+                            + "WHERE " + SqlNamingSupport.asText(resourceColumn) + " = :resourceId "
                             + "  AND tenant_id = :tenantId "
-                            + "  AND (:excludeId = '' OR CAST(" + idColumn + " AS VARCHAR) <> :excludeId)"
+                            + "  AND (:excludeId = '' OR " + SqlNamingSupport.asText(idColumn) + " <> :excludeId)"
             );
             query.setParameter("resourceId", resourceId.toString());
             query.setParameter("tenantId", callerTenant());
@@ -330,11 +330,11 @@ final class CrudReferenceLookupSupport {
         String column = columnName(entity, field);
         try {
             Query query = entityManager.createNativeQuery(
-                    "SELECT 1 FROM " + table + " WHERE CAST(" + column + " AS VARCHAR) = :expectedValue AND tenant_id = :tenantId"
+                    SqlNamingSupport.existsSql(table,
+                            SqlNamingSupport.asText(column) + " = :expectedValue AND tenant_id = :tenantId")
             );
             query.setParameter("expectedValue", expectedText);
             query.setParameter("tenantId", callerTenant());
-            query.setMaxResults(1);
             List<?> rows = query.getResultList();
             return rows != null && !rows.isEmpty();
         } catch (RuntimeException failure) {

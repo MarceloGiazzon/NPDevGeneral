@@ -412,6 +412,68 @@ def assertions(app: App, results: list[dict]) -> None:
            f"the other engines)")
 
 
+def relation_assertions(app: App, results: list[dict]) -> None:
+    """Records that point at other records: create, refuse, delete, and a many-to-many set."""
+    base = app.base() + "/api/concepts"
+
+    def record(name: str, ok: bool, detail: str) -> None:
+        results.append({"assertion": name, "ok": bool(ok), "detail": detail})
+        log(f"{'PASS' if ok else 'FAIL'}  {name}: {detail}")
+
+    def create(table: str, payload: dict) -> tuple[int, dict]:
+        status, body = http("POST", f"{base}/{table}", payload)
+        return status, body if isinstance(body, dict) else {}
+
+    _, target = create("probe_records", {
+        "code": "REL-1", "label": "target", "quantity": 1, "total": 1, "active": True,
+        "recordedAt": "2026-08-08T12:00:00Z"})
+    target_id = target.get("id")
+    tags = [create("probe_tags", {"name": f"tag-{n}"})[1].get("id") for n in range(3)]
+    long_note = "n" * 6000
+    link = {"code": "L-1", "record": target_id, "mainTag": tags[0], "note": long_note}
+    status, first = create("probe_links", link)
+    second_status, second = create("probe_links", {"code": "L-2", "record": target_id})
+    first_id, second_id = first.get("id"), second.get("id")
+    record("reference-create", status in (200, 201) and str(first.get("record")).lower() == str(target_id).lower(),
+           f"create returned {status}: {str(first)[:300] if status >= 400 else 'record ' + str(first.get('record'))}")
+    record("unique-field-left-empty-twice", second_status in (200, 201),
+           f"a second record without the unique barcode returned {second_status}: {str(second)[:300]}")
+
+    _, stored = http("GET", f"{base}/probe_links/{first_id}")
+    record("long-text-round-trip", (stored or {}).get("note") == long_note,
+           f"6000 characters stored, {len((stored or {}).get('note') or '')} read back")
+
+    status, body = create("probe_links", {"code": "L-3", "record": "00000000-0000-4000-8000-000000000000"})
+    record("reference-to-nothing-refused", status == 422 or status == 400, f"create returned {status}: {str(body)[:200]}")
+
+    moved, body = http("PUT", f"{base}/probe_links/{first_id}", {**link, "status": "Sent"})
+    skipped, _ = http("PUT", f"{base}/probe_links/{second_id}", {"code": "L-2", "record": target_id, "status": "Closed"})
+    record("state-change", moved == 200 and (body or {}).get("status") == "Sent" and skipped == 422,
+           f"Open to Sent returned {moved}, Open to Closed returned {skipped}: {str(body)[:200] if moved != 200 else ''}")
+
+    status, body = http("DELETE", f"{base}/probe_records/{target_id}")
+    record("restricted-delete-refused", status == 422, f"delete returned {status}: {str(body)[:200]}")
+
+    status, body = http("DELETE", f"{base}/probe_tags/{tags[0]}")
+    _, after = http("GET", f"{base}/probe_links/{first_id}")
+    record("delete-empties-the-field", status in (200, 204) and (after or {}).get("mainTag") is None,
+           f"delete returned {status}, mainTag is now {(after or {}).get('mainTag')!r}: {str(body)[:200]}")
+
+    members = f"{app.base()}/api/probe_links/{first_id}/tags"
+    added, body = http("POST", f"{members}/{tags[1]}")
+    replaced, _ = http("PUT", members, [tags[1], tags[2]])
+    _, listed = http("GET", members)
+    removed, _ = http("DELETE", f"{members}/{tags[1]}")
+    _, left = http("GET", members)
+    lower = lambda ids: sorted(str(i) for i in (ids or []))
+    record("many-to-many", added < 300 and replaced < 300 and removed < 300
+           and lower(listed) == sorted(tags[1:]) and lower(left) == [tags[2]],
+           f"add {added}, replace {replaced}, remove {removed}; set {lower(listed)} then {lower(left)}: {str(body)[:200]}")
+
+    status, _ = http("DELETE", f"{base}/probe_links/{second_id}")
+    record("delete-a-record-with-relations", status in (200, 204), f"delete returned {status}")
+
+
 def restart_assertion(app: App, results: list[dict], boot_timeout: int) -> None:
     """E5: stop, start, read. The genuinely unknown one."""
     before_status, before = http("GET", app.base() + "/api/concepts/probe_records?where=code:eq:UNI-1")
@@ -503,6 +565,7 @@ def main(argv: list[str] | None = None) -> int:
         app = App(jar, output, args.port, boot_log)
         app.start(args.boot_timeout)
         assertions(app, results)
+        relation_assertions(app, results)
         restart_assertion(app, results, args.boot_timeout)
     except SystemExit as exc:
         failure = str(exc)

@@ -112,10 +112,6 @@ public final class BondModelSupport {
             return anchorField != null && !anchorField.isId();
         }
 
-        public String onUpdateSqlClause() {
-            return naturalKeyAnchor() ? " ON UPDATE CASCADE" : "";
-        }
-
         /**
          * Junction table + column naming. MUST stay byte-identical to the runtime mirror in
          * {@code GeneratedCrudRuntimeSupport.requireBondRuntimeShape} (NPDevKernel), otherwise the

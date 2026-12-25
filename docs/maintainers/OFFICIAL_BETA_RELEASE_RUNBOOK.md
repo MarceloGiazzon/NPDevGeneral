@@ -4,7 +4,7 @@
 > (`run-portable-tooling-check.ps1` classifies it the same way). The current tag -> gate -> changelog flow is in
 > [`docs/RELEASE_PROCESS.md`](../RELEASE_PROCESS.md); the release workflow is manual-dispatch only; and the repository and
 > evidence directories are `D:\WorkSpace\NPDev\NPDev_General` and `D:\WorkSpace\NPDev\NPDev_General__OutsideRepo`.
-> Releases since the baseline below run from `beta0` (2026-05-09) to `beta1.21` (2026-12-22); see `CHANGELOG.md`.
+> Releases since the baseline below run from `beta0` (2026-05-09) to `beta1.22` (2026-12-25); see `CHANGELOG.md`.
 
 Current AI-only Beta 0 readiness is determined by the canonical traceable release wrapper, `scripts\quality\run-traceable-local-release.ps1`, and the closure helper, `scripts\quality\run-roadmap-closure-check.ps1`, using fresh reports from the current workspace fingerprint.
 

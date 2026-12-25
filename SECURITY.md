@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-NPDev is **pre-1.0**; only the latest tag (see `git tag --sort=-v:refname`; currently `beta1.21`) receives fixes. See `BREAKING.md`
+NPDev is **pre-1.0**; only the latest tag (see `git tag --sort=-v:refname`; currently `beta1.22`) receives fixes. See `BREAKING.md`
 for what changes between tags.
 
 ## Reporting a vulnerability

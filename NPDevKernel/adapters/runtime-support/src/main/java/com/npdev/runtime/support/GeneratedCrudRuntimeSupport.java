@@ -41,6 +41,7 @@ import com.npdev.kernel.security.PermissionRequirement;
 import com.npdev.kernel.security.PermissionSubject;
 import com.npdev.runtime.support.crud.bonds.BondRuntimeShape;
 import com.npdev.runtime.support.crud.bonds.InMemoryBondMemberships;
+import com.npdev.runtime.support.crud.sqlnaming.SqlNamingSupport;
 import com.npdev.runtime.support.crud.valuecoercion.DslTypeCoercionSupport;
 import com.npdev.runtime.support.crud.scheduling.ScheduledEventRecord;
 import com.npdev.runtime.support.crud.scheduling.ScheduledEventSql;
@@ -715,6 +716,11 @@ public final class GeneratedCrudRuntimeSupport {
         }
     }
 
+    /** An id in the form this engine's driver takes; not every one takes a {@code java.util.UUID}. */
+    private static Object bindable(Object value) {
+        return SqlDialects.active().bindableValue(value);
+    }
+
     private boolean bondTargetExistsForTenant(String table, String column, Object value, String tenantId) {
         String sql = "SELECT 1 FROM " + table + " WHERE " + column + " = ? AND tenant_id = ?";
         // This runs inside the create's @Transactional, which already holds one pool connection. Joining it (instead
@@ -722,7 +728,7 @@ public final class GeneratedCrudRuntimeSupport {
         // size) each hold one and wait for another until the 30 s pool timeout (found by the LOAD-2 harness).
         Connection connection = DataSourceUtils.getConnection(dataSource);
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setObject(1, value);
+            statement.setObject(1, bindable(value));
             statement.setString(2, tenantId);
             try (ResultSet resultSet = statement.executeQuery()) {
                 return resultSet.next();
@@ -926,7 +932,7 @@ public final class GeneratedCrudRuntimeSupport {
         String sql = "SELECT j." + shape.targetColumn() + " FROM " + shape.junctionTable() + " j"
                 + " JOIN " + SqlIdentifierSupport.tableName(shape.targetEntity()) + " t"
                 + " ON t." + SqlIdentifierSupport.columnName(shape.targetAnchorField()) + " = j." + shape.targetColumn()
-                + " WHERE CAST(j." + shape.sourceColumn() + " AS VARCHAR) = ? AND t.tenant_id = ?"
+                + " WHERE " + SqlNamingSupport.asText("j." + shape.sourceColumn()) + " = ? AND t.tenant_id = ?"
                 + " ORDER BY j." + shape.targetColumn();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -935,7 +941,7 @@ public final class GeneratedCrudRuntimeSupport {
             try (ResultSet rows = statement.executeQuery()) {
                 List<Object> out = new ArrayList<>();
                 while (rows.next()) {
-                    out.add(rows.getObject(1));
+                    out.add(SqlDialects.active().readValue(rows.getObject(1), rows.getMetaData().getColumnTypeName(1)));
                 }
                 return List.copyOf(out);
             }
@@ -969,8 +975,8 @@ public final class GeneratedCrudRuntimeSupport {
                 + " (" + shape.sourceColumn() + ", " + shape.targetColumn() + ") VALUES (?, ?)";
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setObject(1, normalizeByDslType(shape.sourceIdField().getDslType(), sourceId));
-            statement.setObject(2, normalizeByDslType(shape.targetAnchorField().getDslType(), targetAnchorValue));
+            statement.setObject(1, bindable(normalizeByDslType(shape.sourceIdField().getDslType(), sourceId)));
+            statement.setObject(2, bindable(normalizeByDslType(shape.targetAnchorField().getDslType(), targetAnchorValue)));
             statement.executeUpdate();
         } catch (SQLException exception) {
             throw mapDataIntegrityViolation(sourceConceptName, fieldName, exception)
@@ -992,8 +998,8 @@ public final class GeneratedCrudRuntimeSupport {
         }
         requireDataSourceForBond(shape);
         String sql = "DELETE FROM " + shape.junctionTable()
-                + " WHERE CAST(" + shape.sourceColumn() + " AS VARCHAR) = ?"
-                + " AND CAST(" + shape.targetColumn() + " AS VARCHAR) = ?";
+                + " WHERE " + SqlNamingSupport.asText(shape.sourceColumn()) + " = ?"
+                + " AND " + SqlNamingSupport.asText(shape.targetColumn()) + " = ?";
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, String.valueOf(normalizeByDslType(shape.sourceIdField().getDslType(), sourceId)));
@@ -1031,7 +1037,7 @@ public final class GeneratedCrudRuntimeSupport {
         requireDataSourceForBond(shape);
         requireBondTargetsInCallerTenant(shape, targetAnchorValues == null ? List.of() : targetAnchorValues, context);
         String deleteSql = "DELETE FROM " + shape.junctionTable()
-                + " WHERE CAST(" + shape.sourceColumn() + " AS VARCHAR) = ?";
+                + " WHERE " + SqlNamingSupport.asText(shape.sourceColumn()) + " = ?";
         String insertSql = "INSERT INTO " + shape.junctionTable()
                 + " (" + shape.sourceColumn() + ", " + shape.targetColumn() + ") VALUES (?, ?)";
         Object normalizedSourceId = normalizeByDslType(shape.sourceIdField().getDslType(), sourceId);
@@ -1044,8 +1050,8 @@ public final class GeneratedCrudRuntimeSupport {
             }
             try (PreparedStatement insert = connection.prepareStatement(insertSql)) {
                 for (Object targetAnchorValue : targetAnchorValues == null ? List.of() : targetAnchorValues) {
-                    insert.setObject(1, normalizedSourceId);
-                    insert.setObject(2, normalizeByDslType(shape.targetAnchorField().getDslType(), targetAnchorValue));
+                    insert.setObject(1, bindable(normalizedSourceId));
+                    insert.setObject(2, bindable(normalizeByDslType(shape.targetAnchorField().getDslType(), targetAnchorValue)));
                     insert.addBatch();
                 }
                 insert.executeBatch();

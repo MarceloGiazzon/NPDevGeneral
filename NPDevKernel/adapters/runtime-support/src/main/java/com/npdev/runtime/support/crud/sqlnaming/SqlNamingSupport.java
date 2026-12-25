@@ -3,6 +3,8 @@ package com.npdev.runtime.support.crud.sqlnaming;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
+import com.npdev.kernel.storage.sql.SqlDialects;
+import com.npdev.kernel.storage.sql.SqlType;
 
 /**
  * Split out of {@code GeneratedCrudRuntimeSupport} (2.B.3): thin wrappers over
@@ -41,14 +43,22 @@ public final class SqlNamingSupport {
         return SqlIdentifierSupport.safeSqlIdentifier(fieldName);
     }
 
-    public static String existsByIdSql(CompiledConcept entity, CompiledField idField) {
-        return "SELECT 1 FROM " + tableName(entity)
-                + " WHERE CAST(" + columnName(idField) + " AS VARCHAR) = :id";
+    /** The column as text, to compare an id or a natural key with the value a request carries. */
+    public static String asText(String column) {
+        return SqlDialects.active().cast(column, SqlType.TEXT);
+    }
+
+    /**
+     * One row when a record matches, none otherwise. The statement needs no row limit: Hibernate writes one
+     * that SQL Server refuses in a query without an order.
+     */
+    public static String existsSql(String table, String predicate) {
+        return "SELECT 1 WHERE EXISTS (SELECT 1 FROM " + table + " WHERE " + predicate + ")";
     }
 
     public static String fetchCurrentStatusSql(CompiledConcept entity, CompiledField idField, String statusColumn) {
         return "SELECT " + statusColumn + " FROM " + tableName(entity)
-                + " WHERE CAST(" + columnName(idField) + " AS VARCHAR) = :id AND tenant_id = :tenantId";
+                + " WHERE " + asText(columnName(idField)) + " = :id AND tenant_id = :tenantId";
     }
 
     public static String truncateIdentifier(String value) {

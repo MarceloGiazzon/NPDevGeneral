@@ -34,6 +34,9 @@ public final class SqlServerDialect implements SqlDialect {
 
     public static final SqlServerDialect INSTANCE = new SqlServerDialect();
 
+    private static final java.util.regex.Pattern VARCHAR_LENGTH =
+            java.util.regex.Pattern.compile("VARCHAR\\s*\\(\\s*(\\d{1,9})\\s*\\)");
+
     static final String LIMIT_OFFSET_CLAUSE = "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
     static final String LIMIT_ONLY_CLAUSE = "OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY";
 
@@ -324,7 +327,9 @@ public final class SqlServerDialect implements SqlDialect {
             // NVARCHAR, not VARCHAR: SQL Server's VARCHAR is single-byte in a non-UTF8 collation, so
             // a name with an accent in it round-trips as mojibake. Same class of silent data loss as
             // MySQL's utf8-vs-utf8mb4 (conformance J2).
-            return "N" + normalized;
+            // NVARCHAR(n) stops at 4000; a longer text is the unbounded type.
+            java.util.regex.Matcher length = VARCHAR_LENGTH.matcher(upper);
+            return length.matches() && Integer.parseInt(length.group(1)) > 4000 ? "NVARCHAR(MAX)" : "N" + normalized;
         }
         return normalized;
     }
@@ -763,6 +768,38 @@ public final class SqlServerDialect implements SqlDialect {
                     "engine 'sqlserver': generated keys come back inline via OUTPUT. Check isInline() "
                     + "and use inlineClause(...) -- note OUTPUT goes BEFORE VALUES, unlike RETURNING.");
         }
+    }
+
+    /** The driver returns a UNIQUEIDENTIFIER as upper-case text. */
+    @Override
+    public Object readValue(Object value, String columnTypeName) {
+        return value instanceof String text && "uniqueidentifier".equalsIgnoreCase(columnTypeName)
+                ? text.toLowerCase(Locale.ROOT)
+                : readValue(value);
+    }
+
+    /** LEN does not count trailing spaces. */
+    @Override
+    public String characterLength(String expression) {
+        return "LEN(" + expression + ")";
+    }
+
+    /** T-SQL has no RESTRICT; NO ACTION refuses the same delete, at the end of the statement. */
+    @Override
+    public String restrictReferentialAction() {
+        return "NO ACTION";
+    }
+
+    /** Error 1785, "may cause cycles or multiple cascade paths". */
+    @Override
+    public boolean allowsOneReferentialPathPerTable() {
+        return true;
+    }
+
+    /** SQL Server compares two NULLs as equal in a unique index; an index filtered on IS NOT NULL does not. */
+    @Override
+    public boolean uniqueIndexHoldsOneNull() {
+        return true;
     }
 
     /** T-SQL's floating type is FLOAT (a 53-bit double). */

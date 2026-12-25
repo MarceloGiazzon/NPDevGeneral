@@ -2,7 +2,7 @@ id: REG-396
 title: "On SQL Server and MySQL, a few storage paths outside sign-in still use SQL or ids of another engine"
 type: BUG
 severity: MEDIUM
-status: OPEN
+status: PARTIAL
 opened: 2026-12-24
 verification: NOT_VERIFIED
 source: Found while fixing REG-395, read in the code.
@@ -11,12 +11,15 @@ files:
   - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/CrudReferenceLookupSupport.java
   - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java
   - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/ImpactReport.java
+  - NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/ReferentialActions.java
   - NPDevKernel/adapters/persistence-postgres/src/main/java/com/npdev/adapters/persistence/postgres/PostgresPersistenceCapabilityAdapter.java
 detail: |
-  Read in the code, not executed. Postgres and H2 are not affected.
-  - `CAST(column AS VARCHAR)` in the reference checks and in bond remove/replace: a syntax error on MySQL, and 30
-    characters on SQL Server, too short for an id. The engine probe app has no reference, so nothing catches it.
-  - `LENGTH(` in the impact report: SQL Server has `LEN`.
-  - A flow that reads a record on SQL Server gets its ids in upper case (rowToMap), the record API in lower case.
-  Fix: a dialect call for each, and a reference in the model the engine workflow boots.
-  Done when: that app creates, checks and removes a reference on both engines in CI.
+  Postgres and H2 were not affected. Fixed in the code:
+  - the table script of an app with relations did not run on SQL Server (RESTRICT, a second delete path, one empty
+    value per unique field, text over 4000 characters). ReferentialActions keeps the first path and reports the rest.
+  - reference checks, many-to-many members and state changes used casts, id binds or a row limit that SQL Server or
+    MySQL refuse; the impact report used LENGTH; a flow read ids in upper case on SQL Server.
+  Proof: engine-probe has relations, a many-to-many and a lifecycle, and run-engine-app-proof.py checks them; 14 of
+  14 passed on local SQL Server 2022 and MySQL 8.4. The table scripts of 92 apps ran on that SQL Server, twice each.
+  Not covered by a run: a flow that reads an id on SQL Server (unit test only).
+  Done when: the engine workflow is green on both engines.

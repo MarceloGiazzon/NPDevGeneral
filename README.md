@@ -475,7 +475,7 @@ platform's. Separately, a model may declare `"dslVersion": "3.0.0"` (optional; o
 format* version, unrelated to any of the above; it has never changed, including across the
 "DSL 2.0" flowStep-vocabulary change (`BREAKING.md`).
 
-The latest tag as of this writing is `beta1.21` (cut 2026-12-22); `main` moves continuously between
+The latest tag as of this writing is `beta1.22` (cut 2026-12-25); `main` moves continuously between
 tags, so a tag is a point-in-time cut, not a live mirror of `HEAD` — check
 `git tag --sort=-creatordate` for the current one rather than trusting a number written into this
 file. (`beta1.5` and `beta1.6` each accumulated drift against `main` before being superseded; the

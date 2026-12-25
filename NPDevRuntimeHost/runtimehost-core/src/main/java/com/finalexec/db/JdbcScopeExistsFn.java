@@ -49,7 +49,7 @@ final class JdbcScopeExistsFn implements ValueExpressionFunctions.ScopeExistsFn 
         String sql = SqlDialects.active().rowExistsSql(
                 SchemaLifecycleExecutor.quotedIdentifier(table), SchemaLifecycleExecutor.quotedIdentifier(column));
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setObject(1, value);
+            statement.setObject(1, SqlDialects.active().bindableValue(value));
             try (ResultSet resultSet = statement.executeQuery()) {
                 return resultSet.next();
             }

@@ -4,7 +4,7 @@
   "dslVersion": "3.0.0",
   "version": "1.0",
   "metadata": {
-    "purpose": "Engine probe (storage/FULL_SUPPORT_PLAN.md W2, exit criteria E3/E4/E5): the SAME model is generated, built, booted and exercised against EVERY engine, so any difference in outcome is the dialect and nothing else. Every field forces one engine-specific column type or behaviour through the FULL generated stack -- schema realization, CRUD, query, panel -- which Tier B's raw-JDBC vectors never touch. One model, not one per engine: two models could differ, and then a difference in outcome would prove nothing. ProbeReserved and the Row concept carry SQL-RESERVED identifiers (`order`, `value`, and the table name `rows`) so this same all-engine run also proves STOR-6 conditional quoting at both naming seams -- the generator emits the DDL and the runtime queries it, and quoting only one leaves an app that builds, boots, and cannot find its own table."
+    "purpose": "Engine probe (storage/FULL_SUPPORT_PLAN.md W2, exit criteria E3/E4/E5): the SAME model is generated, built, booted and exercised against EVERY engine, so any difference in outcome is the dialect and nothing else. Every field forces one engine-specific column type or behaviour through the FULL generated stack -- schema realization, CRUD, query, panel -- which Tier B's raw-JDBC vectors never touch. One model, not one per engine: two models could differ, and then a difference in outcome would prove nothing. ProbeReserved and the Row concept carry SQL-RESERVED identifiers (`order`, `value`, and the table name `rows`) so this same all-engine run also proves STOR-6 conditional quoting at both naming seams -- the generator emits the DDL and the runtime queries it, and quoting only one leaves an app that builds, boots, and cannot find its own table. ProbeLink carries the relations: one that restricts, two that empty a field and point at the same table, a many-to-many, a unique field left empty by several records and a text longer than 4000 characters."
   },
   "concepts": [
     {
@@ -152,6 +152,36 @@
           }
         }
       ]
+    },
+    {
+      "name": "ProbeTag",
+      "ui": { "label": "Probe tag" },
+      "fields": [
+        { "name": "name", "type": "string", "required": true, "unique": true, "maxLength": 80 }
+      ]
+    },
+    {
+      "name": "ProbeLink",
+      "ui": { "label": "Probe link" },
+      "fields": [
+        { "name": "code", "type": "string", "required": true, "maxLength": 40 },
+        { "name": "barcode", "type": "string", "unique": true, "maxLength": 40 },
+        { "name": "note", "type": "string", "maxLength": 8000 },
+        { "name": "status", "type": "enum", "enumValues": ["Open", "Sent", "Closed"] },
+        { "name": "record", "type": "reference", "required": true,
+          "reference": { "target": "ProbeRecord", "displayField": "code", "onDelete": "restrict" } },
+        { "name": "mainTag", "type": "reference",
+          "reference": { "target": "ProbeTag", "displayField": "name", "onDelete": "nullify" } },
+        { "name": "otherTag", "type": "reference",
+          "reference": { "target": "ProbeTag", "displayField": "name", "onDelete": "nullify" } },
+        { "name": "tags", "type": "reference",
+          "reference": { "target": "ProbeTag", "multiple": true, "displayField": "name", "onDelete": "restrict" } }
+      ],
+      "lifecycle": {
+        "statusField": "status",
+        "states": [{ "value": "Open", "initial": true }, { "value": "Sent" }, { "value": "Closed", "terminal": true }],
+        "transitions": [{ "from": "Open", "to": "Sent" }, { "from": "Sent", "to": "Closed" }]
+      }
     }
   ],
   "capabilities": [

@@ -996,6 +996,42 @@ public interface SqlDialect {
         return String.join(", ", java.util.Collections.nCopies(count, "?"));
     }
 
+    /**
+     * {@link #readValue(Object)} for a column whose type name the caller knows: an engine whose driver returns
+     * an id as text answers it in the lower-case form a {@code java.util.UUID} prints.
+     */
+    default Object readValue(Object value, String columnTypeName) {
+        return readValue(value);
+    }
+
+    /** The number of characters in a text value. */
+    default String characterLength(String expression) {
+        return "CHAR_LENGTH(" + expression + ")";
+    }
+
+    // ------------------------------------------------------------------ keys
+
+    /** The {@code ON DELETE} action that refuses while a record is still referenced. */
+    default String restrictReferentialAction() {
+        return "RESTRICT";
+    }
+
+    /**
+     * Whether the engine refuses foreign keys whose {@code CASCADE}/{@code SET NULL} actions reach one table by
+     * two paths, or reach the table they started from.
+     */
+    default boolean allowsOneReferentialPathPerTable() {
+        return false;
+    }
+
+    /**
+     * Whether a unique index holds only one row whose column is empty. Standard SQL lets any number of rows
+     * leave a unique column empty.
+     */
+    default boolean uniqueIndexHoldsOneNull() {
+        return false;
+    }
+
     // ------------------------------------------------------------------ honesty
 
     /**

@@ -1570,7 +1570,7 @@ public final class PostgresPersistenceCapabilityAdapter
         Map<String, Object> out = new LinkedHashMap<>();
         for (int i = 1; i <= cols; i++) {
             String columnLabel = md.getColumnLabel(i);
-            out.put(toRuntimeField(columnLabel), dialect.readValue(rs.getObject(i)));
+            out.put(toRuntimeField(columnLabel), dialect.readValue(rs.getObject(i), md.getColumnTypeName(i)));
         }
         return immutableRecord(out);
     }
