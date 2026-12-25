@@ -2557,7 +2557,7 @@ dependencies = [
 
 [[package]]
 name = "npdev-manager"
-version = "0.13.65"
+version = "0.13.66"
 dependencies = [
  "arboard",
  "chrono",

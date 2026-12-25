@@ -550,10 +550,10 @@ async fn run_engine_picker_step(python_path: &std::path::Path, cli_path: &std::p
     Ok(())
 }
 
-/// [1/10]-[3/10] in the plan's sample output: resolve the Adoptium asset for this platform,
-/// download it with checksum verification, then extract -- collapsed here because
-/// `download_verify_extract` does all three as one atomic operation (a checksum mismatch never
-/// leaves a partial extract behind for a later step to trip over).
+/// [1/10]-[3/10] in the plan's sample output: resolve the JDK for this platform (Adoptium, else
+/// Amazon Corretto), download it with checksum verification, then extract -- collapsed here because
+/// `install_jdk17` does all three as one operation (a checksum mismatch never leaves a partial
+/// extract behind for a later step to trip over).
 async fn resolve_jdk_step(app_state: &state::AppState) -> Result<(), StepError> {
     if runtime::jdk_already_installed() {
         println!(
@@ -562,12 +562,11 @@ async fn resolve_jdk_step(app_state: &state::AppState) -> Result<(), StepError> 
         );
         return Ok(());
     }
-    let target = runtime::resolve_jdk17().await.map_err(|e| ("1/10 resolve JDK", e))?;
-    println!("  [1/10] resolve JDK for this platform .......... ok  ({})", target.file_name);
     let dest = state::jdk_dir();
-    runtime::download_verify_extract(&target, &dest, |_, _| {})
+    let target = runtime::install_jdk17(&dest, |_, _| {})
         .await
-        .map_err(|e| ("2-3/10 download + extract JDK", e))?;
+        .map_err(|e| ("1-3/10 install JDK", e))?;
+    println!("  [1/10] resolve JDK for this platform .......... ok  ({})", target.file_name);
     println!("  [2/10] download + checksum ..................... ok");
     println!("  [3/10] extract to {} ......... ok", dest.display());
     let mut manager = app_state.manager.lock().expect("lock poisoned");

@@ -2,6 +2,7 @@ package com.finalexec.workspace;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.ServerEngineStandIn;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
@@ -136,12 +137,43 @@ class WorkspaceMenuSeederTest {
         assertEquals("Tasks", row(dataSource, "BUSINESS:Task").get("label"));
     }
 
+    // SQL Server and MySQL answer an id as a String, not as a UUID.
+    @Test
+    void reconcileReadsTextIdsBack() throws Exception {
+        DataSource dataSource = newDatabase("CHAR(36)");
+        newSeeder(dataSource, seedRowsV1(), "reconcile").run(null);
+
+        newSeeder(dataSource, seedRowsV2(), "reconcile").run(null);
+
+        assertEquals("Tasks (renamed by model)", row(dataSource, "BUSINESS:Task").get("label"));
+    }
+
+    @Test
+    void seedingBindsIdsThroughTheEngineDialect() throws Exception {
+        String url = "jdbc:h2:mem:workspace-menu-seeder-mysql-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1";
+        DataSource dataSource = createTable(new SingleConnectionUrlDataSource(url), "CHAR(36)");
+        DataSource mysql = ServerEngineStandIn.mysql(url);
+
+        newSeeder(mysql, seedRowsV1(), "reconcile").run(null);
+        newSeeder(mysql, seedRowsV2(), "reconcile").run(null);
+
+        assertEquals("Tasks (renamed by model)", row(dataSource, "BUSINESS:Task").get("label"));
+        assertEquals(1, countRows(dataSource, "seed_key = 'PAGE:new.html'"));
+    }
+
     private static DataSource newDatabase() throws SQLException {
+        return newDatabase("UUID");
+    }
+
+    private static DataSource newDatabase(String idType) throws SQLException {
         String url = "jdbc:h2:mem:workspace-menu-seeder-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1";
-        DataSource dataSource = new SingleConnectionUrlDataSource(url);
+        return createTable(new SingleConnectionUrlDataSource(url), idType);
+    }
+
+    private static DataSource createTable(DataSource dataSource, String idType) throws SQLException {
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
             statement.execute("CREATE TABLE " + MENU_TABLE + " ("
-                    + "id UUID NOT NULL, label VARCHAR(120), target VARCHAR(400), kind VARCHAR(20), "
+                    + "id " + idType + " NOT NULL, label VARCHAR(120), target VARCHAR(400), kind VARCHAR(20), "
                     + "parent_menu_id VARCHAR(64), required_role VARCHAR(80), ordinal INT, visible BOOLEAN, "
                     + "tenant_id VARCHAR(120) NOT NULL, seed_key VARCHAR(300), seed_origin VARCHAR(20), "
                     + "seed_fingerprint VARCHAR(64), override_of VARCHAR(300), PRIMARY KEY (id))");

@@ -7,6 +7,7 @@ import com.finalexec.auth.mfa.MfaStore;
 import com.finalexec.auth.mfa.MfaTables;
 import com.finalexec.auth.mfa.Totp;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.runtime.support.IdentityRoleLookup;
@@ -176,7 +177,7 @@ public class LoginController {
         IdentityPackTableNames identityTables = resolvedIdentityTables.get();
 
         try (Connection connection = dataSource.getConnection()) {
-            String userSql = "SELECT id, active, token_version FROM " + identityTables.usersTable()
+            String userSql = "SELECT id, username, active, token_version FROM " + identityTables.usersTable()
                     + " WHERE username = ? AND tenant_id = ?";
             String userId;
             int tokenVersion;
@@ -184,7 +185,10 @@ public class LoginController {
                 ps.setString(1, username);
                 ps.setString(2, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next() || !rs.getBoolean("active")) {
+                    // A collation that ignores accents (MySQL's usual one) also finds a name that differs by
+                    // one; the throttle counts by the typed text, so only the stored name itself signs in.
+                    if (!rs.next() || !username.equalsIgnoreCase(rs.getString("username"))
+                            || !rs.getBoolean("active")) {
                         // REG-18: spend the same PBKDF2 work as the wrong-password path so an unknown
                         // (or inactive) username is not distinguishable by response latency.
                         PasswordHasher.verifyDecoy(password);
@@ -202,7 +206,7 @@ public class LoginController {
                     + " WHERE " + credentialUserIdColumn + " = ? AND tenant_id = ?";
             String storedHash;
             try (PreparedStatement ps = connection.prepareStatement(credentialSql)) {
-                ps.setObject(1, java.util.UUID.fromString(userId));
+                SqlIds.bind(ps, 1, java.util.UUID.fromString(userId));
                 ps.setString(2, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {

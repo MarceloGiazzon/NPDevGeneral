@@ -143,7 +143,8 @@ public class StorageSummaryController {
     }
 
     private static boolean accessible(Connection connection, String table) {
-        try (PreparedStatement statement = connection.prepareStatement("SELECT 1 FROM " + table + " LIMIT 1")) {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT 1 FROM " + table)) {
+            statement.setMaxRows(1);
             statement.executeQuery();
             return true;
         } catch (Exception ignored) {

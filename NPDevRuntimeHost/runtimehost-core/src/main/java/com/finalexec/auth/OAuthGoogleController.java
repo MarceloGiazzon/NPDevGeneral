@@ -10,6 +10,7 @@ import com.npdev.adapters.idp.github.GitHubIdentityProvider;
 import com.npdev.adapters.idp.google.GoogleIdentityProvider;
 import com.npdev.adapters.idp.oidc.OidcIdentityProvider;
 import com.npdev.kernel.ports.IdentityProvider;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,11 +24,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.WebUtils;
 
 import javax.sql.DataSource;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.net.URLEncoder;
+import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.sql.Connection;
 import java.time.Duration;
@@ -63,7 +66,7 @@ import com.finalexec.config.DefaultTenant;
  * </ul>
  *
  * <p>Credentials/state security: the state parameter is minted and single-use by
- * {@link OAuthStateStore} (CSRF for the redirect leg), shared across every provider -- the
+ * {@link OAuthStateStore} and tied to the browser by a cookie (CSRF for the redirect leg), shared across every provider -- the
  * provider itself is identified by the callback URL's own path segment, never by the state, so no
  * per-provider state scoping is needed. The client secret never enters the app's config beyond the
  * launcher-injected environment variable. The callback accepts {@code next} only as a same-origin
@@ -83,6 +86,10 @@ public class OAuthGoogleController {
     private static final String CLAIMS_ATTRIBUTE = "npdev.auth.claims";
     private static final String CALLBACK_PATH_TEMPLATE = "/api/auth/oauth/{provider}/callback";
     private static final String AUTHORIZE_PATH_TEMPLATE = "/api/auth/oauth/{provider}/authorize";
+
+    /** Ties a pending sign-in to the browser that started it; see {@link #callback}. */
+    static final String STATE_COOKIE = "npdev_oauth_state";
+    private static final String STATE_COOKIE_PATH = "/api/auth/oauth";
 
     private final OAuthStateStore stateStore;
     private final Map<String, IdentityProvider> providers;
@@ -250,7 +257,16 @@ public class OAuthGoogleController {
             // e.g. OIDC discovery against an unreachable issuer: a 503, not a 500 stack trace.
             return ResponseEntity.status(503).build();
         }
+        // Lax for the reason in redirectWithSession: the provider's redirect back must carry it.
+        ResponseCookie stateCookie = ResponseCookie.from(STATE_COOKIE, state)
+                .httpOnly(true)
+                .secure(request.isSecure())
+                .sameSite("Lax")
+                .path(STATE_COOKIE_PATH)
+                .maxAge(stateStore.ttlSeconds())
+                .build();
         return ResponseEntity.status(HttpServletResponse.SC_FOUND)
+                .header(HttpHeaders.SET_COOKIE, stateCookie.toString())
                 .header(HttpHeaders.LOCATION, authorizationUrl)
                 .build();
     }
@@ -269,7 +285,11 @@ public class OAuthGoogleController {
         if (code == null || code.isBlank()) {
             return redirectWithError("/", "oauth_provider_refused");
         }
-        OAuthStateStore.Pending pending = stateStore.consume(state).orElse(null);
+        // Only the browser that started a sign-in may finish it. The cookie needs no clearing: the state is
+        // single-use here and the cookie expires with it.
+        OAuthStateStore.Pending pending = startedByThisBrowser(request, state)
+                ? stateStore.consume(state).orElse(null)
+                : null;
         if (pending == null) {
             return redirectWithError("/", "oauth_state_invalid");
         }
@@ -299,6 +319,12 @@ public class OAuthGoogleController {
                     .build();
         }
         return redirectWithSession(ticket, target, request);
+    }
+
+    private static boolean startedByThisBrowser(HttpServletRequest request, String state) {
+        Cookie cookie = WebUtils.getCookie(request, STATE_COOKIE);
+        return cookie != null && state != null && MessageDigest.isEqual(
+                cookie.getValue().getBytes(StandardCharsets.UTF_8), state.getBytes(StandardCharsets.UTF_8));
     }
 
     /**

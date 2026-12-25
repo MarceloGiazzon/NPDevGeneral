@@ -1,5 +1,6 @@
 package com.finalexec.auth;
 
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 
 import java.sql.Connection;
@@ -59,12 +60,13 @@ public final class IdentityProvisioning {
             throws Exception {
         try (PreparedStatement ps = connection.prepareStatement(
                 "INSERT INTO " + tables.usersTable() + " (id, username, display_name, email, active, tenant_id) "
-                        + "VALUES (?, ?, ?, ?, TRUE, ?)")) {
-            ps.setObject(1, userId);
+                        + "VALUES (?, ?, ?, ?, ?, ?)")) {
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, username);
             ps.setString(3, displayName);
             ps.setString(4, email == null || email.isBlank() ? null : email.trim());
-            ps.setString(5, tenantId);
+            ps.setBoolean(5, true);
+            ps.setString(6, tenantId);
             ps.executeUpdate();
         }
         ensureTenantRegistered(connection, tenantId);
@@ -118,7 +120,7 @@ public final class IdentityProvisioning {
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return (UUID) rs.getObject(1);
+                    return SqlIds.read(rs, 1);
                 }
             }
         }
@@ -126,7 +128,7 @@ public final class IdentityProvisioning {
         UUID roleId = UUID.randomUUID();
         try (PreparedStatement ps = connection.prepareStatement(
                 "INSERT INTO " + tables.rolesTable() + " (id, name, description, tenant_id) VALUES (?, ?, ?, ?)")) {
-            ps.setObject(1, roleId);
+            SqlIds.bind(ps, 1, roleId);
             ps.setString(2, roleName);
             ps.setString(3, description);
             ps.setString(4, tenantId);
@@ -139,9 +141,9 @@ public final class IdentityProvisioning {
                                        String tenantId) throws Exception {
         try (PreparedStatement ps = connection.prepareStatement(
                 "INSERT INTO " + tables.userRolesTable() + " (id, user_id, role_id, tenant_id) VALUES (?, ?, ?, ?)")) {
-            ps.setObject(1, UUID.randomUUID());
-            ps.setObject(2, userId);
-            ps.setObject(3, roleId);
+            SqlIds.bind(ps, 1, UUID.randomUUID());
+            SqlIds.bind(ps, 2, userId);
+            SqlIds.bind(ps, 3, roleId);
             ps.setString(4, tenantId);
             ps.executeUpdate();
         }
@@ -175,15 +177,15 @@ public final class IdentityProvisioning {
         String sql = "INSERT INTO " + credentialTable + " (" + columns + ") VALUES (" + placeholders + ")";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             int index = 1;
-            ps.setObject(index++, credentialId);
-            ps.setObject(index++, userId);
+            SqlIds.bind(ps, index++, credentialId);
+            SqlIds.bind(ps, index++, userId);
             ps.setString(index++, PasswordHasher.hash(password));
             ps.setString(index++, tenantId);
             if (hasPrimary) {
-                ps.setObject(index++, UUID.fromString(primaryLinkId));
+                SqlIds.bind(ps, index++, UUID.fromString(primaryLinkId));
             }
             if (hasSecondary) {
-                ps.setObject(index++, UUID.fromString(secondaryLinkId));
+                SqlIds.bind(ps, index++, UUID.fromString(secondaryLinkId));
             }
             ps.executeUpdate();
         }

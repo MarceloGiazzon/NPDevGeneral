@@ -288,7 +288,8 @@ public final class IdentityRoleLookup {
         String update = "UPDATE " + tables.userSessionsTable()
                 + " SET last_seen_at = ? WHERE session_id = ? AND tenant_id = ?";
         try (PreparedStatement statement = connection.prepareStatement(update)) {
-            statement.setTimestamp(1, new java.sql.Timestamp(now));
+            // With its offset: SQL Server reads the wall clock of a zone-less Timestamp as UTC.
+            statement.setObject(1, java.time.Instant.ofEpochMilli(now).atOffset(java.time.ZoneOffset.UTC));
             statement.setString(2, sid);
             statement.setString(3, tenant);
             statement.executeUpdate();

@@ -684,8 +684,9 @@ function renderChecks() {
   const rows = check.findings.map((finding) => {
     const cls = hostRowClass(finding.status);
     // The one check row this screen points somewhere else: a key is minted from the Keys panel
-    // (M9), not from a fix this row could apply itself.
-    const keysBtn = finding.id === "auth-fail-closed"
+    // (M9), not from a fix this row could apply itself. An app without sign-in has no key to make:
+    // its row is not fixable and shows what to change instead.
+    const keysBtn = finding.id === "auth-fail-closed" && (finding.status === "ok" || finding.fixable)
       ? `<button type="button" class="keys-jump-btn">Manage keys</button>`
       : "";
     const fixNote = !keysBtn && finding.status === "fix" && finding.fix && !finding.fixable

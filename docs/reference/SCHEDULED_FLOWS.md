@@ -78,7 +78,7 @@ record of what actually happened; this tracker is just a fast summary for the Co
 **Not** `/api/admin/schedules`, which was already taken by
 `com.finalexec.api.RuntimeSchedulesController` — a pre-existing, unrelated feature (the
 `scheduleEvent` orchestration action's delayed-event queue, a "wait N seconds then re-fire this
-event" primitive, not cron-based recurring flow execution). Discovered via a route-collision
+event" primitive, not cron-based recurring flow execution; it answers an ADMIN or SUPERUSER). Discovered via a route-collision
 `IllegalStateException` at boot during live verification, not caught by any hermetic test since
 Spring only resolves ambiguous `@RequestMapping`s at first-request time, not at context-startup.
 

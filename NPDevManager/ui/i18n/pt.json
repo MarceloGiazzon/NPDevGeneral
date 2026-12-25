@@ -1625,5 +1625,6 @@
   "Bring back…": "Trazer de volta…",
   "Bringing records back adds them to the app. It does not replace what is there.": "Trazer os registros de volta os acrescenta ao app. Não substitui o que já está lá.",
   "The copies saved before updates are inside the data folder and are removed with it.": "As cópias salvas antes das atualizações ficam dentro da pasta de dados e são removidas junto com ela.",
-  "The backups you made are kept here:": "As cópias de segurança que você fez ficam guardadas aqui:"
+  "The backups you made are kept here:": "As cópias de segurança que você fez ficam guardadas aqui:",
+  "NPDev could not get Java from either of its two download sources. Install Java 17 or newer yourself (from any vendor), then open the Manager again. Details: Adoptium: {adoptium} -- Amazon Corretto: {corretto}": "O NPDev não conseguiu baixar o Java de nenhuma das duas fontes. Instale você mesmo o Java 17 ou mais novo (de qualquer fornecedor) e abra o Manager de novo. Detalhes: Adoptium: {adoptium} -- Amazon Corretto: {corretto}"
 }

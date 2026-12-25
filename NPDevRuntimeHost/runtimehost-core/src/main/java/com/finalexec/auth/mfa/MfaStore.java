@@ -2,6 +2,7 @@ package com.finalexec.auth.mfa;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 
 import java.sql.Connection;
@@ -46,7 +47,7 @@ public final class MfaStore {
                 "SELECT id, secret, enabled_at, last_used_step, recovery_codes FROM {0}"
                         + " WHERE user_id = ? AND tenant_id = ?", table);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -73,7 +74,7 @@ public final class MfaStore {
         String sql = SqlIdentifierSupport.sqlWithIdentifiers(
                 "SELECT 1 FROM {0} WHERE user_id = ? AND tenant_id = ? AND enabled_at IS NOT NULL", mfaTable);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
@@ -104,15 +105,15 @@ public final class MfaStore {
         String delete = SqlIdentifierSupport.sqlWithIdentifiers(
                 "DELETE FROM {0} WHERE user_id = ? AND tenant_id = ? AND enabled_at IS NULL", table);
         try (PreparedStatement ps = connection.prepareStatement(delete)) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             ps.executeUpdate();
         }
         String insert = SqlIdentifierSupport.sqlWithIdentifiers(
                 "INSERT INTO {0} (id, user_id, secret, tenant_id) VALUES (?, ?, ?, ?)", table);
         try (PreparedStatement ps = connection.prepareStatement(insert)) {
-            ps.setObject(1, UUID.randomUUID());
-            ps.setObject(2, userId);
+            SqlIds.bind(ps, 1, UUID.randomUUID());
+            SqlIds.bind(ps, 2, userId);
             ps.setString(3, storedSecret);
             ps.setString(4, tenantId);
             ps.executeUpdate();
@@ -126,10 +127,10 @@ public final class MfaStore {
                 "UPDATE {0} SET enabled_at = ?, last_used_step = ?, recovery_codes = ?"
                         + " WHERE user_id = ? AND tenant_id = ? AND enabled_at IS NULL", table);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.from(Instant.now()));
+            SqlIds.bindInstant(ps, 1, Instant.now());
             ps.setInt(2, Math.toIntExact(step));
             ps.setString(3, toJson(recoveryHashes));
-            ps.setObject(4, userId);
+            SqlIds.bind(ps, 4, userId);
             ps.setString(5, tenantId);
             return ps.executeUpdate() > 0;
         }
@@ -149,7 +150,7 @@ public final class MfaStore {
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             int s = Math.toIntExact(step);
             ps.setInt(1, s);
-            ps.setObject(2, userId);
+            SqlIds.bind(ps, 2, userId);
             ps.setString(3, tenantId);
             ps.setInt(4, s);
             return ps.executeUpdate() > 0;
@@ -163,7 +164,7 @@ public final class MfaStore {
                         + " WHERE user_id = ? AND tenant_id = ? AND enabled_at IS NOT NULL", table);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, toJson(recoveryHashes));
-            ps.setObject(2, userId);
+            SqlIds.bind(ps, 2, userId);
             ps.setString(3, tenantId);
             ps.executeUpdate();
         }
@@ -189,7 +190,7 @@ public final class MfaStore {
                 table);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, toJson(remaining));
-            ps.setObject(2, userId);
+            SqlIds.bind(ps, 2, userId);
             ps.setString(3, tenantId);
             ps.setString(4, previous);
             return ps.executeUpdate() > 0;
@@ -201,7 +202,7 @@ public final class MfaStore {
         String sql = SqlIdentifierSupport.sqlWithIdentifiers(
                 "DELETE FROM {0} WHERE user_id = ? AND tenant_id = ?", table);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             ps.executeUpdate();
         }

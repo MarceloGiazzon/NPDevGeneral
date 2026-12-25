@@ -1,6 +1,7 @@
 package com.finalexec.auth;
 
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.ports.AuthenticatedContextResolver;
@@ -90,7 +91,7 @@ public class CurrentUserController {
                     return ResponseEntity.status(404).body(Map.of("error", "user_not_found"));
                 }
                 Map<String, Object> body = new LinkedHashMap<>();
-                body.put("id", rs.getString("id"));
+                body.put("id", String.valueOf(SqlIds.read(rs, "id")));
                 body.put("username", rs.getString("username"));
                 body.put("displayName", rs.getString("display_name"));
                 body.put("email", rs.getString("email"));

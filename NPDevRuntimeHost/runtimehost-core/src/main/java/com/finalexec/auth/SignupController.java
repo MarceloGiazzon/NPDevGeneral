@@ -2,6 +2,7 @@ package com.finalexec.auth;
 
 import com.finalexec.config.DefaultTenant;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
@@ -248,7 +249,7 @@ public class SignupController {
         String sql = SqlIdentifierSupport.sqlWithIdentifiers(
                 "SELECT COUNT(*), COUNT(used_at) FROM {0} WHERE user_id = ? AND tenant_id = ?", tokensTable);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
@@ -269,7 +270,7 @@ public class SignupController {
         String sql = SqlIdentifierSupport.sqlWithIdentifiers(
                 "SELECT COUNT(*) FROM {0} WHERE user_id = ? AND tenant_id = ?", table);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();

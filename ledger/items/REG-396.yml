@@ -1,0 +1,22 @@
+id: REG-396
+title: "On SQL Server and MySQL, a few storage paths outside sign-in still use SQL or ids of another engine"
+type: BUG
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-24
+verification: NOT_VERIFIED
+source: Found while fixing REG-395, read in the code.
+surface: runtime-host, storage
+files:
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/CrudReferenceLookupSupport.java
+  - NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java
+  - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/ImpactReport.java
+  - NPDevKernel/adapters/persistence-postgres/src/main/java/com/npdev/adapters/persistence/postgres/PostgresPersistenceCapabilityAdapter.java
+detail: |
+  Read in the code, not executed. Postgres and H2 are not affected.
+  - `CAST(column AS VARCHAR)` in the reference checks and in bond remove/replace: a syntax error on MySQL, and 30
+    characters on SQL Server, too short for an id. The engine probe app has no reference, so nothing catches it.
+  - `LENGTH(` in the impact report: SQL Server has `LEN`.
+  - A flow that reads a record on SQL Server gets its ids in upper case (rowToMap), the record API in lower case.
+  Fix: a dialect call for each, and a reference in the model the engine workflow boots.
+  Done when: that app creates, checks and removes a reference on both engines in CI.

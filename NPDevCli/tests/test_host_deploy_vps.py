@@ -131,6 +131,17 @@ class VpsModuleTest(unittest.TestCase):
             self.assertNotRegex(text, r"(?m)^NPDEV_AUTH_APIKEYS=")
             self.assertIn("NPDEV_AUTH_MODE=jwt\n", text)
 
+    def test_first_env_opens_an_app_without_sign_in_only_when_its_owner_accepted_that(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _fake_app(Path(tmp))
+            _write(app / ".env.example", "NPDEV_OPEN_APP=\n")
+            with self.assertRaisesRegex(ValueError, "app-has-no-sign-in"):
+                npdev_vps.first_env(app, public_host=None, acme_email=None)
+            _write(app / "host.definition.json",
+                   '{"schemaVersion": "npdev-host-definition.v1", "rung": 4, "acknowledged": ["app-has-no-sign-in"]}')
+            text = npdev_vps.first_env(app, public_host=None, acme_email=None)
+            self.assertIn("NPDEV_OPEN_APP=yes\n", text)
+
     def test_remote_script_and_ssh_command(self) -> None:
         script = npdev_vps.remote_script("shop", ["proxy"], backup_service=True)
         self.assertIn("--profile proxy", script)

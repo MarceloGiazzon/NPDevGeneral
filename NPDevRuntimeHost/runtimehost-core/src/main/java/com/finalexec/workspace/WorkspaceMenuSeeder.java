@@ -3,6 +3,7 @@ package com.finalexec.workspace;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import org.springframework.beans.factory.annotation.Value;
@@ -360,7 +361,7 @@ public final class WorkspaceMenuSeeder implements ApplicationRunner {
                     String requiredRole = rs.getString("required_role");
                     String currentFingerprint = rowContentFingerprint(label, target, kind, ordinal, visible, requiredRole);
                     byKey.put(seedKey, new ExistingMenuRow(
-                            (UUID) rs.getObject("id"), rs.getString("seed_origin"), rs.getString("seed_fingerprint"),
+                            SqlIds.read(rs, "id"), rs.getString("seed_origin"), rs.getString("seed_fingerprint"),
                             currentFingerprint, label, target, kind, ordinal, visible, requiredRole));
                 }
             }
@@ -374,7 +375,7 @@ public final class WorkspaceMenuSeeder implements ApplicationRunner {
                 "INSERT INTO " + menuTable + " (id, label, target, kind, parent_menu_id, required_role, ordinal, "
                         + "visible, tenant_id, seed_key, seed_origin, seed_fingerprint, override_of) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-            ps.setObject(1, id);
+            SqlIds.bind(ps, 1, id);
             ps.setString(2, row.path("label").asText(""));
             ps.setString(3, row.path("target").asText(""));
             ps.setString(4, row.path("kind").asText("BUSINESS"));
@@ -406,7 +407,7 @@ public final class WorkspaceMenuSeeder implements ApplicationRunner {
             ps.setInt(6, row.path("ordinal").asInt(0));
             ps.setBoolean(7, row.path("visible").asBoolean(true));
             ps.setString(8, seedFingerprint);
-            ps.setObject(9, id);
+            SqlIds.bind(ps, 9, id);
             ps.executeUpdate();
         }
     }
@@ -426,23 +427,24 @@ public final class WorkspaceMenuSeeder implements ApplicationRunner {
         try (PreparedStatement ps = connection.prepareStatement(
                 "INSERT INTO " + menuTable + " (id, label, target, kind, parent_menu_id, required_role, ordinal, "
                         + "visible, tenant_id, seed_key, seed_origin, seed_fingerprint, override_of) "
-                        + "VALUES (?, ?, ?, ?, NULL, ?, ?, FALSE, ?, NULL, ?, NULL, ?)")) {
-            ps.setObject(1, UUID.randomUUID());
+                        + "VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, NULL, ?)")) {
+            SqlIds.bind(ps, 1, UUID.randomUUID());
             ps.setString(2, prefix + label);
             ps.setString(3, existing.target());
             ps.setString(4, existing.kind());
             ps.setString(5, existing.requiredRole());
             ps.setInt(6, existing.ordinal());
-            ps.setString(7, tenantId);
-            ps.setString(8, ORIGIN_USER);
-            ps.setString(9, overrideOf);
+            ps.setBoolean(7, false);
+            ps.setString(8, tenantId);
+            ps.setString(9, ORIGIN_USER);
+            ps.setString(10, overrideOf);
             ps.executeUpdate();
         }
     }
 
     private void deleteMenuRow(Connection connection, String menuTable, UUID id) throws Exception {
         try (PreparedStatement ps = connection.prepareStatement("DELETE FROM " + menuTable + " WHERE id = ?")) {
-            ps.setObject(1, id);
+            SqlIds.bind(ps, 1, id);
             ps.executeUpdate();
         }
     }
@@ -475,12 +477,13 @@ public final class WorkspaceMenuSeeder implements ApplicationRunner {
     private void insertFingerprintRow(Connection connection, String menuTable, String fingerprint) throws Exception {
         try (PreparedStatement ps = connection.prepareStatement(
                 "INSERT INTO " + menuTable + " (id, label, target, kind, parent_menu_id, required_role, ordinal, visible, tenant_id) "
-                        + "VALUES (?, ?, ?, 'INTERNAL', NULL, NULL, ?, FALSE, ?)")) {
-            ps.setObject(1, UUID.randomUUID());
+                        + "VALUES (?, ?, ?, 'INTERNAL', NULL, NULL, ?, ?, ?)")) {
+            SqlIds.bind(ps, 1, UUID.randomUUID());
             ps.setString(2, "");
             ps.setString(3, FINGERPRINT_TARGET_PREFIX + fingerprint);
             ps.setInt(4, -1);
-            ps.setString(5, tenantId);
+            ps.setBoolean(5, false);
+            ps.setString(6, tenantId);
             ps.executeUpdate();
         }
     }
@@ -521,7 +524,7 @@ public final class WorkspaceMenuSeeder implements ApplicationRunner {
                 "INSERT INTO " + menuTable + " (id, label, target, kind, parent_menu_id, required_role, ordinal, "
                         + "visible, tenant_id, seed_key, seed_origin, seed_fingerprint) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-            ps.setObject(1, id);
+            SqlIds.bind(ps, 1, id);
             ps.setString(2, row.path("label").asText(""));
             ps.setString(3, row.path("target").asText(""));
             ps.setString(4, row.path("kind").asText("BUSINESS"));

@@ -11,7 +11,7 @@ A container that starts with **no Java, no Python** (the M3 thesis: NPDev's priv
 `doctor` fully green with no system Java at all) runs `npdev-manager --selftest`
 (`NPDevManager/src/selftest.rs`), which:
 
-1. resolves + downloads + checksum-verifies + extracts a private JDK 17 (Adoptium)
+1. resolves + downloads + checksum-verifies + extracts a private JDK 17 (Adoptium, or Amazon Corretto when that fails)
 2. resolves Python (system, since none is installed here it falls through to the pinned portable
    build) — see `runtime.rs::detect_system_python` / `resolve_portable_python`
 3. resolves or installs an NPDev CLI version (the newest released tag) via the same tag-zip

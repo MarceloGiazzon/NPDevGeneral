@@ -173,7 +173,8 @@ public final class HostPlanEmitter {
                                            Optional<HostTargetProfile> target, String authMode) {
         ObjectNode env = MAPPER.createObjectNode();
 
-        if (!"nobody".equals(reachableKind)) {
+        // An app without sign-in has no key and no accounts: nothing here to ask for (`npdev host check` says it).
+        if (!"nobody".equals(reachableKind) && !AppAuthMode.NONE.equals(authMode)) {
             if (AppAuthMode.JWT.equals(authMode)) {
                 // People sign in with accounts: no API key, and the values that let the app boot and sign tokens.
                 // Twin: npdev_host.required_env -- same keys, same order, same words.

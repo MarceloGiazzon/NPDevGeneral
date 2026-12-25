@@ -3,6 +3,7 @@ package com.finalexec.auth.mfa;
 import com.finalexec.auth.PasswordHasher;
 import com.finalexec.config.DefaultTenant;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 import com.npdev.kernel.ExecutionContext;
@@ -281,7 +282,7 @@ public class MfaController {
                 credentialPasswordColumn, credentialTable, credentialUserIdColumn);
         String storedHash;
         try (PreparedStatement ps = caller.connection().prepareStatement(sql)) {
-            ps.setObject(1, caller.userId());
+            SqlIds.bind(ps, 1, caller.userId());
             ps.setString(2, caller.tenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {

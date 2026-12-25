@@ -161,6 +161,43 @@ class AuthFailClosedTest(unittest.TestCase):
             self.assertEqual(findings["auth-fail-closed"]["status"], "ok")
 
 
+class SignInModeCheckTest(unittest.TestCase):
+    """The answer follows the app's own sign-in mode, not only the key file."""
+
+    def _finding(self, tmp: str, mode: str, *, acknowledged=None, fix=False) -> dict:
+        app_dir = _app(tmp, server_port=1)
+        _write_text(app_dir / "secrets" / "api-key.env", "NPDEV_AUTH_APIKEYS=key=tenant:actor:ADMIN\n")
+        _write_text(app_dir / "npdev-generated" / "src" / "main" / "resources" / "application-npdev-auth.properties",
+                    "npdev.auth.enabled=false\n" if mode == "none" else f"npdev.auth.enabled=true\nnpdev.auth.mode={mode}\n")
+        if acknowledged is not None:
+            _write_json(app_dir / "host.definition.json", {
+                "schemaVersion": "npdev-host-definition.v1", "rung": 0, "acknowledged": acknowledged})
+        if mode == "jwt":
+            (app_dir / "secrets" / "api-key.env").unlink()
+        plan = {**_local_plan(), "authMode": mode}
+        findings = npdev_host.apply_fixes(app_dir, plan=plan)[1] if fix else npdev_host.run_checks(app_dir, plan=plan)
+        return _findings_by_id(findings)["auth-fail-closed"]
+
+    def test_an_app_without_sign_in_is_not_ok_even_with_a_key_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            finding = self._finding(tmp, "none")
+            self.assertEqual(finding["status"], "fix")
+            self.assertFalse(finding["fixable"])
+            self.assertIn("no sign-in", finding["detail"])
+
+    def test_making_a_key_does_not_turn_it_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self._finding(tmp, "none", fix=True)["status"], "fix")
+
+    def test_the_owner_can_accept_it_in_words(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self._finding(tmp, "none", acknowledged=["app-has-no-sign-in"])["status"], "warn")
+
+    def test_an_app_with_accounts_needs_no_api_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self._finding(tmp, "jwt")["status"], "ok")
+
+
 class DbReachableTest(unittest.TestCase):
 
     def test_ok_when_engine_has_no_physical_database(self):

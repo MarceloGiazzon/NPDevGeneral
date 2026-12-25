@@ -2,6 +2,7 @@ package com.finalexec.auth;
 
 import com.finalexec.config.ModelHolder;
 import com.finalexec.controlpanel.TenantUserDirectory;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledRole;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
@@ -442,7 +443,7 @@ public class CreateUserController {
                 "SELECT r.name FROM " + identityTables.userRolesTable() + " ur JOIN "
                         + identityTables.rolesTable() + " r ON r.id = ur.role_id"
                         + " WHERE ur.user_id = ? AND ur.tenant_id = ? ORDER BY r.name")) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

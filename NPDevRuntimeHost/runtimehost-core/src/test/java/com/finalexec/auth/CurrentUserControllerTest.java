@@ -76,6 +76,20 @@ class CurrentUserControllerTest {
         assertNull(body.get("avatarUrl"));
     }
 
+    // SQL Server answers an id as upper-case text; every other reader of the row has it in lower case.
+    @Test
+    void anIdStoredAsUpperCaseTextIsAnsweredInLowerCase() throws Exception {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("ALTER TABLE identity_users ALTER COLUMN id VARCHAR(36)");
+            s.execute("UPDATE identity_users SET id = 'ABCDEF01-2345-6789-ABCD-EF0123456789'");
+        }
+
+        ResponseEntity<Map<String, Object>> response = controller(identityModel())
+                .me(requestWithClaims(Map.of("sub", "artist1", "tenant_id", "dev")));
+
+        assertEquals("abcdef01-2345-6789-abcd-ef0123456789", response.getBody().get("id"));
+    }
+
     @Test
     void unauthenticatedWithNoClaims() {
         ResponseEntity<Map<String, Object>> response = controller(identityModel()).me(requestWithClaims(null));

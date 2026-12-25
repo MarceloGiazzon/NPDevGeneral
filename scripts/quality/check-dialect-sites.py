@@ -39,19 +39,22 @@ from pathlib import Path
 SCAN_ROOTS = [
     "NPDevKernel/kernel",
     "NPDevKernel/adapters",
-    "NPDevRuntimeHost/src/main/java/com/finalexec/db",
-    "NPDevRuntimeHost/src/main/java/com/finalexec/npdev",
-    # BT-1: most of com/finalexec/db and com/finalexec/npdev is app-independent (no
-    # com.npdev.generated. reference) and now lives in runtimehost-core, a separate Gradle module
-    # (scripts/proofs/classify_runtimehost_sources.py) -- without these two, a dialect-bound
-    # construct added there would go undetected, the exact silent-regression shape this gate exists
-    # to prevent.
-    "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db",
-    "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev",
-    "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/auth",
-    "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/oauth",
+    # Both RuntimeHost trees whole (the template and runtimehost-core), so a new package is scanned
+    # from the day it is added.
+    "NPDevRuntimeHost/src/main/java",
+    "NPDevRuntimeHost/runtimehost-core/src/main/java",
     "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig",
 ]
+
+# The packages that read and write the identity tables. An id is a UUID there on PostgreSQL and H2 and
+# text on SQL Server and MySQL, and a zone-less Timestamp is read differently by SQL Server, so both go
+# through com.finalexec.db.SqlIds. db/ binds values of a column's own type and is not in scope.
+IDENTITY_PACKAGES = re.compile(r"/com/finalexec/(?:auth|agent|workspace|controlpanel|oauth|api)/")
+IDENTITY_ONLY = {"raw-id-bind", "local-timestamp-bind"}
+EXEMPT_FILES = {
+    # Binds strings and numbers for its own tables, never an id object.
+    "raw-id-bind": ("com/finalexec/oauth/JdbcOAuthStore.java",),
+}
 
 # Where these constructs are SUPPOSED to live. Everything else must be zero.
 DIALECT_PACKAGE = "com/npdev/kernel/storage/sql"
@@ -146,8 +149,10 @@ CONSTRUCTS = {
 
         # `:` must be glued to an identifier (LIMIT :pageSize). Without that the class also matched
 
-        # ordinary Java -- `limit > 0 ? limit : defaultCap` was reported as a pagination site.
-        r"\bLIMIT\s+(?:[?\d]|:\w)|\bOFFSET\s+(?:[?\d]|:\w)|\bFETCH\s+(?:FIRST|NEXT)\b|\bSELECT\s+TOP\b",
+        # ordinary Java -- `limit > 0 ? limit : defaultCap` was reported as a pagination site. A `?`
+        # followed by ` : ` before the next quote is a Java ternary (`size <= limit ? rows : cut`).
+        r"\bLIMIT\s+(?:\?(?![^\";]*\s[:]\s)|\d|:\w)|\bOFFSET\s+(?:\?(?![^\";]*\s[:]\s)|\d|:\w)"
+        r"|\bFETCH\s+(?:FIRST|NEXT)\b|\bSELECT\s+TOP\b",
         "dialect.paginated(sql) / dialect.limited(sql) / dialect.limitOffset()",
     ),
     "upsert": (
@@ -203,9 +208,22 @@ CONSTRUCTS = {
     # construct was ADDED (not present when the gate first shipped), which is why it is documented as
     # having gone RED against that exact site before the fix -- see ledger/items/RUN-3.yml.
     "boolean-literal": (
-        r"(?-i:(?:\bWHERE|\bAND|\bOR|\bSET)\b.*=\s*(?:TRUE|FALSE)\b)",
-        "a bound parameter (`= ?` with setBoolean) -- SQL Server has no TRUE/FALSE and reads the word "
+        r"(?-i:(?:\bWHERE|\bAND|\bOR|\bSET)\b.*=\s*(?:TRUE|FALSE)\b|\bVALUES\s*\(.*\b(?:TRUE|FALSE)\b)",
+        "a bound parameter (`?` with setBoolean) -- SQL Server has no TRUE/FALSE and reads the word "
         "as a column name",
+    ),
+    "uuid-cast": (
+        r"\(\s*UUID\s*\)\s*\w+\s*\.\s*getObject",
+        "SqlIds.read(resultSet, column) -- SQL Server and MySQL answer an id as a String",
+    ),
+    "raw-id-bind": (
+        r"\.setObject\s*\(",
+        "SqlIds.bind(statement, index, id) -- MySQL Java-serializes a UUID object into the column",
+    ),
+    "local-timestamp-bind": (
+        r"\.setTimestamp\s*\((?!.*Calendar)",
+        "SqlIds.bindInstant(statement, index, instant) -- SQL Server stores a zone-less Timestamp's "
+        "wall clock as if it were UTC",
     ),
     "nulls-ordering": (
         r"\bNULLS\s+(?:FIRST|LAST)\b",
@@ -268,6 +286,10 @@ def scan(repo: Path) -> list[dict]:
                 if construct in CONTEXT_REQUIRED and not SQL_CONTEXT.search(line):
                     continue
                 if construct in SELECT_CONTEXT_REQUIRED and not SELECT_CONTEXT.search(line):
+                    continue
+                if construct in IDENTITY_ONLY and not IDENTITY_PACKAGES.search(path.as_posix()):
+                    continue
+                if path.as_posix().endswith(EXEMPT_FILES.get(construct, ())):
                     continue
                 hits.append({
                     "file": path.relative_to(repo).as_posix(),

@@ -44,6 +44,23 @@ class OAuthStateStoreTest {
     }
 
     @Test
+    void abandonedSignInsDoNotPileUp() throws Exception {
+        OAuthStateStore shortLived = new OAuthStateStore(20L);
+        shortLived.create("login", "/");
+        Thread.sleep(60L);
+        shortLived.create("login", "/");
+        assertEquals(1, shortLived.size(), "an expired one is dropped when the next one starts");
+
+        OAuthStateStore store = new OAuthStateStore(60_000L);
+        String newest = null;
+        for (int i = 0; i < OAuthStateStore.MAX_PENDING + 5; i++) {
+            newest = store.create("login", "/");
+        }
+        assertEquals(OAuthStateStore.MAX_PENDING, store.size());
+        assertTrue(store.consume(newest).isPresent());
+    }
+
+    @Test
     void expiredStateIsNeverAccepted() throws Exception {
         OAuthStateStore store = new OAuthStateStore(50L);
         String state = store.create("login", "/");

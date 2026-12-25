@@ -167,6 +167,10 @@ default in the generated `docker-compose.yml` and `.env.example`, and it decides
   makes its own signing pair on the first start under `/app/data/jwt`; in Compose that is a named volume, so restarts
   and redeploys keep people signed in. On a target with no persistent disk, every restart makes a new pair and signs
   everyone out.
+- `none` — the app has no sign-in, so there is nothing to ask for, and anyone who reaches it can read and change all of
+  its data. NPDev asks for a clear yes first: `npdev host check` reports it and `share`/`deploy` refuse until
+  `"app-has-no-sign-in"` is in the `acknowledged` list of `host.definition.json`, and Compose refuses to start until
+  `.env` says `NPDEV_OPEN_APP=yes` (`npdev host deploy --ssh` writes that line when the acknowledgement is there).
 
 **How many proxies are in front.** The login, signup and password-reset throttles take the client address from
 `X-Forwarded-For`. The default trusts one proxy (the shipped Caddy setup) and reads the right-most entry. If your

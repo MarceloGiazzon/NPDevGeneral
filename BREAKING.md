@@ -6,6 +6,18 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-24 - the generated Docker files publish only the proxy on the network
+
+The app's port is bound to `127.0.0.1`; set `APP_BIND=0.0.0.0` in `.env` for the old behaviour. The mail catcher, Prometheus, Alertmanager and Grafana also answer on this machine only, and Grafana needs `GRAFANA_ADMIN_PASSWORD`.
+
+## 2026-12-24 - an app without sign-in needs an explicit yes in Docker
+
+Compose refuses to start an app with `auth.mode` `none` until `.env` says `NPDEV_OPEN_APP=yes`. `npdev host share` and `deploy` need `"app-has-no-sign-in"` in the `acknowledged` list of `host.definition.json`.
+
+## 2026-12-24 - the runtime schedule and model-check routes need a role
+
+`/api/runtime/schedules`, `/api/admin/schedules` and `/api/runtime/metadata/validate` (with their aliases) answer an ADMIN or SUPERUSER only.
+
 ## 2026-12-24 - generated Docker files carry no API key and follow the app's sign-in mode
 
 `.env.example` ships `NPDEV_AUTH_APIKEYS=` empty; make a key with `npdev host keys --new`. An app refuses to start with a `change-me` key, and under `prod` with a key shorter than 24 characters. Compose starts an app with sign-in in `jwt` mode, needs no API key for it and keeps its signing keys in the data volume; set `NPDEV_AUTH_JWT_PRIVATEKEYPATH=` empty for an app that only verifies tokens. `npdev host plan --auth-mode` and `authMode` in `host.definition.json` are removed: the mode is `auth.mode` in the app's `config.json`; a value left in an older file is ignored.

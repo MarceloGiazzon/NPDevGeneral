@@ -1,6 +1,7 @@
 package com.finalexec.auth;
 
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
@@ -12,7 +13,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.LinkedHashSet;
@@ -292,7 +292,7 @@ public final class OAuthGoogleAuthService {
             try (PreparedStatement ps = connection.prepareStatement(
                     "SELECT id, username, active, token_version FROM " + tables.usersTable()
                             + " WHERE id = ? AND tenant_id = ?")) {
-                ps.setObject(1, UUID.fromString(userId));
+                SqlIds.bind(ps, 1, UUID.fromString(userId));
                 ps.setString(2, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
@@ -328,7 +328,7 @@ public final class OAuthGoogleAuthService {
                                 + " (id, tenant_id, username, display_name, email, active, token_version,"
                                 + " avatar_url, last_login_at, created_at, updated_at)"
                                 + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-                    ps.setObject(1, UUID.fromString(userId));
+                    SqlIds.bind(ps, 1, UUID.fromString(userId));
                     ps.setString(2, tenantId);
                     ps.setString(3, username);
                     ps.setString(4, displayName(claims, username));
@@ -340,9 +340,9 @@ public final class OAuthGoogleAuthService {
                     } else {
                         ps.setString(8, claims.avatarUrl());
                     }
-                    ps.setTimestamp(9, Timestamp.from(Instant.now()));
-                    ps.setTimestamp(10, Timestamp.from(Instant.now()));
-                    ps.setTimestamp(11, Timestamp.from(Instant.now()));
+                    SqlIds.bindInstant(ps, 9, Instant.now());
+                    SqlIds.bindInstant(ps, 10, Instant.now());
+                    SqlIds.bindInstant(ps, 11, Instant.now());
                     ps.executeUpdate();
                 }
                 insertLink(connection, tables, userId, claims.subject(), tenantId);
@@ -400,7 +400,7 @@ public final class OAuthGoogleAuthService {
         try (Connection connection = dataSource.getConnection()) {
             try (PreparedStatement ps = connection.prepareStatement(
                     "SELECT 1 FROM " + tables.usersTable() + " WHERE id = ? AND tenant_id = ?")) {
-                ps.setObject(1, UUID.fromString(userId.get()));
+                SqlIds.bind(ps, 1, UUID.fromString(userId.get()));
                 ps.setString(2, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     return rs.next() ? userId : Optional.empty();
@@ -509,12 +509,12 @@ public final class OAuthGoogleAuthService {
                 "INSERT INTO " + tables.externalIdentityTable()
                         + " (id, tenant_id, user_id, provider, provider_subject, linked_at)"
                         + " VALUES (?, ?, ?, ?, ?, ?)")) {
-            ps.setObject(1, UUID.randomUUID());
+            SqlIds.bind(ps, 1, UUID.randomUUID());
             ps.setString(2, DefaultTenant.orDefault(tenantId));
-            ps.setObject(3, UUID.fromString(userId));
+            SqlIds.bind(ps, 3, UUID.fromString(userId));
             ps.setString(4, identityProvider.providerId());
             ps.setString(5, subject);
-            ps.setTimestamp(6, Timestamp.from(Instant.now()));
+            SqlIds.bindInstant(ps, 6, Instant.now());
             ps.executeUpdate();
             return true;
         }
@@ -523,8 +523,8 @@ public final class OAuthGoogleAuthService {
     private static void touchLastLogin(Connection connection, String usersTable, String userId) {
         try (PreparedStatement ps = connection.prepareStatement(
                 "UPDATE " + usersTable + " SET last_login_at = ? WHERE id = ?")) {
-            ps.setTimestamp(1, Timestamp.from(Instant.now()));
-            ps.setObject(2, UUID.fromString(userId));
+            SqlIds.bindInstant(ps, 1, Instant.now());
+            SqlIds.bind(ps, 2, UUID.fromString(userId));
             ps.executeUpdate();
         } catch (SQLException ignored) {
             // Best-effort bookkeeping; a failure here must not fail a successful login.

@@ -211,7 +211,7 @@ Gets Java, Python, and NPDev itself. Run once per version.
 
 | Button | What happens | Where it lands |
 |---|---|---|
-| **Install private JDK** | Downloads Java 17 for your platform, verifies the checksum, extracts it. | `<home>/jdk-17` |
+| **Install private JDK** | Downloads Java 17 for your platform (from Adoptium; if that fails for any reason, Amazon Corretto), checks the published SHA-256 and extracts it. A download with no checksum, or a different one, is refused. | `<home>/jdk-17` |
 | **Install private Python** | Only if your machine has no Python 3.9+. Otherwise it uses the one you have. | `<home>/python` |
 | **Refresh list** | Fetches available NPDev versions from GitHub. | — |
 | **Download this version** | Downloads the selected version as a zip and unpacks it. | `<home>/versions/<tag>` |
@@ -224,6 +224,9 @@ Gets Java, Python, and NPDev itself. Run once per version.
 2. **Install private Python** — skip if the Ready screen already shows Python passing.
 3. **Refresh list**, pick the newest version, **Download this version**.
 4. **Run setup**.
+
+**If Java cannot be downloaded** from either source, the screen says so. Install any Java 17 or newer
+yourself and open the Manager again: a Java already on the computer is used as it is.
 
 **Setup takes either about a minute or about ten.** Released versions include prebuilt files it
 can download; anything else has to be built on your machine. The Install screen says which happened — it
@@ -746,7 +749,8 @@ and the link updates with it.
 ### A download fails or stalls
 
 Press the button again; downloads restart cleanly and a partial file is discarded rather than
-reused. Behind a corporate proxy, the GitHub and Adoptium addresses need to be reachable.
+reused. Behind a corporate proxy, the GitHub addresses need to be reachable, and for Java
+`api.adoptium.net` or `corretto.aws`.
 
 ### "An app from a previous session is still running"
 

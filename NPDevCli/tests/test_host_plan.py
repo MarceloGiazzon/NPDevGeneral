@@ -288,6 +288,32 @@ class AppAuthModeTest(unittest.TestCase):
             self.assertIn("NPDEV_AUTH_APIKEYS", plan["requiredEnv"])
             self.assertNotIn("NPDEV_AUTH_JWT_ISSUER", plan["requiredEnv"])
 
+    def test_an_app_without_sign_in_is_planned_as_none_and_needs_no_key(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = self._generated_app(Path(tmp), "npdev.auth.enabled=false\n")
+
+            plan = npdev_host.resolve_plan(app_dir, dict(self.DEFINITION))
+
+            self.assertEqual(plan["authMode"], "none")
+            for name in ("NPDEV_AUTH_APIKEYS", "NPDEV_AUTH_MFA_SECRET_KEY", "NPDEV_AUTH_JWT_ISSUER"):
+                self.assertNotIn(name, plan["requiredEnv"])
+
+    def test_the_plan_never_carries_the_profile_of_a_local_start(self):
+        import tempfile
+
+        for engine, expected in (("Postgres", "prod,postgres"), ("MySQL", "prod,mysql"), ("SqlServer", "prod,sqlserver")):
+            with self.subTest(engine=engine), tempfile.TemporaryDirectory() as tmp:
+                app_dir = self._generated_app(Path(tmp), None)
+                _write_json(app_dir / "_ops" / "resolved-db-plan.json",
+                            {**_minimal_resolved_db_plan(engine=engine), "defaultSpringProfiles": "dev,postgres"})
+
+                plan = npdev_host.resolve_plan(app_dir, dict(self.DEFINITION))
+
+                self.assertEqual(plan["requiredEnv"]["SPRING_PROFILES_ACTIVE"]["value"], expected)
+                self.assertNotIn("dev", str(plan.get("springProfiles") or "").split(","))
+
     def test_an_app_not_generated_yet_counts_as_apikey(self):
         import tempfile
 

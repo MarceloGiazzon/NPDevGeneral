@@ -228,7 +228,7 @@ then open `/api/auth/oauth/<id>/authorize?purpose=link` (there is no button for 
 | `npdev.auth.oauth.github.client-id` | `NPDEV_OAUTH_GITHUB_CLIENT_ID` | blank | GitHub OAuth client id; GitHub is offered when id and secret are both set. |
 | `npdev.auth.oauth.github.client-secret` | `NPDEV_OAUTH_GITHUB_CLIENT_SECRET` | blank | GitHub OAuth client secret. |
 | `npdev.auth.oauth.github.allowed-domains` | `NPDEV_AUTH_OAUTH_GITHUB_ALLOWED_DOMAINS` | blank (any) | Comma list of e-mail domains that may sign in with GitHub. |
-| `npdev.auth.oauth.state-ttl-seconds` | `NPDEV_OAUTH_STATE_TTL_SECONDS` | `600` | Seconds a person has to finish any provider sign-in; pending sign-ins live in memory, so a restart or a second instance loses them. |
+| `npdev.auth.oauth.state-ttl-seconds` | `NPDEV_OAUTH_STATE_TTL_SECONDS` | `600` | Seconds a person has to finish any provider sign-in; pending sign-ins live in memory, so a restart or a second instance loses them. It must end in the browser it started in. |
 
 The endpoint settings (`google.authorization-endpoint`, `google.token-endpoint`, `google.tokeninfo-endpoint`,
 `github.authorization-endpoint`, `github.token-endpoint`, `github.user-endpoint`, `github.user-emails-endpoint`, all

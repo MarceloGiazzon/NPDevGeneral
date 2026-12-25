@@ -4,10 +4,12 @@
 //! environment of processes the Manager itself spawns (`npdev.rs`).
 //!
 //! URLs and checksums here were verified live against the real APIs while this file was written
-//! (2026-08-05), not copied from the spec docs (§11 prohibits hardcoding from the doc without
-//! confirming first) -- see `NPDev_General__OutsideRepo/manager/PHASE2_EVIDENCE.md`.
+//! (2026-08-05; Amazon Corretto 2026-12-24), not copied from the spec docs (§11 prohibits hardcoding
+//! from the doc without confirming first) -- see `NPDev_General__OutsideRepo/manager/PHASE2_EVIDENCE.md`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -50,12 +52,28 @@ fn arch_name() -> &'static str {
 }
 
 // ---------------------------------------------------------------------------------------------
-// M3: private JDK 17 -- resolved live from the Adoptium v3 API (confirmed shape 2026-08-05):
-// GET https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse
-// -> [ { "binary": { "package": { "link": "...zip", "checksum": "<sha256 hex>", "name": "..." } } } ]
-// The checksum comes back IN the same response -- no separate .sha256 fetch needed, unlike the
-// tag-zip / runtimehost-libs downloads elsewhere in this project.
+// M3: private JDK 17, from two sources (2026-12-24: Adoptium took its API offline, and a person with
+// no Java could not install one). One try each, never a retry loop.
+//
+// 1. Adoptium v3 (shape confirmed 2026-08-05):
+//    GET https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse
+//    -> [ { "binary": { "package": { "link": "...zip", "checksum": "<sha256 hex>", "name": "..." } } } ]
+//    The checksum comes back IN the same response.
+// 2. Amazon Corretto, when anything at all goes wrong with 1 (verified 2026-12-24):
+//    https://corretto.aws/downloads/latest/amazon-corretto-17-x64-windows-jdk.zip  (302 to the current build)
+//    https://corretto.aws/downloads/latest_sha256/<the same file name>             (the bare 64-hex digest)
+//    No published digest, or a different one, is a refusal: nothing is extracted.
 // ---------------------------------------------------------------------------------------------
+
+const ADOPTIUM_BASE: &str = "https://api.adoptium.net";
+const CORRETTO_BASE: &str = "https://corretto.aws/downloads";
+const USER_AGENT: &str = "npdev-manager/0.1";
+/// For an API answer, a checksum file or a connection -- not for the archive download itself.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// What the person reads when neither source worked. `ui/i18n/pt.json` has it word for word (a test
+/// holds the two together); the two placeholders are the technical reasons.
+pub const BOTH_JAVA_SOURCES_FAILED: &str = "NPDev could not get Java from either of its two download sources. Install Java 17 or newer yourself (from any vendor), then open the Manager again. Details: Adoptium: {adoptium} -- Amazon Corretto: {corretto}";
 
 #[derive(Debug, Deserialize)]
 struct AdoptiumAsset {
@@ -74,43 +92,86 @@ struct AdoptiumPackage {
     name: String,
 }
 
-/// deps-and-java/PLAN.md W1.8, widened by ROUND2_PLAN.md R1c: parameterized so a future caller can
-/// resolve a JDK matching an app's own `build.javaVersion` (any integer >= 17, no upper enum), not
-/// just the Manager's own private-JDK level. The
-/// Adoptium URL already had `17` as a literal path segment -- `major` just replaces it; the rest
-/// of the request/response shape is identical for any hotspot major version Adoptium serves.
-pub async fn resolve_jdk(major: u32) -> Result<DownloadTarget, String> {
+/// Where the Java downloads come from -- `official()` in the app, a local server in the tests.
+#[derive(Debug, Clone)]
+pub struct JavaSources {
+    pub adoptium_base: String,
+    pub corretto_base: String,
+    pub user_agent: String,
+}
+
+impl JavaSources {
+    pub fn official() -> Self {
+        JavaSources {
+            adoptium_base: ADOPTIUM_BASE.to_string(),
+            corretto_base: CORRETTO_BASE.to_string(),
+            user_agent: USER_AGENT.to_string(),
+        }
+    }
+}
+
+pub struct CorrettoUrls {
+    pub file_name: String,
+    pub archive: String,
+    pub sha256: String,
+}
+
+/// Corretto's permanent "latest" URLs for one platform, pure so every platform is testable.
+pub fn corretto_urls_for(base: &str, major: u32, target_os: &str, target_arch: &str) -> CorrettoUrls {
+    let os = os_name_for(target_os);
+    // Amazon publishes no Windows-on-ARM build of 17 (HTTP 404): the x64 one runs there.
+    let arch = if os == "windows" { "x64" } else { arch_name_for(target_arch) };
+    let extension = if os == "windows" { "zip" } else { "tar.gz" };
+    let file_name = format!("amazon-corretto-{major}-{arch}-{os}-jdk.{extension}");
+    CorrettoUrls {
+        archive: format!("{base}/latest/{file_name}"),
+        sha256: format!("{base}/latest_sha256/{file_name}"),
+        file_name,
+    }
+}
+
+/// A `latest_sha256` file is 64 hex characters and nothing else. Anything else is a refusal.
+pub fn parse_published_sha256(body: &str) -> Result<String, String> {
+    let digest = body.trim();
+    if digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(digest.to_ascii_lowercase())
+    } else {
+        Err("the published checksum is not a SHA-256, so nothing was downloaded".to_string())
+    }
+}
+
+/// An API answer or a checksum file: one request, bounded in time.
+async fn fetch_answer(user_agent: &str, url: &str) -> Result<reqwest::Response, String> {
+    let client = reqwest::Client::builder()
+        .user_agent(user_agent)
+        .timeout(ANSWER_TIMEOUT)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let response = client.get(url).send().await.map_err(|e| format!("request failed: {e}"))?;
+    // An outage answers with an HTML page: say the status, instead of failing to parse it.
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status().as_u16()));
+    }
+    Ok(response)
+}
+
+async fn resolve_adoptium(sources: &JavaSources, major: u32) -> Result<DownloadTarget, String> {
     let url = format!(
-        "https://api.adoptium.net/v3/assets/latest/{}/hotspot?architecture={}&image_type=jdk&os={}&vendor=eclipse",
+        "{}/v3/assets/latest/{}/hotspot?architecture={}&image_type=jdk&os={}&vendor=eclipse",
+        sources.adoptium_base,
         major,
         arch_name(),
         os_name()
     );
-    let client = reqwest::Client::builder()
-        .user_agent("npdev-manager/0.1")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let response = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| format!("Adoptium API request failed: {e}"))?;
-    // An outage answers with an HTML page: say so, instead of failing to parse it as JSON.
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!(
-            "The Java download service (Adoptium) answered HTTP {}. It is probably down: try again later.",
-            status.as_u16()
-        ));
-    }
-    let assets: Vec<AdoptiumAsset> = response
+    let assets: Vec<AdoptiumAsset> = fetch_answer(&sources.user_agent, &url)
+        .await?
         .json()
         .await
-        .map_err(|e| format!("Adoptium API response did not parse: {e}"))?;
+        .map_err(|e| format!("unreadable answer: {e}"))?;
     let first = assets
         .into_iter()
         .next()
-        .ok_or_else(|| format!("Adoptium API returned no JDK {} build for {}/{}", major, os_name(), arch_name()))?;
+        .ok_or_else(|| format!("no JDK {major} build for {}/{}", os_name(), arch_name()))?;
     Ok(DownloadTarget {
         url: first.binary.package.link,
         sha256: first.binary.package.checksum,
@@ -118,12 +179,96 @@ pub async fn resolve_jdk(major: u32) -> Result<DownloadTarget, String> {
     })
 }
 
+async fn resolve_corretto(sources: &JavaSources, major: u32) -> Result<DownloadTarget, String> {
+    let urls = corretto_urls_for(
+        &sources.corretto_base,
+        major,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
+    let no_checksum = |why: String| format!("no published checksum ({why}), so nothing was downloaded");
+    let body = fetch_answer(&sources.user_agent, &urls.sha256)
+        .await
+        .map_err(no_checksum)?
+        .text()
+        .await
+        .map_err(|e| no_checksum(e.to_string()))?;
+    Ok(DownloadTarget {
+        url: urls.archive,
+        sha256: parse_published_sha256(&body)?,
+        file_name: urls.file_name,
+    })
+}
+
+/// A JDK folder with no `bin/java` is a half install (extraction cut short). It is removed, or the
+/// next archive could not be flattened into it.
+fn remove_half_installed_jdk(jdk_home: &Path) {
+    if !java_binary_in(jdk_home).exists() {
+        let _ = std::fs::remove_dir_all(jdk_home);
+    }
+}
+
+async fn install_target<F>(
+    user_agent: &str,
+    target: DownloadTarget,
+    jdk_home: &Path,
+    on_progress: &F,
+) -> Result<DownloadTarget, String>
+where
+    F: Fn(u64, Option<u64>) + Send + Sync,
+{
+    download_verify_extract_as(user_agent, &target, jdk_home, on_progress).await?;
+    if !java_binary_in(jdk_home).exists() {
+        return Err(format!("{} holds no bin/java", target.file_name));
+    }
+    Ok(target)
+}
+
+/// Installs a JDK into `jdk_home`, the Manager's own JDK folder: from Adoptium, and when anything
+/// there fails, from Amazon Corretto. Returns what was installed.
+///
+/// deps-and-java/PLAN.md W1.8, widened by ROUND2_PLAN.md R1c: `major` is a parameter so a future
+/// caller can install a JDK matching an app's own `build.javaVersion` (any integer >= 17).
+pub async fn install_jdk_from<F>(
+    sources: &JavaSources,
+    major: u32,
+    jdk_home: &Path,
+    on_progress: F,
+) -> Result<DownloadTarget, String>
+where
+    F: Fn(u64, Option<u64>) + Send + Sync,
+{
+    remove_half_installed_jdk(jdk_home);
+    let adoptium = match resolve_adoptium(sources, major).await {
+        Ok(target) => install_target(&sources.user_agent, target, jdk_home, &on_progress).await,
+        Err(e) => Err(e),
+    };
+    let adoptium_error = match adoptium {
+        Ok(target) => return Ok(target),
+        Err(e) => e,
+    };
+    remove_half_installed_jdk(jdk_home);
+    let corretto = match resolve_corretto(sources, major).await {
+        Ok(target) => install_target(&sources.user_agent, target, jdk_home, &on_progress).await,
+        Err(e) => Err(e),
+    };
+    corretto.map_err(|corretto_error| {
+        remove_half_installed_jdk(jdk_home);
+        BOTH_JAVA_SOURCES_FAILED
+            .replace("{adoptium}", &adoptium_error)
+            .replace("{corretto}", &corretto_error)
+    })
+}
+
 /// 17 stays the default install -- the Manager's OWN private JDK, used to run the CLI/Gradle for
 /// platform work, which is pinned at 17 regardless of what any generated app's build.javaVersion
 /// requests (deps-and-java/PLAN.md D1, Risk 3 -- wiring the Run screen to notice a per-app level
 /// and provision a SECOND private JDK is deferred, tracked but out of scope here).
-pub async fn resolve_jdk17() -> Result<DownloadTarget, String> {
-    resolve_jdk(17).await
+pub async fn install_jdk17<F>(jdk_home: &Path, on_progress: F) -> Result<DownloadTarget, String>
+where
+    F: Fn(u64, Option<u64>) + Send + Sync,
+{
+    install_jdk_from(&JavaSources::official(), 17, jdk_home, on_progress).await
 }
 
 /// True once `state::jdk_dir()/bin/java(.exe)` exists -- the private JDK is already installed.
@@ -363,18 +508,41 @@ async fn which_command(name: &str) -> Result<PathBuf, String> {
 
 /// Downloads to a temp file, verifies its SHA-256 against `target.sha256` BEFORE extracting
 /// anything, then unpacks into `dest_dir` (zip on Windows, tar.gz on Linux -- matching the asset
-/// each `resolve_*` function actually returns for that platform). On any failure, `dest_dir` is
-/// left untouched -- caller decides what to do next (M3/M4 have no "build fallback" the way
-/// Phase 0 I5's jar download does; a failed runtime download is reported to the user directly).
+/// each source actually returns for that platform). A failed download or a wrong checksum leaves
+/// `dest_dir` untouched.
 pub async fn download_verify_extract(
     target: &DownloadTarget,
     dest_dir: &Path,
     on_progress: impl Fn(u64, Option<u64>) + Send + 'static,
 ) -> Result<(), String> {
+    download_verify_extract_as(USER_AGENT, target, dest_dir, on_progress).await
+}
+
+/// Removes the downloaded archive however the download ends.
+struct DiscardOnDrop(PathBuf);
+
+impl Drop for DiscardOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+static DOWNLOAD_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+async fn download_verify_extract_as<P>(
+    user_agent: &str,
+    target: &DownloadTarget,
+    dest_dir: &Path,
+    on_progress: P,
+) -> Result<(), String>
+where
+    P: Fn(u64, Option<u64>) + Send,
+{
     use futures_util::StreamExt;
 
     let client = reqwest::Client::builder()
-        .user_agent("npdev-manager/0.1")
+        .user_agent(user_agent)
+        .connect_timeout(ANSWER_TIMEOUT)
         .build()
         .map_err(|e| e.to_string())?;
     let response = client
@@ -389,7 +557,14 @@ pub async fn download_verify_extract(
 
     let tmp_dir = std::env::temp_dir().join("npdev-manager-downloads");
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
-    let tmp_path = tmp_dir.join(&target.file_name);
+    // Unique per download; the file name stays at the end because the suffix picks the extractor.
+    let tmp_path = tmp_dir.join(format!(
+        "{}-{}-{}",
+        std::process::id(),
+        DOWNLOAD_SEQUENCE.fetch_add(1, Ordering::Relaxed),
+        target.file_name
+    ));
+    let _discard = DiscardOnDrop(tmp_path.clone());
     let mut file = tokio::fs::File::create(&tmp_path).await.map_err(|e| e.to_string())?;
 
     let mut hasher = Sha256::new();
@@ -408,7 +583,6 @@ pub async fn download_verify_extract(
 
     let actual: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if !actual.eq_ignore_ascii_case(&target.sha256) {
-        let _ = std::fs::remove_file(&tmp_path);
         return Err(format!(
             "checksum mismatch for {} -- expected {}, got {} (refusing to extract a corrupted/tampered download)",
             target.file_name, target.sha256, actual
@@ -416,9 +590,7 @@ pub async fn download_verify_extract(
     }
 
     std::fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
-    extract_archive(&tmp_path, dest_dir)?;
-    let _ = std::fs::remove_file(&tmp_path);
-    Ok(())
+    extract_archive(&tmp_path, dest_dir)
 }
 
 fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<(), String> {
@@ -435,7 +607,7 @@ fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<(), String> {
     } else {
         return Err(format!("unrecognized archive type: {name}"));
     }
-    // Both Adoptium's JDK archives and python-build-standalone's tarballs contain exactly one
+    // The JDK archives (Adoptium, Corretto) and python-build-standalone's tarballs contain exactly one
     // top-level directory (jdk-17.x.y+z/, python/) -- flatten it into dest_dir so callers get a
     // stable `dest_dir/bin/java` / `dest_dir/python.exe` regardless of the archive's own version
     // string in its top-level folder name.
@@ -734,5 +906,341 @@ mod tests {
         assert!(result.is_err());
 
         std::fs::remove_dir_all(&dest).unwrap();
+    }
+
+    // --- the two Java download sources ------------------------------------------------------------
+
+    #[test]
+    fn corretto_urls_map_every_platform_the_manager_supports() {
+        let base = "https://corretto.aws/downloads";
+        for (os, arch, file) in [
+            ("windows", "x86_64", "amazon-corretto-17-x64-windows-jdk.zip"),
+            // Amazon publishes no Windows-on-ARM build of 17: the x64 one runs there.
+            ("windows", "aarch64", "amazon-corretto-17-x64-windows-jdk.zip"),
+            ("linux", "x86_64", "amazon-corretto-17-x64-linux-jdk.tar.gz"),
+            ("linux", "aarch64", "amazon-corretto-17-aarch64-linux-jdk.tar.gz"),
+        ] {
+            let urls = corretto_urls_for(base, 17, os, arch);
+            assert_eq!(urls.file_name, file, "{os}/{arch}");
+            assert_eq!(urls.archive, format!("{base}/latest/{file}"), "{os}/{arch}");
+            assert_eq!(urls.sha256, format!("{base}/latest_sha256/{file}"), "{os}/{arch}");
+        }
+    }
+
+    #[test]
+    fn published_sha256_is_one_64_hex_digest_or_a_refusal() {
+        let digest = "2c8f079d861a42574718085186dccd0a15376dd6922f6abd395b4be436d780c2";
+        assert_eq!(parse_published_sha256(digest).as_deref(), Ok(digest));
+        assert_eq!(parse_published_sha256(&format!("{digest}\n")).as_deref(), Ok(digest));
+        for bad in ["", "  ", "Resource not found", &digest[1..], "<html>403</html>"] {
+            assert!(parse_published_sha256(bad).is_err(), "accepted {bad:?}");
+        }
+        assert!(parse_published_sha256(&format!("{digest}  jdk.zip")).is_err());
+        assert!(parse_published_sha256(&format!("{}z", &digest[1..])).is_err());
+    }
+
+    /// A one-thread HTTP server on 127.0.0.1: `route(path, base)` answers (status, body); for 302
+    /// the body is the Location. Every requested path is recorded.
+    struct FakeServer {
+        base: String,
+        hits: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl FakeServer {
+        fn start(route: impl Fn(&str, &str) -> (u16, Vec<u8>) + Send + 'static) -> Self {
+            use std::io::Read as _;
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let hits = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let (thread_base, thread_hits) = (base.clone(), hits.clone());
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { continue };
+                    let mut request = Vec::new();
+                    let mut buffer = [0u8; 1024];
+                    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match stream.read(&mut buffer) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => request.extend_from_slice(&buffer[..n]),
+                        }
+                    }
+                    let text = String::from_utf8_lossy(&request);
+                    let path = text.split_whitespace().nth(1).unwrap_or("/").to_string();
+                    thread_hits.lock().unwrap().push(path.clone());
+                    let (status, body) = route(&path, &thread_base);
+                    let (location, body) = if status == 302 {
+                        (format!("Location: {}\r\n", String::from_utf8_lossy(&body)), Vec::new())
+                    } else {
+                        (String::new(), body)
+                    };
+                    let head = format!(
+                        "HTTP/1.1 {status} X\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&body));
+                }
+            });
+            FakeServer { base, hits }
+        }
+
+        fn sources(&self) -> JavaSources {
+            JavaSources {
+                adoptium_base: format!("{}/adoptium", self.base),
+                corretto_base: format!("{}/corretto", self.base),
+                user_agent: "test".to_string(),
+            }
+        }
+
+        fn hits_under(&self, prefix: &str) -> usize {
+            self.hits.lock().unwrap().iter().filter(|p| p.starts_with(prefix)).count()
+        }
+    }
+
+    /// An archive in the shape this platform downloads: one top folder holding `bin/java`.
+    fn fake_jdk_archive() -> Vec<u8> {
+        let dir = unique_temp_dir("fake-jdk");
+        let path = dir.join("jdk.bin");
+        let files = [("bin/java", "fake"), ("bin/java.exe", "fake"), ("release", "JAVA_VERSION=\"17\"")];
+        if cfg!(target_os = "windows") {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            for (name, body) in files {
+                zip.start_file(format!("jdk17.0.0_1/{name}"), zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(body.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+        } else {
+            let file = std::fs::File::create(&path).unwrap();
+            let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+            let mut builder = tar::Builder::new(encoder);
+            for (name, body) in files {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(body.len() as u64);
+                header.set_mode(0o755);
+                header.set_cksum();
+                builder
+                    .append_data(&mut header, format!("amazon-corretto-17/{name}"), body.as_bytes())
+                    .unwrap();
+            }
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        bytes
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Corretto the way it really answers: a bare digest, and a 302 from "latest" to the versioned file.
+    fn corretto_route(path: &str, archive: &[u8], digest: &str) -> (u16, Vec<u8>) {
+        if path.starts_with("/corretto/latest_sha256/") {
+            (200, digest.as_bytes().to_vec())
+        } else if path.starts_with("/corretto/latest/") {
+            (302, b"/corretto/resources/jdk".to_vec())
+        } else if path == "/corretto/resources/jdk" {
+            (200, archive.to_vec())
+        } else {
+            (404, b"Resource not found".to_vec())
+        }
+    }
+
+    fn adoptium_answer(base: &str, digest: &str) -> Vec<u8> {
+        let name = corretto_urls_for("", 17, std::env::consts::OS, std::env::consts::ARCH).file_name;
+        let name = format!("temurin-{name}");
+        serde_json::json!([{ "binary": { "package": {
+            "link": format!("{base}/adoptium-file"), "checksum": digest, "name": name } } }])
+        .to_string()
+        .into_bytes()
+    }
+
+    async fn install(server: &FakeServer, dest: &Path) -> Result<DownloadTarget, String> {
+        install_jdk_from(&server.sources(), 17, dest, |_, _| {}).await
+    }
+
+    #[tokio::test]
+    async fn adoptium_failure_falls_back_to_corretto_after_one_try() {
+        let archive = fake_jdk_archive();
+        let digest = sha256_hex(&archive);
+        let server = FakeServer::start(move |path, _| {
+            if path.starts_with("/adoptium/") {
+                (403, b"<html>temporarily offline</html>".to_vec())
+            } else {
+                corretto_route(path, &archive, &digest)
+            }
+        });
+        let dest = unique_temp_dir("fallback-403");
+
+        let target = install(&server, &dest).await.unwrap();
+
+        assert!(target.file_name.starts_with("amazon-corretto-17-"), "{}", target.file_name);
+        assert!(java_binary_in(&dest).exists());
+        assert_eq!(server.hits_under("/adoptium/"), 1, "no retry loop");
+        std::fs::remove_dir_all(&dest).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_adoptium_file_that_cannot_be_downloaded_also_falls_back() {
+        let archive = fake_jdk_archive();
+        let digest = sha256_hex(&archive);
+        let server = FakeServer::start(move |path, base| {
+            if path.starts_with("/adoptium/") {
+                (200, adoptium_answer(base, &digest))
+            } else {
+                corretto_route(path, &archive, &digest)
+            }
+        });
+        let dest = unique_temp_dir("fallback-download");
+
+        let target = install(&server, &dest).await.unwrap();
+
+        assert!(target.file_name.starts_with("amazon-corretto-17-"), "{}", target.file_name);
+        assert!(java_binary_in(&dest).exists());
+        std::fs::remove_dir_all(&dest).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_working_adoptium_never_reaches_corretto() {
+        let archive = fake_jdk_archive();
+        let digest = sha256_hex(&archive);
+        let server = FakeServer::start(move |path, base| {
+            if path.starts_with("/adoptium/") {
+                (200, adoptium_answer(base, &digest))
+            } else if path == "/adoptium-file" {
+                (200, archive.clone())
+            } else {
+                (500, Vec::new())
+            }
+        });
+        let dest = unique_temp_dir("adoptium-ok");
+
+        let target = install(&server, &dest).await.unwrap();
+
+        assert!(target.file_name.starts_with("temurin-"), "{}", target.file_name);
+        assert!(java_binary_in(&dest).exists());
+        assert_eq!(server.hits_under("/corretto/"), 0);
+        std::fs::remove_dir_all(&dest).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_corretto_checksum_mismatch_is_refused_and_nothing_is_extracted() {
+        let archive = fake_jdk_archive();
+        let wrong = sha256_hex(b"something else");
+        let server = FakeServer::start(move |path, _| {
+            if path.starts_with("/adoptium/") {
+                (403, Vec::new())
+            } else {
+                corretto_route(path, &archive, &wrong)
+            }
+        });
+        let dest = unique_temp_dir("mismatch");
+
+        let error = install(&server, &dest).await.unwrap_err();
+
+        assert!(error.contains("checksum mismatch"), "{error}");
+        assert!(!java_binary_in(&dest).exists());
+        assert!(std::fs::read_dir(&dest).map(|mut d| d.next().is_none()).unwrap_or(true));
+        let _ = std::fs::remove_dir_all(&dest);
+    }
+
+    #[tokio::test]
+    async fn a_missing_corretto_checksum_is_refused_before_downloading() {
+        let archive = fake_jdk_archive();
+        let server = FakeServer::start(move |path, _| {
+            if path.starts_with("/adoptium/") {
+                (403, Vec::new())
+            } else if path.starts_with("/corretto/latest_sha256/") {
+                (404, b"Resource not found".to_vec())
+            } else {
+                corretto_route(path, &archive, "")
+            }
+        });
+        let dest = unique_temp_dir("no-checksum");
+
+        let error = install(&server, &dest).await.unwrap_err();
+
+        assert!(error.contains("checksum"), "{error}");
+        assert_eq!(server.hits_under("/corretto/latest/"), 0, "downloaded without a checksum");
+        assert!(!java_binary_in(&dest).exists());
+        let _ = std::fs::remove_dir_all(&dest);
+    }
+
+    #[tokio::test]
+    async fn both_sources_failing_says_what_to_do_by_hand() {
+        let server = FakeServer::start(|path, _| {
+            if path.starts_with("/adoptium/") {
+                (403, Vec::new())
+            } else {
+                (503, Vec::new())
+            }
+        });
+        let dest = unique_temp_dir("both-fail");
+
+        let error = install(&server, &dest).await.unwrap_err();
+
+        assert!(error.contains("Install Java 17 or newer yourself"), "{error}");
+        assert!(error.contains("open the Manager again"), "{error}");
+        assert!(error.contains("Adoptium: HTTP 403"), "{error}");
+        assert!(error.contains("Amazon Corretto:") && error.contains("503"), "{error}");
+        assert_eq!(server.hits_under("/adoptium/"), 1, "no retry loop");
+        assert_eq!(server.hits_under("/corretto/"), 1, "no retry loop");
+        let _ = std::fs::remove_dir_all(&dest);
+    }
+
+    #[tokio::test]
+    async fn a_half_extracted_jdk_folder_does_not_break_the_next_install() {
+        let archive = fake_jdk_archive();
+        let digest = sha256_hex(&archive);
+        let server = FakeServer::start(move |path, _| {
+            if path.starts_with("/adoptium/") {
+                (403, Vec::new())
+            } else {
+                corretto_route(path, &archive, &digest)
+            }
+        });
+        let dest = unique_temp_dir("half-extracted");
+        std::fs::create_dir_all(dest.join("jdk-left-over").join("lib")).unwrap();
+
+        install(&server, &dest).await.unwrap();
+
+        assert!(java_binary_in(&dest).exists());
+        std::fs::remove_dir_all(&dest).unwrap();
+    }
+
+    #[test]
+    fn the_both_failed_message_has_a_portuguese_translation() {
+        let catalogue: std::collections::HashMap<String, String> =
+            serde_json::from_str(include_str!("../ui/i18n/pt.json")).unwrap();
+        let translation = catalogue
+            .get(BOTH_JAVA_SOURCES_FAILED)
+            .expect("the message the person reads has no entry in ui/i18n/pt.json");
+        for placeholder in ["{adoptium}", "{corretto}"] {
+            assert!(BOTH_JAVA_SOURCES_FAILED.contains(placeholder));
+            assert!(translation.contains(placeholder));
+        }
+    }
+
+    /// The real services, from this machine, into a temporary folder. Never touches the machine's
+    /// Java or the Manager's home, and runs nothing out of the archive. Run it by name:
+    /// `cargo test live_java_download -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "downloads about 190 MB from the real services"]
+    async fn live_java_download() {
+        let dest = unique_temp_dir("live-jdk");
+        let sources = JavaSources { user_agent: "downloader/1.0".to_string(), ..JavaSources::official() };
+
+        let result = install_jdk_from(&sources, 17, &dest, |_, _| {}).await;
+
+        let release = std::fs::read_to_string(dest.join("release")).unwrap_or_default();
+        let has_java = java_binary_in(&dest).exists();
+        std::fs::remove_dir_all(&dest).unwrap();
+        let target = result.unwrap();
+        println!("LIVE url={} sha256={}", target.url, target.sha256);
+        for line in release.lines().filter(|l| l.starts_with("IMPLEMENTOR") || l.starts_with("JAVA_VERSION=")) {
+            println!("LIVE release {line}");
+        }
+        assert!(has_java, "no bin/java at the top of the extracted folder");
+        assert!(release.contains("JAVA_VERSION=\"17"), "{release}");
     }
 }

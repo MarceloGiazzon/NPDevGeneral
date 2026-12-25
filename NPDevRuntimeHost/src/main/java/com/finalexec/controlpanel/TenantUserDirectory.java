@@ -4,10 +4,13 @@ import com.finalexec.auth.IdentityProvisioning;
 import com.finalexec.auth.OneTimeTokens;
 import com.finalexec.auth.UserSessionStore;
 import com.finalexec.auth.mfa.MfaStore;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
+import com.npdev.kernel.storage.sql.SqlDialect;
+import com.npdev.kernel.storage.sql.SqlDialects;
 import com.npdev.runtime.support.IdentityRoleLookup;
 
 import java.sql.Connection;
@@ -73,13 +76,14 @@ public final class TenantUserDirectory {
      * At most {@code limit + 1} rows come back, so the caller can tell that there are more.
      */
     public List<Account> list(Connection connection, String tenantId, String search, int limit) throws SQLException {
+        SqlDialect dialect = SqlDialects.forConnection(connection);
         String term = search == null || search.isBlank() ? null
-                : "%" + search.trim().toLowerCase(Locale.ROOT)
-                        .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+                : dialect.containsPattern(search.trim().toLowerCase(Locale.ROOT));
+        String like = " LIKE ? " + dialect.likeEscapeClause();
         String sql = "SELECT id, username, display_name, email, active FROM " + tables.usersTable()
                 + " WHERE tenant_id = ?"
-                + (term == null ? "" : " AND (LOWER(username) LIKE ? ESCAPE '!' OR LOWER(display_name) LIKE ? ESCAPE '!'"
-                        + " OR LOWER(email) LIKE ? ESCAPE '!')")
+                + (term == null ? "" : " AND (LOWER(username)" + like + " OR LOWER(display_name)" + like
+                        + " OR LOWER(email)" + like + ")")
                 + " ORDER BY username";
         Map<UUID, List<String>> roles = rolesByUser(connection, tenantId);
         List<Account> accounts = new ArrayList<>();
@@ -104,7 +108,7 @@ public final class TenantUserDirectory {
         try (PreparedStatement ps = connection.prepareStatement(
                 "SELECT id, username, display_name, email, active FROM " + tables.usersTable()
                         + " WHERE id = ? AND tenant_id = ?")) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             return one(connection, tenantId, ps);
         }
@@ -161,7 +165,7 @@ public final class TenantUserDirectory {
                 "SELECT r.name FROM " + tables.userRolesTable() + " ur JOIN " + tables.rolesTable()
                         + " r ON r.id = ur.role_id WHERE ur.user_id = ? AND ur.tenant_id = ? AND r.tenant_id = ?"
                         + " ORDER BY r.name")) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             ps.setString(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -223,7 +227,7 @@ public final class TenantUserDirectory {
     private static long countFor(Connection connection, String sql, String tenantId, UUID userId)
             throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
@@ -311,7 +315,7 @@ public final class TenantUserDirectory {
             ps.setString(3, tenantId);
             ps.setBoolean(4, true);
             ps.setString(5, ADMIN_ROLE);
-            ps.setObject(6, userId);
+            SqlIds.bind(ps, 6, userId);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 return rs.getInt(1);
@@ -326,7 +330,7 @@ public final class TenantUserDirectory {
         try (PreparedStatement ps = connection.prepareStatement(
                 "SELECT ur.id, r.name FROM " + tables.userRolesTable() + " ur JOIN " + tables.rolesTable()
                         + " r ON r.id = ur.role_id WHERE ur.user_id = ? AND ur.tenant_id = ? AND r.tenant_id = ?")) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             ps.setString(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -355,7 +359,7 @@ public final class TenantUserDirectory {
 
     private static void delete(Connection connection, String sql, UUID id, String tenantId) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, id);
+            SqlIds.bind(ps, 1, id);
             ps.setString(2, tenantId);
             ps.executeUpdate();
         }
@@ -376,7 +380,7 @@ public final class TenantUserDirectory {
         try (PreparedStatement ps = connection.prepareStatement(
                 "UPDATE " + tables.usersTable() + " SET active = ? WHERE id = ? AND tenant_id = ?")) {
             ps.setBoolean(1, active);
-            ps.setObject(2, userId);
+            SqlIds.bind(ps, 2, userId);
             ps.setString(3, tenantId);
             ps.executeUpdate();
         }
@@ -392,7 +396,7 @@ public final class TenantUserDirectory {
     public List<String> endSessions(Connection connection, String tenantId, UUID userId) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement("UPDATE " + tables.usersTable()
                 + " SET token_version = COALESCE(token_version, 0) + 1 WHERE id = ? AND tenant_id = ?")) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             ps.executeUpdate();
         }
@@ -402,7 +406,7 @@ public final class TenantUserDirectory {
         }
         try (PreparedStatement ps = connection.prepareStatement("SELECT session_id FROM " + tables.userSessionsTable()
                 + " WHERE user_id = ? AND tenant_id = ? AND revoked_at IS NULL")) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -412,8 +416,8 @@ public final class TenantUserDirectory {
         }
         try (PreparedStatement ps = connection.prepareStatement("UPDATE " + tables.userSessionsTable()
                 + " SET revoked_at = ? WHERE user_id = ? AND tenant_id = ? AND revoked_at IS NULL")) {
-            ps.setTimestamp(1, Timestamp.from(Instant.now()));
-            ps.setObject(2, userId);
+            SqlIds.bindInstant(ps, 1, Instant.now());
+            SqlIds.bind(ps, 2, userId);
             ps.setString(3, tenantId);
             ps.executeUpdate();
         }

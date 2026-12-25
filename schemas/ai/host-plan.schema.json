@@ -58,7 +58,7 @@
         }
       }
     },
-    "authMode": { "enum": ["apikey", "jwt"] },
+    "authMode": { "enum": ["apikey", "jwt", "none"] },
     "springProfiles": {
       "type": "string",
       "description": "e.g. 'prod,postgres'. BOTH halves or StartupValidator refuses to boot, naming the missing one."

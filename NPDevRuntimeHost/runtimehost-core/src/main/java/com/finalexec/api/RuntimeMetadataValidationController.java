@@ -1,6 +1,7 @@
 package com.finalexec.api;
 
 import com.finalexec.npdev.service.RuntimeMetadataValidationService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,13 +19,17 @@ import java.util.Map;
 public class RuntimeMetadataValidationController {
 
     private final RuntimeMetadataValidationService runtimeMetadataValidationService;
+    private final AdminRoleGuard adminRoleGuard;
 
-    public RuntimeMetadataValidationController(RuntimeMetadataValidationService runtimeMetadataValidationService) {
+    public RuntimeMetadataValidationController(
+            RuntimeMetadataValidationService runtimeMetadataValidationService, AdminRoleGuard adminRoleGuard) {
         this.runtimeMetadataValidationService = runtimeMetadataValidationService;
+        this.adminRoleGuard = adminRoleGuard;
     }
 
     @PostMapping("/validate")
-    public Map<String, Object> validate(@RequestBody(required = false) String modelJson) {
+    public Map<String, Object> validate(@RequestBody(required = false) String modelJson, HttpServletRequest request) {
+        adminRoleGuard.require(request);
         return runtimeMetadataValidationService.validate(modelJson);
     }
 }

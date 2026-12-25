@@ -31,6 +31,8 @@ import sys
 import tarfile
 from pathlib import Path
 
+import npdev_host
+
 # Relative paths shipped to the server. Directories are added recursively.
 SHIPPED = ("Dockerfile", "docker-compose.yml", ".dockerignore", ".env.example", "deploy", "npdev-generated")
 REMOTE_BASE = "npdev-apps"  # under the ssh user's home
@@ -137,6 +139,15 @@ def first_env(app_dir: Path, *, public_host: str | None, acme_email: str | None)
             # Example value: <key>=<tenant>:<actor>:<ROLES>; keep what follows the first '='.
             _, _, mapping = value.partition("=")
             lines.append(f"NPDEV_AUTH_APIKEYS={secrets.token_hex(32)}={mapping or 'prod:deploy:ADMIN'}")
+        elif key == "NPDEV_OPEN_APP" and not commented:
+            # An app without sign-in: only its owner says that anyone may use it.
+            if not npdev_host.accepts_no_sign_in(app_dir):
+                raise ValueError(
+                    "this app has no sign-in, so anyone who reaches the server could read and change its data. Set "
+                    "auth.mode to jwt or apiKey in its config.json and generate it again; or, if it is meant to be "
+                    f"open, add \"{npdev_host.NO_SIGN_IN_ACKNOWLEDGED}\" to `acknowledged` in host.definition.json. "
+                    "nothing was shipped.")
+            lines.append("NPDEV_OPEN_APP=yes")
         elif key.endswith("_PASSWORD") and not commented:
             lines.append(f"{key}={_random_password()}")
         elif key == MFA_ENV and not mfa_set:

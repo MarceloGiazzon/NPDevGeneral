@@ -1,6 +1,7 @@
 package com.finalexec.auth;
 
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 import com.npdev.kernel.CapabilityCall;
@@ -183,7 +184,7 @@ public class PasswordResetController {
             int updated;
             try (PreparedStatement ps = connection.prepareStatement(updateCredentialSql)) {
                 ps.setString(1, PasswordHasher.hash(newPassword));
-                ps.setObject(2, record.userId());
+                SqlIds.bind(ps, 2, record.userId());
                 ps.setString(3, tenantId);
                 updated = ps.executeUpdate();
             }
@@ -224,21 +225,22 @@ public class PasswordResetController {
 
     private UserLookup findActiveUserWithEmail(Connection connection, IdentityPackTableNames identityTables,
             String tenantId, String username) throws Exception {
-        String sql = "SELECT id, email FROM " + identityTables.usersTable()
+        String sql = "SELECT id, username, email FROM " + identityTables.usersTable()
                 + " WHERE username = ? AND tenant_id = ? AND active = ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, username);
             ps.setString(2, tenantId);
             ps.setBoolean(3, true);
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
+                // As at sign-in: a collation that ignores accents also finds a name that differs by one.
+                if (!rs.next() || !username.equalsIgnoreCase(rs.getString("username"))) {
                     return null;
                 }
                 String email = rs.getString("email");
                 if (email == null || email.isBlank()) {
                     return null;
                 }
-                return new UserLookup((UUID) rs.getObject("id"), email);
+                return new UserLookup(SqlIds.read(rs, "id"), email);
             }
         }
     }
@@ -263,7 +265,7 @@ public class PasswordResetController {
                 if (usedAt != null || expiresAt == null || expiresAt.toInstant().isBefore(Instant.now())) {
                     return null;
                 }
-                return new ResetTokenRecord((UUID) rs.getObject("id"), (UUID) rs.getObject("user_id"));
+                return new ResetTokenRecord(SqlIds.read(rs, "id"), SqlIds.read(rs, "user_id"));
             }
         }
     }
@@ -272,8 +274,8 @@ public class PasswordResetController {
         String sql = SqlIdentifierSupport.sqlWithIdentifiers(
                 "UPDATE {0} SET used_at = ? WHERE user_id = ? AND tenant_id = ? AND used_at IS NULL", tokensTable);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.from(Instant.now()));
-            ps.setObject(2, userId);
+            SqlIds.bindInstant(ps, 1, Instant.now());
+            SqlIds.bind(ps, 2, userId);
             ps.setString(3, tenantId);
             ps.executeUpdate();
         }
@@ -283,8 +285,8 @@ public class PasswordResetController {
         String sql = SqlIdentifierSupport.sqlWithIdentifiers(
                 "UPDATE {0} SET used_at = ? WHERE id = ?", tokensTable);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.from(Instant.now()));
-            ps.setObject(2, tokenId);
+            SqlIds.bindInstant(ps, 1, Instant.now());
+            SqlIds.bind(ps, 2, tokenId);
             ps.executeUpdate();
         }
     }
@@ -302,7 +304,7 @@ public class PasswordResetController {
         String sql = "UPDATE " + usersTable + " SET token_version = COALESCE(token_version, 0) + 1"
                 + " WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, userId);
+            SqlIds.bind(ps, 1, userId);
             ps.setString(2, tenantId);
             ps.executeUpdate();
         } catch (SQLException exception) {

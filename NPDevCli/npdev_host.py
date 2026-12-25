@@ -281,7 +281,7 @@ def _demo_header(target: dict) -> list[str]:
 
 
 def app_auth_mode(app_dir: Path) -> str:
-    """The sign-in mode the generated app was configured with, ``jwt`` or ``apikey``.
+    """The sign-in mode the generated app was configured with: ``jwt``, ``apikey`` or ``none`` (no sign-in).
 
     Read from ``application-npdev-auth.properties``, which the generator writes when the app's
     ``auth.mode`` is set. No file means the app was never generated or kept the default: ``apikey``.
@@ -289,11 +289,11 @@ def app_auth_mode(app_dir: Path) -> str:
     """
     text = _read_text(Path(app_dir) / "npdev-generated" / "src" / "main" / "resources"
                       / "application-npdev-auth.properties")
-    for line in text.splitlines():
-        name, _, value = line.partition("=")
-        if name.strip() == "npdev.auth.mode":
-            return "jwt" if value.strip().lower() == "jwt" else "apikey"
-    return "apikey"
+    settings = {name.strip(): value.strip().lower() for name, _, value in
+                (line.partition("=") for line in text.splitlines())}
+    if settings.get("npdev.auth.enabled") == "false":
+        return "none"
+    return "jwt" if settings.get("npdev.auth.mode") == "jwt" else "apikey"
 
 
 def resolve_plan(app_dir: Path, definition: dict) -> dict:
@@ -359,10 +359,7 @@ def resolve_plan(app_dir: Path, definition: dict) -> dict:
         "acknowledged": list(definition.get("acknowledged", [])),
     }
 
-    spring_profiles = db_plan.get("defaultSpringProfiles")
-    if spring_profiles:
-        plan["springProfiles"] = spring_profiles
-
+    # Never db_plan's `defaultSpringProfiles`: that is the `dev` profile of a start on this machine.
     plan["requiredEnv"] = required_env(plan)
     _validate_or_raise("host-plan.schema.json", plan, "resolved host plan")
     return plan
@@ -413,7 +410,8 @@ def required_env(plan: dict) -> dict[str, dict]:
     reachable_kind = reachable_by.get("kind", "nobody")
     target = _target_by_id(plan.get("target"))
 
-    if reachable_kind != "nobody":
+    # An app without sign-in has no key and no accounts: nothing here to ask for (`auth-fail-closed` says it).
+    if reachable_kind != "nobody" and plan.get("authMode") != "none":
         if plan.get("authMode") == "jwt":
             # People sign in with accounts: no API key, and the values that let the app boot and sign tokens.
             for name, value, why in JWT_ENV:
@@ -437,7 +435,7 @@ def required_env(plan: dict) -> dict[str, dict]:
     profile = _ENGINE_RUNTIME_PROFILES.get(engine)
     if profile is not None:
         env["SPRING_PROFILES_ACTIVE"] = {
-            "value": plan.get("springProfiles") or f"prod,{profile['profile']}",
+            "value": f"prod,{profile['profile']}",
             "source": "npdev",
             "why": "Selects which properties file loads. Must agree with NPDEV_RUNTIME_MODE or "
                    "StartupValidator refuses to boot, naming the missing side.",
@@ -534,7 +532,28 @@ def _check_app_running(probe: dict) -> Finding:
     )
 
 
-def _check_auth_fail_closed(final_app_root: Path) -> Finding:
+NO_SIGN_IN_ACKNOWLEDGED = "app-has-no-sign-in"
+
+
+def accepts_no_sign_in(app_dir: Path) -> bool:
+    """Whether the owner wrote, in host.definition.json, that this app may be open to anyone who reaches it."""
+    return NO_SIGN_IN_ACKNOWLEDGED in set((read_definition(app_dir) or {}).get("acknowledged") or [])
+
+
+def _check_auth_fail_closed(app_dir: Path, final_app_root: Path) -> Finding:
+    mode = app_auth_mode(final_app_root)
+    if mode == "none":
+        accepted = accepts_no_sign_in(app_dir)
+        return _finding(
+            "auth-fail-closed", "warn" if accepted else "fix", "Auth is fail-closed",
+            "This app has no sign-in: anyone who reaches it can read and change all of its data."
+            + (" Accepted in host.definition.json." if accepted else ""),
+            fix=None if accepted else
+            "Set `auth.mode` to jwt or apiKey in the app's config.json and generate it again; or, for an app that is "
+            f"meant to be open, add \"{NO_SIGN_IN_ACKNOWLEDGED}\" to `acknowledged` in host.definition.json",
+        )
+    if mode == "jwt":
+        return _finding("auth-fail-closed", "ok", "Auth is fail-closed", "People sign in with accounts.")
     text = _read_text(final_app_root / "secrets" / "api-key.env")
     keys: list[str] = []
     for line in text.splitlines():
@@ -845,7 +864,7 @@ def run_checks(app_dir: Path, *, plan: dict, remote: str | None = None) -> list[
 
     return [
         _check_app_running(probe),
-        _check_auth_fail_closed(final_app_root),
+        _check_auth_fail_closed(app_dir, final_app_root),
         _check_db_reachable(plan, probe),
         _check_schema_current(probe),
         _check_forwarded_headers(final_app_root, plan),

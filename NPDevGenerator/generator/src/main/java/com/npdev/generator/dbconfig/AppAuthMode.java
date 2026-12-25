@@ -16,6 +16,8 @@ final class AppAuthMode {
 
     static final String JWT = "jwt";
     static final String APIKEY = "apikey";
+    /** No sign-in at all: whoever reaches the app reads and changes its data. */
+    static final String NONE = "none";
 
     static final String JWT_ISSUER = "npdev-app";
     static final String JWT_AUDIENCE = "npdev-runtime";
@@ -29,10 +31,13 @@ final class AppAuthMode {
     private AppAuthMode() {
     }
 
-    /** {@link #JWT} or {@link #APIKEY}; {@code config} may be {@code null}. */
+    /** {@link #JWT}, {@link #NONE} or {@link #APIKEY}; {@code config} may be {@code null}. */
     static String of(JsonNode config) {
         String mode = new SettingResolver(new ConfigSettingsReader().read(config))
                 .value(NpdevSettings.AUTH_MODE, SettingTarget.app());
-        return mode != null && JWT.equalsIgnoreCase(mode.trim()) ? JWT : APIKEY;
+        if (mode != null && JWT.equalsIgnoreCase(mode.trim())) {
+            return JWT;
+        }
+        return mode != null && NONE.equalsIgnoreCase(mode.trim()) ? NONE : APIKEY;
     }
 }

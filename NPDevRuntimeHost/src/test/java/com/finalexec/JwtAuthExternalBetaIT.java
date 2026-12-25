@@ -3,7 +3,6 @@ package com.finalexec;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.config.CorsConfig;
 import com.finalexec.config.DevCorsPreflightFilterConfig;
-import com.finalexec.config.RequestResponseLoggingFilter;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -157,10 +156,9 @@ class JwtAuthExternalBetaIT {
     }
 
     @Test
-    void external_beta_does_not_register_dev_only_cors_or_body_logging() {
+    void external_beta_does_not_register_dev_only_cors() {
         assertThat(applicationContext.getBeansOfType(CorsConfig.class)).isEmpty();
         assertThat(applicationContext.getBeansOfType(DevCorsPreflightFilterConfig.class)).isEmpty();
-        assertThat(applicationContext.getBeansOfType(RequestResponseLoggingFilter.class)).isEmpty();
     }
 
     @Test

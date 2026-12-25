@@ -2,6 +2,7 @@ package com.finalexec.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
@@ -83,8 +84,8 @@ public final class UserSessionStore {
                 "UPDATE {0} SET last_login_at = ? WHERE id = ? AND tenant_id = ?", tables.usersTable());
         try (Connection connection = dataSource.getConnection();
              PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.from(Instant.now()));
-            ps.setObject(2, userId);
+            SqlIds.bindInstant(ps, 1, Instant.now());
+            SqlIds.bind(ps, 2, userId);
             ps.setString(3, tenantId);
             ps.executeUpdate();
         } catch (SQLException | RuntimeException failure) {
@@ -108,17 +109,17 @@ public final class UserSessionStore {
                 return null;
             }
             String sessionId = UUID.randomUUID().toString().replace("-", "");
-            Timestamp now = Timestamp.from(Instant.now());
+            Instant now = Instant.now();
             String sql = "INSERT INTO " + tables.userSessionsTable()
                     + " (id, tenant_id, session_id, user_id, created_at, last_seen_at, user_agent, ip_address)"
                     + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setObject(1, UUID.randomUUID());
+                SqlIds.bind(ps, 1, UUID.randomUUID());
                 ps.setString(2, tenantId);
                 ps.setString(3, sessionId);
-                ps.setObject(4, userId);
-                ps.setTimestamp(5, now);
-                ps.setTimestamp(6, now);
+                SqlIds.bind(ps, 4, userId);
+                SqlIds.bindInstant(ps, 5, now);
+                SqlIds.bindInstant(ps, 6, now);
                 ps.setString(7, clip(userAgent, MAX_USER_AGENT));
                 ps.setString(8, clip(ipAddress, MAX_IP));
                 ps.executeUpdate();
@@ -147,7 +148,7 @@ public final class UserSessionStore {
                     + tables.userSessionsTable()
                     + " WHERE user_id = ? AND tenant_id = ? AND revoked_at IS NULL ORDER BY created_at DESC";
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setObject(1, userId);
+                SqlIds.bind(ps, 1, userId);
                 ps.setString(2, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -182,9 +183,9 @@ public final class UserSessionStore {
             String sql = "UPDATE " + tables.userSessionsTable() + " SET revoked_at = ?"
                     + " WHERE session_id = ? AND user_id = ? AND tenant_id = ? AND revoked_at IS NULL";
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setTimestamp(1, Timestamp.from(Instant.now()));
+                SqlIds.bindInstant(ps, 1, Instant.now());
                 ps.setString(2, sessionId);
-                ps.setObject(3, userId);
+                SqlIds.bind(ps, 3, userId);
                 ps.setString(4, tenantId);
                 boolean revoked = ps.executeUpdate() > 0;
                 if (revoked) {
@@ -246,7 +247,7 @@ public final class UserSessionStore {
         try (Connection connection = dataSource.getConnection();
              PreparedStatement ps = connection.prepareStatement("UPDATE " + tables.userSessionsTable()
                      + " SET revoked_at = ? WHERE session_id = ? AND tenant_id = ? AND revoked_at IS NULL")) {
-            ps.setTimestamp(1, Timestamp.from(Instant.now()));
+            SqlIds.bindInstant(ps, 1, Instant.now());
             ps.setString(2, sessionId);
             ps.setString(3, tenantId);
             ps.executeUpdate();
@@ -273,7 +274,7 @@ public final class UserSessionStore {
             String select = "SELECT session_id FROM " + tables.userSessionsTable()
                     + " WHERE user_id = ? AND tenant_id = ? AND revoked_at IS NULL";
             try (PreparedStatement ps = connection.prepareStatement(select)) {
-                ps.setObject(1, userId);
+                SqlIds.bind(ps, 1, userId);
                 ps.setString(2, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -286,10 +287,10 @@ public final class UserSessionStore {
             }
             String update = "UPDATE " + tables.userSessionsTable() + " SET revoked_at = ?"
                     + " WHERE session_id = ? AND tenant_id = ? AND revoked_at IS NULL";
-            Timestamp now = Timestamp.from(Instant.now());
+            Instant now = Instant.now();
             for (String sid : others) {
                 try (PreparedStatement ps = connection.prepareStatement(update)) {
-                    ps.setTimestamp(1, now);
+                    SqlIds.bindInstant(ps, 1, now);
                     ps.setString(2, sid);
                     ps.setString(3, tenantId);
                     ps.executeUpdate();

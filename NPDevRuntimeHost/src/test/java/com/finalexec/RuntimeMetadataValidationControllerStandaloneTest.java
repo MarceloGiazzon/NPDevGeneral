@@ -1,9 +1,11 @@
 package com.finalexec;
 
+import com.finalexec.api.AdminRoleGuard;
 import com.finalexec.api.RuntimeMetadataValidationController;
 import com.finalexec.npdev.service.RuntimeMetadataValidationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -19,7 +21,8 @@ class RuntimeMetadataValidationControllerStandaloneTest {
     @BeforeEach
     void setUp() {
         RuntimeMetadataValidationController controller =
-                new RuntimeMetadataValidationController(new RuntimeMetadataValidationService());
+                new RuntimeMetadataValidationController(
+                        new RuntimeMetadataValidationService(), Mockito.mock(AdminRoleGuard.class));
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 

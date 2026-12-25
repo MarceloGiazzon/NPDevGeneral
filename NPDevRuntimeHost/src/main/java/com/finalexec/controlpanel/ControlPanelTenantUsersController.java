@@ -4,6 +4,7 @@ import com.finalexec.auth.IdentityPackSchemaException;
 import com.finalexec.auth.IdentityProvisioning;
 import com.finalexec.config.DefaultTenant;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.finalexec.auth.PasswordHasher;
 import com.finalexec.auth.SqlSchemaErrors;
@@ -201,7 +202,7 @@ public class ControlPanelTenantUsersController {
             int updated;
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
                 ps.setString(1, PasswordHasher.hash(password));
-                ps.setObject(2, userId);
+                SqlIds.bind(ps, 2, userId);
                 ps.setString(3, tenantId);
                 updated = ps.executeUpdate();
             }
@@ -337,7 +338,7 @@ public class ControlPanelTenantUsersController {
             try (PreparedStatement ps = connection.prepareStatement(
                     "DELETE FROM " + identityTables.userRolesTable() + " WHERE user_id = ? AND tenant_id = ? AND role_id = "
                             + "(SELECT id FROM " + identityTables.rolesTable() + " WHERE name = ? AND tenant_id = ?)")) {
-                ps.setObject(1, UUID.fromString(String.valueOf(userId)));
+                SqlIds.bind(ps, 1, UUID.fromString(String.valueOf(userId)));
                 ps.setString(2, tenantId);
                 ps.setString(3, role);
                 ps.setString(4, tenantId);
@@ -385,7 +386,7 @@ public class ControlPanelTenantUsersController {
             try (PreparedStatement ps = connection.prepareStatement(
                     "SELECT permission FROM " + identityTables.userRolePermissionsTable() + " "
                             + "WHERE user_role_id = ? AND tenant_id = ? ORDER BY permission")) {
-                ps.setObject(1, userRoleId);
+                SqlIds.bind(ps, 1, userRoleId);
                 ps.setString(2, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -450,8 +451,8 @@ public class ControlPanelTenantUsersController {
                 try (PreparedStatement ps = connection.prepareStatement(
                         "INSERT INTO " + identityTables.userRolePermissionsTable()
                                 + " (id, user_role_id, permission, tenant_id) VALUES (?, ?, ?, ?)")) {
-                    ps.setObject(1, UUID.randomUUID());
-                    ps.setObject(2, userRoleId);
+                    SqlIds.bind(ps, 1, UUID.randomUUID());
+                    SqlIds.bind(ps, 2, userRoleId);
                     ps.setString(3, permission.name());
                     ps.setString(4, tenantId);
                     ps.executeUpdate();
@@ -497,7 +498,7 @@ public class ControlPanelTenantUsersController {
             try (PreparedStatement ps = connection.prepareStatement(
                     "DELETE FROM " + identityTables.userRolePermissionsTable() + " "
                             + "WHERE user_role_id = ? AND permission = ? AND tenant_id = ?")) {
-                ps.setObject(1, userRoleId);
+                SqlIds.bind(ps, 1, userRoleId);
                 ps.setString(2, permission.trim().toUpperCase(java.util.Locale.ROOT));
                 ps.setString(3, tenantId);
                 deleted = ps.executeUpdate();
@@ -549,7 +550,7 @@ public class ControlPanelTenantUsersController {
             ps.setString(4, roleName);
             ps.setString(5, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? (UUID) rs.getObject(1) : null;
+                return rs.next() ? SqlIds.read(rs, 1) : null;
             }
         }
     }
@@ -560,7 +561,7 @@ public class ControlPanelTenantUsersController {
         try (PreparedStatement ps = connection.prepareStatement(
                 "SELECT 1 FROM " + identityTables.userRolePermissionsTable()
                         + " WHERE user_role_id = ? AND permission = ? AND tenant_id = ?")) {
-            ps.setObject(1, userRoleId);
+            SqlIds.bind(ps, 1, userRoleId);
             ps.setString(2, permissionName);
             ps.setString(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -684,7 +685,7 @@ public class ControlPanelTenantUsersController {
                 "SELECT r.name FROM " + identityTables.userRolesTable() + " ur JOIN "
                         + identityTables.rolesTable() + " r ON r.id = ur.role_id"
                         + " WHERE ur.user_id = ? AND ur.tenant_id = ? ORDER BY r.name")) {
-            ps.setObject(1, UUID.fromString(userId));
+            SqlIds.bind(ps, 1, UUID.fromString(userId));
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -707,7 +708,7 @@ public class ControlPanelTenantUsersController {
             } catch (IllegalArgumentException notUuid) {
                 key = userId;
             }
-            ps.setObject(1, key);
+            SqlIds.bind(ps, 1, key);
             ps.setString(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();

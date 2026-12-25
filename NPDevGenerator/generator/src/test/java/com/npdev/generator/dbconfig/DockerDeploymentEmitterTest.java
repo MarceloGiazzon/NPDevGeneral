@@ -348,13 +348,13 @@ class DockerDeploymentEmitterTest {
         Path serverSrc = Files.createDirectories(tempDir.resolve("server-src"));
         String serverCompose = Files.readString(emitCompose(tempDir.resolve("server-app"),
                 loadPlan(serverSrc, "Postgres", 5432)));
-        assertTrue(serverCompose.contains("- \"1025:1025\""), serverCompose);
+        assertTrue(serverCompose.contains("- \"127.0.0.1:1025:1025\""), serverCompose);
 
         Path standaloneSrc = Files.createDirectories(tempDir.resolve("standalone-src"));
         GeneratedDatabasePlan standalonePlan = new UserDatabaseDefinitionLoader()
                 .load(writeDefinition(standaloneSrc, "H2Local", "", 0), null);
         String standaloneCompose = Files.readString(emitCompose(tempDir.resolve("standalone-app"), standalonePlan));
-        assertTrue(standaloneCompose.contains("- \"1025:1025\""), standaloneCompose);
+        assertTrue(standaloneCompose.contains("- \"127.0.0.1:1025:1025\""), standaloneCompose);
     }
 
     private static Path emitCompose(Path appRoot, GeneratedDatabasePlan plan) throws Exception {
@@ -526,6 +526,61 @@ class DockerDeploymentEmitterTest {
             for (String name : new String[] {"ISSUER", "AUDIENCE", "PUBLICKEYPATH", "PRIVATEKEYPATH"}) {
                 assertTrue(compose.contains("NPDEV_AUTH_JWT_" + name + ": ${NPDEV_AUTH_JWT_" + name + ":-}\n"), compose);
             }
+        }
+    }
+
+    @Test
+    void onlyTheProxyPublishesAPortOutsideThisMachine(@TempDir Path tempDir) throws Exception {
+        for (String engine : BOTH_FLAVOURS) {
+            Path directory = tempDir.resolve(engine);
+            String compose = emitted(directory, engine, null, COMPOSE);
+            List<String> published = compose.lines().map(String::strip)
+                    .filter(line -> line.matches("- \"[^\"]*:\\d+\"")).toList();
+            assertTrue(published.size() >= 7, engine + ": app, proxy, mail and monitoring ports: " + published);
+            for (String port : published) {
+                boolean proxy = port.contains("PROXY_HTTP");
+                boolean local = port.startsWith("- \"127.0.0.1:") || port.startsWith("- \"${APP_BIND:-127.0.0.1}:");
+                assertEquals(!proxy, local, engine + ": " + port);
+            }
+            String example = Files.readString(directory.resolve("app").resolve(ENV_EXAMPLE)).replace("\r\n", "\n");
+            assertTrue(example.contains("# APP_BIND=0.0.0.0\n"), engine + ":\n" + example);
+        }
+    }
+
+    @Test
+    void grafanaHasNoDefaultPassword(@TempDir Path tempDir) throws Exception {
+        for (String engine : BOTH_FLAVOURS) {
+            Path directory = tempDir.resolve(engine);
+            String compose = emitted(directory, engine, null, COMPOSE);
+            assertFalse(compose.contains("change-me"), compose);
+            assertFalse(compose.contains("admin/admin"), compose);
+            // Compose reads every service, active or not: a required variable here would stop a plain `up`.
+            assertTrue(compose.contains("GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}\n"), compose);
+            assertTrue(compose.contains("test -n \"$$GF_SECURITY_ADMIN_PASSWORD\""), compose);
+            String example = Files.readString(directory.resolve("app").resolve(ENV_EXAMPLE)).replace("\r\n", "\n");
+            assertTrue(example.contains("# GRAFANA_ADMIN_PASSWORD=\n"), example);
+        }
+    }
+
+    @Test
+    void anAppWithoutSignInAsksForAnExplicitYesAndForNoApiKey(@TempDir Path tempDir) throws Exception {
+        for (String engine : BOTH_FLAVOURS) {
+            Path directory = tempDir.resolve(engine);
+            String compose = emitted(directory, engine, config("none"), COMPOSE);
+
+            assertFalse(compose.contains("NPDEV_AUTH_APIKEYS"), engine + ":\n" + compose);
+            assertFalse(compose.contains("NPDEV_AUTH_MODE"), engine + ":\n" + compose);
+            assertTrue(compose.contains("NPDEV_OPEN_APP: ${NPDEV_OPEN_APP:?This app has no sign-in"), compose);
+            // Any other word than yes stops the app too.
+            assertTrue(compose.contains("test \"$$NPDEV_OPEN_APP\" = yes"), compose);
+
+            String example = Files.readString(directory.resolve("app").resolve(ENV_EXAMPLE)).replace("\r\n", "\n");
+            assertTrue(example.lines().anyMatch("NPDEV_OPEN_APP="::equals), example);
+            assertTrue(example.lines().noneMatch(line -> line.startsWith("NPDEV_AUTH_APIKEYS=")), example);
+            assertFalse(example.contains("__"), example);
+
+            String withSignIn = emitted(tempDir.resolve(engine + "-key"), engine, config("apiKey"), COMPOSE);
+            assertFalse(withSignIn.contains("NPDEV_OPEN_APP"), withSignIn);
         }
     }
 

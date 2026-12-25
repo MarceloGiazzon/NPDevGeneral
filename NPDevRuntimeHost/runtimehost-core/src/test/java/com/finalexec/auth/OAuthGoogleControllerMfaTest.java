@@ -87,7 +87,15 @@ class OAuthGoogleControllerMfaTest {
         int start = location.indexOf("state=") + "state=".length();
         int end = location.indexOf('&', start);
         String state = end < 0 ? location.substring(start) : location.substring(start, end);
-        return controller.callback("google", "code-1", state, request());
+        return controller.callback("google", "code-1", state, returning(authorize));
+    }
+
+    /** The browser coming back from the provider: it holds the cookies {@code authorize} set. */
+    private MockHttpServletRequest returning(ResponseEntity<Void> authorize) {
+        MockHttpServletRequest request = request();
+        String[] cookie = authorize.getHeaders().getFirst("Set-Cookie").split(";", 2)[0].split("=", 2);
+        request.setCookies(new jakarta.servlet.http.Cookie(cookie[0], cookie[1]));
+        return request;
     }
 
     private void enrollMfa(boolean confirmed) throws Exception {

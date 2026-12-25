@@ -5,6 +5,7 @@ import com.finalexec.api.DirectExecutionGatewayController;
 import com.finalexec.api.ExecutionMonitorController;
 import com.finalexec.api.RuntimeMetadataController;
 import com.finalexec.api.RuntimePluginStatusController;
+import com.finalexec.api.AdminRoleGuard;
 import com.finalexec.api.RuntimeSchedulesController;
 import com.finalexec.api.RuntimeUiMetadataController;
 import com.finalexec.api.SupportDiagnosticsController;
@@ -215,7 +216,7 @@ class SupportedCoreControllerBlackBoxStandaloneTest {
                 ));
 
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
-                new RuntimeSchedulesController(runtimeSupport)
+                new RuntimeSchedulesController(runtimeSupport, Mockito.mock(AdminRoleGuard.class))
         ).build();
 
         mockMvc.perform(get("/api/runtime/schedules")
@@ -248,7 +249,7 @@ class SupportedCoreControllerBlackBoxStandaloneTest {
                 .thenThrow(new SecurityException("forbidden"));
 
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
-                new RuntimeSchedulesController(runtimeSupport)
+                new RuntimeSchedulesController(runtimeSupport, Mockito.mock(AdminRoleGuard.class))
         ).build();
 
         mockMvc.perform(post("/api/runtime/schedules/process-due")

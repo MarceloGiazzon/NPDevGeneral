@@ -38,7 +38,7 @@
     },
     "acknowledged": {
       "type": "array",
-      "items": { "enum": ["data-does-not-leave-this-machine", "data-disappears-on-restart", "app-sleeps-when-idle"] },
+      "items": { "enum": ["data-does-not-leave-this-machine", "data-disappears-on-restart", "app-sleeps-when-idle", "app-has-no-sign-in"] },
       "uniqueItems": true,
       "description": "Consequences the user accepted in words. The publish gate blocks until the relevant one is present, and never asks twice."
     },

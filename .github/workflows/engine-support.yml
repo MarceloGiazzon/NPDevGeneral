@@ -918,6 +918,133 @@ jobs:
           if-no-files-found: warn
 
   # -------------------------------------------------------------------------------------------
+  # Sign-in on the server engines: scripts/quality/run-journeys.ps1 (identity pack, jwt auth).
+  # app-on-engine boots a probe app with API keys and no identity pack, and journeys.yml runs these
+  # journeys on H2. A job of its own, so neither of those gets longer. REST only: the browser half
+  # drives the same pages whatever the engine.
+  # -------------------------------------------------------------------------------------------
+  journeys-on-engine:
+    name: ${{ matrix.engine }} -- the sign-in journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, sqlserver]
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI: true
+      NPDEV_WORKSPACE: ${{ github.workspace }}
+      NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # The images and flags app-on-engine starts.
+      - name: Start ${{ matrix.engine }}
+        if: ${{ (github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine }}
+        run: |
+          set -euo pipefail
+          case "${{ matrix.engine }}" in
+            mysql)
+              echo "pinned image: $PINNED_MYSQL"
+              docker run -d --name npdev-engine -p 3306:3306 \
+                -e MYSQL_ROOT_PASSWORD=npdevroot \
+                -e MYSQL_DATABASE=npdev_journeys \
+                -e MYSQL_USER=npdev -e MYSQL_PASSWORD=npdev \
+                "$PINNED_MYSQL" \
+                --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+              ;;
+            sqlserver)
+              echo "pinned image: $PINNED_SQLSERVER"
+              docker run -d --name npdev-engine -p 1433:1433 \
+                -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Npdev!Probe123' "$PINNED_SQLSERVER"
+              ;;
+          esac
+
+      - name: Stage runtimehost jars
+        if: ${{ (github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine }}
+        run: pwsh -NoProfile -File scripts/runtimehost/sync-runtimehost-libs.ps1 -BuildLocalJars
+
+      # The journeys begin on an app with no account, so the database starts empty. Waits for a login,
+      # not for the port.
+      - name: Wait for ${{ matrix.engine }} and its empty database
+        if: ${{ (github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine }}
+        run: |
+          set -uo pipefail
+          for attempt in $(seq 1 90); do
+            case "${{ matrix.engine }}" in
+              mysql)
+                docker exec npdev-engine mysql -h127.0.0.1 -unpdev -pnpdev -e "SELECT 1" npdev_journeys >/dev/null 2>&1 && exit 0
+                ;;
+              sqlserver)
+                docker exec npdev-engine /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Npdev!Probe123' -C -b -Q "IF DB_ID('npdev_journeys') IS NULL CREATE DATABASE [npdev_journeys];" >/dev/null 2>&1 && exit 0
+                ;;
+            esac
+            sleep 2
+          done
+          echo "::error::${{ matrix.engine }} never accepted a login"
+          docker logs npdev-engine 2>&1 | tail -40
+          exit 1
+
+      - name: Write the database definition
+        if: ${{ (github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine }}
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "NPDevCli")
+          import npdev_engines
+          engine = os.environ["ENGINE"]
+          user, password = {"mysql": ("npdev", "npdev"), "sqlserver": ("sa", "Npdev!Probe123")}[engine]
+          definition = npdev_engines.db_definition_for(
+              engine, database_name="npdev_journeys", host="127.0.0.1", username=user, password=password)
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "db.definition.json"), "w", encoding="utf-8") as out:
+              json.dump(definition, out, indent=2)
+          PY
+
+      # A time zone behind UTC, so an instant stored as local wall-clock time fails a journey (a reset
+      # link that is born expired, for one).
+      - name: Sign-in journeys on ${{ matrix.engine }}
+        if: ${{ (github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine }}
+        timeout-minutes: 25
+        env:
+          TZ: America/Sao_Paulo
+        run: |
+          pwsh -NoProfile -File scripts/quality/run-journeys.ps1 -SkipBrowser \
+            -DbDefinitionPath "$RUNNER_TEMP/db.definition.json"
+
+      - name: Engine logs
+        if: failure()
+        run: docker logs npdev-engine 2>&1 | tail -80 || true
+
+      - name: Upload evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journeys-on-${{ matrix.engine }}
+          path: |
+            scripts/reports/out/journeys-report.json
+            NPDevSamples/journeys/Output/RunOutput/journeys/rest-report.json
+            NPDevSamples/journeys/Output/RunOutput/journeys/sink.stderr.log
+            NPDevSamples/journeys/Output/App/journeys-build.stdout.log
+            NPDevSamples/journeys/Output/App/journeys-build.stderr.log
+            NPDevSamples/journeys/Output/App/journeys-boot.stdout.log
+            NPDevSamples/journeys/Output/App/journeys-boot.stderr.log
+          if-no-files-found: warn
+
+  # -------------------------------------------------------------------------------------------
   # E15 -- storage/parity/ENGINE_PARITY_PLAN.md P3. The RUNTIME half is the per-engine app-proof
   # below; this is the GENERATION half, and it is the stronger claim: the five user-facing
   # operations are BYTE-IDENTICAL across engines, so a user doing the same thing with a different

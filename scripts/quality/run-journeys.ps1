@@ -46,6 +46,11 @@
 
 .PARAMETER ReportPath
     Where to write the JSON report (schemaVersion npdev-journeys-result.v1).
+
+.PARAMETER DbDefinitionPath
+    Run the sample on another database engine: a db.definition.json to generate from, instead of the sample's own H2
+    one. The database it names must exist and hold no account: this runner empties only the app's data folder. Such a
+    run does not record the `jrn-journeys` cadence row, which stands for the default engine.
 #>
 param(
     [string]$SampleId = "journeys",
@@ -55,7 +60,8 @@ param(
     [switch]$ReuseBuild,
     [switch]$SkipBrowser,
     [switch]$InstallBrowsers,
-    [string]$ReportPath = "scripts/reports/out/journeys-report.json"
+    [string]$ReportPath = "scripts/reports/out/journeys-report.json",
+    [string]$DbDefinitionPath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -118,6 +124,10 @@ $appRoot = $sample.AppRoot
 $runMarker = New-NPDevRunMarker "journeys"
 $profiles = Get-ConfigString -Config $config -Path @("runtime", "springProfile") -Fallback "dev,trial"
 
+if ($ReuseBuild -and $DbDefinitionPath) {
+    throw "-DbDefinitionPath is read at generation time, so it cannot go with -ReuseBuild."
+}
+
 foreach ($needed in @($Port, $SmtpPort)) {
     if (-not (Test-PortFree -PortNumber $needed)) {
         throw "Port $needed is already in use; refusing to start (this runner never kills a process it did not start)."
@@ -126,7 +136,9 @@ foreach ($needed in @($Port, $SmtpPort)) {
 
 if (-not $ReuseBuild) {
 Write-Section "Generating $SampleId"
-& pwsh -NoProfile -File (Join-Path $repoRoot "NPDevSamples\scripts\generate-sample-app.ps1") -SampleId $SampleId | Out-Host
+$generateArgs = @("-SampleId", $SampleId)
+if ($DbDefinitionPath) { $generateArgs += @("-DbDefinitionPath", $DbDefinitionPath) }
+& pwsh -NoProfile -File (Join-Path $repoRoot "NPDevSamples\scripts\generate-sample-app.ps1") @generateArgs | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Generation failed for $SampleId." }
 $report.stages.generate = "passed"
 
@@ -137,6 +149,8 @@ $report.stages.generate = "passed"
 
 $gradlew = Get-NPDevGradleWrapperExecutable $appRoot
 Ensure-File -PathValue $gradlew -Label "Generated app Gradle wrapper"
+# The assembled copy of the wrapper is not executable on Linux.
+if (-not $IsWindows) { & chmod +x $gradlew }
 
 Write-Section "Building $SampleId"
 $buildOut = Join-Path $appRoot "journeys-build.stdout.log"
@@ -321,11 +335,17 @@ try {
         finally { if ($null -ne $scrapCtx) { Stop-ScrapForAI $scrapCtx } }
     }
 
-    $allGreen = ($restExit -eq 0) -and $browserGreen
+    # What people typed stays out of the log. The passwords above all look like Some-words-pass-1.
+    $leaks = @(Select-String -LiteralPath $bootOut -Pattern '[A-Z][a-z]+(-[a-z]+)*-pass-\d' -CaseSensitive)
+    $report.stages.log = if ($leaks.Count -eq 0) { "passed" } else { "failed (a password typed in a journey is in the log, line $($leaks[0].LineNumber) of $bootOut)" }
+
+    $allGreen = ($restExit -eq 0) -and $browserGreen -and ($leaks.Count -eq 0)
     $report.status = if ($allGreen) { "passed" } else { "failed" }
     Write-JsonReport
 
-    & $py (Join-Path $repoRoot "scripts\quality\cadence_state.py") record --id "jrn-journeys" --tier T1 --result ($(if ($allGreen) { "passed" } else { "failed" })) 2>&1 | Out-Null
+    if (-not $DbDefinitionPath) {
+        & $py (Join-Path $repoRoot "scripts\quality\cadence_state.py") record --id "jrn-journeys" --tier T1 --result ($(if ($allGreen) { "passed" } else { "failed" })) 2>&1 | Out-Null
+    }
     if (-not $allGreen) { throw "One or more journeys failed -- see $ReportPath and $restReport." }
     Write-Host "All identity journeys green against $SampleId." -ForegroundColor Green
 }

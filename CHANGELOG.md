@@ -4,6 +4,15 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- Security: the `dev` profile no longer writes request contents to `logs/app.log`. Delete log files written by an earlier version.
+- Security: the generated Docker files publish the app, the mail catcher and the monitoring pages on this machine only; the network reaches the app through the proxy. Grafana has no default password.
+- Security: an app without sign-in starts in Docker, and is shared or deployed by `npdev host`, only after an explicit yes.
+- Security: the runtime schedule and model-check routes answer only an ADMIN or SUPERUSER.
+- Security: a sign-in with Google, GitHub or OpenID Connect must end in the browser that started it.
+- Fixed: on SQL Server and MySQL an app with sign-in creates accounts, signs people in, resets passwords and seeds its menu.
+- A sign-in or a password reset with a name that differs from the stored one by an accent is refused on every engine.
+- Fixed: `npdev host check` follows the app's own sign-in mode, and `npdev host plan` never plans the `dev` profile.
+- Manager 0.13.66: when Adoptium cannot provide Java, the Manager installs Amazon Corretto 17 instead, after checking its published SHA-256.
 - Security: the generated `.env.example` no longer holds a working example API key, and an app refuses to start with one.
 - Fixed: an app on SQL Server starts under the `prod` profile, as the generated Docker files run it.
 - Fixed: an app with sign-in keeps its sign-in when started with the generated Docker files; they always switched it to API keys.

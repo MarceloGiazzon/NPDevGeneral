@@ -1,5 +1,6 @@
 package com.finalexec.auth;
 
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
@@ -8,7 +9,6 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -60,10 +60,10 @@ public final class OneTimeTokens {
         String sql = SqlIdentifierSupport.sqlWithIdentifiers(
                 "INSERT INTO {0} (id, user_id, token_hash, expires_at, tenant_id) VALUES (?, ?, ?, ?, ?)", table);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, UUID.randomUUID());
-            ps.setObject(2, userId);
+            SqlIds.bind(ps, 1, UUID.randomUUID());
+            SqlIds.bind(ps, 2, userId);
             ps.setString(3, tokenHash);
-            ps.setTimestamp(4, Timestamp.from(expiresAt));
+            SqlIds.bindInstant(ps, 4, expiresAt);
             ps.setString(5, tenantId);
             ps.executeUpdate();
         }

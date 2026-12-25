@@ -2,6 +2,7 @@ package com.finalexec.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.ports.AuthenticatedContextResolver;
@@ -170,7 +171,7 @@ public class ChangePasswordController {
                     + " WHERE " + credentialUserIdColumn + " = ? AND tenant_id = ?";
             String storedHash;
             try (PreparedStatement ps = connection.prepareStatement(credentialSql)) {
-                ps.setObject(1, java.util.UUID.fromString(userId));
+                SqlIds.bind(ps, 1, java.util.UUID.fromString(userId));
                 ps.setString(2, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
@@ -188,7 +189,7 @@ public class ChangePasswordController {
                     + " WHERE " + credentialUserIdColumn + " = ? AND tenant_id = ?";
             try (PreparedStatement ps = connection.prepareStatement(updateCredentialSql)) {
                 ps.setString(1, PasswordHasher.hash(newPassword));
-                ps.setObject(2, java.util.UUID.fromString(userId));
+                SqlIds.bind(ps, 2, java.util.UUID.fromString(userId));
                 ps.setString(3, tenantId);
                 ps.executeUpdate();
             }
@@ -365,7 +366,7 @@ public class ChangePasswordController {
         String sql = "UPDATE " + usersTable + " SET token_version = ? WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, newTokenVersion);
-            ps.setObject(2, java.util.UUID.fromString(userId));
+            SqlIds.bind(ps, 2, java.util.UUID.fromString(userId));
             ps.setString(3, tenantId);
             ps.executeUpdate();
         } catch (SQLException exception) {

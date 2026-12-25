@@ -29,6 +29,12 @@ Both shapes optionally add a `proxy` service (`docker compose --profile proxy up
 TLS-terminating reverse proxy in front of the app (see `deploy/Caddyfile`). Generated apps never
 terminate TLS themselves.
 
+**Only the proxy answers on the network.** The app's own port, the mail catcher, Prometheus, Alertmanager and Grafana
+are published on `127.0.0.1`: from another machine use the `proxy` profile, or an SSH tunnel for the monitoring pages.
+`APP_BIND=0.0.0.0` in `.env` publishes the app's port on the network, without TLS; set
+`NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS=0` with it if no proxy is in front. Grafana (`--profile observability`) has no
+default password and does not start until `GRAFANA_ADMIN_PASSWORD` is set in `.env`.
+
 ## First run
 
 ```powershell

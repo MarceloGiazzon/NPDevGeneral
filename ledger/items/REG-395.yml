@@ -2,7 +2,7 @@ id: REG-395
 title: "An app with sign-in does not work on SQL Server, and probably not on MySQL; no run covers either"
 type: BUG
 severity: HIGH
-status: OPEN
+status: PARTIAL
 opened: 2026-12-24
 verification: NOT_VERIFIED
 source: The compose boot step added to engine-support.yml failed on SQL Server and led to the account queries.
@@ -13,12 +13,10 @@ files:
   - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/workspace/WorkspaceMenuSeeder.java
   - NPDevRuntimeHost/src/main/java/com/finalexec/controlpanel/ControlPanelTenantUsersController.java
 detail: |
-  Postgres and H2 are not affected, and neither are apps with API keys. Read in the code, not executed.
-  - SQL Server: IdentityProvisioning.insertIdentityUser and two WorkspaceMenuSeeder inserts write the words
-    TRUE/FALSE as values, which that engine does not know, so no account can be created.
-  - SQL Server and MySQL: six reads cast `(UUID) rs.getObject(..)`, and both drivers answer a String.
-  - MySQL: the sign-in code binds ids with a raw `setObject(UUID)`, which its driver does not store as text.
-  The engine workflow boots an app with API keys only, so nothing caught it.
-  Fix: one helper for ids over ValueCoercionSupport.toUuid (read) and SqlDialect.bindableValue (bind), bound
-  booleans, and check-dialect-sites.py extended to these forms.
-  Done when: the identity journeys pass on SQL Server and MySQL in CI.
+  Postgres and H2 were never affected, and neither were apps with API keys. The identity code used SQL and id values
+  that only those two engines take. Fixed in the code: ids and instants go through com.finalexec.db.SqlIds, booleans
+  are bound, row limits and LIKE escapes come from the dialect, and check-dialect-sites.py scans both RuntimeHost
+  trees for these forms.
+  What is left: the job `journeys-on-engine` in engine-support.yml, which runs the sign-in journeys on MySQL and on
+  SQL Server, has not run yet.
+  Done when: that job is green on both engines.

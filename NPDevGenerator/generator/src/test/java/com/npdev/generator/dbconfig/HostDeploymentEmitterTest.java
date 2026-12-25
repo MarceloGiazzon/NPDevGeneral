@@ -142,6 +142,22 @@ class HostDeploymentEmitterTest {
     }
 
     @Test
+    void anAppWithoutSignInIsPlannedAsNoneAndAsksForNoKey(@TempDir Path tempDir) throws Exception {
+        Path definitionDir = Files.createDirectories(tempDir.resolve("src"));
+        Path appRoot = tempDir.resolve("app");
+        GeneratedDatabasePlan plan = loadPlan(definitionDir, "Postgres");
+        writeHostDefinition(definitionDir, 3, "render-neon");
+
+        JsonNode json = new ObjectMapper().readTree(new HostPlanEmitter().emit(null,
+                new ObjectMapper().readTree("{\"defaults\":{\"auth.mode\":\"none\"}}"), appRoot, plan).toFile());
+
+        assertEquals("none", json.path("authMode").asText());
+        assertFalse(json.path("requiredEnv").has("NPDEV_AUTH_APIKEYS"));
+        assertFalse(json.path("requiredEnv").has("NPDEV_AUTH_MFA_SECRET_KEY"));
+        assertFalse(json.path("requiredEnv").has("NPDEV_AUTH_JWT_ISSUER"));
+    }
+
+    @Test
     void anOlderHostDefinitionDoesNotChangeTheAppsSignInMode(@TempDir Path tempDir) throws Exception {
         Path definitionDir = Files.createDirectories(tempDir.resolve("src"));
         Path appRoot = tempDir.resolve("app");

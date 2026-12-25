@@ -1,5 +1,6 @@
 package com.finalexec.agent;
 
+import com.finalexec.db.SqlIds;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 
@@ -8,7 +9,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -90,12 +90,12 @@ public final class ExternalIdentityStore {
                         "INSERT INTO " + tables.externalIdentityTable()
                                 + " (id, tenant_id, user_id, provider, provider_subject, linked_at)"
                                 + " VALUES (?, ?, ?, ?, ?, ?)")) {
-            ps.setObject(1, UUID.randomUUID());
+            SqlIds.bind(ps, 1, UUID.randomUUID());
             ps.setString(2, DefaultTenant.orDefault(tenantId));
-            ps.setObject(3, UUID.fromString(userId));
+            SqlIds.bind(ps, 3, UUID.fromString(userId));
             ps.setString(4, provider);
             ps.setString(5, subject);
-            ps.setTimestamp(6, Timestamp.from(Instant.now()));
+            SqlIds.bindInstant(ps, 6, Instant.now());
             return ps.executeUpdate() > 0;
         } catch (SQLException ex) {
             // SQLState class 23 (integrity constraint): a concurrent link of the same (provider,
@@ -130,7 +130,7 @@ public final class ExternalIdentityStore {
                 PreparedStatement ps = connection.prepareStatement(
                         "DELETE FROM " + tables.externalIdentityTable()
                                 + " WHERE user_id = ? AND provider = ?")) {
-            ps.setObject(1, UUID.fromString(userId));
+            SqlIds.bind(ps, 1, UUID.fromString(userId));
             ps.setString(2, provider);
             return ps.executeUpdate() > 0;
         } catch (SQLException ex) {
@@ -145,7 +145,7 @@ public final class ExternalIdentityStore {
         try (Connection connection = dataSource.getConnection();
                 PreparedStatement ps = connection.prepareStatement(
                         "SELECT provider FROM " + tables.externalIdentityTable() + " WHERE user_id = ?")) {
-            ps.setObject(1, UUID.fromString(userId));
+            SqlIds.bind(ps, 1, UUID.fromString(userId));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(rs.getString("provider"));
@@ -175,7 +175,7 @@ public final class ExternalIdentityStore {
         try (Connection connection = dataSource.getConnection();
                 PreparedStatement ps = connection.prepareStatement(
                         "SELECT username, tenant_id, active FROM " + tables.usersTable() + " WHERE id = ?")) {
-            ps.setObject(1, UUID.fromString(userId));
+            SqlIds.bind(ps, 1, UUID.fromString(userId));
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next() || !rs.getBoolean("active")) {
                     return Optional.empty();

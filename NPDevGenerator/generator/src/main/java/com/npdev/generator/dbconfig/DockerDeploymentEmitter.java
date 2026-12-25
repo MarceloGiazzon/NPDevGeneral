@@ -174,6 +174,33 @@ public final class DockerDeploymentEmitter {
             # NPDEV_AUTH_APIKEYS=<your key>=prod:deploy:ADMIN
             """;
 
+    /**
+     * An app generated without sign-in ({@code auth.mode} none). Compose refuses to start until somebody writes the
+     * yes, because everyone who reaches the app reads and changes its data; the start command refuses any other word.
+     */
+    private static final String NONE_AUTH_ENV = """
+            # This app was configured without sign-in: whoever reaches it can read and change all of its data.
+            NPDEV_OPEN_APP: ${NPDEV_OPEN_APP:?This app has no sign-in, so anyone who reaches it can read and change its data. To run it like that, set NPDEV_OPEN_APP=yes in .env}
+            """;
+
+    /** Same command as the Dockerfile's ENTRYPOINT, behind the check. */
+    private static final String OPEN_APP_GUARD = """
+            entrypoint:
+              - /bin/sh
+              - -c
+              - 'test "$$NPDEV_OPEN_APP" = yes || { echo "This app has no sign-in. To run it like that, set NPDEV_OPEN_APP=yes in .env"; exit 1; }; exec java -jar /app/app.jar'
+            """;
+
+    private static final String NONE_AUTH_EXAMPLE = """
+            # This app has NO sign-in (auth.mode none in its config.json): whoever reaches it can read and change all of
+            # its data. To run it like that, write yes. For accounts or API keys, change auth.mode and generate it again.
+            NPDEV_OPEN_APP=
+            """;
+
+    private static final String NONE_JWT_EXAMPLE = """
+            # No sign-in keys: this app has no sign-in.
+            """;
+
     /** The JWT key lines of the {@code .env.example} of an API-key app: all off. */
     private static final String APIKEY_JWT_EXAMPLE = """
             # REG-9: JWT keys -- only used when NPDEV_AUTH_MODE=jwt (leave blank for apikey mode).
@@ -277,10 +304,14 @@ public final class DockerDeploymentEmitter {
         // pre-built image. The plain Dockerfile above stays the default -- building outside Docker
         // is faster and matches every other NPDev build step.
         write(root.resolve("Dockerfile.build"), dockerfileSelfBuilding(jarName, serverPort, readAppJavaVersion(root)));
-        boolean jwtSignIn = AppAuthMode.JWT.equals(AppAuthMode.of(config));
+        String authMode = AppAuthMode.of(config);
+        boolean noSignIn = AppAuthMode.NONE.equals(authMode);
+        boolean jwtSignIn = AppAuthMode.JWT.equals(authMode);
         String compose = withAppSettings(splice(
                 serverEngine ? dockerComposeServer(appId, serverPort, profile) : dockerComposeStandalone(appId, serverPort),
-                "__AUTH_ENV__", jwtSignIn ? JWT_AUTH_ENV : APIKEY_AUTH_ENV));
+                "__AUTH_ENV__", noSignIn ? NONE_AUTH_ENV : jwtSignIn ? JWT_AUTH_ENV : APIKEY_AUTH_ENV));
+        compose = noSignIn ? splice(compose, "__OPEN_APP_GUARD__", OPEN_APP_GUARD)
+                : compose.replaceFirst("(?m)^ *__OPEN_APP_GUARD__\\R", "");
         // R9.9/R9.10: both the scheduled-backup profile (server-engine apps only -- there is no
         // `database` service to back up on a standalone/embedded engine) and the observability
         // profile (every engine -- it only scrapes the `app` service) are spliced into the base
@@ -316,8 +347,9 @@ public final class DockerDeploymentEmitter {
                 : appId.replace('-', '_');
         String envExample = serverEngine ? envExampleServer(dbName, profile) : envExampleStandalone();
         write(root.resolve(".env.example"), splice(
-                splice(envExample, "__AUTH_EXAMPLE__", jwtSignIn ? JWT_AUTH_EXAMPLE : APIKEY_AUTH_EXAMPLE),
-                "__JWT_EXAMPLE__", jwtSignIn ? JWT_JWT_EXAMPLE : APIKEY_JWT_EXAMPLE));
+                splice(envExample, "__AUTH_EXAMPLE__",
+                        noSignIn ? NONE_AUTH_EXAMPLE : jwtSignIn ? JWT_AUTH_EXAMPLE : APIKEY_AUTH_EXAMPLE),
+                "__JWT_EXAMPLE__", noSignIn ? NONE_JWT_EXAMPLE : jwtSignIn ? JWT_JWT_EXAMPLE : APIKEY_JWT_EXAMPLE));
         write(root.resolve("deploy").resolve("Caddyfile"), caddyfile(serverPort));
         write(root.resolve(".dockerignore"), dockerIgnore());
         if (hasBackup) {
@@ -624,8 +656,11 @@ public final class DockerDeploymentEmitter {
                       # D3: writes SUPER_USER_KEY.txt to the bind-mounted ./secrets below (a host-visible
                       # file) instead of a named volume, which only docker compose exec can read.
                       NPDEV_SUPERUSER_KEYFILEDIR: /app/secrets
+                    __OPEN_APP_GUARD__
                     ports:
-                      - "${APP_PORT:-%d}:%d"
+                      # This machine only: people reach the app through the `proxy` service, which has the
+                      # certificate. APP_BIND=0.0.0.0 in .env publishes this port on the network, without TLS.
+                      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-%d}:%d"
                     volumes:
                       # One volume per directory the app writes, never one over /app: app.jar and npdev-generated/
                       # live there, and a named volume is filled from the image only while it is empty, so it
@@ -753,11 +788,11 @@ public final class DockerDeploymentEmitter {
                     image: mailhog/mailhog:v1.0.1
                     profiles: ["smtp"]
                     ports:
-                      - "8025:8025"
+                      - "127.0.0.1:8025:8025"
                       # SMTP too, so an app started on the host (_ops/Start-App.ps1, with
                       # NPDEV_MAIL_SMTP_HOST=localhost) can reach the catcher, not only the
                       # compose app service.
-                      - "1025:1025"
+                      - "127.0.0.1:1025:1025"
                     logging:
                       driver: json-file
                       options:
@@ -881,8 +916,11 @@ public final class DockerDeploymentEmitter {
                       # D3: writes SUPER_USER_KEY.txt to the bind-mounted ./secrets below (a host-visible
                       # file) instead of a named volume, which only docker compose exec can read.
                       NPDEV_SUPERUSER_KEYFILEDIR: /app/secrets
+                    __OPEN_APP_GUARD__
                     ports:
-                      - "${APP_PORT:-%d}:%d"
+                      # This machine only: people reach the app through the `proxy` service, which has the
+                      # certificate. APP_BIND=0.0.0.0 in .env publishes this port on the network, without TLS.
+                      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-%d}:%d"
                     volumes:
                       # One volume per directory the app writes, never one over /app: app.jar and npdev-generated/
                       # live there, and a named volume is filled from the image only while it is empty, so it
@@ -947,11 +985,11 @@ public final class DockerDeploymentEmitter {
                     image: mailhog/mailhog:v1.0.1
                     profiles: ["smtp"]
                     ports:
-                      - "8025:8025"
+                      - "127.0.0.1:8025:8025"
                       # SMTP too, so an app started on the host (_ops/Start-App.ps1, with
                       # NPDEV_MAIL_SMTP_HOST=localhost) can reach the catcher, not only the
                       # compose app service.
-                      - "1025:1025"
+                      - "127.0.0.1:1025:1025"
                     logging:
                       driver: json-file
                       options:
@@ -977,6 +1015,9 @@ public final class DockerDeploymentEmitter {
                 # docker-compose.yml to switch to the Postgres-first production path.
 
                 APP_PORT=8080
+                # The app's port answers on this machine only; people come in through the `proxy` profile below. To
+                # publish the port on the network instead, without TLS (then read NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS):
+                # APP_BIND=0.0.0.0
                 # R9.7: host ports for THIS app's own optional `proxy` profile
                 # (`docker compose --profile proxy up`, see deploy/Caddyfile). Leave at the defaults
                 # for a single app on this box. If this box already runs the shared multi-app ingress
@@ -1018,6 +1059,8 @@ public final class DockerDeploymentEmitter {
                 #   cat ./secrets/SUPER_USER_KEY.txt
                 # Only the observability profile (`docker compose --profile observability up`) reads it from here:
                 # NPDEV_SUPER_USER_KEY=
+                # The same profile's Grafana (http://localhost:3000, user admin) does not start without a password:
+                # GRAFANA_ADMIN_PASSWORD=
 
                 # LNCH-11: SMTP config for the mail-smtp adapter -- OPTIONAL, only consumed if this
                 # app's model bound the "mail" capability to adapter mail-smtp. Defaults point at
@@ -1056,6 +1099,9 @@ public final class DockerDeploymentEmitter {
 
                 # App
                 APP_PORT=8080
+                # The app's port answers on this machine only; people come in through the `proxy` profile below. To
+                # publish the port on the network instead, without TLS (then read NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS):
+                # APP_BIND=0.0.0.0
                 # R9.7: host ports for THIS app's own optional `proxy` profile
                 # (`docker compose --profile proxy up`, see deploy/Caddyfile). Leave at the defaults
                 # for a single app on this box. If this box already runs the shared multi-app ingress
@@ -1097,6 +1143,8 @@ public final class DockerDeploymentEmitter {
                 #   cat ./secrets/SUPER_USER_KEY.txt
                 # Only the observability profile (`docker compose --profile observability up`) reads it from here:
                 # NPDEV_SUPER_USER_KEY=
+                # The same profile's Grafana (http://localhost:3000, user admin) does not start without a password:
+                # GRAFANA_ADMIN_PASSWORD=
 
                 # LNCH-14: object storage -- OPTIONAL. Leave NPDEV_FILESTORE_PROVIDER unset (defaults
                 # to inproc) unless you bring the `objectstore` compose profile up (`docker compose
@@ -1808,7 +1856,7 @@ public final class DockerDeploymentEmitter {
         out.append(line(child, "- ./deploy/observability/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro"));
         out.append(line(child, "- prometheus-data:/prometheus"));
         out.append(line(prop, "ports:"));
-        out.append(line(child, "- \"${PROMETHEUS_PORT:-9090}:9090\""));
+        out.append(line(child, "- \"127.0.0.1:${PROMETHEUS_PORT:-9090}:9090\""));
         out.append(composeLoggingBlock(prop, child, grand));
         out.append(line(prop, "restart: unless-stopped"));
         out.append(NEWLINE);
@@ -1827,7 +1875,7 @@ public final class DockerDeploymentEmitter {
         out.append(line(prop, "volumes:"));
         out.append(line(child, "- ./deploy/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"));
         out.append(line(prop, "ports:"));
-        out.append(line(child, "- \"${ALERTMANAGER_PORT:-9093}:9093\""));
+        out.append(line(child, "- \"127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093\""));
         out.append(composeLoggingBlock(prop, child, grand));
         out.append(line(prop, "restart: unless-stopped"));
         out.append(NEWLINE);
@@ -1842,21 +1890,26 @@ public final class DockerDeploymentEmitter {
         StringBuilder out = new StringBuilder();
         out.append(line(svc, "grafana:"));
         out.append(line(prop, "# R9.10: datasource + dashboard are PROVISIONED (files below), so this works on first `up`"));
-        out.append(line(prop, "# with no manual clicking. http://localhost:3000, default admin/admin unless overridden."));
+        out.append(line(prop, "# with no manual clicking. http://localhost:3000 on this machine; set GRAFANA_ADMIN_PASSWORD in .env."));
         out.append(line(prop, "image: " + GRAFANA_IMAGE));
         out.append(line(prop, "profiles: [\"observability\"]"));
         out.append(line(prop, "depends_on:"));
         out.append(line(child, "- prometheus"));
         out.append(line(prop, "environment:"));
         out.append(line(child, "GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}"));
-        out.append(line(child, "GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-to-a-real-secret}"));
+        out.append(line(child, "GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}"));
         out.append(line(child, "GF_AUTH_ANONYMOUS_ENABLED: \"false\""));
+        // Not `${VAR:?}`: see actuator-proxy above.
+        out.append(line(prop, "entrypoint:"));
+        out.append(line(child, "- /bin/sh"));
+        out.append(line(child, "- -c"));
+        out.append(line(child, "- 'test -n \"$$GF_SECURITY_ADMIN_PASSWORD\" || { echo \"Set GRAFANA_ADMIN_PASSWORD in .env to use the observability profile\"; exit 1; }; exec /run.sh'"));
         out.append(line(prop, "volumes:"));
         out.append(line(child, "- ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro"));
         out.append(line(child, "- ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro"));
         out.append(line(child, "- grafana-data:/var/lib/grafana"));
         out.append(line(prop, "ports:"));
-        out.append(line(child, "- \"${GRAFANA_PORT:-3000}:3000\""));
+        out.append(line(child, "- \"127.0.0.1:${GRAFANA_PORT:-3000}:3000\""));
         out.append(composeLoggingBlock(prop, child, grand));
         out.append(line(prop, "restart: unless-stopped"));
         out.append(NEWLINE);

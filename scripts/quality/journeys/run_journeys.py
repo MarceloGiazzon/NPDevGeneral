@@ -15,6 +15,8 @@ cookie alive), so each check asserts the OUTCOME a user would see, never an impl
              single-use
   invite     an admin invites an address, the mailed link sets the password, the invitee signs in
   password   change-password needs the right old password and the new one then signs in
+  roles      a second account joins a role that already exists, the Users screen finds both by name, and the Super
+             User narrows one person's role to a permission and reads it back
   signout    the cookie is expired by the response AND the old token is refused afterwards
   sessions   per-device sessions are listed, one is marked current, revoking another one kills that
              token (and only that token), revoke-others leaves only the caller
@@ -262,6 +264,31 @@ class Suite:
         status, _, _ = self.call("POST", "/api/auth/login", {"username": username, "password": old})
         self.check("the old password is refused", status == 401, f"{status}")
 
+    def roles(self, admin_token: str) -> None:
+        self.journey = "roles"
+        stem = f"role-{uuid.uuid4().hex[:6]}"
+        first, second = stem + "-a", stem + "-b"
+        password = "Roles-pass-1"
+        for username in (first, second):
+            status, _, body = self.call("POST", "/api/auth/create-user", {
+                "username": username, "displayName": "In A Role", "password": password, "roleName": "USER"},
+                token=admin_token)
+            self.check(f"admin creates {username} in the role USER", status in (200, 201), f"{status} {body}")
+        _, token, _, _ = self.login(second, password)
+        status, _, me = self.call("GET", "/api/auth/me", token=token)
+        person = str(me.get("id") or "") if isinstance(me, dict) else ""
+        self.check("the person's id is answered in lower case",
+                   status == 200 and bool(person) and person == person.lower(), f"{status} {me}")
+        status, _, body = self.call("GET", f"/api/app-users?q={stem}", token=admin_token)
+        found = sorted(u.get("username", "") for u in body.get("users", [])) if isinstance(body, dict) else []
+        self.check("the Users screen finds both by part of the name", found == [first, second], f"{status} {body}")
+        grants = f"/api/admin/tenants/dev/users/{second}/roles/USER/permissions"
+        status, _, body = self.call("POST", grants, {"permission": "EXECUTE_FLOW"}, super_user_key=self.super_user_key)
+        self.check("the Super User narrows one person's role to a permission", status == 200, f"{status} {body}")
+        status, _, body = self.call("GET", grants, super_user_key=self.super_user_key)
+        listed = body.get("overridePermissions") if isinstance(body, dict) else None
+        self.check("the narrowing is read back", status == 200 and listed == ["EXECUTE_FLOW"], f"{status} {body}")
+
     def signout(self, admin_token: str) -> None:
         self.journey = "signout"
         username = f"out-{uuid.uuid4().hex[:6]}"
@@ -333,6 +360,7 @@ def main() -> int:
         suite.reset(admin_token)
         suite.invite(admin_token)
         suite.password(admin_token)
+        suite.roles(admin_token)
         suite.signout(admin_token)
         suite.sessions(admin_token)
     failed = [r for r in suite.results if r["status"] != "passed"]

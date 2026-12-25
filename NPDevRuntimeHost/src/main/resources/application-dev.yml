@@ -18,8 +18,8 @@ spring:
 
 logging:
   level:
-    org.springframework.web: DEBUG
-    org.springframework.web.servlet.DispatcherServlet: DEBUG
+    # Never DEBUG or TRACE: there Spring writes request and response bodies to logs/app.log.
+    org.springframework.web: INFO
     com.finalexec: DEBUG
     com.finalexec.config: INFO
     com.npdev.generated.runtime: DEBUG

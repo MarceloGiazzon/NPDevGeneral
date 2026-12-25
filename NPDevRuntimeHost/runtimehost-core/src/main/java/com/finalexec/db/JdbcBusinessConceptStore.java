@@ -23,6 +23,7 @@ import com.npdev.kernel.storage.sql.SqlDialect;
 import com.npdev.kernel.storage.sql.SqlDialects;
 import com.npdev.kernel.storage.sql.SqlType;
 import com.npdev.kernel.storage.sql.UpsertPlan;
+import com.npdev.runtime.support.crud.valuecoercion.ValueCoercionSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.datasource.DataSourceUtils;
@@ -590,16 +591,20 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
 
         List<String> groupByExprs = new ArrayList<>();
         List<String> groupByAliases = new ArrayList<>();
+        List<String> groupByDslTypes = new ArrayList<>();
         for (int i = 0; i < query.groupBy().size(); i++) {
             ConceptAggregateQuery.GroupByField groupByField = query.groupBy().get(i);
             String columnRef;
             GroupByJoinGrammar.Target target = parsedGroupBy.get(i);
             if (target instanceof GroupByJoinGrammar.Target.Join join) {
                 JoinPlan plan = joinsByChainKey.get(chainKey(join.referenceFields()));
-                columnRef = plan.alias() + "." + sqlId(requireColumn(plan.targetShape(), join.targetField()));
+                String column = requireColumn(plan.targetShape(), join.targetField());
+                columnRef = plan.alias() + "." + sqlId(column);
+                groupByDslTypes.add(plan.targetShape().dslTypeByColumn().get(column.toLowerCase(Locale.ROOT)));
             } else {
-                String field = ((GroupByJoinGrammar.Target.Direct) target).field();
-                columnRef = baseAlias + "." + sqlId(requireColumn(shape, field));
+                String column = requireColumn(shape, ((GroupByJoinGrammar.Target.Direct) target).field());
+                columnRef = baseAlias + "." + sqlId(column);
+                groupByDslTypes.add(shape.dslTypeByColumn().get(column.toLowerCase(Locale.ROOT)));
             }
             String alias = "npdev_g" + groupByAliases.size();
             if (groupByField.bucket() != null && !groupByField.bucket().isBlank()) {
@@ -670,7 +675,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
                     Map<String, Object> row = new LinkedHashMap<>();
                     for (int i = 0; i < query.groupBy().size(); i++) {
                         ConceptAggregateQuery.GroupByField groupByField = query.groupBy().get(i);
-                        Object raw = resultSet.getObject(groupByAliases.get(i));
+                        Object raw = lowerCaseId(groupByDslTypes.get(i), resultSet.getObject(groupByAliases.get(i)));
                         Object value = raw;
                         if (groupByField.bucket() != null && !groupByField.bucket().isBlank()) {
                             java.time.LocalDate date = ConceptAggregateEngine.toLocalDate(raw);
@@ -1534,6 +1539,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             if (isJsonColumnType(metaData, index) || isJsonDslField(shape, column)) {
                 value = parseJsonColumnValue(column, value);
             }
+            value = lowerCaseId(shape.dslTypeByColumn().get(column.toLowerCase(Locale.ROOT)), value);
             // Defense-in-depth beyond application-step0.yml's DATABASE_TO_LOWER=TRUE fix: the lookup
             // key above is already lowercased, but the fallback for a column with no DSL mapping (a
             // platform-managed column like `version`, the legacy JPA optimistic-lock field, distinct
@@ -1549,6 +1555,13 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             }
         }
         return new ConceptRecord(shape.conceptName(), id, tenantId, data, rowVersion);
+    }
+
+    /** SQL Server answers an id in upper case; every id the platform writes as text is lower case. */
+    private static Object lowerCaseId(String dslType, Object value) {
+        boolean idType = "uuid".equalsIgnoreCase(dslType) || "reference".equalsIgnoreCase(dslType);
+        return idType && value instanceof String text && text.length() == 36
+                && ValueCoercionSupport.toUuid(text) != null ? text.toLowerCase(Locale.ROOT) : value;
     }
 
     private static boolean isJsonColumnType(ResultSetMetaData metaData, int index) throws SQLException {

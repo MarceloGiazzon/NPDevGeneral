@@ -87,7 +87,7 @@ class OAuthGoogleControllerTest {
         assertTrue(location.contains("redirect_uri="), "redirect_uri must travel with the state");
         String state = stateOf(authorize);
 
-        ResponseEntity<Void> callback = controller.callback("google", "code-1", state, request());
+        ResponseEntity<Void> callback = controller.callback("google", "code-1", state, returning(authorize));
 
         assertEquals(HttpStatus.FOUND, callback.getStatusCode());
         String setCookie = callback.getHeaders().getFirst("Set-Cookie");
@@ -113,7 +113,7 @@ class OAuthGoogleControllerTest {
         ResponseEntity<Void> authorize = controller.authorize("google", "login", "/", request());
         String state = stateOf(authorize);
 
-        ResponseEntity<Void> callback = controller.callback("google", "code-lax", state, request());
+        ResponseEntity<Void> callback = controller.callback("google", "code-lax", state, returning(authorize));
 
         String setCookie = callback.getHeaders().getFirst("Set-Cookie");
         assertTrue(setCookie != null && setCookie.contains("SameSite=Lax"),
@@ -131,13 +131,40 @@ class OAuthGoogleControllerTest {
     }
 
     @Test
+    void aBrowserThatDidNotStartTheSignInCannotFinishIt() throws Exception {
+        provider.stub("sub-other", "other@example.com", true, "Other", null);
+        ResponseEntity<Void> authorize = controller.authorize("google", "login", "/", request());
+        String state = stateOf(authorize);
+        MockHttpServletRequest withAnotherSignIn = returning(controller.authorize("google", "login", "/", request()));
+
+        for (MockHttpServletRequest other : List.of(request(), withAnotherSignIn)) {
+            ResponseEntity<Void> callback = controller.callback("google", "code-x", state, other);
+            assertEquals("/?error=oauth_state_invalid", callback.getHeaders().getLocation().toString());
+            assertNull(callback.getHeaders().getFirst("Set-Cookie"));
+        }
+
+        ResponseEntity<Void> own = controller.callback("google", "code-x", state, returning(authorize));
+        assertTrue(own.getHeaders().getFirst("Set-Cookie").startsWith("npdev_jwt="));
+    }
+
+    @Test
+    void theStateCookieIsHttpOnlyShortLivedAndLimitedToTheSignInRoutes() {
+        String cookie = controller.authorize("google", "login", "/", request()).getHeaders().getFirst("Set-Cookie");
+
+        assertTrue(cookie.startsWith("npdev_oauth_state="), cookie);
+        for (String attribute : List.of("Path=/api/auth/oauth;", "Max-Age=60;", "HttpOnly", "SameSite=Lax")) {
+            assertTrue(cookie.contains(attribute), cookie);
+        }
+    }
+
+    @Test
     void stateIsSingleUse() throws Exception {
         provider.stub("sub-once", "once@example.com", true, "Once", null);
         ResponseEntity<Void> authorize = controller.authorize("google", "login", "/", request());
         String state = stateOf(authorize);
 
-        ResponseEntity<Void> first = controller.callback("google", "code-3", state, request());
-        ResponseEntity<Void> replay = controller.callback("google", "code-4", state, request());
+        ResponseEntity<Void> first = controller.callback("google", "code-3", state, returning(authorize));
+        ResponseEntity<Void> replay = controller.callback("google", "code-4", state, returning(authorize));
 
         assertEquals(HttpStatus.FOUND, first.getStatusCode());
         assertTrue(first.getHeaders().getFirst("Set-Cookie").startsWith("npdev_jwt="));
@@ -152,7 +179,7 @@ class OAuthGoogleControllerTest {
         ResponseEntity<Void> authorize = controller.authorize("google", "link", "/profile", request());
         String state = stateOf(authorize);
 
-        ResponseEntity<Void> callback = controller.callback("google", "code-5", state, request());
+        ResponseEntity<Void> callback = controller.callback("google", "code-5", state, returning(authorize));
 
         assertEquals("/profile?error=oauth_link_requires_session",
                 callback.getHeaders().getLocation().toString());
@@ -165,7 +192,7 @@ class OAuthGoogleControllerTest {
         ResponseEntity<Void> authorize = controller.authorize("google", "link", "/profile", request());
         String state = stateOf(authorize);
 
-        MockHttpServletRequest callbackRequest = request();
+        MockHttpServletRequest callbackRequest = returning(authorize);
         callbackRequest.setAttribute("npdev.auth.claims",
                 Map.of("actor_id", "owner@example.com", "tenant_id", TENANT, "roles", java.util.Set.of("USER")));
         ResponseEntity<Void> callback = controller.callback("google", "code-6", state, callbackRequest);
@@ -212,10 +239,18 @@ class OAuthGoogleControllerTest {
         ResponseEntity<Void> authorize = controller.authorize("google", "login", "https://evil.example", request());
         String state = stateOf(authorize);
 
-        ResponseEntity<Void> callback = controller.callback("google", "code-7", state, request());
+        ResponseEntity<Void> callback = controller.callback("google", "code-7", state, returning(authorize));
 
         assertEquals("/", callback.getHeaders().getLocation().toString(),
                 "a hostile next must fall back to the app root, never to the attacker host");
+    }
+
+    /** The browser coming back from the provider: it holds the cookies {@code authorize} set. */
+    private MockHttpServletRequest returning(ResponseEntity<Void> authorize) {
+        MockHttpServletRequest request = request();
+        String[] cookie = authorize.getHeaders().getFirst("Set-Cookie").split(";", 2)[0].split("=", 2);
+        request.setCookies(new jakarta.servlet.http.Cookie(cookie[0], cookie[1]));
+        return request;
     }
 
     private static String stateOf(ResponseEntity<Void> authorize) {

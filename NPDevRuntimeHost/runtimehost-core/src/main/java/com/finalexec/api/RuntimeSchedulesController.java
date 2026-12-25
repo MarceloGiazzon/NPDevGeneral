@@ -1,6 +1,7 @@
 package com.finalexec.api;
 
 import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,16 +20,20 @@ import java.util.Map;
 @RequestMapping({"/api/runtime/schedules", "/api/admin/schedules"})
 public class RuntimeSchedulesController {
     private final GeneratedCrudRuntimeSupport runtimeSupport;
+    private final AdminRoleGuard adminRoleGuard;
 
-    public RuntimeSchedulesController(GeneratedCrudRuntimeSupport runtimeSupport) {
+    public RuntimeSchedulesController(GeneratedCrudRuntimeSupport runtimeSupport, AdminRoleGuard adminRoleGuard) {
         this.runtimeSupport = runtimeSupport;
+        this.adminRoleGuard = adminRoleGuard;
     }
 
     @GetMapping
     public List<Map<String, Object>> listSchedules(
             @RequestParam(required = false, defaultValue = "100") Integer limit,
-            @RequestParam(required = false, defaultValue = "0") Integer offset
+            @RequestParam(required = false, defaultValue = "0") Integer offset,
+            HttpServletRequest request
     ) {
+        adminRoleGuard.require(request);
         return run(() -> runtimeSupport.listScheduledEvents(limit, offset));
     }
 
@@ -37,8 +42,10 @@ public class RuntimeSchedulesController {
     public ResponseEntity<Map<String, Object>> processDueSchedules(
             @RequestBody(required = false) Map<String, Object> body,
             @RequestParam(required = false) Boolean forceDue,
-            @RequestParam(required = false, defaultValue = "100") Integer limit
+            @RequestParam(required = false, defaultValue = "100") Integer limit,
+            HttpServletRequest request
     ) {
+        adminRoleGuard.require(request);
         Boolean resolvedForceDue = forceDue;
         if (resolvedForceDue == null && body != null && body.containsKey("forceDue")) {
             resolvedForceDue = toBoolean(body.get("forceDue"));
