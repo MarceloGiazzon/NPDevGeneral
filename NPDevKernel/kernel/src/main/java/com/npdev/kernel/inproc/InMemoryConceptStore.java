@@ -341,6 +341,22 @@ public final class InMemoryConceptStore implements ConceptStore {
         return concept != null && concept.isSoftDelete();
     }
 
+    @Override
+    public synchronized void overwriteFields(String tenantId, String conceptName, String id, Map<String, Object> values) {
+        String key = key(tenantId, conceptName, id);
+        ConceptRecord stored = records.get(key);
+        if (stored == null || values == null || values.isEmpty()) {
+            return;
+        }
+        Map<String, Object> data = new LinkedHashMap<>(stored.data());
+        values.forEach((field, value) -> data.put(data.keySet().stream()
+                .filter(existing -> existing.equalsIgnoreCase(field)).findFirst().orElse(field), value));
+        remember(key);
+        // records only: the softDeleted mark is left as it is, so a trashed row stays trashed.
+        records.put(key, new ConceptRecord(stored.conceptName(), stored.id(), stored.tenantId(), data,
+                stored.rowVersion() == null ? 0L : stored.rowVersion() + 1));
+    }
+
     /** Records {@code key}'s current state in the calling thread's undo journal, if it has one. */
     private void remember(String key) {
         List<Undo> active = journal.get();

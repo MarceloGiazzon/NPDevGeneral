@@ -1,0 +1,143 @@
+{
+  "probes": [
+    {
+      "id": "cf-anonymise-replaces-a-persons-values-and-keeps-the-records",
+      "keywords": [
+        "field.personal"
+      ],
+      "description": "LGPD: PrivacyPatient.fullName, contactEmail and birthDate are personal; PrivacyConsultation.patientId is a personal reference, so a consultation is about its patient and its complaint is personal too. POST /api/admin/privacy/anonymise (ADMIN, confirm:true) replaces the values in every record about that patient and keeps the records: the name becomes removed-<8 hex>, the optional values are cleared, plannedVisits and price stay. A plain USER is refused, and nothing runs without confirm.",
+      "steps": [
+        {
+          "name": "a patient is registered",
+          "method": "POST",
+          "path": "/api/concepts/privacy_patients",
+          "body": {
+            "fullName": "Canary Patient ${rand}",
+            "contactEmail": "canary-${rand}@example.test",
+            "birthDate": "1981-03-07",
+            "plannedVisits": 3
+          },
+          "expect": {
+            "status": [200, 201]
+          },
+          "save": {
+            "patientId": "$.id",
+            "patientName": "$.fullName",
+            "patientMail": "$.contactEmail"
+          }
+        },
+        {
+          "name": "a consultation about that patient",
+          "method": "POST",
+          "path": "/api/concepts/privacy_consultations",
+          "body": {
+            "patientId": "${patientId}",
+            "complaint": "canary complaint ${rand}",
+            "price": 80
+          },
+          "expect": {
+            "status": [200, 201]
+          },
+          "save": {
+            "consultationId": "$.id",
+            "complaint": "$.complaint"
+          }
+        },
+        {
+          "name": "control: a plain USER may not even preview",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/admin/privacy/preview",
+          "body": {
+            "concept": "PrivacyPatient",
+            "id": "${patientId}"
+          },
+          "expect": {
+            "status": 403
+          }
+        },
+        {
+          "name": "the preview names both records and writes nothing",
+          "method": "POST",
+          "path": "/api/admin/privacy/preview",
+          "body": {
+            "concept": "PrivacyPatient",
+            "id": "${patientId}"
+          },
+          "expect": {
+            "status": 200,
+            "text": ["PrivacyPatient", "PrivacyConsultation"]
+          }
+        },
+        {
+          "name": "control: without confirm nothing runs",
+          "method": "POST",
+          "path": "/api/admin/privacy/anonymise",
+          "body": {
+            "concept": "PrivacyPatient",
+            "id": "${patientId}"
+          },
+          "expect": {
+            "status": 400,
+            "json": {
+              "$.code": "confirmationRequired"
+            }
+          }
+        },
+        {
+          "name": "control: the name is still there",
+          "method": "GET",
+          "path": "/api/privacy_patients/${patientId}",
+          "expect": {
+            "status": 200,
+            "text": "${patientName}"
+          }
+        },
+        {
+          "name": "the administrator anonymises the patient",
+          "method": "POST",
+          "path": "/api/admin/privacy/anonymise",
+          "body": {
+            "concept": "PrivacyPatient",
+            "id": "${patientId}",
+            "confirm": true
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.loginsRemoved": 0,
+              "$.failedFiles": 0
+            }
+          }
+        },
+        {
+          "name": "the patient stays, without the personal values",
+          "method": "GET",
+          "path": "/api/privacy_patients/${patientId}",
+          "expect": {
+            "status": 200,
+            "notText": ["${patientName}", "${patientMail}", "1981-03-07"],
+            "json": {
+              "$.fullName": {
+                "matches": "^removed-[0-9a-f]{8}$"
+              },
+              "$.plannedVisits": 3
+            }
+          }
+        },
+        {
+          "name": "the consultation stays, with its price and without its complaint",
+          "method": "GET",
+          "path": "/api/privacy_consultations/${consultationId}",
+          "expect": {
+            "status": 200,
+            "notText": "${complaint}",
+            "json": {
+              "$.price": 80
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

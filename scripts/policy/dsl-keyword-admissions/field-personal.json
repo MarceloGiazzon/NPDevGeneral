@@ -1,0 +1,38 @@
+{
+  "$comment": "LGPD / GDPR erasure, written 2026-12-25 (owner decision: build 'anonymise a person's data', all six design recommendations accepted). Only the model author knows which values identify a person and whose record a row is; the platform does the rest (every record, the trash, the login, audit, events, traces, flows, comments, files). Budget +1 slot (743 -> 744).",
+  "schemaVersion": "npdev-keyword-admission.v1",
+  "keyword": "concepts[].fields[].personal",
+  "slots": [
+    "field.personal"
+  ],
+  "rung": 0,
+  "adr": "docs/adr/ADR-0013-twelve-nouns.md",
+  "date": "2026-12-25",
+  "answers": {
+    "declarative": {
+      "value": true,
+      "why": "a boolean on one field: this value identifies a person (on a reference: this record is about the person it points to); no ordering, no logic"
+    },
+    "notLower": {
+      "value": true,
+      "why": "replacing a value must reach trashed records, the platform's logs, waiting flows and files, without running lifecycle, events or webhooks; no expression, function or flow step can write there, and sensitive (who may read) is a different question: a price is sensitive and not personal, a name is personal and read by everyone"
+    },
+    "twice": {
+      "value": true,
+      "apps": [
+        "NPDevContract/packs/identity (the login's username, name, e-mail, picture, device and address, in every app with logins)",
+        "NPDevSamples/dsl-conformance-max"
+      ]
+    },
+    "enforced": {
+      "value": true,
+      "probe": "NPDevSamples/dsl-conformance-max/behavior-probes/109-personal-data-anonymise.json"
+    },
+    "taught": {
+      "value": true,
+      "bundleLine": "{\"name\":\"patientId\",\"type\":\"reference\",\"reference\":{\"target\":\"Patient\"},\"personal\":true}"
+    }
+  },
+  "replaces": [],
+  "budgetDelta": 1
+}

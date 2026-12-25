@@ -304,7 +304,7 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         }
         // Again, for the text a default or a derived expression added after normalizeAndValidate.
         Map<String, Object> data = normalized(request);
-        List<String> violations = new ArrayList<>(ConceptFieldRules.writeViolations(compiled, data));
+        List<String> violations = new ArrayList<>(ConceptFieldRules.writeViolations(compiled, data, request.id()));
         violations.addAll(blankedRequiredFields(concept(request), compiled, data));
         if (!violations.isEmpty()) {
             return ConceptSemanticDecision.deny(

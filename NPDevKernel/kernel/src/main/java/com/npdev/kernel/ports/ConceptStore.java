@@ -124,6 +124,16 @@ public interface ConceptStore {
     }
 
     /**
+     * Anonymise a person's data: overwrites the named fields of one row, LIVE OR SOFT-DELETED, keeps its deleted state
+     * and advances its row version (so a form opened before cannot save the old values back). No rule, hook, event or
+     * uniqueness check runs, and a missing row is a no-op. The default refuses, because a store that silently did
+     * nothing here would report an erasure that never happened; every decorator must forward it.
+     */
+    default void overwriteFields(String tenantId, String conceptName, String id, Map<String, Object> values) {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " cannot overwrite fields of a stored row");
+    }
+
+    /**
      * REG-267: runs {@code work} as one all-or-nothing unit against THIS store. A runtime exception
      * escaping {@code work} undoes every write this store accepted from the calling thread inside
      * it, then propagates. The default is a bare passthrough: a database-backed store is made

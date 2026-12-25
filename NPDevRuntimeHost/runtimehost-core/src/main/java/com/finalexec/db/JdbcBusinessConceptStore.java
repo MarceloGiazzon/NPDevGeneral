@@ -1092,6 +1092,17 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
      */
     @Override
     public void writeMaintainedFields(String tenantId, String conceptName, String id, Map<String, Object> values) {
+        updateColumns(tenantId, conceptName, id, values, false);
+    }
+
+    /** Anonymise: the same narrow {@code UPDATE}, soft-deleted rows included, and it DOES advance the row version. */
+    @Override
+    public void overwriteFields(String tenantId, String conceptName, String id, Map<String, Object> values) {
+        updateColumns(tenantId, conceptName, id, values, true);
+    }
+
+    private void updateColumns(String tenantId, String conceptName, String id, Map<String, Object> values,
+            boolean advanceVersion) {
         if (values == null || values.isEmpty()) {
             return;
         }
@@ -1112,6 +1123,9 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             List<String> setTerms = new ArrayList<>();
             for (String column : byColumn.keySet()) {
                 setTerms.add(sqlId(column) + " = ?");
+            }
+            if (advanceVersion && columns.has("row_version")) {
+                setTerms.add("row_version = COALESCE(row_version, 0) + 1");
             }
             String sql = "UPDATE " + sqlId(shape.tableName()) + " SET " + String.join(", ", setTerms)
                     + " WHERE " + sqlId(shape.idColumn()) + " = ? AND tenant_id = ?";

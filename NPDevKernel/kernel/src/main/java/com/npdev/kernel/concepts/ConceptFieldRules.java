@@ -54,12 +54,24 @@ public final class ConceptFieldRules {
         return valueViolations(entityName, field, field.getEnumValues(), value);
     }
 
+    /** Same, for a known record: the marker an anonymised record holds is not refused by a format rule. */
+    public static List<String> valueViolations(String entityName, CompiledField field, Object value, Object recordId) {
+        return PersonalData.isMarkerOf(field, entityName, recordId == null ? null : String.valueOf(recordId), value)
+                ? List.of()
+                : valueViolations(entityName, field, value);
+    }
+
     /**
      * Every rule a gateway or flow write breaks, over the fields PRESENT in {@code data} (a partial
      * flow update names only what it changes; presence is the required check's business). Those
      * writers have no typed DTO in front of them, so the field's declared type is checked here too.
      */
     public static List<String> writeViolations(CompiledConcept concept, Map<String, Object> data) {
+        return writeViolations(concept, data, null);
+    }
+
+    /** Same, for a known record: the marker an anonymised record holds is not refused by a format rule. */
+    public static List<String> writeViolations(CompiledConcept concept, Map<String, Object> data, String recordId) {
         List<String> violations = new ArrayList<>();
         if (concept == null || data == null || data.isEmpty()) {
             return violations;
@@ -71,6 +83,9 @@ public final class ConceptFieldRules {
             }
             String type = typeOf(field.getDslType());
             Object value = JsonValues.toPlain(data.get(keyFor(data, field.getName())));
+            if (PersonalData.isMarkerOf(field, concept.getName(), recordId, value)) {
+                continue;
+            }
             // A blank means "no value", as the required check reads it: always in a non-text field, and in an optional
             // text field too, so a cell the person cleared is not refused by its pattern or minLength.
             if (value == null || "file".equals(type) || (value instanceof CharSequence text && text.toString().isBlank()
@@ -103,7 +118,8 @@ public final class ConceptFieldRules {
     public static Object normalizeDomainValue(
             CompiledField field, Collection<CompiledDomainType> domainTypes, Object value) {
         String domain = field == null ? null : field.getDomainType();
-        if (domain == null || domain.isBlank() || domainTypes == null || !(value instanceof CharSequence)) {
+        if (domain == null || domain.isBlank() || domainTypes == null || !(value instanceof CharSequence)
+                || PersonalData.looksLikeMarker(field, value)) {
             return value;
         }
         for (CompiledDomainType type : domainTypes) {

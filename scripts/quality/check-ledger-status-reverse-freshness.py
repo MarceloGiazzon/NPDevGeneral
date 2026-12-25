@@ -169,6 +169,10 @@ ACCEPTED: dict[str, str] = {
 # R2's own ACCEPTED list -- separate from R1's so a reason written for one rule is never silently
 # read as covering the other (they fire on different evidence and can both be wrong independently).
 ACCEPTED_R2: dict[str, str] = {
+    "REG-391": (
+        "An owner decision (tag a release or record that none will be). Commits that fix security defects add to "
+        "the note of what the release must carry; none of them can close it."
+    ),
     "PACK-9": (
         "The commit R2 names (043c4ada, the PK-3 merge) genuinely MODIFIED PACK-9.yml -- not a "
         "false 'A-commit' positive like REG-146/148 -- adding real substance: 'the DECLARATION and "

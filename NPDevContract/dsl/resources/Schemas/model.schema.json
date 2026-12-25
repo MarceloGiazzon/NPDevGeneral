@@ -2654,6 +2654,7 @@
             "required": { "type": "boolean" },
             "unique": { "type": "boolean" },
             "sensitive": { "type": "boolean" },
+            "personal": { "type": "boolean" },
             "domainType": { "type": "string", "minLength": 1 }
           }
         }
@@ -2715,6 +2716,11 @@
           "type": "boolean",
           "default": false,
           "description": "ADR-0009: marks this field for redaction before it may appear in any external-AI review pack (docs/adr/ADR-0009-external-ai-delegation.md). Authoring-time, and specific to pack building -- independent of the platform's runtime EventRedactionPolicy family. Redaction is by FIELD NAME and applies globally: marking any concept's field sensitive redacts that key name in traces and event payloads across all concepts. Deliberately over-redacts rather than risk missing an occurrence. RUNTIME GUARANTEE (FORM P0-T5): a sensitive field with no `access.read` rule of its own is omitted from every generated read, list and query response for every caller, including administrators, is never offered to agent tools or search, and is redacted in audit trails. Declaring `access.read` on the field is the explicit grant that returns it to whoever passes the rule."
+        },
+        "personal": {
+          "type": "boolean",
+          "default": false,
+          "description": "Personal data (LGPD/GDPR 'anonymise a person's data'). On a value field: this value is about a person, and anonymising that person's record empties it (a required or unique string gets `removed-<8 hex>`, a required date 1900-01-01, a file is deleted). On a single `reference` field: this record is about the person it points to; the link is kept and the record is included in that person's request. A concept may have at most one personal reference. Allowed on string, date, datetime, file (optional), optional enum and reference fields; never on an id, a connectable anchor, a lifecycle status, a derived field, or a unique date/datetime/enum/file; a required or unique string needs maxLength of at least 8 when it declares one. Run by an ADMIN or SUPERUSER at POST /api/admin/privacy/preview and /anonymise."
         },
         "connectable": {
           "type": "string",

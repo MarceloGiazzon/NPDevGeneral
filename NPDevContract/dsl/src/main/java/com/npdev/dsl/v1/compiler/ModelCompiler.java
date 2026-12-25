@@ -328,7 +328,8 @@ public final class ModelCompiler {
                         f.isSensitive(),
                         toCompiledFieldPicker(f.getPicker(), selectorsByName),
                         toCompiledFieldAccess(f.getAccess()),
-                        f.getUid()
+                        f.getUid(),
+                        f.isPersonal()
                 ));
 
                 if (f.isRequired()) {

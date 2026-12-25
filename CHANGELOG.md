@@ -169,6 +169,7 @@ Listed in `BREAKING.md`. Back up a Docker deployment before updating it: the old
 - `npdev validate model --structural-only` (MCP `npdev_validate_structural`) no longer runs `npm install` in the repository; without the Node packages it uses the built-in validator.
 - Redeploying a generated app with Docker Compose now runs the new version; it kept running the first one.
 - With in-memory storage, a flow's `findById`, `query`, `exists` and `unique` found nothing; they now read the stored records.
+- Added: anonymise a person's data (LGPD, GDPR). Mark fields `"personal": true`; an admin of the workspace previews and runs it through `/api/admin/privacy`, and their values leave records, the trash, history, traces and files. Counts and sums do not change. There is no screen yet.
 - Added: generated apps let you edit a cell directly in the list, if you may update the record (English and Portuguese).
 - Improved: the guide an AI author reads shows how to limit a status change to a role, freeze child rows and hold one open row.
 - Added: the Manager's New app can start from a ready-made app (Appointments, Field service, Small shop), shows what to try first and proposes a folder.

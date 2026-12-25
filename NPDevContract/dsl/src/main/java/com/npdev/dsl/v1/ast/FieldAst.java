@@ -21,6 +21,7 @@ public final class FieldAst {
     private final String renamedFrom;
     private final FileMetadataAst file;
     private final boolean sensitive;
+    private final boolean personal;
     private final FieldPickerAst picker;
     private final FieldAccessAst access;
     private final String uid;
@@ -244,6 +245,35 @@ public final class FieldAst {
             FieldAccessAst access,
             String uid
     ) {
+        this(name, type, id, required, unique, enumValues, referenceTarget, referenceSemantics,
+                domainType, schema, enumOptions, ui, connectable, renamedFrom, file, sensitive, picker, access, uid,
+                false);
+    }
+
+    /** {@code personal}: the value is about a person; on a reference, the record is about the person it points to. */
+    public FieldAst(
+            String name,
+            String type,
+            boolean id,
+            boolean required,
+            boolean unique,
+            List<String> enumValues,
+            String referenceTarget,
+            ReferenceSemanticsAst referenceSemantics,
+            String domainType,
+            SchemaAst schema,
+            List<EnumOptionAst> enumOptions,
+            PresentationMetadataAst ui,
+            String connectable,
+            String renamedFrom,
+            FileMetadataAst file,
+            boolean sensitive,
+            FieldPickerAst picker,
+            FieldAccessAst access,
+            String uid,
+            boolean personal
+    ) {
+        this.personal = personal;
         this.name = name;
         this.type = type;
         this.id = id;
@@ -285,6 +315,8 @@ public final class FieldAst {
     public FileMetadataAst getFile() { return file; }
     /** ADR-0009: true when this field is marked sensitive for external-AI pack redaction. */
     public boolean isSensitive() { return sensitive; }
+    /** True when this field is marked {@code personal} (the anonymise-a-person request). */
+    public boolean isPersonal() { return personal; }
     /** B16/B19 (Move 9 A3): this field's declared picker filter/multiSelect, or null if undeclared. */
     public FieldPickerAst getPicker() { return picker; }
     /** R5.5: this field's declared {read, write} authorization rule, or null if undeclared. */

@@ -1074,6 +1074,10 @@ public final class CompiledModelCanonicalJson {
                 fieldNode.put("required", field.isRequired());
                 fieldNode.put("unique", field.isUnique());
                 fieldNode.put("sensitive", field.isSensitive());
+                if (field.isPersonal()) {
+                    // Key omitted when false, so every existing canonical JSON stays byte-identical.
+                    fieldNode.put("personal", true);
+                }
                 fieldNode.set("enumValues", toStringArray(field.getEnumValues()));
                 fieldNode.set("enumOptions", toEnumOptions(field.getEnumOptions()));
                 fieldNode.put("referenceTarget", safe(field.getReferenceTarget()));

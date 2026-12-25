@@ -103,6 +103,12 @@ public final class LiveChangeStoreDecorator implements ConceptStore {
     }
 
     @Override
+    public void overwriteFields(String tenantId, String conceptName, String id, Map<String, Object> values) {
+        delegate.overwriteFields(tenantId, conceptName, id, values);
+        announce(tenantId, conceptName, id, null);
+    }
+
+    @Override
     public <T> T runAtomically(Supplier<T> work) {
         return delegate.runAtomically(work);
     }

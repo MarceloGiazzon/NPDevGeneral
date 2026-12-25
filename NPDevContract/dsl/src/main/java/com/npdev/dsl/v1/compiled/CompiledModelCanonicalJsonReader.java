@@ -1010,7 +1010,8 @@ public final class CompiledModelCanonicalJsonReader {
                 booleanValue(node, "sensitive"),
                 toFieldPicker(node.get("picker")),
                 toFieldAccess(node.get("access")),
-                optionalText(node, "uid")
+                optionalText(node, "uid"),
+                booleanValue(node, "personal")
         );
     }
 

@@ -420,6 +420,7 @@
     "fieldConvention.defaults.required": "Whether the field must be present.",
     "fieldConvention.defaults.unique": "Whether no two rows may share the value.",
     "fieldConvention.defaults.sensitive": "Marks the field as sensitive (omitted from reads and logs unless granted).",
+    "fieldConvention.defaults.personal": "Marks the field as identifying a person, so anonymising that person replaces it.",
     "fieldConvention.defaults.domainType": "Name of a `domainTypes[]` entry the field takes, so one ending brings type, size and the domain type's validation; the domain type must exist or the field is an error.",
     "dataImport.provenance.source": "Where the data comes from, in words (a corpus, a provider, an old system).",
     "dataImport.provenance.url": "The address where the data and its terms are published.",

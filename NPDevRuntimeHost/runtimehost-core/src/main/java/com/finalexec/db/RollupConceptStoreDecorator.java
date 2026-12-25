@@ -282,6 +282,12 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
         delegate.writeMaintainedFields(tenantId, conceptName, id, values);
     }
 
+    /** Anonymise overwrites text, dates and files only: no number a rollup sums changes, so nothing is recomputed. */
+    @Override
+    public void overwriteFields(String tenantId, String conceptName, String id, Map<String, Object> values) {
+        delegate.overwriteFields(tenantId, conceptName, id, values);
+    }
+
     /**
      * Boot-time backfill: a parent whose rollup field is still NULL -- it predates the rollup, or the
      * column was just added -- is recomputed once, so a {@code likeCount} reads 0 (or the real count)

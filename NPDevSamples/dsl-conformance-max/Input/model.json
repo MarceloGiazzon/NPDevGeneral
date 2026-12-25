@@ -2843,6 +2843,30 @@
           }
         }
       ]
+    },
+    {
+      "name": "PrivacyPatient",
+      "truthLevel": "T2",
+      "softDelete": true,
+      "access": { "read": "true", "write": "true" },
+      "fields": [
+        { "name": "id", "type": "uuid", "id": true, "required": true },
+        { "name": "fullName", "type": "string", "required": true, "maxLength": 120, "personal": true },
+        { "name": "contactEmail", "type": "string", "maxLength": 120, "personal": true },
+        { "name": "birthDate", "type": "date", "personal": true },
+        { "name": "plannedVisits", "type": "int" }
+      ]
+    },
+    {
+      "name": "PrivacyConsultation",
+      "truthLevel": "T2",
+      "access": { "read": "true", "write": "true" },
+      "fields": [
+        { "name": "id", "type": "uuid", "id": true, "required": true },
+        { "name": "patientId", "type": "reference", "reference": { "target": "PrivacyPatient" }, "personal": true },
+        { "name": "complaint", "type": "string", "maxLength": 200, "personal": true },
+        { "name": "price", "type": "int" }
+      ]
     }
   ],
   "conversions": [

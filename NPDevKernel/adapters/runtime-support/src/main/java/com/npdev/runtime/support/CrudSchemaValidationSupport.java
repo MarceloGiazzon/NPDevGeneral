@@ -68,7 +68,8 @@ final class CrudSchemaValidationSupport {
             }
             // Every other value rule (enum/date/datetime/nested schema, maxLength/min/max/precision/scale,
             // pattern, check digits) is ConceptFieldRules, shared with the gateway and flow write paths.
-            violations.addAll(ConceptFieldRules.valueViolations(entity.getName(), field, value));
+            violations.addAll(ConceptFieldRules.valueViolations(
+                    entity.getName(), field, value, readPayloadValue(payload, "id")));
         }
         return violations;
     }

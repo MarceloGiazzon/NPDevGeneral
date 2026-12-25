@@ -1,0 +1,17 @@
+id: REG-398
+title: "Anonymise a person's data has no screen"
+type: FEATURE
+severity: LOW
+status: OPEN
+opened: 2026-12-25
+verification: NOT_VERIFIED
+source: LGPD work, 2026-12-25.
+surface: business-ui
+actor: agent
+detail: |
+  `POST /api/admin/privacy/preview` and `/anonymise` work (ADMIN, own tenant). A person who is not a developer
+  cannot reach them. Not run on SQL Server or Postgres.
+  To build: "Anonymise personal data" on a record's detail view (where the concept has or is pointed at by a
+  `personal` field) and on the Users screen: preview, type to confirm, a printable receipt with the codes in
+  `cannotReach` translated (EN and PT).
+  Done when: an administrator does the whole request from the generated app, in both languages.

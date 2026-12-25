@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-personal-data",
+  "type": "recipe",
+  "title": "Personal data (LGPD / GDPR): mark fields personal, then anonymise one person on request",
+  "body": "When an app holds data about people, set `\"personal\": true` on every field that identifies one (name, e-mail, phone, tax id, address, birth date, photo, free-text remarks about them): types string, date, datetime, file, or an optional enum. Do not build a delete-my-data flow, and do not use `sensitive` for this (that is who may READ a value).\n\nWhose record is a row? Mark the reference to the person personal too: `{\"name\":\"patientId\",\"type\":\"reference\",\"reference\":{\"target\":\"Patient\"},\"personal\":true}` (at most one per concept; a sale that merely mentions a customer keeps its reference unmarked). Owned composition children and satellites follow their parent. Never mark ids, numbers, booleans, derived fields or the lifecycle status.\n\nAPI (ADMIN, own tenant): `POST /api/admin/privacy/preview` {concept,id} lists the records, logins, unmarked text fields and rules that would fail; `POST /api/admin/privacy/anonymise` {concept,id,logins:[userId],confirm:true} replaces the values (marker `removed-<8 hex>`, or cleared; dates that are required become 1900-01-01) in live and trashed records, removes the chosen logins and takes the same values out of audit, events, traces, flows, comments, notifications, webhook rows and import results. Records stay, so counts and sums do not change. It cannot reach backups, server logs, exports, sent messages or unmarked text; no lifecycle, event or webhook runs.",
+  "keywords": ["personal", "LGPD", "GDPR", "anonymise", "anonymize", "erase", "right to be forgotten", "personal data", "privacy", "delete my data"],
+  "appliesTo": ["model-authoring", "rest-api"],
+  "sourceRefs": [
+    "NPDevContract/schemas/model.schema.json",
+    "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/privacy/PrivacyService.java",
+    "NPDevRuntimeHost/src/main/java/com/finalexec/api/PrivacyController.java"
+  ],
+  "status": "active"
+}

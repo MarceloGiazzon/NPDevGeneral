@@ -131,6 +131,7 @@ public final class SemanticValidator {
         Map<String, EffectiveEntity> effectiveCache = new HashMap<>();
         ConceptValidation.validateConceptsAndFields(
                 effectiveModel, entitiesByLower, domainTypesByLower, effectiveCache, errors, semanticWarnings);
+        PersonalDataValidation.validate(effectiveModel, domainTypesByLower, errors);
 
         FlowValidation.validateFlows(effectiveModel, entitiesByLower, effectiveCache, allowUnboundFlowCapabilities, errors, semanticWarnings);
         HumanTaskValidation.validate(effectiveModel, errors, semanticWarnings);

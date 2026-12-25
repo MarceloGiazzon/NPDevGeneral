@@ -162,4 +162,9 @@ public final class TenantControlledConceptStoreDecorator implements ConceptStore
     public void writeMaintainedFields(String tenantId, String conceptName, String id, java.util.Map<String, Object> values) {
         effectiveStore(tenantId).writeMaintainedFields(tenantId, conceptName, id, values);
     }
+
+    @Override
+    public void overwriteFields(String tenantId, String conceptName, String id, java.util.Map<String, Object> values) {
+        effectiveStore(tenantId).overwriteFields(tenantId, conceptName, id, values);
+    }
 }

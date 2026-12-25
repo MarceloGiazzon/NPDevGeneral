@@ -594,6 +594,7 @@ public final class JsonModelParser {
                 String renamedFrom = readText(f, "renamedFrom");
                 String fieldUid = readText(f, "uid");
                 boolean sensitive = f.has("sensitive") && f.get("sensitive").asBoolean(false);
+                boolean personal = f.has("personal") && f.get("personal").asBoolean(false);
                 SchemaAst fieldSchema = parseSchema(f, "concepts[" + name + "].fields[" + fname + "]");
                 PresentationMetadataAst fieldUi = parsePresentationMetadata(
                         f.get("ui"),
@@ -623,7 +624,8 @@ public final class JsonModelParser {
                         sensitive,
                         picker,
                         fieldAccess,
-                        fieldUid
+                        fieldUid,
+                        personal
                 ));
             }
 

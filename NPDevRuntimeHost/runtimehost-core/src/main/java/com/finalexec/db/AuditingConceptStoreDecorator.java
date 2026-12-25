@@ -160,4 +160,10 @@ public final class AuditingConceptStoreDecorator implements ConceptStore {
     public void writeMaintainedFields(String tenantId, String conceptName, String id, java.util.Map<String, Object> values) {
         delegate.writeMaintainedFields(tenantId, conceptName, id, values);
     }
+
+    @Override
+    public void overwriteFields(String tenantId, String conceptName, String id, java.util.Map<String, Object> values) {
+        log("overwriteFields", id);
+        delegate.overwriteFields(tenantId, conceptName, id, values);
+    }
 }

@@ -60,7 +60,7 @@ final class FieldConventionExpansion {
     /** The field properties a rule may default. Identity and wiring (name, id, access, picker, ...) never default. */
     private static final Set<String> DEFAULTABLE = Set.of(
             "type", "maxLength", "minLength", "precision", "scale", "min", "max", "required", "unique", "sensitive",
-            "domainType");
+            "personal", "domainType");
 
     private FieldConventionExpansion() {
     }
