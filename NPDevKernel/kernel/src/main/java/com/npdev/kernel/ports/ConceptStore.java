@@ -114,6 +114,16 @@ public interface ConceptStore {
     }
 
     /**
+     * The soft-deleted rows of {@code conceptName} whose {@code fieldName} equals {@code value} and that carry the same
+     * deletion mark as the soft-deleted {@code parentId}: the rows one cascade took together, so one restore brings them
+     * back (see {@link com.npdev.kernel.concepts.SoftDeletion}). Empty by default; every decorator must forward it.
+     */
+    default List<ConceptRecord> findDeletedWith(String tenantId, String parentConceptName, String parentId,
+            String conceptName, String fieldName, Object value) {
+        return List.of();
+    }
+
+    /**
      * REG-267: runs {@code work} as one all-or-nothing unit against THIS store. A runtime exception
      * escaping {@code work} undoes every write this store accepted from the calling thread inside
      * it, then propagates. The default is a bare passthrough: a database-backed store is made

@@ -182,6 +182,17 @@ class GenericHintTests(unittest.TestCase):
         self.assertNotIn("has no equivalent", other)
         self.assertIn("Allowed here:", other)
 
+    def test_roles_on_a_transition_points_to_guard(self):
+        # AI rehearsal R17: "Allowed here: ... guard ..." named the key but not that a role goes there,
+        # so the author deleted roles and lost the rule.
+        path = "$.concepts[0].lifecycle.transitions[1]"
+        for key in ("roles", "allowedRoles"):
+            hint = vh.hint_for(_diag("json_schema_additionalproperties", path, f"property '{key}' is not defined in the schema"))
+            self.assertIn(f"'{key}' is not a lifecycle transition key -- use 'guard'", hint)
+            self.assertIn("$user.roles.contains('Manager')", hint)
+        other = vh.hint_for(_diag("json_schema_additionalproperties", path, "property 'evnt' is not defined in the schema"))
+        self.assertIn("did you mean 'event'", other)
+
     def test_unknown_path_has_no_generic_hint(self):
         self.assertIsNone(vh.hint_for(_diag("json_schema_additionalproperties", "$.nope[0]", "property 'x' is not defined")))
 

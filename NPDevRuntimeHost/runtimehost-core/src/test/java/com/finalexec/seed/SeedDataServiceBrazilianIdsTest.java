@@ -59,6 +59,8 @@ class SeedDataServiceBrazilianIdsTest {
         assertTrue(result.ok(), () -> "expected success, got: " + result.failureMessage());
         List<ConceptRecord> parties = gateway.savedFor("Party");
         assertEquals(60, parties.size());
+        // demo data may show records in the middle of their lifecycle, whoever asked for it
+        assertTrue(gateway.everyWriteAuthored);
         for (ConceptRecord party : parties) {
             Map<String, Object> data = party.data();
             String cpf = (String) data.get("cpf");
@@ -266,6 +268,7 @@ class SeedDataServiceBrazilianIdsTest {
 
     private static final class FakeConceptGateway implements ConceptGateway {
         private final List<ConceptRecord> saved = new ArrayList<>();
+        private boolean everyWriteAuthored = true;
 
         @Override
         public Optional<ConceptRecord> read(ConceptReadRequest request, ExecutionContext context) {
@@ -281,6 +284,7 @@ class SeedDataServiceBrazilianIdsTest {
 
         @Override
         public ConceptRecord save(ConceptWriteRequest request, ExecutionContext context) {
+            everyWriteAuthored &= com.npdev.kernel.concepts.AuthoredWrites.active();
             ConceptRecord record = new ConceptRecord(request.conceptName(), request.id(), request.tenantId(), request.data());
             saved.add(record);
             return record;

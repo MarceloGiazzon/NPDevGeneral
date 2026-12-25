@@ -150,8 +150,8 @@ sections:
 
       To sign in by hand, use the API key saved in `../my-app-app/secrets/api-key.env` (the text between
       `NPDEV_AUTH_API_KEYS=` and the next `=`). `my-app-app` is the generated app, a sibling of the model
-      folder. `SUPER_USER_KEY.txt`, written there on the first start, is a different key: it signs in only
-      to `/control-panel.html` (copy it somewhere safe, because a rebuild removes the file).
+      folder. `SUPER_USER_KEY.txt`, written into its `secrets` folder on the first start, is a different key: it
+      signs in only to `/control-panel.html`.
 
       **Four commands.** You now have list and edit screens, a REST API behind them, a database, and
       authentication.

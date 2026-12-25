@@ -104,7 +104,7 @@ That first page is the **operator console** (flows, executions, traces). Your ow
 click away: press **Open business screens**, or go straight to **http://localhost:8080/npdev-business-ui/**.
 
 **You should see Book and Member as real screens** there — list, create, edit — with a database and a
-REST API behind them. (There is a second, separate key file — `SUPER_USER_KEY.txt` — but that is
+REST API behind them. (There is a second, separate key file — `SUPER_USER_KEY.txt` in the app's `secrets` folder — but that is
 for the platform ControlPanel, not for using your own app; ignore it for now.)
 
 ## 5. Change it and watch it follow

@@ -57,6 +57,16 @@ public final class RuleRefusalText {
                 : text(language, "server.rule.refusedFields").replace("{fields}", labels(concept, fields, language));
     }
 
+    /** A rule of the record a child feeds (through a rollup) refused the child's change. */
+    public static String parentRefused(CompiledSettings settings, CompiledConcept parent, Collection<String> fields,
+                                       String locale) {
+        String language = language(settings, locale);
+        boolean named = fields != null && !fields.isEmpty();
+        String sentence = text(language, named ? "server.rule.parentFields" : "server.rule.parent")
+                .replace("{parent}", DisplayLabels.humanize(parent.getName()));
+        return named ? sentence.replace("{fields}", labels(parent, fields, language)) : sentence;
+    }
+
     /** A rule refused a change of status. */
     public static String changeRefused(CompiledSettings settings, CompiledConcept concept, String statusField,
                                        String from, String to, Collection<String> fields, String locale) {
@@ -66,6 +76,15 @@ public final class RuleRefusalText {
                 .replace("{from}", option(concept, statusField, from, language))
                 .replace("{to}", option(concept, statusField, to, language));
         return named ? sentence.replace("{fields}", labels(concept, fields, language)) : sentence;
+    }
+
+    /** A new record was asked to start somewhere else than its lifecycle starts. */
+    public static String createRefused(CompiledSettings settings, CompiledConcept concept, String statusField,
+                                       String initial, String asked, String locale) {
+        String language = language(settings, locale);
+        return text(language, "server.rule.createState")
+                .replace("{initial}", option(concept, statusField, initial, language))
+                .replace("{state}", option(concept, statusField, asked, language));
     }
 
     /** The change of status is not this person's to make. */

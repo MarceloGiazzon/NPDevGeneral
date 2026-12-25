@@ -211,6 +211,8 @@ public final class CelInvariantEngine implements InvariantEngine {
     private static final CompoundUniqueValueChecker NO_COMPOUND_UNIQUE_CHECKER = NOT_WIRED.compoundUnique();
     private static final ConflictChecker NO_CONFLICT_CHECKER = NOT_WIRED.conflict();
     private static final ScopeChecker NO_SCOPE_CHECKER = NOT_WIRED.scope();
+    private static final ComputedExpression.FunctionRegistry STDLIB =
+            com.npdev.dsl.v1.expr.StdlibFunctions.registry();
 
     private final Map<String, EntityRules> rulesByEntity;
     private final UniqueValueChecker uniqueValueChecker;
@@ -1129,7 +1131,7 @@ public final class CelInvariantEngine implements InvariantEngine {
      * {@link FailureHint} into {@code hintRef} -- {@link #evaluateExpression} consults it after
      * a false top-level result instead of falling back to the generic message.
      */
-    private ComputedExpression.FunctionRegistry buildFunctionRegistry(
+    ComputedExpression.FunctionRegistry buildFunctionRegistry(
             Object payload,
             Map<String, Object> state,
             java.util.concurrent.atomic.AtomicReference<FailureHint> hintRef
@@ -1261,7 +1263,12 @@ public final class CelInvariantEngine implements InvariantEngine {
                     name, args.stream().map(arg -> arg.eval(vars)).toList()));
         }
 
-        return ComputedExpression.FunctionRegistry.of(functions);
+        // A rule the validator accepts is held: the standard library stands beside the forms above, which win.
+        ComputedExpression.FunctionRegistry own = ComputedExpression.FunctionRegistry.of(functions);
+        return name -> {
+            ComputedExpression.ExprFunction function = own.lookup(name);
+            return function != null ? function : STDLIB.lookup(name);
+        };
     }
 
     /**

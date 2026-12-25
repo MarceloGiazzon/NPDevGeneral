@@ -96,8 +96,9 @@ public class BusinessUiEmitterListUxTest {
     void rowsAreClickableAndSortHeadersAccessible() throws Exception {
         String js = emitAppJs();
         assertTrue(js.contains("tr.classList.add(\"clickable-row\")"));
-        // A click that expands a shortened UUID cell is not "open the row" (browser proof 2026-12-08).
-        assertTrue(js.contains("closest(\"button, a, input, label, select, textarea, .cell-uuid\")"));
+        // A click that expands a shortened UUID cell is not "open the row" (browser proof 2026-12-08), nor is one inside
+        // the cell editor.
+        assertTrue(js.contains("closest(\"button, a, input, label, select, textarea, .cell-uuid, .cell-editing\")"));
         // A sortable header is a real button (keyboard and screen reader behaviour come with it); aria-sort stays on the cell.
         assertTrue(js.contains("const sortButton = button(field.label || field.name, \"sort-header\""));
         assertTrue(js.contains("th.appendChild(sortButton);"));

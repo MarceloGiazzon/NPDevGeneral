@@ -120,6 +120,7 @@ public final class FinalAppAssembler {
 
         if (normalized.deleteBeforeMount() && Files.exists(normalized.finalAppRoot())) {
             ensureSafeDeleteTarget(normalized);
+            keepSuperUserKey(normalized.finalAppRoot());
             deleteTree(normalized.finalAppRoot());
         }
         // PORT-1: an app's database now lives at <FinalApp>/data (app-relative, so a generated app
@@ -506,6 +507,26 @@ public final class FinalAppAssembler {
         }
 
         throw lastFailure;
+    }
+
+    /**
+     * An earlier version wrote the Super User key to the app's root ({@code Start-App} then moved it to {@code _ops/}),
+     * both of which the wipe removes, and the database keeps only its hash. Move it into {@code secrets/} first; a key
+     * already there is the current one and stays.
+     */
+    private static void keepSuperUserKey(Path finalAppRoot) throws IOException {
+        Path kept = finalAppRoot.resolve("secrets").resolve("SUPER_USER_KEY.txt");
+        if (Files.exists(kept)) {
+            return;
+        }
+        for (Path earlier : List.of(finalAppRoot.resolve("SUPER_USER_KEY.txt"),
+                finalAppRoot.resolve("_ops").resolve("SUPER_USER_KEY.txt"))) {
+            if (Files.isRegularFile(earlier)) {
+                Files.createDirectories(kept.getParent());
+                Files.move(earlier, kept);
+                return;
+            }
+        }
     }
 
     private static List<Path> preservedPaths(Path root) {
@@ -961,8 +982,8 @@ public final class FinalAppAssembler {
                 + "- **Admin UI** -- the generated CRUD admin UI is served from the app root (`/`).\n"
                 + "- **REST API** -- generated endpoints live under `/api/**`.\n"
                 + "- **Login / bootstrap** -- `POST /api/auth/login` mints a session token; the Super User\n"
-                + "  bootstrap key is written to `SUPER_USER_KEY.txt` on first boot (see the comments in this\n"
-                + "  app's `docker-compose.yml`).\n"
+                + "  bootstrap key is written to `secrets/SUPER_USER_KEY.txt` on first boot; a rebuild keeps\n"
+                + "  `secrets/`.\n"
                 + "\n"
                 + "## Database\n"
                 + "\n"

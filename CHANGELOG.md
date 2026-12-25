@@ -4,80 +4,40 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
-Upgrading from beta1.21: (1) stop the app, back up its `data` folder and keep a copy of `SUPER_USER_KEY.txt`; (2) in the NPDev folder `git pull`, then `./npdev setup`; (3) `./npdev upgrade --app <app> --model <model.json> --config <config.json> --port <port>`; (4) if a flow calls `persistence.save`, run `./npdev migrate dsl-2 --input model.json --write` and repeat (3); (5) remove `step0` from `runtime.springProfile` in `config.json`, or records are kept in memory only.
-
-- Fixed: saves that do not come from the REST API (flow steps, panels, imports, seeds, procedures) now refuse overlapping bookings, missing linked records, repeated unique values and forbidden status changes.
-- Fixed: a flow that updates a whole record could make a status change the person was not allowed to make.
-- Fixed: generated apps can save prices with cents; new records start with the model's defaults and the lifecycle's first state; refusals are said in plain words in English and Portuguese; a panel's guide page is applied and no longer leaks into later pages.
-- Fixed: on a Windows that is not in English, `npdev upgrade` and other commands run by the Manager crashed on accented output.
-- Fixed: the tutorial works in the PowerShell that ships with Windows, and a first run no longer ends in a Java log after a refused edit.
-- Fixed: Manager 0.13.68: a change refused because it could lose data no longer leaves Start & stop on "starting".
-- Security: any signed-in user of a workspace could delete or upload attached files, and a download did not check read access.
-- Security: a pack fetched from git that holds a symlink is refused.
-- Fixed: a flow's `createConcept` / `updateConcept` step stored records that broke the concept's own invariants.
-- Fixed: a panel's "add row" answered 422 for a concept with a required id.
-- Fixed: on a Windows that is not in English, an app stopped in the Manager could not be started again on the same port.
-- Fixed: "Add a part" binds the roles a part names, so parts with access rules can be added.
-- Added: the Manager's New app can start from a ready-made app (Appointments, Field service, Small shop), shows what to try first and proposes a folder.
-- Added: adding a ready-made part in the Manager says who does its work and who can change its new lists.
-- Fixed: when a build or start fails, the Manager's log shows why, and it no longer says an app is still running when none is.
-- Fixed: the Share guides match the providers' current pages (Render, Neon, Cloudflare).
-- Fixed: a pack published from Windows is signed over the bytes a consumer fetches, its digest is the same on Windows and Linux, and only the pack's folder is downloaded.
-- Fixed: `acceptance run` no longer passes when nothing was checked, and `--in-process` keeps Gradle's error text on a non-UTF-8 console.
-- Fixed: the pack catalog builder can pin the public version; `requires` lists only what a pack declares.
-- Fixed: the capabilities page and its completeness check read only this repository, and the sample uses the 15 keywords that only private definitions exercised.
-- Security: a flow reads and writes records only through the concept steps, which apply the access rules as the person running the flow. A direct call to the record store is refused when the model is validated.
-- Fixed: a new app keeps its records when it stops. It started on a temporary in-memory database; a run that still does says so first.
-- Fixed: `npdev pack push` no longer refuses a pack because a property is named `token` or `accessKey`. A value written for it is still refused.
-- Fixed: the Manager's routine assistant sends the AI everything its screen shows, not only the typed sentence.
-- Security: a flow step can no longer get around the access rules through an undo step, another spelling of a field or id, a create over an existing row, or a wait for an event. On a SQL database a second spelling of the id could reach a row of another tenant.
-- Security: `access.write` row and field rules, and the lifecycle, apply to any spelling of a field name on every write path (aggregates, panels, batch update, live concepts, procedures).
-- Security: a soft-deleted record can no longer be overwritten, deleted or brought back through a save.
-- Fixed: `createConcept` with `ifExists: "skip"` skips when the id exists. It overwrote the record.
-- Security: `npdev pack push` and the pack checks refuse a secret written under any key of a property named like one.
-- Security: a password typed in a browser routine is masked before the routine is sent to an AI.
-- Added: tests for your own model. A guide (`docs/reference/MODEL_TESTS.md`), a knowledge card and the MCP tool `npdev_test_model` show an AI how to write and run them.
-- Fixed: the MCP tools described a `config.json` shape that the generator refuses.
-- Fixed: `npdev pack add --from-catalog` also adds the packs it needs.
-- Fixed: `npdev pack push` sends the commit and the tag together or not at all.
-- Fixed: pack pages show the pack's own screens first and long lists whole, and demo rows only use `example.com` addresses.
-- Fixed: the pack site and every generated app ship the ELK layout library with its licence.
-
 ## [beta1.22] - 2026-12-25
 
 A security release: it closes access control flaws in applications generated by beta1.21 and earlier. Update NPDev, then regenerate, rebuild and redeploy every application.
 
 ### Behavior changes
 
+Upgrading from beta1.21: (1) stop the app, back up its `data` folder and keep a copy of `SUPER_USER_KEY.txt`; (2) in the NPDev folder `git pull`, then `./npdev setup`; (3) `./npdev upgrade --app <app> --model <model.json> --config <config.json> --port <port>`; (4) if a flow calls `persistence.save`, run `./npdev migrate dsl-2 --input model.json --write` and repeat (3); (5) remove `step0` from `runtime.springProfile` in `config.json`, or records are kept in memory only.
+
 Listed in `BREAKING.md`. Back up a Docker deployment before updating it: the old `app-data` volume is not migrated.
 
 ### Fixed, added and changed
 
+- Security: a new record could be created already approved by a plain user.
+- Security: a signed-in person with no role could read every run, trace and event of the workspace.
+- Security: creating a user without naming a role created an administrator.
+- Security: an administrator of any workspace could change the packs every workspace uses.
+- Security: anyone signed in could read the steps of every flow.
+- Security: any signed-in user of a workspace could delete or upload attached files, and a download did not check read access.
+- Security: a pack fetched from git that holds a symlink is refused.
+- Security: a flow reads and writes records only through the concept steps, which apply the access rules as the person running the flow. A direct call to the record store is refused when the model is validated.
+- Security: a flow step can no longer get around the access rules through an undo step, another spelling of a field or id, a create over an existing row, or a wait for an event. On a SQL database a second spelling of the id could reach a row of another tenant.
+- Security: `access.write` row and field rules, and the lifecycle, apply to any spelling of a field name on every write path (aggregates, panels, batch update, live concepts, procedures).
+- Security: a soft-deleted record can no longer be overwritten, deleted or brought back through a save.
+- Security: `npdev pack push` and the pack checks refuse a secret written under any key of a property named like one.
+- Security: a password typed in a browser routine is masked before the routine is sent to an AI.
 - Security: the `dev` profile no longer writes request contents to `logs/app.log`. Delete log files written by an earlier version.
 - Security: the generated Docker files publish the app, the mail catcher and the monitoring pages on this machine only; the network reaches the app through the proxy. Grafana has no default password.
 - Security: an app without sign-in starts in Docker, and is shared or deployed by `npdev host`, only after an explicit yes.
 - Security: the runtime schedule and model-check routes answer only an ADMIN or SUPERUSER.
 - Security: a sign-in with Google, GitHub or OpenID Connect must end in the browser that started it.
-- Fixed: on SQL Server and MySQL an app with sign-in creates accounts, signs people in, resets passwords and seeds its menu.
-- Fixed: on SQL Server an app with relations between records creates its tables. A second `cascade` or `nullify` path to the same table refuses the delete there, and generation says which relation; several records may leave a unique field empty, and a text longer than 4000 characters is accepted.
-- Fixed: on SQL Server and MySQL an app creates, checks, removes and lists records that point at other records.
-- Fixed: on Postgres a relation field whose name does not end in `Id` is saved and searched, from a form, the API or a flow.
-- A sign-in or a password reset with a name that differs from the stored one by an accent is refused on every engine.
-- Fixed: `npdev host check` follows the app's own sign-in mode, and `npdev host plan` never plans the `dev` profile.
-- Manager 0.13.66: when Adoptium cannot provide Java, the Manager installs Amazon Corretto 17 instead, after checking its published SHA-256.
 - Security: the generated `.env.example` no longer holds a working example API key, and an app refuses to start with one.
-- Fixed: an app on SQL Server starts under the `prod` profile, as the generated Docker files run it.
-- Fixed: an app with sign-in keeps its sign-in when started with the generated Docker files; they always switched it to API keys.
-- Fixed: `npdev setup` downloads the published jars only when they were built from the sources in your checkout, and builds them locally otherwise.
 - Security: the first administrator of a sign-in app is now created with the Super User key, in the Control Panel. `POST /api/auth/bootstrap-admin` is removed.
 - Security: a flow that takes the record type from the request is now held to the concepts the model declares.
 - Security: a list filter or search, and the global search, could be used to guess a value the person is not allowed to see. They now never match on such a field.
-- Fixed: the grid search looks at every record, not the first 1000, and counts only the rows you may see. Lists with a row rule return full pages and a correct total.
-- A chat write waiting for Confirm now survives a restart (new table `npdev_agent_pending_action`).
-- `npdev pack new` scaffolds a pack that passes lint; `npdev pack lint` reports what `pack push` would refuse.
-- Fixed: `pack push --dry-run` refuses a published version with changed content, `pack workshop test` boots plain packs again, and generated seed decimals stay inside their declared bounds.
-- MCP: two one-call tools, `npdev_new_app` (create an app folder) and `npdev_run` (build and start the app in a folder).
-- Generated screens declare a tab icon.
 - Security: in a sign-in app, a tenant administrator could read every account's password hash through the record list and CSV export of the identity pack's system records, and write them with a batch edit. They are now refused to everyone but the platform operator.
 - Security: a tenant administrator could change identity records through the generic record API, past the last-administrator rule and the audit. In sign-in apps those records are now written by the Users screen and its API.
 - Security: a request that reached a generated record endpoint without an established identity was treated as a signed-in user with the basic role. With sign-in on it is now answered 401.
@@ -89,6 +49,67 @@ Listed in `BREAKING.md`. Back up a Docker deployment before updating it: the old
 - Security: in a sign-in app, a flow that took the record type from the request let an ordinary user write user and role records, and so give themselves a role. Such writes are now refused.
 - Security: a tenant administrator could see other workspaces' records and flow inputs in the direct-execution gateway history.
 - Security: when a session or identity lookup failed, the request went on as if the session were valid. A database error now refuses it with 503; an app whose identity tables have no such column is still served.
+- Security: `GET /api/support/business-persistence-evidence` counted every workspace's rows. It now counts only the caller's, unless the caller is the Super User.
+- Security: the support pages for issues, traces, blocked states and diagnostics showed every workspace's flow names and error texts, and the database address was shown to an `ADMIN`. Both are now limited to the caller's workspace, with the address for the Super User only.
+- Security: a tenant administrator could create a user with the `superuser` role and so reach the platform's ControlPanel. That role is now refused, and an identity-table row with that name grants nothing.
+- Security: a tenant administrator could create, disable or enable any workspace and change its persistence mode. Those four operations now need the Super User key.
+- Security: in a sign-in app on H2 or PostgreSQL, an anonymous caller could bootstrap `Dev` next to `dev` and sign in with the real administrator's roles. Tenant ids are now lower case everywhere.
+- Security: "Resend invitation" gave an administrator the password link of any account, including another administrator's. It is now only for someone who has not signed in.
+- Security: an API path written with encoded characters or `;parameters` (`/%61pi/…`) skipped the sign-in filters and reached the app as an anonymous caller. The filters now read the path the app routes.
+- Security: an older invitation or password-reset link kept working after the person had chosen a password. Setting a password now closes every open link of that account.
+- Security: an API key or a ControlPanel user operation naming a tenant with capitals stored or looked it up apart from the lower-case tenant; the tenant's administrator could not list or revoke that key.
+- Security: a flow could read or overwrite another tenant's record through its persistence operations. They are now limited to the flow's tenant.
+- Security: "Sign out everywhere", deactivation and a password change now disconnect OAuth-connected apps; in `apikey` mode a deactivated person's API key is refused.
+- Security: `npdev validate model` and `canonicalize` no longer pass a path with shell characters to `cmd.exe`.
+- Fixed: saving a record somebody else changed meanwhile is refused, and you can load their changes while keeping what you typed. A stale history restore or offline edit is refused in plain words.
+- Fixed: the edit form can empty any optional field, numbers and dates included; a required one is refused.
+- Fixed: a soft delete now does what the relation says (refuse, delete the children too, or empty the link).
+- Fixed: a rebuild deleted the Super User key, which was never issued again. It lives in the app's `secrets` folder.
+- Fixed: a model rule the app could not read used to validate and then refuse every save, or silently pass; validation now says what is wrong.
+- Fixed: a total kept by a rollup is checked against the parent's rules when a line changes.
+- Fixed: the sample expense app decides by the amount whether approval applies.
+- Fixed: an upload sent in the wrong form answered 500; it now answers 415.
+- Fixed: saves that do not come from the REST API (flow steps, panels, imports, seeds, procedures) now refuse overlapping bookings, missing linked records, repeated unique values and forbidden status changes.
+- Fixed: a flow that updates a whole record could make a status change the person was not allowed to make.
+- Fixed: generated apps can save prices with cents; new records start with the model's defaults and the lifecycle's first state; refusals are said in plain words in English and Portuguese; a panel's guide page is applied and no longer leaks into later pages.
+- Fixed: on a Windows that is not in English, `npdev upgrade` and other commands run by the Manager crashed on accented output.
+- Fixed: the tutorial works in the PowerShell that ships with Windows, and a first run no longer ends in a Java log after a refused edit.
+- Fixed: Manager 0.13.68: a change refused because it could lose data no longer leaves Start & stop on "starting".
+- Fixed: a flow's `createConcept` / `updateConcept` step stored records that broke the concept's own invariants.
+- Fixed: a panel's "add row" answered 422 for a concept with a required id.
+- Fixed: on a Windows that is not in English, an app stopped in the Manager could not be started again on the same port.
+- Fixed: "Add a part" binds the roles a part names, so parts with access rules can be added.
+- Fixed: when a build or start fails, the Manager's log shows why, and it no longer says an app is still running when none is.
+- Fixed: the Share guides match the providers' current pages (Render, Neon, Cloudflare).
+- Fixed: a pack published from Windows is signed over the bytes a consumer fetches, its digest is the same on Windows and Linux, and only the pack's folder is downloaded.
+- Fixed: `acceptance run` no longer passes when nothing was checked, and `--in-process` keeps Gradle's error text on a non-UTF-8 console.
+- Fixed: the pack catalog builder can pin the public version; `requires` lists only what a pack declares.
+- Fixed: the capabilities page and its completeness check read only this repository, and the sample uses the 15 keywords that only private definitions exercised.
+- Fixed: a new app keeps its records when it stops. It started on a temporary in-memory database; a run that still does says so first.
+- Fixed: `npdev pack push` no longer refuses a pack because a property is named `token` or `accessKey`. A value written for it is still refused.
+- Fixed: the Manager's routine assistant sends the AI everything its screen shows, not only the typed sentence.
+- Fixed: `createConcept` with `ifExists: "skip"` skips when the id exists. It overwrote the record.
+- Fixed: the MCP tools described a `config.json` shape that the generator refuses.
+- Fixed: `npdev pack add --from-catalog` also adds the packs it needs.
+- Fixed: `npdev pack push` sends the commit and the tag together or not at all.
+- Fixed: pack pages show the pack's own screens first and long lists whole, and demo rows only use `example.com` addresses.
+- Fixed: the pack site and every generated app ship the ELK layout library with its licence.
+- Fixed: on SQL Server and MySQL an app with sign-in creates accounts, signs people in, resets passwords and seeds its menu.
+- Fixed: on SQL Server an app with relations between records creates its tables. A second `cascade` or `nullify` path to the same table refuses the delete there, and generation says which relation; several records may leave a unique field empty, and a text longer than 4000 characters is accepted.
+- Fixed: on SQL Server and MySQL an app creates, checks, removes and lists records that point at other records.
+- Fixed: on Postgres a relation field whose name does not end in `Id` is saved and searched, from a form, the API or a flow.
+- Fixed: `npdev host check` follows the app's own sign-in mode, and `npdev host plan` never plans the `dev` profile.
+- Fixed: an app on SQL Server starts under the `prod` profile, as the generated Docker files run it.
+- Fixed: an app with sign-in keeps its sign-in when started with the generated Docker files; they always switched it to API keys.
+- Fixed: `npdev setup` downloads the published jars only when they were built from the sources in your checkout, and builds them locally otherwise.
+- Fixed: the grid search looks at every record, not the first 1000, and counts only the rows you may see. Lists with a row rule return full pages and a correct total.
+- Fixed: `pack push --dry-run` refuses a published version with changed content, `pack workshop test` boots plain packs again, and generated seed decimals stay inside their declared bounds.
+- A sign-in or a password reset with a name that differs from the stored one by an accent is refused on every engine.
+- Manager 0.13.66: when Adoptium cannot provide Java, the Manager installs Amazon Corretto 17 instead, after checking its published SHA-256.
+- A chat write waiting for Confirm now survives a restart (new table `npdev_agent_pending_action`).
+- `npdev pack new` scaffolds a pack that passes lint; `npdev pack lint` reports what `pack push` would refuse.
+- MCP: two one-call tools, `npdev_new_app` (create an app folder) and `npdev_run` (build and start the app in a folder).
+- Generated screens declare a tab icon.
 - Screens offer New, Edit, Delete, Import and bulk changes only to a person who may use them, and identity records say where they are managed.
 - "Resend invitation" refuses when it cannot check that the invitation is still pending, and a password sign-in now records the last sign-in time.
 - `npdev upgrade --check` reports what an upgrade would do (blockers, steps, model changes) without doing it.
@@ -114,15 +135,6 @@ Listed in `BREAKING.md`. Back up a Docker deployment before updating it: the old
 - Rebuilding an app no longer deletes the data snapshot taken before a column drop, and a container build no longer receives the app's `data/` folder or `.env.*` files.
 - A generated app's start scripts work from folders with spaces, apostrophes or ampersands.
 - `npdev run app` shows the generator's own error even when Gradle prints text that is not UTF-8.
-- Security: `GET /api/support/business-persistence-evidence` counted every workspace's rows. It now counts only the caller's, unless the caller is the Super User.
-- Security: the support pages for issues, traces, blocked states and diagnostics showed every workspace's flow names and error texts, and the database address was shown to an `ADMIN`. Both are now limited to the caller's workspace, with the address for the Super User only.
-- Security: a tenant administrator could create a user with the `superuser` role and so reach the platform's ControlPanel. That role is now refused, and an identity-table row with that name grants nothing.
-- Security: a tenant administrator could create, disable or enable any workspace and change its persistence mode. Those four operations now need the Super User key.
-- Security: in a sign-in app on H2 or PostgreSQL, an anonymous caller could bootstrap `Dev` next to `dev` and sign in with the real administrator's roles. Tenant ids are now lower case everywhere.
-- Security: "Resend invitation" gave an administrator the password link of any account, including another administrator's. It is now only for someone who has not signed in.
-- Security: an API path written with encoded characters or `;parameters` (`/%61pi/…`) skipped the sign-in filters and reached the app as an anonymous caller. The filters now read the path the app routes.
-- Security: an older invitation or password-reset link kept working after the person had chosen a password. Setting a password now closes every open link of that account.
-- Security: an API key or a ControlPanel user operation naming a tenant with capitals stored or looked it up apart from the lower-case tenant; the tenant's administrator could not list or revoke that key.
 - A deactivated person's browser can still open the sign-in page.
 - Records of soft-delete concepts can be brought back: "Undo" right after a delete, and a Trash view with Restore. A soft delete no longer destroys the record's files.
 - Apps with sign-in have a Users screen (`/users.html`) for the workspace administrator: roles, last sign-in, invite, deactivate, reset two-step sign-in, sign out everywhere.
@@ -152,11 +164,13 @@ Listed in `BREAKING.md`. Back up a Docker deployment before updating it: the old
 - Generated apps serve `/actuator/prometheus` (Super User key required); it answered 404, so the observability profile collected nothing.
 - `npdev host deploy --ssh` waits for the new version to become healthy and, when it does not, puts the previous image back, keeps the new version's log and exits 1. `NPDEV_DEPLOY_HEALTH_TIMEOUT` changes the 300 s wait.
 - `npdev validate model --structural-only` (MCP `npdev_validate_structural`) no longer runs `npm install` in the repository; without the Node packages it uses the built-in validator.
-- Security: a flow could read or overwrite another tenant's record through its persistence operations. They are now limited to the flow's tenant.
-- Security: "Sign out everywhere", deactivation and a password change now disconnect OAuth-connected apps; in `apikey` mode a deactivated person's API key is refused.
-- Security: `npdev validate model` and `canonicalize` no longer pass a path with shell characters to `cmd.exe`.
 - Redeploying a generated app with Docker Compose now runs the new version; it kept running the first one.
 - With in-memory storage, a flow's `findById`, `query`, `exists` and `unique` found nothing; they now read the stored records.
+- Added: generated apps let you edit a cell directly in the list, if you may update the record (English and Portuguese).
+- Improved: the guide an AI author reads shows how to limit a status change to a role, freeze child rows and hold one open row.
+- Added: the Manager's New app can start from a ready-made app (Appointments, Field service, Small shop), shows what to try first and proposes a folder.
+- Added: adding a ready-made part in the Manager says who does its work and who can change its new lists.
+- Added: tests for your own model. A guide (`docs/reference/MODEL_TESTS.md`), a knowledge card and the MCP tool `npdev_test_model` show an AI how to write and run them.
 
 ## [beta1.21] - 2026-12-22
 

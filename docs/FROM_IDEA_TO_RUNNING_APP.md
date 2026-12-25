@@ -96,7 +96,7 @@ with `npdev setup`, which you repeat after the NPDev engine itself changes.
 ### 6. Run
 
 The app boots, brings its database up to the model's shape (first boot creates the schema, later boots
-evolve it) and reports healthy. On first start it writes `SUPER_USER_KEY.txt` next to its own files, and
+evolve it) and reports healthy. On first start it writes `SUPER_USER_KEY.txt` into its own `secrets` folder, and
 you sign in to `/control-panel.html` with that key. You now have list and edit screens, a REST API
 (described at `/v3/api-docs`, which answers administrators only), authentication, and any flows you
 declared, including durable ones that can wait on an event and survive a restart ([FLOWS.md](FLOWS.md)).
@@ -153,7 +153,7 @@ Each stage fails in its own way, and the fix is almost always in that stage.
 - **AppGen.** The folder workflow the reference apps use: definitions under `Definitions/AppGen/apps`, built with
   PowerShell scripts instead of the `npdev` CLI.
 - **Build root.** The disposable directory where generated apps and other build output go.
-- **Super User key.** The key the app writes to `SUPER_USER_KEY.txt` on first start; it signs you in to
+- **Super User key.** The key the app writes to `SUPER_USER_KEY.txt` in its `secrets` folder on first start; it signs you in to
   `/control-panel.html`.
 
 Next: [GETTING_STARTED.md](GETTING_STARTED.md) to do it, [YOUR_FIRST_APP.md](YOUR_FIRST_APP.md) to

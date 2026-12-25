@@ -59,7 +59,7 @@
     <div class="cp-keybox">
       <b data-i18n="controlpanel.unlock.keyFile">Super User key file (inside this app's folder)</b>
       <div class="npp-row">
-        <code>_ops/SUPER_USER_KEY.txt</code><!-- i18n-ignore: a file path, relative to the app -->
+        <code>secrets/SUPER_USER_KEY.txt</code><!-- i18n-ignore: a file path, relative to the app -->
       </div>
     </div>
     <form id="unlockForm" onsubmit="return false;">

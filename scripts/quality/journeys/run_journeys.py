@@ -206,7 +206,7 @@ class Suite:
         old_password = "Old-reset-pass-1"
         before = len(self.mails())
         status, _, body = self.call("POST", "/api/auth/create-user", {
-            "username": username, "displayName": "Reset Person", "password": old_password, "email": address},
+            "username": username, "displayName": "Reset Person", "password": old_password, "email": address, "roleName": "ADMIN"},
             token=admin_token)
         self.check("admin creates a user with an e-mail", status in (200, 201), f"{status} {body}")
         status, _, body = self.call("POST", "/api/auth/password-reset/request", {"username": username})
@@ -249,7 +249,7 @@ class Suite:
         username = f"change-{uuid.uuid4().hex[:6]}"
         old, new = "Change-old-pass-1", "Change-new-pass-2"
         self.call("POST", "/api/auth/create-user", {"username": username, "displayName": "Changer",
-                                                    "password": old}, token=admin_token)
+                                                    "password": old, "roleName": "ADMIN"}, token=admin_token)
         _, token, _, _ = self.login(username, old)
         status, _, _ = self.call("POST", "/api/auth/change-password",
                                  {"oldPassword": "wrong-old-password", "newPassword": new}, token=token)
@@ -291,7 +291,7 @@ class Suite:
         username = f"out-{uuid.uuid4().hex[:6]}"
         password = "Signout-pass-1"
         self.call("POST", "/api/auth/create-user", {"username": username, "displayName": "Signer Out",
-                                                    "password": password}, token=admin_token)
+                                                    "password": password, "roleName": "ADMIN"}, token=admin_token)
         status, token, cookie, cookie_header = self.login(username, password)
         self.check("sign-in sets the session cookie", status == 200 and bool(cookie), f"{status} {cookie_header!r}")
         status, _, _ = self.call("GET", "/api/auth/me", cookie=cookie)
@@ -310,7 +310,7 @@ class Suite:
         username = f"dev-{uuid.uuid4().hex[:6]}"
         password = "Sessions-pass-1"
         self.call("POST", "/api/auth/create-user", {"username": username, "displayName": "Many Devices",
-                                                    "password": password}, token=admin_token)
+                                                    "password": password, "roleName": "ADMIN"}, token=admin_token)
         _, laptop, _, _ = self.login(username, password, user_agent="journeys-laptop/1")
         _, phone, _, _ = self.login(username, password, user_agent="journeys-phone/1")
         _, tablet, _, _ = self.login(username, password, user_agent="journeys-tablet/1")

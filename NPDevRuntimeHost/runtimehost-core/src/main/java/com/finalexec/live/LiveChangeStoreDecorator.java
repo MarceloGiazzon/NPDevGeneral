@@ -82,6 +82,12 @@ public final class LiveChangeStoreDecorator implements ConceptStore {
         return delegate.findDeletedById(tenantId, conceptName, id);
     }
 
+    @Override
+    public java.util.List<ConceptRecord> findDeletedWith(String tenantId, String parentConceptName, String parentId,
+            String conceptName, String fieldName, Object value) {
+        return delegate.findDeletedWith(tenantId, parentConceptName, parentId, conceptName, fieldName, value);
+    }
+
     /** npdev-store-listdeleted: forwards the Trash read (the default is empty). */
     @Override
     public ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) {

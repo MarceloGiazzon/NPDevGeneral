@@ -14,8 +14,10 @@ import com.npdev.kernel.concepts.ConceptRecord;
 import com.npdev.kernel.concepts.ConceptStoreOptimisticLockException;
 import com.npdev.kernel.concepts.ConceptStoreUniqueViolationException;
 import com.npdev.kernel.concepts.ReferentialIntegrityException;
+import com.npdev.kernel.concepts.SoftDeletion;
 import com.npdev.kernel.ports.ConceptStore;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -24,6 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -31,14 +34,14 @@ import java.util.function.Supplier;
 public final class InMemoryConceptStore implements ConceptStore {
     private final Map<String, ConceptRecord> records = new LinkedHashMap<>();
     // Soft delete (concepts declaring softDelete: true): a deleted row stays in `records` but its key
-    // is listed here, and every read below treats a listed key as absent -- exactly what the JDBC
-    // store's deletedAt column does -- so restore() can bring it back. Guarded by `this`.
-    private final Set<String> softDeletedKeys = new LinkedHashSet<>();
+    // is listed here with its deletion mark, and every read below treats a listed key as absent -- exactly
+    // what the JDBC store's deletedAt column does -- so restore() can bring it back. Guarded by `this`.
+    private final Map<String, Instant> softDeleted = new LinkedHashMap<>();
     // REG-267: per-thread undo journal, non-null only while that thread is inside runAtomically.
     private final ThreadLocal<List<Undo>> journal = new ThreadLocal<>();
 
     /** Before-image of one key, enough to put the store back exactly as it was. */
-    private record Undo(String key, ConceptRecord previous, boolean wasSoftDeleted) {
+    private record Undo(String key, ConceptRecord previous, Instant deletedAt) {
     }
     // REG-208 (B28 lift): volatile, not final -- setModel lets a RuntimeHost-level reload listener
     // (ModelHolder lives in a module this class must not depend on) point this store at a newly
@@ -75,7 +78,7 @@ public final class InMemoryConceptStore implements ConceptStore {
 
     /** The row under {@code key}, or null when absent or soft-deleted. */
     private ConceptRecord live(String key) {
-        return softDeletedKeys.contains(key) ? null : records.get(key);
+        return softDeleted.containsKey(key) ? null : records.get(key);
     }
 
     @Override
@@ -83,7 +86,7 @@ public final class InMemoryConceptStore implements ConceptStore {
         String prefix = keyPrefix(tenantId, conceptName);
         List<ConceptRecord> out = new ArrayList<>();
         for (Map.Entry<String, ConceptRecord> entry : records.entrySet()) {
-            if (entry.getKey().startsWith(prefix) && !softDeletedKeys.contains(entry.getKey())) {
+            if (entry.getKey().startsWith(prefix) && !softDeleted.containsKey(entry.getKey())) {
                 out.add(entry.getValue());
             }
         }
@@ -249,7 +252,7 @@ public final class InMemoryConceptStore implements ConceptStore {
         enforceUniqueIndexes(toStore, key);
         remember(key);
         records.put(key, toStore);
-        softDeletedKeys.remove(key);
+        softDeleted.remove(key);
         return toStore;
     }
 
@@ -289,7 +292,7 @@ public final class InMemoryConceptStore implements ConceptStore {
             String prefix = keyPrefix(candidate.tenantId(), candidate.conceptName());
             for (Map.Entry<String, ConceptRecord> entry : records.entrySet()) {
                 if (!entry.getKey().startsWith(prefix) || entry.getKey().equals(candidateKey)
-                        || softDeletedKeys.contains(entry.getKey())) {
+                        || softDeleted.containsKey(entry.getKey())) {
                     continue;
                 }
                 boolean allMatch = true;
@@ -342,7 +345,7 @@ public final class InMemoryConceptStore implements ConceptStore {
     private void remember(String key) {
         List<Undo> active = journal.get();
         if (active != null) {
-            active.add(new Undo(key, records.get(key), softDeletedKeys.contains(key)));
+            active.add(new Undo(key, records.get(key), softDeleted.get(key)));
         }
     }
 
@@ -371,10 +374,10 @@ public final class InMemoryConceptStore implements ConceptStore {
                     } else {
                         records.put(undo.key(), undo.previous());
                     }
-                    if (undo.wasSoftDeleted()) {
-                        softDeletedKeys.add(undo.key());
+                    if (undo.deletedAt() != null) {
+                        softDeleted.put(undo.key(), undo.deletedAt());
                     } else {
-                        softDeletedKeys.remove(undo.key());
+                        softDeleted.remove(undo.key());
                     }
                 }
             }
@@ -387,15 +390,15 @@ public final class InMemoryConceptStore implements ConceptStore {
     @Override
     public synchronized Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) { // REG-365 (npdev-store-finddeleted): the twin of restore()
         String key = key(tenantId, conceptName, id);
-        return softDeletedKeys.contains(key) ? Optional.ofNullable(records.get(key)) : Optional.empty();
+        return softDeleted.containsKey(key) ? Optional.ofNullable(records.get(key)) : Optional.empty();
     }
 
     @Override
     public synchronized ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) { // npdev-store-listdeleted
         String prefix = keyPrefix(tenantId, conceptName);
         List<ConceptRecord> deleted = new ArrayList<>();
-        // softDeletedKeys keeps insertion order, i.e. deletion order: walk it and reverse for newest first.
-        for (String key : softDeletedKeys) {
+        // softDeleted keeps insertion order, i.e. deletion order: walk it and reverse for newest first.
+        for (String key : softDeleted.keySet()) {
             ConceptRecord record = key.startsWith(prefix) ? records.get(key) : null;
             if (record != null) {
                 deleted.add(record);
@@ -409,21 +412,46 @@ public final class InMemoryConceptStore implements ConceptStore {
     }
 
     @Override
+    public synchronized List<ConceptRecord> findDeletedWith(String tenantId, String parentConceptName, String parentId,
+            String conceptName, String fieldName, Object value) {
+        Instant mark = softDeleted.get(key(tenantId, parentConceptName, parentId));
+        if (mark == null) {
+            return List.of();
+        }
+        String prefix = keyPrefix(tenantId, conceptName);
+        List<ConceptRecord> together = new ArrayList<>();
+        softDeleted.forEach((key, deletedAt) -> {
+            ConceptRecord record = key.startsWith(prefix) && mark.equals(deletedAt) ? records.get(key) : null;
+            if (record != null && Objects.equals(String.valueOf(valueOf(record.data(), fieldName)), String.valueOf(value))) {
+                together.add(record);
+            }
+        });
+        return together;
+    }
+
+    @Override
     public synchronized boolean restore(String tenantId, String conceptName, String id) {
+        if (SoftDeletion.governs(model, conceptName)) {
+            return SoftDeletion.restore(this, model, tenantId, conceptName, id);
+        }
         String key = key(tenantId, conceptName, id);
-        if (!softDeletedKeys.contains(key) || !records.containsKey(key)) {
+        if (!softDeleted.containsKey(key) || !records.containsKey(key)) {
             return false;
         }
         // The restored row becomes live again, so it must not collide with a row that took its unique
         // value while it was deleted.
         enforceUniqueIndexes(records.get(key), key);
         remember(key);
-        softDeletedKeys.remove(key);
+        softDeleted.remove(key);
         return true;
     }
 
     @Override
     public synchronized void deleteById(String tenantId, String conceptName, String id, Long expectedRowVersion) {
+        if (SoftDeletion.governs(model, conceptName)) {
+            SoftDeletion.delete(this, model, tenantId, conceptName, id, expectedRowVersion);
+            return;
+        }
         // REG-210: compare-and-swap on the delete -- the version is checked BEFORE any side effect
         // (referential-integrity cascades in the 3-arg form below), so a CAS loser never triggers a
         // cascade on a row it did not actually delete.
@@ -439,20 +467,30 @@ public final class InMemoryConceptStore implements ConceptStore {
 
     @Override
     public synchronized void deleteById(String tenantId, String conceptName, String id) {
-        if (model != null) {
+        if (SoftDeletion.governs(model, conceptName)) {
+            SoftDeletion.delete(this, model, tenantId, conceptName, id, null);
+            return;
+        }
+        remove(tenantId, conceptName, id);
+    }
+
+    private void remove(String tenantId, String conceptName, String id) {
+        boolean softDelete = isSoftDelete(conceptName);
+        // Inside a SoftDeletion operation the references of a soft delete are already taken care of.
+        if (model != null && !(softDelete && SoftDeletion.running())) {
             enforceReferentialIntegrity(tenantId, conceptName, id);
         }
         String key = key(tenantId, conceptName, id);
-        if (isSoftDelete(conceptName)) {
+        if (softDelete) {
             if (live(key) != null) {
                 remember(key);
-                softDeletedKeys.add(key);
+                softDeleted.put(key, SoftDeletion.mark());
             }
             return;
         }
         remember(key);
         records.remove(key);
-        softDeletedKeys.remove(key);
+        softDeleted.remove(key);
     }
 
     /**
@@ -476,7 +514,7 @@ public final class InMemoryConceptStore implements ConceptStore {
                 switch (onDelete) {
                     case "cascade" -> {
                         for (ConceptRecord row : referencingRows) {
-                            deleteById(tenantId, referencingConcept.getName(), row.id());
+                            remove(tenantId, referencingConcept.getName(), row.id());
                         }
                     }
                     case "nullify" -> {

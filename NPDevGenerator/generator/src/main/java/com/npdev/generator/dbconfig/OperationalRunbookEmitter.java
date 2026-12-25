@@ -2325,15 +2325,12 @@ if ($ok) {
   Write-Host 'App did not report healthy in time; check logs.' -ForegroundColor Yellow
 }
 
-# On a first-ever boot, SuperUserBootstrapper writes the one-time Super User key to
-# SUPER_USER_KEY.txt in the app's own working directory (it doesn't know about _ops). Relocate it
-# here so there's exactly ONE fixed, documented place to look.
-$keyFileSource = Join-Path $appRoot 'SUPER_USER_KEY.txt'
-if (Test-Path -LiteralPath $keyFileSource) {
-  $keyFileDest = Join-Path $PSScriptRoot 'SUPER_USER_KEY.txt'
-  Move-Item -LiteralPath $keyFileSource -Destination $keyFileDest -Force
+# SuperUserBootstrapper writes the Super User key to secrets/SUPER_USER_KEY.txt on first boot. It stays
+# there: a rebuild keeps secrets/ and wipes _ops/, and the database holds only the key's hash.
+$keyFile = Join-Path $appRoot 'secrets\\SUPER_USER_KEY.txt'
+if (Test-Path -LiteralPath $keyFile) {
   Write-Host ''
-  Write-Host "First boot: your Super User key is saved at $keyFileDest" -ForegroundColor Green
+  Write-Host "Your Super User key is in $keyFile" -ForegroundColor Green
   Write-Host 'Open that file and paste its contents into control-panel.html to unlock it.' -ForegroundColor Green
 }
 exit 0
@@ -2434,12 +2431,10 @@ else
   echo "App did not report healthy in time; check logs."
 fi
 
-KEY_FILE_SOURCE="$APP_ROOT/SUPER_USER_KEY.txt"
-if [ -f "$KEY_FILE_SOURCE" ]; then
-  KEY_FILE_DEST="$SCRIPT_DIR/SUPER_USER_KEY.txt"
-  mv -f "$KEY_FILE_SOURCE" "$KEY_FILE_DEST"
+KEY_FILE="$APP_ROOT/secrets/SUPER_USER_KEY.txt"
+if [ -f "$KEY_FILE" ]; then
   echo ""
-  echo "First boot: your Super User key is saved at $KEY_FILE_DEST"
+  echo "Your Super User key is in $KEY_FILE"
   echo "Open that file and paste its contents into control-panel.html to unlock it."
 fi
 exit 0

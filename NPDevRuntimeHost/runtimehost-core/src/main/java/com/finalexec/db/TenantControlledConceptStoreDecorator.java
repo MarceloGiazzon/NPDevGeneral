@@ -95,6 +95,12 @@ public final class TenantControlledConceptStoreDecorator implements ConceptStore
         return effectiveStore(tenantId).findDeletedById(tenantId, conceptName, id);
     }
 
+    @Override
+    public java.util.List<ConceptRecord> findDeletedWith(String tenantId, String parentConceptName, String parentId,
+            String conceptName, String fieldName, Object value) {
+        return effectiveStore(tenantId).findDeletedWith(tenantId, parentConceptName, parentId, conceptName, fieldName, value);
+    }
+
     /** npdev-store-listdeleted: forwards the Trash read to the resolved delegate (the default is empty). */
     @Override
     public ConceptListSlice<ConceptRecord> findDeletedCapped(String tenantId, String conceptName, int maxRows) {

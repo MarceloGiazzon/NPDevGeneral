@@ -4,6 +4,7 @@ import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.concepts.AuthoredWrites;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptPage;
 import com.npdev.kernel.concepts.ConceptQuery;
@@ -160,7 +161,9 @@ final class DataImportEngine {
                         data.put(definition.runField(), run.id());
                     }
                     if (preview == null) {
-                        ConceptRecord saved = gateway.save(new ConceptWriteRequest(concept.getName(), id, null, data), context);
+                        // an import carries the record's history: it may name any declared lifecycle state
+                        ConceptRecord saved = AuthoredWrites.run(() -> gateway.save(
+                                new ConceptWriteRequest(concept.getName(), id, null, data), context));
                         if (key != null) {
                             existing.put(key, saved);
                         }

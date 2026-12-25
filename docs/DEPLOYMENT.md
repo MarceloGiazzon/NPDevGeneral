@@ -79,7 +79,7 @@ If you move a directory by setting (`npdev.filestore.root`, `npdev.imports.dir`,
 
 `SuperUserBootstrapper` auto-issues a credential on first boot (if none is active) and writes the
 raw key to `SUPER_USER_KEY.txt` in the directory named by `npdev.superuser.key-file-dir` (default:
-the working directory). The generated compose file sets `NPDEV_SUPERUSER_KEYFILEDIR=/app/secrets`
+the app's `secrets` folder). The generated compose file sets `NPDEV_SUPERUSER_KEYFILEDIR=/app/secrets`
 and bind-mounts `./secrets` there, so the key is `/app/secrets/SUPER_USER_KEY.txt` in the
 container and `./secrets/SUPER_USER_KEY.txt` on the host (it survives container recreation).
 Retrieve it with:

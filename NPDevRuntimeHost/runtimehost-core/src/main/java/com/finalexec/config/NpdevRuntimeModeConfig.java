@@ -287,13 +287,17 @@ public class NpdevRuntimeModeConfig {
 
     @Bean
     @ConditionalOnProperty(name = "npdev.storage.mode", havingValue = "jdbc")
-    public ConceptStore jdbcConceptStore(DataSource dataSource, ModelHolder modelHolder, com.finalexec.live.LiveChangeHub liveChangeHub) {
+    public ConceptStore jdbcConceptStore(DataSource dataSource, ModelHolder modelHolder, com.finalexec.live.LiveChangeHub liveChangeHub,
+            ObjectProvider<org.springframework.transaction.PlatformTransactionManager> transactionManager) {
         // P8 prelude: every ConceptStore write funnels through here, so concept rollups[] are
         // maintained once for CRUD, flows, aggregate commits and agent writes alike.
         // FORM P5-T5: the live decorator sits INSIDE the rollup one so a rollup's parent write is announced too.
+        // The transaction is what lets a parent's rule undo the child write that would break it.
+        var manager = transactionManager.getIfAvailable();
         return new com.finalexec.db.RollupConceptStoreDecorator(
                 new com.finalexec.live.LiveChangeStoreDecorator(new JdbcBusinessConceptStore(dataSource, modelHolder), liveChangeHub),
-                modelHolder::get);
+                modelHolder::get,
+                manager == null ? com.npdev.kernel.ports.TransactionRunner.none() : new SpringTransactionRunner(manager));
     }
 
     @Bean

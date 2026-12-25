@@ -168,14 +168,13 @@ function Get-NpdevLiveApiKey([string]$AppRoot) {
 }
 
 # Changing a tenant and issuing credentials for another tenant are platform operations: they need the
-# Super User key (header X-Super-User-Key), not the app's ADMIN API key. _ops launchers move the file
-# to _ops (where `monitor probe` looks); a raw bootRun leaves it in the app folder.
+# Super User key (header X-Super-User-Key), not the app's ADMIN API key. The app writes it under its
+# secrets folder, which `monitor probe` also reports.
 function Get-NpdevLiveSuperUserKey([string]$AppRoot) {
     $repoRoot = Normalize-AbsolutePath (Join-Path $PSScriptRoot "..\..")
     $cli = Join-Path $repoRoot "NPDevCli\npdev_cli.py"
     $json = & $(if (Get-Command python -ErrorAction SilentlyContinue) { "python" } else { "python3" }) $cli monitor probe --app-dir $AppRoot --json 2>&1
-    # The app folder first: _ops launchers MOVE the file away, so one still there is from a newer raw boot.
-    $candidates = @(Join-Path $AppRoot "SUPER_USER_KEY.txt")
+    $candidates = @(Join-Path $AppRoot "secrets\SUPER_USER_KEY.txt")
     if ($LASTEXITCODE -eq 0) {
         $probed = [string]($json | ConvertFrom-Json).superUserKeyFile
         if (-not [string]::IsNullOrWhiteSpace($probed)) { $candidates += $probed }

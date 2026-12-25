@@ -134,4 +134,18 @@ class DefaultExecutionAuthorizationPolicyModelReloadTest {
         assertEquals(beforeReload, policy.canExecuteFlow(operator, "CreateUser"),
                 "a built-in role's permissions do not come from roles[] and must not shift on reload");
     }
+
+    @Test
+    void flowDefinitionsNeedReadFlowDefinitions() {
+        DefaultExecutionAuthorizationPolicy policy = new DefaultExecutionAuthorizationPolicy(
+                new DefaultTenantIsolationPolicy(),
+                compiledModelWithRoles(new CompiledRole("RIDER", List.of("EXECUTE_FLOW")),
+                        new CompiledRole("PLANNER", List.of("READ_FLOW_DEFINITIONS"))));
+        ExecutionContext someone = ExecutionContext.of("tenant-a", "actor-a");
+
+        assertFalse(policy.canReadFlowDefinitions(someone.withRoles(Set.of("RIDER"))));
+        assertTrue(policy.canReadFlowDefinitions(someone.withRoles(Set.of("PLANNER"))));
+        assertTrue(policy.canReadFlowDefinitions(someone.withRoles(Set.of("ADMIN"))));
+        assertTrue(policy.canReadFlowDefinitions(someone.withRoles(Set.of("USER"))));
+    }
 }

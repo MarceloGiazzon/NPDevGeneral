@@ -126,6 +126,27 @@ sections:
       `payload`, and a flow with an event trigger creates a record from it (the event payload arrives as `$input`):
       `"flows":[{"name":"LogReturn","expose":"internal","runAs":"system","trigger":{"event":"LoanReturned"},"steps":[{"type":"map","select":{"loan":"$input.id"},"output":"row"},{"type":"createConcept","scope":"ReturnLog","input":"$row","output":"created"}]}]`.
 - level: 2
+  title: 'Rules: who, when, at most one'
+  body: |2
+
+    `roles[]` only says which operations a role has on a concept. Anything finer (verified shapes):
+
+    - **Who may change a status, or when:** `guard` on the transition (there is no `roles` key):
+      `{"from":"OPEN","to":"APPROVED","guard":"$user.roles.contains('Manager')"}`, or on the row: `"total <= 5000"`.
+      It is checked on a CHANGE of status only. A create a user types (form, REST) starts in the initial state: it
+      may name that state or none. `ADMIN`, seeds, imports, flows and procedures may create in any declared state.
+    - **Child rows frozen after submission:** on the child concept
+      `"access":{"write":"parentField('request','status') == 'Draft'"}` (add, change and delete are refused).
+    - **At most one OPEN row** (a tool already out; a cancelled booking frees its slot): there is no conditional
+      `unique`, so add a key that is equal on open rows only:
+      `{"name":"openKey","type":"string","derivedExpression":"coalesce(closedAt, 'open')"}` with
+      `{"type":"unique","fields":["tool","openKey"]}`; `closedAt` is set when the row closes.
+    - **An invariant sees only the row being saved:** no `$user` (say who with a `guard` or `access.write`), no
+      `count()` (count or total child rows in `rollups[]` and write the rule on that field: a child that would
+      break it is refused). The validator refuses an unknown function or field in a rule.
+    - **To try a role** on a local app: `secrets/api-key.env` holds
+      `NPDEV_AUTH_API_KEYS=k1=dev:ana:Manager;k2=dev:bob:Employee` (key=tenant:user:ROLE); restart, send `X-Api-Key`.
+- level: 2
   title: 'Use a published pack'
   body: |2
 

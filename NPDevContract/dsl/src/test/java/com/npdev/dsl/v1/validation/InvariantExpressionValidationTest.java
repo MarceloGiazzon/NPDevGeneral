@@ -53,15 +53,15 @@ class InvariantExpressionValidationTest {
     @Test
     void parenthesizedArithmeticInvariantPasses() throws Exception {
         List<String> errors = validate(modelWithInvariant("total == pos*cxPad + cxAvulsas"));
-        assertTrue(errors.stream().noneMatch(e -> e.contains("invariant expression")),
-                "unexpected invariant expression error, got: " + errors);
+        assertTrue(errors.stream().noneMatch(e -> e.contains("invariant inv1")),
+                "unexpected invariant error, got: " + errors);
     }
 
     @Test
     void negationAndParensPass() throws Exception {
         List<String> errors = validate(modelWithInvariant("(pos > 0 && cxPad != 0) || !(cxAvulsas > 0)"));
-        assertTrue(errors.stream().noneMatch(e -> e.contains("invariant expression")),
-                "unexpected invariant expression error, got: " + errors);
+        assertTrue(errors.stream().noneMatch(e -> e.contains("invariant inv1")),
+                "unexpected invariant error, got: " + errors);
     }
 
     @Test
@@ -70,8 +70,8 @@ class InvariantExpressionValidationTest {
         // syntax) and is boolean-shaped by construction (Call.looksBoolean() is permissive), so
         // this must still pass -- runtime evaluation stays CelInvariantEngine's job either way.
         List<String> errors = validate(modelWithInvariant("scope.exists(\\\"Other\\\", \\\"id\\\", pos)"));
-        assertTrue(errors.stream().noneMatch(e -> e.contains("invariant expression")),
-                "unexpected invariant expression error, got: " + errors);
+        assertTrue(errors.stream().noneMatch(e -> e.contains("invariant inv1")),
+                "unexpected invariant error, got: " + errors);
     }
 
     @Test

@@ -933,6 +933,8 @@ public final class GeneratedCrudRuntimeSupport {
                 + " JOIN " + SqlIdentifierSupport.tableName(shape.targetEntity()) + " t"
                 + " ON t." + SqlIdentifierSupport.columnName(shape.targetAnchorField()) + " = j." + shape.targetColumn()
                 + " WHERE " + SqlNamingSupport.asText("j." + shape.sourceColumn()) + " = ? AND t.tenant_id = ?"
+                // A soft-deleted member stays in the junction, hidden until it is restored.
+                + (shape.targetEntity().isSoftDelete() ? " AND t.deleted_at IS NULL" : "")
                 + " ORDER BY j." + shape.targetColumn();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -1132,6 +1134,87 @@ public final class GeneratedCrudRuntimeSupport {
             }
         }
         return () -> afterDelete.forEach(Runnable::run);
+    }
+
+    /**
+     * The many-to-many half of a soft delete's {@code onDelete}: a junction is not a concept, so the store's own rules
+     * ({@link com.npdev.kernel.concepts.SoftDeletion}) cannot see it. A restrict bond through which a LIVE record holds
+     * this one refuses, with nothing changed; cascade and nullify keep the membership, which stays hidden while this
+     * record is deleted and comes back with it. The generated service calls this before a soft delete.
+     */
+    public void beforeConceptSoftDelete(String conceptName, UUID id, ExecutionContext context) {
+        if (conceptName == null || id == null || modelSupplier.get() == null) {
+            return;
+        }
+        ExecutionContext caller = context != null ? context : resolveCurrentCrudContext();
+        String tenant = normalizeTenantForBondCheck(caller == null ? null : caller.tenantId());
+        for (CompiledConcept source : modelSupplier.get().getConcepts()) {
+            for (CompiledField field : source.getFields()) {
+                CompiledReferenceSemantics semantics = field == null ? null : field.getReferenceSemantics();
+                if (semantics == null || !semantics.isMultiple()) {
+                    continue;
+                }
+                String policy = semantics.getOnDelete() == null ? "" : semantics.getOnDelete().trim().toLowerCase(Locale.ROOT);
+                if (policy.equals("cascade") || policy.equals("nullify")) {
+                    continue;
+                }
+                BondRuntimeShape shape;
+                try {
+                    shape = requireBondRuntimeShape(source.getName(), field.getName());
+                } catch (IllegalArgumentException unresolvable) {
+                    continue;
+                }
+                if (!shape.targetEntity().getName().equalsIgnoreCase(conceptName) || shape.targetAnchorField() == null) {
+                    continue;
+                }
+                Object anchor = referenceLookupSupport.readFieldViaConceptGateway(
+                        shape.targetEntity(), id, shape.targetAnchorField().getName()).orElse(null);
+                if (anchor == null) {
+                    continue;
+                }
+                Object member = normalizeByDslType(shape.targetAnchorField().getDslType(), anchor);
+                boolean held = inMemoryBusinessData()
+                        ? inMemoryBondMemberships.sourcesHolding(tenant, shape.junctionTable(), member).stream()
+                                .anyMatch(sourceId -> referenceLookupSupport.existsByAnchorViaConceptGateway(
+                                        shape.sourceEntity(), shape.sourceIdField(), sourceId, caller, true))
+                        : liveSourceHolds(shape, member, tenant);
+                if (held) {
+                    throw new InvariantViolationException(List.of(new InvariantViolationDetail(
+                            "reference_integrity_failed",
+                            conceptName,
+                            "soft_delete_reference_constraint",
+                            null,
+                            "A referenced record does not exist or is restricted by a bond ("
+                                    + shape.sourceEntity().getName() + "." + shape.sourceField().getName() + ")",
+                            false
+                    )));
+                }
+            }
+        }
+    }
+
+    private boolean liveSourceHolds(BondRuntimeShape shape, Object member, String tenantId) {
+        if (dataSource == null) {
+            return false;
+        }
+        String sql = "SELECT 1 FROM " + shape.junctionTable() + " j"
+                + " JOIN " + SqlIdentifierSupport.tableName(shape.sourceEntity()) + " s"
+                + " ON s." + SqlIdentifierSupport.columnName(shape.sourceIdField()) + " = j." + shape.sourceColumn()
+                + " WHERE j." + shape.targetColumn() + " = ? AND s.tenant_id = ?"
+                + (shape.sourceEntity().isSoftDelete() ? " AND s.deleted_at IS NULL" : "");
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, bindable(member));
+            statement.setString(2, tenantId);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next();
+            }
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Failed reading bond members for "
+                    + shape.sourceEntity().getName() + "." + shape.sourceField().getName(), exception);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
     }
 
     /**
@@ -2475,6 +2558,7 @@ public final class GeneratedCrudRuntimeSupport {
                 platformKept.add(rollup.field());
             }
         }
+        Set<String> emptied = new HashSet<>();
         for (CompiledField field : entity.getFields()) {
             if (field == null || field.getName() == null || field.getName().isBlank()) {
                 continue;
@@ -2483,7 +2567,18 @@ public final class GeneratedCrudRuntimeSupport {
                 continue;
             }
             Object explicitValue = readObjectValue(explicitSource, field.getName());
-            if (explicitValue != null) {
+            if (!patchMode && explicitValue instanceof CharSequence asked && asked.toString().isBlank()
+                    && lifecycleInitialState(entity, field.getName()) != null) {
+                continue; // a create with a blank status names none: it starts in the initial state
+            }
+            if (explicitValue != null && isBlankForNonText(entity, field, explicitValue)) {
+                // A blank is "no value": an update empties the field, a create treats it as not sent. It is never
+                // handed on as the string "" (a number or a datetime cannot be read from it).
+                if (patchMode) {
+                    values.put(field.getName(), null);
+                    emptied.add(field.getName());
+                }
+            } else if (explicitValue != null) {
                 values.put(field.getName(), normalizeFieldValue(entity, field, explicitValue));
             } else if (!patchMode && readObjectValue(existingSource, field.getName()) == null && field.isId()) {
                 Object idValue = readObjectValue(explicitSource, field.getName());
@@ -2493,8 +2588,20 @@ public final class GeneratedCrudRuntimeSupport {
             }
         }
 
-        applySchemaValueBehaviors(entity, values, allocateSequences);
+        applySchemaValueBehaviors(entity, values, allocateSequences, emptied);
         return values;
+    }
+
+    /**
+     * A blank string for a field that does not hold text. A lifecycle status is left alone: emptied, it would be
+     * refilled with the initial state, a transition nobody asked for.
+     */
+    private static boolean isBlankForNonText(CompiledConcept entity, CompiledField field, Object value) {
+        if (!(value instanceof CharSequence text) || !text.toString().isBlank() || field.isId()) {
+            return false;
+        }
+        String type = normalizeType(field.getDslType());
+        return !"string".equals(type) && !"text".equals(type) && lifecycleInitialState(entity, field.getName()) == null;
     }
 
     /** The row's own tenantId when the payload carries one, else the caller's (sequence scope: tenant). */
@@ -2533,7 +2640,8 @@ public final class GeneratedCrudRuntimeSupport {
         return first;
     }
 
-    private void applySchemaValueBehaviors(CompiledConcept entity, Map<String, Object> values, boolean allocateSequences) {
+    private void applySchemaValueBehaviors(
+            CompiledConcept entity, Map<String, Object> values, boolean allocateSequences, Set<String> emptied) {
         if (entity == null || values == null) {
             return;
         }
@@ -2560,15 +2668,18 @@ public final class GeneratedCrudRuntimeSupport {
                 CompiledSchema schema = field.getSchema();
                 String fieldName = field.getName();
                 Object currentValue = readMapValue(values, fieldName);
+                // what the person emptied stays empty: a default must not put a value back (a required field is then
+                // refused)
+                boolean mayDefault = !emptied.contains(fieldName);
 
-                if (currentValue == null && schema.getDefaultValue() != null) {
+                if (mayDefault && currentValue == null && schema.getDefaultValue() != null) {
                     Object normalizedDefault = normalizeFieldValue(entity, field, cloneSchemaDefaultValue(schema.getDefaultValue()));
                     values.put(fieldName, normalizedDefault);
                     currentValue = normalizedDefault;
                     changed = true;
                 }
 
-                if (currentValue == null && schema.getDefaultExpression() != null && !schema.getDefaultExpression().isBlank()) {
+                if (mayDefault && currentValue == null && schema.getDefaultExpression() != null && !schema.getDefaultExpression().isBlank()) {
                     boolean sequenceDefault = NEXT_NUMBER_DEFAULT.matcher(schema.getDefaultExpression()).matches();
                     if (sequenceDefault && !allocateSequences) {
                         continue;

@@ -120,7 +120,7 @@ public class FileUploadController {
         this.crudSupport = crudSupport;
     }
 
-    @PostMapping("/{conceptName}/{fieldName}")
+    @PostMapping(value = "/{conceptName}/{fieldName}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> upload(
             HttpServletRequest request,
             @PathVariable String conceptName,

@@ -233,6 +233,37 @@ class FinalAppAssemblerTest {
     }
 
     /**
+     * An app built before the key lived in {@code secrets/} has it in its root (or in {@code _ops/}, after
+     * Start-App). The database keeps only its hash, so deleting the file loses the key for good.
+     */
+    @Test
+    void regenerationMovesAnOlderSuperUserKeyFileIntoSecretsBeforeCleaning() throws Exception {
+        Path workspace = Files.createTempDirectory("npdev-final-app-assembly-superuserkey-");
+        Path host = workspace.resolve("RuntimeHost");
+        Path artifact = workspace.resolve("ArtifactNP");
+        write(host.resolve("build.gradle.template"), "plugins { id 'java' }\n");
+        write(artifact.resolve("src/main/resources/npdev/compiled-model.json"),
+                "{\"namespace\":\"demo.sample\",\"version\":\"1.0\",\"dslVersion\":\"3.0.0\"}\n");
+        Path inRoot = workspace.resolve("in-root");
+        Path inOps = workspace.resolve("in-ops");
+        Path kept = workspace.resolve("kept");
+        write(inRoot.resolve("SUPER_USER_KEY.txt"), "key-in-root\n");
+        write(inOps.resolve("_ops/SUPER_USER_KEY.txt"), "key-in-ops\n");
+        write(kept.resolve("secrets/SUPER_USER_KEY.txt"), "current-key\n");
+        write(kept.resolve("SUPER_USER_KEY.txt"), "an-older-key\n");
+
+        for (Path finalApp : List.of(inRoot, inOps, kept)) {
+            new FinalAppAssembler().assemble(new FinalAppAssembler.Options(
+                    host, artifact, finalApp, null, "npdev-generated", "npdev-meta", true, 17, null));
+        }
+
+        assertEquals("key-in-root\n", Files.readString(inRoot.resolve("secrets/SUPER_USER_KEY.txt")));
+        assertEquals("key-in-ops\n", Files.readString(inOps.resolve("secrets/SUPER_USER_KEY.txt")));
+        assertEquals("current-key\n", Files.readString(kept.resolve("secrets/SUPER_USER_KEY.txt")),
+                "the key already in secrets/ is never overwritten by an older one");
+    }
+
+    /**
      * R10 (EXT-1, "custom-screen mount"): the migrated mount -- previously a hand-rolled
      * Copy-Item loop in Build-NpdevApp.ps1's now-retired step 4b, now
      * {@link FinalAppAssembler#mountWebAssets}, reached via {@code Options#webAssetsRoot()}. Proves

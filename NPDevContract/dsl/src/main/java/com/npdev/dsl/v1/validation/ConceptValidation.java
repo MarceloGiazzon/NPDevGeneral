@@ -61,8 +61,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.npdev.dsl.v1.validation.SemanticValidator.normalize;
@@ -118,13 +116,6 @@ final class ConceptValidation {
             Set.of("eventbus", "persistence", "invariantengine",
                     "persistencecapability", "messagingcapability", "emailcapability",
                     "fiscalcapability", "signaturecapability");
-
-    private static final Pattern FIELD_MATCHES_PATTERN =
-            Pattern.compile("^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\.matches\\s*\\(.*\\)\\s*$");
-    private static final Pattern FIELD_COMPARISON_PATTERN =
-            Pattern.compile("^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(==|!=|>=|<=|>|<)\\s*.+$");
-    private static final Pattern FIELD_UNIQUE_BY_PATTERN =
-            Pattern.compile("^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\.uniqueBy\\s*\\(\\s*[A-Za-z_][A-Za-z0-9_]*\\s*\\)\\s*$");
 
     static void validateConceptsAndFields(
             ModelAst effectiveModel,
@@ -301,7 +292,7 @@ final class ConceptValidation {
                     TypedExpressionValidation.validateFieldValueExpression(
                             e.getName(), f, "derivedExpression", f.getSchema().getDerivedExpression(), effective.fields(), errors);
                 }
-                validateFieldAccessRules(e.getName(), f, fieldNames, errors);
+                validateFieldAccessRules(e.getName(), f, effective.fields(), errors);
             }
             validateFieldValueBehaviorGraph(e.getName(), effective.fields(), fieldNames, errors);
             Set<String> invariantNames = new HashSet<>();
@@ -314,13 +305,15 @@ final class ConceptValidation {
                     }
                 }
 
-                // Fields referenced must exist. Dotted paths (cliente.tipo) check their
-                // root segment only — nested-field existence isn't modeled here.
-                for (String fn : referencedFields(inv)) {
-                    String rootSegment = fn.contains(".") ? fn.substring(0, fn.indexOf('.')) : fn;
-                    if (!fieldNames.contains(normalize(rootSegment))) {
-                        errors.add("Entity " + e.getName() + " invariant " + inv.getType()
-                                + ": references unknown field " + fn);
+                // Fields named by a declared invariant must exist. An expression's names are checked with its calls
+                // by RuleExpressionValidation, below.
+                if (!"expression".equalsIgnoreCase(inv.getType())) {
+                    for (String fn : inv.getFields()) {
+                        String rootSegment = fn.contains(".") ? fn.substring(0, fn.indexOf('.')) : fn;
+                        if (!fieldNames.contains(normalize(rootSegment))) {
+                            errors.add("Entity " + e.getName() + " invariant " + inv.getType()
+                                    + ": references unknown field " + fn);
+                        }
                     }
                 }
 
@@ -341,21 +334,20 @@ final class ConceptValidation {
                     String expression = inv.getExpression();
                     if (expression == null || expression.isBlank()) {
                         errors.add("Entity " + e.getName() + " invariant expression: expression must be non-blank");
-                    } else if (!supportsExpressionFormat(expression)) {
-                        errors.add("Entity " + e.getName()
-                                + " invariant expression: unsupported expression format: " + expression);
-                    } else {
-                        validateInvariantExpressionShape(e.getName(), expression, errors);
+                    } else if (RuleExpressionValidation.invariant(e.getName(), inv, effective.fields(), errors)) {
+                        String rule = inv.getName() == null || inv.getName().isBlank() ? "expression" : inv.getName().trim();
+                        validateInvariantExpressionShape(e.getName(), rule, expression, errors);
                         // REG-269: a date ordered against a non-date is refused, not silently true.
                         InvariantTemporalComparisonValidation.validate(
-                                e.getName(), expression, effective.fields(), errors);
+                                e.getName(), rule, expression, effective.fields(), errors);
                         // FORM P3-T2: the static type check of the same expression.
-                        TypedExpressionValidation.validateInvariant(e.getName(), expression, effective.fields(), errors);
+                        TypedExpressionValidation.validateInvariant(
+                                e.getName(), rule, expression, effective.fields(), errors);
                     }
                 }
             }
 
-            validateAccessRules(e.getName(), e.getAccess(), fieldNames, errors);
+            validateAccessRules(e.getName(), e.getAccess(), effective.fields(), errors);
             if (e.getAccess() != null) {
                 // FORM P3-T4: the static type check of the row rules (the context table's access.read/write).
                 TypedExpressionValidation.validateAccessRule(
@@ -837,51 +829,16 @@ final class ConceptValidation {
         }
     }
 
-    private static List<String> referencedFields(InvariantAst inv) {
-        if ("expression".equalsIgnoreCase(inv.getType())) {
-            List<String> fromInv = inv.getFields();
-            if (fromInv != null && !fromInv.isEmpty()) {
-                return fromInv;
-            }
-            String expression = inv.getExpression();
-            if (expression == null || expression.isBlank()) return List.of();
-
-            // LIFT-EXPR-P3: prefer the unified ComputedExpression grammar (covers parens/!/
-            // arithmetic/dotted paths, so compound expressions get real field checking instead
-            // of being silently skipped). Falls back to the legacy single-shape regexes for
-            // CEL-specific syntax ComputedExpression doesn't parse (matches/uniqueBy/etc).
-            try {
-                return List.copyOf(ComputedExpression.referencedFields(expression));
-            } catch (ComputedExpression.ExpressionException ignored) {
-                // fall through to legacy extraction
-            }
-
-            Matcher matchesMatcher = FIELD_MATCHES_PATTERN.matcher(expression);
-            if (matchesMatcher.matches()) return List.of(matchesMatcher.group(1));
-
-            Matcher comparisonMatcher = FIELD_COMPARISON_PATTERN.matcher(expression);
-            if (comparisonMatcher.matches()) return List.of(comparisonMatcher.group(1));
-
-            Matcher uniqueByMatcher = FIELD_UNIQUE_BY_PATTERN.matcher(expression);
-            if (uniqueByMatcher.matches()) return List.of(uniqueByMatcher.group(1));
-
-            return List.of();
-        }
-        return inv.getFields();
-    }
-
     /**
-     * LIFT-EXPR-P3: static boolean-shape check for the ComputedExpression-parseable subset of
-     * invariant expressions (comparisons/&&/||/!/parens/arithmetic). Expressions using
-     * CEL-specific syntax (regex .matches(), .uniqueBy(), .all()/.exists() quantifiers,
-     * conflicts()/scope.exists()) don't parse here and are left to runtime validation
-     * (CelInvariantEngine), which remains their source of truth.
+     * LIFT-EXPR-P3: static boolean-shape check for invariant expressions (comparisons/&&/||/!/parens/arithmetic).
+     * What a call returns is not known here; {@code RuleExpressionValidation} checks the calls themselves.
      */
-    private static void validateInvariantExpressionShape(String entityName, String expression, List<String> errors) {
+    private static void validateInvariantExpressionShape(String entityName, String rule, String expression,
+                                                         List<String> errors) {
         try {
             if (!ComputedExpression.isBooleanShaped(expression)) {
-                errors.add("Entity " + entityName
-                        + " invariant expression: expression must evaluate to a boolean: " + expression);
+                errors.add("Entity " + entityName + " invariant " + rule
+                        + ": expression must evaluate to a boolean: " + expression);
             }
         } catch (ComputedExpression.ExpressionException ignored) {
             // CEL-specific syntax; no static shape check available for it yet.
@@ -898,15 +855,15 @@ final class ConceptValidation {
     private static void validateAccessRules(
             String entityName,
             ConceptAccessAst access,
-            Set<String> fieldNames,
+            List<FieldAst> fields,
             List<String> errors
     ) {
         if (access == null) {
             return;
         }
-        validateAccessExpression(entityName, "read", access.getRead(), fieldNames, errors);
-        validateAccessExpression(entityName, "write", access.getWrite(), fieldNames, errors);
-        validateAccessExpression(entityName, "delete", access.getDelete(), fieldNames, errors);
+        validateAccessExpression(entityName, "read", access.getRead(), fields, errors);
+        validateAccessExpression(entityName, "write", access.getWrite(), fields, errors);
+        validateAccessExpression(entityName, "delete", access.getDelete(), fields, errors);
     }
 
     private static final Set<String> ROLLUP_FUNCTIONS = Set.of("count", "sum", "min", "max", "avg");
@@ -1130,7 +1087,7 @@ final class ConceptValidation {
     private static void validateFieldAccessRules(
             String entityName,
             FieldAst field,
-            Set<String> fieldNames,
+            List<FieldAst> fields,
             List<String> errors
     ) {
         FieldAccessAst access = field.getAccess();
@@ -1138,8 +1095,8 @@ final class ConceptValidation {
             return;
         }
         String fieldEntityLabel = entityName + " field '" + field.getName() + "'";
-        validateAccessExpression(fieldEntityLabel, "read", access.getRead(), fieldNames, errors);
-        validateAccessExpression(fieldEntityLabel, "write", access.getWrite(), fieldNames, errors);
+        validateAccessExpression(fieldEntityLabel, "read", access.getRead(), fields, errors);
+        validateAccessExpression(fieldEntityLabel, "write", access.getWrite(), fields, errors);
         ParentFieldValidation.refuseInFieldRule(fieldEntityLabel, access.getRead(), access.getWrite(), errors);
     }
 
@@ -1147,7 +1104,7 @@ final class ConceptValidation {
             String entityName,
             String label,
             String expression,
-            Set<String> fieldNames,
+            List<FieldAst> fields,
             List<String> errors
     ) {
         if (expression == null || expression.isBlank()) {
@@ -1164,7 +1121,12 @@ final class ConceptValidation {
             errors.add("Entity " + entityName + " access." + label
                     + ": expression must evaluate to a boolean: " + expression);
         }
-        for (String referenced : ComputedExpression.referencedFields(expression)) {
+        Set<String> declared = fields.stream().map(FieldAst::getName).collect(Collectors.toSet());
+        Set<String> fieldNames = declared.stream().map(SemanticValidator::normalize).collect(Collectors.toSet());
+        ComputedExpression.Usage usage = ComputedExpression.usage(expression);
+        RuleExpressionValidation.accessCalls("Entity " + entityName + " access." + label + ": ", usage, expression,
+                errors);
+        for (String referenced : usage.references()) {
             if (referenced.startsWith("$prop.")) {
                 // RC-A4 hard rule (Move 14 Phase C item C1): a securityRelevant OR ordinary property
                 // is runtime-mutable through the generated admin surface (RC-A5) -- an ordinary
@@ -1194,15 +1156,18 @@ final class ConceptValidation {
                 continue;
             }
             String rootSegment = referenced.contains(".") ? referenced.substring(0, referenced.indexOf('.')) : referenced;
-            if (!fieldNames.contains(normalize(rootSegment))) {
+            if (!declared.contains(rootSegment)) {
+                // The acting user's rules read a row by exact name, so another spelling would read as empty.
+                String spelled = declared.stream().filter(name -> name.equalsIgnoreCase(rootSegment)).findFirst()
+                        .orElse(null);
                 errors.add("Entity " + entityName + " access." + label
-                        + ": references unknown field " + referenced);
+                        + ": references unknown field " + referenced
+                        + (fieldNames.contains(normalize(rootSegment)) && spelled != null
+                        ? " -- suggestedFix: did you mean '" + spelled + "'? Field names in a rule are spelled exactly"
+                        + " as declared"
+                        : ""));
             }
         }
-    }
-
-    private static boolean supportsExpressionFormat(String expression) {
-        return expression != null && !expression.isBlank();
     }
 
     /** D-3 (owner 2026-11-21): a chain of {@code specializes} may be at most this many links long. */

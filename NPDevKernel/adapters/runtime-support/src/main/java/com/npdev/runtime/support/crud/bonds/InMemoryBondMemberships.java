@@ -90,6 +90,16 @@ public final class InMemoryBondMemberships {
         return false;
     }
 
+    /** The source records of this junction (in this tenant) that hold {@code target}, as their ids' text. */
+    public synchronized List<String> sourcesHolding(String tenant, String junctionTable, Object target) {
+        String prefix = prefix(tenant, junctionTable);
+        String member = String.valueOf(target);
+        return membersByKey.entrySet().stream()
+                .filter(entry -> entry.getKey().startsWith(prefix) && entry.getValue().containsKey(member))
+                .map(entry -> entry.getKey().substring(prefix.length()))
+                .toList();
+    }
+
     /** REG-373: the target row is gone under a cascade/nullify bond -- drop it from every set of this junction (in this tenant). */
     public synchronized void removeMemberEverywhere(String tenant, String junctionTable, Object target) {
         String prefix = prefix(tenant, junctionTable);

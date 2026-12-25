@@ -135,7 +135,8 @@ class FlowWriteRollupTest {
     @Test
     void jdbcFlowCreateUpdateAndDeleteKeepTheParentRollupAndAnnounceTheRow() throws Exception {
         DataSource dataSource = database();
-        ConceptStore store = new NpdevRuntimeModeConfig().jdbcConceptStore(dataSource, modelHolder, hub);
+        ConceptStore store = new NpdevRuntimeModeConfig().jdbcConceptStore(dataSource, modelHolder, hub,
+                new StaticListableBeanFactory().getBeanProvider(org.springframework.transaction.PlatformTransactionManager.class));
         PostgresPersistenceCapabilityAdapter flow = jdbcFlowAdapter(dataSource, store);
         product(store, mint, "Mint");
         product(store, sage, "Sage");
@@ -180,7 +181,8 @@ class FlowWriteRollupTest {
     @Test
     void jdbcFlowWriteOnTheParentCannotOverwriteItsRollup() throws Exception {
         DataSource dataSource = database();
-        ConceptStore store = new NpdevRuntimeModeConfig().jdbcConceptStore(dataSource, modelHolder, hub);
+        ConceptStore store = new NpdevRuntimeModeConfig().jdbcConceptStore(dataSource, modelHolder, hub,
+                new StaticListableBeanFactory().getBeanProvider(org.springframework.transaction.PlatformTransactionManager.class));
         PostgresPersistenceCapabilityAdapter flow = jdbcFlowAdapter(dataSource, store);
         product(store, mint, "Mint");
         flow.save("StockMovement", entity("product", mint, "quantity", 4));
@@ -194,7 +196,8 @@ class FlowWriteRollupTest {
     @Test
     void jdbcFlowDeleteOfASoftDeleteRowKeepsTheRow() throws Exception {
         DataSource dataSource = database();
-        ConceptStore store = new NpdevRuntimeModeConfig().jdbcConceptStore(dataSource, modelHolder, hub);
+        ConceptStore store = new NpdevRuntimeModeConfig().jdbcConceptStore(dataSource, modelHolder, hub,
+                new StaticListableBeanFactory().getBeanProvider(org.springframework.transaction.PlatformTransactionManager.class));
         PostgresPersistenceCapabilityAdapter flow = jdbcFlowAdapter(dataSource, store);
         product(store, mint, "Mint");
         String note = UUID.randomUUID().toString();

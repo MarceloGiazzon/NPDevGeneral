@@ -8,6 +8,7 @@ import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledSchema;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.concepts.AuthoredWrites;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptWriteRequest;
 import org.springframework.core.io.Resource;
@@ -245,7 +246,9 @@ public class SeedDataService {
                     // missing: User.id" even though id was already passed to ConceptWriteRequest.
                     Map<String, Object> dataWithId = new LinkedHashMap<>(data);
                     dataWithId.put("id", id);
-                    conceptGateway.save(new ConceptWriteRequest(record.concept(), id, null, dataWithId), context);
+                    // demo data shows records in the middle of their life: any declared lifecycle state
+                    AuthoredWrites.run(() -> conceptGateway.save(
+                            new ConceptWriteRequest(record.concept(), id, null, dataWithId), context));
                     createdCounts.merge(record.concept(), 1, Integer::sum);
                     idsByConcept.computeIfAbsent(record.concept(), key -> new ArrayList<>()).add(id);
                     if (record.alias() != null) {

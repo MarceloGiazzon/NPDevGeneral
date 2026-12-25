@@ -33,10 +33,11 @@ final class TypedExpressionValidation {
         };
     }
 
-    static void validateInvariant(String entityName, String expression, List<FieldAst> fields, List<String> errors) {
+    static void validateInvariant(String entityName, String name, String expression, List<FieldAst> fields,
+                                  List<String> errors) {
         for (String problem : ExpressionTypeChecker.check(expression, scopeOf(fields),
                 ExpressionTypeChecker.Expected.BOOLEAN, false)) {
-            errors.add("Entity " + entityName + " invariant expression: " + problem
+            errors.add("Entity " + entityName + " invariant " + name + ": " + problem
                     + " -- suggestedFix: use operands of the right type, or convert with addDays/daysBetween/round");
         }
     }

@@ -1,6 +1,7 @@
 package com.npdev.kernel.concepts;
 
 import com.npdev.dsl.v1.expr.ComputedExpression;
+import com.npdev.dsl.v1.expr.StdlibFunctions;
 import com.npdev.dsl.v1.expr.UserReferences;
 import com.npdev.kernel.ExecutionContext;
 
@@ -51,9 +52,20 @@ public final class UserScopedExpressions {
                     }
             ));
 
+    /**
+     * A guard or access rule the validator accepts is evaluated, not denied: the standard library beside
+     * {@link #FUNCTIONS}, whose {@code contains} stays (it reads role names without regard to case).
+     */
+    private static final ComputedExpression.FunctionRegistry STDLIB = StdlibFunctions.registry();
+
+    private static final ComputedExpression.FunctionRegistry ALL = name -> {
+        ComputedExpression.ExprFunction own = FUNCTIONS.lookup(name);
+        return own != null ? own : STDLIB.lookup(name);
+    };
+
     private static ComputedExpression.FunctionRegistry registryFor(ParentFields parents) {
         if (parents == null) {
-            return FUNCTIONS;
+            return ALL;
         }
         ComputedExpression.ExprFunction parentField = (args, vars) -> {
             if (args.size() != 2) {
@@ -66,7 +78,7 @@ public final class UserScopedExpressions {
             }
             return parents.read(vars, reference, target);
         };
-        return name -> "parentField".equals(name) ? parentField : FUNCTIONS.lookup(name);
+        return name -> "parentField".equals(name) ? parentField : ALL.lookup(name);
     }
 
     /** True when {@code expression} names the acting user, i.e. needs this evaluator's scope. */

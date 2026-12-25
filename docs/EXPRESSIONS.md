@@ -37,7 +37,12 @@ There is one parser, one syntax error vocabulary, and one set of compile-time ch
 
 ## Built-in functions
 
-**Invariant expressions** (`CelInvariantEngine`) get these, each returning a boolean:
+**A rule is enforced or refused.** Validation reads every invariant, lifecycle `guard`, `access` rule and aggregate
+invariant at every position: a syntax error, a function that context does not have, a function used wrong, or a name
+that is not a field of the row (spelled exactly as declared) is an error. An invariant also has no `$user`: it sees only
+the row being saved, and runs for seeds, imports and flows too; say *who* with a transition `guard` or `access.write`.
+
+**Invariant expressions** (`CelInvariantEngine`) get the value functions below and these forms of their own:
 
 | Form | Meaning |
 |---|---|
@@ -48,8 +53,8 @@ There is one parser, one syntax error vocabulary, and one set of compile-time ch
 | `conflicts(resourceField, startsAtField, durationField[, excludeIdField])` (alias: `overlapsProvider`) | true if a scheduling conflict exists — almost always used negated: `!conflicts(...)`. Arguments are **field names of the row being saved**, not values: `resourceField` is the field naming the thing being booked (a provider, a room), `startsAtField` its start (an ISO date-time), `durationField` its length in **whole minutes** (a number), and the optional `excludeIdField` the row's own id so an update does not conflict with itself. |
 | `scope.exists("ConceptName", "fieldPath", valueOrPath)` | true if a matching record exists elsewhere in the tenant's data |
 
-**Value functions — the standard library** (default/derived expressions, and anything else handed
-`StdlibFunctions.registry()`; in the browser `npdev.expr.stdlib.functions`). The list lives in ONE file,
+**Value functions — the standard library** (default/derived expressions, invariants, guards, access rules, and
+anything else handed `StdlibFunctions.registry()`; in the browser `npdev.expr.stdlib.functions`). The list lives in ONE file,
 `NPDevContract/dsl/src/main/resources/expr/functions-stdlib.json`; the validator's allowed names, the Java
 implementation and the browser function table are all derived from it, and `functions-parity.json` replays one
 case table on both engines. Every function is total: a bad argument gives `null` (a predicate gives `false`),
@@ -216,9 +221,8 @@ string `length($x) > 0`.
 There used to be a separate `cap.<capability>.<operation>(args)` capability-invocation expression form
 (e.g. `cap.persistence.unique('User','email', email)`) that this unification did NOT touch. No evaluator for
 it exists any more: at runtime an unknown function call throws `unknown function`. `ComputedExpression`'s
-grammar still *parses* the dotted call shape (dotted function-call syntax is generic), and
-`Call.looksBoolean()` is deliberately permissive — an unrecognized function name at the top level of an
-invariant is assumed intentional rather than flagged as a shape error.
+grammar still *parses* the dotted call shape (dotted function-call syntax is generic), and validation
+refuses a call its context does not have (`RuleFunctions`).
 
 The concept gateway (`ConfiguredConceptGatewaySemanticPolicy`) no longer has a grammar of its own
 either: it evaluates invariants with `ComputedExpression` (ENG-7), so a rule such as

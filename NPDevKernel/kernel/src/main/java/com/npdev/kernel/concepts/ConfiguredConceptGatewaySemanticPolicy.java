@@ -463,6 +463,29 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         );
     }
 
+    @Override
+    public ConceptSemanticDecision validateCreateState(ConceptGatewayRequestContext request) {
+        ConceptDefinition concept = concept(request);
+        if (concept == null || concept.lifecycle() == null || !hasText(concept.lifecycle().statusField())) {
+            return ConceptSemanticDecision.allow(request.data());
+        }
+        String statusField = concept.lifecycle().statusField();
+        String initial = concept.lifecycle().initialState();
+        String asked = stringValue(request.data().get(statusField));
+        // A state the lifecycle does not declare is left to validateLifecycleTransition, which refuses it for everyone.
+        if (!hasText(asked) || !hasText(initial) || initial.equals(asked)
+                || !concept.lifecycle().states().isEmpty() && !concept.lifecycle().states().contains(asked)) {
+            return ConceptSemanticDecision.allow(request.data());
+        }
+        CompiledConcept compiled = compiledConceptsByName.get(normalizeKey(request.conceptName()));
+        return ConceptSemanticDecision.deny(
+                "CONCEPT_LIFECYCLE_CREATE_STATE_INVALID",
+                RuleRefusalText.createRefused(
+                        settings, compiled, statusField, initial, asked, request.executionContext().locale()),
+                Map.of("concept", request.conceptName(), "statusField", statusField, "state", asked, "initial", initial)
+        );
+    }
+
     /**
      * Why this status change may not happen, or null. A guard that names the acting user is not asked of the seeder
      * (it writes rows that are other people's); everything else is a fact about the row and holds for every writer.

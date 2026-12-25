@@ -188,6 +188,31 @@ class LiveConceptUiManifestSupportTest {
     }
 
     @Test
+    void aSensitiveFieldOfALiveConceptSaysSoAsTheGeneratedManifestDoes() throws Exception {
+        Path manifestFile = writeManifest(EXISTING_MANIFEST);
+        CompiledModel newModel = compile("""
+                { "namespace": "live.sensitive", "dslVersion": "3.0.0", "version": "1.0", "concepts": [
+                  { "name": "Thing", "fields": [ { "name": "id", "type": "uuid", "id": true, "required": true } ] },
+                  { "name": "Person", "fields": [
+                    { "name": "id", "type": "uuid", "id": true, "required": true },
+                    { "name": "name", "type": "string" },
+                    { "name": "taxId", "type": "string", "sensitive": true }
+                  ] }
+                ] }
+                """);
+
+        LiveConceptUiManifestSupport.Result result =
+                LiveConceptUiManifestSupport.refresh(manifestFile, newModel, List.of("Person"));
+
+        assertTrue(result.failed().isEmpty(), "" + result.failed());
+        List<Map<String, Object>> concepts = (List<Map<String, Object>>) (List<?>) readManifest(manifestFile).get("concepts");
+        Map<String, Object> person = concepts.stream().filter(c -> "Person".equals(c.get("conceptName"))).findFirst().orElseThrow();
+        List<Map<String, Object>> fields = (List<Map<String, Object>>) (List<?>) person.get("fields");
+        assertEquals(List.of("taxId"), fields.stream()
+                .filter(f -> Boolean.TRUE.equals(f.get("sensitive"))).map(f -> f.get("name")).toList(), "" + fields);
+    }
+
+    @Test
     void emptyProvisionedListIsANoOp() throws Exception {
         Path manifestFile = writeManifest(EXISTING_MANIFEST);
         CompiledModel newModel = compile("""

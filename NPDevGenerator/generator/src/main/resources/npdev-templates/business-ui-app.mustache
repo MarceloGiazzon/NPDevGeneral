@@ -1024,16 +1024,21 @@
   async function restoreFieldValue(concept, record, field, value) {
     const id = record[concept.idField];
     const payload = {};
-    payload[field.name] = value;
+    payload[field.name] = value === null ? "" : value; // an update reads null as "not sent": only "" empties
     if (record.version !== undefined && record.version !== null) { payload.version = record.version; }
+    let stale = false;
     try {
       await fetchJson(concept.endpointBase + "/" + encodeURIComponent(id), { method: "PUT", headers: headers(), body: JSON.stringify(payload) });
     } catch (error) {
       notify(friendlyServerMessage(error.payload, error.message, concept), true);
-      return;
+      // somebody else saved it meanwhile: the dialog is opened again with what the record holds now
+      stale = Boolean(error.payload && error.payload.code === "version_conflict");
+      if (!stale) { return; }
     }
     closeModal();
-    notify(platformString("app.history.restored", "{field} was put back to its earlier value.", { field: field.label || field.name }), false);
+    if (!stale) {
+      notify(platformString("app.history.restored", "{field} was put back to its earlier value.", { field: field.label || field.name }), false);
+    }
     await reloadAfterMutation(concept);
     await openRecordById(concept.conceptName, id); // the record again, with what it holds now
   }
@@ -1301,9 +1306,10 @@
     }
   }
 
-  async function loadPanel(concept) {
+  // keepRows: refresh after a cell was saved -- the rows stay on screen (no skeleton) until the fresh ones arrive.
+  async function loadPanel(concept, keepRows) {
     const panel = panelState(concept);
-    panel.loading = true;
+    panel.loading = !keepRows;
     // A new load starts clean: the previous failure (any of the branches below) must not outlive it.
     panel.loadError = null;
     panel.loadErrorStatus = null;
@@ -1457,7 +1463,8 @@
         } catch (error) {
           // No HTTP status = still offline: stop and keep the order for the next attempt.
           if (error.status === undefined) { break; }
-          off.queueUpdate(item.id, { status: "rejected", message: error.message });
+          const concept = (state.manifest.concepts || []).find(function (c) { return c.conceptName === item.concept; });
+          off.queueUpdate(item.id, { status: "rejected", message: friendlyServerMessage(error.payload, error.message, concept) });
         }
         touched[item.concept] = true;
       }
@@ -2855,6 +2862,8 @@
             td.classList.add("cell-primary");
             titleCellMarked = true;
           }
+          // Edit in place (views/cell-edit.js): a pencil where this person may change the field, or the open editor.
+          decorateCell(td, concept, record, field);
           tr.appendChild(td);
         });
         const td = document.createElement("td");
@@ -2882,7 +2891,7 @@
         tr.classList.add("clickable-row");
         tr.addEventListener("click", function (event) {
           const target = event.target;
-          if (target && target.closest && target.closest("button, a, input, label, select, textarea, .cell-uuid")) {
+          if (target && target.closest && target.closest("button, a, input, label, select, textarea, .cell-uuid, .cell-editing")) {
             return;
           }
           const selection = window.getSelection && window.getSelection();
@@ -2895,6 +2904,7 @@
       });
     }
     table.appendChild(tbody);
+    decorateTable(table, concept);
     return table;
   }
 
@@ -4324,11 +4334,12 @@
           ? platformString("app.form.titleEdit", "Edit {name}", { name: singularLabel(concept) })
           : platformString("app.form.titleNew", "New {name}", { name: singularLabel(concept) }), form,
         function () { return confirmIfDirty(form); });
-      return;
+      return form;
     }
     const panel = panelState(concept);
     panel.formMode = { mode: mode, record: record };
     render();
+    return panel.formElement;
   }
 
   // Builds the create/edit <form> DOM shared by both presentations. `onDone` is called after a
@@ -4363,6 +4374,8 @@
     const form = document.createElement("form");
     form.className = "record-form";
     form.dataset.mode = mode;
+    form._npdevEdited = {}; // the fields the person touched: only those can be emptied by a save (see submitForm)
+    form._npdevClicked = {};
 
     const fields = formFields(concept, mode);
     const groups = groupFieldsByTab(fields);
@@ -4442,8 +4455,10 @@
         const input = createInput(field, startsWith, record ? record[concept.idField] : null);
         // R7.1: editing a flagged field clears ONLY that field's own highlight, so fixing one
         // problem does not hide the ones the user has not addressed yet.
-        input.addEventListener("input", function () { clearFieldErrorsIn(wrapper); applyConditionals(concept, form, record); });
-        input.addEventListener("change", function () { clearFieldErrorsIn(wrapper); applyConditionals(concept, form, record); });
+        input.addEventListener("input", function () { form._npdevEdited[field.name] = true; clearFieldErrorsIn(wrapper); applyConditionals(concept, form, record); });
+        input.addEventListener("change", function () { form._npdevEdited[field.name] = true; clearFieldErrorsIn(wrapper); applyConditionals(concept, form, record); });
+        // a picker sets its value without an input event: a click says the person used it (see typedChanges)
+        input.addEventListener("click", function () { form._npdevClicked[field.name] = true; });
         label.appendChild(input);
         wrapper.appendChild(label);
         appendFieldHelp(wrapper, input, field);
@@ -4627,6 +4642,10 @@
   // allowed: NEW -> SHIPPED" names the field and the labels the list shows); any other sentence goes through the
   // server catalogue.
   function violationText(concept, code, path, detail) {
+    if (code === "version_conflict") {
+      return platformString("app.validation.versionConflict",
+        "Someone else changed this record since you opened it. Nothing was saved.");
+    }
     if (code === "unique_integrity_failed") {
       return uniqueViolationText(concept, path, detail);
     }
@@ -5034,11 +5053,89 @@
     return parts.length ? parts.join(" / ") : text(row[reference.targetIdField]);
   }
 
+  // What one control holds, as a save reads it (the edit form and the list's cell editor read it the same way). A
+  // datetime-local control holds the person's wall-clock text: it is saved as the UTC instant it names (an untouched
+  // control as the stored text itself), never as a zone-less string the server would read in its own zone.
+  function controlValue(control) {
+    return control.type === "checkbox" ? control.checked
+      : control.type === "datetime-local" ? text(datetimeLocalToInstant(control)).trim() : text(control.value).trim();
+  }
+
+  // The value as it goes into the request.
+  function typedValue(field, rawValue) {
+    // R5: "decimal" is deliberately excluded here -- parseFloat would round-trip an exact decimal value through a lossy
+    // JS double. The raw string is sent as-is; Jackson's BigDecimal deserializer accepts a JSON string number
+    // natively, so the server-side value stays exact.
+    const numericTypes = ["int", "integer", "long", "double", "float", "short", "byte", "number"];
+    if (rawValue === "" || numericTypes.indexOf(field.type) === -1) { return rawValue; }
+    const n = field.type === "int" || field.type === "integer" || field.type === "long" || field.type === "short" || field.type === "byte"
+      ? parseInt(rawValue, 10)
+      : parseFloat(rawValue);
+    return isNaN(n) ? rawValue : n;
+  }
+
+  // Somebody else saved this record while the form was open. Nothing was written and the form keeps what was typed;
+  // the button brings their values in underneath it.
+  function offerTheirChanges(concept, record, form, onDone) {
+    const earlier = form.querySelector(".form-conflict");
+    if (earlier) { earlier.remove(); }
+    const box = document.createElement("div");
+    box.className = "form-conflict";
+    box.setAttribute("role", "alert");
+    const words = document.createElement("p");
+    words.textContent = platformString("app.form.conflict",
+      "Someone else changed this record while you were editing. Nothing was saved, and what you typed is still here.");
+    box.appendChild(words);
+    box.appendChild(button(platformString("app.form.conflictLoad", "Load their changes and keep mine"),
+      "form-conflict-load", function () { loadTheirChanges(concept, record, form); }));
+    form.insertBefore(box, form.firstChild);
+  }
+
+  // What the person changed, as the record would hold it: a control they used whose value is no longer the one the
+  // form opened with. A value the screen filled in by itself (a label lookup) is not theirs.
+  function typedChanges(concept, form) {
+    const opened = new Map(JSON.parse(form._npdevBaseline || "[]"));
+    const now = new Map(JSON.parse(formSnapshot(form)));
+    const changes = {};
+    formFields(concept, "edit").forEach(function (field) {
+      const used = (form._npdevEdited && form._npdevEdited[field.name])
+        || (form._npdevClicked && form._npdevClicked[field.name]);
+      if (!used || !now.has(field.name) || now.get(field.name) === opened.get(field.name)) { return; }
+      const raw = controlValue(form.elements[field.name]);
+      if (field.type === "object" || field.type === "array" || field.type === "file") {
+        try { changes[field.name] = JSON.parse(raw); } catch (e) { /* half-typed: theirs stays */ }
+      } else {
+        changes[field.name] = raw === "" ? "" : typedValue(field, raw);
+      }
+    });
+    return changes;
+  }
+
+  async function loadTheirChanges(concept, record, form) {
+    let theirs;
+    try {
+      theirs = await fetchJson(concept.endpointBase + "/" + encodeURIComponent(record[concept.idField]),
+        { method: "GET", headers: headers() });
+    } catch (error) {
+      notify(friendlyServerMessage(error.payload, error.message, concept), true);
+      return;
+    }
+    const changes = typedChanges(concept, form);
+    const next = openForm(concept, "edit", Object.assign({}, theirs, changes));
+    next._npdevStored = theirs; // what "emptied" and the version are judged against
+    Object.keys(changes).forEach(function (name) { next._npdevEdited[name] = true; });
+    next._npdevTouched = true; // still unsaved: leaving asks first
+    next._npdevBaseline = "";
+    notify(platformString("app.form.conflictLoaded",
+      "Their changes are in and yours were kept. Check the form and save again."), false);
+  }
+
   async function submitForm(concept, mode, record, form, onDone) {
     if (form.dataset.inFlight === "1") {
       return;
     }
     const values = currentFormValues(concept, form, record);
+    const stored = form._npdevStored || record; // after "load their changes", what the server holds now
     const payload = {};
     const bondFieldsToSync = [];
     // R7.1: pre-submit misses used to bail on the FIRST one with a status line the user often
@@ -5090,29 +5187,27 @@
         }
         continue;
       }
-      // A datetime-local control holds the person's wall-clock text: it is saved as the UTC instant it names (an untouched
-      // control as the stored text itself), never as a zone-less string the server would read in its own zone.
-      const rawValue = control.type === "checkbox" ? control.checked
-        : control.type === "datetime-local" ? text(datetimeLocalToInstant(control)).trim() : text(control.value).trim();
+      // text the browser cannot read (half a date, letters in a number) reads as empty: never a value, never a clear
+      if (control.validity && control.validity.badInput) {
+        blocked.push({ field: field.name, message: platformString("app.validation.badInput", "{field} does not have a valid value.", { field: field.label || field.name }) });
+        continue;
+      }
+      const rawValue = controlValue(control);
       if (required && (rawValue === ""|| rawValue === null || rawValue === undefined)) {
         blocked.push({ field: field.name, message: platformString("app.validation.required", "{field} is required.", { field: field.label || field.name }) });
         continue;
       }
-      if (rawValue !== "" || field.required || control.type === "checkbox") {
-        // R5: "decimal" is deliberately excluded here -- parseFloat would round-trip an exact
-        // decimal value through a lossy JS double. The raw string falls through to the `else`
-        // branch below and is sent as-is; Jackson's BigDecimal deserializer accepts a JSON string
-        // number natively, so the server-side value stays exact.
-        const numericTypes = ["int", "integer", "long", "double", "float", "short", "byte", "number"];
-        if (rawValue !== "" && numericTypes.indexOf(field.type) !== -1) {
-          const n = field.type === "int" || field.type === "integer" || field.type === "long" || field.type === "short" || field.type === "byte"
-            ? parseInt(rawValue, 10)
-            : parseFloat(rawValue);
-          payload[field.name] = isNaN(n) ? rawValue : n;
-        } else {
-          payload[field.name] = rawValue;
-        }
+      // An update keeps the stored value of a field the request leaves out, so a field the person EMPTIED is sent as "".
+      // Only one they touched: a list of choices that never loaded also reads as empty and must not clear anything.
+      const emptied = mode === "edit" && rawValue === "" && stored && hasFormValue(stored[field.name])
+        && Boolean(form._npdevEdited && form._npdevEdited[field.name]);
+      if (rawValue !== "" || field.required || control.type === "checkbox" || emptied) {
+        payload[field.name] = typedValue(field, rawValue);
       }
+    }
+    // The version this form was filled from: a record somebody else saved meanwhile is refused, not overwritten.
+    if (mode === "edit" && stored && stored.version !== undefined && stored.version !== null) {
+      payload.version = stored.version;
     }
     clearFormRefusal();
     if (blocked.length) {
@@ -5141,6 +5236,10 @@
         body: JSON.stringify(payload)
       });
       const savedId = mode === "edit" ? id : (saved && saved[concept.idField]);
+      // if the form stays open (a relation below failed), its next save must not collide with this one
+      if (mode === "edit" && stored && saved && saved.version !== undefined && saved.version !== null) {
+        stored.version = saved.version;
+      }
       for (const sync of bondFieldsToSync) {
         const reference = sync.field.reference || {};
         if (!reference.bondEndpointBase || !reference.bondFieldName || !savedId) {
@@ -5158,7 +5257,7 @@
       // MOB-2: no HTTP status = the request never reached the server. A concept that opted in keeps the
       // write on this device instead of losing it; anything the server answered is shown as before.
       if (error.status === undefined && concept.offlineWrite
-          && queueOfflineWrite(concept, mode, id, record, payload, bondFieldsToSync.length > 0)) {
+          && queueOfflineWrite(concept, mode, id, stored, payload, bondFieldsToSync.length > 0)) {
         onDone();
         notify(platformString("app.offline.savedPending", "You are offline - saved on this device, pending sync."), false);
         render();
@@ -5167,7 +5266,11 @@
       // The form -- modal or inline -- stays exactly as the user left it: onDone() and
       // reloadAfterMutation() run only on the success path above, so nothing re-renders or rebuilds
       // it here, and applyFieldErrors touches no control's value. Everything typed is preserved.
-      applyFieldErrors(form, fieldViolations(error.payload, error.message, concept));
+      if (mode === "edit" && error.payload && error.payload.code === "version_conflict") {
+        offerTheirChanges(concept, record, form, onDone);
+      } else {
+        applyFieldErrors(form, fieldViolations(error.payload, error.message, concept));
+      }
       notify(friendlyServerMessage(error.payload, error.message, concept), true);
     } finally {
       delete form.dataset.inFlight;
@@ -5398,7 +5501,7 @@
     return item;
   }
 
-  async function reloadAfterMutation(concept) {
+  async function reloadAfterMutation(concept, keepRows) {
     invalidateReferenceLabelsForConcept(concept.conceptName);
     const conceptsToReload = {};
     conceptsToReload[concept.conceptName] = concept;
@@ -5408,7 +5511,7 @@
       }
     });
     await Promise.all(Object.keys(conceptsToReload).map(function (name) {
-      return loadPanel(conceptsToReload[name]);
+      return loadPanel(conceptsToReload[name], keepRows);
     }));
   }
 
@@ -6190,6 +6293,7 @@
   const { createInput, createReferenceCombobox, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fetchReferenceOptionRows, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, referenceOptionsTruncatedText, renderReadFailure, setStatus, state, text, whereExpression });
   const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, conceptAllows, createInput,csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
   const { homeEntry, homeHasDashboard, loadHomeTasks, renderHomeSection, resetDashboard } = NPDevViews.module("home", { HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, openRecordById, panelSectionRef, refreshHome, sectionId, state });
+  const { decorateCell, decorateTable } = NPDevViews.module("cellEdit", { button, canRestoreField, controlValue, createInput, fetchJson, friendlyServerMessage, headers, isFieldRequiredNow, loadPanel, notify, npIcon, openForm, panelState, queueOfflineWrite, recordDisplayLabel, registerOpenForm, reloadAfterMutation, render, renderFieldValue, typedValue });
   // CARVE-1 modules: end
   bootstrap().catch(function (error) {
     if (state.manifest) {

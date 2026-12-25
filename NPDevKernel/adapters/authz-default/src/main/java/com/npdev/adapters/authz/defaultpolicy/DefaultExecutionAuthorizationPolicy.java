@@ -160,6 +160,11 @@ public final class DefaultExecutionAuthorizationPolicy implements ExecutionAutho
     }
 
     @Override
+    public boolean canReadFlowDefinitions(ExecutionContext requester) {
+        return isRequesterAuthorized(requester) && hasPermission(requester, Permission.READ_FLOW_DEFINITIONS);
+    }
+
+    @Override
     public boolean canReadTrace(ExecutionContext requester, FlowTrace trace) {
         if (!isRequesterAuthorized(requester)
                 || !hasPermission(requester, Permission.READ_TRACES)
@@ -234,11 +239,17 @@ public final class DefaultExecutionAuthorizationPolicy implements ExecutionAutho
     @Override
     public boolean canReadExecution(ExecutionContext requester, FlowInstance instance) {
         if (!isRequesterAuthorized(requester)
-                || !hasPermission(requester, Permission.READ_EXECUTIONS)
-                || instance == null) {
+                || instance == null
+                || !tenantIsolationPolicy.sameTenant(requester.tenantId(), instance.tenantId())) {
             return false;
         }
-        return tenantIsolationPolicy.sameTenant(requester.tenantId(), instance.tenantId());
+        // The person who started a run follows it (the screen's progress notice reads it) without being able to
+        // read anyone else's; listing runs, traces and events still takes the permission.
+        return startedBy(instance, requester) || hasPermission(requester, Permission.READ_EXECUTIONS);
+    }
+
+    private static boolean startedBy(FlowInstance instance, ExecutionContext requester) {
+        return requester.hasActor() && requester.actorId().equals(instance.actorId());
     }
 
     @Override

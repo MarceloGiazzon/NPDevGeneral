@@ -447,6 +447,10 @@ public class {{entityName}}ServiceBase {
         // action drops/cascades the membership once the delete succeeded. A no-op on a JDBC engine.
         Runnable bondMembershipCleanup = runtimeSupport.beforeConceptDelete("{{conceptName}}", id, crudCtx);
 {{/softDelete}}
+{{#softDelete}}
+        // A many-to-many bond with onDelete restrict holds a soft delete too; the store sees every other reference.
+        runtimeSupport.beforeConceptSoftDelete("{{conceptName}}", id, crudCtx);
+{{/softDelete}}
 {{#kernelControlled}}
         enforceDeleteWithConceptGateway("{{conceptName}}", id);
 {{/kernelControlled}}

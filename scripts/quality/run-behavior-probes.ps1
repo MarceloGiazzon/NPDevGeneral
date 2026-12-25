@@ -348,8 +348,8 @@ try {
     if (-not [string]::IsNullOrWhiteSpace($Only)) { $probeArgs += @("--only", $Only) }
     $env:NPDEV_PROBE_API_KEY = $apiKey
     if ($LiveFieldVariant) {
-        # SuperUserBootstrapper writes SUPER_USER_KEY.txt into the app's working directory (bootRun's cwd).
-        $superKeyFile = Join-Path $appRoot "SUPER_USER_KEY.txt"
+        # SuperUserBootstrapper writes secrets/SUPER_USER_KEY.txt under the app's working directory (bootRun's cwd).
+        $superKeyFile = Join-Path $appRoot "secrets\SUPER_USER_KEY.txt"
         if (-not (Test-Path -LiteralPath $superKeyFile)) { throw "LiveFieldVariant: no $superKeyFile -- the app has no physical database / SUPERUSER key." }
         $env:NPDEV_PROBE_SUPER_USER_KEY = (Get-Content -Raw -LiteralPath $superKeyFile).Trim()
     }

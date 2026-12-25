@@ -68,6 +68,19 @@ class StartProfileDefaultTest {
         assertEquals("dev,step0,trial", planProfile(emitOps(tempDir, false, "dev,step0,trial")));
     }
 
+    /** A rebuild wipes _ops/ and keeps secrets/; only the key's hash is stored, so the file must stay in secrets/. */
+    @Test
+    void theStartScriptsLeaveTheSuperUserKeyInSecrets(@TempDir Path tempDir) throws Exception {
+        Path ops = emitOps(tempDir, false, null);
+        for (String[] launcher : new String[][] {
+                {"Start-App.ps1", "secrets\\SUPER_USER_KEY.txt", "Move-Item"},
+                {"start-app.sh", "secrets/SUPER_USER_KEY.txt", "mv -f \"$KEY_FILE"}}) {
+            String script = Files.readString(ops.resolve(launcher[0]));
+            assertTrue(script.contains(launcher[1]), launcher[0] + " does not say where the key is: " + script);
+            assertFalse(script.contains(launcher[2]), launcher[0] + " still moves the key: " + script);
+        }
+    }
+
     @Test
     void everyLauncherGivesTheNoticeBeforeItStartsJava(@TempDir Path tempDir) throws Exception {
         Path ops = emitOps(tempDir, false, null);

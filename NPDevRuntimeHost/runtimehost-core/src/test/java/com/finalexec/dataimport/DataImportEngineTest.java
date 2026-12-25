@@ -113,6 +113,7 @@ class DataImportEngineTest {
         assertEquals(5, first.created(), "de, que, ação, coração, não");
         assertEquals(1, first.updated(), "the second 'que' (a later step: batchSize 3) updates the first");
         assertEquals(0, first.rejected());
+        assertTrue(gateway.createdAsAuthored, "an import may name any declared lifecycle state");
 
         ConceptRecord acao = word("ação").orElseThrow();
         assertEquals("acao", acao.data().get("normalized"));
@@ -407,6 +408,8 @@ class DataImportEngineTest {
     static final class RecordingGateway implements ConceptGateway {
         private final ConceptGateway delegate;
         String refuseText;
+        /** True once a record was created by a write the application authors. */
+        boolean createdAsAuthored;
 
         RecordingGateway(ConceptGateway delegate) {
             this.delegate = delegate;
@@ -432,6 +435,7 @@ class DataImportEngineTest {
             if (refuseText != null && refuseText.equals(request.data().get("text"))) {
                 throw new IllegalStateException("Row is not writable for this user");
             }
+            createdAsAuthored |= com.npdev.kernel.concepts.AuthoredWrites.active();
             return delegate.save(request, context);
         }
 

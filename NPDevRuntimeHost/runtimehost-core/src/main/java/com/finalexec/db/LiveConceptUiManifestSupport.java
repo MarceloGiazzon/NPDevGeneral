@@ -378,6 +378,10 @@ public final class LiveConceptUiManifestSupport {
             node.put("columnName", SqlIdentifierSupport.toSnake(field.getName()));
             node.put("type", manifestType(field));
             node.put("required", field.isRequired());
+            // as the generated manifest (BusinessUiEmitter): the screen offers no in-cell editing of a secret
+            if (field.isSensitive()) {
+                node.put("sensitive", true);
+            }
             node.put("id", field.isId());
             node.put("readOnly", field.isId());
             node.put("sortable", isSortable(field));

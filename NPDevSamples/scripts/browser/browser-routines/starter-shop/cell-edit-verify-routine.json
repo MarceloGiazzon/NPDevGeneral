@@ -1,0 +1,64 @@
+{
+  "scenarioName": "shell-cell-edit-starter-shop-scenario",
+  "targetPath": "/npdev-business-ui/",
+  "options": { "headless": true, "screenshots": "always", "collectDomOnFailure": true, "viewport": { "width": 1400, "height": 900 } },
+  "steps": [
+    { "action": "goto", "url": "$targetUrl" },
+    { "action": "waitForSelector", "selector": "#apiKey", "state": "visible" },
+    { "action": "fill", "selector": "#apiKey", "valueFromCredential": "apiKey" },
+    { "action": "reload" },
+    { "action": "waitForTimeout", "timeoutMs": 2000 },
+    { "action": "evaluate", "name": "prepare", "script": "return (async () => { const headers = {'Content-Type': 'application/json', 'X-NPDev-Request': '1'}; const manifest = await (await fetch('./generated-ui-manifest.json')).json(); headers[manifest.auth && manifest.auth.headerName || 'X-Api-Key'] = localStorage.getItem('npdev.businessUi.apiKey'); const base = manifest.concepts.find(c => c.conceptName === 'Product').endpointBase; const page = await (await fetch(base + '?size=100', {headers})).json(); const have = (page.content || []).length; for (let i = have; i < 2; i++) { const r = await fetch(base, {method: 'POST', headers, body: JSON.stringify({name: 'Cell edit product ' + i + ' ' + Date.now(), category: 'Tea', price: '5'})}); if (!r.ok) { throw new Error('create failed ' + r.status); } } return have; })()", "label": "At least two products exist" },
+    { "action": "reload" },
+    { "action": "waitForTimeout", "timeoutMs": 2000 },
+    { "action": "evaluate", "name": "toProducts", "script": "(function(){location.hash = 'concept-Product'; return true;})()", "label": "Open the Product list" },
+    { "action": "waitForSelector", "selector": "#concept-Product tbody tr:first-child td[data-cell-field=\"price\"] .cell-edit-btn", "state": "attached" },
+
+    { "action": "assertCount", "selector": "#concept-Product td[data-cell-field=\"stockOnHand\"]", "operator": "=", "count": 0, "label": "A rollup is not editable in a cell" },
+
+    { "action": "click", "selector": "#concept-Product tbody tr:first-child td[data-cell-field=\"price\"] .cell-edit-btn", "label": "Edit the first product's price in place" },
+    { "action": "fill", "selector": "#concept-Product .cell-editor [name=\"price\"]", "value": "12.35" },
+    { "action": "press", "selector": "#concept-Product .cell-editor [name=\"price\"]", "key": "Enter", "label": "Enter saves" },
+    { "action": "waitForTimeout", "timeoutMs": 1500 },
+    { "action": "assertCount", "selector": "#concept-Product .cell-editor", "operator": "=", "count": 0 },
+    { "action": "assertTextContains", "selector": "#concept-Product tbody tr:first-child td[data-cell-field=\"price\"]", "text": "12.35" },
+
+    { "action": "click", "selector": "#concept-Product tbody tr:first-child td[data-cell-field=\"name\"] .cell-edit-btn" },
+    { "action": "evaluate", "name": "takenName", "script": "(function(){var input = document.querySelector('#concept-Product .cell-editor [name=\"name\"]'); var other = document.querySelector('#concept-Product tbody tr:nth-child(2) td[data-cell-field=\"name\"]'); input.value = other.textContent.trim(); input.dispatchEvent(new Event('input', {bubbles: true})); return input.value;})()", "label": "Type the name another product already has" },
+    { "action": "press", "selector": "#concept-Product .cell-editor [name=\"name\"]", "key": "Enter" },
+    { "action": "waitForSelector", "selector": "#concept-Product .cell-error", "state": "visible" },
+    { "action": "assertTextContains", "selector": "#concept-Product .cell-error", "text": "already has this", "label": "The refusal is said in the cell, in plain words" },
+    { "action": "screenshot", "name": "cell_refused" },
+    { "action": "press", "selector": "#concept-Product .cell-editor [name=\"name\"]", "key": "Escape", "label": "Escape cancels" },
+    { "action": "assertCount", "selector": "#concept-Product .cell-editor", "operator": "=", "count": 0 },
+
+    { "action": "click", "selector": "#concept-Product tbody tr:first-child td[data-cell-field=\"name\"] .cell-edit-btn" },
+    { "action": "press", "selector": "#concept-Product .cell-editor [name=\"name\"]", "key": "Tab", "label": "Tab moves to the next cell" },
+    { "action": "waitForSelector", "selector": "#concept-Product .cell-editor [name=\"category\"]", "state": "visible" },
+    { "action": "press", "selector": "#concept-Product .cell-editor [name=\"category\"]", "key": "Escape" },
+    { "action": "assertCount", "selector": "#concept-Product .cell-editor", "operator": "=", "count": 0 },
+
+    { "action": "click", "selector": "#concept-Product tbody tr:first-child td[data-cell-field=\"price\"] .cell-edit-btn" },
+    { "action": "fill", "selector": "#concept-Product .cell-editor [name=\"price\"]", "value": "13.45" },
+    { "action": "evaluate", "name": "someoneElse", "script": "return (async () => { const headers = {'Content-Type': 'application/json', 'X-NPDev-Request': '1'}; const manifest = await (await fetch('./generated-ui-manifest.json')).json(); headers[manifest.auth && manifest.auth.headerName || 'X-Api-Key'] = localStorage.getItem('npdev.businessUi.apiKey'); const base = manifest.concepts.find(c => c.conceptName === 'Product').endpointBase; const id = document.querySelector('#concept-Product .cell-editor').closest('td').dataset.cellRecord; const r = await fetch(base + '/' + id, {method: 'PUT', headers, body: JSON.stringify({price: '14.75'})}); if (!r.ok) { throw new Error('the other write failed ' + r.status); } return true; })()", "label": "Someone else changes the same record" },
+    { "action": "press", "selector": "#concept-Product .cell-editor [name=\"price\"]", "key": "Enter" },
+    { "action": "waitForSelector", "selector": "#concept-Product .cell-error", "state": "visible" },
+    { "action": "assertTextContains", "selector": "#concept-Product .cell-error", "text": "Someone else changed this record" },
+    { "action": "assertTextContains", "selector": "#concept-Product .cell-error", "text": "14.75" },
+    { "action": "screenshot", "name": "cell_conflict" },
+    { "action": "press", "selector": "#concept-Product .cell-editor [name=\"price\"]", "key": "Enter", "label": "Save again replaces it knowingly" },
+    { "action": "waitForTimeout", "timeoutMs": 1500 },
+    { "action": "assertCount", "selector": "#concept-Product .cell-editor", "operator": "=", "count": 0 },
+    { "action": "assertTextContains", "selector": "#concept-Product tbody tr:first-child td[data-cell-field=\"price\"]", "text": "13.45" },
+
+    { "action": "click", "selector": "#concept-Product tbody tr:first-child td[data-cell-field=\"category\"]", "label": "A click on the row still opens the record" },
+    { "action": "waitForSelector", "selector": "#modalRoot [role=\"dialog\"]", "state": "visible" },
+    { "action": "press", "selector": "#modalRoot [role=\"dialog\"]", "key": "Escape" },
+
+    { "action": "evaluate", "name": "toOrders", "script": "(function(){location.hash = 'concept-SalesOrder'; return true;})()" },
+    { "action": "waitForSelector", "selector": "#concept-SalesOrder tbody tr:first-child", "state": "visible" },
+    { "action": "assertCount", "selector": "#concept-SalesOrder td[data-cell-field=\"status\"]", "operator": "=", "count": 0, "label": "A lifecycle status is not editable in a cell" },
+    { "action": "assertCount", "selector": "#concept-SalesOrder td[data-cell-field=\"total\"]", "operator": "=", "count": 0 },
+    { "action": "collect", "what": ["console", "pageErrors"] }
+  ]
+}

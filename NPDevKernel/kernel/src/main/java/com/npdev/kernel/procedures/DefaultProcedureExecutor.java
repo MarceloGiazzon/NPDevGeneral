@@ -5,6 +5,7 @@ import com.npdev.dsl.v1.expr.ComputedExpression;
 import com.npdev.dsl.v1.expr.ResolverScope;
 import com.npdev.kernel.concepts.ValueExpressionFunctions;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.concepts.AuthoredWrites;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptListRequest;
 import com.npdev.kernel.concepts.ConceptPage;
@@ -201,7 +202,8 @@ public final class DefaultProcedureExecutor implements ProcedureExecutor {
         Map<String, Object> created = new LinkedHashMap<>();
         created.put("id", newId);
         step.setValues().forEach((key, raw) -> created.put(key, resolveSetValue(state, raw, step.name(), key)));
-        ConceptRecord saved = conceptGateway.save(new ConceptWriteRequest(step.conceptName(), newId, null, created), context);
+        ConceptRecord saved = AuthoredWrites.run(() -> conceptGateway.save(
+                new ConceptWriteRequest(step.conceptName(), newId, null, created), context));
         putOutput(state, step.outputKey(), saved);
         return ProcedureStepResult.success(step);
     }

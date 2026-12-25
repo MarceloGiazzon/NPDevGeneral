@@ -391,6 +391,16 @@ $PlanJsonPath = Join-Path $OutRoot 'migration-plan.json'
 # The third seam is Build-ClaudeApp.ps1, which has its own copy of this wipe.
 $SparedInsideApp = @('data', 'logs', 'secrets')
 $PreservedRoots = @($SparedInsideApp | ForEach-Object { Join-Path $OutRoot "App\$_" })
+# An earlier version left the Super User key in the app root or in _ops\, both wiped below: moved into secrets\ first
+# (FinalAppAssembler does the same for a generation that does not come through this script).
+$KeptSuperUserKey = Join-Path $OutRoot 'App\secrets\SUPER_USER_KEY.txt'
+foreach ($earlierKey in @('App\SUPER_USER_KEY.txt', 'App\_ops\SUPER_USER_KEY.txt')) {
+  $earlierKeyPath = Join-Path $OutRoot $earlierKey
+  if ((Test-Path -LiteralPath $earlierKeyPath) -and -not (Test-Path -LiteralPath $KeptSuperUserKey)) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $KeptSuperUserKey) | Out-Null
+    Move-Item -LiteralPath $earlierKeyPath -Destination $KeptSuperUserKey
+  }
+}
 if (Test-Path -LiteralPath $OutRoot) {
   if ($PreservedRoots | Where-Object { Test-Path -LiteralPath $_ }) {
     Write-Step ("Removing existing output root (preserving " + (($SparedInsideApp | ForEach-Object { "App\$_" }) -join ', ') + "): $OutRoot")
@@ -940,8 +950,8 @@ $jar = Get-ChildItem -LiteralPath $plan.appRoot -Recurse -Filter 'FinalExec-*.ja
        Where-Object { $_.FullName -like '*[\/]build[\/]libs[\/]*' -and $_.Name -notlike '*-plain.jar' } | Select-Object -First 1
 if ($null -eq $jar) { Write-Host 'Runnable jar not found. Run Build-App.ps1 first.' -ForegroundColor Red; exit 1 }
 $logFile = Join-Path $PSScriptRoot 'app.out.log'
-$keyFileSource = Join-Path $plan.appRoot 'SUPER_USER_KEY.txt'
-Remove-Item -LiteralPath $keyFileSource -Force -ErrorAction SilentlyContinue
+$keyFile = Join-Path $plan.appRoot 'secrets\SUPER_USER_KEY.txt'
+Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue
 Write-Host 'Starting the app once with npdev.superuser.force-reissue=true...'
 Ensure-NpdevApiKey -AppRoot $plan.appRoot
 $args = @('-jar', ('"' + $jar.FullName + '"'), "--server.port=$($plan.serverPort)", "--spring.profiles.active=$($plan.springProfiles)", '--npdev.superuser.force-reissue=true')
@@ -950,18 +960,15 @@ $proc.Id | Set-Content -LiteralPath $pidFile -Encoding ascii
 $newKey = $null
 for ($i = 0; $i -lt 60; $i++) {
   Start-Sleep -Seconds 2
-  if (Test-Path -LiteralPath $keyFileSource) { $newKey = (Get-Content -Raw -LiteralPath $keyFileSource).Trim(); break }
+  if (Test-Path -LiteralPath $keyFile) { $newKey = (Get-Content -Raw -LiteralPath $keyFile).Trim(); break }
 }
 & (Join-Path $PSScriptRoot 'Stop-App.ps1') | Out-Null
 if ($null -eq $newKey) {
   Write-Host 'Did not see SUPER_USER_KEY.txt appear in time -- check app.out.log directly.' -ForegroundColor Red
   exit 1
 }
-Remove-Item -LiteralPath $keyFileSource -Force -ErrorAction SilentlyContinue
-$keyFileDest = Join-Path $PSScriptRoot 'SUPER_USER_KEY.txt'
-Set-Content -LiteralPath $keyFileDest -Value $newKey -Encoding UTF8
 Write-Host ''
-Write-Host "NEW Super User key saved at $keyFileDest" -ForegroundColor Green
+Write-Host "NEW Super User key saved at $keyFile" -ForegroundColor Green
 Write-Host "  $newKey"
 Write-Host ''
 Write-Host 'Restarting normally...'

@@ -49,15 +49,15 @@ import java.util.stream.Collectors;
  * printed to stdout -- a console banner requires the operator to be watching at the exact moment of
  * first boot, or know to dig through a log file; a standing file at a fixed name is something a
  * non-specialist author can be told to open directly. The directory is
- * {@code npdev.superuser.key-file-dir} (default {@code .}, the process's working directory -- the
- * {@code App} folder, when launched normally). {@code Start-App.ps1}/{@code Reissue-SuperUserKey.ps1}
- * relocate it into the `_ops` folder right after startup and announce the exact path, which is also
- * what `control-panel.html`'s own unlock instructions point to (see {@code New-ControlPanelPage.ps1}).
+ * {@code npdev.superuser.key-file-dir} (default {@code secrets}, under the process's working directory --
+ * the {@code App} folder, when launched normally). It is one of the directories regeneration keeps: the
+ * database holds only the key's hash, so a file that a rebuild removed could never be written again.
  * On the Docker path, the emitted compose file binds the key-file dir to a host-visible
- * {@code ./secrets} directory instead -- a file inside one of the app's named volumes is reachable
+ * {@code ./secrets} directory -- a file inside one of the app's named volumes is reachable
  * only via {@code docker compose exec}, not from the host filesystem.</p>
  *
- * <p>Recovery for a lost key: since there's no authenticated Super User yet to ask for a reissue,
+ * <p>A lost key is never re-issued by itself (the person may hold a copy, and a new key would end it):
+ * the start-up only says how to replace it. Since there's no authenticated Super User yet to ask for a reissue,
  * the only safe path is
  * operator/filesystem-level, not a network endpoint -- starting the app once with
  * {@code npdev.superuser.force-reissue=true} (see the {@code Reissue-SuperUserKey.ps1} ops script)
@@ -85,7 +85,7 @@ public class SuperUserBootstrapper implements ApplicationRunner {
     public SuperUserBootstrapper(
             CredentialRegistryService credentialRegistryService,
             @Value("${npdev.superuser.force-reissue:false}") boolean forceReissue,
-            @Value("${npdev.superuser.key-file-dir:.}") String keyFileDir,
+            @Value("${npdev.superuser.key-file-dir:secrets}") String keyFileDir,
             @Value("${npdev.superuser.bootstrap-key-hash:}") String bootstrapKeyHash,
             @Value("${npdev.superuser.bootstrap-key-raw:}") String bootstrapKeyRaw
     ) {
@@ -107,6 +107,7 @@ public class SuperUserBootstrapper implements ApplicationRunner {
                 System.out.println("[SuperUserBootstrapper] npdev.superuser.force-reissue=true -- "
                         + "revoked any existing Super User credential(s), issuing a fresh one.");
             } else if (credentials.stream().anyMatch(SuperUserBootstrapper::isActiveSuperUser)) {
+                explainAMissingKeyFile(credentials);
                 return;
             }
             issueBootstrapCredential();
@@ -116,8 +117,21 @@ public class SuperUserBootstrapper implements ApplicationRunner {
                     + "Super User credentials require a physical database: "
                     + physicalEngineNames() + ". "
                     + "Generate or re-init the app with H2Local (npdev init's default) to get a "
-                    + "SUPER_USER_KEY.txt on the next boot.");
+                    + "secrets/SUPER_USER_KEY.txt on the next boot.");
         }
+    }
+
+    /** Only for a key this app issued itself and nobody claimed yet: the other two modes write no file. */
+    private void explainAMissingKeyFile(List<Map<String, Object>> credentials) {
+        Path keyFile = Path.of(keyFileDir).resolve("SUPER_USER_KEY.txt");
+        if (hasText(bootstrapKeyHash) || hasText(bootstrapKeyRaw) || Files.exists(keyFile)
+                || credentials.stream().noneMatch(row -> isActiveSuperUser(row)
+                        && BOOTSTRAP_ACTOR_ID.equals(row.get("actorId")))) {
+            return;
+        }
+        System.out.println("[SuperUserBootstrapper] A Super User key exists, but " + keyFile.toAbsolutePath()
+                + " does not, and the database keeps only the key's hash. If you no longer have the key, start the "
+                + "app once with NPDEV_SUPERUSER_FORCEREISSUE=true to replace it (the old key stops working).");
     }
 
     private void issueBootstrapCredential() {

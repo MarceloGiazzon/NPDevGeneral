@@ -165,7 +165,7 @@ class CreateUserControllerTest {
         var exception = assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> controller(modelWithoutIdentityPack()).createUser(
                         new CreateUserController.CreateUserRequest(
-                                "bob", "Bob", "s3cret!-horse", null, null, null, null),
+                                "bob", "Bob", "s3cret!-horse", null, "USER", null, null),
                         null));
 
         assertEquals(503, exception.getStatusCode().value());
@@ -185,17 +185,35 @@ class CreateUserControllerTest {
     }
 
     @Test
+    void aRequestThatNamesNoRoleIsRefusedAndCreatesNothing() throws Exception {
+        createSchema();
+        authenticateAs(TENANT, "ADMIN");
+
+        for (List<String> roleNames : java.util.Arrays.asList(null, List.<String>of(), List.of("  "))) {
+            var response = controller(identityModel()).createUser(new CreateUserController.CreateUserRequest(
+                    "bob", "Bob", "s3cret!-horse", null, null, null, null, roleNames), null);
+            assertEquals(400, response.getStatusCode().value(), String.valueOf(roleNames));
+            assertEquals("missing_required_field", response.getBody().get("error"));
+        }
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
+             var rs = s.executeQuery("SELECT COUNT(*) FROM identity_users")) {
+            assertTrue(rs.next());
+            assertEquals(0, rs.getInt(1), "no account is written");
+        }
+    }
+
+    @Test
     void weakPasswordIsRejectedByThePolicy() {
         authenticateAs(TENANT, "ADMIN");
 
         var tooShort = controller(identityModel()).createUser(
-                new CreateUserController.CreateUserRequest("bob", "Bob", "abc", null, null, null, null), null);
+                new CreateUserController.CreateUserRequest("bob", "Bob", "abc", null, "USER", null, null), null);
         assertEquals(400, tooShort.getStatusCode().value());
         assertEquals("password_too_short", tooShort.getBody().get("error"));
         assertEquals(8, tooShort.getBody().get("minLength"));
 
         var common = controller(identityModel()).createUser(
-                new CreateUserController.CreateUserRequest("bob", "Bob", "password123", null, null, null, null), null);
+                new CreateUserController.CreateUserRequest("bob", "Bob", "password123", null, "USER", null, null), null);
         assertEquals("password_too_common", common.getBody().get("error"));
     }
 
@@ -212,7 +230,7 @@ class CreateUserControllerTest {
 
         var response = controller(identityModel()).createUser(
                 new CreateUserController.CreateUserRequest(
-                        "ada", "Ada Two", "s3cret!-horse", null, null, null, null),
+                        "ada", "Ada Two", "s3cret!-horse", null, "USER", null, null),
                 null);
 
         assertEquals(409, response.getStatusCode().value());
@@ -226,7 +244,7 @@ class CreateUserControllerTest {
 
         var response = controller(identityModel()).createUser(
                 new CreateUserController.CreateUserRequest(
-                        "bob", "Bob", "s3cret!-horse", "bob@example.test", null, null, null),
+                        "bob", "Bob", "s3cret!-horse", "bob@example.test", "ADMIN", null, null),
                 null);
 
         assertEquals(201, response.getStatusCode().value());

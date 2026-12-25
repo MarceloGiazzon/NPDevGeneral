@@ -26,7 +26,7 @@
         {
           "name": "needsManagerApproval",
           "type": "boolean",
-          "required": true
+          "derivedExpression": "amount > 1000"
         },
         {
           "name": "status",
@@ -36,8 +36,8 @@
       ],
       "invariants": [
         {
-          "name": "LargeNeedsApproval",
-          "expr": "amount <= 1000 || needsManagerApproval == true"
+          "name": "EmployeeHasAnEmail",
+          "expr": "employeeEmail.matches('.+@.+')"
         }
       ]
     }

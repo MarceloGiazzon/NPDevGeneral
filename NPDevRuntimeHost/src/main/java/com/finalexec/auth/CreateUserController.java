@@ -65,7 +65,6 @@ import java.util.logging.Logger;
 public class CreateUserController {
 
     private static final Logger LOG = Logger.getLogger(CreateUserController.class.getName());
-    private static final String DEFAULT_ROLE_NAME = "ADMIN";
 
     private final DataSource dataSource;
     private final RuntimeContextService runtimeContextService;
@@ -136,7 +135,7 @@ public class CreateUserController {
         }
 
         if (username == null || username.isBlank() || displayName == null || displayName.isBlank()
-                || password == null || password.isBlank()) {
+                || password == null || password.isBlank() || roleNames.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "missing_required_field"));
         }
         String policyViolation = PasswordPolicy.violation(password, username);
@@ -353,7 +352,7 @@ public class CreateUserController {
                 new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "identity_pack_not_composed"));
     }
 
-    /** {@code roleNames} wins over the legacy single {@code roleName}; neither given means ADMIN. */
+    /** {@code roleNames} wins over the legacy single {@code roleName}; neither given is empty and refused. */
     private List<String> requestedRoles(CreateUserRequest request) {
         LinkedHashSet<String> roles = new LinkedHashSet<>();
         if (request.roleNames() != null) {
@@ -365,9 +364,6 @@ public class CreateUserController {
         }
         if (roles.isEmpty() && request.roleName() != null && !request.roleName().isBlank()) {
             roles.add(canonicalRoleName(request.roleName()));
-        }
-        if (roles.isEmpty()) {
-            roles.add(DEFAULT_ROLE_NAME);
         }
         return List.copyOf(roles);
     }

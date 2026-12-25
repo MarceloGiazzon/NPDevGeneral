@@ -685,8 +685,10 @@ def probe_app(app_dir: Path, *, include_info: bool = False, origin: str = "expli
         candidate = Path(record["appDefinitionRoot"]) / "definition" / "model.json"
         model_path = str(candidate) if candidate.is_file() else None
     record["modelPath"] = model_path
-    key_file = ops_dir / "SUPER_USER_KEY.txt"
-    record["superUserKeyFile"] = str(key_file) if key_file.is_file() else None
+    # secrets/ is where the app writes it; the root and _ops/ are where an app built by an earlier version has it.
+    record["superUserKeyFile"] = next(
+        (str(folder / "SUPER_USER_KEY.txt") for folder in (final_app_root / "secrets", final_app_root, ops_dir)
+         if (folder / "SUPER_USER_KEY.txt").is_file()), None)
     jar, built_at = _newest_jar(final_app_root)
     record["jarPath"] = jar
     record["builtAt"] = built_at

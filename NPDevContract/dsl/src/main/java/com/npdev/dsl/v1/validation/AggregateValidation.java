@@ -118,7 +118,7 @@ final class AggregateValidation {
                     hooks == null ? null : hooks.onFieldChange(), flowNamesByLower, errors);
             validateHookProcedure(aggregate.name(), "beforeAction",
                     hooks == null ? null : hooks.beforeAction(), flowNamesByLower, errors);
-            validateAggregateInvariants(aggregate, errors);
+            validateAggregateInvariants(aggregate, entitiesByLower, errors);
             validateAggregateBalances(aggregate, errors);
         }
     }
@@ -194,13 +194,12 @@ final class AggregateValidation {
      * error"), so it must be present and unique within its aggregate -- a blank or duplicate name
      * would let a veto happen with no way for the caller to tell which rule fired. {@code
      * expression} must parse and be boolean-shaped, the same author-time check ConceptAst's own
-     * expression-typed invariants already get (LIFT-EXPR-P3's {@code isBooleanShaped}); this is a
-     * syntactic check only -- it does not (cannot, statically) know which collection names the
-     * runtime draft tree will actually have, so an expression referencing a collection or field
-     * that does not exist still parses clean here and fails only when evaluated against a real
-     * draft.
+     * expression-typed invariants already get (LIFT-EXPR-P3's {@code isBooleanShaped}); its names
+     * and calls are checked against the draft the runtime will have, the root's fields and each
+     * collection's rows ({@link RuleExpressionValidation#aggregateInvariant}).
      */
-    private static void validateAggregateInvariants(AggregateAst aggregate, List<String> errors) {
+    private static void validateAggregateInvariants(AggregateAst aggregate, Map<String, ConceptAst> entitiesByLower,
+                                                    List<String> errors) {
         Set<String> seenNames = new HashSet<>();
         for (AggregateInvariantAst invariant : aggregate.invariants()) {
             String here = "Aggregate " + aggregate.name() + " invariant";
@@ -230,6 +229,31 @@ final class AggregateValidation {
             } catch (ComputedExpression.ExpressionException ignored) {
                 // Already reported by the parse check above.
             }
+            ConceptAst root = hasText(aggregate.root()) ? entitiesByLower.get(normalize(aggregate.root())) : null;
+            if (root != null) {
+                Map<String, List<FieldAst>> collections = new LinkedHashMap<>();
+                collectionFields("", aggregate.collections(), entitiesByLower, collections);
+                RuleExpressionValidation.aggregateInvariant(here, invariant.expression(), root.getFields(),
+                        collections, errors);
+            }
+        }
+    }
+
+    /** Each collection's dotted path, with the fields its rows carry (the child's own and the looked-up ones). */
+    private static void collectionFields(String prefix, List<AggregateCollectionAst> collections,
+                                         Map<String, ConceptAst> entitiesByLower, Map<String, List<FieldAst>> out) {
+        for (AggregateCollectionAst collection : collections) {
+            ConceptAst child = entitiesByLower.get(normalize(collection.concept()));
+            if (child == null || !hasText(collection.name())) {
+                continue;
+            }
+            List<FieldAst> fields = new ArrayList<>(child.getFields());
+            for (AggregateCollectionLookupFieldAst lookup : collection.lookupFields()) {
+                fields.add(new FieldAst(lookup.name(), "string", false, false, false));
+            }
+            String path = prefix + collection.name();
+            out.put(path, fields);
+            collectionFields(path + ".", collection.collections(), entitiesByLower, out);
         }
     }
 

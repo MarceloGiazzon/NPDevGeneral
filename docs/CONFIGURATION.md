@@ -300,8 +300,8 @@ Start with `docker compose --profile proxy up -d --build`; the login page then o
 
 The Super User key is **issued by default, and supplied by configuration when a deployment needs
 that instead**: with nothing set, `SuperUserBootstrapper` generates it on first boot (when none is
-active), persists it hashed, and writes the raw value once to `SUPER_USER_KEY.txt` in the working
-directory. Retrieve the issued key from the file / mounted volume after first boot; see
+active), persists it hashed, and writes the raw value once to `SUPER_USER_KEY.txt` in the app's
+`secrets` folder (a rebuild keeps it). Retrieve the issued key from the file / mounted volume after first boot; see
 `docs/DEPLOYMENT.md`. This is the right default for a persistent-disk deployment.
 
 For a host with no persistent disk (most PaaS free tiers), supply the key instead:
@@ -312,7 +312,7 @@ For a host with no persistent disk (most PaaS free tiers), supply the key instea
   `NPDEV_SUPERUSER_BOOTSTRAPKEYHASH` (hyphens stripped — no underscore before `KEYHASH`).
 - **`npdev.superuser.bootstrap-key-raw`** — supply the raw key directly; length-validated. Env var:
   `NPDEV_SUPERUSER_BOOTSTRAPKEYRAW`.
-- **`npdev.superuser.key-file-dir`** (default `.`, the working directory) — relocate
+- **`npdev.superuser.key-file-dir`** (default `secrets`, under the working directory) — relocate
   `SUPER_USER_KEY.txt`, e.g. to a volume that does persist. The emitted `docker-compose.yml` already
   sets this to `/app/secrets`. Env var: `NPDEV_SUPERUSER_KEYFILEDIR`.
 - **`npdev.superuser.force-reissue`** (default `false`) — set `true` for one boot to revoke the

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.finalexec.config.AppOwnerRule;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.dsl.v1.pack.PackExportReferenceClassifier;
@@ -106,7 +107,7 @@ public class GeneratedPackCatalogController {
      */
     @GetMapping("/api/admin/packs/install-intents")
     public Map<String, Object> installIntents(HttpServletRequest request) {
-        requireSuperUser(request);
+        requireAppOwner(request);
         Map<String, Object> body = new LinkedHashMap<>();
         javax.sql.DataSource dataSource = dataSourceProvider.getIfAvailable();
         if (PackInstallIntentStorage.usesDatabase(dataSource, storageMode)) {
@@ -123,7 +124,7 @@ public class GeneratedPackCatalogController {
 
     @PostMapping("/api/admin/packs/{alias}/install-intent")
     public Map<String, Object> recordInstallIntent(@PathVariable String alias, HttpServletRequest request) {
-        ExecutionContext context = requireSuperUser(request);
+        ExecutionContext context = requireAppOwner(request);
         requireKnownPackAlias(alias);
         boolean configWritten = tryWriteConfigInclude(alias);
         javax.sql.DataSource dataSource = dataSourceProvider.getIfAvailable();
@@ -249,7 +250,7 @@ public class GeneratedPackCatalogController {
     @PostMapping("/api/admin/packs/export")
     public Map<String, Object> exportConceptToPack(@org.springframework.web.bind.annotation.RequestBody Map<String, Object> request,
                                                      HttpServletRequest httpRequest) {
-        requireSuperUser(httpRequest);
+        requireAppOwner(httpRequest);
         String conceptName = String.valueOf(request.getOrDefault("conceptName", "")).trim();
         String packName = String.valueOf(request.getOrDefault("packName", "")).trim();
         String author = String.valueOf(request.getOrDefault("author", "")).trim();
@@ -395,7 +396,7 @@ public class GeneratedPackCatalogController {
             @PathVariable String alias, @PathVariable String concept,
             @org.springframework.web.bind.annotation.RequestBody Map<String, Object> request,
             HttpServletRequest httpRequest) {
-        requireSuperUser(httpRequest);
+        requireAppOwner(httpRequest);
         String fieldName = String.valueOf(request.getOrDefault("name", "")).trim();
         String fieldType = String.valueOf(request.getOrDefault("type", "")).trim();
         boolean required = Boolean.TRUE.equals(request.get("required"));
@@ -453,7 +454,7 @@ public class GeneratedPackCatalogController {
             @PathVariable String alias, @PathVariable String concept, @PathVariable String fieldName,
             @org.springframework.web.bind.annotation.RequestBody Map<String, Object> request,
             HttpServletRequest httpRequest) {
-        requireSuperUser(httpRequest);
+        requireAppOwner(httpRequest);
         String newType = String.valueOf(request.getOrDefault("type", "")).trim();
         Object enumValuesRaw = request.get("enumValues");
         if (!EDITABLE_FIELD_TYPES.contains(newType)) {
@@ -510,7 +511,7 @@ public class GeneratedPackCatalogController {
     public Map<String, Object> deletePackField(
             @PathVariable String alias, @PathVariable String concept, @PathVariable String fieldName,
             HttpServletRequest httpRequest) {
-        requireSuperUser(httpRequest);
+        requireAppOwner(httpRequest);
 
         synchronized (PACK_EDIT_LOCK) {
             ObjectNode packRoot = requireEditablePack(alias);
@@ -646,6 +647,19 @@ public class GeneratedPackCatalogController {
         ExecutionContext context = runtimeContextService.currentContext(request);
         if (!context.roles().contains(SUPER_USER_ROLE)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Super-user role required");
+        }
+        return context;
+    }
+
+    /**
+     * The packs and what was asked about them are one set for the whole app, not one per tenant: only the
+     * platform super user, or an administrator of the app's default tenant, may change or list them.
+     */
+    private ExecutionContext requireAppOwner(HttpServletRequest request) {
+        ExecutionContext context = runtimeContextService.currentContext(request);
+        if (!AppOwnerRule.allows(context.roles(), context.tenantId(), SUPER_USER_ROLE)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Packs are shared by the whole app: ask the app's owner (an administrator of its main tenant)");
         }
         return context;
     }

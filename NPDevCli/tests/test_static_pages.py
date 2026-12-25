@@ -68,7 +68,7 @@ class StaticPagesFixtureTest(unittest.TestCase):
         """O7 / REG-375, owner decision 2026-12-09: control-panel.html is served without a login, so it points at the
         Super User key file RELATIVE to the app (the same words as the app-tree gate), never at the builder's absolute
         path, and has no "Copy path" button that would need that absolute path."""
-        self.assertIn("_ops/SUPER_USER_KEY.txt", html)
+        self.assertIn("secrets/SUPER_USER_KEY.txt", html)
         self.assertNotIn("copyKeyPath", html)
         self.assertNotIn("controlpanel.unlock.copyPath", html)
         self.assertNotIn(str(self.tmp_path), html)

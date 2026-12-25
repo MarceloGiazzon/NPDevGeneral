@@ -14,7 +14,7 @@ codeLinkedNote: >-
 
   `SuperUserBootstrapper` now supports three ways the FIRST credential comes into being (first
   property set wins): (1) unchanged default -- a random key is issued, printed, written to
-  SUPER_USER_KEY.txt; (2) `npdev.superuser.bootstrap-key-hash` -- a deployment supplies the SHA-256
+  secrets/SUPER_USER_KEY.txt; (2) `npdev.superuser.bootstrap-key-hash` -- a deployment supplies the SHA-256
   hash of a key it generated itself (`npdev admin hash-key`, CLI-local, never sent anywhere), so no
   plaintext secret sits in a compose file or env dump, and this app never sees/prints/stores the raw
   key; (3) `npdev.superuser.bootstrap-key-raw` -- a deployment supplies the raw key directly, refused

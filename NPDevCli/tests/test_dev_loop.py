@@ -212,7 +212,7 @@ class HotSwapFastPath(unittest.TestCase):
 
             cli._live_apply.assert_not_called()
             cli._generate_phase_captured.assert_called_once()
-            self.assertIn("no SUPER_USER_KEY.txt found", buf.getvalue())
+            self.assertIn("no secrets/SUPER_USER_KEY.txt found", buf.getvalue())
 
     def test_first_cycle_with_no_running_app_never_attempts_a_live_apply(self):
         """`current is None` on the very first cycle (nothing to apply into) -- straight to the full
@@ -340,10 +340,16 @@ class OpsToolboxCanStopTheApp(unittest.TestCase):
 
 
 class SuperUserKeyDiscovery(unittest.TestCase):
-    def test_reads_the_raw_location_dev_loop_boot_actually_produces(self):
-        """`SuperUserBootstrapper` writes into the booted process's own CWD -- `boot()` launches
-        `java -jar` with `cwd=options.output` directly, never through `Start-App.ps1` (the only
-        thing that relocates the file into `_ops/`)."""
+    def test_reads_the_key_the_app_keeps_in_secrets(self):
+        """`SuperUserBootstrapper` writes into `secrets/`, which regeneration keeps, so a rebuild does not lose it."""
+        with TemporaryDirectory() as tmp:
+            app_root = Path(tmp)
+            (app_root / "secrets").mkdir()
+            (app_root / "secrets" / "SUPER_USER_KEY.txt").write_text("kept-key\n", encoding="utf-8")
+            (app_root / "SUPER_USER_KEY.txt").write_text("older-key\n", encoding="utf-8")
+            self.assertEqual(dev_loop._super_user_key(app_root), "kept-key")
+
+    def test_reads_the_root_location_of_an_app_built_before(self):
         with TemporaryDirectory() as tmp:
             app_root = Path(tmp)
             (app_root / "SUPER_USER_KEY.txt").write_text("raw-key\n", encoding="utf-8")

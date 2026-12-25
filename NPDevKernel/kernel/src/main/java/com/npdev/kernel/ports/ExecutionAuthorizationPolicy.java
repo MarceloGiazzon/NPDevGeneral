@@ -12,6 +12,11 @@ public interface ExecutionAuthorizationPolicy {
         }
 
         @Override
+        public boolean canReadFlowDefinitions(ExecutionContext requester) {
+            return true;
+        }
+
+        @Override
         public boolean canReadTrace(ExecutionContext requester, FlowTrace trace) {
             return true;
         }
@@ -68,6 +73,9 @@ public interface ExecutionAuthorizationPolicy {
     };
 
     boolean canExecuteFlow(ExecutionContext requester, String flowName);
+
+    /** The step-by-step definitions of the app's flows. Flow NAMES stay open to whoever signs in. */
+    boolean canReadFlowDefinitions(ExecutionContext requester);
 
     boolean canReadTrace(ExecutionContext requester, FlowTrace trace);
 

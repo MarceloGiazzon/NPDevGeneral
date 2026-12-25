@@ -15,8 +15,10 @@ class RolePermissionsTest {
     void userRoleHasOnlyBasePermissions() {
         ExecutionContext user = ExecutionContext.of("tenant-a", "actor-a").withRoles(Set.of("USER"));
         assertTrue(RolePermissions.hasPermission(user, Permission.EXECUTE_FLOW));
-        assertTrue(RolePermissions.hasPermission(user, Permission.READ_EXECUTIONS));
-        assertTrue(RolePermissions.hasPermission(user, Permission.READ_TRACES));
+        // A signed-in person with no role reaches this set: other people's runs, traces and events stay closed.
+        assertFalse(RolePermissions.hasPermission(user, Permission.READ_EXECUTIONS));
+        assertFalse(RolePermissions.hasPermission(user, Permission.READ_TRACES));
+        assertFalse(RolePermissions.hasPermission(user, Permission.READ_EVENTS));
         assertFalse(RolePermissions.hasPermission(user, Permission.RESUME_EXECUTIONS));
         assertFalse(RolePermissions.hasPermission(user, Permission.READ_AUDIT));
         assertFalse(RolePermissions.hasPermission(user, Permission.READ_ADMIN_HEALTH));

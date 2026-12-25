@@ -20,7 +20,8 @@ final class InvariantTemporalComparisonValidation {
     private InvariantTemporalComparisonValidation() {
     }
 
-    static void validate(String entityName, String expression, List<FieldAst> fields, List<String> errors) {
+    static void validate(String entityName, String rule, String expression, List<FieldAst> fields,
+                         List<String> errors) {
         List<ComputedExpression.OrderedComparison> comparisons;
         try {
             comparisons = ComputedExpression.orderedComparisons(expression);
@@ -42,7 +43,7 @@ final class InvariantTemporalComparisonValidation {
             if ("unknown".equals(other)) {
                 continue; // arithmetic / call / unresolved reference: cannot judge statically
             }
-            errors.add("Entity " + entityName + " invariant expression: '" + comparison.op()
+            errors.add("Entity " + entityName + " invariant " + rule + ": '" + comparison.op()
                     + "' compares a date field with " + describeForMessage(other)
                     + ", which cannot be ordered -- compare it with another date/datetime field or an ISO date"
                     + " literal such as '2026-01-31': " + expression);

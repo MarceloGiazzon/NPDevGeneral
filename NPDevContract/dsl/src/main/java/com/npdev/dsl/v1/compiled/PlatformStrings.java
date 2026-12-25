@@ -55,6 +55,9 @@ public final class PlatformStrings {
         d.put("server.rule.changeFields", "A rule does not allow the change from {from} to {to}. Check: {fields}.");
         d.put("server.rule.notAllowed", "You are not allowed to change this from {from} to {to}.");
         d.put("server.rule.needs", "To change to {to}, fill in: {fields}.");
+        d.put("server.rule.parent", "A rule of the related record ({parent}) does not allow this.");
+        d.put("server.rule.parentFields", "A rule of the related record ({parent}) does not allow this. Check: {fields}.");
+        d.put("server.rule.createState", "A new record starts as {initial}; it cannot be created as {state}.");
         // REG-146: Map.copyOf(d) here (rather than Collections.unmodifiableMap) is what actually
         // made this nondeterministic -- JDK's ImmutableCollections implementation deliberately
         // randomizes iteration order per JVM run (a JEP 269 hash-flood mitigation), discarding the
@@ -102,6 +105,10 @@ public final class PlatformStrings {
         pt.put("server.rule.changeFields", "Uma regra não permite a mudança de {from} para {to}. Confira: {fields}.");
         pt.put("server.rule.notAllowed", "Você não tem permissão para mudar de {from} para {to}.");
         pt.put("server.rule.needs", "Para mudar para {to}, preencha: {fields}.");
+        pt.put("server.rule.parent", "Uma regra do registro relacionado ({parent}) não permite isto.");
+        pt.put("server.rule.parentFields",
+                "Uma regra do registro relacionado ({parent}) não permite isto. Confira: {fields}.");
+        pt.put("server.rule.createState", "Um registro novo começa como {initial}; não pode ser criado como {state}.");
         PORTUGUESE = Collections.unmodifiableMap(pt);
     }
 

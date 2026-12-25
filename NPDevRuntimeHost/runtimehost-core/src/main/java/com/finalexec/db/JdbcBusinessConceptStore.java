@@ -16,6 +16,7 @@ import com.npdev.kernel.concepts.ConceptQuery;
 import com.npdev.kernel.concepts.ConceptRecord;
 import com.npdev.kernel.concepts.ConceptStoreOptimisticLockException;
 import com.npdev.kernel.concepts.ConceptStoreUniqueViolationException;
+import com.npdev.kernel.concepts.SoftDeletion;
 import com.npdev.kernel.ports.ConceptStore;
 import com.npdev.kernel.storage.sql.H2Dialect;
 import com.npdev.kernel.storage.sql.PostgresDialect;
@@ -1299,7 +1300,8 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             Connection connection = openConnection();
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 int index = 1;
-                bindObject(statement, index++, java.sql.Timestamp.from(java.time.Instant.now()));
+                // One mark for every row a cascade takes, so a restore can tell them from rows deleted earlier.
+                bindObject(statement, index++, java.sql.Timestamp.from(SoftDeletion.mark()));
                 bindObject(statement, index++, idValue(shape, id));
                 bindObject(statement, index++, tenantId);
                 if (expectedRowVersion != null) {
@@ -1395,6 +1397,42 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
                         return Optional.empty();
                     }
                     return Optional.of(toRecord(shape, tenantId, resultSet));
+                }
+            }
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Failed reading deleted concept " + conceptName + " from JDBC store", exception);
+        } finally {
+            releaseConnection(connection);
+        }
+    }
+
+    /** The rows one cascade took with {@code parentId}: their {@code deleted_at} is the parent's own. */
+    @Override
+    public List<ConceptRecord> findDeletedWith(String tenantId, String parentConceptName, String parentId,
+            String conceptName, String fieldName, Object value) {
+        ConceptShape parent = shape(parentConceptName);
+        ConceptShape shape = shape(conceptName);
+        String column = shape.columnByField().get(fieldName.toLowerCase(Locale.ROOT));
+        Object parentKey = idValue(parent, parentId);
+        if (!parent.softDelete() || !shape.softDelete() || column == null || cannotMatchIdColumn(parent, parentKey)) {
+            return List.of();
+        }
+        Connection connection = openConnection();
+        try {
+            String sql = "SELECT " + selectListSql(connection, shape) + " FROM " + sqlId(shape.tableName())
+                    + " WHERE tenant_id = ? AND " + sqlId(column) + " = ? AND deleted_at = (SELECT deleted_at FROM "
+                    + sqlId(parent.tableName()) + " WHERE " + sqlId(parent.idColumn()) + " = ? AND tenant_id = ?)";
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                bindObject(statement, 1, tenantId);
+                bindObject(statement, 2, coerceValue(column, value, shape.dslTypeByColumn().get(column.toLowerCase(Locale.ROOT))));
+                bindObject(statement, 3, parentKey);
+                bindObject(statement, 4, tenantId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    List<ConceptRecord> out = new ArrayList<>();
+                    while (resultSet.next()) {
+                        out.add(toRecord(shape, tenantId, resultSet));
+                    }
+                    return out;
                 }
             }
         } catch (SQLException exception) {

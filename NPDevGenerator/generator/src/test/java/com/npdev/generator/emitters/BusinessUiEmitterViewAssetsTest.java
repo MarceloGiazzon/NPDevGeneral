@@ -284,6 +284,7 @@ public class BusinessUiEmitterViewAssetsTest {
             {"data-imports.js", "dataImports"},
             {"form-inputs.js", "formInputs"},
             {"bulk-actions.js", "bulkActions"},
+            {"cell-edit.js", "cellEdit"},
             {"home.js", "home"}
     };
 

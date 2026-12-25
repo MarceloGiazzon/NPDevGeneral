@@ -72,8 +72,12 @@ class ServiceBaseBondMembershipAuthzTest {
             """;
 
     private static String generateArticleService() throws Exception {
+        return generateArticleService(MODEL_JSON);
+    }
+
+    private static String generateArticleService(String modelJson) throws Exception {
         Path modelPath = Files.createTempFile("npdev-bond-authz-", ".json");
-        Files.writeString(modelPath, MODEL_JSON);
+        Files.writeString(modelPath, modelJson);
         CompiledModel model = new ModelCompiler().compile(new JsonModelParser().parse(modelPath));
 
         Path out = Files.createTempDirectory("npdev-bond-authz-out-");
@@ -119,6 +123,16 @@ class ServiceBaseBondMembershipAuthzTest {
         assertTrue(before > 0, "the delete path asks beforeConceptDelete first; generated source:\n" + source);
         assertTrue(delete > before, "the bond rules are checked BEFORE the row is deleted");
         assertTrue(after > delete, "the membership cleanup runs only AFTER the delete succeeded");
+    }
+
+    /** A soft delete fires no junction foreign key, so a restrict bond is asked about before the row is marked. */
+    @Test
+    void aSoftDeleteAsksTheRestrictBondsFirst() throws Exception {
+        String source = generateArticleService(MODEL_JSON.replace("\"access\": {", "\"softDelete\": true, \"access\": {"));
+        int check = source.indexOf("runtimeSupport.beforeConceptSoftDelete(\"Article\", id, crudCtx);");
+        assertTrue(check > 0, "the delete path asks beforeConceptSoftDelete; generated source:\n" + source);
+        assertTrue(source.indexOf("deleteWithIntegrityMapping(id);", check) > check, "asked BEFORE the row is deleted");
+        assertTrue(!generateArticleService().contains("beforeConceptSoftDelete"), "a hard delete keeps its own check");
     }
 
     /**

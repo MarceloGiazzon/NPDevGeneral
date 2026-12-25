@@ -68,7 +68,7 @@ class DefaultExecutionAuthorizationPolicyTest {
     @Test
     void enforcesTenantIsolationAcrossTraceResumeAndSearch() {
         ExecutionContext requester = ExecutionContext.of("tenant-a", "actor-a").withRoles(Set.of("OPERATOR"));
-        ExecutionContext otherTenant = ExecutionContext.of("tenant-b", "actor-b");
+        ExecutionContext otherTenant = ExecutionContext.of("tenant-b", "actor-b").withRoles(Set.of("OPERATOR"));
 
         FlowTrace sameTenantTrace = new FlowTrace(
                 new FlowTraceMeta("exec-a", "corr-a", "FlowA", "tenant-a", "actor-a", Map.of()),
@@ -161,6 +161,23 @@ class DefaultExecutionAuthorizationPolicyTest {
         assertFalse(policy.canReadAdminOps(user));
         assertFalse(policy.canReadAdminOps(operator));
         assertTrue(policy.canReadAdminOps(admin));
+    }
+
+    @Test
+    void aPersonReadsTheirOwnRunAndNobodyElsesWithoutReadExecutions() {
+        DefaultExecutionAuthorizationPolicy policy =
+                new DefaultExecutionAuthorizationPolicy(new DefaultTenantIsolationPolicy());
+        FlowInstance startedByA = FlowInstance.start(
+                "exec-a", "FlowA", "corr-a", "tenant-a", "actor-a", Map.of(), 1000L);
+        ExecutionContext actorA = ExecutionContext.of("tenant-a", "actor-a").withRoles(Set.of("USER"));
+        ExecutionContext actorB = ExecutionContext.of("tenant-a", "actor-b").withRoles(Set.of("USER"));
+        ExecutionContext sameNameElsewhere = ExecutionContext.of("tenant-b", "actor-a").withRoles(Set.of("USER"));
+
+        assertTrue(policy.canReadExecution(actorA, startedByA), "a screen follows the run its own person started");
+        assertFalse(policy.canReadExecution(actorB, startedByA), "another person's run stays closed");
+        assertFalse(policy.canReadExecution(sameNameElsewhere, startedByA), "another tenant stays closed");
+        assertFalse(policy.canListExecutions(actorA, "tenant-a"), "listing still needs READ_EXECUTIONS");
+        assertTrue(policy.canReadExecution(actorB.withRoles(Set.of("ADMIN")), startedByA));
     }
 
     @Test

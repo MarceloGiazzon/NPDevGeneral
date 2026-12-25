@@ -304,7 +304,18 @@ public class GeneratedConceptCrudController {
         for (FieldMetadata field : metadata.fields()) {
             out.put(field.name(), record.data().get(field.name()));
         }
+        putVersion(out, record.data().get("version"));
         return out;
+    }
+
+    /**
+     * The record's version, so that a write sending it back is refused (409 version_conflict) when somebody else
+     * wrote the record meanwhile. Without it a screen has nothing to send and the last writer silently wins.
+     */
+    private static void putVersion(Map<String, Object> out, Object version) {
+        if (version instanceof Number) {
+            out.put("version", version);
+        }
     }
 
     @GetMapping("/{conceptName}/{id}")
@@ -723,6 +734,7 @@ public class GeneratedConceptCrudController {
         for (FieldMetadata field : metadata.fields()) {
             out.put(field.name(), readValue(source, field.name()));
         }
+        putVersion(out, readValue(source, "version"));
         return out;
     }
 

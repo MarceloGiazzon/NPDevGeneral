@@ -160,6 +160,16 @@ Write-Step "Output root      : $OutRoot"
 # which runs second in the same build and would delete anything this pass spared but that one does not.
 $SparedInsideApp = @('data', 'logs', 'secrets')
 $PreservedRoots = @($SparedInsideApp | ForEach-Object { Join-Path $OutRoot "App\$_" })
+# An earlier version left the Super User key in the app root or in _ops\, both wiped below: moved into secrets\ first
+# (FinalAppAssembler does the same for a generation that does not come through this script).
+$KeptSuperUserKey = Join-Path $OutRoot 'App\secrets\SUPER_USER_KEY.txt'
+foreach ($earlierKey in @('App\SUPER_USER_KEY.txt', 'App\_ops\SUPER_USER_KEY.txt', '_ops\SUPER_USER_KEY.txt')) {
+  $earlierKeyPath = Join-Path $OutRoot $earlierKey
+  if ((Test-Path -LiteralPath $earlierKeyPath) -and -not (Test-Path -LiteralPath $KeptSuperUserKey)) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $KeptSuperUserKey) | Out-Null
+    Move-Item -LiteralPath $earlierKeyPath -Destination $KeptSuperUserKey
+  }
+}
 if (Test-Path -LiteralPath $OutRoot) {
   if ($PreservedRoots | Where-Object { Test-Path -LiteralPath $_ }) {
     Write-Step ("Removing existing output root (preserving " + (($SparedInsideApp | ForEach-Object { "App\$_" }) -join ', ') + "): $OutRoot")

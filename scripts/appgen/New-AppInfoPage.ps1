@@ -99,7 +99,7 @@ Add-LocalRow 'Local paths (this machine)' 'Generated app'         $GeneratedAppR
 Add-LocalRow 'Local paths (this machine)' 'Runnable jar'          (Join-Path $GeneratedAppRoot 'build\libs\FinalExec-0.1.0.jar')
 Add-LocalRow 'Local paths (this machine)' 'Ops toolbox'           $OpsDir
 Add-LocalRow 'Local paths (this machine)' 'Run logs'              (Join-Path $GeneratedAppRoot 'logs')
-Add-LocalRow 'Local paths (this machine)' 'Super User key file'   (Join-Path $OpsDir 'SUPER_USER_KEY.txt') $true
+Add-LocalRow 'Local paths (this machine)' 'Super User key file'   (Join-Path $GeneratedAppRoot 'secrets\SUPER_USER_KEY.txt') $true
 if ($Engine -eq 'H2Server' -and $DbName) {
   Add-LocalRow 'Local paths (this machine)' 'DB file' (Join-Path $DbDataRoot "$DbName.mv.db")
 }

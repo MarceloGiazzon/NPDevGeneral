@@ -2678,7 +2678,7 @@ def run_init(args: argparse.Namespace) -> int:
         f"regenerates when you save `model.json`. `{command} run app` is the one-shot equivalent and "
         f"needs PowerShell 7.)\n\n"
         f"Open http://localhost:8080 and paste the API key printed on first boot (it is saved in "
-        f"`{target.name}-app/secrets/api-key.env`). SUPER_USER_KEY.txt is a different key, for "
+        f"`{target.name}-app/secrets/api-key.env`). secrets/SUPER_USER_KEY.txt holds a different key, for "
         f"/control-panel.html only.\n\n"
         f"## Next\n\n"
         f"{starter_note}"
@@ -3216,7 +3216,7 @@ def run_generate(args: argparse.Namespace) -> None:
         f"  2. Run:     java -jar build/libs/{jar_name} --spring.profiles.active=dev   (or: npdev run app)\n"
         f"  3. Open:    http://localhost:8080  -- paste the API key printed on first boot "
         f"(saved in secrets/api-key.env)\n"
-        f"  4. Admin:   /control-panel.html takes a different key, SUPER_USER_KEY.txt\n"
+        f"  4. Admin:   /control-panel.html takes a different key, secrets/SUPER_USER_KEY.txt\n"
         f"              (an app with sign-in: create its first account there, under \"Add a login\")\n"
         f"\n"
         f"  Docker instead? cp .env.example .env, fill in what it leaves empty (an API-key app:\n"
@@ -6415,7 +6415,7 @@ def run_db_restore(args: argparse.Namespace) -> int:
     endpoint (`POST .../snapshots/{snapshot}/restore`) added this session for the bulk case, plus
     the pre-existing list/tables/preview endpoints for `--list` and the default (no `--apply`)
     dry-run. Same discovery + SUPERUSER-auth shape as `_run_monitor_hotswap` (`npdev_monitor.probe_app`,
-    then `_ops/SUPER_USER_KEY.txt`, then `X-Super-User-Key` -- never the business `X-Api-Key`, since
+    then `secrets/SUPER_USER_KEY.txt`, then `X-Super-User-Key` -- never the business `X-Api-Key`, since
     this endpoint requires SUPERUSER specifically): every expected outcome (app not running, no key
     on disk, an unknown snapshot/table, a preflight failure, a conflict) is a structured `ok: false`
     result printed via `_print_result`, never a traceback.
@@ -6456,8 +6456,8 @@ def run_db_restore(args: argparse.Namespace) -> int:
     if not key_file:
         return _refuse(
             "SUPERUSER_KEY_NOT_FOUND",
-            "no SUPER_USER_KEY.txt found under this app's _ops directory -- either an app generated "
-            "before R1.7's SuperUserBootstrapper, or the key was already relocated/rotated elsewhere.")
+            "no secrets/SUPER_USER_KEY.txt in this app. An app on an in-memory database has no such key; an "
+            "app that lost the file issues a new one when started once with NPDEV_SUPERUSER_FORCEREISSUE=true.")
     try:
         super_user_key = Path(key_file).read_text(encoding="utf-8").strip()
     except OSError as exc:
@@ -6542,7 +6542,7 @@ def run_db_adopt_ownership(args: argparse.Namespace) -> int:
     """B8 (Wave 2 package 2.1, docs/ACCEPTED_BOUNDARIES.md): CLI front end for
     `SchemaAcknowledgmentController`'s ownership preview/adopt endpoints on a RUNNING app. Same
     discovery + SUPERUSER-auth shape as `run_db_restore`/`run_admin_create` (npdev_monitor.probe_app,
-    then _ops/SUPER_USER_KEY.txt, then X-Super-User-Key): every expected outcome is a structured
+    then secrets/SUPER_USER_KEY.txt, then X-Super-User-Key): every expected outcome is a structured
     `ok: false` result, never a traceback.
 
     Previews by default (GET .../ownership/preview); --apply calls POST .../ownership/adopt, which
@@ -6575,8 +6575,8 @@ def run_db_adopt_ownership(args: argparse.Namespace) -> int:
     if not key_file:
         return _refuse(
             "SUPERUSER_KEY_NOT_FOUND",
-            "no SUPER_USER_KEY.txt found under this app's _ops directory -- either an app generated "
-            "before R1.7's SuperUserBootstrapper, or the key was already relocated/rotated elsewhere.")
+            "no secrets/SUPER_USER_KEY.txt in this app. An app on an in-memory database has no such key; an "
+            "app that lost the file issues a new one when started once with NPDEV_SUPERUSER_FORCEREISSUE=true.")
     try:
         super_user_key = Path(key_file).read_text(encoding="utf-8").strip()
     except OSError as exc:
@@ -7199,7 +7199,7 @@ def run_db_surplus(args: argparse.Namespace) -> int:
     itemized, token-gated way an operator executes their OWN decision to drop a FOREIGN-classified
     surplus constraint (an extra index/FK the model does not declare), instead of hand-dropping it
     in a SQL console with no record. Same discovery + SUPERUSER-auth shape as `run_db_restore`/
-    `run_db_adopt_ownership` (npdev_monitor.probe_app, then _ops/SUPER_USER_KEY.txt, then
+    `run_db_adopt_ownership` (npdev_monitor.probe_app, then secrets/SUPER_USER_KEY.txt, then
     X-Super-User-Key): every expected outcome is a structured ok:false result, never a traceback.
 
     Previews by default (GET .../surplus/preview) and writes nothing. `--drop a,b --apply` fetches a
@@ -7236,8 +7236,8 @@ def run_db_surplus(args: argparse.Namespace) -> int:
     if not key_file:
         return _refuse(
             "SUPERUSER_KEY_NOT_FOUND",
-            "no SUPER_USER_KEY.txt found under this app's _ops directory -- either an app generated "
-            "before R1.7's SuperUserBootstrapper, or the key was already relocated/rotated elsewhere.")
+            "no secrets/SUPER_USER_KEY.txt in this app. An app on an in-memory database has no such key; an "
+            "app that lost the file issues a new one when started once with NPDEV_SUPERUSER_FORCEREISSUE=true.")
     try:
         super_user_key = Path(key_file).read_text(encoding="utf-8").strip()
     except OSError as exc:
@@ -7333,7 +7333,7 @@ def run_admin_create(args: argparse.Namespace) -> int:
     POST /api/admin/superuser/claim -- turns the bootstrap Super User credential (issued, hash-
     supplied, or raw-supplied at boot; SuperUserBootstrapper) into a named administrator and revokes
     the bootstrap credential in the same call. Same discovery + SUPERUSER-auth shape as
-    `_run_monitor_hotswap`/`run_db_restore` (npdev_monitor.probe_app, then _ops/SUPER_USER_KEY.txt,
+    `_run_monitor_hotswap`/`run_db_restore` (npdev_monitor.probe_app, then secrets/SUPER_USER_KEY.txt,
     then X-Super-User-Key) -- every expected outcome (app not running, no key on disk, the bootstrap
     credential already claimed) is a structured ok:false result, never a traceback. The NEW key is
     printed exactly once, same warning discipline SuperUserBootstrapper's own banner uses."""
@@ -7363,7 +7363,7 @@ def run_admin_create(args: argparse.Namespace) -> int:
     if not key_file:
         return _refuse(
             "SUPERUSER_KEY_NOT_FOUND",
-            "no SUPER_USER_KEY.txt found under this app's _ops directory. If the bootstrap "
+            "no secrets/SUPER_USER_KEY.txt in this app. If the bootstrap "
             "credential was supplied via npdev.superuser.bootstrap-key-hash/.bootstrap-key-raw "
             "instead, there is no file to read -- present that raw key yourself as X-Super-User-Key "
             "against POST /api/admin/superuser/claim.")
@@ -14887,8 +14887,8 @@ def _run_monitor_hotswap(args: argparse.Namespace) -> int:
     exactly so a caller that already ran the classifier can pass its output straight through.
 
     Reuses `npdev_monitor.probe_app` for the facts this needs -- is the app running, where is its
-    Super User key (`_ops/SUPER_USER_KEY.txt`, `SuperUserBootstrapper`'s own file, as relocated by
-    `Start-App.ps1`), and its real `finalAppRoot` (the directory actually holding `npdev-generated/`,
+    Super User key (`secrets/SUPER_USER_KEY.txt`, `SuperUserBootstrapper`'s own file), and its real
+    `finalAppRoot` (the directory actually holding `npdev-generated/`,
     which is NOT always `app_dir` itself -- see `probe_app`'s own `opsLayout` handling for
     pre-QUAL-3 apps) -- rather than re-deriving app discovery a second time. Authenticates with the
     `X-Super-User-Key` header (`SuperUserCredentialAuthFilter`), never the business `X-Api-Key`
@@ -14938,8 +14938,8 @@ def _run_monitor_hotswap(args: argparse.Namespace) -> int:
     if not key_file:
         return _refuse(
             "SUPERUSER_KEY_NOT_FOUND",
-            "no SUPER_USER_KEY.txt found under this app's _ops directory -- either an app generated "
-            "before R1.7's SuperUserBootstrapper, or the key was already relocated/rotated elsewhere.")
+            "no secrets/SUPER_USER_KEY.txt in this app. An app on an in-memory database has no such key; an "
+            "app that lost the file issues a new one when started once with NPDEV_SUPERUSER_FORCEREISSUE=true.")
     try:
         raw_key = Path(key_file).read_text(encoding="utf-8").strip()
     except OSError as exc:
@@ -15231,8 +15231,8 @@ def _run_monitor_studio_apply(args: argparse.Namespace) -> int:
     if not key_file:
         return _refuse(
             "SUPERUSER_KEY_NOT_FOUND",
-            "no SUPER_USER_KEY.txt found under this app's _ops directory -- either an app generated "
-            "before R1.7's SuperUserBootstrapper, or the key was already relocated/rotated elsewhere.")
+            "no secrets/SUPER_USER_KEY.txt in this app. An app on an in-memory database has no such key; an "
+            "app that lost the file issues a new one when started once with NPDEV_SUPERUSER_FORCEREISSUE=true.")
     try:
         raw_key = Path(key_file).read_text(encoding="utf-8").strip()
     except OSError as exc:
@@ -16070,7 +16070,8 @@ def run_host_keys(args: argparse.Namespace) -> int:
                 print(f"Super-user key file: {key_file}")
                 print(f"X-Super-User-Key: {raw}")
             return 0
-        message = ("No SUPER_USER_KEY.txt found. Either the app has never booted, or it was "
+        message = ("No secrets/SUPER_USER_KEY.txt found. Either the app has never booted, or the file was "
+                   "lost (start it once with NPDEV_SUPERUSER_FORCEREISSUE=true to issue a new key), or it was "
                    "generated with npdev.superuser.bootstrap-key-hash/-raw set (see "
                    "docs/CONFIGURATION.md, 'ControlPanel Super User key') -- the key never "
                    "touches disk in that mode.")

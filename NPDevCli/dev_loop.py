@@ -331,13 +331,9 @@ def boot(options: DevOptions, jar: Path, cli) -> AppProcess | None:
 # =====================================================================================
 
 def _super_user_key(app_root: Path) -> str | None:
-    """`SuperUserBootstrapper` writes `SUPER_USER_KEY.txt` straight into the booted process's OWN
-    working directory (`Path.of("SUPER_USER_KEY.txt")`, resolved against whatever the process's CWD
-    is) -- `boot()` above launches `java -jar` with `cwd=str(options.output)` directly, never through
-    `Start-App.ps1`, which is the ONLY thing that relocates the file into `_ops/`. So a dev-loop app's
-    key lives at `<options.output>/SUPER_USER_KEY.txt`, checked first; the `_ops/`-relocated location
-    is checked second so this also works if `--output` happens to point at an app someone already
-    started with the AppGen tooling.
+    """`SuperUserBootstrapper` writes `secrets/SUPER_USER_KEY.txt` under the app's working directory,
+    one of the directories regeneration keeps, so the rebuild this loop does never loses it. The app
+    root and `_ops/` are checked after it: where an app built by an earlier version has it.
 
     Returns `None` (never raises) when no key file exists -- the ordinary case for the default
     in-memory dev database: `SuperUserBootstrapper` itself skips issuing any SUPERUSER credential
@@ -345,7 +341,8 @@ def _super_user_key(app_root: Path) -> str | None:
     in ("no physical database configured"), so an in-memory `npdev dev` session never gets a key at
     all. That is an existing, documented precondition of R1.7's whole mechanism, not a bug this item
     introduces -- `_try_hot_swap` below reports it as an ordinary, named fallback reason."""
-    for candidate in (app_root / "SUPER_USER_KEY.txt", app_root / "_ops" / "SUPER_USER_KEY.txt"):
+    for candidate in (app_root / "secrets" / "SUPER_USER_KEY.txt", app_root / "SUPER_USER_KEY.txt",
+                      app_root / "_ops" / "SUPER_USER_KEY.txt"):
         try:
             key = candidate.read_text(encoding="utf-8").strip()
         except OSError:
@@ -380,8 +377,9 @@ def _try_hot_swap(options: DevOptions, current: AppProcess, out: "Output", cli, 
     `classification` to refuse a destructive edit instead of rebuilding for it (`_destructive_verdict`)."""
     key = _super_user_key(options.output)
     if key is None:
-        return False, ("no SUPER_USER_KEY.txt found -- an in-memory dev database never issues one; "
-                        "set database.engine to H2Local in db.definition.json to enable hot swap"), {}
+        return False, ("no secrets/SUPER_USER_KEY.txt found. An in-memory dev database never issues one (set "
+                        "database.engine to H2Local in db.definition.json); an app that already has a key but lost the "
+                        "file issues a new one when started once with NPDEV_SUPERUSER_FORCEREISSUE=true"), {}
     try:
         live = cli._live_apply(
             f"http://127.0.0.1:{options.port}", key, options.baseline, options.model, options.output,

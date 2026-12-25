@@ -20,6 +20,13 @@ public interface ConceptGatewaySemanticPolicy {
     }
 
     /**
+     * Asked only for a new record whose values a caller typed: the lifecycle status may be the initial state or left out.
+     */
+    default ConceptSemanticDecision validateCreateState(ConceptGatewayRequestContext request) {
+        return ConceptSemanticDecision.allow(request.data());
+    }
+
+    /**
      * The declared VALUE rules of the fields present in the write (pattern, lengths, numeric range,
      * precision, check digits, type format), judged after defaults and derived values are in. An
      * allowed decision carries the data to store (domain-type normalization applied). The persistence

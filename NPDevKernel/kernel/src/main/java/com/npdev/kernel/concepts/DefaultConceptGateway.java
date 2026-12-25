@@ -571,6 +571,9 @@ public final class DefaultConceptGateway implements ConceptGateway {
             audit(effectiveContext, "CONCEPT_WRITE", request.conceptName(), request.id(), "DENIED", "id_of_deleted_record", tenantId);
             throw new ConceptStoreUniqueViolationException(request.conceptName(), null, List.of("id"));
         }
+        if (previous.isEmpty()) {
+            enforceCreateState(requestContext, effectiveContext);
+        }
 
         ConceptSemanticDecision decision = runWriteSemantics(
                 requestContext,
@@ -1065,6 +1068,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         enforcePermission(effectiveContext, "concept.write", request.conceptName(), "CONCEPT_WRITE", request.id());
         enforceRowWritable(requestContext, "CONCEPT_WRITE");
         enforceFieldWriteAccess(requestContext, "CONCEPT_WRITE");
+        enforceCreateState(requestContext, effectiveContext);
         ConceptSemanticDecision decision = runWriteSemantics(
                 requestContext,
                 ruleProfilesForWriteBeforeCommit(effectiveContext)
@@ -1213,6 +1217,19 @@ public final class DefaultConceptGateway implements ConceptGateway {
         Map<String, Object> data = semanticPolicy.withDeclaredFieldNames(record.conceptName(), record.data(), record.data());
         return data == record.data() ? record : new ConceptRecord(
                 record.conceptName(), record.id(), record.tenantId(), data, record.rowVersion());
+    }
+
+    /**
+     * The values a caller typed may create a record only in the lifecycle's initial state. An administrator, the
+     * platform (seeding, the scheduler) and the application's own logic ({@link AuthoredWrites}) may name any declared
+     * one. A flow's write never reaches here: it is judged by {@link #previewFlowWrite}.
+     */
+    private void enforceCreateState(ConceptGatewayRequestContext requestContext, ExecutionContext context) {
+        if (AuthoredWrites.active() || ExecutionContext.isSystem(context)
+                || context.hasRole("ADMIN") || context.hasRole("SUPERUSER")) {
+            return;
+        }
+        enforceSemanticDecision(requestContext, semanticPolicy.validateCreateState(requestContext));
     }
 
     /**

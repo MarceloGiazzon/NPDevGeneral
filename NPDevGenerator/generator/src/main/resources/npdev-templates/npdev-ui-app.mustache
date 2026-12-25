@@ -730,7 +730,10 @@
 
   async function loadFlows() {
     try {
-      const definitions = await api("/api/v1/flows");
+      // Definitions need READ_FLOW_DEFINITIONS; without it the flow names still let the console run a flow.
+      const definitions = await api("/api/v1/flows").catch(function () {
+        return api("/api/v1/flows/names");
+      });
       state.flowDefinitionsByName = {};
       state.flows = Array.isArray(definitions)
         ? definitions

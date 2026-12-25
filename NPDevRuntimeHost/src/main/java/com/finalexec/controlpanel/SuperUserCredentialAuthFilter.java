@@ -80,7 +80,7 @@ public class SuperUserCredentialAuthFilter extends OncePerRequestFilter {
                     {"error":"super_user_key_revoked","boundaryId":"B17","message":"This Super-user key was revoked -- most likely because it was the bootstrap key and an administrator has already been claimed with it. Sign in with the administrator key claimed at that time, or, if none was claimed, start the app once with npdev.superuser.force-reissue=true to issue a fresh bootstrap key."}""");
             } else {
                 response.getWriter().write("""
-                    {"error":"super_user_auth_failed","boundaryId":"B17","message":"Super-user key was rejected. Read the key from SUPER_USER_KEY.txt in the app's working directory."}""");
+                    {"error":"super_user_auth_failed","boundaryId":"B17","message":"Super-user key was rejected. Read the key from secrets/SUPER_USER_KEY.txt in the app's folder."}""");
             }
             return;
         }

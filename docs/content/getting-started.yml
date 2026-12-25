@@ -76,7 +76,7 @@ sections:
       every sample). Each has demo data, roles, a status lifecycle and a dashboard, and `init` leaves a
       short "what to try first" guide in the new folder.
 
-      On first boot the app writes `SUPER_USER_KEY.txt` next to its own files — log in to
+      On first boot the app writes `SUPER_USER_KEY.txt` into its own `secrets` folder — log in to
       `/control-panel.html` with that key. The H2Local database keeps your data across restarts, so
       step 3 below actually demonstrates schema evolution instead of rebuilding an empty database.
 

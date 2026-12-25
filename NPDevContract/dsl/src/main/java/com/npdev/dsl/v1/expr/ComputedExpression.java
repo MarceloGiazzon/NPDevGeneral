@@ -305,6 +305,103 @@ public final class ComputedExpression {
     }
 
     /**
+     * Everything an expression reads and calls, at EVERY position -- including inside lambda bodies, which
+     * {@link #referencedFields} skips. What a rule validator needs: a name reached only after an {@code ||} or
+     * inside a quantifier is still a name the running app has to know.
+     *
+     * @param references     names read from outside (dotted paths whole, {@code $user.id} included)
+     * @param itemReferences names read from one item of a list ({@code x.qty} in {@code lines.all(x => ...)},
+     *                       the key of {@code uniqueBy}, the field of {@code sum})
+     * @param calls          every function call
+     */
+    public record Usage(java.util.Set<String> references, java.util.Set<ItemReference> itemReferences,
+                        List<CallSite> calls) {
+    }
+
+    /** A name read from one item of {@code collection} (the list's dotted path; "" when the list is not a name). */
+    public record ItemReference(String collection, String field) {
+    }
+
+    /**
+     * One call: the function, and per argument (the receiver of {@code a.f(b)} counts as the first) whether it is a
+     * {@code item => ...} lambda, and its text when it is a string literal (else null).
+     */
+    public record CallSite(String name, List<Boolean> lambdaArguments, List<String> textArguments) {
+    }
+
+    /** {@link Usage} of {@code expression}. Throws {@link ExpressionException} if it doesn't parse. */
+    public static Usage usage(String expression) {
+        Usage out = new Usage(new java.util.LinkedHashSet<>(), new java.util.LinkedHashSet<>(), new ArrayList<>());
+        walk(parse(expression), Map.of(), out);
+        return out;
+    }
+
+    private static void walk(Node node, Map<String, String> items, Usage out) {
+        if (node instanceof Var var) {
+            int dot = var.name().indexOf('.');
+            String root = dot < 0 ? var.name() : var.name().substring(0, dot);
+            if (!items.containsKey(root)) {
+                out.references().add(var.name());
+            } else if (dot > 0) {
+                out.itemReferences().add(new ItemReference(items.get(root), var.name().substring(dot + 1)));
+            }
+        } else if (node instanceof Unary unary) {
+            walk(unary.operand(), items, out);
+        } else if (node instanceof Binary binary) {
+            walk(binary.left(), items, out);
+            walk(binary.right(), items, out);
+        } else if (node instanceof Ternary ternary) {
+            walk(ternary.cond(), items, out);
+            walk(ternary.whenTrue(), items, out);
+            walk(ternary.whenFalse(), items, out);
+        } else if (node instanceof ListLiteral list) {
+            list.items().forEach(item -> walk(item, items, out));
+        } else if (node instanceof Call call) {
+            walkCall(call, items, out);
+        } else if (node instanceof Lambda lambda) {
+            walk(lambda.body(), bind(items, lambda.param(), ""), out);
+        }
+    }
+
+    private static void walkCall(Call call, Map<String, String> items, Usage out) {
+        List<Node> args = call.args();
+        out.calls().add(new CallSite(call.name(),
+                args.stream().map(Node::isLambda).toList(),
+                args.stream().map(arg -> arg instanceof Literal literal && literal.value() instanceof String s ? s : null)
+                        .toList()));
+        String list = args.isEmpty() ? "" : listPath(args.get(0), items);
+        for (int i = 0; i < args.size(); i++) {
+            Node arg = args.get(i);
+            if (arg instanceof Lambda lambda) {
+                walk(lambda.body(), bind(items, lambda.param(), list), out);
+            } else if (i == 1 && arg instanceof Var key && ("uniqueBy".equals(call.name()) || "sum".equals(call.name()))) {
+                out.itemReferences().add(new ItemReference(list, key.name()));
+            } else {
+                walk(arg, items, out);
+            }
+        }
+    }
+
+    /** The dotted path of a list argument, with a lambda parameter replaced by the list it walks. */
+    private static String listPath(Node node, Map<String, String> items) {
+        if (!(node instanceof Var var)) {
+            return "";
+        }
+        int dot = var.name().indexOf('.');
+        String root = dot < 0 ? var.name() : var.name().substring(0, dot);
+        if (!items.containsKey(root)) {
+            return var.name();
+        }
+        return dot < 0 ? items.get(root) : items.get(root) + var.name().substring(dot);
+    }
+
+    private static Map<String, String> bind(Map<String, String> items, String param, String list) {
+        Map<String, String> inner = new java.util.HashMap<>(items);
+        inner.put(param, list);
+        return inner;
+    }
+
+    /**
      * True if the expression's top-level operator always yields a boolean (comparison,
      * {@code &&}/{@code ||}, unary {@code !}, or a boolean literal) — a syntactic check, not an
      * evaluation, so it doesn't require variable bindings. Used for compile-time validation of

@@ -108,6 +108,32 @@ class GeneratedCrudRuntimeSupportBondDeleteRulesTest {
     }
 
     @Test
+    void aSoftDeleteIsRefusedOnlyWhileALiveRecordHoldsTheMember() {
+        GeneratedCrudRuntimeSupport support = support("restrict");
+        support.replaceBondMembers("Catalog", catalogId, "productSkus", List.of("SKU-A"));
+
+        GeneratedCrudRuntimeSupport.InvariantViolationException refused = assertThrows(
+                GeneratedCrudRuntimeSupport.InvariantViolationException.class,
+                () -> support.beforeConceptSoftDelete("Product", memberId, null));
+        assertEquals("reference_integrity_failed", refused.violations().get(0).code());
+        assertDoesNotThrow(() -> support.beforeConceptSoftDelete("Product", otherId, null));
+
+        // the holder is gone, so nothing holds the member any more
+        store.deleteById("tenant-a", "Catalog", catalogId.toString());
+        assertDoesNotThrow(() -> support.beforeConceptSoftDelete("Product", memberId, null));
+    }
+
+    @Test
+    void aSoftDeleteUnderACascadeBondKeepsTheMembershipForTheRestore() {
+        GeneratedCrudRuntimeSupport support = support("cascade");
+        support.replaceBondMembers("Catalog", catalogId, "productSkus", List.of("SKU-A"));
+
+        support.beforeConceptSoftDelete("Product", memberId, null);
+
+        assertEquals(List.of("SKU-A"), support.listBondMembers("Catalog", catalogId, "productSkus"));
+    }
+
+    @Test
     void aJdbcEngineIsANoOp() {
         GeneratedCrudRuntimeSupport jdbc = new GeneratedCrudRuntimeSupport(
                 () -> model("restrict"), kernelRunner(), null, null, null, null);

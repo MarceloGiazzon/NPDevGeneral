@@ -11,13 +11,13 @@ import java.util.logging.Logger;
 public final class RolePermissions {
     private static final Logger LOGGER = Logger.getLogger(RolePermissions.class.getName());
     private static final Map<Role, Set<Permission>> ROLE_TO_PERMISSIONS = Map.of(
+            // USER is also what a signed-in person with no role gets (an invitation without roles, the last role
+            // removed), so it never reads other people's runs, traces or events. A run's own starter may still
+            // follow it: see DefaultExecutionAuthorizationPolicy.canReadExecution.
             Role.USER,
             EnumSet.of(
                     Permission.EXECUTE_FLOW,
-                    Permission.READ_FLOW_DEFINITIONS,
-                    Permission.READ_EXECUTIONS,
-                    Permission.READ_TRACES,
-                    Permission.READ_EVENTS
+                    Permission.READ_FLOW_DEFINITIONS
             ),
             Role.OPERATOR,
             EnumSet.of(

@@ -184,6 +184,16 @@ class HotswapLocalRefusals(unittest.TestCase):
                 code = npdev_cli._run_monitor_hotswap(cli_args(app, source_root))
             self.assertEqual(code, 2)
 
+    def test_the_probe_finds_the_key_the_app_keeps_in_secrets(self):
+        with TemporaryDirectory() as tmp:
+            app = make_app(Path(tmp), with_super_key=False)
+            secrets = app / "App" / "secrets"
+            secrets.mkdir()
+            (secrets / "SUPER_USER_KEY.txt").write_text(SUPER_KEY + "\n", encoding="utf-8")
+            record = npdev_monitor.probe_app(app)
+            self.assertIsNotNone(record["superUserKeyFile"], "not found in secrets/")
+            self.assertEqual(Path(record["superUserKeyFile"]).resolve(), (secrets / "SUPER_USER_KEY.txt").resolve())
+
     def test_refuses_when_no_super_user_key_file_exists(self):
         with TemporaryDirectory() as tmp:
             app = make_app(Path(tmp), with_super_key=False)

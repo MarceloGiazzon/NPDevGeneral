@@ -247,7 +247,7 @@ mark{background:var(--accent);color:var(--np-on-accent);border-radius:2px;paddin
     <input type="password" id="gateKey" aria-label="Super user key" placeholder="paste this app's super user key" autocomplete="off">
     <button type="submit" class="npp-btn npp-btn--primary">Unlock</button>
   </form>
-  <p class="gate-note">This page shows the app's source files, so the server gives them only to the Super user. It is the key the Control Panel asks for (on a first start it is in <code>_ops/SUPER_USER_KEY.txt</code>). It is kept in this browser, in the same place the Control Panel keeps it.</p>
+  <p class="gate-note">This page shows the app's source files, so the server gives them only to the Super user. It is the key the Control Panel asks for (on a first start it is in <code>secrets/SUPER_USER_KEY.txt</code>). It is kept in this browser, in the same place the Control Panel keeps it.</p>
 </section>
 <main class="workbench">
   <div class="pane-left">

@@ -38,7 +38,11 @@ public class FlowExecutionController {
     }
 
     @GetMapping({"/v1/flows", "/flows/definitions"})
-    public List<FlowDefinitionResponse> listFlowDefinitions() {
+    public List<FlowDefinitionResponse> listFlowDefinitions(HttpServletRequest request) {
+        // The steps of every flow are app internals; whoever may only run flows gets their names above.
+        if (!kernelFacade.canReadFlowDefinitions(runtimeContextService.currentContext(request))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Reading flow definitions is not permitted");
+        }
         return kernelFacade.listFlowDefinitions().stream()
                 .map(FlowDefinitionResponse::from)
                 .toList();

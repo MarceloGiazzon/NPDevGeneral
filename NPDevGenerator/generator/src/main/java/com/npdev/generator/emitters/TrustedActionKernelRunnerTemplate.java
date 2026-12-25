@@ -613,10 +613,11 @@ final class TrustedActionKernelRunnerTemplate {
                                 String id = stringValue(record.get("id"));
                                 Map<String, Object> data = new LinkedHashMap<>(record);
                                 data.put("tenantId", context.tenantId());
-                                ConceptRecord savedRecord = conceptGateway.save(
+                                // the application's own code: it may name any declared lifecycle state
+                                ConceptRecord savedRecord = com.npdev.kernel.concepts.AuthoredWrites.run(() -> conceptGateway.save(
                                         new ConceptWriteRequest(concept, id, context.tenantId(), data),
                                         context
-                                );
+                                ));
                                 Map<String, Object> row = new LinkedHashMap<>(savedRecord.data());
                                 row.put("id", savedRecord.id());
                                 row.put("tenantId", savedRecord.tenantId());

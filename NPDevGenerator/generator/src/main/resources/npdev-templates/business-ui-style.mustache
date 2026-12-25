@@ -1940,6 +1940,19 @@ button.modal-close:hover {
   overflow-wrap: anywhere;
 }
 
+/* Somebody else saved the record while this form was open (offerTheirChanges). */
+.form-conflict {
+  grid-column: 1 / -1;
+  padding: 8px 10px;
+  border: 1px solid var(--np-negative);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.form-conflict p {
+  margin: 0 0 6px;
+}
+
 /* N3: the model's own description of a field, a short muted line under its input (the control's aria-describedby points at it). */
 .field-help {
   margin: 2px 0 0;

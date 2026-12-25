@@ -348,6 +348,7 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             "locale.js",
             "admin-panels.js",
             "bulk-actions.js",
+            "cell-edit.js",
             "form-inputs.js",
             "csv-io.js",
             "data-imports.js",
@@ -884,6 +885,11 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             // tolerates `undefined` (see renderFieldValue/createInput's null-or-undefined checks).
             node.put("accessReadScoped", field.getAccess() != null && field.getAccess().getRead() != null);
             node.put("accessWriteScoped", field.getAccess() != null && field.getAccess().getWrite() != null);
+            if (field.isSensitive()) {
+                // The list never edits a sensitive field in place (the server may hide its value from this person).
+                // Key present only when declared, so existing manifests stay byte-identical.
+                node.put("sensitive", true);
+            }
             node.put("showInDefaultWebUi", isShowInUi(field));
             node.put("tab", firstNonBlank(fieldUiString(field, CompiledPresentationMetadata::getTab), ""));
             node.put("column", fieldUiInt(field, CompiledPresentationMetadata::getColumn));

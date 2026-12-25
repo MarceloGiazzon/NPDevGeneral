@@ -6,6 +6,38 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-25 - a rule is enforced or refused
+
+Validation refuses what the app cannot read or enforce: broken syntax, an unknown function, `$user` in an invariant, an unknown or misspelled field anywhere in an invariant, guard, access rule or aggregate invariant. A child write that would break a parent's rule through a rollup is refused (422).
+
+## 2026-12-25 - a create starts in the initial state
+
+A create typed by a person (form, REST, panel, aggregate) may name the initial lifecycle state or none (`CONCEPT_LIFECYCLE_CREATE_STATE_INVALID`). ADMIN/SUPERUSER, seeds, imports, flows, procedures and trusted actions may name any declared state.
+
+## 2026-12-25 - a plain user no longer reads runs, traces or events
+
+Built-in `USER` keeps only `EXECUTE_FLOW` and `READ_FLOW_DEFINITIONS`: a person with no role (or a role without `READ_EXECUTIONS` / `READ_TRACES` / `READ_EVENTS`) gets 403. Whoever started a run can still read that run. Grant the permission to a model role to give more.
+
+## 2026-12-25 - `create-user` needs a role
+
+`POST /api/auth/create-user` without `roleNames` / `roleName` answers 400 `missing_required_field` (it created an ADMIN).
+
+## 2026-12-25 - packs are changed by the app's owner
+
+Install intents, pack export and pack field edits need SUPERUSER or an administrator of the app's default tenant (`npdev.tenant.default-id`).
+
+## 2026-12-25 - flow definitions need `READ_FLOW_DEFINITIONS`
+
+`GET /api/v1/flows` and `/api/flows/definitions` answer 403 without it; `/api/v1/flows/names` stays open. `ExecutionAuthorizationPolicy` gained `canReadFlowDefinitions`.
+
+## 2026-12-25 - a soft delete honours `onDelete`
+
+A soft delete now does what the relation says: `restrict` refuses, `cascade` soft deletes the child with its parent (restore brings both back), `nullify` empties the field and restore does not link it again. `cascade` from a `softDelete` concept into a child without `softDelete` is refused.
+
+## 2026-12-25 - the Super User key file lives in `secrets/`
+
+`SUPER_USER_KEY.txt` is written to the app's `secrets` folder (it was in the app folder, then `_ops`). A rebuild moves an old one there.
+
 ## 2026-12-25 - every write path holds invariants, transition guards and requiredPayload
 
 `ConceptGateway.save` (flow `set`, panels, aggregate commit, batch update, import, seeds, procedures) and flow `input` updates refuse what REST refuses (409 unique, 422 otherwise, `CONCEPT_LIFECYCLE_*`). Seeding skips only guards naming `$user`. `previewFlowWrite` takes a sixth argument.

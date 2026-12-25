@@ -24,8 +24,6 @@ import com.npdev.dsl.v1.ast.AutoPanelSurfaceAst;
 import com.npdev.dsl.v1.ast.WorkbenchActionAst;
 import com.npdev.dsl.v1.ast.SelectorAst;
 import com.npdev.dsl.v1.ast.GuidePageAst;
-import com.npdev.dsl.v1.expr.ComputedExpression;
-import com.npdev.dsl.v1.expr.UserReferences;
 import com.npdev.dsl.v1.ast.GuidePageGadgetAst;
 import com.npdev.dsl.v1.compiled.FieldWidgetDefaults;
 import com.npdev.dsl.v1.compiled.GuidePageDefaults;
@@ -233,19 +231,8 @@ final class LifecycleValidation {
                 if (transition.getGuard().isBlank()) {
                     errors.add("Entity " + conceptName + " lifecycle transition " + from + " -> " + to
                             + ": guard must be non-blank when provided");
-                } else if (!isSupportedLifecycleGuard(transition.getGuard())) {
-                    errors.add("Entity " + conceptName + " lifecycle transition " + from + " -> " + to
-                            + ": guard uses an unsupported expression format");
                 } else {
-                    // REG-285: same evaluator as access rules, same unbound-name hole. FORM P3-T3: every
-                    // guard goes through it now, so the check no longer waits for a "$user" mention.
-                    String unbound = UserReferences.firstUnbound(transition.getGuard());
-                    if (unbound != null) {
-                        errors.add("Entity " + conceptName + " lifecycle transition " + from + " -> " + to
-                                + ": guard references '" + unbound + "', which is not a value the acting user has"
-                                + " (allowed: " + UserReferences.BOUND_SORTED + ") -- suggestedFix: use one of"
-                                + " those, or a role check $user.roles.contains('Role')");
-                    }
+                    RuleExpressionValidation.guard(conceptName, from, to, transition.getGuard(), fieldsByName, errors);
                 }
             }
             if (transition.getActionLabel() != null && transition.getActionLabel().isBlank()) {
@@ -317,21 +304,6 @@ final class LifecycleValidation {
             }
         }
         return procedures;
-    }
-
-    /** FORM P3-T3: a guard is a boolean expression of the one expression language (row fields and {@code $user});
-     * the hand-rolled ==/!= token grammar it replaces is gone. */
-    private static boolean isSupportedLifecycleGuard(String expression) {
-        String trimmed = expression == null ? "" : expression.trim();
-        if (trimmed.isBlank()) {
-            return false;
-        }
-        try {
-            ComputedExpression.parse(trimmed);
-            return true;
-        } catch (ComputedExpression.ExpressionException malformed) {
-            return false;
-        }
     }
 
 }

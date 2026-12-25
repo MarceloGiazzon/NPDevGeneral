@@ -304,7 +304,7 @@ Most free tiers (`render-neon`, `koyeb-tidb`, `render-h2`) have no persistent di
 consequences, both surfaced by `npdev host check`:
 
 - **The super-user key.** By default it is issued on first boot and written to `SUPER_USER_KEY.txt`
-  — which disappears the moment the container restarts on an ephemeral disk. Supply it instead:
+  in the app's `secrets` folder — which disappears the moment the container restarts on an ephemeral disk. Supply it instead:
   `npdev.superuser.bootstrap-key-hash` (env `NPDEV_SUPERUSER_BOOTSTRAPKEYHASH`), the SHA-256 hash of
   a key you mint with `npdev admin hash-key` — the app never sees or prints the raw value. See
   `docs/CONFIGURATION.md`'s "ControlPanel Super User key" section for the full property set.

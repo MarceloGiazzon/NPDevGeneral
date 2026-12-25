@@ -113,6 +113,15 @@
       "note": "value = the field name (or an expression) the column shows; a bare string is the same as {value}."
     },
     {
+      "id": "lifecycleTransition",
+      "label": "lifecycle transition",
+      "path": "$.concepts[].lifecycle.transitions[]",
+      "keyAliases": { "roles": "guard", "role": "guard", "allowedRoles": "guard", "permissions": "guard", "condition": "guard" },
+      "canonicalKeys": ["from", "to", "event", "guard", "actionLabel", "action", "requiredPayload", "metadata"],
+      "example": { "from": "Submitted", "to": "Approved", "guard": "$user.roles.contains('Manager')" },
+      "note": "guard is ONE condition, not a list, and it is how a role is limited: $user.roles.contains('Manager') || $user.roles.contains('Director'); it may also read the row (total <= 5000)."
+    },
+    {
       "id": "conceptUi",
       "label": "concept ui",
       "path": "$.concepts[].ui",

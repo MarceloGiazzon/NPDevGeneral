@@ -751,3 +751,158 @@ a.np-home-tile:hover {
   text-decoration: underline;
 }
 /* /N2 home */
+/* Edit a cell in the list (views/cell-edit.js). The pencil sits over the cell's edge and shows on hover or keyboard
+   focus; where there is no hover (touch) and in the card layout it is always there. */
+.records td.cell-editable {
+  position: relative;
+}
+
+.records td.cell-editable > .cell-edit-btn {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  background: var(--np-surface, #fff);
+  color: inherit;
+  border: 1px solid var(--np-border, #d0d7de);
+  border-radius: 6px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.records td.cell-editable > .cell-edit-btn .np-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* numbers are right-aligned: the pencil goes to the empty side */
+.records td.cell-number.cell-editable > .cell-edit-btn {
+  right: auto;
+  left: 2px;
+}
+
+.records td.cell-editable:hover > .cell-edit-btn,
+.records td.cell-editable > .cell-edit-btn:focus {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .records td.cell-editable > .cell-edit-btn {
+    opacity: 1;
+  }
+
+  .records td.cell-editable {
+    padding-right: 34px;
+  }
+
+  .records td.cell-number.cell-editable {
+    padding-right: var(--np-row-pad-h, 10px);
+    padding-left: 34px;
+  }
+}
+
+.concept-panel.as-cards .records tbody td.cell-editable > .cell-edit-btn {
+  position: static;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  opacity: 1;
+}
+
+.concept-panel.as-cards .records tbody td.cell-number.cell-editable > .cell-edit-btn {
+  margin-left: 8px;
+}
+
+.concept-panel.as-cards .records tbody td.cell-long.cell-editable > .cell-edit-btn {
+  display: flex;
+  margin-left: auto;
+}
+
+.concept-panel.as-cards .records tbody td.cell-editable {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.concept-panel.as-cards .records tbody td.cell-primary.cell-editable {
+  padding-right: 48px;
+}
+
+/* The open editor: it may be wider than its column, so it lays over its neighbours. */
+.records td.cell-editing {
+  overflow: visible;
+  text-align: left;
+}
+
+.cell-editor {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  gap: 6px;
+  min-width: max(100%, 180px);
+  margin: 0;
+  font-weight: normal;
+  text-align: left;
+}
+
+.records td:not(:only-child) .cell-editor {
+  background: var(--np-surface, #fff);
+}
+
+.cell-editor input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.cell-editor select,
+.cell-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.cell-editor input[type="checkbox"] {
+  justify-self: start;
+  width: 20px;
+  height: 20px;
+}
+
+.cell-editor input[type="datetime-local"] {
+  min-width: 200px;
+}
+
+.cell-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cell-editor-actions > button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+.cell-error {
+  margin: 0;
+  color: var(--np-danger, #b42318);
+  font-size: 12.5px;
+  font-weight: normal;
+  white-space: normal;
+}
+
+.concept-panel.as-cards .records tbody td.cell-editing {
+  display: block;
+}
+
+.concept-panel.as-cards .records tbody td.cell-editing::before {
+  display: block;
+  margin: 0 0 4px;
+}
+
+.concept-panel.as-cards .records tbody td.cell-editing .cell-editor {
+  min-width: 0;
+}

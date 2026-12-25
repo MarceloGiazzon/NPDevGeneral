@@ -84,5 +84,5 @@ assets instead.
 
 ## What stays
 
-Your data (`data/`, `logs/`, `secrets/`), the Super User bootstrap key file `SUPER_USER_KEY.txt`, every
+Your data (`data/`, `logs/`, `secrets/`), the Super User bootstrap key file `SUPER_USER_KEY.txt` in `secrets/`, every
 REST endpoint, and the build. The project builds from its own files with `./gradlew bootJar`.
