@@ -98,7 +98,7 @@ def _platform_release_tag() -> str:
     try:
         completed = subprocess.run(
             ["git", "describe", "--tags", "--always"],
-            cwd=repo_root(), capture_output=True, text=True, timeout=5,
+            cwd=repo_root(), capture_output=True, text=True, errors="replace", timeout=5,
         )
         tag = completed.stdout.strip()
         return tag if completed.returncode == 0 and tag else "unknown (no git tag reachable)"
@@ -399,6 +399,7 @@ def validate_json_schema(schema: Path, instance: Path) -> dict:
         check=False,
         capture_output=True,
         text=True,
+        errors="replace",
     )
     output = completed.stdout.strip() or "{}"
     try:
@@ -2396,14 +2397,18 @@ def _run_init_list(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cli_command_for_next_steps() -> str:
+def _cli_command_for_next_steps(folder: Path | None = None, *, relative: bool = False) -> str:
     """How to type this CLI so a command works from ANY directory.
 
     The clone's `npdev` launcher is not on PATH unless the person put it there (the README says so),
     so printing a bare `npdev ...` handed them lines that fail when copied. Bare `npdev` is printed
     only when that name on PATH IS this clone's launcher; otherwise the launcher's absolute path. With
     no launcher beside the CLI (a packaged copy), whatever `npdev` is on PATH, else this interpreter
-    running this file."""
+    running this file.
+
+    `folder` is where the command will be typed (default: here); `relative=True` spells the launcher
+    from it. In PowerShell a line that STARTS with a quoted path is a parse error, so there the relative
+    spelling is used when it needs no quotes, and the call operator `&` otherwise."""
     posix = _next_steps_use_posix_shell()
     launcher = repo_root() / ("npdev" if posix else "npdev.bat")
     on_path = shutil.which("npdev")
@@ -2413,7 +2418,20 @@ def _cli_command_for_next_steps() -> str:
                 return "npdev"
         except OSError:
             pass
-        return _quote_for_next_steps(launcher, posix)
+        try:
+            near = os.path.relpath(launcher, folder or Path.cwd())
+        except ValueError:  # another drive (Windows)
+            near = None
+        if near is not None:
+            if not near.startswith(".."):
+                near = os.path.join(".", near)
+            # Not through _quote_for_next_steps for posix: it would normalise the leading "./" away.
+            near = (shlex.quote(near.replace(os.sep, "/")) if posix
+                    else _quote_for_next_steps(near, posix))
+        spelled = near if relative and near is not None else _quote_for_next_steps(launcher, posix)
+        if posix or not spelled.startswith('"'):
+            return spelled
+        return near if near is not None and not near.startswith('"') else f"& {spelled}"
     if on_path:
         return "npdev"
     return f"{_quote_for_next_steps(Path(sys.executable or 'python'), posix)} " \
@@ -2440,7 +2458,7 @@ def _init_next_steps(target: Path) -> list[str]:
     it (absolute otherwise, and omitted when they are already inside), and the CLI is spelled the way
     `_cli_command_for_next_steps` says. The old text said `cd <name>` and bare `npdev`, which only
     worked when the app was created right here and `npdev` was on PATH."""
-    command = _cli_command_for_next_steps()
+    command = _cli_command_for_next_steps(target)   # typed after the `cd` below, so from the app folder
     steps = []
     here = Path.cwd().resolve()
     if target != here:
@@ -2636,6 +2654,12 @@ def run_init(args: argparse.Namespace) -> int:
         shutil.copyfile(starter_guide, target / "STARTER.md")
     starter_note = "New here? `STARTER.md` says what to try first.\n\n" if starter_guide is not None else ""
 
+    # The launcher is not on PATH, and this README is committed with the app: spelled from the app folder,
+    # not as a bare `npdev` and not as a path with someone's home folder in it.
+    command = _cli_command_for_next_steps(target, relative=True)
+    command_note = ("From this folder:\n\n" if command == "npdev" else
+                    "From this folder (`npdev` is not on your PATH, so type it as written here):\n\n")
+
     readme_text = (
         f"# {target.name}\n\n"
         f"An NPDev app, scaffolded by `npdev init`.\n\n"
@@ -2644,14 +2668,14 @@ def run_init(args: argparse.Namespace) -> int:
         f"it, nothing is lost as long as model.json (and db.definition.json, which says how your "
         f"data persists) survive. {_README_GIT_SENTENCE}\n\n"
         f"## Run it\n\n"
+        f"{command_note}"
         f"```sh\n"
-        f"cd {target.name}\n"
-        f"npdev validate model.json\n"
-        f"npdev dev --model model.json\n"
-        f"npdev add concept <Name>\n"
+        f"{command} validate model.json\n"
+        f"{command} dev --model model.json\n"
+        f"{command} add concept <Name>\n"
         f"```\n\n"
         f"(`npdev dev` generates the app into a sibling `{target.name}-app` folder, boots it and "
-        f"regenerates when you save `model.json`. `npdev run app` is the one-shot equivalent and "
+        f"regenerates when you save `model.json`. `{command} run app` is the one-shot equivalent and "
         f"needs PowerShell 7.)\n\n"
         f"Open http://localhost:8080 and paste the API key printed on first boot (it is saved in "
         f"`{target.name}-app/secrets/api-key.env`). SUPER_USER_KEY.txt is a different key, for "
@@ -2769,8 +2793,10 @@ def run_init(args: argparse.Namespace) -> int:
     if not_copied:
         print(f"\n  ! The sample also has folder(s) this command does not copy: {', '.join(not_copied)}. "
               f"If the model refers to them, copy them from {seed_dir} yourself.")
+    grow = _cli_command_for_next_steps(target)
     print("\nNext:\n" + "".join(f"  {step}\n" for step in next_steps)
-          + f"\nThen grow it, for example:\n  {_cli_command_for_next_steps()} add concept Product\n"
+          + ("  (In Command Prompt, leave out the leading &.)\n" if grow.startswith("& ") else "")
+          + f"\nThen grow it, for example:\n  {grow} add concept Product\n"
           + "\nWalkthrough: docs/YOUR_FIRST_APP.md")
     return 0
 
@@ -2819,7 +2845,7 @@ def _scaffold_git_history(target: Path) -> GitScaffold:
         subprocess.run(["git", "init", "--quiet"], cwd=target, check=True)
         subprocess.run(["git", "add", "."], cwd=target, check=True)
         first = subprocess.run(["git", "commit", "--quiet", "-m", message],
-                               cwd=target, capture_output=True, text=True)
+                               cwd=target, capture_output=True, text=True, errors="replace")
     except FileNotFoundError:
         return GitScaffold(False, (
             "git is not installed on this machine, so the scaffold was created without a "
@@ -2859,7 +2885,7 @@ def _scaffold_git_history(target: Path) -> GitScaffold:
     retried = subprocess.run(
         ["git", "-c", f"user.name={fallback_name}", "-c", f"user.email={fallback_email}",
          "commit", "--quiet", "-m", message],
-        cwd=target, capture_output=True, text=True, env=fallback_env)
+        cwd=target, capture_output=True, text=True, errors="replace", env=fallback_env)
     if retried.returncode != 0:
         raise CliError(
             f"git has no configured identity and the fallback commit also failed in {target}: "
@@ -3066,20 +3092,22 @@ def stage_seeds_into_final_app(definition_dir: Path, final_app_out: Path) -> int
 ARTIFACT_OWNER_MARKER = ".npdev-app-owner"
 
 
-def artifact_owner_warning(artifact_out: Path, final_app_out: Path) -> str | None:
-    """BUILD-5: ArtifactNP is `<output>/../ArtifactNP`, so every app whose output folder shares a
-    parent shares it too, and each generate replaced the previous app's. The marker written by
-    claim_artifact_dir names the app that generated it last; a different name is said out loud,
-    because the generation about to run will overwrite that app's artifacts."""
+def artifact_dir_for(final_app_out: Path) -> Path:
+    """Where generate writes this app's intermediate artifacts: `<output>/../ArtifactNP`, the layout the
+    Manager and the scripts know -- unless another app that is still there generates into it (the marker
+    claim_artifact_dir writes). Sibling apps (BUILD-5: `../my-app-app`, `../my-app2-app`) then get
+    `ArtifactNP-<output folder>` of their own, so neither replaces the other's."""
+    own = final_app_out.parent / f"ArtifactNP-{final_app_out.name}"
+    if own.is_dir():
+        return own
+    shared = final_app_out.parent / "ArtifactNP"
     try:
-        owner = (artifact_out / ARTIFACT_OWNER_MARKER).read_text(encoding="utf-8").strip()
+        owner = (shared / ARTIFACT_OWNER_MARKER).read_text(encoding="utf-8").strip()
     except OSError:
-        return None
-    if not owner or Path(owner) == final_app_out:
-        return None
-    return (f"npdev: {artifact_out} also holds the generated artifacts of {owner}; generating "
-            f"{final_app_out} replaces them, because both apps' output folders share the parent "
-            f"{final_app_out.parent}. Give each app a folder of its own (the Manager's New app does).")
+        return shared
+    if owner and Path(owner) != final_app_out and Path(owner).exists():
+        return own
+    return shared
 
 
 def claim_artifact_dir(artifact_out: Path, final_app_out: Path) -> None:
@@ -3113,7 +3141,7 @@ def run_generate(args: argparse.Namespace) -> None:
     if missing_input:
         raise CliError(missing_input)
     final_app_out = Path(args.output).expanduser().resolve()
-    artifact_out = final_app_out.parent / "ArtifactNP"
+    artifact_out = artifact_dir_for(final_app_out)
     schema_realization = artifact_out / "schema-realization"
     runtime_host = root / "NPDevRuntimeHost"
     if not runtime_host.exists():
@@ -3159,9 +3187,6 @@ def run_generate(args: argparse.Namespace) -> None:
                    "--no-daemon", "--console=plain", f"--args={args_str}"]
         if os.name == "nt" and wrapper.suffix.lower() == ".bat":
             command = ["cmd.exe", "/c"] + command
-        collision = artifact_owner_warning(artifact_out, final_app_out)
-        if collision:
-            print(collision, file=sys.stderr)
         print("[1/4] compiling + resolving the generator (first run downloads Gradle "
               "dependencies -- can take several minutes) ...", file=sys.stderr)
         _run_with_phase_narration(command, generator_root, [
@@ -3664,7 +3689,7 @@ def _generate_phase_captured(
     missing_input = _missing_generate_input(model, config)
     if missing_input:
         return False, missing_input
-    artifact_out = final_app_out.parent / "ArtifactNP"
+    artifact_out = artifact_dir_for(final_app_out)
     schema_realization = artifact_out / "schema-realization"
     runtime_host = root / "NPDevRuntimeHost"
     if not runtime_host.exists():
@@ -3705,9 +3730,6 @@ def _generate_phase_captured(
                    "--no-daemon", "--console=plain", f"--args={args_str}"]
         if os.name == "nt" and wrapper.suffix.lower() == ".bat":
             command = ["cmd.exe", "/c"] + command
-        collision = artifact_owner_warning(artifact_out, final_app_out)
-        if collision:
-            print(collision, file=sys.stderr)
         try:
             completed = _run_bounded(command, generator_root, deadline)
         except _DeadlineExceeded:
@@ -3804,7 +3826,7 @@ class _SetupOutput:
         if not self.json_mode:
             subprocess.run(command, cwd=cwd, check=True)
             return
-        completed = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
+        completed = subprocess.run(command, cwd=cwd, capture_output=True, text=True, errors="replace")
         if completed.stdout:
             self.narrate(completed.stdout.rstrip("\n"))
         if completed.stderr:
@@ -3842,7 +3864,7 @@ def _current_git_tag(root: Path) -> str | None:
     try:
         completed = subprocess.run(
             ["git", "describe", "--tags", "--abbrev=0"],
-            cwd=root, capture_output=True, text=True, timeout=10,
+            cwd=root, capture_output=True, text=True, errors="replace", timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -3859,19 +3881,19 @@ def _tag_jars_match_head(tag: str, root: Path) -> bool:
     try:
         ancestor = subprocess.run(
             ["git", "merge-base", "--is-ancestor", tag, "HEAD"],
-            cwd=root, capture_output=True, text=True, timeout=10,
+            cwd=root, capture_output=True, text=True, errors="replace", timeout=10,
         )
         if ancestor.returncode != 0:
             return False
         changed = subprocess.run(
             ["git", "diff", "--quiet", tag, "--", *_RUNTIMEHOST_LIBS_SOURCES],
-            cwd=root, capture_output=True, text=True, timeout=60,
+            cwd=root, capture_output=True, text=True, errors="replace", timeout=60,
         )
         if changed.returncode != 0:
             return False
         added = subprocess.run(
             ["git", "ls-files", "--others", "--exclude-standard", "--", *_RUNTIMEHOST_LIBS_SOURCES],
-            cwd=root, capture_output=True, text=True, timeout=60,
+            cwd=root, capture_output=True, text=True, errors="replace", timeout=60,
         )
         return added.returncode == 0 and not added.stdout.strip()
     except (OSError, subprocess.SubprocessError):
@@ -3892,7 +3914,7 @@ def _git_committed_snapshot(model_path: Path) -> Path | None:
     try:
         toplevel = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
-            cwd=model_path.parent, capture_output=True, text=True, timeout=10,
+            cwd=model_path.parent, capture_output=True, text=True, errors="replace", timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -3906,7 +3928,7 @@ def _git_committed_snapshot(model_path: Path) -> Path | None:
     try:
         show = subprocess.run(
             ["git", "show", f"HEAD:{relpath}"],
-            cwd=repo_dir, capture_output=True, text=True, timeout=10,
+            cwd=repo_dir, capture_output=True, text=True, errors="replace", timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -4462,7 +4484,7 @@ def _storage_capability_matrix() -> tuple[str | None, str]:
     try:
         completed = subprocess.run(
             [str(java_bin), "-cp", classpath, "com.npdev.kernel.storage.sql.SqlDialects"],
-            capture_output=True, text=True, timeout=60, check=False)
+            capture_output=True, text=True, errors="replace", timeout=60, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         return None, f"could not run the kernel jar ({exc})"
     if completed.returncode != 0:
@@ -4541,7 +4563,7 @@ def run_capabilities(args: argparse.Namespace) -> int:
         completed = subprocess.run(
             [str(java_bin), "-cp", str(Path(libs) / "*"),
              "com.npdev.kernel.storage.sql.SqlDialects", "--json"],
-            capture_output=True, text=True, timeout=60, check=False)
+            capture_output=True, text=True, errors="replace", timeout=60, check=False)
         print(completed.stdout, end="")
         return 0 if completed.returncode == 0 else 1
     print("npdev capabilities -- what each storage engine can do")
@@ -4594,7 +4616,7 @@ def run_widgets(args: argparse.Namespace) -> int:
         java_args += ["--type", args.type]
     if getattr(args, "json", False):
         java_args.append("--json")
-    completed = subprocess.run(java_args, capture_output=True, text=True, timeout=30, check=False)
+    completed = subprocess.run(java_args, capture_output=True, text=True, errors="replace", timeout=30, check=False)
     print(completed.stdout, end="")
     if completed.returncode != 0 and completed.stderr:
         print(completed.stderr, file=sys.stderr, end="")
@@ -5073,7 +5095,7 @@ def _run_database_probe(engine: dict, database: dict, host: str, port: int) -> d
                  engine["key"], host, str(port),
                  database.get("databaseName") or "", database.get("username") or "",
                  database.get("password") or ""],
-                capture_output=True, text=True, timeout=45, check=False)
+                capture_output=True, text=True, errors="replace", timeout=45, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             return {"unavailable": f"could not run the database probe ({exc})"}
     try:
@@ -5555,7 +5577,7 @@ def run_db_verify(args: argparse.Namespace) -> int:
             # resolved against the JVM's working directory, which must be the app's own root for
             # that to name the right file, exactly as a real boot (always launched from the app
             # directory) resolves it.
-            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, timeout=120)
+            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             return fail(f"could not run SchemaVerifyMain ({exc})")
 
@@ -5663,7 +5685,7 @@ def run_db_schema_ahead(args: argparse.Namespace) -> int:
 
         try:
             # cwd=app_root: same H2Local app-relative URL reasoning as run_db_verify.
-            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, timeout=120)
+            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             return fail(f"could not run SchemaAheadMain ({exc})")
 
@@ -5710,7 +5732,7 @@ def run_import_db(args: argparse.Namespace) -> int:
     elif getattr(args, "rename_policy", None):
         command += ["--rename-policy", str(Path(args.rename_policy).expanduser().resolve())]
     try:
-        completed = subprocess.run(command, capture_output=True, text=True, timeout=300)
+        completed = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=300)
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"npdev import db: could not run the importer ({exc})", file=sys.stderr)
         return 2
@@ -5741,7 +5763,7 @@ def run_import_genexus(args: argparse.Namespace) -> int:
     if args.module_xml:
         command += ["--module-xml", str(Path(args.module_xml).expanduser().resolve())]
     try:
-        completed = subprocess.run(command, capture_output=True, text=True, timeout=600)
+        completed = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=600)
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"npdev import genexus: could not run the importer ({exc})", file=sys.stderr)
         return 2
@@ -5858,7 +5880,7 @@ def run_db_mark_done(args: argparse.Namespace) -> int:
 
         try:
             # cwd=app_root: same H2Local app-relative URL reasoning as run_db_verify.
-            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, timeout=120)
+            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             return fail(f"could not run MigrationMarkDoneMain ({exc})")
 
@@ -5981,7 +6003,7 @@ def run_db_reverse_migrate(args: argparse.Namespace) -> int:
 
         try:
             # cwd=app_root: same H2Local app-relative URL reasoning as run_db_verify.
-            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, timeout=120)
+            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             return fail(f"could not run ReverseMigrateMain ({exc})")
 
@@ -6100,7 +6122,7 @@ def run_db_promote(args: argparse.Namespace) -> int:
             # cwd=app_root: same H2Local app-relative SOURCE URL reasoning as run_db_verify/
             # run_db_reverse_migrate. The TARGET url is always absolute (a different database
             # entirely), so this cwd choice never affects it.
-            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, timeout=300)
+            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=300)
         except (OSError, subprocess.SubprocessError) as exc:
             return fail(f"could not run PromoteMain ({exc})")
 
@@ -6323,7 +6345,7 @@ def run_db_operation(args: argparse.Namespace) -> int:
         except (json.JSONDecodeError, OSError):
             target = {}
 
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    completed = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False)
     output = (completed.stdout or "") + (completed.stderr or "")
 
     if getattr(args, "json", False):
@@ -6693,7 +6715,7 @@ def run_db_explain_refusal(args: argparse.Namespace) -> int:
 
         try:
             # cwd=app_root: same H2Local app-relative URL reasoning as run_db_verify.
-            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, timeout=120)
+            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             return fail(f"could not run ExplainRefusalMain ({exc})")
 
@@ -7074,7 +7096,7 @@ def run_db_export(args: argparse.Namespace) -> int:
             command += ["--password", password]
 
         try:
-            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, timeout=300)
+            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=300)
         except (OSError, subprocess.SubprocessError) as exc:
             _print_data_transfer_message(
                 args, "db export", f"npdev db export: could not run ExportMain ({exc})", ok=False)
@@ -7139,7 +7161,7 @@ def run_db_import(args: argparse.Namespace) -> int:
             command += ["--password", password]
 
         try:
-            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, timeout=300)
+            completed = subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=300)
         except (OSError, subprocess.SubprocessError) as exc:
             _print_data_transfer_message(
                 args, "db import", f"npdev db import: could not run ImportMain ({exc})", ok=False)
@@ -7503,7 +7525,7 @@ def run_doctor(args: argparse.Namespace) -> int:
                              expected="installed and on PATH"))
         try:
             version_output = subprocess.run(
-                [str(java_bin), "-version"], capture_output=True, text=True, timeout=10,
+                [str(java_bin), "-version"], capture_output=True, text=True, errors="replace", timeout=10,
             ).stderr
         except (OSError, subprocess.SubprocessError):
             version_output = ""
@@ -8837,7 +8859,7 @@ def _eval_run_schema_validation(root: Path, scenario_root: Path, out_dir: Path) 
         "-ScenarioRoot", str(scenario_root),
         "-ReportPath", str(report_path),
     ]
-    subprocess.run(command, cwd=str(root), capture_output=True, text=True, timeout=300)
+    subprocess.run(command, cwd=str(root), capture_output=True, text=True, errors="replace", timeout=300)
     if not report_path.is_file():
         raise CliError("run-ai-schema-validation.ps1 did not write a report: " + str(report_path))
     return json.loads(report_path.read_text(encoding="utf-8"))
@@ -8853,7 +8875,7 @@ def _eval_run_beta_gate_for_one_scenario(
         "-Scenario", scenario_id,
         "-RunId", f"{run_id}-{scenario_id}",
     ]
-    subprocess.run(command, cwd=str(root), capture_output=True, text=True, timeout=timeout)
+    subprocess.run(command, cwd=str(root), capture_output=True, text=True, errors="replace", timeout=timeout)
     if not report_path.is_file():
         raise CliError("run-ai-beta-gate.ps1 did not write a report: " + str(report_path))
     gate_report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -9983,7 +10005,7 @@ def run_generate_screen(args: argparse.Namespace) -> int:
         response_json = json.loads(Path(args.from_response).expanduser().read_text(encoding="utf-8"))
     elif args.model_command:
         command = shlex.split(args.model_command)
-        completed = subprocess.run(command, input=assembled_prompt, capture_output=True, text=True)
+        completed = subprocess.run(command, input=assembled_prompt, capture_output=True, text=True, errors="replace")
         if completed.returncode != 0:
             raise CliError(f"--model-command exited {completed.returncode}:\n{completed.stderr[-2000:]}")
         try:
@@ -11223,7 +11245,7 @@ def run_verify(args: argparse.Namespace) -> dict:
 
     report_proc = subprocess.run(
         [py, str(cadence_script), "report", "--tier", tier, "--json"],
-        cwd=root, capture_output=True, text=True, check=False,
+        cwd=root, capture_output=True, text=True, errors="replace", check=False,
     )
     cadence_report = None
     if report_proc.stdout.strip():
@@ -11354,11 +11376,11 @@ def run_release_candidate(args: argparse.Namespace, root: Path) -> dict:
                                         f"built from the released state, not from an uncommitted file")
                 (context / source.name).write_bytes(blob.stdout.replace(b"\r\n", b"\n"))
             build = subprocess.run(["docker", "build", "-q", "-t", "npdev-firstrun", str(context)],
-                                   cwd=root, capture_output=True, text=True, check=False)
+                                   cwd=root, capture_output=True, text=True, errors="replace", check=False)
         if build.returncode != 0:
             raise rc.StepFailed("firstrun-harness", f"could not build the harness image: {build.stderr.strip()[:300]}")
         run = subprocess.run(["docker", "run", "--rm", "-e", f"REPO_REF={tag}", "npdev-firstrun"],
-                             cwd=root, capture_output=True, text=True, check=False)
+                             cwd=root, capture_output=True, text=True, errors="replace", check=False)
         if run.returncode != 0:
             raise rc.StepFailed("firstrun-harness",
                                 f"exited {run.returncode} -- it follows README.md literally on a machine "
@@ -11453,7 +11475,7 @@ def _canonicalize_model_for_sync(model_path: Path, timeout: float = 30.0) -> tup
             return False, None, str(unsafe)
         try:
             completed = subprocess.run(
-                command, cwd=root, check=False, capture_output=True, text=True, timeout=timeout)
+                command, cwd=root, check=False, capture_output=True, text=True, errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired:
             return False, None, f"canonicalizeModel did not finish within {timeout}s"
         if not out_path.exists():
@@ -12803,7 +12825,7 @@ def _pack_export_classify(exported_concepts: list[dict], export_set: set[str],
             "packsRoot": str(packs_root),
         })
         try:
-            completed = subprocess.run(command, input=payload, capture_output=True, text=True, timeout=120)
+            completed = subprocess.run(command, input=payload, capture_output=True, text=True, errors="replace", timeout=120)
             if completed.returncode == 0:
                 result = json.loads(completed.stdout)
                 return (result["concepts"], result["rewrites"],
@@ -14077,8 +14099,9 @@ def _load_app_provenance_index(app_dir) -> dict:
         # The `npdev init <d>` convention: the generated app lives in the sibling `<d>-app`.
         sibling = Path(str(base).rstrip("/\\") + "-app")
         candidates.append(sibling / "src" / "main" / "resources" / "npdev" / "provenance-index.json")
-        candidates.append(Path(app_dir).expanduser().resolve().parent / "ArtifactNP" /
-                          "src" / "main" / "resources" / "npdev" / "provenance-index.json")
+        # ... and its artifacts, sibling first: asked by the model folder, `<d>` itself generates nothing.
+        for app in ([sibling, base] if sibling.is_dir() else [base]):
+            candidates.append(artifact_dir_for(app) / "src" / "main" / "resources" / "npdev" / "provenance-index.json")
     for candidate in candidates:
         try:
             if candidate.is_file():
@@ -16817,7 +16840,7 @@ def _run_service_op(args: argparse.Namespace, op: str) -> int:
 
     if not args.json:
         print("running: " + " ".join(command))
-    completed = subprocess.run(command, cwd=str(script.parent), capture_output=True, text=True)
+    completed = subprocess.run(command, cwd=str(script.parent), capture_output=True, text=True, errors="replace")
     output = ((completed.stdout or "") + (completed.stderr or "")).strip()
     result = {
         "schemaVersion": "npdev-cli-result.v1",
@@ -17070,7 +17093,7 @@ def run_ai_generate_routine(args: argparse.Namespace) -> int:
                 "NPDev does not know which assistant you use and will not guess."
             )
         argv = [part.replace("{payload_file}", str(payload_path)) for part in args.assistant_command]
-        completed = subprocess.run(argv, capture_output=True, text=True, timeout=args.timeout)
+        completed = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=args.timeout)
         if completed.returncode != 0:
             raise CliError(f"the assistant command exited {completed.returncode}: "
                            f"{(completed.stderr or completed.stdout).strip()[:600]}")

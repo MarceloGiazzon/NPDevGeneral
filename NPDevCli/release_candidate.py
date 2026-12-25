@@ -59,7 +59,7 @@ def _git(root: Path, *args: str, strip: bool = True) -> str:
     `CLAUDE.md` the first time it ran, which is exactly the sort of quiet off-by-one that makes a
     gate's own output untrustworthy at the moment someone needs to act on it.
     """
-    completed = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+    completed = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, errors="replace", check=False)
     if completed.returncode != 0:
         raise StepFailed("git", f"`git {' '.join(args)}` failed: {completed.stderr.strip()}")
     return completed.stdout.strip() if strip else completed.stdout

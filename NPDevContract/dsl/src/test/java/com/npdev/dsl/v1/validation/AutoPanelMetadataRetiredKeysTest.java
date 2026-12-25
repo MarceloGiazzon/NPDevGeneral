@@ -4,24 +4,25 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.npdev.dsl.v1.ast.ModelAst;
 import com.npdev.dsl.v1.parser.JsonModelParser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The six untyped {@code autoPanel.transaction.metadata} keys Move 6/7 gave typed replacements to
- * ({@code recompute}, {@code derived}, {@code computed}, {@code actions}, {@code visibleWhen},
- * {@code bandPickers}) are RETIRED: each is a validation ERROR naming its typed replacement and
- * {@code npdev migrate dsl-2}. They used to be read as a fallback and only warn; the compiler no
- * longer reads them, so a leftover key must fail loudly instead of silently doing nothing.
+ * A surface of a generated screen (selection, detail, transaction, prompt) has no free-form {@code metadata}
+ * bag: nothing in the platform acted on it. The schema refuses the key, whatever it holds, so the retired
+ * {@code transaction.metadata.*} spellings ({@code recompute}, {@code derived}, {@code computed},
+ * {@code actions}, {@code visibleWhen}, {@code bandPickers}) can never silently do nothing either. The
+ * screen's own {@code admin.metadata} is a different key and stays.
  */
 class AutoPanelMetadataRetiredKeysTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private static List<String> errorsFor(String metadataJson) throws Exception {
+    private static ModelAst parse(String adminJson) throws Exception {
         String modelJson = """
             {
               "dslVersion": "3.0.0", "namespace": "wms.d2.deprecation", "version": "1.0",
@@ -30,65 +31,30 @@ class AutoPanelMetadataRetiredKeysTest {
                   { "name": "id", "type": "uuid", "id": true, "required": true } ],
                   "composition": { "collections": [] } }
               ],
-              "screens": [ { "name": "Movimento", "kind": "workbench", "concept": "Movimento", "admin": { "transaction": { "metadata": %s } } } ]
+              "screens": [ { "name": "Movimento", "kind": "workbench", "concept": "Movimento", "admin": %s } ]
             }
-            """.formatted(metadataJson);
-        ModelAst ast = new JsonModelParser().parse(MAPPER.readTree(modelJson));
-        return new SemanticValidator().validateWithWarnings(ast).getErrors();
+            """.formatted(adminJson);
+        return new JsonModelParser().parse(MAPPER.readTree(modelJson));
     }
 
     @Test
-    void noMetadataBagEmitsNoRetiredKeyErrors() throws Exception {
-        List<String> errors = errorsFor("{}");
-        assertFalse(errors.stream().anyMatch(w -> w.contains("is retired")),
-                "expected no retired-key errors, got: " + errors);
+    void theScreensOwnMetadataAndSurfacesWithoutItStillParse() throws Exception {
+        assertNotNull(parse("{ \"metadata\": { \"purpose\": \"a note\" }, \"transaction\": {} }"));
     }
 
-    @Test
-    void metadataComputedEmitsRetiredError() throws Exception {
-        List<String> errors = errorsFor("{ \"computed\": [ { \"col\": \"total\", \"expr\": \"1 + 1\" } ] }");
-        assertTrue(errors.stream().anyMatch(w -> w.contains("transaction.metadata.computed is retired")
-                        && w.contains("computed[]") && w.contains("npdev migrate dsl-2")),
-                "expected a metadata.computed retired-key error, got: " + errors);
+    @ParameterizedTest
+    @ValueSource(strings = {"selection", "detail", "transaction", "prompt"})
+    void metadataOnASurfaceIsRefused(String surface) {
+        ModelSchemaValidationException refused = assertThrows(ModelSchemaValidationException.class,
+                () -> parse("{ \"" + surface + "\": { \"metadata\": { \"note\": \"x\" } } }"));
+        assertTrue(refused.getMessage().contains("metadata"), refused.getMessage());
     }
 
-    @Test
-    void metadataActionsEmitsRetiredError() throws Exception {
-        List<String> errors = errorsFor("{ \"actions\": [ { \"procedure\": \"Anything\" } ] }");
-        assertTrue(errors.stream().anyMatch(w -> w.contains("transaction.metadata.actions is retired")
-                        && w.contains("transaction.actions") && w.contains("npdev migrate dsl-2")),
-                "expected a metadata.actions retired-key error, got: " + errors);
-    }
-
-    @Test
-    void metadataVisibleWhenEmitsRetiredError() throws Exception {
-        List<String> errors = errorsFor("{ \"visibleWhen\": { \"header\": \"true\" } }");
-        assertTrue(errors.stream().anyMatch(w -> w.contains("transaction.metadata.visibleWhen is retired")
-                        && w.contains("transaction.visibleWhen") && w.contains("npdev migrate dsl-2")),
-                "expected a metadata.visibleWhen retired-key error, got: " + errors);
-    }
-
-    @Test
-    void metadataBandPickersEmitsRetiredError() throws Exception {
-        List<String> errors = errorsFor("{ \"bandPickers\": { \"x\": { \"panel\": \"Y\" } } }");
-        assertTrue(errors.stream().anyMatch(w -> w.contains("transaction.metadata.bandPickers is retired")
-                        && w.contains("transaction.bandPickers") && w.contains("npdev migrate dsl-2")),
-                "expected a metadata.bandPickers retired-key error, got: " + errors);
-    }
-
-    @Test
-    void metadataRecomputeIsARetiredKeyError() throws Exception {
-        List<String> errors = errorsFor("{ \"recompute\": \"Anything\" }");
-        assertTrue(errors.stream().anyMatch(w -> w.contains("transaction.metadata.recompute is retired")
-                        && w.contains("transaction.hooks.onFieldChange") && w.contains("npdev migrate dsl-2")),
-                "expected a metadata.recompute retired-key error, got: " + errors);
-    }
-
-    @Test
-    void metadataDerivedIsARetiredKeyError() throws Exception {
-        List<String> errors = errorsFor("{ \"derived\": [ { \"name\": \"x\", \"expression\": \"sum(a[].b)\" } ] }");
-        assertTrue(errors.stream().anyMatch(w -> w.contains("transaction.metadata.derived is retired")
-                        && w.contains("transaction.derivedFields") && w.contains("npdev migrate dsl-2")),
-                "expected a metadata.derived retired-key error, got: " + errors);
+    @ParameterizedTest
+    @ValueSource(strings = {"recompute", "derived", "computed", "actions", "visibleWhen", "bandPickers"})
+    void theRetiredTransactionMetadataSpellingsAreRefused(String key) {
+        ModelSchemaValidationException refused = assertThrows(ModelSchemaValidationException.class,
+                () -> parse("{ \"transaction\": { \"metadata\": { \"" + key + "\": \"Anything\" } } }"));
+        assertTrue(refused.getMessage().contains("metadata"), refused.getMessage());
     }
 }

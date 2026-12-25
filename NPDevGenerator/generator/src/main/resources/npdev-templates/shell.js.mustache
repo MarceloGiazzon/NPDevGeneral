@@ -2621,6 +2621,10 @@
   }
   // read-failure-states:end
 
+  // What the guide page on show changed outside its own regions, so that a page without its own value gets the app's
+  // back. Only what a page changed is restored, never the person's own Display choice.
+  var pageSet = {};
+
   function applyGuidePage(manifest, name) {
     var page = findGuidePage(manifest, name || (manifest && manifest.defaultGuidePage));
     if (!page) return;
@@ -2639,20 +2643,52 @@
     if (regions.right && regions.right.enabled && readJsonStorage(localStorage, RIGHTBAR_COLLAPSED_KEY, null) === null) {
       document.body.classList.toggle("npdev-shell-rightbar-collapsed", Boolean(regions.right.defaultCollapsed));
     }
+    var root = document.documentElement.style;
     if (regions.right && regions.right.width) {
-      document.documentElement.style.setProperty("--np-rightbar-w", regions.right.width + "px");
+      root.setProperty("--np-rightbar-w", regions.right.width + "px");
+    } else {
+      root.removeProperty("--np-rightbar-w");
     }
 
     var theme = page.theme || {};
+    var appTheme = (manifest && manifest.theme) || {};
     // W1.4: theme.mode/theme.density are only present here when THIS GuidePage explicitly
     // declares them (BusinessUiEmitter.guidePageThemeNode leaves them null otherwise) -- so a page
     // that doesn't opt in keeps whatever applyAppTheme() already set from the app-wide
     // ui.theme.mode/ui.density config defaults, instead of a baked-in "light"/"comfortable"
     // silently winning the cascade.
-    applyThemeMode(theme.mode);
-    applyDensity(theme.density);
+    if (theme.mode) {
+      applyThemeMode(theme.mode);
+    } else if (pageSet.mode) {
+      applyThemeMode(appTheme.mode || "system");
+    }
+    pageSet.mode = Boolean(theme.mode);
+    if (theme.density) {
+      applyDensity(theme.density);
+    } else if (pageSet.density) {
+      applyDensity(appTheme.density || "comfortable");
+    }
+    pageSet.density = Boolean(theme.density);
+
+    var accent = root.getPropertyValue("--np-accent");
     if (theme.accent) {
-      document.documentElement.style.setProperty("--np-accent", theme.accent);
+      // Anything else that wrote the accent since (a chosen theme) is what the next page gets back.
+      if (accent !== pageSet.accent) pageSet.accentBefore = accent;
+      root.setProperty("--np-accent", theme.accent);
+      pageSet.accent = theme.accent;
+    } else if (pageSet.accent !== undefined) {
+      if (accent === pageSet.accent) {
+        if (pageSet.accentBefore) root.setProperty("--np-accent", pageSet.accentBefore);
+        else root.removeProperty("--np-accent");
+      }
+      pageSet.accent = undefined;
+    }
+
+    if (theme.logoText || theme.logoUrl) {
+      if (pageSet.logo === undefined) pageSet.logo = el.logo.innerHTML;
+    } else if (pageSet.logo !== undefined) {
+      el.logo.innerHTML = pageSet.logo;
+      pageSet.logo = undefined;
     }
     if (theme.logoText) {
       el.logo.textContent = theme.logoText;
@@ -2810,7 +2846,7 @@
     loadCollabScript(manifest);
     applyAppTheme(manifest);
     // P6: guide-page gadgets run authenticated queries -- not for a logged-out visitor of a public page.
-    if (!(isPublicPage() && !token)) applyGuidePage(manifest, currentGuidePageName());
+    if (!(isPublicPage() && !token)) applyGuidePage(manifest, state.requestedGuidePage || currentGuidePageName());
     // The page part of the title only: "Widget order - trial.dslconformancemax" listed the app's technical
     // name in every quick-access entry.
     recordRecentItem(String(document.title || "").split(" - ")[0].trim(), window.location.pathname);
@@ -3494,6 +3530,9 @@
       }
     },
     applyGuidePage: function (name) {
+      // Remembered: the host asks as soon as its screen opens, which can be before the shell has its own manifest
+      // (a deep link), and applyData() then paints this page instead of the default one.
+      state.requestedGuidePage = name;
       if (state.manifest) applyGuidePage(state.manifest, name);
     },
     // R7.7: registers a flow-backed invocation that returned WAITING/202 for polling; see

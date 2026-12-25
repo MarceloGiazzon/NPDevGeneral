@@ -2163,7 +2163,6 @@ public final class JsonModelParser {
                 parseTextArray(node.get("fields")),
                 parseAutoPanelComputed(node.get("computed")),
                 readText(node, "labelField"),
-                parseObjectMap(node.get("metadata")),
                 parseTransactionHooks(node.get("hooks")),
                 parseDerivedFields(node.get("derivedFields")),
                 parseRegions(node.get("regions")),

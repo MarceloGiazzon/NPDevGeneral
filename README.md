@@ -108,7 +108,8 @@ there is nothing to install on your PATH first.)
 ./npdev dev --model ../my-app/model.json    # build it, run it, and watch it
 ```
 
-**On Windows:** use `npdev.bat` in place of `./npdev` — same arguments throughout.
+**On Windows:** type `.\npdev.bat` in place of `./npdev` — same arguments throughout (PowerShell runs a
+program from the current folder only with `.\` in front).
 
 **→ open http://localhost:8080**
 
@@ -122,8 +123,10 @@ Your app lives **outside** the clone (`../my-app`), and `npdev init` refuses to 
 an app buried in NPDev's own git history is one nobody else could clone, and one this repo would try
 to track. Every command above runs from the clone, so nothing depends on what you named the folder.
 
-Log in with the key in `SUPER_USER_KEY.txt`. It is written on first start into the generated
-app folder — `../my-app-app`, a sibling of the model folder, not the model folder itself.
+To sign in by hand, use the API key saved in `../my-app-app/secrets/api-key.env` (the text between
+`NPDEV_AUTH_API_KEYS=` and the next `=`). `my-app-app` is the generated app, a sibling of the model
+folder. `SUPER_USER_KEY.txt`, written there on the first start, is a different key: it signs in only
+to `/control-panel.html` (copy it somewhere safe, because a rebuild removes the file).
 
 **Four commands.** You now have list and edit screens, a REST API behind them, a database, and
 authentication.
@@ -408,7 +411,7 @@ purpose, because a stale limitations page costs more trust than a short feature 
 ./npdev db verify --app <dir>     # does the live database match the model? No app boot required.
 ```
 
-`npdev --help` describes every command. **Windows:** `npdev.bat`, same arguments. Beyond the
+`npdev --help` describes every command. **Windows:** `.\npdev.bat`, same arguments. Beyond the
 ones above, it groups commands by when you need them:
 
 - **Test it:** `test` runs model-derived, REST and browser checks against one booted app.

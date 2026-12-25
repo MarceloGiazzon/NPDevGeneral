@@ -2,9 +2,11 @@ package com.npdev.kernel.concepts;
 
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.FlowStepDefinition;
 import com.npdev.kernel.audit.AuditRecord;
 import com.npdev.kernel.ports.AuditLogStore;
 import com.npdev.kernel.ports.ConceptStore;
+import com.npdev.kernel.ports.InvariantEngine;
 import com.npdev.kernel.ports.PermissionEvaluator;
 import com.npdev.kernel.ports.PersistenceCapabilityContract;
 import com.npdev.kernel.ports.TenantIsolationPolicy;
@@ -31,6 +33,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
     private final ConceptGatewaySemanticPolicy semanticPolicy;
     private final ConceptGatewayTraceSink traceSink;
     private final TransactionRunner transactionRunner;
+    /** Judges the concept's invariants in {@link #save}; null when the host wired none. */
+    private final InvariantEngine invariantEngine;
 
     public DefaultConceptGateway(ConceptStore store) {
         this(store, PermissionEvaluator.allowAll(), TenantIsolationPolicy.STRICT_EQUALS, AuditLogStore.noop());
@@ -125,6 +129,27 @@ public final class DefaultConceptGateway implements ConceptGateway {
         this.semanticPolicy = Objects.requireNonNull(semanticPolicy, "semanticPolicy");
         this.traceSink = Objects.requireNonNull(traceSink, "traceSink");
         this.transactionRunner = Objects.requireNonNull(transactionRunner, "transactionRunner");
+        this.invariantEngine = null;
+    }
+
+    private DefaultConceptGateway(DefaultConceptGateway from, InvariantEngine invariantEngine) {
+        this.store = from.store;
+        this.permissionEvaluator = from.permissionEvaluator;
+        this.tenantIsolationPolicy = from.tenantIsolationPolicy;
+        this.auditLogStore = from.auditLogStore;
+        this.semanticPolicy = from.semanticPolicy;
+        this.traceSink = from.traceSink;
+        this.transactionRunner = from.transactionRunner;
+        this.invariantEngine = invariantEngine;
+    }
+
+    /**
+     * REG-397: this gateway, also refusing in {@link #save} what the concept's invariants refuse -- {@code conflicts()},
+     * {@code scope.exists()}, {@code unique(..)} and the rest of what REST evaluates. The engine's lookups must read
+     * this gateway's store.
+     */
+    public DefaultConceptGateway withInvariantEngine(InvariantEngine engine) {
+        return new DefaultConceptGateway(this, Objects.requireNonNull(engine, "engine"));
     }
 
     @Override
@@ -563,6 +588,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
             // REG-210: degraded mode has no lock to take, so compare against the version we just read.
             rowVersion = previous.get().rowVersion();
         }
+        enforceStoredRowRules(requestContext, decision.data());
         ConceptRecord record = new ConceptRecord(request.conceptName(), request.id(), tenantId, decision.data(), rowVersion);
         ConceptRecord saved;
         try {
@@ -580,6 +606,64 @@ public final class DefaultConceptGateway implements ConceptGateway {
         audit(effectiveContext, "CONCEPT_WRITE", request.conceptName(), request.id(), "SUCCESS", "allowed", tenantId);
         trace(requestContext.withData(saved.data()), "SUCCESS", "allowed", decision);
         return saved;
+    }
+
+    /**
+     * REG-397: the rules that read other rows -- unique values and the concept's invariants -- on the row as it will be
+     * stored: {@code written} laid over the stored row. A REST write was judged by them already and is judged again.
+     * A check, then a write, with no lock between them, as REST does it.
+     */
+    private void enforceStoredRowRules(ConceptGatewayRequestContext request, Map<String, Object> written) {
+        Map<String, Object> write = new LinkedHashMap<>(written);
+        Map<String, Object> row = new LinkedHashMap<>();
+        request.previousRecord().ifPresent(previous -> {
+            row.putAll(previous.data());
+            semanticPolicy.platformKeptFields(request.conceptName()).forEach(write::remove);
+        });
+        row.putAll(write);
+        row.put("id", request.id());
+
+        String concept = request.conceptName();
+        List<String> taken = semanticPolicy.takenUniqueFields(
+                request.withData(row),
+                (name, fields, values, excludeId) ->
+                        store.existsUnique(request.tenantId(), name, fields, values, excludeId));
+        if (!taken.isEmpty()) {
+            refuseTakenValue(request, taken);
+        }
+        if (invariantEngine == null) {
+            return;
+        }
+        List<InvariantEngine.Violation> violations = ConceptRowRules.violations(
+                invariantEngine,
+                concept,
+                row,
+                semanticPolicy.invariantRefs(concept),
+                new InvariantEngine.EvaluationMetadata(
+                        "concept-gateway", "save", 0, FlowStepDefinition.InvariantCheckpoint.PRE, null),
+                Map.of("tenantId", request.tenantId()));
+        if (violations.isEmpty()) {
+            return;
+        }
+        if (violations.stream().allMatch(ConceptRowRules::isUnique)) {
+            InvariantEngine.Violation first = violations.get(0);
+            refuseTakenValue(request, List.of(String.valueOf(
+                    first.details().getOrDefault("fieldPath", first.invariantRef()))));
+        }
+        InvariantEngine.Violation broken = violations.stream()
+                .filter(violation -> !ConceptRowRules.isUnique(violation))
+                .findFirst()
+                .orElseThrow();
+        enforceSemanticDecision(request.withData(row), ConceptSemanticDecision.deny(
+                "CONCEPT_INVARIANT_REJECTED",
+                broken.message(),
+                Map.of("concept", concept, "invariant", broken.invariantRef(), "operation", request.operation().name())));
+    }
+
+    private void refuseTakenValue(ConceptGatewayRequestContext request, List<String> fields) {
+        audit(request.executionContext(), "CONCEPT_WRITE", request.conceptName(), request.id(), "CONFLICT",
+                "unique_value", request.tenantId());
+        throw new ConceptStoreUniqueViolationException(request.conceptName(), null, fields);
     }
 
     @Override
@@ -1043,7 +1127,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
             Map<String, Object> data,
             boolean update,
             String tenantId,
-            ExecutionContext actor
+            ExecutionContext actor,
+            ExecutionContext guardActor
     ) {
         Map<String, Object> written = new LinkedHashMap<>(
                 semanticPolicy.withDeclaredFieldNames(conceptName, data == null ? Map.of() : data));
@@ -1093,7 +1178,13 @@ public final class DefaultConceptGateway implements ConceptGateway {
         List<String> takenUnique = semanticPolicy.takenUniqueFields(
                 context.withData(row),
                 (concept, fields, values, excludeId) -> store.existsUnique(tenantId, concept, fields, values, excludeId));
-        return Optional.of(new FlowWritePreview(row, written, previous.isPresent(), takenUnique));
+        // An update is held to the transition's guard and requiredPayload, asked of the person the flow runs for. A
+        // create has no transition.
+        ConceptSemanticDecision transition = previous.isEmpty() ? null
+                : semanticPolicy.validateLifecycleTransition(new ConceptGatewayRequestContext(
+                        ConceptGatewayOperation.SAVE, conceptName, rowId, tenantId, row, guardActor, previous));
+        return Optional.of(new FlowWritePreview(row, written, previous.isPresent(), takenUnique,
+                transition == null || transition.allowed() ? null : transition));
     }
 
     private void judgeFlowWrite(

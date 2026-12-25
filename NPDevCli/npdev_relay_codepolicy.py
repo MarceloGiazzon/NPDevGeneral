@@ -195,7 +195,7 @@ def sandbox_probe() -> tuple[bool, str]:
     if binary is None:
         return False, "no-bubblewrap"
     try:
-        done = subprocess.run(_probe_argv(binary), capture_output=True, text=True, timeout=_PROBE_TIMEOUT_SECONDS,
+        done = subprocess.run(_probe_argv(binary), capture_output=True, text=True, errors="replace", timeout=_PROBE_TIMEOUT_SECONDS,
                               stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return False, "probe-timeout"

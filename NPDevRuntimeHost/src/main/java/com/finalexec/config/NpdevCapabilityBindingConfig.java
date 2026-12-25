@@ -155,6 +155,7 @@ public class NpdevCapabilityBindingConfig {
             ConceptStore conceptStore,
             AuditLogStore auditLogStore,
             ObjectProvider<org.springframework.transaction.PlatformTransactionManager> transactionManager,
+            InvariantEngine invariantEngine,
             @Value("${npdev.auth.mode:apikey}") String authMode
     ) {
         // B18 (Move 9 A2, docs/ACCEPTED_BOUNDARIES.md): a real transaction manager (present against
@@ -183,7 +184,8 @@ public class NpdevCapabilityBindingConfig {
                 conceptGatewaySemanticPolicy,
                 new InMemoryConceptGatewayTraceSink(),
                 transactionRunner
-        );
+        // REG-397: a gateway save refuses what the concept's invariants refuse on REST, the store-reading ones too.
+        ).withInvariantEngine(invariantEngine);
         // Secrets (system concepts) are never on the record surface; REG-389: with sign-in on, identity rows
         // are changed where the identity rules live, not here.
         return new com.finalexec.auth.IdentityRowGuardConceptGateway(

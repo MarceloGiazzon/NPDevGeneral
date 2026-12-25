@@ -1241,7 +1241,6 @@ public final class ModelCompiler {
                 new ArrayList<>(surface.fields()),
                 computed,
                 surface.labelField(),
-                sortObjectMap(surface.metadata()),
                 toCompiledTransactionHooks(surface.hooks()),
                 derivedFields,
                 regions,

@@ -57,11 +57,13 @@ Paths a test can read:
 
 ## What is checked here, and what needs a running app
 
-A step that changes a row by `id` and `set` (`updateConcept`) runs completely: field limits, invariants, lifecycle,
-access rules, and the new row is there to check.
+A step that changes a row by `id` and `set` (`updateConcept`) runs completely: field limits, invariants and unique
+values, lifecycle (transition, guard, `requiredPayload`), access rules, and the new row is there to check. A
+procedure's save is judged the same way.
 
 A step that saves a whole object (`createConcept`, or `updateConcept` with `input`) is checked for required fields
-(on create), invariants, unique values and access rules, as a REST create or update is, and the row is then handed to
+(on create), invariants, unique values, access rules and (on update) the lifecycle, as a REST create or update is, and
+the row is then handed to
 `persistence.save`, which this mode does not have. Add `"stubs": { "persistence.save": {} }` and check the result, not
 the stored rows. A broken invariant ends the flow with `$.status` `INVARIANT_FAILED` and `$.failureMessage`
 `Invariant check failed at step: <step name>`. The example model also names its invariant in an `invariantCheck` step

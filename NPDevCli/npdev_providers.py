@@ -154,7 +154,8 @@ class SecretServiceStore:
 
     def _call(self, args: list[str], stdin: str | None = None):
         try:
-            return self._run([self.tool, *args], input=stdin, capture_output=True, text=True, timeout=30)
+            return self._run([self.tool, *args], input=stdin, capture_output=True, text=True, errors="replace",
+                             timeout=30)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ProviderError(f"the desktop keyring did not answer ({type(exc).__name__}); is it "
                                 f"unlocked?") from None

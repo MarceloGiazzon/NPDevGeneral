@@ -121,6 +121,11 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public java.util.List<String> invariantRefs(String conceptName) {
+        return current().invariantRefs(conceptName);
+    }
+
+    @Override
     public java.util.Set<String> platformKeptFields(String conceptName) {
         return current().platformKeptFields(conceptName);
     }

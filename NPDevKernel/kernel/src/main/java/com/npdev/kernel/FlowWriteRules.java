@@ -1,6 +1,8 @@
 package com.npdev.kernel;
 
 import com.npdev.kernel.concepts.ConceptGateway;
+import com.npdev.kernel.concepts.ConceptRowRules;
+import com.npdev.kernel.concepts.ConceptSemanticDecision;
 import com.npdev.kernel.concepts.FlowWritePreview;
 import com.npdev.kernel.ports.InvariantEngine;
 
@@ -47,6 +49,7 @@ final class FlowWriteRules {
             FlowStepDefinition step,
             List<Object> args,
             Map<String, Object> state,
+            ExecutionContext effective,
             int traceStepIndex,
             String correlationId
     ) {
@@ -64,7 +67,8 @@ final class FlowWriteRules {
             String actorId = CapabilityInvoker.flowStateActorId(state);
             try {
                 preview = gateway.previewFlowWrite(concept, stringKeys(payload), write.isUpdate(), tenantId,
-                        actorId == null ? null : ExecutionContext.of(tenantId, actorId));
+                        actorId == null ? null : ExecutionContext.of(tenantId, actorId),
+                        FlowActor.stepContext(state, effective));
             } catch (RuntimeException failure) {
                 // Never dispatch a write that could not be judged.
                 return new Verdict(args, List.of(), List.of(), CapabilityResult.failure(
@@ -89,11 +93,17 @@ final class FlowWriteRules {
         if (next.row() == null || (skipsExisting && next.rowExists())) {
             return Verdict.proceed(args); // nothing will be written; the write says so itself
         }
-        List<InvariantEngine.Violation> violations = write.invariantRefs().isEmpty()
-                ? List.of()
-                : check.violations(next.row(), write.invariantRefs());
-        boolean onlyUnique = violations.stream().allMatch(FlowWriteRules::isUnique);
-        boolean taken = !next.takenUnique().isEmpty() || violations.stream().anyMatch(FlowWriteRules::isUnique);
+        ConceptSemanticDecision transition = next.transitionRefusal();
+        if (transition != null) {
+            // The status change itself is refused (guard, requiredPayload, undeclared): the flow ends as a failed
+            // invariant does, under the gateway's own code and words.
+            return new Verdict(args, List.of(new InvariantEngine.Violation(
+                    transition.code(), transition.message(), "lifecycle", concept, flow.getName(), step.getName(),
+                    traceStepIndex, transition.details())), List.of(), null);
+        }
+        List<InvariantEngine.Violation> violations = check.violations(next.row(), write.invariantRefs());
+        boolean onlyUnique = violations.stream().allMatch(ConceptRowRules::isUnique);
+        boolean taken = !next.takenUnique().isEmpty() || violations.stream().anyMatch(ConceptRowRules::isUnique);
         if (taken && (skipsExisting || onlyUnique)) {
             return new Verdict(args, List.of(), List.of(), uniqueRefusal(concept, next, violations));
         }
@@ -115,8 +125,12 @@ final class FlowWriteRules {
             String correlationId
     ) {
         List<InvariantEngine.Violation> violations(Object row, List<String> refs) {
-            InvariantEngine.InvariantEvaluationResult result = runner.invariantEngine.evaluate(
-                    new InvariantEngine.InvariantEvaluationRequest(
+            if (refs.isEmpty()) {
+                return List.of();
+            }
+            return KernelRunner.enrichInvariantViolations(
+                    ConceptRowRules.violations(
+                            runner.invariantEngine,
                             concept,
                             row,
                             refs,
@@ -127,16 +141,9 @@ final class FlowWriteRules {
                                     FlowStepDefinition.InvariantCheckpoint.PRE,
                                     correlationId
                             ),
-                            state
-                    )
-            );
-            return KernelRunner.enrichInvariantViolations(
-                    result.violations(), concept, flow.getName(), step.getName(), traceStepIndex, refs);
+                            state),
+                    concept, flow.getName(), step.getName(), traceStepIndex, refs);
         }
-    }
-
-    private static boolean isUnique(InvariantEngine.Violation violation) {
-        return violation.details() != null && "unique".equals(violation.details().get("violationKind"));
     }
 
     /** Worded as the store words it, so a duplicate reads the same on every engine ({@code isUniqueViolation}). */
@@ -145,7 +152,7 @@ final class FlowWriteRules {
         String fields = !preview.takenUnique().isEmpty()
                 ? String.join(", ", preview.takenUnique())
                 : violations.stream()
-                        .filter(FlowWriteRules::isUnique)
+                        .filter(ConceptRowRules::isUnique)
                         .map(InvariantEngine.Violation::invariantRef)
                         .findFirst().orElse("");
         return CapabilityResult.failure(

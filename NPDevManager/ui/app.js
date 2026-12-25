@@ -1706,14 +1706,17 @@ listen("dev-event", (event) => {
       break;
     case "result":
       line = `  -> ${payload.result}`;
-      if (payload.result === "FAILED") {
+      // REFUSED: `dev` would not build a change that could lose data; it keeps watching either way.
+      if (payload.result === "FAILED" || payload.result === "REFUSED") {
         banner.hidden = false;
         banner.className = "run-banner";
         if (document.getElementById("run-state").dataset.state === "running") {
           banner.textContent = "The last save had a problem. The app you already had running is still live -- fix the model and save again.";
         } else {
-          // Nothing is running yet: the first build of this start failed.
-          banner.textContent = "NPDev could not build the app. The log under Advanced says why. Press Stop before you start it again.";
+          // Nothing is running yet: the first build of this start failed, or was refused before it began.
+          banner.textContent = payload.result === "REFUSED"
+            ? "This change could lose data, so the app was not started. The log under Advanced says how to keep it. Change the model and save again."
+            : "NPDev could not build the app. The log under Advanced says why. Press Stop before you start it again.";
           setRunState("failed");
           document.querySelector("#screen-run .run-advanced").open = true;
         }

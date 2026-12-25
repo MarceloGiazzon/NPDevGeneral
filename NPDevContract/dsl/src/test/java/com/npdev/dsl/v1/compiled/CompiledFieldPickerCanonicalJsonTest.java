@@ -60,7 +60,7 @@ class CompiledFieldPickerCanonicalJsonTest {
                 List.of("transaction"),
                 null,
                 null,
-                new CompiledAutoPanelSurface(List.of(), List.of(), List.of(), List.of(), null, Map.of(), null,
+                new CompiledAutoPanelSurface(List.of(), List.of(), List.of(), List.of(), null, null,
                         List.of(), Map.of(), List.of(), Map.of(),
                         Map.of("itens", new CompiledWorkbenchBandPicker(
                                 "ItemSelectionPanel", "Choose item", List.of("sku"), "ativo == true", true)),

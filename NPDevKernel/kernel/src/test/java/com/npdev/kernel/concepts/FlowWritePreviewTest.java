@@ -39,7 +39,7 @@ class FlowWritePreviewTest {
     @Test
     void aCreateTakesNoRollupValueFromTheWriter() throws Exception {
         FlowWritePreview preview = gatewayWithOneOrder()
-                .previewFlowWrite("Order", Map.of("title", "new", "lineCount", 5), false, "t1", null).orElseThrow();
+                .previewFlowWrite("Order", Map.of("title", "new", "lineCount", 5), false, "t1", null, null).orElseThrow();
 
         assertEquals(0, ((Number) preview.row().get("lineCount")).intValue());
         assertEquals("NEW", preview.payload().get("shout"));
@@ -49,7 +49,7 @@ class FlowWritePreviewTest {
     @Test
     void anUpdateKeepsTheStoredRollupAndCarriesTheDerivedValueComputedAgain() throws Exception {
         FlowWritePreview preview = gatewayWithOneOrder()
-                .previewFlowWrite("Order", Map.of("id", "o-1", "title", "new", "lineCount", 0), true, "t1", null)
+                .previewFlowWrite("Order", Map.of("id", "o-1", "title", "new", "lineCount", 0), true, "t1", null, null)
                 .orElseThrow();
 
         assertEquals(2, ((Number) preview.row().get("lineCount")).intValue());

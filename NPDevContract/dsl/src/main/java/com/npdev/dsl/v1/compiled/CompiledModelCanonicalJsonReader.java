@@ -590,7 +590,6 @@ public final class CompiledModelCanonicalJsonReader {
                 toStringList(node.get("fields")),
                 computed,
                 optionalText(node, "labelField"),
-                toObjectMap(node.get("metadata")),
                 toTransactionHooks(node.get("hooks")),
                 toDerivedFields(node.get("derivedFields")),
                 toRegions(node.get("regions")),

@@ -70,6 +70,7 @@
   "panels.bulk.headerMessage": "Message",
   "panels.bulk.resultOk": "OK",
   "panels.bulk.resultError": "Error",
+  "panels.bulk.inUse": "Not deleted: other records use it.",
   "panels.bulk.summaryDelete": "Delete complete: {succeeded} succeeded, {failed} failed (of {requested} selected).",
   "panels.bulk.summarySetField": "Set field complete: {succeeded} succeeded, {failed} failed (of {requested} selected).",
   "panels.bulk.resultsTitleDelete": "Delete results — {concept}",

@@ -75,7 +75,7 @@ def backup_server_data(app_root: Path) -> subprocess.CompletedProcess | None:
     script = app_root / "deploy" / "backup.sh"
     if not script.is_file() or shutil.which("bash") is None:
         return None
-    return subprocess.run(["bash", str(script)], cwd=str(app_root), capture_output=True, text=True,
+    return subprocess.run(["bash", str(script)], cwd=str(app_root), capture_output=True, text=True, errors="replace",
                           timeout=1800)
 
 
@@ -126,7 +126,7 @@ def impact_run(java: str, jar: Path, app_root: Path, profile: str, timeout: int 
     completed = subprocess.run(
         [java, "-Dnpdev.schema.lifecycle.mode=REPORT_ONLY", "-jar", str(jar),
          f"--spring.profiles.active={profile}"],
-        cwd=str(app_root), capture_output=True, text=True, timeout=timeout)
+        cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=timeout)
     return completed.returncode, (completed.stdout or "") + "\n" + (completed.stderr or "")
 
 
@@ -219,7 +219,7 @@ def service_state(app_id: str, is_windows: bool) -> str:
     try:
         if is_windows:
             listing = subprocess.run(["schtasks", "/Query", "/FO", "CSV", "/NH"],
-                                     capture_output=True, text=True, timeout=30)
+                                     capture_output=True, text=True, errors="replace", timeout=30)
             if listing.returncode != 0:
                 return "unknown"
             wanted = f'"\\{name}"'.lower()
@@ -231,7 +231,7 @@ def service_state(app_id: str, is_windows: bool) -> str:
             # install-service.sh refuses without systemctl, so no unit can have been registered.
             return "no"
         shown = subprocess.run(["systemctl", "show", "-p", "LoadState", "--value", f"{name}.service"],
-                               capture_output=True, text=True, timeout=20)
+                               capture_output=True, text=True, errors="replace", timeout=20)
         state = shown.stdout.strip()
         if shown.returncode != 0 or not state:
             return "unknown"
@@ -253,7 +253,7 @@ def _stop_app(cli, app_root: Path, record: dict, wait_seconds: int = 60) -> bool
     if command is None or not script.is_file():
         return False
     try:
-        subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, timeout=120)
+        subprocess.run(command, cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=120)
     except (OSError, subprocess.SubprocessError):
         return False
     port = record.get("port")
@@ -455,7 +455,7 @@ def compile_model(cli, model_path: Path, out_path: Path, timeout: int) -> bool:
             return False
         command, cwd = resolved
         try:
-            completed = subprocess.run(command, cwd=str(cwd), capture_output=True, text=True, timeout=timeout)
+            completed = subprocess.run(command, cwd=str(cwd), capture_output=True, text=True, errors="replace", timeout=timeout)
         except (OSError, subprocess.SubprocessError):
             return False
     return completed.returncode == 0 and out_path.is_file()

@@ -4,6 +4,14 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+Upgrading from beta1.21: (1) stop the app, back up its `data` folder and keep a copy of `SUPER_USER_KEY.txt`; (2) in the NPDev folder `git pull`, then `./npdev setup`; (3) `./npdev upgrade --app <app> --model <model.json> --config <config.json> --port <port>`; (4) if a flow calls `persistence.save`, run `./npdev migrate dsl-2 --input model.json --write` and repeat (3); (5) remove `step0` from `runtime.springProfile` in `config.json`, or records are kept in memory only.
+
+- Fixed: saves that do not come from the REST API (flow steps, panels, imports, seeds, procedures) now refuse overlapping bookings, missing linked records, repeated unique values and forbidden status changes.
+- Fixed: a flow that updates a whole record could make a status change the person was not allowed to make.
+- Fixed: generated apps can save prices with cents; new records start with the model's defaults and the lifecycle's first state; refusals are said in plain words in English and Portuguese; a panel's guide page is applied and no longer leaks into later pages.
+- Fixed: on a Windows that is not in English, `npdev upgrade` and other commands run by the Manager crashed on accented output.
+- Fixed: the tutorial works in the PowerShell that ships with Windows, and a first run no longer ends in a Java log after a refused edit.
+- Fixed: Manager 0.13.68: a change refused because it could lose data no longer leaves Start & stop on "starting".
 - Security: any signed-in user of a workspace could delete or upload attached files, and a download did not check read access.
 - Security: a pack fetched from git that holds a symlink is refused.
 - Fixed: a flow's `createConcept` / `updateConcept` step stored records that broke the concept's own invariants.

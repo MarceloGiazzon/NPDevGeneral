@@ -384,7 +384,7 @@ def _jacococli_dump(cli: Path, agent_port: int, exec_path: str) -> dict:
     completed = subprocess.run(
         ["java", "-jar", str(cli), "dump", "--address", "localhost",
          "--port", str(agent_port), "--destfile", str(exec_path), "--quiet"],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, text=True, errors="replace", timeout=60,
     )
     if completed.returncode != 0:
         raise ProbeError("jacococli dump failed: " + (completed.stderr.strip() or completed.stdout.strip()))
@@ -395,7 +395,7 @@ def _jacococli_dump(cli: Path, agent_port: int, exec_path: str) -> dict:
 def _terminate(pid: int) -> None:
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                       capture_output=True, text=True, check=False)
+                       capture_output=True, text=True, errors="replace", check=False)
     else:
         subprocess.run(["kill", "-9", str(pid)], check=False)
 
@@ -427,7 +427,7 @@ def build_reach_report(exec_path: str, run_id: str, app_dir: str,
     report_args = ["java", "-jar", str(cli), "report", str(exec_path), "--xml", xml_out, "--quiet"]
     for cf in classfiles:
         report_args += ["--classfiles", cf]
-    completed = subprocess.run(report_args, capture_output=True, text=True, timeout=180)
+    completed = subprocess.run(report_args, capture_output=True, text=True, errors="replace", timeout=180)
     if completed.returncode != 0:
         raise ProbeError("jacococli report failed: " + (completed.stderr.strip() or completed.stdout.strip()))
 

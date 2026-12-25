@@ -6,6 +6,18 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-25 - every write path holds invariants, transition guards and requiredPayload
+
+`ConceptGateway.save` (flow `set`, panels, aggregate commit, batch update, import, seeds, procedures) and flow `input` updates refuse what REST refuses (409 unique, 422 otherwise, `CONCEPT_LIFECYCLE_*`). Seeding skips only guards naming `$user`. `previewFlowWrite` takes a sixth argument.
+
+## 2026-12-25 - a screen surface takes no `metadata`
+
+`screens[].admin` and auto panel surfaces (`selection`, `detail`, `transaction`, `prompt`) no longer take `metadata`, not even `{}`: delete the key (`admin.metadata` stays). Nothing acted on it.
+
+## 2026-12-25 - a panel save or delete without inputs gets no header button
+
+A panel-level `conceptMutation` that saves or deletes and declares no `inputFields` no longer gets a header button in the generated UI (it could only answer 422). The row's own button stays.
+
 ## 2026-12-25 - a flow write holds the concept's invariants and unique values
 
 A flow `createConcept` / `updateConcept` (with `input`) refuses what REST refuses: the flow ends `INVARIANT_FAILED` (422) or with a unique refusal (409) and stores nothing. A caller's value for a rollup field is dropped, an update stores its recomputed derived values, and the step's failure message is `Invariant check failed at step: <step>`.
@@ -32,7 +44,7 @@ Saving or creating a record with the id of a soft-deleted record is refused (409
 
 ## 2026-12-25 - a flow cannot call the record store directly
 
-A `capabilityCall` step on a `PersistenceCapability`, under any name, is refused by the validator: it skipped the access rules of the records. Use `createConcept`, `updateConcept`, `deleteConcept`, `readConcept` or `listConcepts`; `python NPDevCli/dsl_v2_migration.py` rewrites a `persistence.save` with one argument.
+A `capabilityCall` step on a `PersistenceCapability`, under any name, is refused by the validator: it skipped the access rules of the records. Use `createConcept`, `updateConcept`, `deleteConcept`, `readConcept` or `listConcepts`; `npdev migrate dsl-2 --input model.json --write` rewrites a `persistence.save` with one argument.
 
 ## 2026-12-25 - an app starts on its own database by default
 

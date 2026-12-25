@@ -114,7 +114,7 @@ def run_controlled(repo_root: Path, executable: str, args: list[str],
     ]
     if timeout_seconds and timeout_seconds > 0:
         runner_args += ["-TimeoutSeconds", str(timeout_seconds)]
-    completed = subprocess.run(runner_args, cwd=repo_root, capture_output=True, text=True,
+    completed = subprocess.run(runner_args, cwd=repo_root, capture_output=True, text=True, errors="replace",
                                timeout=120)
     stdout = (completed.stdout or "").strip()
     if not stdout:
@@ -169,7 +169,7 @@ def record_run(repo_root: Path, item: dict, result: str, duration_seconds: float
          "--tier", str(item["tier"]),
          "--result", result,
          "--duration-seconds", str(round(duration_seconds, 2))],
-        cwd=repo_root, capture_output=True, text=True, check=False,
+        cwd=repo_root, capture_output=True, text=True, errors="replace", check=False,
     )
     if completed.returncode != 0:
         detail = ((completed.stderr or completed.stdout or "").strip())

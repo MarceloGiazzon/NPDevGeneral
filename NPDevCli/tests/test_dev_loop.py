@@ -72,6 +72,7 @@ def make_cli(**overrides) -> mock.MagicMock:
     cli.repo_root.return_value = Path("/repo")
     cli.run_validate_semantic.return_value = 0
     cli.ensure_environment.return_value = None
+    cli._cli_command_for_next_steps.return_value = "npdev"
     for key, value in overrides.items():
         setattr(cli, key, value)
     return cli
@@ -597,6 +598,93 @@ class DestructiveEditIsRefusedBeforeAnyBuild(unittest.TestCase):
             self.assertEqual(refused["renames"][0]["old"], "phone")
             self.assertIn("result", [e["kind"] for e in events])
             self.assertEqual([e for e in events if e["kind"] == "result"][-1]["result"], "REFUSED")
+
+
+def saved_data(tmp: Path, engine: str = "H2Local", database_file: bool = True) -> dev_loop.DevOptions:
+    """An app `npdev dev` ran before and that is stopped now: a database that keeps its data, the last model
+    that served in the baseline, and a model.json edited since."""
+    options = make_options(tmp)
+    (options.config.parent / "db.definition.json").write_text(
+        json.dumps({"database": {"engine": engine}}), encoding="utf-8")
+    if database_file:
+        (options.output / "data").mkdir()
+        (options.output / "data" / "app.mv.db").write_bytes(b"rows")
+    options.model.write_text('{"edited": true}', encoding="utf-8")
+    return options
+
+
+class DestructiveEditIsRefusedAtStartToo(unittest.TestCase):
+    """R5: stop `npdev dev` after a refused edit, start it again: two minutes of build, a Java log, app DOWN."""
+
+    def test_a_restart_with_a_destructive_edit_is_refused_before_any_build(self):
+        with TemporaryDirectory() as tmp:
+            options = saved_data(Path(tmp))
+            cli = refusal_cli(RENAME_REPORT)
+
+            result, app, text = run_refused_cycle(options, None, cli)
+
+            self.assertEqual(result.phase, "REFUSED")
+            self.assertIsNone(app)
+            cli._generate_phase_captured.assert_not_called()
+            cli._build_phase.assert_not_called()
+            self.assertIn("The app was not started and its data was not touched", text)
+            self.assertIn("Customer.phone mobile --write", text)
+            self.assertIn("The app is NOT running", text)
+            self.assertNotIn("still serving", text)
+            # the way out when the start-up check cannot know the change is fine (acknowledged, database emptied)
+            self.assertIn(str(options.baseline), text)
+            self.assertNotEqual(options.baseline.read_bytes(), options.model.read_bytes())
+
+    def test_a_server_database_cannot_be_looked_into_so_the_edit_is_refused(self):
+        with TemporaryDirectory() as tmp:
+            options = saved_data(Path(tmp), engine="Postgres", database_file=False)
+            result, _, _ = run_refused_cycle(options, None, refusal_cli(RENAME_REPORT))
+            self.assertEqual(result.phase, "REFUSED")
+
+    def test_an_embedded_database_that_does_not_exist_has_nothing_to_lose(self):
+        """The refusal tells the person to delete the database to start over: doing so must get them past it."""
+        with TemporaryDirectory() as tmp:
+            options = saved_data(Path(tmp), database_file=False)
+            cli = refusal_cli(RENAME_REPORT)
+            result, _, _ = run_refused_cycle(options, None, cli)
+            self.assertEqual(result.phase, "GENERATE")
+            cli._studio_classify_and_route.assert_not_called()
+
+    def test_an_unchanged_model_is_not_classified(self):
+        with TemporaryDirectory() as tmp:
+            options = saved_data(Path(tmp))
+            options.model.write_bytes(options.baseline.read_bytes())
+            cli = refusal_cli(RENAME_REPORT)
+            result, _, _ = run_refused_cycle(options, None, cli)
+            self.assertEqual(result.phase, "GENERATE")
+            cli._studio_classify_and_route.assert_not_called()
+
+    def test_a_safe_edit_and_a_classifier_that_cannot_run_both_build(self):
+        for report in ({"classification": "NEEDS_REBUILD"}, RuntimeError("no java")):
+            with self.subTest(report=report), TemporaryDirectory() as tmp:
+                cli = refusal_cli(report)
+                result, _, _ = run_refused_cycle(saved_data(Path(tmp)), None, cli)
+                self.assertEqual(result.phase, "GENERATE")
+                cli._studio_classify_and_route.assert_called_once()
+
+    def test_the_rename_command_is_spelled_the_way_it_can_be_typed(self):
+        """`npdev` is not on PATH: the command the refusal offers must name the launcher, running or not."""
+        launcher = r"..\NPDevGeneral\npdev.bat"
+        for current in (FakeAppProcess(), None):
+            with self.subTest(running=current is not None), TemporaryDirectory() as tmp:
+                options = saved_data(Path(tmp))
+                cli = refusal_cli(RENAME_REPORT)
+                cli._cli_command_for_next_steps.return_value = launcher
+                _, _, text = run_refused_cycle(options, current, cli)
+                self.assertIn(f"{launcher} migrate rename --model {options.model} Customer.phone mobile --write", text)
+
+    def test_an_app_that_died_is_checked_like_a_stopped_one(self):
+        with TemporaryDirectory() as tmp:
+            options = saved_data(Path(tmp))
+            dead = FakeAppProcess()
+            dead.alive = lambda: False
+            result, _, _ = run_refused_cycle(options, dead, refusal_cli(RENAME_REPORT))
+            self.assertEqual(result.phase, "REFUSED")
 
 
 # --- a refused boot: the refusal is shown, the first log is kept, DOWN is said, a restore is checked -------

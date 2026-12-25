@@ -106,6 +106,7 @@ def run_cli(args: list[str], timeout: int = 600, env: dict[str, str] | None = No
             check=False,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
             **extra,
         )
@@ -135,6 +136,7 @@ def run_ai_script(script: str, args: list[str], timeout: int = 300) -> dict[str,
             check=False,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:

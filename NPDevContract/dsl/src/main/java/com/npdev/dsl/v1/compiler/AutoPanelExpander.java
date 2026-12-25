@@ -151,7 +151,7 @@ final class AutoPanelExpander {
         header.put("fields", columnsFor(fieldsByConcept, rootConcept));
         attachRegion(header, "header", regions);
         workbench.put("header", header);
-        // Per-band pickers (C6 "Seleciona …"): declared under transaction.metadata.bandPickers keyed by band
+        // Per-band pickers (C6 "Seleciona …"): declared under transaction.bandPickers keyed by band
         // collection name; each attaches a source Selection panel the client offers as a modal row picker.
         // B19: a band collection name -> its OWN concept name, so a no-panel picker (filter/multiSelect
         // only) can resolve a projection targeting that concept directly.
@@ -165,8 +165,8 @@ final class AutoPanelExpander {
         Map<String, Map<String, Object>> bandPickers = bandPickers(
                 autoPanel.transaction(), settings, conceptByBandName, conceptsByName, contexts, rootConceptAst);
         // Conditional surface by toggle (Move 5, Wave 2C / Gap 2, docs/MOVE3_G2_CHECKLISTS.md): declared
-        // under transaction.metadata.visibleWhen keyed by collection/band name, same untyped mechanism as
-        // bandPickers above. PRESENTATION-ONLY -- see visibleWhenByCollection()'s own doc comment.
+        // under transaction.visibleWhen keyed by collection/band name. PRESENTATION-ONLY -- see
+        // visibleWhenByCollection()'s own doc comment.
         Map<String, String> visibleWhen = visibleWhenByCollection(autoPanel.transaction());
         // Move 11 W6 (C1, docs/MOVE3_G2_CHECKLISTS.md): declared TRANSIENT UI state -- a record-type
         // toggle and its kind -- so the SAME predicate grammar above can resolve a second root,
@@ -204,15 +204,14 @@ final class AutoPanelExpander {
         if (lifecycle != null) {
             workbench.put("lifecycle", lifecycle);
         }
-        // Procedure-over-aggregate actions (ADR-0004 / P6): declared under transaction.metadata.actions,
+        // Procedure-over-aggregate actions (ADR-0004 / P6): declared under transaction.actions,
         // each becomes a workbench button that invokes the procedure over the current draft and patches it.
         List<Map<String, Object>> actions = workbenchActions(autoPanel.transaction());
         if (!actions.isEmpty()) {
             workbench.put("actions", actions);
         }
-        // Reactive recompute (C7/P3): a procedure named under transaction.hooks.onFieldChange (or the
-        // retired transaction.metadata.recompute) is invoked (debounced) by the client on every cell
-        // edit, patching derived fields as the user types.
+        // Reactive recompute (C7/P3): a procedure named under transaction.hooks.onFieldChange is
+        // invoked (debounced) by the client on every cell edit, patching derived fields as the user types.
         String recompute = recomputeProcedure(autoPanel.transaction());
         if (recompute != null) {
             workbench.put("recompute", recompute);
@@ -289,10 +288,9 @@ final class AutoPanelExpander {
     }
 
     /**
-     * Read the workbench's procedure-invoke actions from {@code transaction.metadata.actions}: a list of
+     * Read the workbench's procedure-invoke actions from {@code transaction.actions}: a list of
      * {@code {label, procedure, inputFields}} objects. Entries lacking a procedure name are skipped; the
-     * label defaults to the procedure name. This is the P6 seam before a first-class {@code actions}
-     * authoring slot.
+     * label defaults to the procedure name.
      *
      * <p>{@code inputFields} (G3, docs/MOVE3_AGGREGATE_WORKBENCH_PLAN.md) mirrors {@code panelAction
      * .inputFields} (Move 2 G3): a list of scalar field names the client collects via an inline
@@ -306,9 +304,8 @@ final class AutoPanelExpander {
         if (transaction == null) {
             return actions;
         }
-        // Move 7 W1 (docs/MOVE7_IMPLEMENTATION_SPEC.md): transaction.actions (typed, schema-validated
-        // -- a typo'd key now fails at schema time) is the typed spelling; the untyped
-        // transaction.metadata.actions list is retired: PanelValidation rejects it, `npdev migrate dsl-2` rewrites it.
+        // Move 7 W1 (docs/MOVE7_IMPLEMENTATION_SPEC.md): transaction.actions is typed and
+        // schema-validated, so a typo'd key fails at schema time.
         if (!transaction.actions().isEmpty()) {
             for (CompiledWorkbenchAction typedAction : transaction.actions()) {
                 boolean hasProcedure = hasText(typedAction.procedure());
@@ -566,11 +563,10 @@ final class AutoPanelExpander {
 
     /**
      * Move 5 (docs/MOVE5_CLOSE_ALL_OPEN_PLAN.md, Wave 2C / Gap 2, docs/MOVE3_G2_CHECKLISTS.md): read
-     * declared conditional-visibility predicates from {@code transaction.metadata.visibleWhen} -- an
+     * declared conditional-visibility predicates from {@code transaction.visibleWhen} -- an
      * object keyed by collection/band name, each value a predicate expression the client evaluates
      * against the current draft (see workbench-page.html.mustache's {@code evaluateVisibleWhen}):
-     * {@code $root.<field> == '<literal>'} / {@code !=}. Same untyped-metadata mechanism as
-     * {@code bandPickers} above. Entries with a blank key or a non-string value are skipped.
+     * {@code $root.<field> == '<literal>'} / {@code !=}. Entries with a blank key or value are skipped.
      *
      * <p><b>Presentation-only.</b> This must never gate persistence or authorization: a hidden
      * collection whose rows already exist in the draft still commits them unchanged (the client only
@@ -609,9 +605,8 @@ final class AutoPanelExpander {
         if (transaction == null) {
             return out;
         }
-        // Move 7 W1 (docs/MOVE7_IMPLEMENTATION_SPEC.md): transaction.visibleWhen (typed,
-        // schema-validated) is the typed spelling; the untyped transaction.metadata.visibleWhen map
-        // is retired: PanelValidation rejects it, `npdev migrate dsl-2` rewrites it.
+        // Move 7 W1 (docs/MOVE7_IMPLEMENTATION_SPEC.md): transaction.visibleWhen is typed and
+        // schema-validated.
         if (!transaction.visibleWhen().isEmpty()) {
             for (Map.Entry<String, String> entry : transaction.visibleWhen().entrySet()) {
                 if (!hasText(entry.getKey()) || !hasText(entry.getValue())) {
@@ -625,15 +620,12 @@ final class AutoPanelExpander {
     }
 
     /**
-     * Read the reactive recompute procedure name from {@code transaction.metadata.recompute}. Accepts either
-     * a bare string or an object with a {@code procedure} key. Null when unset.
+     * Read the reactive recompute procedure name from {@code transaction.hooks.onFieldChange}. Null when unset.
      */
     private static String recomputeProcedure(CompiledAutoPanelSurface transaction) {
         if (transaction == null) {
             return null;
         }
-        // Move 6 Move B: transaction.hooks.onFieldChange is the typed spelling; the untyped
-        // transaction.metadata.recompute is retired: PanelValidation rejects it, `npdev migrate dsl-2` rewrites it.
         if (transaction.hooks() != null && hasText(transaction.hooks().onFieldChange())) {
             return transaction.hooks().onFieldChange().trim();
         }
@@ -642,7 +634,7 @@ final class AutoPanelExpander {
 
     /**
      * Move 5 (docs/MOVE5_CLOSE_ALL_OPEN_PLAN.md, Wave 2B): read declared derived display fields from
-     * {@code transaction.metadata.derived} -- a list of {@code {name, expression, label?}} objects.
+     * {@code transaction.derivedFields} -- entries keyed by name, each {@code {expression, label?}}.
      * {@code expression} uses a deliberately narrow syntax the client evaluates itself (see
      * workbench-page.html.mustache's {@code evaluateDerived}): {@code sum(<path>)}, where
      * {@code <path>} walks nested collections ({@code itens[].posicoes[].quantidade}) with an
@@ -656,9 +648,7 @@ final class AutoPanelExpander {
         if (transaction == null) {
             return out;
         }
-        // Move 6 Move B: transaction.derivedFields (typed, keyed by name, tier-aware) is the typed
-        // spelling; the untyped transaction.metadata.derived list is retired:
-        // PanelValidation rejects it, `npdev migrate dsl-2` rewrites it.
+        // Move 6 Move B: transaction.derivedFields is typed, keyed by name and tier-aware.
         if (!transaction.derivedFields().isEmpty()) {
             for (CompiledDerivedField d : transaction.derivedFields()) {
                 if (!hasText(d.name())) {
@@ -686,7 +676,7 @@ final class AutoPanelExpander {
     }
 
     /**
-     * Read per-band row pickers from {@code transaction.metadata.bandPickers}: an object keyed by band
+     * Read per-band row pickers from {@code transaction.bandPickers}: an object keyed by band
      * collection name, each value {@code {panel, label, columns?}} naming a source Selection panel the client
      * offers as a modal picker (C6 "Seleciona Ruas"). Entries lacking a panel are skipped, EXCEPT when
      * they declare {@code filter}/{@code multiSelect} -- B19: those resolve a projection targeting the
@@ -707,9 +697,8 @@ final class AutoPanelExpander {
         if (transaction == null) {
             return pickers;
         }
-        // Move 7 W1 (docs/MOVE7_IMPLEMENTATION_SPEC.md): transaction.bandPickers (typed,
-        // schema-validated) is the typed spelling; the untyped transaction.metadata.bandPickers map
-        // is retired: PanelValidation rejects it, `npdev migrate dsl-2` rewrites it.
+        // Move 7 W1 (docs/MOVE7_IMPLEMENTATION_SPEC.md): transaction.bandPickers is typed and
+        // schema-validated.
         if (!transaction.bandPickers().isEmpty()) {
             for (Map.Entry<String, CompiledWorkbenchBandPicker> entry : transaction.bandPickers().entrySet()) {
                 CompiledWorkbenchBandPicker typedPicker = entry.getValue();

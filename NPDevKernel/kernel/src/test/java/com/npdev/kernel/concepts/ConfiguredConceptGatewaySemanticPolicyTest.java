@@ -785,7 +785,8 @@ class ConfiguredConceptGatewaySemanticPolicyTest {
                                 List.of(new ConfiguredConceptGatewaySemanticPolicy.StateTransition("draft", "submitted")),
                                 submitUserGuard == null ? Map.of() : Map.of(
                                         new ConfiguredConceptGatewaySemanticPolicy.StateTransition("draft", "submitted"),
-                                        submitUserGuard)
+                                        submitUserGuard),
+                                Map.of()
                         )
                 )
         ));

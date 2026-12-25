@@ -341,6 +341,72 @@ class InitNextStepsTest(_FakeCloneCase):
         self.assertEqual('cd "my app"', steps[0])
         self.assertTrue(steps[1].startswith(str(self.root / "npdev.bat")), steps)
 
+    def spaced_clone(self, *parts: str) -> Path:
+        """A clone (its launchers only) under a folder with a space in its name."""
+        root = self.apps.parent.joinpath(*parts)
+        _fake_clone(root)
+        (root / "npdev").write_text("#!/bin/sh\n", encoding="utf-8")
+        (root / "npdev.bat").write_text("@echo off\n", encoding="utf-8")
+        return root
+
+    def test_a_launcher_path_with_a_space_still_runs_in_powershell(self):
+        """PowerShell reads a line that starts with a quoted path as a string, then fails on the next word."""
+        home = self.apps.parent / "John Smith"
+        root = self.spaced_clone("John Smith", "NPDevGeneral")
+        with mock.patch.object(npdev_cli, "repo_root", return_value=root):
+            steps = self.steps(home / "my-app", cwd=home, on_path=None, posix=False)
+        # beside each other: the relative spelling from the new app's folder has no space, so no quoting at all
+        relative = os.path.join("..", "NPDevGeneral", "npdev.bat")
+        self.assertEqual(["cd my-app", f"{relative} validate model.json", f"{relative} dev --model model.json"], steps)
+
+    def test_when_no_spaceless_spelling_exists_powershells_call_operator_is_used(self):
+        root = self.spaced_clone("NPDev General")
+        with mock.patch.object(npdev_cli, "repo_root", return_value=root):
+            steps = self.steps(self.apps / "my-app", cwd=self.apps, on_path=None, posix=False)
+            os.chdir(self.apps)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), \
+                    mock.patch.object(npdev_cli.shutil, "which", return_value=None), \
+                    mock.patch.object(npdev_cli, "_next_steps_use_posix_shell", return_value=False):
+                npdev_cli.run_init(_init_args(str(self.apps / "printed"), json=False))
+        self.assertEqual(f'& "{root / "npdev.bat"}" validate model.json', steps[1])
+        self.assertIn("leave out the leading &", out.getvalue())
+
+    def readme_commands(self, app: str, *, on_path: str | None, posix: bool) -> tuple[str, list[str]]:
+        os.chdir(self.apps)
+        written: dict[str, str] = {}
+        write_text = Path.write_text
+
+        def spy(path, data, *args, **kwargs):   # what init wrote: no script reads a markdown file back
+            written[path.name] = data
+            return write_text(path, data, *args, **kwargs)
+
+        with mock.patch.object(npdev_cli.shutil, "which", return_value=on_path), \
+                mock.patch.object(npdev_cli, "_next_steps_use_posix_shell", return_value=posix), \
+                mock.patch.object(Path, "write_text", spy):
+            self.run_init(app)
+        readme = written["README.md"]
+        return readme, readme.split("```sh\n", 1)[1].split("\n```", 1)[0].splitlines()
+
+    def test_the_new_apps_readme_names_a_launcher_that_exists_from_its_folder(self):
+        for app, posix, name in (("readme-posix", True, "npdev"), ("readme-win", False, "npdev.bat")):
+            with self.subTest(posix=posix):
+                readme, commands = self.readme_commands(app, on_path=None, posix=posix)
+                self.assertEqual(3, len(commands), commands)
+                for command in commands:
+                    launcher = command.split(" ")[0].replace("\\", os.sep)
+                    self.assertNotEqual("npdev", launcher, "not on PATH: a bare `npdev` does not run")
+                    self.assertTrue(os.path.samefile(self.apps / app / launcher, self.root / name), command)
+                # the README is committed to the app's own history: no home folder in it
+                self.assertNotIn(str(self.apps.parent), readme)
+                self.assertNotIn(self.apps.parent.as_posix(), readme)
+
+    def test_the_readme_keeps_bare_npdev_when_that_is_this_clone(self):
+        readme, commands = self.readme_commands("on-path", on_path=str(self.root / "npdev"), posix=True)
+        self.assertIn("\n\n```sh\n", readme, "the fence starts its own line or the block does not render")
+        self.assertEqual(["npdev validate model.json", "npdev dev --model model.json", "npdev add concept <Name>"],
+                         commands)
+
     def test_init_prints_and_reports_the_same_steps(self):
         os.chdir(self.apps)
         with mock.patch.object(npdev_cli.shutil, "which", return_value="x"), \

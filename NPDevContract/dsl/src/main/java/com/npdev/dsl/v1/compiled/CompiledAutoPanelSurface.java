@@ -12,7 +12,6 @@ public record CompiledAutoPanelSurface(
         List<String> fields,
         List<CompiledAutoPanelComputed> computed,
         String labelField,
-        Map<String, Object> metadata,
         CompiledTransactionHooks hooks,
         List<CompiledDerivedField> derivedFields,
         Map<String, CompiledRegionMount> regions,
@@ -32,11 +31,9 @@ public record CompiledAutoPanelSurface(
         columns = columns == null ? List.of() : List.copyOf(columns);
         fields = fields == null ? List.of() : List.copyOf(fields);
         computed = computed == null ? List.of() : List.copyOf(computed);
-        metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
         derivedFields = derivedFields == null ? List.of() : List.copyOf(derivedFields);
         // REG-175/REG-146: CompiledModelCanonicalJson's toRegions/toVisibleWhen/toBandPickers/
-        // toUiState entrySet()-iterate these straight into compiled-model.json with no sort (unlike
-        // this class's own `metadata` field, which is routed through a sorting helper first) --
+        // toUiState entrySet()-iterate these straight into compiled-model.json with no sort --
         // Map.copyOf's JEP 269 iteration-order randomization was reaching emitted output.
         regions = regions == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(regions));
         actions = actions == null ? List.of() : List.copyOf(actions);

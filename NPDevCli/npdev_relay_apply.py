@@ -457,10 +457,10 @@ def _commit_model(target: Path, message: str, paths: list | None = None) -> bool
         return False
     try:
         subprocess.run(["git", "add", "--", *(paths or ["model.json"])], cwd=target, check=True, capture_output=True)
-        done = subprocess.run(["git", "commit", "--quiet", "-m", message], cwd=target, capture_output=True, text=True)
+        done = subprocess.run(["git", "commit", "--quiet", "-m", message], cwd=target, capture_output=True, text=True, errors="replace")
         if done.returncode != 0:  # a fresh machine has no git identity: commit under one scoped to this repository
             done = subprocess.run(["git", "-c", "user.name=NPDev", "-c", "user.email=npdev@localhost", "commit", "--quiet",
-                                   "-m", message], cwd=target, capture_output=True, text=True)
+                                   "-m", message], cwd=target, capture_output=True, text=True, errors="replace")
         return done.returncode == 0
     except (OSError, subprocess.CalledProcessError):
         return False

@@ -14,7 +14,7 @@
     "B": {
       "id": "REG-14",
       "title": "Build the tutorial from docs alone",
-      "instruction": "Follow /work/repo/docs/TUTORIAL_FIRST_APP.md. It references docs/DSL_REFERENCE.md, which is generated, not committed -- if the tutorial does not tell you how to produce it, that gap is itself a finding; otherwise generate it as instructed. Build the tutorial app without using the MCP tools to fill gaps -- docs only. Log every place the docs were ambiguous, wrong, out of date, or assumed knowledge you didn't have."
+      "instruction": "Follow /work/repo/docs/TUTORIAL_FIRST_APP.md. It references a DSL reference that is generated, not committed, into the Build folder next to the clone (/work/Build/docs/DSL_REFERENCE.md) -- if the tutorial does not tell you how to produce it, that gap is itself a finding; otherwise generate it as instructed. Build the tutorial app without using the MCP tools to fill gaps -- docs only. Log every place the docs were ambiguous, wrong, out of date, or assumed knowledge you didn't have."
     },
     "C": {
       "id": "REG-17",

@@ -185,8 +185,10 @@ public interface ConceptGateway {
      * guarded REST and were not consulted for a flow. Nothing is persisted and nothing is authorized here:
      * {@link #authorizeFlowWrite} runs first.
      *
-     * @param tenantId the tenant the flow writes in
-     * @param actor    the flow's acting user, for a {@code $user} default; {@code null} when there is none
+     * @param tenantId   the tenant the flow writes in
+     * @param actor      the flow's acting user, for a {@code $user} default; {@code null} when there is none
+     * @param guardActor who an update's status-change guard is asked of, with their roles: the context a {@code set}
+     *                   step runs under
      * @return empty when this gateway cannot say (the kernel then checks the required fields alone). A gateway that
      *         wraps another one must delegate this, or the wrapped gateway's answer is lost.
      */
@@ -195,7 +197,8 @@ public interface ConceptGateway {
             java.util.Map<String, Object> data,
             boolean update,
             String tenantId,
-            ExecutionContext actor
+            ExecutionContext actor,
+            ExecutionContext guardActor
     ) {
         return Optional.empty();
     }

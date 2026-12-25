@@ -199,7 +199,7 @@ class MachineSnapshot:
         try:
             if os.name == "nt":
                 out = subprocess.run(["netstat", "-ano", "-p", "TCP"],
-                                     capture_output=True, text=True, timeout=20).stdout
+                                     capture_output=True, text=True, errors="replace", timeout=20).stdout
                 for line in out.splitlines():
                     parts = line.split()
                     if len(parts) >= 5 and parts[0].upper() == "TCP" and parts[3].upper() == "LISTENING":
@@ -211,13 +211,13 @@ class MachineSnapshot:
                 self.enumerated = True
                 return
             try:
-                out = subprocess.run(["ss", "-ltnp"], capture_output=True, text=True, timeout=20).stdout
+                out = subprocess.run(["ss", "-ltnp"], capture_output=True, text=True, errors="replace", timeout=20).stdout
             except FileNotFoundError:
                 # XPLAT-2b: macOS (and minimal Linux images) have no `ss`; `lsof` is the portable
                 # listener query there. A missing lsof too falls to the outer handler, which leaves
                 # `enumerated` False so callers use the direct TCP probe.
                 out = subprocess.run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN"],
-                                     capture_output=True, text=True, timeout=20).stdout
+                                     capture_output=True, text=True, errors="replace", timeout=20).stdout
                 for port, pid in _parse_lsof_listeners(out):
                     self.ports.setdefault(port, []).append(pid)
                 self.enumerated = True
@@ -289,13 +289,13 @@ def _collect_command_lines() -> dict[int, str]:
                 ["powershell", "-NoProfile", "-Command",
                  "Get-CimInstance Win32_Process | "
                  "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"],
-                capture_output=True, text=True, timeout=30)
+                capture_output=True, text=True, errors="replace", timeout=30)
             rows = json.loads(completed.stdout or "[]")
             if isinstance(rows, dict):
                 rows = [rows]
             return {int(r["ProcessId"]): (r.get("CommandLine") or "")
                     for r in rows if r.get("ProcessId") is not None}
-        completed = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=20)
+        completed = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, errors="replace", timeout=20)
         out = {}
         for line in completed.stdout.splitlines():
             parts = line.strip().split(None, 1)
@@ -539,7 +539,7 @@ def _docker_state(container: str) -> dict | None:
     try:
         completed = subprocess.run(
             ["docker", "ps", "-a", "--filter", f"name=^/{container}$", "--format", "{{.State}}"],
-            capture_output=True, text=True, timeout=8,
+            capture_output=True, text=True, errors="replace", timeout=8,
         )
     except Exception as exc:
         return {"containerName": container, "state": "unknown", "detail": str(exc)}
@@ -1173,7 +1173,7 @@ def _derived_candidate_groups(workspace_root: Path | None):
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm") or shutil.which("npm")
     if npm:
         try:
-            out = subprocess.run([npm, "root", "-g"], capture_output=True, text=True, timeout=15).stdout.strip()
+            out = subprocess.run([npm, "root", "-g"], capture_output=True, text=True, errors="replace", timeout=15).stdout.strip()
             if out:
                 yield [Path(out.splitlines()[0].strip()) / "scrapforai"]
         except Exception:

@@ -15,12 +15,15 @@ import java.util.Map;
  *                     rollup is in neither. The value judged is the value stored
  * @param rowExists    the write's id names a row that is there
  * @param takenUnique  the fields whose unique values another live row already holds; empty when free
+ * @param transitionRefusal why the update's status change may not happen (its guard, requiredPayload or a change the
+ *                     lifecycle does not declare); {@code null} when it may, and for a create
  */
 public record FlowWritePreview(
         Map<String, Object> row,
         Map<String, Object> payload,
         boolean rowExists,
-        List<String> takenUnique
+        List<String> takenUnique,
+        ConceptSemanticDecision transitionRefusal
 ) {
     public FlowWritePreview {
         takenUnique = takenUnique == null ? List.of() : List.copyOf(takenUnique);
@@ -28,6 +31,6 @@ public record FlowWritePreview(
 
     /** An update of a row that is not there: the write itself reports it missing. */
     public static FlowWritePreview nothingToJudge() {
-        return new FlowWritePreview(null, null, false, List.of());
+        return new FlowWritePreview(null, null, false, List.of(), null);
     }
 }

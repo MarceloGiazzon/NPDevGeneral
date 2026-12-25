@@ -123,9 +123,8 @@ final class LifecycleValidation {
         // REG-62/F9 (docs/FINAL_OPEN_ITEMS_PLAN.md): allowedActions is now a typed array (C8), but a
         // well-formed, MIS-SPELLED action name still passed silently -- the original bug's actual
         // failure mode. Cross-reference against the concept's own AutoPanel workbench actions
-        // (transaction.metadata.actions[].procedure -- the same untyped escape hatch
-        // AutoPanelExpander.workbenchActions() itself reads; no AST-typing prerequisite needed since
-        // this reads the same structure at validation time instead of compile time).
+        // (transaction.actions[].procedure -- the same list AutoPanelExpander.workbenchActions() reads,
+        // read at validation time instead of compile time).
         Set<String> declaredActionProcedures = workbenchActionProcedures(conceptName, autoPanels, aggregates);
 
         Set<String> declaredStates = new LinkedHashSet<>();
@@ -271,7 +270,7 @@ final class LifecycleValidation {
 
     /**
      * REG-62/F9: the procedure names a lifecycle state's {@code allowedActions} may legitimately
-     * reference -- every AutoPanel bound to this concept's {@code transaction.metadata.actions[]}
+     * reference -- every AutoPanel bound to this concept's {@code transaction.actions[]}
      * entry's {@code procedure} value (mirrors {@code AutoPanelExpander.workbenchActions()}'s own
      * parsing exactly: an entry with no {@code procedure} is not a real button and is skipped).
      *

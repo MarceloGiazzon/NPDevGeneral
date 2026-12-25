@@ -70,6 +70,7 @@
   "panels.bulk.headerMessage": "Mensagem",
   "panels.bulk.resultOk": "OK",
   "panels.bulk.resultError": "Erro",
+  "panels.bulk.inUse": "Não excluído: outros registros usam este.",
   "panels.bulk.summaryDelete": "Exclusão concluída: {succeeded} com sucesso, {failed} com falha (de {requested} selecionados).",
   "panels.bulk.summarySetField": "Definição de campo concluída: {succeeded} com sucesso, {failed} com falha (de {requested} selecionados).",
   "panels.bulk.resultsTitleDelete": "Resultados da exclusão — {concept}",

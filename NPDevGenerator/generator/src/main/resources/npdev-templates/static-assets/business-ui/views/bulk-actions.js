@@ -129,10 +129,13 @@
         const statusTd = document.createElement("td");
         const badge = document.createElement("span");
         badge.className = "badge " + (row.ok ? "badge-success" : "badge-danger");
+        // A row other records point at: say that, not the store's code and sentence.
+        const inUse = !row.ok && isDelete && row.code === "reference_integrity_failed";
         badge.textContent = row.ok ? NPDevI18n.t("panels.bulk.resultOk", "OK") : (row.code || NPDevI18n.t("panels.bulk.resultError", "Error"));
+        if (inUse) { badge.textContent = NPDevI18n.t("panels.bulk.resultError", "Error"); }
         statusTd.appendChild(badge);
         tr.appendChild(statusTd);
-        tr.appendChild(textCell(row.ok ? "" : (row.message || "")));
+        tr.appendChild(textCell(row.ok ? "" : (inUse ? NPDevI18n.t("panels.bulk.inUse", "Not deleted: other records use it.") : (row.message || ""))));
         tbody.appendChild(tr);
       });
       table.appendChild(tbody);

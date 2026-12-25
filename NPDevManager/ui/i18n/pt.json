@@ -1644,5 +1644,6 @@
   "This part's work for the “{name}” role goes to your {role} role.": "As tarefas do papel “{name}” nesta parte ficam com o seu papel {role}.",
   "In this window, the Start the app button does what “npdev dev” does.": "Nesta janela, o botão Iniciar o app faz o que “npdev dev” faz.",
   "NPDev could not start the app. The log under Advanced says why.": "O NPDev não conseguiu iniciar o app. O registro em Avançado diz o motivo.",
-  "NPDev could not build the app. The log under Advanced says why. Press Stop before you start it again.": "O NPDev não conseguiu montar o app. O registro em Avançado diz o motivo. Aperte Parar antes de iniciar de novo."
+  "NPDev could not build the app. The log under Advanced says why. Press Stop before you start it again.": "O NPDev não conseguiu montar o app. O registro em Avançado diz o motivo. Aperte Parar antes de iniciar de novo.",
+  "This change could lose data, so the app was not started. The log under Advanced says how to keep it. Change the model and save again.": "Esta mudança poderia perder dados, por isso o app não foi iniciado. O registro em Avançado diz como mantê-los. Mude o modelo e salve de novo."
 }

@@ -30,7 +30,7 @@
 | Item | The claim being tested | Definition of Done |
 |---|---|---|
 | **REG-13** (LNCH-18) | A non-author can take an app from description → running FinalApp using the MCP toolbox + docs. | A friction log from an independent agent that authored an app it was never shown how to build. |
-| **REG-14** (LNCH-22) | A newcomer can build the tutorial app from `docs/` **alone** (no AI assistance). | A friction log from following `docs/TUTORIAL_FIRST_APP.md` + `docs/DSL_REFERENCE.md` with no help. |
+| **REG-14** (LNCH-22) | A newcomer can build the tutorial app from `docs/` **alone** (no AI assistance). | A friction log from following `docs/TUTORIAL_FIRST_APP.md` + the generated DSL reference with no help. |
 | **REG-17** | A third party can reproduce the verification on hardware the author doesn't control. | The agent clones, builds, and runs the quality gates on its own machine (Linux ideally), logging every question it had to ask. **Now unblocked** — CI is green (REG-10) and the build is cross-platform (REG-11), so a clean clone can build. |
 
 **Run all three in one session with the same independent agent** — they share setup and the friction
@@ -40,12 +40,26 @@ log format. Do not merge them with a project-aware session.
 
 ## Materials to give the agent (and nothing else)
 
+The machine needs Java 17+, Python 3 and Git. Task C also needs PowerShell 7 for the quality gates;
+whether the agent finds that out is part of the test, so do not install it in advance.
+
+**Prepare the clone before the agent starts** (step zero, from the repository root; on Windows type
+`.\npdev.bat` for `./npdev`):
+
+```sh
+./npdev setup                                     # builds NPDev's jars and the MCP tools' search index
+python scripts/docs/generate_dsl_reference.py     # writes ../Build/docs/DSL_REFERENCE.md
+./npdev mcp install --client claude-code          # writes .mcp.json in the current folder
+```
+
+For another AI client use `--client claude-desktop`, or `--print` and paste the block into its settings.
+Start the agent from the folder that holds `.mcp.json` and check that the `npdev_*` tools are listed.
+
 Point the agent at the repo and these files **only** — resist adding context:
 
-- `docs/DSL_REFERENCE.md` — the model DSL reference. **Generated, not committed** — it is rendered
-  from `model.schema.json`, so a fresh clone has no such file. Step zero of the run is
-  `python scripts/docs/generate_dsl_reference.py` from the repository root; then treat the generated
-  `docs/DSL_REFERENCE.md` as a fixed document for the rest of the session.
+- `../Build/docs/DSL_REFERENCE.md` — the model DSL reference. **Generated, not committed**: it is
+  rendered from `model.schema.json` into the `Build` folder next to the clone, so it is not under
+  `docs/`. Treat it as a fixed document for the rest of the session.
 - `docs/TUTORIAL_FIRST_APP.md` — the guided first-app tutorial (REG-14's subject).
 - `docs/GETTING_STARTED.md` — orientation.
 - The MCP toolbox (`NPDevMcp` server: `npdev_search_examples`, `npdev_search_fix`,
@@ -73,9 +87,9 @@ that gap **is** a finding.
 > it and make your best guess rather than asking anyone.
 >
 > **Task B — Build the tutorial from docs alone (REG-14).** Follow `docs/TUTORIAL_FIRST_APP.md` and
-> `docs/DSL_REFERENCE.md` to build the tutorial app **without** using the MCP tools to fill gaps — docs
-> only. Log every place the docs were ambiguous, wrong, out of date, or assumed knowledge you didn't
-> have.
+> the DSL reference (`../Build/docs/DSL_REFERENCE.md`, next to the clone) to build the tutorial app
+> **without** using the MCP tools to fill gaps — docs only. Log every place the docs were ambiguous,
+> wrong, out of date, or assumed knowledge you didn't have.
 >
 > **Task C — Reproduce the verification (REG-17).** Clone the repo fresh onto your own machine
 > (Linux/macOS if you have it — that's the real test), and get the quality gates to run. Start from

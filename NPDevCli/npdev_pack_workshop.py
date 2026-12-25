@@ -658,7 +658,7 @@ def _default_validate(cli, model_path: Path, report_path: Path):
 def _default_update(cli, model_path: Path) -> tuple[bool, str]:
     """`npdev pack update --allow-unsigned`: resolves the composed packs and writes npdev.lock next to the model."""
     command = [sys.executable, str(Path(cli.__file__).resolve()), "pack", "update", "--model", str(model_path), "--allow-unsigned"]
-    done = subprocess.run(command, capture_output=True, text=True)
+    done = subprocess.run(command, capture_output=True, text=True, errors="replace")
     # The refusal lists EVERY schema problem of the composed model (3,100 characters for one real pack), and
     # _update_problems needs the whole document, so keep a generous tail rather than the last 1,500 characters.
     return done.returncode == 0, (done.stdout + done.stderr)[-400000:]

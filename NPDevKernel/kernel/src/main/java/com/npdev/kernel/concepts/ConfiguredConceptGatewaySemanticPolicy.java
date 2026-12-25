@@ -233,17 +233,25 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             initial = states.get(0);
         }
         List<StateTransition> transitions = new ArrayList<>();
-        Map<StateTransition, String> userGuards = new LinkedHashMap<>();
+        Map<StateTransition, String> guards = new LinkedHashMap<>();
+        Map<StateTransition, List<String>> requiredPayload = new LinkedHashMap<>();
         for (CompiledStateTransition transition : lifecycle.getTransitions()) {
             if (hasText(transition.getFrom()) && hasText(transition.getTo())) {
                 StateTransition key = new StateTransition(transition.getFrom(), transition.getTo());
                 transitions.add(key);
-                if (UserScopedExpressions.referencesUser(transition.getGuard())) {
-                    userGuards.put(key, transition.getGuard().trim());
+                if (hasText(transition.getGuard())) {
+                    guards.put(key, transition.getGuard().trim());
+                }
+                List<String> needed = transition.getRequiredPayload().stream()
+                        .filter(ConfiguredConceptGatewaySemanticPolicy::hasText)
+                        .toList();
+                if (!needed.isEmpty()) {
+                    requiredPayload.put(key, needed);
                 }
             }
         }
-        return LifecycleDefinition.of(lifecycle.getStatusField(), initial, states, transitions, userGuards);
+        return LifecycleDefinition.of(
+                lifecycle.getStatusField(), initial, states, transitions, guards, requiredPayload);
     }
 
     private static LinkedHashSet<String> hiddenFieldsOf(Map<String, FieldDefinition> fields) {
@@ -434,19 +442,12 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             );
         }
 
-        // A guard naming the acting user ("only a Curator approves") is enforced here, on every
-        // write path that reaches the gateway (CRUD, agents, flows). Guards over payload fields
-        // alone keep their legacy evaluator in GeneratedCrudRuntimeSupport.
-        String userGuard = previous == null ? null : lifecycle.userGuards().get(new StateTransition(previous, next));
-        if (userGuard != null && !ExecutionContext.isSeeding(request.executionContext())
-                && !UserScopedExpressions.evaluate(userGuard, data, request.executionContext())) {
-            return ConceptSemanticDecision.deny(
-                    "CONCEPT_LIFECYCLE_GUARD_FAILED",
-                    RuleRefusalText.notAllowed(settings, compiledConceptsByName.get(normalizeKey(request.conceptName())),
-                            statusField, previous, next, request.executionContext().locale()),
-                    Map.of("concept", request.conceptName(), "statusField", statusField, "from", previous, "to", next,
-                            "guard", userGuard)
-            );
+        // REG-397: the transition's requiredPayload and guard, as the REST update holds them, on every write path that
+        // reaches here (panels, procedures, flows, import). Judged on the row as it will be stored.
+        ConceptSemanticDecision refused = previous == null ? null
+                : transitionRefusal(request, lifecycle, new StateTransition(previous, next), data);
+        if (refused != null) {
+            return refused;
         }
 
         return new ConceptSemanticDecision(
@@ -460,6 +461,60 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 (previous == null ? "null" : previous) + "->" + next,
                 Map.of()
         );
+    }
+
+    /**
+     * Why this status change may not happen, or null. A guard that names the acting user is not asked of the seeder
+     * (it writes rows that are other people's); everything else is a fact about the row and holds for every writer.
+     */
+    private ConceptSemanticDecision transitionRefusal(
+            ConceptGatewayRequestContext request,
+            LifecycleDefinition lifecycle,
+            StateTransition step,
+            Map<String, Object> written
+    ) {
+        String guard = lifecycle.guards().get(step);
+        List<String> needed = lifecycle.requiredPayload().getOrDefault(step, List.of());
+        if (guard == null && needed.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> write = new LinkedHashMap<>(written);
+        platformKeptFields(request.conceptName()).forEach(write::remove); // a rollup a writer sends is not the value
+        Map<String, Object> row = new LinkedHashMap<>(
+                request.previousRecord().map(ConceptRecord::data).orElse(Map.of()));
+        row.putAll(write);
+        String statusField = lifecycle.statusField();
+        CompiledConcept compiled = compiledConceptsByName.get(normalizeKey(request.conceptName()));
+        String locale = request.executionContext().locale();
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("concept", request.conceptName());
+        details.put("statusField", statusField);
+        details.put("from", step.from());
+        details.put("to", step.to());
+
+        List<String> missing = needed.stream()
+                .filter(field -> row.get(field) == null || row.get(field) instanceof String text && text.isBlank())
+                .toList();
+        if (!missing.isEmpty()) {
+            details.put("field", String.join(", ", missing));
+            return ConceptSemanticDecision.deny(
+                    "CONCEPT_LIFECYCLE_PAYLOAD_REQUIRED",
+                    RuleRefusalText.needs(settings, compiled, statusField, step.to(), missing, locale),
+                    details);
+        }
+        boolean namesUser = UserScopedExpressions.referencesUser(guard);
+        if (guard == null || namesUser && ExecutionContext.isSeeding(request.executionContext())
+                || UserScopedExpressions.evaluate(guard, row, request.executionContext())) {
+            return null;
+        }
+        details.put("guard", guard);
+        return ConceptSemanticDecision.deny(
+                "CONCEPT_LIFECYCLE_GUARD_FAILED",
+                namesUser
+                        ? RuleRefusalText.notAllowed(settings, compiled, statusField, step.from(), step.to(), locale)
+                        : RuleRefusalText.changeRefused(settings, compiled, statusField, step.from(), step.to(),
+                                RuleRefusalText.fieldsNamedBy(compiled, guard), locale),
+                details);
     }
 
     @Override
@@ -776,6 +831,12 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     public List<String> takenUniqueFields(ConceptGatewayRequestContext request, UniqueLookup lookup) {
         CompiledConcept concept = compiledConceptsByName.get(normalizeKey(request.conceptName()));
         return concept == null ? List.of() : firstTakenUniqueSet(concept, request, lookup);
+    }
+
+    @Override
+    public List<String> invariantRefs(String conceptName) {
+        CompiledConcept concept = compiledConceptsByName.get(normalizeKey(conceptName));
+        return concept == null ? List.of() : ConceptRowRules.invariantRefs(concept);
     }
 
     @Override
@@ -1276,17 +1337,14 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             String initialState,
             Set<String> states,
             Set<StateTransition> transitions,
-            Map<StateTransition, String> userGuards
+            Map<StateTransition, String> guards,
+            Map<StateTransition, List<String>> requiredPayload
     ) {
         public LifecycleDefinition {
             states = states == null ? Set.of() : Set.copyOf(states);
             transitions = transitions == null ? Set.of() : Set.copyOf(transitions);
-            userGuards = userGuards == null ? Map.of() : Map.copyOf(userGuards);
-        }
-
-        public LifecycleDefinition(String statusField, String initialState, Set<String> states,
-                                   Set<StateTransition> transitions) {
-            this(statusField, initialState, states, transitions, Map.of());
+            guards = guards == null ? Map.of() : Map.copyOf(guards);
+            requiredPayload = requiredPayload == null ? Map.of() : Map.copyOf(requiredPayload);
         }
 
         public static LifecycleDefinition of(
@@ -1295,23 +1353,24 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 List<String> states,
                 List<StateTransition> transitions
         ) {
-            return of(statusField, initialState, states, transitions, Map.of());
+            return of(statusField, initialState, states, transitions, Map.of(), Map.of());
         }
 
-        /** {@code userGuards}: transitions whose guard names {@code $user} (see UserScopedExpressions). */
         public static LifecycleDefinition of(
                 String statusField,
                 String initialState,
                 List<String> states,
                 List<StateTransition> transitions,
-                Map<StateTransition, String> userGuards
+                Map<StateTransition, String> guards,
+                Map<StateTransition, List<String>> requiredPayload
         ) {
             return new LifecycleDefinition(
                     statusField,
                     initialState,
                     states == null ? Set.of() : new LinkedHashSet<>(states),
                     transitions == null ? Set.of() : new LinkedHashSet<>(transitions),
-                    userGuards
+                    guards,
+                    requiredPayload
             );
         }
     }

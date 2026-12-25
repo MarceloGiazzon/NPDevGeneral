@@ -6587,9 +6587,6 @@
           ],
           "visibleWhen": {
             "lines": "$root.status != 'CANCELLED'"
-          },
-          "metadata": {
-            "reviewNote": "The order's lines are edited here as one draft and saved together; the order line desk panel is the quick row-by-row view of the same lines."
           }
         }
       }
@@ -6601,7 +6598,7 @@
       "admin": {
         "route": "/widget-orders-typed",
         "metadata": {
-          "purpose": "Move 7 W1 (docs/MOVE7_IMPLEMENTATION_SPEC.md): dsl-conformance-max witness for the TYPED transaction.actions/.visibleWhen/.bandPickers, alongside WidgetOrderWorkbench's existing coverage of the untyped, deprecated transaction.metadata equivalents just above -- both spellings still work this release, but a typo in this typed form now fails at schema time instead of silently doing nothing. lines.notes's visibleWhen (BOUNDARY_LIFT_PLAN_2026-09-02.md Wave 4 4.3/B16 Step 1) is also the corpus witness for AND-composing a $ui.<name> predicate with a $root.<field> predicate in one expression."
+          "purpose": "Move 7 W1 (docs/MOVE7_IMPLEMENTATION_SPEC.md): dsl-conformance-max witness for the TYPED transaction.actions/.visibleWhen/.bandPickers, alongside WidgetOrderWorkbench's coverage of the typed hooks, derivedFields and regions just above: a typo in this typed form fails at schema time instead of silently doing nothing. lines.notes's visibleWhen (BOUNDARY_LIFT_PLAN_2026-09-02.md Wave 4 4.3/B16 Step 1) is also the corpus witness for AND-composing a $ui.<name> predicate with a $root.<field> predicate in one expression."
         },
         "transaction": {
           "actions": [

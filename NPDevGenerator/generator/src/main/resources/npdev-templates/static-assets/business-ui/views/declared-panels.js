@@ -666,8 +666,9 @@
       const actionHost = document.createElement("div");
       actionHost.className = widgetLayout ? "panel-widget-actions" : "declared-panel-actions";
       (panelMeta.actions || []).forEach(function (action) {
-        // G2: scope="row" actions render per row inside renderDeclaredColumnsTable instead -- skip here.
-        if (action.scope === "row") { return; }
+        // G2: scope="row" actions render per row inside renderDeclaredColumnsTable instead -- skip here. needsRecord:
+        // a concept save/delete that only a row's own button can send (from here it posts an empty body).
+        if (action.scope === "row" || action.needsRecord) { return; }
         if (!evaluateWhen(action.visibleWhen, panelContext)) { return; }
         // REG-216: an aggregate root's Selection "New" button can never satisfy a blank
         // conceptMutation create once the root has a required field beyond id -- when the panel

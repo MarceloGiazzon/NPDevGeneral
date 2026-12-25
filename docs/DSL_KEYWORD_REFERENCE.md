@@ -4,7 +4,7 @@
 
 The complete list of keywords an NPDev model (`model.json`) or pack (`pack.json`) may use: what each one means, where it may appear, whether it is required, and which values it accepts. Every keyword of the DSL is here; a key that is not here is rejected by the schema (`additionalProperties: false`).
 
-Schema version `1.0.0`, DSL version `3.0.0`. **744 keywords** are documented: 706 declared by the model schema (102 object kinds) and 38 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
+Schema version `1.0.0`, DSL version `3.0.0`. **743 keywords** are documented: 705 declared by the model schema (102 object kinds) and 38 by the pack schema, counted exactly as `scripts/quality/check-dsl-keyword-budget.py` counts them. The model root keys are listed separately in section 0.
 
 ## How to read this reference
 
@@ -2086,7 +2086,6 @@ One generated surface of an auto panel. A surface keyword is used only by the su
 | `dataSource` | [`autoPanelDataSource`](#autopaneldatasource) | optional | Replaces the generated row source of a selection surface (see `autoPanelDataSource`). |
 | `layout` | one of `table`, `grid` | optional | Selection surface only: the layout type of the generated Selection panel, which also lists rows on the workbench page. `grid` renders each row as a card (the selection columns, one line each); `table` is the default. |
 | `panel` | `string` | optional | AutoPanel surface override: the name of a declared panel that REPLACES this surface's synthesized panel. The expander skips generating the surface and every reference to it (route, workbench wiring, Prompt picker) uses the declared panel instead; the other surfaces stay generated. The panel must exist and be bound to the same concept the surface would have used (the aggregate root for an aggregate-bound AutoPanel's selection/transaction). |
-| `metadata` | object | optional | Free-form notes carried into the compiled model unchanged. |
 
 ### `autoPanelDataSource`
 
@@ -2422,7 +2421,7 @@ The app's opt-in to delegating work to an outside AI. Absent means denied: no co
 
 ## Coverage
 
-- Keywords documented: 744 (706 model + 38 pack), the same set the keyword budget freezes.
+- Keywords documented: 743 (705 model + 38 pack), the same set the keyword budget freezes.
 - Meaning taken from the schema's own `description`: 283.
-- Meaning written in `scripts/policy/dsl-keyword-meanings/`: 461.
+- Meaning written in `scripts/policy/dsl-keyword-meanings/`: 460.
 - `scripts/quality/check-dsl-keyword-reference.py` fails when a keyword has no meaning, when the meanings data names a keyword the schema no longer has, or when this page is stale against the schema.

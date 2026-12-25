@@ -210,7 +210,6 @@
     "autoPanelSurface.computed": "Extra read-only columns computed live from an expression.",
     "autoPanelSurface.labelField": "Field used as the display text of a row (for a prompt or selection).",
     "autoPanelSurface.hooks": "Hooks around the workbench transaction.",
-    "autoPanelSurface.metadata": "Free-form notes carried into the compiled model unchanged.",
     "workbenchBandPicker.label": "Caption of the picker button.",
     "workbenchBandPicker.columns": "Columns shown in the picker.",
     "workbenchBandPicker.multiSelect": "True: several rows may be picked at once.",

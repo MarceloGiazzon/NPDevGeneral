@@ -177,7 +177,7 @@ class AutoPanelTransactionHooksMigrationTest(unittest.TestCase):
         self.assertTrue(result.changed)
         transaction = doc["autoPanels"][0]["transaction"]
         self.assertEqual("RecalcularTotais", transaction["hooks"]["onFieldChange"])
-        self.assertNotIn("recompute", transaction["metadata"])
+        self.assertNotIn("recompute", transaction.get("metadata", {}))
 
     def test_recompute_object_shape_with_procedure_key_also_migrates(self):
         doc = self._model_with_autopanel({"metadata": {"recompute": {"procedure": "RecalcularTotais"}}})
@@ -199,7 +199,7 @@ class AutoPanelTransactionHooksMigrationTest(unittest.TestCase):
         })
         result = migrate_document(doc)
         self.assertTrue(result.changed)
-        self.assertNotIn("recompute", doc["autoPanels"][0]["transaction"]["metadata"])
+        self.assertNotIn("recompute", doc["autoPanels"][0]["transaction"].get("metadata", {}))
 
     def test_recompute_and_hooks_with_different_values_is_left_untouched_and_reported(self):
         doc = self._model_with_autopanel({
@@ -213,11 +213,17 @@ class AutoPanelTransactionHooksMigrationTest(unittest.TestCase):
         self.assertTrue(any("different values" in a for a in result.ambiguities))
 
     def test_no_recompute_declared_is_a_no_op(self):
-        doc = self._model_with_autopanel({"metadata": {}})
+        doc = self._model_with_autopanel({})
         before = copy.deepcopy(doc)
         result = migrate_document(doc)
         self.assertFalse(result.changed)
         self.assertEqual(before, doc)
+
+    def test_an_empty_surface_metadata_is_dropped_because_the_key_is_gone(self):
+        doc = self._model_with_autopanel({"metadata": {}})
+        result = migrate_document(doc)
+        self.assertTrue(result.changed)
+        self.assertNotIn("metadata", doc["autoPanels"][0]["transaction"])
 
     def test_derived_list_migrates_to_derived_fields_object(self):
         doc = self._model_with_autopanel({
@@ -229,7 +235,7 @@ class AutoPanelTransactionHooksMigrationTest(unittest.TestCase):
         result = migrate_document(doc)
         self.assertTrue(result.changed)
         transaction = doc["autoPanels"][0]["transaction"]
-        self.assertNotIn("derived", transaction["metadata"])
+        self.assertNotIn("derived", transaction.get("metadata", {}))
         fields = transaction["derivedFields"]
         self.assertEqual({"tier": "client", "expression": "sum(itens[].quantidade)"}, fields["origemTotal"])
         self.assertEqual(
@@ -303,7 +309,7 @@ class WorkbenchTypedSurfaceMigrationTest(unittest.TestCase):
         result = migrate_document(doc)
         self.assertTrue(result.changed)
         transaction = doc["autoPanels"][0]["transaction"]
-        self.assertNotIn("actions", transaction["metadata"])
+        self.assertNotIn("actions", transaction.get("metadata", {}))
         actions = transaction["actions"]
         self.assertEqual(2, len(actions))
         self.assertEqual({"label": "Gerar Demanda", "procedure": "GerarDemanda"}, actions[0])
@@ -375,7 +381,7 @@ class WorkbenchTypedSurfaceMigrationTest(unittest.TestCase):
         result = migrate_document(doc)
         self.assertTrue(result.changed)
         transaction = doc["autoPanels"][0]["transaction"]
-        self.assertNotIn("visibleWhen", transaction["metadata"])
+        self.assertNotIn("visibleWhen", transaction.get("metadata", {}))
         self.assertEqual({"itens": "$root.tipo == 'A'"}, transaction["visibleWhen"])
         self.assertTrue(any("dropped 1 malformed" in c for c in result.changes))
 
@@ -409,7 +415,7 @@ class WorkbenchTypedSurfaceMigrationTest(unittest.TestCase):
         result = migrate_document(doc)
         self.assertTrue(result.changed)
         transaction = doc["autoPanels"][0]["transaction"]
-        self.assertNotIn("bandPickers", transaction["metadata"])
+        self.assertNotIn("bandPickers", transaction.get("metadata", {}))
         pickers = transaction["bandPickers"]
         self.assertEqual(1, len(pickers))
         self.assertEqual(

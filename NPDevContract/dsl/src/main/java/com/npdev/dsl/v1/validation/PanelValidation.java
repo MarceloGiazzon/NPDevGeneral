@@ -912,39 +912,6 @@ final class PanelValidation {
                     + "only and will NOT recompute live in the generated page unless a recompute "
                     + "procedure is also declared.");
         }
-        // Move 6 Move B (docs/MOVE6_TYPED_SURFACE_PLAN.md §B.5): transaction.metadata.recompute and
-        // .derived are retired in favor of the typed transaction.hooks.onFieldChange /
-        // .derivedFields -- the old keys are now validation ERRORS (they used to be read as a fallback and
-        // warn), so an author's old key can never silently do nothing. Run `npdev migrate dsl-2` to
-        // rewrite existing usages automatically.
-        if (surfaceAst.metadata().get("recompute") != null) {
-            errors.add(panelLabel + " " + surface + ": transaction.metadata.recompute is retired -- "
-                    + "suggestedFix: use transaction.hooks.onFieldChange instead (run `npdev migrate dsl-2` to rewrite it).");
-        }
-        if (surfaceAst.metadata().get("derived") != null) {
-            errors.add(panelLabel + " " + surface + ": transaction.metadata.derived is retired -- "
-                    + "suggestedFix: use transaction.derivedFields instead (run `npdev migrate dsl-2` to rewrite it).");
-        }
-        // Move 8 D2 (item G4, docs/MOVE8_CLOSE_TABLE_SPEC.md): the remaining four untyped
-        // metadata keys Move 6/7 gave typed replacements to (transaction.actions, .visibleWhen,
-        // .bandPickers, and the surface-level computed[] field) had no deprecation signal at all --
-        // an author's old key would silently do nothing instead of warning them to migrate.
-        if (surfaceAst.metadata().get("computed") != null) {
-            errors.add(panelLabel + " " + surface + ": transaction.metadata.computed is retired -- "
-                    + "suggestedFix: use the surface's own computed[] field instead (run `npdev migrate dsl-2` to rewrite it).");
-        }
-        if (surfaceAst.metadata().get("actions") != null) {
-            errors.add(panelLabel + " " + surface + ": transaction.metadata.actions is retired -- "
-                    + "suggestedFix: use transaction.actions instead (run `npdev migrate dsl-2` to rewrite it).");
-        }
-        if (surfaceAst.metadata().get("visibleWhen") != null) {
-            errors.add(panelLabel + " " + surface + ": transaction.metadata.visibleWhen is retired -- "
-                    + "suggestedFix: use transaction.visibleWhen instead (run `npdev migrate dsl-2` to rewrite it).");
-        }
-        if (surfaceAst.metadata().get("bandPickers") != null) {
-            errors.add(panelLabel + " " + surface + ": transaction.metadata.bandPickers is retired -- "
-                    + "suggestedFix: use transaction.bandPickers instead (run `npdev migrate dsl-2` to rewrite it).");
-        }
     }
 
     private static String recomputeProcedureName(AutoPanelSurfaceAst surfaceAst) {

@@ -28,6 +28,8 @@ Two things keep that promise honest (S-1, owner decision 2026-12-22):
     running app is not stopped; the loop prints what it found, the `renamedFrom` line to add and
     the `npdev migrate rename` command. It never writes `renamedFrom` itself: a diff cannot tell a
     rename from drop + add, and a wrong guess deletes a column of data (docs/ACCEPTED_BOUNDARIES.md B1).
+    The same holds at start-up (nothing serving yet) when the database keeps data: the edit is refused
+    before the build, instead of the new build refusing to boot two minutes later.
   * Once the swap has started the old app IS gone (Windows stops it before GENERATE; everywhere the
     new build is written over the old jar), so a refused boot is reported as what it is: the refusal
     block from the boot log, the first failed boot's log kept on disk, a restore attempted only when
@@ -434,11 +436,27 @@ def _classify_for_guard(options: DevOptions, cli, deadline: float) -> dict | Non
     return report if isinstance(report, dict) else None
 
 
+def _database_may_hold_data(options: DevOptions) -> bool:
+    """False only when that can be SEEN: an embedded H2 app with no database file under `<output>/data`
+    (never started there, or deleted as the refusal advises) cannot refuse to boot over data. A server
+    database cannot be looked into from here, so it counts as holding data."""
+    if _database_engine(options.config).lower() in ("h2local", "h2server"):
+        return any((options.output / "data").glob("*.mv.db"))
+    return True
+
+
+def _startup_check_needed(options: DevOptions) -> bool:
+    """With nothing serving, is there an edit that could cost data? Only when the model changed since the last
+    one that served AND the database keeps what it was given."""
+    return (options.baseline.exists() and _is_persistent(options.config)
+            and options.baseline.read_bytes() != options.model.read_bytes() and _database_may_hold_data(options))
+
+
 def _destructive_verdict(options: DevOptions, current: AppProcess | None, live: dict, cli,
                          deadline: float) -> dict | None:
     """None to carry on; otherwise `{"report": <classifier report or None>, "reasons": [...]}` -- refuse.
 
-    Only while an app is serving the previous model (that is what a refusal protects) and a baseline
+    Only while an app is serving the previous model (`run_cycle` covers the rest itself) and a baseline
     exists to diff against. The verdict comes from the hot-swap attempt when it ran. When it could not
     (no SUPER_USER_KEY) a PERSISTENT database is classified here: that is the one case where a boot
     can be refused over data. An in-memory database has no data to lose and nothing to refuse, so it
@@ -497,12 +515,13 @@ def _shell_path(path: Path) -> str:
     return f'"{text}"' if " " in text else text
 
 
-def describe_destructive_edit(options: DevOptions, verdict: dict) -> dict:
+def describe_destructive_edit(options: DevOptions, verdict: dict, npdev: str = "npdev") -> dict:
     """What the refusal tells the person, as data: `{"removed": [text...], "renames": [...]}`.
 
     A rename entry exists only for a pair the classifier scored at least half of the maximum -- the
     same noise floor the app's own boot-refusal text uses -- and carries the exact
-    `npdev migrate rename` command when the concept is known. This never writes `renamedFrom`: a
+    `npdev migrate rename` command when the concept is known, with `npdev` spelled as it can be typed
+    (`cli._cli_command_for_next_steps`: it is usually not on PATH). This never writes `renamedFrom`: a
     diff cannot tell a rename from drop + add, and a wrong guess deletes the column's data (S-1)."""
     report = verdict.get("report") or {}
     removed: list[str] = []
@@ -535,7 +554,7 @@ def describe_destructive_edit(options: DevOptions, verdict: dict) -> dict:
         rename = {"concept": concept, "table": candidate.get("table"), "old": old, "new": new,
                   "score": score, "maxScore": top}
         if concept:
-            rename["command"] = (f"npdev migrate rename --model {_shell_path(options.model)} "
+            rename["command"] = (f"{npdev} migrate rename --model {_shell_path(options.model)} "
                                  f"{concept}.{old} {new} --write")
         renames.append(rename)
     return {"removed": removed, "renames": renames, "dropsData": drops_data}
@@ -775,7 +794,8 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
         verdict = None if swapped else _destructive_verdict(options, current, live, cli, deadline)
         if verdict is not None:
             out.result("REFUSED")
-            out.destructive_refusal(options, describe_destructive_edit(options, verdict))
+            out.destructive_refusal(options, describe_destructive_edit(
+                options, verdict, cli._cli_command_for_next_steps()))
             return CycleResult(False, "REFUSED", fast, time.monotonic() - started), current
         out.classification(swapped, swap_detail)
         if swapped:
@@ -785,6 +805,21 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
             return CycleResult(True, "READY", True, time.monotonic() - started), current
         out.result("skipped")
         out.note("falling back to a full regenerate + build + restart")
+
+    # --- S-1 at start-up: nothing is serving, but the database may still hold data -------
+    # There is no live router to ask, so the classifier runs here, before anything is built.
+    if (current is None or not current.alive()) and _startup_check_needed(options):
+        out.phase("data-check")
+        report = _classify_for_guard(options, cli, deadline)
+        if (report or {}).get("classification") == DESTRUCTIVE_CLASSIFICATION:
+            out.result("REFUSED")
+            verdict = {"report": report, "reasons": list(report.get("classificationReasons") or [])}
+            out.destructive_refusal(options, describe_destructive_edit(
+                options, verdict, cli._cli_command_for_next_steps()), serving=False)
+            return CycleResult(False, "REFUSED", fast, time.monotonic() - started), current
+        out.result("ok")
+        if report is None:
+            out.note("could not compare with the last model that ran; the app's own start-up check will decide")
 
     # --- generate + build ------------------------------------------------------------
     # On POSIX the old app keeps serving through GENERATE and BUILD, and only dies at the
@@ -1101,11 +1136,13 @@ class Output:
         for line in lines:
             self._w(f"       | {line}")
 
-    def destructive_refusal(self, o: DevOptions, finding: dict) -> None:
-        """S-1: the edit was REFUSED before anything was generated or built; the app was not touched."""
+    def destructive_refusal(self, o: DevOptions, finding: dict, serving: bool = True) -> None:
+        """S-1: the edit was REFUSED before anything was generated or built; the app was not touched.
+        `serving=False`: refused at start-up, so there is no running app to reassure anyone about."""
         pad = self._INDENT
-        self.note("REFUSED: this edit is destructive or needs a manual review. Nothing was generated or built, "
-                  "and your app was NOT stopped.")
+        self.note("REFUSED: this edit is destructive or needs a manual review. Nothing was generated or built"
+                  + (", and your app was NOT stopped." if serving
+                     else ". The app was not started and its data was not touched."))
         for text in finding["removed"]:
             self._w(f"{pad}  - {text}")
         for rename in finding["renames"]:
@@ -1128,10 +1165,17 @@ class Output:
                     "it again.")
             self._w(f"{pad}To keep the rest of the data, acknowledge only this change, as described here:")
         self._w(f"{pad}See docs/SCHEMA_EVOLUTION.md#acknowledging-destructive-changes.")
-        self._w(f"{pad}Your app is still serving the previous model on http://localhost:{o.port}. "
-                "Fix model.json and save: this loop is still watching.")
+        if serving:
+            self._w(f"{pad}Your app is still serving the previous model on http://localhost:{o.port}. "
+                    "Fix model.json and save: this loop is still watching.")
+        else:
+            self._w(f"{pad}The app is NOT running. Fix model.json and save: this loop is still watching and "
+                    "will start it.")
+            # What this check cannot see (an acknowledgment already given, a server database already emptied).
+            self._w(f"{pad}Already acknowledged this change, or emptied the database? Delete {o.baseline} and "
+                    "start `npdev dev` again: the app's own start-up check then decides.")
         self.event(kind="refused", reason="destructive-edit", removed=finding["removed"],
-                   renames=finding["renames"])
+                   renames=finding["renames"], appRunning=serving)
 
     def down(self, o: DevOptions, why: str, failed_boot_log: Path | None = None) -> None:
         """Nothing is serving. Said plainly, with why it was not restored and how to get the app back."""
@@ -1241,12 +1285,18 @@ def _is_persistent(config: Path) -> bool:
     already scaffolds H2Local + KeepExistingIfCompatible, so this is a warning path, not a
     default to override.
     """
+    engine = _database_engine(config)
+    return bool(engine) and engine.lower() != "inmemory"
+
+
+def _database_engine(config: Path) -> str:
+    """`database.engine` of the db.definition.json beside `config`; "" when there is none to read."""
     db_def = config.parent / "db.definition.json"
     try:
         engine = (json.loads(db_def.read_text(encoding="utf-8")).get("database") or {}).get("engine")
     except (OSError, json.JSONDecodeError, AttributeError):
-        return False
-    return isinstance(engine, str) and engine.lower() != "inmemory"
+        return ""
+    return engine if isinstance(engine, str) else ""
 
 
 def dev(args: argparse.Namespace, cli) -> int:

@@ -105,6 +105,14 @@ public interface ConceptGatewaySemanticPolicy {
         return List.of();
     }
 
+    /**
+     * REG-397: the invariant refs a written row of the concept is held to ({@link ConceptRowRules#invariantRefs}).
+     * The default finds none: a policy with no model declares no invariant.
+     */
+    default List<String> invariantRefs(String conceptName) {
+        return List.of();
+    }
+
     /** The fields the platform computes and keeps itself (rollup targets): a writer's value for one is not the value. */
     default java.util.Set<String> platformKeptFields(String conceptName) {
         return java.util.Set.of();

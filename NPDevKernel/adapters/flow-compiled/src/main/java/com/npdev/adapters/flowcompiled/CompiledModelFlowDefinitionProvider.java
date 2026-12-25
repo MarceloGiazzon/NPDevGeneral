@@ -7,24 +7,22 @@ import com.npdev.dsl.v1.compiled.CompiledCapabilityOperation;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledFlow;
-import com.npdev.dsl.v1.compiled.CompiledInvariant;
 import com.npdev.dsl.v1.compiled.CompiledSchema;
 import com.npdev.dsl.v1.compiled.CompiledFlowStep;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.kernel.FlowDefinition;
 import com.npdev.kernel.FlowStepDefinition;
 import com.npdev.kernel.capabilities.CapabilityExecutionPolicy;
+import com.npdev.kernel.concepts.ConceptRowRules;
 import com.npdev.kernel.ports.FlowDefinitionProvider;
 import com.npdev.kernel.schema.SchemaObject;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -461,26 +459,11 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
         };
     }
 
-    /**
-     * REG-397: per concept, every invariant ref the REST create and update evaluate. {@code required(<id>)} is left out:
-     * the write mints the id.
-     */
+    /** REG-397: per concept, the refs {@link ConceptRowRules#invariantRefs} holds a written row to. */
     private static Map<String, List<String>> computeInvariantRefsByConcept(CompiledModel compiledModel) {
         Map<String, List<String>> out = new LinkedHashMap<>();
         for (CompiledConcept concept : compiledModel.getConcepts()) {
-            Set<String> idRefs = new HashSet<>();
-            for (CompiledField field : concept.getFields()) {
-                if (field.isId()) {
-                    idRefs.add("required(" + field.getName() + ")");
-                }
-            }
-            List<String> refs = new ArrayList<>();
-            for (CompiledInvariant invariant : concept.getInvariants()) {
-                if (invariant != null && hasText(invariant.getRef()) && !idRefs.contains(invariant.getRef().trim())) {
-                    refs.add(invariant.getRef().trim());
-                }
-            }
-            out.put(normalize(concept.getName()), List.copyOf(refs));
+            out.put(normalize(concept.getName()), ConceptRowRules.invariantRefs(concept));
         }
         return out;
     }

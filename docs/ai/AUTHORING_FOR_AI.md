@@ -271,7 +271,8 @@ A rule, a role or a flow that matters gets two tests, one allowed and one refuse
 - `then` operators: `equals`, `allEqual`, `count`, `lessThan`, `greaterThan`. Other paths: `$.ok`, `$.status`, `$.result`.
 - A refusal test asserts `$.failureMessage` or `$.status`: `$.ok` false alone also passes when the flow name is wrong.
 - A flow that saves with `createConcept` needs `"stubs":{"persistence.save":{}}` in its test, and stores no row there.
-  The step still checks the concept's `invariants`: a broken one ends the flow with `$.status` `INVARIANT_FAILED`.
+  The step still checks the concept's `invariants` and, on update, its lifecycle guards: a broken one ends the flow
+  with `$.status` `INVARIANT_FAILED`.
 - More, and tests of a plain save: `docs/reference/MODEL_TESTS.md`.
 
 ## The loop

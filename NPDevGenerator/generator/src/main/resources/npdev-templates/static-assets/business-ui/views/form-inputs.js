@@ -102,6 +102,8 @@
         input.type = "date";
       } else if (field.widget === "number" || field.type === "number" || field.type === "integer" || field.type === "decimal") {
         input.type = "number";
+        // Without step="any" the browser takes step=1 and refuses to submit a value with cents (6.75), sending nothing.
+        if (field.type !== "integer" && field.type !== "long") { input.step = "any"; }
       } else if (field.widget === "color") {
         input.type = "color";
       } else if (field.widget === "email") {
@@ -1212,7 +1214,7 @@
       const max = (field.max !== undefined && field.max !== null) ? field.max : 100;
       input.min = String(min);
       input.max = String(max);
-      input.step = (field.type === "decimal") ? "any" : "1";
+      input.step = (field.type === "integer" || field.type === "long") ? "1" : "any";
       input.value = (value === null || value === undefined || value === "") ? String(min) : String(value);
       const label = document.createElement("span");
       label.className = "slider-control-value";

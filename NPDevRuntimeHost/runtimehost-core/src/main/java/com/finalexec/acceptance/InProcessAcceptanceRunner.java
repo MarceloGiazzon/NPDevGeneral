@@ -140,7 +140,9 @@ public final class InProcessAcceptanceRunner {
                 store.save(new ConceptRecord(concept, id, tenant, data));
             }
         }
-        ConceptGateway gateway = DefaultConceptGateway.governedBy(store, model);
+        // As the app wires it, so a model test refuses what the app refuses.
+        ConceptGateway gateway = DefaultConceptGateway.governedBy(store, model)
+                .withInvariantEngine(invariantEngine(model, store));
 
         Map<String, Object> stubs = (Map<String, Object>) scenario.getOrDefault("stubs", Map.of());
         CapabilityDispatcher dispatcher = (CapabilityCall call, Map<String, Object> state) -> {
@@ -197,10 +199,7 @@ public final class InProcessAcceptanceRunner {
     public static KernelRunner attachKernel(
             ProcedureRunner runner, CompiledModel model, com.npdev.kernel.ports.ConceptStore store,
             ConceptGateway gateway, CapabilityDispatcher dispatcher) {
-        ReloadableInvariantEngine invariants = new ReloadableInvariantEngine(model,
-                (tenantId, conceptName) -> store == null
-                        ? CelInvariantEngine.Lookups.unavailable("no concept store wired")
-                        : CelInvariantEngine.Lookups.fromConceptStore(store, tenantId, conceptName));
+        ReloadableInvariantEngine invariants = invariantEngine(model, store);
         CapabilityDispatcher effectiveDispatcher = dispatcher != null ? dispatcher
                 : (call, state) -> CapabilityResult.failure("CAPABILITY_UNAVAILABLE",
                         "no capability dispatcher wired for " + (call == null ? "" : call.capability()),
@@ -210,6 +209,15 @@ public final class InProcessAcceptanceRunner {
                 .withConceptGateway(gateway);
         runner.attach(kernel);
         return kernel;
+    }
+
+    /** Lookups read {@code store}; without one a rule that needs other rows is refused as uncheckable. */
+    private static ReloadableInvariantEngine invariantEngine(
+            CompiledModel model, com.npdev.kernel.ports.ConceptStore store) {
+        return new ReloadableInvariantEngine(model,
+                (tenantId, conceptName) -> store == null
+                        ? CelInvariantEngine.Lookups.unavailable("no concept store wired")
+                        : CelInvariantEngine.Lookups.fromConceptStore(store, tenantId, conceptName));
     }
 
     private static Map<String, String> parseArgs(String[] args) {

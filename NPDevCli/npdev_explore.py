@@ -2406,7 +2406,7 @@ def build_run_record(*, app_dir: Path, repo_root: Path, result: dict, routine: d
 def _platform_identity(repo_root: Path) -> str | None:
     try:
         completed = subprocess.run(["git", "describe", "--tags", "--always"], cwd=repo_root,
-                                   capture_output=True, text=True, timeout=5)
+                                   capture_output=True, text=True, errors="replace", timeout=5)
         return completed.stdout.strip() or None
     except Exception:
         return None

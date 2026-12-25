@@ -76,7 +76,7 @@ def _humanize_name(item_id: str) -> str:
 def _current_commit() -> str | None:
     try:
         completed = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, timeout=5)
+            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, errors="replace", timeout=5)
         sha = completed.stdout.strip()
         return sha if completed.returncode == 0 and sha else None
     except Exception:

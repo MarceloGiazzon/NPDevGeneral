@@ -914,6 +914,10 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             if (isLifecycleStatus(concept, field)) {
                 node.put("lifecycleStatus", true);
             }
+            Object startsWith = formDefault(concept, field);
+            if (startsWith != null) {
+                node.put("default", startsWith);
+            }
             reference.ifPresent(value -> {
                 if (!aggregatePart) {
                     // Label-only lookup: the browser asks GET /api/concepts/_labels?from=<sourceConcept>.<sourceField>
@@ -945,6 +949,31 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         String statusField = lifecycle.getStatusField() == null || lifecycle.getStatusField().isBlank()
                 ? "status" : lifecycle.getStatusField().trim();
         return statusField.equalsIgnoreCase(field.getName());
+    }
+
+    /**
+     * What a new record's input starts with: the model's literal {@code default}, else, for the status field of a
+     * lifecycle, its initial state (the one a new record may have). A reference or a structured value starts empty.
+     */
+    private static Object formDefault(CompiledConcept concept, CompiledField field) {
+        if (field.getReferenceTarget() != null && !field.getReferenceTarget().isBlank()) {
+            return null;
+        }
+        Object value = field.getSchema() == null ? null : field.getSchema().getDefaultValue();
+        if (value instanceof Boolean || value instanceof Number) {
+            return value;
+        }
+        if (value instanceof String written) {
+            return "boolean".equals(manifestType(field)) ? (Object) Boolean.valueOf(written) : written;
+        }
+        if (value == null && isLifecycleStatus(concept, field)) {
+            return concept.getLifecycle().getStates().stream()
+                    .filter(state -> state.isInitial())
+                    .map(state -> state.getValue())
+                    .findFirst()
+                    .orElse(null);
+        }
+        return null;
     }
 
     private static Map<String, Object> referenceTableDisplayMetadata() {
@@ -1261,12 +1290,27 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                 // time to render the inline "collect input, then invoke" mini-form for a panel-scoped
                 // action (same shape as panelDataSource.addFormFields' add-row form).
                 actionNode.put("inputFields", action.inputFields());
+                if (needsRecord(action)) {
+                    actionNode.put("needsRecord", true);
+                }
                 actions.add(actionNode);
             }
             node.put("actions", actions);
             panels.add(node);
         }
         return panels;
+    }
+
+    /**
+     * A panel-level concept save or delete with nothing to type posts an empty body: the server invents a record id and
+     * refuses the save (422), or deletes nothing. A row's own Save button uses the action; the panel header must not.
+     * Creating is the one such operation that needs no record. A blank operation means save (PanelRuntime).
+     */
+    private static boolean needsRecord(CompiledPanelAction action) {
+        return "conceptMutation".equalsIgnoreCase(action.binding())
+                && !"row".equalsIgnoreCase(action.scope())
+                && (action.inputFields() == null || action.inputFields().isEmpty())
+                && !"create".equalsIgnoreCase(action.operation() == null ? "" : action.operation().trim());
     }
 
     private static String resolvePanelGuidePage(CompiledPanel panel, Set<String> knownGuidePageNames) {

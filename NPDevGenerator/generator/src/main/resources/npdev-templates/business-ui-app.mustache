@@ -122,7 +122,8 @@
   // from the manifest, unlike the fixed Store/BoxView/Promotion sentinels above -- this builds an
   // equivalent section-ref object per panel, keyed off its (unique, DSL-required) name.
   function panelSectionRef(panelMeta) {
-    return { conceptName: "__panel-" + panelMeta.name + "__", declaredPanel: panelMeta };
+    // guidePage: the panel's own frame and side panel, applied like a concept's ("" = the app's default page).
+    return { conceptName: "__panel-" + panelMeta.name + "__", declaredPanel: panelMeta, guidePage: panelMeta.guidePage };
   }
 
   // Context for a declared Panel's visibility/enabledWhen expressions (and its actions' own
@@ -441,6 +442,18 @@
     }
   }
 
+  // A form's refusal ("3 fields need attention before saving.", a server rule) stops being true when the form is sent
+  // again or left: drop the banner and its toast, which otherwise stayed over the saved record.
+  function clearFormRefusal() {
+    const stale = el.statusText.textContent;
+    if (!stale) { return; }
+    Array.prototype.forEach.call(el.toastHost.querySelectorAll(".toast.is-error"), function (node) {
+      const body = node.querySelector(".toast-message");
+      if (body && body.textContent === stale) { dismissToast(node); }
+    });
+    setStatus("", false);
+  }
+
   // R7.7: morphs an existing "pending" toast in place into its resolved success/error state, rather
   // than dismissing it and creating a second one -- the user's eye stays on the same element the
   // whole time a tracked flow execution settles. Falls back to a fresh toast if the pending one was
@@ -637,7 +650,7 @@
       // fieldViolations) and collapsing it to a message string threw that detail away here, at the
       // one seam every caller goes through. Carry the parsed body and the status on the Error;
       // .message is unchanged, so every existing `catch (error) { ... error.message }` still works.
-      const failure = new Error(errorMessage(payload, response.status));
+      const failure = new Error(errorMessage(payload, response.status, String((options && options.method) || "GET").toUpperCase()));
       failure.status = response.status;
       failure.payload = payload;
       throw failure;
@@ -682,7 +695,7 @@
   // Human text for a failed response. 401/403/404/5xx get a fixed friendly sentence; a 4xx keeps the
   // server's own `message` when it reads as prose (not a bare code like "VALIDATION_FAILED").
   // The raw detail goes to the console so nothing is lost for support.
-  function errorMessage(payload, status) {
+  function errorMessage(payload, status, method) {
     let raw = "";
     let serverText = "";
     if (payload && typeof payload === "object") {
@@ -707,6 +720,10 @@
     if (status >= 500) {
       console.warn("Server error HTTP " + status + ": " + raw);
       return platformString("app.error.server", "The server had a problem. Try again.");
+    }
+    // "A referenced record does not exist or is restricted by a bond", on a delete: other records point at this one.
+    if (method === "DELETE" && payload && payload.code === "reference_integrity_failed") {
+      return platformString("app.error.inUse", "This cannot be deleted because other records use it. Delete or change those first.");
     }
     const looksLikeCode = /^[A-Z0-9_.:-]+$/.test(serverText) || /^<(!doctype|html)/i.test(serverText);
     if (serverText && !looksLikeCode) {
@@ -2013,6 +2030,7 @@
       backActions.appendChild(button(platformString("app.form.backToList", "« Back to list"), "", function () {
         confirmIfDirty(panelForm).then(function (ok) {
           if (!ok) { return; }
+          clearFormRefusal();
           panel.formMode = null;
           render();
         });
@@ -2408,6 +2426,7 @@
     input.value = entry.value || "";
     if (field.type === "number" || field.type === "integer" || field.type === "decimal") {
       input.type = "number";
+      if (field.type !== "integer") { input.step = "any"; }
     } else if (field.type === "date") {
       input.type = "date";
     } else if (field.type === "datetime") {
@@ -4416,7 +4435,11 @@
         appendExtensionBadge(labelHead, field.extensionSource);
         appendAccessBadge(labelHead, field);
         label.appendChild(labelHead);
-        const input = createInput(field, record ? record[field.name] : "", record ? record[concept.idField] : null);
+        // A new record starts with what the model says it starts with (`default`, or the lifecycle's initial state) --
+        // except in a field this person may not write, which the server would refuse to take from them.
+        const locked = field.accessWriteScoped || Boolean(field.permissionOverlay && field.permissionOverlay.editable === false);
+        const startsWith = record ? record[field.name] : (field.default === undefined || locked ? "" : field.default);
+        const input = createInput(field, startsWith, record ? record[concept.idField] : null);
         // R7.1: editing a flagged field clears ONLY that field's own highlight, so fixing one
         // problem does not hide the ones the user has not addressed yet.
         input.addEventListener("input", function () { clearFieldErrorsIn(wrapper); applyConditionals(concept, form, record); });
@@ -4448,7 +4471,7 @@
     const footer = document.createElement("div");
     footer.className = "modal-actions";
     footer.appendChild(button(platformString("app.form.cancel", "Cancel"), "", function () {
-      confirmIfDirty(form).then(function (ok) { if (ok) { onDone(); } });
+      confirmIfDirty(form).then(function (ok) { if (ok) { clearFormRefusal(); onDone(); } });
     }));
     const submit = button(mode === "edit" ? platformString("app.form.save", "Save") : platformString("app.form.create", "Create"), "primary", function () {});
     submit.type = "submit";
@@ -4600,25 +4623,46 @@
     return platformString("app.validation.uniqueFields", "Another {name} already has this combination of {fields}.", { name: name, fields: localeListText(labels) });
   }
 
+  // One violation in the person's words. A unique-index refusal and a refused status change are rewritten ("...not
+  // allowed: NEW -> SHIPPED" names the field and the labels the list shows); any other sentence goes through the
+  // server catalogue.
+  function violationText(concept, code, path, detail) {
+    if (code === "unique_integrity_failed") {
+      return uniqueViolationText(concept, path, detail);
+    }
+    const fields = concept && Array.isArray(concept.fields) ? concept.fields : [];
+    const field = fields.find(function (candidate) { return candidate && candidate.name === path; });
+    if (!field) {
+      return NPDevI18n.server(text(detail));
+    }
+    const change = /lifecycle transition is not allowed: (.+?) -> (.+)$/.exec(text(detail));
+    if (change) {
+      return platformString("app.validation.transition", "{field} cannot change from {from} to {to}.",
+        { field: field.label || field.name, from: filterValueLabel(field, change[1]), to: filterValueLabel(field, change[2]) });
+    }
+    // "Entity Treatment: field 'durationMinutes' is below ..." names both as the model's code does: show the labels.
+    const record = singularLabel(concept);
+    return NPDevI18n.server(text(detail)
+      .replace("Entity " + concept.conceptName + ":", "Entity " + record.charAt(0).toUpperCase() + record.slice(1) + ":")
+      .replace("field '" + field.name + "'", "field '" + (field.label || field.name) + "'"));
+  }
+
   // The toast: every violation the server listed (the first one alone used to hide the rest), each in the
-  // person's language; a unique-index refusal is rewritten, any other message goes through the server catalogue.
+  // person's language.
   function friendlyServerMessage(payload, message, concept) {
     if (payload && typeof payload === "object") {
       const violations = Array.isArray(payload.violations) ? payload.violations.filter(function (violation) { return violation && violation.message; }) : [];
       if (violations.length > 1) {
         const lines = [];
         violations.forEach(function (violation) {
-          const line = violation.code === "unique_integrity_failed"
-            ? uniqueViolationText(concept, violation.path, violation.message)
-            : NPDevI18n.server(text(violation.message));
+          const line = violationText(concept, violation.code, violation.path, violation.message);
           if (line && lines.indexOf(line) < 0) { lines.push(line); }
         });
         // Separate sentences: "...this SKU; Name is required." (the last keeps its own full stop).
         return lines.map(function (line, index) { return index < lines.length - 1 ? line.replace(/\.+$/, "") : line; }).join("; ");
       }
-      if (payload.code === "unique_integrity_failed") {
-        return uniqueViolationText(concept, payload.path, message);
-      }
+      // `message` may already be translated; a field sentence is rebuilt from the server's own, to carry the labels.
+      return violationText(concept, payload.code, payload.path, /^Entity /.test(text(payload.message)) ? payload.message : message);
     }
     return NPDevI18n.server(text(message));
   }
@@ -4628,7 +4672,7 @@
     function push(path, detail, code) {
       // A compound unique index names several fields: every one of them carries the same
       // "this combination" sentence, built once from the whole path.
-      const friendly = code === "unique_integrity_failed" ? uniqueViolationText(concept, path, detail) : NPDevI18n.server(text(detail));
+      const friendly = violationText(concept, code, path, detail);
       text(path).split(",").forEach(function (segment) {
         const name = segment.split(/[.[]/)[0].trim();
         if (name) {
@@ -5070,6 +5114,7 @@
         }
       }
     }
+    clearFormRefusal();
     if (blocked.length) {
       applyFieldErrors(form, blocked);
       notify(blocked.length === 1
@@ -5135,7 +5180,9 @@
   }
 
   // A human name for one record (delete confirmation, toast): the first of the conventional label
-  // fields (name/title/label/...) it has a value for, else its first non-empty text field, else the id.
+  // fields (name/title/label/...) it has a value for, else its first non-empty text field. A record with no text at all
+  // (a stock movement, an order line) is named by what the list shows of it ("Peppermint tea · 5 · Delivery"), and by
+  // its id only when there is nothing else.
   function recordDisplayLabel(concept, record) {
     const fieldList = Array.isArray(concept.fields) ? concept.fields : [];
     const preferred = /^(displayName|name|title|label|fullName|subject|code|number|reference)$/i;
@@ -5149,7 +5196,24 @@
         return shown.length > 60 ? shown.slice(0, 57) + "..." : shown;
       }
     }
-    return String(record[concept.idField]);
+    const parts = [];
+    candidates.forEach(function (field) {
+      const value = record[field.name];
+      if (parts.length === 3 || value === undefined || value === null || value === "" || typeof value === "object"
+          || typeof value === "boolean" || field.widget === "password") {
+        return;
+      }
+      if (field.reference) {
+        // Only the name the list already resolved: an unresolved reference is one more uuid.
+        const known = state.referenceLabels[referenceCacheKey(field.reference, value)];
+        if (known && known.status === "resolved" && known.label) { parts.push(String(known.label)); }
+      } else if (field.type === "date" || field.type === "datetime") {
+        parts.push(formatDateValue(field, value) || String(value));
+      } else if (field.type !== "uuid") {
+        parts.push(field.enumValues && field.enumValues.length ? filterValueLabel(field, value) : formatValue(value));
+      }
+    });
+    return parts.length ? parts.join(" · ") : String(record[concept.idField]);
   }
 
   async function deleteRecord(concept, record) {

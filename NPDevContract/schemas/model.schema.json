@@ -2087,9 +2087,6 @@
         "panel": {
           "type": "string",
           "description": "AutoPanel surface override: the name of a declared panel that REPLACES this surface's synthesized panel. The expander skips generating the surface and every reference to it (route, workbench wiring, Prompt picker) uses the declared panel instead; the other surfaces stay generated. The panel must exist and be bound to the same concept the surface would have used (the aggregate root for an aggregate-bound AutoPanel's selection/transaction)."
-        },
-        "metadata": {
-          "type": "object"
         }
       },
       "additionalProperties": false

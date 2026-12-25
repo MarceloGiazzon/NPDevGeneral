@@ -631,13 +631,19 @@ def _migrate_autopanel(autopanel: dict, where: str, result: MigrationResult) -> 
     if not isinstance(autopanel, dict):
         return
     transaction = autopanel.get("transaction")
-    if not isinstance(transaction, dict):
-        return
-    _migrate_transaction_recompute(transaction, where, result)
-    _migrate_transaction_derived(transaction, where, result)
-    _migrate_transaction_actions(transaction, where, result)
-    _migrate_transaction_visible_when(transaction, where, result)
-    _migrate_transaction_band_pickers(transaction, where, result)
+    if isinstance(transaction, dict):
+        _migrate_transaction_recompute(transaction, where, result)
+        _migrate_transaction_derived(transaction, where, result)
+        _migrate_transaction_actions(transaction, where, result)
+        _migrate_transaction_visible_when(transaction, where, result)
+        _migrate_transaction_band_pickers(transaction, where, result)
+    # A screen surface takes no `metadata` any more, not even an empty one (the steps above can leave `{}`).
+    for surface_name in ("selection", "detail", "transaction", "prompt"):
+        surface = autopanel.get(surface_name)
+        if isinstance(surface, dict) and surface.get("metadata") == {}:
+            del surface["metadata"]
+            result.changed = True
+            result.changes.append(f"{where}.{surface_name}: dropped empty 'metadata' (the key no longer exists)")
 
 
 # =================================================================================================

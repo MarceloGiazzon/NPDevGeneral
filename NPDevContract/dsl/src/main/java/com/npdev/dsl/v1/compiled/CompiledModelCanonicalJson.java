@@ -710,7 +710,6 @@ public final class CompiledModelCanonicalJson {
         }
         node.set("computed", computed);
         node.put("labelField", safe(surface.labelField()));
-        node.set("metadata", toObjectMap(surface.metadata()));
         node.set("hooks", toTransactionHooks(surface.hooks()));
         node.set("derivedFields", toDerivedFields(surface.derivedFields()));
         node.set("regions", toRegions(surface.regions()));

@@ -63,7 +63,7 @@ def _start_cloudflared(port: int, *, timeout: float = 30.0, scheme: str = "http"
         cmd.append("--no-tls-verify")
 
     proc = subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", bufsize=1,
     )
     lines: "queue.Queue[str]" = queue.Queue()
     for stream in (proc.stdout, proc.stderr):

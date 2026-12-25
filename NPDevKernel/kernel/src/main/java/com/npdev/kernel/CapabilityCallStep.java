@@ -199,8 +199,8 @@ final class CapabilityCallStep {
         CapabilityResult refusal = null;
         String tenantId = KernelRunner.normalizeTenantOrDefault(effectiveContext.tenantId());
         if (conceptWrite != null && !runner.answersFromCache(step, idempotencyKey, tenantId)) {
-            FlowWriteRules.Verdict verdict = FlowWriteRules.judge(runner, flow, step, args, state, traceStepIndex,
-                    Objects.toString(state.get("correlationId"), defaultCorrelationId));
+            FlowWriteRules.Verdict verdict = FlowWriteRules.judge(runner, flow, step, args, state, effectiveContext,
+                    traceStepIndex, Objects.toString(state.get("correlationId"), defaultCorrelationId));
             if (!verdict.violations().isEmpty()) {
                 runner.traceFailedStep(
                         traceMeta,

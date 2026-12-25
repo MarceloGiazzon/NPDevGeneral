@@ -409,7 +409,7 @@ def export_tables(app_dir: Path, out_dir: Path, table_names: list[str]) -> float
            "--out", str(out_dir), "--format", "csv", "--scope", "all",
            "--tables", ",".join(sorted(set(table_names)))]
     t0 = time.perf_counter()
-    completed = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    completed = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=600)
     elapsed = (time.perf_counter() - t0) * 1000
     if completed.returncode != 0:
         raise GpuCheckError(
@@ -956,7 +956,7 @@ def plan(app_dir: Path, model_path: Path, java_bin: Path, ai_tools_jar: Path,
         java_cmd = [str(java_bin), "-cp", str(ai_tools_jar),
                     "com.npdev.dsl.v1.cli.GpuCheckManifestMain",
                     "--canonical", str(model_path), "--out", str(artifacts_dir)]
-        completed = subprocess.run(java_cmd, capture_output=True, text=True, timeout=120)
+        completed = subprocess.run(java_cmd, capture_output=True, text=True, errors="replace", timeout=120)
         if completed.returncode != 0:
             raise GpuCheckError(
                 "GpuCheckManifestMain failed: " + (completed.stderr.strip() or completed.stdout.strip()))

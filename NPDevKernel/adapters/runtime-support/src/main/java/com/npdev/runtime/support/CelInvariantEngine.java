@@ -7,6 +7,8 @@ import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledInvariant;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.expr.ComputedExpression;
+import com.npdev.kernel.concepts.ConceptPage;
+import com.npdev.kernel.concepts.ConceptQuery;
 import com.npdev.kernel.i18n.RuleRefusalText;
 import com.npdev.kernel.ports.ConceptStore;
 import com.npdev.kernel.ports.InvariantEngine;
@@ -157,11 +159,22 @@ public final class CelInvariantEngine implements InvariantEngine {
                 String self = excludeId == null || String.valueOf(excludeId).isBlank()
                         ? payloadId(payload) : String.valueOf(excludeId);
                 java.time.OffsetDateTime end = start.plusMinutes(minutes);
-                return conceptStore.findAll(tenantId, conceptName).stream().anyMatch(row ->
-                        !row.id().equalsIgnoreCase(self == null ? "" : self)
-                                && ValueCoercionSupport.referenceValuesEqual(row.data().get(resourceField), resourceId)
-                                && CrudReferenceLookupSupport.overlaps(
-                                        start, end, row.data().get(startsAtField), row.data().get(durationField)));
+                // Asked of the store for this resource only: it runs on every save of the concept. EQ_CI finds every row
+                // referenceValuesEqual would, and perhaps a few more, which that test then drops.
+                List<ConceptQuery.Filter> ofResource = List.of(new ConceptQuery.Filter(
+                        resourceField, ConceptQuery.Operator.EQ_CI, String.valueOf(resourceId)));
+                for (int offset = 0; ; offset += ConceptQuery.MAX_LIMIT) {
+                    ConceptPage page = conceptStore.query(tenantId, conceptName,
+                            new ConceptQuery(ofResource, List.of(), offset, ConceptQuery.MAX_LIMIT));
+                    boolean overlapping = page.items().stream().anyMatch(row ->
+                            !row.id().equalsIgnoreCase(self == null ? "" : self)
+                                    && ValueCoercionSupport.referenceValuesEqual(row.data().get(resourceField), resourceId)
+                                    && CrudReferenceLookupSupport.overlaps(
+                                            start, end, row.data().get(startsAtField), row.data().get(durationField)));
+                    if (overlapping || !page.hasMore() || page.items().isEmpty()) {
+                        return overlapping;
+                    }
+                }
             };
             return new Lookups(lookups.unique(), lookups.compoundUnique(), conflict, lookups.scope());
         }

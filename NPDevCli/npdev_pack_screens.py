@@ -70,7 +70,7 @@ def run_shoot(engine_root: Path, base_url: str, out_dir: Path, users: list[dict]
             json.dump(payload, out)
         try:
             proc = subprocess.run([node, str(SHOOT_SCRIPT), str(engine_root), base_url, str(out_dir), tmp],
-                                  capture_output=True, text=True, timeout=budget, cwd=str(out_dir.parent),
+                                  capture_output=True, text=True, errors="replace", timeout=budget, cwd=str(out_dir.parent),
                                   env={**os.environ, "NPDEV_SCREENS_OWN_PACK": own_pack})
         except subprocess.TimeoutExpired:
             raise ScreensUnavailable(f"the capture did not finish inside {budget:.0f} s") from None

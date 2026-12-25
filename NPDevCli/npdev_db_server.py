@@ -116,7 +116,7 @@ def _listening(host: str, port: int, timeout: float = 0.5) -> bool:
 
 
 def _run(cmd: list[str], *, timeout: float, input_text: str | None = None, env: dict | None = None):
-    return subprocess.run(cmd, input=input_text, capture_output=True, text=True, timeout=timeout,
+    return subprocess.run(cmd, input=input_text, capture_output=True, text=True, errors="replace", timeout=timeout,
                           creationflags=NO_WINDOW, env=env)
 
 
