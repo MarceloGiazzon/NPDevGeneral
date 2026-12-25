@@ -1,5 +1,6 @@
 package com.npdev.dsl.v1.compiled;
 
+import java.util.Collection;
 import java.util.Locale;
 
 /**
@@ -8,6 +9,44 @@ import java.util.Locale;
  */
 public final class SqlTypeSupport {
     private SqlTypeSupport() {
+    }
+
+    /**
+     * The DSL type of the value this field's column holds. A reference holds the value of the field it
+     * points at: the target's id, or the {@code via} field for a natural key. A reference whose target is
+     * not in {@code concepts} answers {@code reference}, the type of an implicit id.
+     */
+    public static String storedDslType(CompiledField field, Collection<CompiledConcept> concepts) {
+        if (field == null) {
+            return null;
+        }
+        String dslType = field.getDslType();
+        if (dslType == null || !"reference".equalsIgnoreCase(dslType.trim()) || concepts == null) {
+            return dslType;
+        }
+        CompiledReferenceSemantics semantics = field.getReferenceSemantics();
+        String target = semantics == null || semantics.getTarget() == null || semantics.getTarget().isBlank()
+                ? field.getReferenceTarget() : semantics.getTarget();
+        String via = semantics == null ? null : semantics.getVia();
+        for (CompiledConcept concept : concepts) {
+            if (target == null || !target.trim().equalsIgnoreCase(concept.getName())) {
+                continue;
+            }
+            for (CompiledField candidate : concept.getFields()) {
+                boolean anchor = via == null || via.isBlank()
+                        ? candidate.isId() : via.equalsIgnoreCase(candidate.getName());
+                if (anchor && candidate.getDslType() != null && !candidate.getDslType().isBlank()) {
+                    return candidate.getDslType();
+                }
+            }
+        }
+        return dslType;
+    }
+
+    /** Whether a column of this stored type (see {@link #storedDslType}) is a UUID column. */
+    public static boolean holdsUuid(String storedDslType) {
+        return storedDslType != null
+                && ("uuid".equalsIgnoreCase(storedDslType.trim()) || "reference".equalsIgnoreCase(storedDslType.trim()));
     }
 
     public static String sqlType(CompiledField field) {

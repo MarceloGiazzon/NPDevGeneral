@@ -22,6 +22,7 @@ Listed in `BREAKING.md`. Back up a Docker deployment before updating it: the old
 - Fixed: on SQL Server and MySQL an app with sign-in creates accounts, signs people in, resets passwords and seeds its menu.
 - Fixed: on SQL Server an app with relations between records creates its tables. A second `cascade` or `nullify` path to the same table refuses the delete there, and generation says which relation; several records may leave a unique field empty, and a text longer than 4000 characters is accepted.
 - Fixed: on SQL Server and MySQL an app creates, checks, removes and lists records that point at other records.
+- Fixed: on Postgres a relation field whose name does not end in `Id` is saved and searched, from a form, the API or a flow.
 - A sign-in or a password reset with a name that differs from the stored one by an accent is refused on every engine.
 - Fixed: `npdev host check` follows the app's own sign-in mode, and `npdev host plan` never plans the `dev` profile.
 - Manager 0.13.66: when Adoptium cannot provide Java, the Manager installs Amazon Corretto 17 instead, after checking its published SHA-256.

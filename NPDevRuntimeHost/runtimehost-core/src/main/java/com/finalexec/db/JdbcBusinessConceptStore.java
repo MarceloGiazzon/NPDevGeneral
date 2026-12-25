@@ -142,7 +142,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
     @Override
     public Optional<ConceptRecord> findById(String tenantId, String conceptName, String id) {
         ConceptShape shape = shape(conceptName);
-        Object boundId = coerceId(id);
+        Object boundId = idValue(shape, id);
         if (cannotMatchIdColumn(shape, boundId)) {
             return Optional.empty();
         }
@@ -180,7 +180,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
     @Override
     public Optional<ConceptRecord> findByIdForUpdate(String tenantId, String conceptName, String id) {
         ConceptShape shape = shape(conceptName);
-        Object boundId = coerceId(id);
+        Object boundId = idValue(shape, id);
         if (cannotMatchIdColumn(shape, boundId)) {
             return Optional.empty();
         }
@@ -353,7 +353,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         }
         if (excludeId != null) {
             whereClauses.add(sqlId(shape.idColumn()) + " <> ?");
-            params.add(coerceId(excludeId));
+            params.add(idValue(shape, excludeId));
         }
         List<String> selectColumns = new ArrayList<>();
         selectColumns.add(sqlId(shape.idColumn()));
@@ -922,7 +922,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
                 // form below wraps the column in LOWER(CAST(..)), which no index can serve, so every
                 // reference finder (/by/customerId/{id}) scanned the whole table (p50 423 ms at 100k
                 // rows). A canonical UUID's text equality IS UUID equality, so nothing is lost.
-                UUID nativeId = !isTextLikeDslType(dslType) && isUuidColumn(rawColumn)
+                UUID nativeId = !isTextLikeDslType(dslType) && isUuidColumn(rawColumn, dslType)
                         ? canonicalUuidOrNull(clause.value()) : null;
                 if (nativeId != null) {
                     whereParams.add(nativeId);
@@ -1069,7 +1069,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         try {
             TableColumns columns = tableColumns(connection, shape.tableName());
             dbRecord.keySet().removeIf(column -> !columns.has(column));
-            dbRecord.putIfAbsent(shape.idColumn(), coerceId(record.id()));
+            dbRecord.putIfAbsent(shape.idColumn(), idValue(shape, record.id()));
             refuseIdOwnedByAnotherTenant(connection, shape, record, columns);
             if (!columns.has("row_version")) {
                 executeUpsert(connection, shape, dbRecord, columns);
@@ -1120,7 +1120,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
                     bindObject(statement, index++,
                             coerceValue(entry.getKey(), entry.getValue(), shape.dslTypeByColumn().get(entry.getKey())));
                 }
-                bindObject(statement, index++, coerceId(id));
+                bindObject(statement, index++, idValue(shape, id));
                 bindObject(statement, index, tenantId);
                 statement.executeUpdate();
             }
@@ -1161,7 +1161,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         String sql = "SELECT 1 FROM " + sqlId(shape.tableName())
                 + " WHERE " + sqlId(shape.idColumn()) + " = ? AND tenant_id <> ?";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            bindObject(statement, 1, coerceId(record.id()));
+            bindObject(statement, 1, idValue(shape, record.id()));
             bindObject(statement, 2, record.tenantId());
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (resultSet.next()) {
@@ -1235,7 +1235,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
                 bindObject(statement, index++, coerceValue(column, dbRecord.get(column), shape.dslTypeByColumn().get(column)));
             }
             bindObject(statement, index++, newVersion);
-            bindObject(statement, index++, coerceId(record.id()));
+            bindObject(statement, index++, idValue(shape, record.id()));
             bindObject(statement, index++, record.tenantId());
             bindObject(statement, index, record.rowVersion());
             int affected = statement.executeUpdate();
@@ -1250,7 +1250,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
     private Optional<Long> currentRowVersion(Connection connection, ConceptShape shape, ConceptRecord record) throws SQLException {
         String sql = "SELECT row_version FROM " + sqlId(shape.tableName()) + " WHERE " + sqlId(shape.idColumn()) + " = ? AND tenant_id = ?";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            bindObject(statement, 1, coerceId(record.id()));
+            bindObject(statement, 1, idValue(shape, record.id()));
             bindObject(statement, 2, record.tenantId());
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) {
@@ -1289,7 +1289,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
     public void deleteById(String tenantId, String conceptName, String id, Long expectedRowVersion) {
         ConceptShape shape = shape(conceptName);
         int affected;
-        if (cannotMatchIdColumn(shape, coerceId(id))) {
+        if (cannotMatchIdColumn(shape, idValue(shape, id))) {
             // nothing can carry a malformed id: a no-op, like a missing row (the CAS variant reports the lost race below)
             affected = 0;
         } else if (shape.softDelete()) {
@@ -1300,7 +1300,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 int index = 1;
                 bindObject(statement, index++, java.sql.Timestamp.from(java.time.Instant.now()));
-                bindObject(statement, index++, coerceId(id));
+                bindObject(statement, index++, idValue(shape, id));
                 bindObject(statement, index++, tenantId);
                 if (expectedRowVersion != null) {
                     bindObject(statement, index, expectedRowVersion);
@@ -1317,7 +1317,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             Connection connection = openConnection();
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 int index = 1;
-                bindObject(statement, index++, coerceId(id));
+                bindObject(statement, index++, idValue(shape, id));
                 bindObject(statement, index++, tenantId);
                 if (expectedRowVersion != null) {
                     bindObject(statement, index, expectedRowVersion);
@@ -1354,14 +1354,14 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
     @Override
     public boolean restore(String tenantId, String conceptName, String id) {
         ConceptShape shape = shape(conceptName);
-        if (!shape.softDelete() || cannotMatchIdColumn(shape, coerceId(id))) {
+        if (!shape.softDelete() || cannotMatchIdColumn(shape, idValue(shape, id))) {
             return false;
         }
         String sql = "UPDATE " + sqlId(shape.tableName()) + " SET deleted_at = NULL WHERE "
                 + sqlId(shape.idColumn()) + " = ? AND tenant_id = ? AND deleted_at IS NOT NULL";
         Connection connection = openConnection();
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            bindObject(statement, 1, coerceId(id));
+            bindObject(statement, 1, idValue(shape, id));
             bindObject(statement, 2, tenantId);
             return statement.executeUpdate() > 0;
         } catch (SQLException exception) {
@@ -1379,7 +1379,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
     @Override
     public Optional<ConceptRecord> findDeletedById(String tenantId, String conceptName, String id) {
         ConceptShape shape = shape(conceptName);
-        Object boundId = coerceId(id);
+        Object boundId = idValue(shape, id);
         if (!shape.softDelete() || cannotMatchIdColumn(shape, boundId)) {
             return Optional.empty();
         }
@@ -1630,7 +1630,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         // (REG-169: mapFromEntity()-style blanket entity serialization can put a stale/unhydrated
         // "tenantId" into data() on an UPDATE path that never re-stamps the loaded entity before
         // save; with tenant_id applied first, that entry silently clobbered the correct value.)
-        out.put(shape.idColumn(), coerceId(record.id()));
+        out.put(shape.idColumn(), idValue(shape, record.id()));
         out.put("tenant_id", record.tenantId());
         return out;
     }
@@ -1666,7 +1666,8 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
                 String column = toDbColumn(field.getName());
                 columnByField.put(field.getName().toLowerCase(Locale.ROOT), column);
                 fieldByColumn.put(column.toLowerCase(Locale.ROOT), field.getName());
-                dslTypeByColumn.put(column.toLowerCase(Locale.ROOT), field.getDslType());
+                dslTypeByColumn.put(column.toLowerCase(Locale.ROOT),
+                        SqlTypeSupport.storedDslType(field, model.getConcepts()));
                 if (field.getReferenceTarget() != null && !field.getReferenceTarget().isBlank()) {
                     referenceTargetByField.put(field.getName().toLowerCase(Locale.ROOT), field.getReferenceTarget());
                 }
@@ -1755,7 +1756,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         if (value == null) {
             return null;
         }
-        if (isUuidColumn(column)) {
+        if (isUuidColumn(column, dslType)) {
             return coerceId(value);
         }
         // A JSON-backed DSL field (object/array/file/json) carrying any other non-text Java value --
@@ -1858,6 +1859,11 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         }
     }
 
+    /** A record id in the type of the concept's id column. */
+    private static Object idValue(ConceptShape shape, Object id) {
+        return coerceValue(shape.idColumn(), id, shape.dslTypeByColumn().get(shape.idColumn().toLowerCase(Locale.ROOT)));
+    }
+
     private static Object coerceId(Object value) {
         if (value instanceof UUID) {
             return value;
@@ -1880,14 +1886,16 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
      */
     private static boolean cannotMatchIdColumn(ConceptShape shape, Object boundId) {
         String idDslType = shape.dslTypeByColumn().get(shape.idColumn().toLowerCase(Locale.ROOT));
-        boolean uuidTypedId = idDslType == null || idDslType.isBlank()
-                || "uuid".equalsIgnoreCase(idDslType.trim()) || "reference".equalsIgnoreCase(idDslType.trim());
-        return !(boundId instanceof UUID) && uuidTypedId && isUuidColumn(shape.idColumn());
+        return !(boundId instanceof UUID) && isUuidColumn(shape.idColumn(), idDslType);
     }
 
-    private static boolean isUuidColumn(String column) {
+    /** The declared type decides; the name is asked only for a column the model does not declare (an implicit id). */
+    private static boolean isUuidColumn(String column, String dslType) {
+        if (dslType != null && !dslType.isBlank()) {
+            return SqlTypeSupport.holdsUuid(dslType);
+        }
         String normalized = column == null ? "" : column.toLowerCase(Locale.ROOT);
-        return "id".equals(normalized) || normalized.endsWith("_id");
+        return "id".equals(normalized) || (normalized.endsWith("_id") && !"tenant_id".equals(normalized));
     }
 
     private static String toDbColumn(String value) {

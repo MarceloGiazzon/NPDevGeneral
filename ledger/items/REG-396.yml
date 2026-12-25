@@ -14,12 +14,14 @@ files:
   - NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/ReferentialActions.java
   - NPDevKernel/adapters/persistence-postgres/src/main/java/com/npdev/adapters/persistence/postgres/PostgresPersistenceCapabilityAdapter.java
 detail: |
-  Postgres and H2 were not affected. Fixed in the code:
+  Fixed in the code:
   - the table script of an app with relations did not run on SQL Server (RESTRICT, a second delete path, one empty
     value per unique field, text over 4000 characters). ReferentialActions keeps the first path and reports the rest.
   - reference checks, many-to-many members and state changes used casts, id binds or a row limit that SQL Server or
     MySQL refuse; the impact report used LENGTH; a flow read ids in upper case on SQL Server.
+  - on Postgres a relation whose name does not end in Id was not saved (the column name decided the type; now the
+    model does, SqlTypeSupport.storedDslType).
   Proof: engine-probe has relations, a many-to-many and a lifecycle, and run-engine-app-proof.py checks them; 14 of
-  14 passed on local SQL Server 2022 and MySQL 8.4. The table scripts of 92 apps ran on that SQL Server, twice each.
+  14 passed on local SQL Server 2022, MySQL 8.4 and Postgres. The table scripts of 92 apps ran on that SQL Server, twice each.
   Not covered by a run: a flow that reads an id on SQL Server (unit test only).
-  Done when: the engine workflow is green on both engines.
+  Done when: the engine workflow is green on every engine.

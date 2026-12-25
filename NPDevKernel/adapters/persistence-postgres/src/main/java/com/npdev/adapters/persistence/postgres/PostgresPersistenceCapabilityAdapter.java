@@ -6,6 +6,7 @@ import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledLifecycle;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
+import com.npdev.dsl.v1.compiled.SqlTypeSupport;
 import com.npdev.kernel.concepts.ConceptGatewayOperation;
 import com.npdev.kernel.concepts.ConceptGatewayRequestContext;
 import com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy;
@@ -388,11 +389,11 @@ public final class PostgresPersistenceCapabilityAdapter
     }
 
     /**
-     * Maps each of the target concept's declared "date"/"datetime" fields onto its resolved
-     * column name, so {@link #coerceValueForColumn} can convert the JSON-string value it receives
-     * from a Flow's runtime payload into a real {@code java.sql.Date}/{@code Timestamp} instead of
-     * relying on {@code isDateColumn}/{@code isTimestampColumn}'s English-naming-convention
-     * heuristic (which never matched Portuguese-named columns like {@code data_movimento} —
+     * Maps each of the target concept's declared fields onto its resolved column name, with the type
+     * its column holds, so {@link #coerceValueForColumn} can convert the JSON-string value it receives
+     * from a Flow's runtime payload into a real {@code java.sql.Date}/{@code Timestamp}/{@code UUID}
+     * instead of relying on the English-naming-convention heuristics
+     * ({@code isUuidColumn}/{@code isDateColumn}/{@code isTimestampColumn}) (which never matched Portuguese-named columns like {@code data_movimento} —
      * confirmed live: every date-bearing WmsOffice concept saved via a Flow's createConcept/
      * updateConcept step failed against Postgres with "column is of type date but expression is
      * of type character varying" until this lookup was added). Empty when the model doesn't know
@@ -403,14 +404,11 @@ public final class PostgresPersistenceCapabilityAdapter
         if (compiledConcept == null) {
             return Map.of();
         }
-        Map<String, String> out = new LinkedHashMap<>();
+        Map<String, String> out = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (CompiledField field : compiledConcept.getFields()) {
-            String dslType = field.getDslType();
-            if (!"date".equals(dslType) && !"datetime".equals(dslType)) {
-                continue;
-            }
+            String dslType = SqlTypeSupport.storedDslType(field, compiledModel.getConcepts());
             String column = resolveColumn(table, field.getName(), tableColumns);
-            if (column != null) {
+            if (column != null && dslType != null && !dslType.isBlank()) {
                 out.put(column, dslType);
             }
         }
@@ -565,6 +563,7 @@ public final class PostgresPersistenceCapabilityAdapter
         try (Connection connection = dataSource.getConnection()) {
             TableColumns tableColumns = resolveTableColumns(connection, table);
             Map<String, Object> sqlCriteria = normalizeCriteria(table, crit, tableColumns);
+            Map<String, String> dslTypeByColumn = dslTypeByColumn(concept, table, tableColumns);
 
             StringBuilder sql = new StringBuilder("select ").append(selectListSql(concept, table, tableColumns))
                     .append(" from ").append(table);
@@ -580,7 +579,7 @@ public final class PostgresPersistenceCapabilityAdapter
                     first = false;
                     String column = entry.getKey();
                     sql.append(column).append(" = ?");
-                    params.add(coerceValueForColumn(column, entry.getValue()));
+                    params.add(coerceValueForColumn(column, entry.getValue(), dslTypeByColumn.get(column)));
                 }
             }
 
@@ -689,7 +688,8 @@ public final class PostgresPersistenceCapabilityAdapter
                     "select 1 from " + table + " where " + column + " = ? ", 1).stripTrailing();
 
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setObject(1, bindable(ps, coerceValueForColumn(column, value)));
+                ps.setObject(1, bindable(ps, coerceValueForColumn(
+                        column, value, dslTypeByColumn(concept, table, tableColumns).get(column))));
                 try (ResultSet rs = ps.executeQuery()) {
                     return rs.next();
                 }
@@ -828,7 +828,8 @@ public final class PostgresPersistenceCapabilityAdapter
             String sql = dialect.rowLimited("select 1 from " + table + " where " + column + " = ? and "
                     + tableColumns.columnName(TENANT_COLUMN) + " = ? ", 1).stripTrailing();
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setObject(1, bindable(ps, coerceValueForColumn(column, value)));
+                ps.setObject(1, bindable(ps, coerceValueForColumn(
+                        column, value, dslTypeByColumn(concept, table, tableColumns).get(column))));
                 ps.setString(2, scope.tenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     return rs.next();
@@ -1310,18 +1311,21 @@ public final class PostgresPersistenceCapabilityAdapter
     }
 
     private static Object coerceValueForColumn(String column, Object value, String knownDslType) {
-        // Model-driven check first (exact, works for any column-naming language) -- falls back to
+        // The model's type first (exact, works for any column-naming language) -- falls back to
         // the heuristic-based overload's English-naming guesses only when the caller has no
         // CompiledModel field-type info for this column (e.g. the id-lookup/delete call sites).
-        if (value instanceof CharSequence) {
-            if ("date".equals(knownDslType)) {
-                return coerceDate(value);
-            }
-            if ("datetime".equals(knownDslType)) {
-                return coerceTimestamp(value);
-            }
+        if (value == null || knownDslType == null
+                || value instanceof Map<?, ?> || value instanceof List<?> || isJacksonJsonNode(value.getClass())) {
+            return coerceValueForColumn(column, value);
         }
-        return coerceValueForColumn(column, value);
+        if (SqlTypeSupport.holdsUuid(knownDslType)) {
+            return coerceUuid(value);
+        }
+        return switch (knownDslType.trim().toLowerCase(Locale.ROOT)) {
+            case "date" -> coerceDate(value);
+            case "datetime" -> coerceTimestamp(value);
+            default -> value;
+        };
     }
 
     /**
