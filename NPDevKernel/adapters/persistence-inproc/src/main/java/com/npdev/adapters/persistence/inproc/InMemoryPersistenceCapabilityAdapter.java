@@ -4,6 +4,7 @@ import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptGatewayOperation;
 import com.npdev.kernel.concepts.ConceptGatewayRequestContext;
 import com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy;
@@ -69,17 +70,14 @@ public final class InMemoryPersistenceCapabilityAdapter
     public Object save(Object concept, Object entity) {
         String conceptKey = normalizeConcept(concept);
         Map<String, Object> record = mutableRecord(entity);
-        // REG-264: a flow updateConcept step marks its save; the marker is never stored.
-        boolean updateOnly = PersistenceCapabilityContract.WRITE_MODE_UPDATE.equals(
-                record.remove(PersistenceCapabilityContract.WRITE_MODE_KEY));
+        // REG-264: a flow updateConcept step, or a createConcept that skips, marks its save; the marker is never stored.
+        Object writeMode = record.remove(PersistenceCapabilityContract.WRITE_MODE_KEY);
+        boolean updateOnly = PersistenceCapabilityContract.WRITE_MODE_UPDATE.equals(writeMode);
         // REG-337: the flow's authenticated actor, for a $user default on create; never stored.
         Object flowActor = record.remove(PersistenceCapabilityContract.ACTOR_KEY);
-        String conceptIdField = inferredRuntimeIdField(concept);
+        useDeclaredFieldNames(concept, record);
 
-        Object id = record.get("id");
-        if (id == null && conceptIdField != null) {
-            id = record.get(conceptIdField);
-        }
+        Object id = PersistenceCapabilityContract.writtenRowId(concept, record);
         boolean idWasGenerated = false;
         if (id == null) {
             id = UUID.randomUUID().toString();
@@ -94,6 +92,16 @@ public final class InMemoryPersistenceCapabilityAdapter
             // turn the same id into a create.
             throw new IllegalArgumentException(
                     "PERSISTENCE_RECORD_NOT_FOUND: no " + conceptKey + " record with id " + id + " to update");
+        }
+        if (stored != null && PersistenceCapabilityContract.WRITE_MODE_INSERT.equals(writeMode)) {
+            throw new IllegalArgumentException(
+                    "Unique constraint violated: a " + conceptKey + " record already has id " + id);
+        }
+        // The access rules read live rows only, so a create must not write over (and bring back) a soft-deleted one.
+        if (stored == null && !idWasGenerated && conceptStore != null
+                && conceptStore.findDeletedById(tenantOf(record), conceptKey, String.valueOf(id)).isPresent()) {
+            throw new IllegalArgumentException("PERSISTENCE_RECORD_DELETED: Unique constraint violated: a deleted "
+                    + conceptKey + " record has id " + id);
         }
         // ENG-6: defaults are a CREATE-time concern -- a minted id, or an explicit id with no stored
         // record yet. An update never re-defaults (a partial payload must not reset untouched fields).
@@ -488,12 +496,20 @@ public final class InMemoryPersistenceCapabilityAdapter
         return value.isBlank() ? "default" : value;
     }
 
-    private static String inferredRuntimeIdField(Object concept) {
-        String raw = Objects.toString(concept, "default").trim();
-        if (raw.isBlank() || "default".equalsIgnoreCase(raw)) {
-            return "id";
+    /** The payload under the declared field names, as PostgresPersistenceCapabilityAdapter#useDeclaredFieldNames makes it. */
+    private void useDeclaredFieldNames(Object concept, Map<String, Object> record) {
+        ConceptGatewaySemanticPolicy policy = semanticPolicy;
+        if (policy == null) {
+            return;
         }
-        return raw.substring(0, 1).toLowerCase() + raw.substring(1) + "Id";
+        Map<String, Object> declared;
+        try {
+            declared = new LinkedHashMap<>(policy.withDeclaredFieldNames(String.valueOf(concept), record));
+        } catch (ConceptGatewayAccessDeniedException refused) {
+            throw new IllegalArgumentException(refused.code() + ": " + refused.getMessage(), refused);
+        }
+        record.clear();
+        record.putAll(declared);
     }
 
     private static Map<String, Object> mutableRecord(Object entity) {

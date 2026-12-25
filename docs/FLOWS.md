@@ -245,7 +245,8 @@ with `id` + `set` (instead of `input`) changes the listed fields of one row thro
 **`capabilityCall.errorTarget`** turns a failed call into the value `{code, message, kind, retryable, httpStatus?,
 details}` under that state key (the step succeeds, its output is removed; a later success clears the key), where
 `onFailure` is compensation of EARLIER steps: they are different mechanisms. **`createConcept.ifExists: skip`** turns a
-unique-constraint conflict into a skipped step (output `null`); any other failure still fails. A flow's `concept` is
+unique-constraint conflict, or an `id` that already exists (a soft-deleted record included), into a skipped step
+(output `null`); it never changes the existing record. Any other failure still fails. A flow's `concept` is
 optional (a concept step then names its own `scope`) and `description` says what it is for. A `runAs: system` flow must be
 `expose: internal` unless an event, schedule or webhook trigger starts it. A concept record read by one step is a plain
 map `{conceptName, id, tenantId, data, rowVersion}` in the next; a ref such as `$ride.status` reads the record's
@@ -394,6 +395,15 @@ A timed await is looked at again by its own deadline: the quiet-wait back-off (5
 schedules the next sweep past it, so a 20-second `timeout` fires at about 20 seconds, not at the next rung.
 A `callFlow` output reaches flow state in its persisted JSON shape (`$out.data.status`, `$out.id`),
 so a condition reads the same value before and after the flow has parked.
+
+### Who the steps after the wait run as
+
+The steps after an `awaitEvent` run as the person who **started** the flow, not as the person or system whose event
+resumed it. Reads, writes, deletes and called flows keep that person's id and the roles they had at the start, which
+the kernel recorded then (`FlowActor`); a role granted or removed during the wait does not change the running flow. So
+if the approver may do something the requester may not, a step after the approval is still refused. Use
+`runAs: "system"` when the rest of the flow is the application's own work; a flow started by a `trigger` already runs
+as the system.
 
 ### Human tasks — the optional `task` block (PROC-1)
 

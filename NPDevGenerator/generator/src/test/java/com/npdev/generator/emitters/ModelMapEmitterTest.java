@@ -179,6 +179,7 @@ class ModelMapEmitterTest {
         Path b = emit(model, "gen-b");
         List<String> files = new java.util.ArrayList<>(List.of("static/model-map.html", "static/npdev-model-map/elk.bundled.js",
                 "static/npdev-model-map/npdev-i18n.js", "static/npdev-model-map/strings.js", "static/npdev-model-map/packed-loader.js",
+                "static/npdev-model-map/elk.bundled.LICENSE.md",
                 "npdev/model-graph.json"));
         ModelMapEmitter.PAGE_SCRIPTS.forEach(script -> files.add("static/npdev-model-map/" + script));
         for (String rel : files) {

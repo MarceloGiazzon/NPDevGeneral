@@ -1,0 +1,10 @@
+{
+  "name": "A manager approves an expense",
+  "approved": true,
+  "given": [{ "concept": "Expense", "rows": [{ "id": "e1", "title": "Taxi", "amount": 40, "status": "OPEN" }] }],
+  "when": { "flow": "ApproveExpense", "input": { "id": "e1" }, "roles": ["Manager"] },
+  "then": [
+    { "path": "$.ok", "equals": true },
+    { "path": "$.concepts.Expense[0].status", "equals": "APPROVED" }
+  ]
+}

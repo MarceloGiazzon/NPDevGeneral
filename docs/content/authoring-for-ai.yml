@@ -276,6 +276,20 @@ sections:
       `category` is one of `security`, `web-ui`, `crypto`, `bots`, `ai-tools`, `finance`, `math`, `other`. A query `where` compares a field to a `$params.name` parameter, a quoted string or a number; a bare word that is not a field is an error.
     - **It must compose:** an app imports it with `"packs":[{"$ref":"packs/<id>/pack.json","as":"x"}]` and still validates.
 - level: 2
+  title: Test the rules
+  body: |2
+
+    A rule, a role or a flow that matters gets two tests, one allowed and one refused, in
+    `acceptance/<name>.scenario.json` beside `model.json`. They run on the model alone, in seconds, no app:
+    `npdev_test_model`, or `npdev acceptance run --in-process --model model.json --scenarios acceptance`.
+    `{"name":"A clerk cannot approve","given":[{"concept":"Expense","rows":[{"id":"e1","title":"Taxi","amount":40,"status":"OPEN"}]}],"when":{"flow":"ApproveExpense","input":{"id":"e1"},"roles":["Clerk"]},"then":[{"path":"$.failureMessage","equals":"PROCEDURE_STEP_FAILED: Concept Gateway denied row-level write access for concept Expense"},{"path":"$.concepts.Expense[0].status","equals":"OPEN"}]}`
+    - `then` operators: `equals`, `allEqual`, `count`, `lessThan`, `greaterThan`. Other paths: `$.ok`, `$.status`, `$.result`.
+    - A refusal test asserts `$.failureMessage` or `$.status`: `$.ok` false alone also passes when the flow name is wrong.
+    - A flow that saves with `createConcept` needs `"stubs":{"persistence.save":{}}` in its test, and stores no row there.
+      That step does not check the concept's `invariants`: put
+      `{"type":"invariantCheck","scope":"Expense","invariants":["ReceiptAbove100"]}` before it in the flow.
+    - More, and tests of a plain save: `docs/reference/MODEL_TESTS.md`.
+- level: 2
   title: The loop
   body: |2
 

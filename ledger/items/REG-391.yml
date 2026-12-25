@@ -13,7 +13,9 @@ blocker:
   ref: new release tag
   since: '2026-12-24'
 detail: |
-  CHANGELOG.md [Unreleased] lists security fixes, several for behaviour that beta1.21 very likely still has
+  Do NOT tag 6e28f40b8: the 2026-12-25 review found flow-write flaws that are in that commit too (read in its
+  code, not run). Tag a commit that has CHANGELOG.md [Unreleased] as well, after its CI is green.
+  CHANGELOG.md [beta1.22] lists security fixes, several for behaviour that beta1.21 very likely still has
   (not probed on an app built from that tag). Publishing a tag or a notice is the owner's act.
   Worst ones, each reproduced on the pre-fix working tree: a tenant ADMIN read password hashes through the
   record list and CSV export; a flow taking the record type from the request gave them to an ordinary user;

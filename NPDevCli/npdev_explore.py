@@ -50,6 +50,7 @@ from pathlib import Path
 import npdev_jsonschema
 import npdev_monitor
 import npdev_png
+import npdev_redact
 
 RUN_SCHEMA_VERSION = "npdev-exploration-run.v1"
 DEFAULT_TARGET_PATH = "/npdev-business-ui/"
@@ -2701,8 +2702,42 @@ def build_repair_payload(repo_root: Path, app_dir: Path, prompt: str, *, run_id:
         "failure": failure,
     }
     # Layer 2 last, over the WHOLE payload, so nothing composed above can smuggle a credential
-    # through a field this function did not think about.
-    return npdev_monitor.redact(payload)
+    # through a field this function did not think about. A password a routine TYPES sits under the ordinary
+    # name `value`, so it is masked by the field it is typed into, and wherever a run's error repeats it.
+    masked, typed = _mask_typed_secrets(payload)
+    return npdev_redact.redact_value(npdev_monitor.redact(masked), known=typed)
+
+
+def _mask_typed_secrets(payload: dict) -> tuple[dict, set[str]]:
+    """Masks what a routine types into a password or key field, as a literal or through one of its variables.
+    Returns the masked copy and the values, except a value that is itself a word like `password`."""
+    names = npdev_redact.secret_key_name()
+    typed: set[str] = set()
+
+    def secret_field(step: dict) -> bool:
+        return "action" in step and "selector" in step and any(
+            isinstance(item, str) and names.search(item) for key, item in step.items()
+            if key not in ("action", "value", "description") and not key.startswith("valueFrom"))
+
+    def mask(node, variables: frozenset):
+        if isinstance(node, list):
+            return [mask(item, variables) for item in node]
+        if not isinstance(node, dict):
+            return node
+        if isinstance(node.get("steps"), list):
+            variables = frozenset(step["valueFromVariable"] for step in node["steps"]
+                                  if isinstance(step, dict) and step.get("valueFromVariable") and secret_field(step))
+        out = {key: mask(item, variables) for key, item in node.items()}
+        if node.get("value") not in (None, "") and secret_field(node):
+            typed.add(str(node["value"]))
+            out["value"] = "<redacted>"
+        if isinstance(node.get("variables"), dict):
+            for name in variables & node["variables"].keys():
+                typed.add(str(node["variables"][name]))
+                out["variables"][name] = "<redacted>"
+        return out
+
+    return mask(payload, frozenset()), {value for value in typed if not names.fullmatch(value)}
 
 
 def _dom_excerpt(record: dict, *, include_page_text: bool) -> dict:

@@ -1,0 +1,10 @@
+{
+  "name": "An expense above 100 needs a receipt",
+  "approved": true,
+  "stubs": { "persistence.save": {} },
+  "when": { "flow": "SubmitExpense", "input": { "title": "Hotel", "amount": 250, "status": "OPEN" }, "roles": ["Clerk"] },
+  "then": [
+    { "path": "$.status", "equals": "INVARIANT_FAILED" },
+    { "path": "$.failureMessage", "equals": "Invariant checkpoint failed at step: check-receipt" }
+  ]
+}

@@ -70,7 +70,10 @@ jobs:
       # matches npdev-ci-validation.yml's Linux job, and is what makes Gradle's own build output
       # and sync-runtimehost-libs.ps1's jar discovery agree on a checkout named 'NPDevGeneral'.
       NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
-      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.vfs.watch=false
+      # max.tentatives (this and every other Gradle workflow): Maven Central answers 429 to GitHub
+      # runners. Gradle's default is 3 requests over 3 seconds, which failed the 520 rung on
+      # 2026-12-24 (run 51571203840); 7 requests wait about a minute in all.
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.internal.repository.max.tentatives=7 -Dorg.gradle.vfs.watch=false
 
     steps:
       - name: Checkout

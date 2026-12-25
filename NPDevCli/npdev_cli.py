@@ -12291,6 +12291,10 @@ def run_pack_add(args: argparse.Namespace) -> int:
         return npdev_pack_manage.main(sys.modules[__name__], "add", args)
     from_catalog = getattr(args, "from_catalog", None)
     if from_catalog:
+        if not getattr(args, "managed", False):  # `--json` already brought them (npdev_pack_manage.change)
+            import npdev_pack_manage
+
+            npdev_pack_manage.add_needs(sys.modules[__name__], Path(args.model), from_catalog, args)
         _add_pack_from_catalog(Path(args.model), from_catalog, args)
     return _run_pack_gradle_task_with_tamper_guard("packAdd", Path(args.model), args)
 

@@ -28,6 +28,7 @@ Model Context Protocol server (JSON-RPC 2.0 over stdio) that wraps the portable 
 | `npdev_author_submit` | The same check, and on a pass archives the previous model so the next iteration can diff against it. The manifest is required. |
 | `npdev_impact` | One change-preview report for a baseline/current pair: migration classification, xref usage and the other composed checks. |
 | `npdev_migration_diff` | Classify a schema change safe-additive vs destructive; dry-run migration plan. |
+| `npdev_test_model` | Run the model's own tests (`*.scenario.json`) in seconds, with no generated app. `ok` is true only when every test ran and passed; a refusal test that never reached the rule (a wrong flow name, a missing stub) comes back as `INVALID`. See [`docs/reference/MODEL_TESTS.md`](../docs/reference/MODEL_TESTS.md). |
 | `npdev_generate` | Run the real generator. **Slow + writes to disk — gate behind confirmation.** |
 | `npdev_new_app` | Create a new app folder from one absolute path (wraps `npdev init`). Writes to disk; refuses a non-empty folder. |
 | `npdev_run` | `npdev_build_and_run` for an app folder: model, config and output come from the path. Slow + writes to disk. |

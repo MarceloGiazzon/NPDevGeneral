@@ -61,4 +61,12 @@ class RuntimePluginAdapterRegistryBuiltInTypeTest {
         assertEquals("", RuntimePluginAdapterRegistry.builtInCapabilityOfType(null));
         assertEquals("", RuntimePluginAdapterRegistry.builtInCapabilityOfType("Capability"));
     }
+
+    /** Everything that recognises the record store compares its type; a type spelled with a space was bound to it unrecognised. */
+    @Test
+    void aTypeWithASpaceInItIsNoBuiltIn() {
+        assertEquals("", RuntimePluginAdapterRegistry.builtInCapabilityOfType("Persistence Capability"));
+        assertEquals("", RuntimePluginAdapterRegistry.builtInCapabilityOfType("Persistence\tCapability"));
+        assertEquals("persistence", RuntimePluginAdapterRegistry.builtInCapabilityOfType(" PersistenceCapability "));
+    }
 }

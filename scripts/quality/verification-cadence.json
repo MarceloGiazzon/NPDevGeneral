@@ -139,6 +139,30 @@
       "costSeconds": 2
     },
     {
+      "id": "dsl-keyword-completeness",
+      "tier": "T0",
+      "maxStaleness": "every-run",
+      "invokedBy": "scripts/quality/run-ai-knowledge-gate.ps1",
+      "run": [
+        "{python}",
+        "scripts/docs/generate_dsl_capabilities.py",
+        "--check"
+      ],
+      "description": "Every DSL keyword is complete (acting code, an official sample, a test, an example, an everyday story, a written reason) and docs/DSL_CAPABILITIES.html lists exactly the schema's keywords. After fixing a gap run python scripts/docs/generate_dsl_capabilities.py.",
+      "level": "core",
+      "protects": "correctness",
+      "triggers": [
+        "**/model.schema.json",
+        "**/pack.schema.json",
+        "scripts/policy/dsl-keyword-*/**",
+        "scripts/policy/dsl-keyword-evidence.json",
+        "NPDevSamples/dsl-conformance-max/**",
+        "docs/DSL_CAPABILITIES.html",
+        "scripts/docs/generate_dsl_capabilities.py"
+      ],
+      "costSeconds": 9
+    },
+    {
       "id": "check-csrf-posture",
       "tier": "T0",
       "maxStaleness": "every-run",
@@ -280,6 +304,27 @@
         "NPDevSamples/dsl-conformance-max/**"
       ],
       "costSeconds": 10
+    },
+    {
+      "id": "taught-model-tests",
+      "tier": "T1",
+      "maxStaleness": "1-wave",
+      "invokedBy": "scripts/quality/run-fast-gate.ps1",
+      "run": [
+        "{python}", "NPDevCli/npdev_cli.py", "acceptance", "run", "--in-process",
+        "--model", "NPDevMcp/tests/fixtures/model-tests/model.json",
+        "--scenarios", "NPDevMcp/tests/fixtures/model-tests/tests"
+      ],
+      "description": "The model tests taught to AI authors (docs/reference/MODEL_TESTS.md, the recipe-model-tests card) still pass: a role allowed and refused, an invariant allowed and refused, run against the model with no generated app.",
+      "level": "standard",
+      "protects": "correctness",
+      "triggers": [
+        "NPDevMcp/tests/fixtures/model-tests/**",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/acceptance/**",
+        "NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/**",
+        "NPDevKernel/kernel/src/main/java/com/npdev/kernel/*FlowStep.java"
+      ],
+      "costSeconds": 30
     },
     {
       "id": "check-experience-client",

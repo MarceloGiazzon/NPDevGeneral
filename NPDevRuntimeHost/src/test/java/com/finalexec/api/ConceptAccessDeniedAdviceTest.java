@@ -4,12 +4,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptGatewaySemanticException;
+import com.npdev.kernel.concepts.ConceptStoreUniqueViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -66,5 +69,26 @@ class ConceptAccessDeniedAdviceTest {
         assertEquals(422, response.getStatus());
         JsonNode body = new ObjectMapper().readTree(response.getContentAsString());
         assertEquals("CONCEPT_FIELD_CONSTRAINT", body.path("code").asText());
+    }
+
+    @Test
+    void anIdOrValueAnotherRowHasIsA409() throws Exception {
+        StaticApplicationContext context = new StaticApplicationContext();
+        context.registerSingleton("conceptAccessDeniedAdvice", ConceptAccessDeniedAdvice.class);
+        context.refresh();
+        ExceptionHandlerExceptionResolver resolver = new ExceptionHandlerExceptionResolver();
+        resolver.getMessageConverters().add(new MappingJackson2HttpMessageConverter());
+        resolver.setApplicationContext(context);
+        resolver.afterPropertiesSet();
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/panels/orders/save");
+        request.addHeader("Accept", "application/json");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        assertNotNull(resolver.resolveException(request, response, null,
+                new ConceptStoreUniqueViolationException("Order", null, List.of("id"))), "the advice must claim the exception");
+
+        assertEquals(409, response.getStatus());
+        JsonNode body = new ObjectMapper().readTree(response.getContentAsString());
+        assertEquals("unique_integrity_failed", body.path("code").asText());
     }
 }

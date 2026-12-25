@@ -504,6 +504,9 @@ final class FlowValidation {
 
             String stepType = normalize(step.getType());
             validateStepKeyPlacement(flow, step, stepType, errors);
+            refuseIdentityOutput(flow, step, "output", step.getOutput(), errors);
+            refuseIdentityOutput(flow, step, "errorTarget", step.getErrorTarget(), errors);
+            refuseIdentityOutput(flow, step, "awaitRef", step.getAwaitRef(), errors);
             switch (stepType) {
                 case "invariant" -> validateInvariantStep(flow, step, conceptInvariantRefs, errors);
                 case "capability" -> validateCapabilityStep(
@@ -599,6 +602,27 @@ final class FlowValidation {
                 default -> errors.add("Flow " + flow.getName() + " step " + step.getName()
                         + ": unsupported step type " + step.getType());
             }
+            // the undo steps run like any other step, so they are held to the same rules (REG-393: a direct call to the
+            // record store passed here)
+            if (!step.getOnFailureSteps().isEmpty()) {
+                validateFlowSteps(flow, step.getOnFailureSteps(), operationsByCapability, eventNames,
+                        conceptInvariantRefs, referencedCapabilities, knownStepNames, errors);
+            }
+        }
+    }
+
+    /**
+     * Who the flow runs for lives in the flow state: the tenant every capability call is stamped with, and the person
+     * and roles the row and field rules are judged as. A step that writes one of these names would act as somebody else.
+     */
+    private static final Set<String> IDENTITY_FLOW_STATE_KEYS = Set.of(
+            "tenantid", "actorid", "actorroles", "actorsystem", "executionid", "_npdeventityname");
+
+    private static void refuseIdentityOutput(FlowAst flow, StepAst step, String key, String target, List<String> errors) {
+        String name = normalize(target);
+        if (IDENTITY_FLOW_STATE_KEYS.contains(name.startsWith("$") ? name.substring(1) : name)) {
+            errors.add("Flow " + flow.getName() + " step " + step.getName() + ": " + key + " '" + target
+                    + "' is a reserved flow state key -- suggestedFix: write the result under another name");
         }
     }
 
@@ -608,7 +632,7 @@ final class FlowValidation {
      * input mid-loop, corrupting every later {@code input.*} reference in that same iteration). */
     private static final Set<String> RESERVED_FLOW_STATE_KEYS = Set.of(
             "input", "last", "executionid", "correlationid", "causationid",
-            "tenantid", "actorid", "_npdeventityname"
+            "tenantid", "actorid", "actorroles", "actorsystem", "_npdeventityname"
     );
 
     private static final int MAX_LOOP_ITERATIONS_CEILING = 1_000_000;
@@ -1207,7 +1231,8 @@ final class FlowValidation {
         operationsByCapability.put(PERSISTENCE_NAMES_KEY, persistenceNames);
         for (CapabilityAst capability : modelAst.getCapabilities()) {
             String capabilityKey = normalize(capability.getName());
-            if ("persistencecapability".equals(normalize(capability.getType()))) {
+            // whitespace inside the type is dropped too: "Persistence Capability" must not name the store unnoticed
+            if ("persistencecapability".equals(normalize(capability.getType()).replaceAll("\\s+", ""))) {
                 persistenceNames.add(capabilityKey);
             }
             Set<String> operations = capability.getOperations().stream()

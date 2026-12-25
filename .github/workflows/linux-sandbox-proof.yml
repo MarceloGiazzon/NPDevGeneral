@@ -263,7 +263,7 @@ jobs:
       NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
       # A host that cannot isolate must FAIL these tests, not skip them.
       NPDEV_REQUIRE_OS_SANDBOX: '1'
-      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.internal.repository.max.tentatives=7
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

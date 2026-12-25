@@ -52,7 +52,7 @@ final class CallFlowStep {
         depth[0]++;
         ExecutionResult result;
         try {
-            result = runner.execute(flowName, calleeInput, req.effectiveContext());
+            result = runner.execute(flowName, calleeInput, FlowActor.stepContext(state, req.effectiveContext()));
         } finally {
             depth[0]--;
         }

@@ -834,6 +834,62 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         };
     }
 
+    @Override
+    public Map<String, Object> withDeclaredFieldNames(
+            String conceptName, Map<String, Object> data, Map<String, Object> stored) {
+        ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
+        if (concept == null || data == null || concept.fields().keySet().containsAll(data.keySet())) {
+            return data;
+        }
+        Map<String, String> declaredByFold = new LinkedHashMap<>();
+        concept.fields().keySet().forEach(name -> declaredByFold.put(foldedName(name), name));
+        Map<String, Object> out = new LinkedHashMap<>();
+        Map<String, String> keyTaken = new LinkedHashMap<>();
+        data.forEach((key, value) -> {
+            String name = declaredName(concept, declaredByFold, key);
+            String taken = keyTaken.get(name);
+            if (taken != null) {
+                if (Objects.equals(normalizeComparable(out.get(name)), normalizeComparable(value))) {
+                    return;
+                }
+                boolean takenRepeats = repeatsStored(stored, taken, out.get(name));
+                boolean thisRepeats = repeatsStored(stored, key, value);
+                if (!takenRepeats && !thisRepeats) {
+                    throw new ConceptGatewayAccessDeniedException("FIELD_NAMED_TWICE",
+                            "The write names field " + name + " of " + concept.name() + " twice with different values");
+                }
+                if (thisRepeats && !(takenRepeats && key.equals(name))) {
+                    return;
+                }
+            }
+            keyTaken.put(name, key);
+            out.put(name, value);
+        });
+        return out;
+    }
+
+    private static boolean repeatsStored(Map<String, Object> stored, String key, Object value) {
+        return stored != null && stored.containsKey(key)
+                && Objects.equals(normalizeComparable(stored.get(key)), normalizeComparable(value));
+    }
+
+    /**
+     * The field {@code key} names. The store looks a key up in lower case and then turns what is not an ASCII letter or
+     * digit into a word break, so a key is tried with and without its non-ASCII letters lower-cased first.
+     */
+    private static String declaredName(ConceptDefinition concept, Map<String, String> declaredByFold, String key) {
+        if (key == null || concept.fields().containsKey(key)) {
+            return key;
+        }
+        String name = declaredByFold.get(foldedName(key));
+        return name != null ? name : declaredByFold.getOrDefault(foldedName(key.toLowerCase(Locale.ROOT)), key);
+    }
+
+    /** {@code ownerId}, {@code owner_id} and {@code OWNER_ID} are one column for the record store. */
+    private static String foldedName(String name) {
+        return name.replaceAll("[^A-Za-z0-9]", "").toLowerCase(Locale.ROOT);
+    }
+
     /**
      * R5.5: field-level write authorization -- see the interface javadoc for the full contract.
      * Mirrors {@link #isRowWritable}'s subject choice (previous record if present, else incoming

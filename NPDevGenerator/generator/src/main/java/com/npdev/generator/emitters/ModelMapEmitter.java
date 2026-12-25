@@ -73,6 +73,7 @@ public final class ModelMapEmitter extends AbstractEmitter {
         }
         writer.writeRelativeBytes(SCRIPTS + PACKED_LOADER, classpath("npdev-templates/model-map/" + PACKED_LOADER));
         writer.writeRelativeBytes(SCRIPTS + "elk.bundled.js", classpath("npdev-vendor/elkjs/elk.bundled.js"));
+        writer.writeRelativeBytes(SCRIPTS + "elk.bundled.LICENSE.md", classpath("npdev-vendor/elkjs/LICENSE.md"));
         writer.writeRelative(SCRIPTS + "npdev-i18n.js", templates.render("npdev-i18n.js.mustache", Map.of()));
         writer.writeRelative(SCRIPTS + "strings.js", stringsJs(model));
         writer.writeRelative(GRAPH, ModelMapGraph.toJson(CompiledModelCanonicalJson.toJson(model)));

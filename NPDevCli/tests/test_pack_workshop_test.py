@@ -944,7 +944,7 @@ class LadderTest(unittest.TestCase):
         import npdev_pack_screens as screens
         budgets = []
 
-        def fake_shoot(root, url, out, users, keys, budget=None):
+        def fake_shoot(root, url, out, users, keys, budget=None, own_pack=""):
             budgets.append(budget)
             (out / "manifest.json").write_text(json.dumps([{"user": "a", "role": "R", "screen": "Home", "file": "a.png"}]),
                                                encoding="utf-8")
@@ -954,6 +954,19 @@ class LadderTest(unittest.TestCase):
             screens.capture("http://x", users, {}, self.root / "s4", "t", engine_root=self.root)
             screens.capture("http://x", users[:1], {}, self.root / "s1", "t", engine_root=self.root)
         self.assertEqual(budgets, [4 * screens.SCREENS_SECONDS_PER_IDENTITY, screens.SCREENS_BUDGET_SECONDS])
+
+    def test_the_ladder_tells_the_capture_which_pack_is_under_test(self):
+        import npdev_pack_screens as screens
+        _put(self.root, _pack())
+        told = {}
+
+        def fake_shoot(root, url, out, users, keys, budget=None, own_pack=""):
+            told["pack"] = own_pack
+            (out / "manifest.json").write_text(json.dumps([{"user": "a", "role": "R", "screen": "Home", "file": "a.png"}]),
+                                               encoding="utf-8")
+        with mock.patch.object(screens, "run_shoot", fake_shoot), mock.patch.object(screens, "find_engine_root", lambda: self.root):
+            self.ladder5(self._boot({}), None, None)
+        self.assertEqual(told, {"pack": "leads"})
 
     def test_gallery_escapes_what_the_app_printed(self):
         import npdev_pack_screens as screens

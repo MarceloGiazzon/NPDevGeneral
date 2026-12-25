@@ -26,6 +26,7 @@ that exposes the NPDev authoring pipeline as typed tools. It wraps the portable 
   - npdev_migration_diff : classify a schema change as safe-additive vs destructive
   - npdev_impact         : ONE change-preview report -- migration classification + xref usage + the
                            authoring diff-gate (model.json pair), or pack diff (pack.json pair)
+  - npdev_test_model     : run the model's own tests (*.scenario.json) in seconds, with no generated app
   - npdev_generate       : run the real generator (slow/mutating -- gate in your client)
   - npdev_new_app        : create a new app folder (`npdev init`)
   - npdev_run            : npdev_build_and_run for an app folder, paths derived from it
@@ -234,6 +235,10 @@ SCHEMA_ALIASES = {
 # AIs taught both wrote invalid hybrids (`input.mode: "list"`/`"read"`). It stays reachable by an
 # explicit name, but every surface that serves it says so, and no tool defaults to it.
 CANONICAL_MODEL_NAMES = ("model", "model.schema", "full-model")
+# The config.json the generator reads. The generator refuses the ai-generator-config.v1 shape this name used
+# to serve (2026-12-25: 14 violations), so the plain name must give the schema it validates against.
+CANONICAL_CONFIG_NAMES = ("config", "config.json", "config.schema", "generator-config")
+CONFIG_ARG_HINT = "Path to config.json, as npdev_new_app writes it (npdev_get_schema 'config')."
 CANONICAL_HINT = (
     "Author canonical model.json (namespace/concepts/flows; flows[].input.mode "
     "create|update|delete|query) -- grammar: npdev_get_schema 'model'."
@@ -276,9 +281,10 @@ def tool_list_schemas(_arguments: dict[str, Any]) -> dict[str, Any]:
             "directory": str(directory),
             "specialCaseNames": {
                 "model": "the canonical model.json schema -- the one to author (lives outside this directory)",
+                "config": "the config.json the generator reads (npdev_new_app writes a valid one)",
             },
             "deprecated": DEPRECATED_SCHEMAS,
-            "aliases": SCHEMA_ALIASES,
+            "aliases": {k: v for k, v in SCHEMA_ALIASES.items() if k not in CANONICAL_CONFIG_NAMES},
         },
         indent=2,
     ))
@@ -291,12 +297,16 @@ def tool_get_schema(arguments: dict[str, Any]) -> dict[str, Any]:
     # Special-case the full canonical model schema, which lives outside schemas/ai.
     if name in CANONICAL_MODEL_NAMES:
         candidate = repo_root() / "NPDevContract" / "schemas" / "model.schema.json"
+    elif name in CANONICAL_CONFIG_NAMES:
+        candidate = repo_root() / "NPDevContract" / "schemas" / "config.schema.json"
     else:
         candidate = schema_dir() / f"{_ai_schema_stem(name)}.schema.json"
     if not candidate.exists():
         return _text_error(f"schema not found: {name} (looked at {candidate})")
     text = candidate.read_text(encoding="utf-8")
-    return _text(text if name in CANONICAL_MODEL_NAMES else _mark_deprecated(_ai_schema_stem(name), text))
+    if name in CANONICAL_MODEL_NAMES + CANONICAL_CONFIG_NAMES:
+        return _text(text)
+    return _text(_mark_deprecated(_ai_schema_stem(name), text))
 
 
 def _ai_schema_stem(name: str) -> str:
@@ -1170,6 +1180,108 @@ def tool_run(arguments: dict[str, Any]) -> dict[str, Any]:
     })
 
 
+# The one assertion grammar (NPDevCli/npdev_cli.py `_ACCEPTANCE_OPERATORS`; a test keeps them equal).
+TEST_OPERATORS = ("equals", "allEqual", "lessThan", "greaterThan", "count")
+# A run that never reached the rule under test: the flow name is wrong, or a capability has no canned answer.
+# Such a run is refused too, so a test that only expects a refusal would pass for the wrong reason.
+_TEST_SETUP_FAULTS = ("Flow not found:", "in-process acceptance: no stubs[")
+
+
+def _test_file_problems(scenario: Any) -> list[str]:
+    """Shape faults of one *.scenario.json that the runner would pass over in silence."""
+    if not isinstance(scenario, dict) or not isinstance(scenario.get("when"), dict):
+        return ["needs an object with 'when'"]
+    problems = []
+    if not any(key in scenario["when"] for key in ("flow", "procedure", "path")):
+        problems.append("'when' needs 'flow' (in-process) or 'path' (running app)")
+    then = scenario.get("then")
+    if not isinstance(then, list) or not then:
+        problems.append("'then' is empty: this test would pass whatever happens")
+        return problems
+    for index, assertion in enumerate(then):
+        if not isinstance(assertion, dict) or not str(assertion.get("path", "")).startswith("$"):
+            problems.append(f"then[{index}] needs a 'path' starting with $")
+        elif not any(op in assertion for op in TEST_OPERATORS):
+            problems.append(f"then[{index}] needs one of {', '.join(TEST_OPERATORS)}")
+    return problems
+
+
+def tool_test_model(arguments: dict[str, Any]) -> dict[str, Any]:
+    """`npdev acceptance run --in-process`: the model's own tests, with no generated app and no boot.
+
+    The CLI's verdict counts only owner-approved tests, and is green when nothing ran. An author checking its
+    own work needs the other question answered -- did every test I wrote run and pass? -- so `ok` here says that.
+    """
+    model = arguments.get("model_path")
+    scenarios = arguments.get("scenarios")
+    if not model or not scenarios:
+        return _text_error("model_path and scenarios are required")
+    directory = Path(scenarios)
+    files = sorted(directory.glob("*.scenario.json")) if directory.is_dir() else []
+    if not files:
+        return _text_error(f"no *.scenario.json in {directory} -- see npdev_search_examples 'model tests'")
+    faults: dict[str, list[str]] = {}
+    for file in files:
+        try:
+            problems = _test_file_problems(json.loads(file.read_text(encoding="utf-8")))
+        except ValueError as exc:
+            problems = [f"not valid JSON: {exc}"]
+        if problems:
+            faults[file.name] = problems
+    if faults:
+        return _text_error(json.dumps({"ok": False, "invalidTests": faults}, indent=1, ensure_ascii=False))
+
+    result = run_cli(["acceptance", "run", "--in-process", "--model", model, "--scenarios", str(directory)],
+                     timeout=int(arguments.get("timeout") or 300))
+    try:
+        report = json.loads(result.get("stdout") or "")
+        rows = report["scenarios"]
+    except (ValueError, KeyError, TypeError):
+        return _passthrough({**result, "ok": False})
+    if not (report.get("boot") or {}).get("ok"):
+        return _text_error("the tests did not start. npdev_validate the model; if it is valid, the "
+                           "test runner itself did not build and the model is not at fault. "
+                           + str((report.get("boot") or {}).get("error") or ""))
+
+    observed = _observed_by_file(report["boot"].get("observedFile"))
+    tests, passed, skipped = [], 0, 0
+    for row in rows:
+        seen = observed.get(row.get("file"), {})
+        message = str(seen.get("failureMessage") or "")
+        entry: dict[str, Any] = {"file": row.get("file"), "outcome": row.get("outcome")}
+        asserted = json.dumps(row.get("assertions") or [])
+        if row.get("outcome") == "PASS" and any(fault in message for fault in _TEST_SETUP_FAULTS) \
+                and "$.failureMessage" not in asserted:
+            entry["outcome"] = "INVALID"
+            entry["why"] = "passed only because the run never reached the rule"
+        if entry["outcome"] == "PASS":
+            passed += 1
+        elif entry["outcome"] == "SKIPPED":
+            skipped += 1
+            entry["why"] = "needs a running app (when.path): `npdev acceptance run --base-url <url> --api-key <key>`"
+        else:
+            entry["failed"] = [{k: a.get(k) for k in ("path", "operator", "expected", "actual")}
+                               for a in row.get("assertions") or [] if not a.get("passed")]
+            for key, value in (("error", row.get("error")), ("failureMessage", message)):
+                if value:
+                    entry[key] = value
+        tests.append(entry)
+    return _text(json.dumps({
+        "ok": passed > 0 and passed + skipped == len(tests),
+        "passed": passed, "notPassed": len(tests) - passed - skipped, "skipped": skipped,
+        "tests": tests,
+    }, indent=1, ensure_ascii=False))
+
+
+def _observed_by_file(path: Any) -> dict[str, dict[str, Any]]:
+    """What the runner saw, per test file: it holds the flow's own refusal text, which the report leaves out."""
+    try:
+        data = json.loads(Path(str(path)).read_text(encoding="utf-8"))
+        return {row["file"]: row.get("observed") or {} for row in data["scenarios"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 def tool_close_loop(arguments: dict[str, Any]) -> dict[str, Any]:
     """P7.2: wraps `npdev loop run` -- the AI loop's other missing half. `npdev_build_and_run`
     proves GENERATE->BUILD->BOOT; this proves the whole authoring chain in ONE call: the manifest's
@@ -1671,21 +1783,11 @@ TOOLS: list[dict[str, Any]] = [
                 "model": {"type": "string", "description": "Path to a validated model.json."},
                 "config": {
                     "type": "string",
-                    "description": (
-                        "Path to an ai-generator-config.v1 file (npdev_get_schema 'config'): "
-                        "{schemaVersion:'ai-generator-config.v1', scenario, target:{runtime:"
-                        "'spring-boot',profile:'ai-beta-local'}, database:{mode:'embedded-test'|"
-                        "'docker-postgres'}, output:{directory:'out/generated/<name>'}}. Not the "
-                        "Build-AppGenApp.ps1 config.json shape. Its output.directory is an internal "
-                        "staging path, distinct from this tool's 'output'."
-                    ),
+                    "description": CONFIG_ARG_HINT,
                 },
                 "output": {
                     "type": "string",
-                    "description": (
-                        "Where the finished, runnable app is assembled (any path; not the "
-                        "config's output.directory)."
-                    ),
+                    "description": "Where the finished, runnable app is assembled (any path).",
                 },
             },
             "required": ["model", "config", "output"],
@@ -1763,7 +1865,7 @@ TOOLS: list[dict[str, Any]] = [
                 "model": {"type": "string", "description": "Path to a validated model.json."},
                 "config": {
                     "type": "string",
-                    "description": "Path to an ai-generator-config.v1 JSON file -- same shape npdev_generate takes.",
+                    "description": CONFIG_ARG_HINT,
                 },
                 "output": {
                     "type": "string",
@@ -1791,6 +1893,23 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "npdev_test_model",
+        "description": (
+            "Run the model's own tests (*.scenario.json) in seconds, with no app to build: seed rows, run a flow "
+            "as a role, check the result, the refusal and the stored rows. How to write them: "
+            "npdev_search_examples 'model tests'."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model_path": {"type": "string", "description": "Absolute path of a validated model.json."},
+                "scenarios": {"type": "string", "description": "Absolute path of the folder holding *.scenario.json."},
+                "timeout": {"type": "integer", "description": "Seconds. Default 300."},
+            },
+            "required": ["model_path", "scenarios"],
+        },
+    },
+    {
         "name": "npdev_close_loop",
         "description": (
             "Intent -> validated model -> running app -> runtime proof in ONE call: diffGate -> "
@@ -1812,7 +1931,7 @@ TOOLS: list[dict[str, Any]] = [
                     ),
                 },
                 "diff_gate_output": {"type": "string", "description": "Directory the diffGate's own report is written under."},
-                "config": {"type": "string", "description": "Path to an ai-generator-config.v1 JSON file -- same shape npdev_generate/npdev_build_and_run take."},
+                "config": {"type": "string", "description": CONFIG_ARG_HINT},
                 "output": {"type": "string", "description": "Directory to assemble the final generated app into."},
                 "scenarios": {"type": "string", "description": "Directory containing *.scenario.json acceptance fixtures -- the runtime-proof layer."},
                 "port": {"type": "integer", "description": "Server port to boot on. Default 8080."},
@@ -1906,6 +2025,8 @@ TOOL_META: dict[str, tuple[str, dict[str, bool]]] = {
     "npdev_migration_diff": ("Classify model change", _READ_ONLY),
     "npdev_author_diff_gate": ("Check authoring diff gate", _READ_ONLY),
     "npdev_impact": ("Preview change impact", _READ_ONLY),
+    # Runs flows against an in-memory store; writes only its report under <Build>/npdev-acceptance.
+    "npdev_test_model": ("Run model tests", _READ_ONLY),
     # -- writers --------------------------------------------------------------------------------------------
     # Copies the previous model to <archive_dir>/<version>-<sha256>.json on PASS: a new, content-named file,
     # never an overwrite of different content, and the same call twice writes the same file.
@@ -2028,6 +2149,7 @@ TOOL_HANDLERS = {
     "npdev_author_diff_gate": tool_author_diff_gate,
     "npdev_author_submit": tool_author_submit,
     "npdev_impact": tool_impact,
+    "npdev_test_model": tool_test_model,
     "npdev_generate": tool_generate,
     "npdev_new_app": tool_new_app,
     "npdev_run": tool_run,

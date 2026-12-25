@@ -1,0 +1,10 @@
+{
+  "name": "A clerk cannot approve an expense",
+  "approved": true,
+  "given": [{ "concept": "Expense", "rows": [{ "id": "e1", "title": "Taxi", "amount": 40, "status": "OPEN" }] }],
+  "when": { "flow": "ApproveExpense", "input": { "id": "e1" }, "roles": ["Clerk"] },
+  "then": [
+    { "path": "$.failureMessage", "equals": "PROCEDURE_STEP_FAILED: Concept Gateway denied row-level write access for concept Expense" },
+    { "path": "$.concepts.Expense[0].status", "equals": "OPEN" }
+  ]
+}

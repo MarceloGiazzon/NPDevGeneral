@@ -94,6 +94,39 @@ class SecretsInAPackTests(unittest.TestCase):
             with self.subTest(definition):
                 self.assertFalse(self.refused(**self.contract("token", definition)))
 
+    def test_a_literal_under_any_other_key_is_refused_too(self):
+        # the first version of the rule read six keys only, so a value under any other key was published
+        for definition in ({"type": "string", "defaultExpression": "'hunter2'"}, {"derivedExpression": 'x == "hunter2"'},
+                           {"defaultValue": "hunter2"}, {"enumValues": ["hunter2"]}, {"values": ["hunter2"]},
+                           {"prod": "hunter2"}, {"user": "admin", "code": "hunter2"}, {"default": {"prod": "hunter2"}},
+                           {"examples": [{"type": "hunter2"}]}, {"ui": {"placeholder": "hunter2"}}):
+            with self.subTest(definition):
+                self.assertTrue(self.refused(**self.contract("token", definition)))
+
+    def test_the_words_that_describe_the_property_are_not_literals(self):
+        for definition in ({"type": "string", "format": "password", "maxLength": 80, "required": True},
+                           {"type": "object", "properties": {"last4": {"type": "string"}}, "required": ["last4"]},
+                           {"type": "uuid", "defaultExpression": "$now"}, {"$ref": "card-charge::Token"}):
+            with self.subTest(definition):
+                self.assertFalse(self.refused(**self.contract("token", definition)))
+
+    def test_a_member_that_carries_the_name_in_name_is_read_too(self):
+        field = {"name": "apiToken", "type": "string", "maxLength": 80}
+        self.assertFalse(self.refused(concepts=[{"name": "Link", "fields": [field]}]))
+        for literal in ({"default": "hunter2"}, {"defaultExpression": "'hunter2'"}, {"examples": ["hunter2"]}):
+            with self.subTest(literal):
+                self.assertTrue(self.refused(concepts=[{"name": "Link", "fields": [{**field, **literal}]}]))
+
+    def test_a_key_written_twice_or_escaped_hides_nothing(self):
+        import json
+
+        clean = json.dumps(_pack())
+        for extra in ('"metadata": {"token": {"default": "hunter2"}, "token": {"type": "string"}}',
+                      '"metadata": {"t\\u006fken": "hunter2"}'):
+            with self.subTest(extra):
+                text = clean[:-1] + ", " + extra + "}"
+                self.assertTrue(relay_pack.has_secret(json.loads(text), text))
+
     def test_a_scalar_secret_and_a_known_key_shape_are_refused_as_before(self):
         self.assertTrue(self.refused(metadata={"password": "hunter2"}))
         self.assertTrue(self.refused(description="Use sk-ant-" + "a" * 24))

@@ -59,4 +59,14 @@ final class FlowActor {
         String actorId = actor == null ? effective.actorId() : String.valueOf(actor);
         return new ExecutionContext(effective.tenantId(), actorId, effective.tags(), roles);
     }
+
+    /**
+     * The context a concept step or a called flow runs as: the person the flow runs for, also after an
+     * {@code awaitEvent} (the trusted resume role would read and delete rows this person may not). A platform
+     * principal, a {@code runAs: system} flow and an instance without a snapshot keep the effective context.
+     */
+    static ExecutionContext stepContext(Map<String, Object> state, ExecutionContext effective) {
+        ExecutionContext actor = writeCheckContext(state, effective);
+        return actor == null ? effective : actor;
+    }
 }

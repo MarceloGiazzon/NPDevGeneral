@@ -50,6 +50,8 @@ jobs:
       # Same pin as npdev-ci-validation.yml's Linux job: makes sync-runtimehost-libs.ps1 and the
       # generated app's build.gradle resolve ONE runtimehost-libs dir structurally.
       NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
+      # Maven Central answers 429 to GitHub runners; see nightly-scale-ladder.yml.
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=7
 
     steps:
       - name: Checkout

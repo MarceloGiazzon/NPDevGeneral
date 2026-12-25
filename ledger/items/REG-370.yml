@@ -19,12 +19,12 @@ detail: |
   Owner, 2026-12-03: publish the five most complete packs first (rentals, mrp, payroll-br, marketplace,
   accounting-br).
   Done when: the NPR serves their pages, deployed by the Pages workflow (no gh-pages branch).
-  Checked again 2026-12-25 after REG-394: 21 packs pass every push check, 6 are already public, no range problem; the
-  site for them is built in Build/npr-site-6 with a clean privacy scan (publish_check.py: History/NPR_PAGES_2026-12-02).
-  Left (owner): say yes to the 21 pushes (a published version cannot be changed; commands in
-  Build/npr-publish-6/publish-plan.json) and set Pages > Source = "GitHub Actions". The agent then pushes each pack
-  with its --confirm-public, copies the site to <NPR>/site/ and pages-workflow.yml to .github/workflows/pages.yml,
-  and rebuilds the catalog with --only-file.
+  2026-12-25: 21 packs pass every push check against a fresh clone of the public catalog; nothing private found.
+  Left (owner): set Pages > Source = "GitHub Actions" and run the pushes yourself (an AI session never runs
+  --confirm-public, see npdev_pack_push.py). Script, report beside it: OutsideRepo plans/accel-2026-12-24,
+  scratch/N3/yes/publish.sh; it asks for each id@version. Never rebuild the catalog with --only-file alone (wrong
+  cards; the script works around it). Site: Build/npr-publish-7/site (keep that folder; rentals and marketplace show their own
+  records, invented names, ELK licence). `publish.sh check` covers packs and site.
 files: [NPDevCli/npdev_pack_site.py, NPDevCli/npdev_pack_scrub.py, NPDevCli/pack-site/pages-workflow.yml]
 guard:
   kind: test

@@ -3375,6 +3375,28 @@
         }
       },
       "runField": "importRun"
+    },
+    {
+      "name": "WidgetSupplierNamesTsv",
+      "label": "Widget supplier names (TSV, no header)",
+      "concept": "WidgetSupplier",
+      "description": "DATA-IMPORT fixture: a tab-separated file with no title line, so source.columns names its columns in order; the first line is already a row.",
+      "source": {
+        "format": "tsv",
+        "header": false,
+        "columns": [
+          "code",
+          "name"
+        ]
+      },
+      "fields": {
+        "supplierCode": "upper(trim(code))",
+        "displayName": "trim(name)"
+      },
+      "key": [
+        "supplierCode"
+      ],
+      "mode": "upsert"
     }
   ],
   "seeds": [

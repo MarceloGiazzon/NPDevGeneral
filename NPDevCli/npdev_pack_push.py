@@ -15,8 +15,8 @@ What a call does, in order:
      writer, commits locally and tags `<id>-<version>` (`_push_pack_to_catalog`, the code `pack publish --push` uses, so
      an already-published version is immutable here too), prints the summary and STOPS;
   5. only `--confirm-public <id>@<version>` -- matching this pack exactly -- pushes the commit and the tag to the
-     clone's remote. A mismatch refuses before anything is committed. A push that fails (no credentials, offline) says so
-     and that nothing was published.
+     clone's remote, both or neither. A mismatch refuses before anything is committed. A push that fails (no credentials,
+     offline, a refused tag) says so and that nothing was published.
 
 A session of an AI assistant never runs step 5 itself: it hands the command to the owner. The push uses the owner's own
 git credentials.
@@ -163,8 +163,8 @@ def push(cli, *, pack_dir, npr_checkout, dry_run=False, confirm_public=None, rem
     branch = cli._run_git(["rev-parse", "--abbrev-ref", "HEAD"], checkout).stdout.strip()  # noqa: SLF001
     tag = result["tag"]
     try:
-        cli._run_git(["push", remote, branch], checkout)  # noqa: SLF001
-        cli._run_git(["push", remote, tag], checkout)  # noqa: SLF001
+        # one all-or-nothing push: with two, a refused tag left the pack public on the branch under a "Nothing was published"
+        cli._run_git(["push", "--atomic", remote, branch, tag], checkout)  # noqa: SLF001
     except cli.CliError as exc:
         return {**result, "ok": False, "error": "push-failed", "problems": [str(exc)[-400:]],
                 "message": "The part could not be sent. Nothing was published."}

@@ -1625,6 +1625,11 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             String column = shape.columnByField().getOrDefault(entry.getKey().toLowerCase(Locale.ROOT), toDbColumn(entry.getKey()));
             out.put(column, entry.getValue());
         }
+        // Only deleteById and restoreById set the deletion mark, each behind its own access rule: a saved body that names
+        // it must not delete the row, nor bring it back.
+        if (shape.softDelete() && !shape.fieldByColumn().containsKey("deleted_at")) {
+            out.remove("deleted_at");
+        }
         // id/tenant_id are applied LAST, unconditionally, so they always win over a same-named
         // entry record.data() happens to carry — not merely never collide with one by convention.
         // (REG-169: mapFromEntity()-style blanket entity serialization can put a stale/unhydrated

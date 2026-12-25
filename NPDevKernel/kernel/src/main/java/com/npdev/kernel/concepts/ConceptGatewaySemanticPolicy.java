@@ -192,6 +192,25 @@ public interface ConceptGatewaySemanticPolicy {
         return List.of();
     }
 
+    /**
+     * The same data with every key that is another spelling of a declared field ({@code SALARY}, {@code owner_id})
+     * renamed to that field, because the record store accepts those spellings and the row and field rules look only at
+     * the declared name. When two spellings of one field carry different values, one that only repeats what {@code stored}
+     * holds under that same key gives way (a caller that read the row, put its change on top and saves the whole map);
+     * two new values are refused with {@code FIELD_NAMED_TWICE}. The default changes nothing.
+     *
+     * @param stored the row's data as the store holds it; empty when there is none or the write is not a merged map
+     */
+    default java.util.Map<String, Object> withDeclaredFieldNames(
+            String conceptName, java.util.Map<String, Object> data, java.util.Map<String, Object> stored) {
+        return data;
+    }
+
+    /** {@link #withDeclaredFieldNames(String, java.util.Map, java.util.Map)} for data that was not merged with a stored row. */
+    default java.util.Map<String, Object> withDeclaredFieldNames(String conceptName, java.util.Map<String, Object> data) {
+        return withDeclaredFieldNames(conceptName, data, java.util.Map.of());
+    }
+
     static ConceptGatewaySemanticPolicy noop() {
         return NOOP;
     }

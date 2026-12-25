@@ -44,7 +44,7 @@ jobs:
       # REG-144: pin the build root so Gradle and this job's own python step cannot resolve different
       # ones on a checkout not named NPDev_General -- same reasoning as every other workflow here.
       NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
-      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.internal.repository.max.tentatives=7
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

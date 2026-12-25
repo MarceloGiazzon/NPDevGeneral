@@ -15,7 +15,13 @@ const MAX_SECTIONS = Number(process.env.NPDEV_SCREENS_MAX_SECTIONS || 12);   // 
 // optional: concept names (PascalCase, comma separated) to photograph instead of the first MAX_SECTIONS sections of the menu --
 // a composed sample app has 100+ sections and its walkthrough names the few that matter
 const ONLY = (process.env.NPDEV_SCREENS_ONLY || "").split(",").map((s) => s.trim()).filter(Boolean);
+// optional: the pack under test. Its own sections are photographed before its dependencies' (the menu lists packs by name, so a
+// pack that builds on others otherwise fills the MAX_SECTIONS with THEIR screens: rentals@1.2.0 showed none of its own three)
+const OWN = process.env.NPDEV_SCREENS_OWN_PACK || "";
+const isOwn = (link) => Boolean(OWN) && link.href.includes("#concept-" + OWN + "--");
 const BENIGN = [/theme\.css/i, /\b401\b/, /\b403\b/, /Failed to load resource/i];
+
+const VIEW = { width: 1400, height: 900 };
 
 const slug = (s) => String(s).replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 
@@ -26,12 +32,18 @@ const slug = (s) => String(s).replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/
   let n = 0;
   const shot = async (page, user, screen, extra) => {
     const file = String(n++).padStart(2, "0") + "-" + slug(user.name) + "-" + slug(screen) + ".png";
+    // the app is as high as the window, so a full-page picture of a long list is its first 900 pixels over an empty area:
+    // make the window as high as the page first (bounded), then put it back
+    const wanted = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
+    const tall = wanted > VIEW.height;
+    if (tall) { await page.setViewportSize({ ...VIEW, height: Math.min(wanted, 3000) }); await page.waitForTimeout(300); }
     await page.screenshot({ path: path.join(outDir, file), fullPage: true });
+    if (tall) await page.setViewportSize(VIEW);
     manifest.push({ user: user.name, role: user.role, screen, file, ...extra });
   };
 
   for (const user of users) {
-    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const ctx = await browser.newContext({ viewport: VIEW });
     // a user with a bearer `token` (a real password login) is signed in the way a person is: token only, no API key;
     // otherwise the static probe key goes into both slots, as before
     await ctx.addInitScript((pairs) => { for (const [k, v] of pairs) localStorage.setItem(k, v); },
@@ -48,9 +60,10 @@ const slug = (s) => String(s).replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/
     await page.waitForTimeout(1200);
     await shot(page, user, "home", {});
 
-    const links = await page.$$eval('#sideNav a[href*="#concept-"]', (as) => as.map((a) => ({
+    const links = (await page.$$eval('#sideNav a[href*="#concept-"]', (as) => as.map((a) => ({
       href: a.getAttribute("href"), label: (a.textContent || "").trim().slice(0, 60) })))
-      .catch(() => []);
+      .catch(() => [])).filter((link) => !link.href.endsWith("#concept-__home__"));   // the home page was photographed just above
+    links.sort((a, b) => Number(isOwn(b)) - Number(isOwn(a)));   // stable: the menu's own order otherwise
     const seen = new Set();
     for (const link of links) {
       const hash = link.href.slice(link.href.indexOf("#"));

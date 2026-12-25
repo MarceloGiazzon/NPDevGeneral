@@ -66,7 +66,7 @@ def _copy_text(src: Path, dst: Path, tail: int | None = None) -> None:
     if tail is not None and len(raw) > tail:
         raw = b"[... only the last %d bytes are kept ...]\n" % tail + raw[-tail:]
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(_scrub(raw.decode("utf-8", "replace")), encoding="utf-8")
+    dst.write_bytes(_scrub(raw.decode("utf-8", "replace")).encode("utf-8"))   # bytes: write_text doubles the \r of a CRLF file
 
 
 def _copy_tree(src: Path, dst: Path) -> None:

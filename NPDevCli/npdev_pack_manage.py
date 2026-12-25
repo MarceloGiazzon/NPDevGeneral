@@ -2,7 +2,8 @@
 
 The Manager holds no pack logic (owner rule: it is for people who do not know what a lock or a digest is). It asks the CLI:
 
-  npdev pack add --from-catalog <id> --model <m> --json      -> change(...)   adds a part and checks the app still validates
+  npdev pack add --from-catalog <id> --model <m> --json      -> change(...)   adds a part, and the parts it is built
+                                                                                  on, and checks the app still validates
   npdev pack update --model <m> --json                       -> change(...)   brings every part up to what the catalog says
   npdev pack list --model <m>                                -> enrich(...)   the lock + `trustUntil` + `latestVersion`
 
@@ -91,6 +92,67 @@ def _validates(cli, model: Path):
     return True, []
 
 
+def _imported_ids(model_path: Path, packs: list, entries: list[dict]) -> set[str]:
+    """The ids of the packs a model already imports: by catalog address, by the last folder of any other remote address, or by
+    the `pack` name inside a local file. `as` is only the name used in this model, never the pack's identity."""
+    by_address = {entry.get("from"): str(entry["pack"]) for entry in entries}
+    ids = set()
+    for item in packs:
+        if not isinstance(item, dict):
+            continue
+        address, local = item.get("from"), item.get("$ref")
+        if isinstance(address, str):
+            ids.add(by_address.get(address) or address.rsplit("@", 1)[0].rsplit("/", 1)[-1])
+        elif isinstance(local, str):
+            try:
+                ids.add(str(json.loads((model_path.parent / local).read_text(encoding="utf-8-sig"))["pack"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                pass   # the resolver says what is wrong with it
+    return ids
+
+
+def add_needs(cli, model_path: Path, pack: str, args: argparse.Namespace) -> list[str]:
+    """Import into the model every pack that catalog pack `pack` builds on, directly or not, dependencies first, and return
+    their ids. A pack's own packs[] resolves only among the model's imports or beside the model, never from the catalog, so
+    without this the add stops at the first one. What the model already has, in any version or place, stays as it is. All or
+    nothing: a need the catalog does not hold is refused before the model is written."""
+    model_path = Path(model_path).expanduser().resolve()
+    if not model_path.is_file():
+        return []   # `pack add` itself refuses this, and an unknown pack or a malformed packs[] below
+    catalog, _ = cli._load_pack_catalog(cli._pack_catalog_url(getattr(args, "catalog_url", None)),
+                                        refresh=not getattr(args, "offline", False))
+    entries = [e for e in catalog.get("packs", []) if isinstance(e, dict) and e.get("pack")]
+    by_id: dict[str, dict] = {}
+    for entry in entries:
+        by_id.setdefault(str(entry["pack"]), entry)
+    model = cli.read_json(model_path)
+    packs = model.get("packs", [])
+    if pack not in by_id or not isinstance(packs, list):
+        return []
+    have = _imported_ids(model_path, packs, entries)
+    order: list[str] = []
+    visited = {pack}
+
+    def visit(owner: str) -> None:
+        for need in map(str, by_id[owner].get("needs") or []):
+            if need in visited:
+                continue
+            visited.add(need)
+            if need in have or (model_path.parent / "packs" / need / "pack.json").is_file():
+                continue
+            if not by_id.get(need, {}).get("from"):
+                raise cli.CliError(f"{owner!r} needs the pack {need!r}, which is not in the catalog. Nothing was added.")
+            visit(need)
+            order.append(need)
+
+    visit(pack)
+    if order:
+        model["packs"] = [*packs, *({"from": by_id[need]["from"]} for need in order)]
+        model_path.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"added what {pack!r} needs to {model_path}: {', '.join(order)}")
+    return order
+
+
 def change(cli, action: str, args: argparse.Namespace) -> dict:
     """Run `pack add` (action "add") or `pack update` ("update") for the Manager. Returns the document `main` prints."""
     model = Path(args.model).expanduser().resolve()
@@ -104,8 +166,11 @@ def change(cli, action: str, args: argparse.Namespace) -> dict:
     out, err = io.StringIO(), io.StringIO()
     runner = cli.run_pack_add if action == "add" else cli.run_pack_update
     args = argparse.Namespace(**{**vars(args), "managed": True})  # the runner must not come back here
+    also_added: list[str] = []
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            if action == "add" and pack:
+                also_added = add_needs(cli, model, pack, args)
             code = runner(args)
     except (cli.CliError, OSError, ValueError, SystemExit) as exc:
         _restore(snapshot)
@@ -126,6 +191,8 @@ def change(cli, action: str, args: argparse.Namespace) -> dict:
         return doc
     doc.update(ok=True, code="DONE" if snapshot[model] != model.read_bytes() or action == "update" else "ALREADY",
                message="Done.", validated=valid is True)
+    if also_added:
+        doc["alsoAdded"] = also_added
     if err.getvalue().strip():
         doc["warnings"] = [_first_line(err.getvalue())]
     return doc

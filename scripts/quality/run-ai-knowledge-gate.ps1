@@ -424,6 +424,15 @@ try {
         $failures += "the DSL keyword reference is incomplete or stale: see scripts/quality/check-dsl-keyword-reference.py output above, then run python scripts/docs/generate_dsl_keyword_reference.py (new keywords need a meaning in scripts/policy/dsl-keyword-meanings/)"
     }
 
+    # REG-357: a keyword enters the language COMPLETE -- acting code, an official sample, a test, an example, an everyday
+    # story and a written reason. The check above only compares the keyword LIST, so docs/DSL_CAPABILITIES.html stayed
+    # incomplete for days with every gate green until this step existed (2026-12-25).
+    Write-Host "Checking every DSL keyword is complete (sample, test, story, reason)..."
+    & $py "scripts/docs/generate_dsl_capabilities.py" --check
+    if ($LASTEXITCODE -ne 0) {
+        $failures += "a DSL keyword is not complete, or docs/DSL_CAPABILITIES.html lists another keyword set: see scripts/docs/generate_dsl_capabilities.py --check output above, add what is missing, then run python scripts/docs/generate_dsl_capabilities.py"
+    }
+
     # The contributor graphs' curated data (flow transition edges, the "idea to running app" stages) cite code symbols, never
     # line numbers; this fails when a cited method, file or symbol is gone or the state/step-kind sets disagree with their
     # Java enums. Reads JSON and Java only -- no markdown.

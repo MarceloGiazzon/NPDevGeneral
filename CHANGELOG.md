@@ -8,6 +8,18 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 - Fixed: a new app keeps its records when it stops. It started on a temporary in-memory database; a run that still does says so first.
 - Fixed: `npdev pack push` no longer refuses a pack because a property is named `token` or `accessKey`. A value written for it is still refused.
 - Fixed: the Manager's routine assistant sends the AI everything its screen shows, not only the typed sentence.
+- Security: a flow step can no longer get around the access rules through an undo step, another spelling of a field or id, a create over an existing row, or a wait for an event. On a SQL database a second spelling of the id could reach a row of another tenant.
+- Security: `access.write` row and field rules, and the lifecycle, apply to any spelling of a field name on every write path (aggregates, panels, batch update, live concepts, procedures).
+- Security: a soft-deleted record can no longer be overwritten, deleted or brought back through a save.
+- Fixed: `createConcept` with `ifExists: "skip"` skips when the id exists. It overwrote the record.
+- Security: `npdev pack push` and the pack checks refuse a secret written under any key of a property named like one.
+- Security: a password typed in a browser routine is masked before the routine is sent to an AI.
+- Added: tests for your own model. A guide (`docs/reference/MODEL_TESTS.md`), a knowledge card and the MCP tool `npdev_test_model` show an AI how to write and run them.
+- Fixed: the MCP tools described a `config.json` shape that the generator refuses.
+- Fixed: `npdev pack add --from-catalog` also adds the packs it needs.
+- Fixed: `npdev pack push` sends the commit and the tag together or not at all.
+- Fixed: pack pages show the pack's own screens first and long lists whole, and demo rows only use `example.com` addresses.
+- Fixed: the pack site and every generated app ship the ELK layout library with its licence.
 
 ## [beta1.22] - 2026-12-25
 

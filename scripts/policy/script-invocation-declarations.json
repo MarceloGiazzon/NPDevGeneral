@@ -218,8 +218,7 @@
       "documentedIn": "docs/maintainers/SUBSYSTEM_CONTRACTS.md"
     },
     "scripts/docs/generate_dsl_capabilities.py": {
-      "invocation": "manual-runbook",
-      "documentedIn": "docs/DSL_CAPABILITIES.html"
+      "invocation": "ci-gate"
     },
     "scripts/docs/generate_platform_graphs.py": {
       "invocation": "manual-runbook",

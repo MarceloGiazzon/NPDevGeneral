@@ -160,6 +160,47 @@ class DefaultConceptGatewayFlowWriteScopeTest {
     }
 
     @Test
+    void createNamingTheIdOfSomeoneElsesRowIsRefusedBecauseTheStoreWouldOverwriteIt() {
+        InMemoryConceptStore store = new InMemoryConceptStore();
+        store.save(new ConceptRecord("Ticket", "T1", "tenant-a", Map.of("ownerId", "alice", "status", "Open")));
+        DefaultConceptGateway gateway = DefaultConceptGateway.governedBy(store, model());
+
+        assertThrows(ConceptGatewayAccessDeniedException.class,
+                () -> gateway.authorizeFlowWrite("Ticket", "T1", Map.of("id", "T1", "ownerId", "bob"), false, BOB));
+        assertDoesNotThrow(() -> gateway.authorizeFlowWrite("Ticket", "T1", Map.of("id", "T1", "ownerId", "alice"), false, ALICE));
+        assertDoesNotThrow(() -> gateway.authorizeFlowWrite("Ticket", "T2", Map.of("id", "T2", "ownerId", "bob"), false, BOB));
+    }
+
+    @Test
+    void everySpellingTheStoreAcceptsForAFieldIsJudgedAsThatField() {
+        DefaultConceptGateway tickets = DefaultConceptGateway.governedBy(new InMemoryConceptStore(), model());
+        DefaultConceptGateway payrolls = DefaultConceptGateway.governedBy(new InMemoryConceptStore(), payrollModel());
+
+        for (String spelling : List.of("SALARY", "Salary", "salary")) {
+            assertThrows(ConceptGatewayAccessDeniedException.class, () -> payrolls.authorizeFlowWrite(
+                    "Payroll", null, Map.of("employeeName", "Ana", spelling, 9000), false, OPERATOR), spelling);
+        }
+        assertDoesNotThrow(() -> tickets.authorizeFlowWrite("Ticket", null, Map.of("owner_id", "bob"), false, BOB));
+        Map<String, Object> twice = new java.util.LinkedHashMap<>();
+        twice.put("ownerId", "bob");
+        twice.put("owner_id", "alice");
+        assertEquals("FIELD_NAMED_TWICE", assertThrows(ConceptGatewayAccessDeniedException.class,
+                () -> tickets.authorizeFlowWrite("Ticket", null, twice, false, BOB)).code());
+    }
+
+    @Test
+    void theRowIsFoundUnderEveryNameTheStoreTakesItsIdFrom() {
+        InMemoryConceptStore store = new InMemoryConceptStore();
+        store.save(new ConceptRecord("Ticket", "T1", "tenant-a", Map.of("ownerId", "alice", "status", "Open")));
+        DefaultConceptGateway gateway = DefaultConceptGateway.governedBy(store, model());
+
+        for (String key : List.of("id", "ticketId", "ID")) {
+            assertThrows(ConceptGatewayAccessDeniedException.class, () -> gateway.authorizeFlowWrite(
+                    "Ticket", null, Map.of(key, "T1", "status", "Closed"), true, BOB), key);
+        }
+    }
+
+    @Test
     void anotherTenantsContextCannotReachARowOfThisTenant() {
         InMemoryConceptStore store = new InMemoryConceptStore();
         store.save(new ConceptRecord("Ticket", "T1", "tenant-a", Map.of("ownerId", "alice")));

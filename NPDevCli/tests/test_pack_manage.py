@@ -40,6 +40,13 @@ class FakeCli:
         return self.code
 
     run_pack_add = run_pack_update = _runner
+    read_json = staticmethod(npdev_cli.read_json)
+
+    def _pack_catalog_url(self, override):
+        return override
+
+    def _load_pack_catalog(self, url, *, refresh):
+        return {"packs": []}, {"status": "fresh"}
 
     def run_validate_semantic(self, model, report_path, quiet=True):
         if self.valid is None:
@@ -111,6 +118,73 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(self.run_change()["code"], "NO_MODEL")
 
 
+def entry(pack, *needs):
+    return {"pack": pack, "version": "1.0.0", "from": f"git+https://example.com/npr.git//packs/{pack}@{pack}-1.0.0",
+            **({"needs": list(needs)} if needs else {})}
+
+
+class NeedsTests(unittest.TestCase):
+    """`pack add --from-catalog purchasing` in an empty model used to fail with a bare "cannot find ...packs/contacts/pack.json"."""
+    CATALOG = [entry("purchasing", "contacts", "products"), entry("contacts"), entry("products", "units"), entry("units"),
+               entry("mrp", "production", "purchasing"), entry("loop-a", "loop-b"), entry("loop-b", "loop-a")]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.model = Path(self.tmp.name) / "model.json"
+        self.cli = SimpleNamespace(CliError=npdev_cli.CliError, read_json=npdev_cli.read_json, _pack_catalog_url=lambda override: "u",
+                                   _load_pack_catalog=lambda url, refresh: ({"packs": self.CATALOG}, {"status": "fresh"}))
+
+    def add(self, pack, packs=None):
+        self.model.write_text(json.dumps({"namespace": "é", **({} if packs is None else {"packs": packs})}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            return manage.add_needs(self.cli, self.model, pack, argparse.Namespace())
+
+    def imports(self):
+        return json.loads(self.model.read_text(encoding="utf-8")).get("packs")
+
+    def test_everything_a_part_builds_on_is_imported_dependencies_first(self):
+        self.assertEqual(self.add("purchasing"), ["contacts", "units", "products"])
+        self.assertEqual(self.imports(), [{"from": entry(p)["from"]} for p in ("contacts", "units", "products")])
+
+    def test_what_the_app_already_has_is_left_as_it_is(self):
+        folder = self.model.parent
+        (folder / "mine").mkdir()
+        (folder / "mine" / "pack.json").write_text('{"pack": "units"}', encoding="utf-8")   # a local pack, whatever its folder is called
+        have = [{"from": "git+https://example.com/npr.git//packs/contacts@contacts-0.9.0", "as": "crm"}, {"$ref": "mine/pack.json"}]
+        self.assertEqual(self.add("purchasing", have), ["products"])
+        self.assertEqual(self.imports(), [*have, {"from": entry("products")["from"]}])
+
+    def test_a_copy_beside_the_model_is_enough(self):
+        beside = self.model.parent / "packs" / "contacts"
+        beside.mkdir(parents=True)
+        (beside / "pack.json").write_text('{"pack": "contacts"}', encoding="utf-8")
+        self.assertEqual(self.add("purchasing"), ["units", "products"])
+
+    def test_a_part_that_needs_nothing_leaves_the_model_untouched(self):
+        self.assertEqual(self.add("contacts"), [])
+        self.assertIsNone(self.imports())
+
+    def test_an_unknown_part_is_left_to_the_add_itself_to_refuse(self):
+        self.assertEqual(self.add("zzz"), [])
+
+    def test_a_need_the_catalog_does_not_have_is_said_and_nothing_is_written(self):
+        with self.assertRaisesRegex(npdev_cli.CliError, "'mrp' needs the pack 'production', which is not in the catalog"):
+            self.add("mrp")
+        self.assertIsNone(self.imports())
+
+    def test_a_circle_ends(self):
+        self.assertEqual(self.add("loop-a"), ["loop-b"])
+
+    def test_the_manager_is_told_what_came_along(self):
+        self.model.write_text(BEFORE, encoding="utf-8")
+        fake = FakeCli(self.model.parent)
+        fake._load_pack_catalog = self.cli._load_pack_catalog
+        fake.run_pack_add = lambda args: 0
+        doc = manage.change(fake, "add", argparse.Namespace(model=str(self.model), from_catalog="purchasing"))
+        self.assertEqual((doc["ok"], doc["code"], doc["alsoAdded"]), (True, "DONE", ["contacts", "units", "products"]))
+
+
 class EnrichTests(unittest.TestCase):
     def cli(self, catalog=None, rules=()):
         tmp = tempfile.TemporaryDirectory()
@@ -147,6 +221,7 @@ class CliDispatchTests(unittest.TestCase):
             args = argparse.Namespace(model=str(model), from_catalog="contacts", json=True, allow_unsigned=False)
             out = io.StringIO()
             with mock.patch.object(npdev_cli, "_add_pack_from_catalog"), \
+                    mock.patch.object(npdev_cli, "_load_pack_catalog", return_value=({"packs": []}, {"status": "fresh"})), \
                     mock.patch.object(npdev_cli, "_run_pack_gradle_task_with_tamper_guard", return_value=0) as gradle, \
                     mock.patch.object(npdev_cli, "run_validate_semantic", side_effect=RuntimeError("no java")), \
                     contextlib.redirect_stdout(out):
@@ -154,6 +229,15 @@ class CliDispatchTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out.getvalue())["schemaVersion"], "npdev-pack-change.v1")
             gradle.assert_called_once()
+
+    def test_the_text_form_brings_what_the_pack_needs_before_adding_it(self):
+        args = argparse.Namespace(model="model.json", from_catalog="purchasing", json=False, allow_unsigned=False)
+        seen = []
+        with mock.patch.object(manage, "add_needs", side_effect=lambda *a: seen.append("needs")), \
+                mock.patch.object(npdev_cli, "_add_pack_from_catalog", side_effect=lambda *a: seen.append("add")), \
+                mock.patch.object(npdev_cli, "_run_pack_gradle_task_with_tamper_guard", return_value=0):
+            self.assertEqual(npdev_cli.run_pack_add(args), 0)
+        self.assertEqual(seen, ["needs", "add"])
 
     def test_the_parser_knows_json_on_add_and_update(self):
         parser_source = (Path(__file__).resolve().parent.parent / "npdev_cli.py").read_text(encoding="utf-8")

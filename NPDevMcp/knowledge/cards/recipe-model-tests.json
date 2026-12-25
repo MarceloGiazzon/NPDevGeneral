@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-model-tests",
+  "type": "recipe",
+  "title": "Model tests: check your own rules, roles and flows in seconds, without building the app",
+  "body": "A model test is a file `acceptance/<name>.scenario.json` beside model.json. It runs a flow on the model alone, in seconds, with no app: `npdev_test_model` (or `npdev acceptance run --in-process --model model.json --scenarios acceptance`). Write one for the allowed case and one for the refused case of each rule that matters.\n\nRefused by a role:\n```json\n{\"name\": \"A clerk cannot approve an expense\", \"given\": [{\"concept\": \"Expense\", \"rows\": [{\"id\": \"e1\", \"title\": \"Taxi\", \"amount\": 40, \"status\": \"OPEN\"}]}], \"when\": {\"flow\": \"ApproveExpense\", \"input\": {\"id\": \"e1\"}, \"roles\": [\"Clerk\"]}, \"then\": [{\"path\": \"$.failureMessage\", \"equals\": \"PROCEDURE_STEP_FAILED: Concept Gateway denied row-level write access for concept Expense\"}, {\"path\": \"$.concepts.Expense[0].status\", \"equals\": \"OPEN\"}]}\n```\nRefused by an invariant (the flow creates the row):\n```json\n{\"name\": \"An expense above 100 needs a receipt\", \"stubs\": {\"persistence.save\": {}}, \"when\": {\"flow\": \"SubmitExpense\", \"input\": {\"title\": \"Hotel\", \"amount\": 250, \"status\": \"OPEN\"}, \"roles\": [\"Clerk\"]}, \"then\": [{\"path\": \"$.status\", \"equals\": \"INVARIANT_FAILED\"}, {\"path\": \"$.failureMessage\", \"equals\": \"Invariant checkpoint failed at step: check-receipt\"}]}\n```\n- `given` rows are put in place directly; no rule is checked on them.\n- `when.roles`: always write it (default ADMIN).\n- `then`: a `path` and one of equals, allEqual, count, lessThan, greaterThan. Paths: `$.ok`, `$.status` (OK, INVARIANT_FAILED, CAPABILITY_FAILED, FAILED, WAITING_EVENT), `$.failureMessage` (whole text), `$.result`, `$.concepts.<Concept>[0].<field>` (as the test's roles may read them).\n- In a refusal test assert `$.failureMessage` or `$.status`. `$.ok` false alone also passes when the flow name is wrong.\n- `updateConcept` with `id` + `set` runs completely (limits, invariants, lifecycle, access, stored row).\n- `createConcept`, and `updateConcept` with `input`, need `\"stubs\":{\"persistence.save\":{}}` here and store no row. They do not check the concept's invariants, here or in the app: put an `invariantCheck` step naming them before the save.\n- Any other capability a flow calls needs a stub `\"<capability>.<operation>\": <answer>`.\n- An `emitEvent` step fails here (no event store) and `awaitEvent` stops at WAITING_EVENT: test what follows on a running app.\n- A save without a flow (form, REST) needs the running app: `when` {method, path, body}, run with `npdev acceptance run --base-url <url> --api-key <key> --scenarios acceptance`.\n- Leave `approved` out: the owner adds `true`, and only approved tests decide the verdict of that command (`npdev_test_model` judges every test).",
+  "keywords": [
+    "model tests",
+    "test",
+    "scenario.json",
+    "acceptance",
+    "acceptance run",
+    "in-process",
+    "npdev_test_model",
+    "check a rule",
+    "refusal",
+    "role test",
+    "stubs",
+    "invariantCheck"
+  ],
+  "appliesTo": [
+    "model-authoring",
+    "flows",
+    "mcp",
+    "cli"
+  ],
+  "sourceRefs": [
+    "docs/reference/MODEL_TESTS.md",
+    "NPDevMcp/tests/fixtures/model-tests/model.json",
+    "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/acceptance/InProcessAcceptanceRunner.java"
+  ],
+  "status": "active"
+}

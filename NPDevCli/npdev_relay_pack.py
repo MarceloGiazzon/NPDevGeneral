@@ -88,8 +88,19 @@ def _language_errors(pack: dict) -> list[str]:
 
 
 _OBJECT_PROPERTY = re.compile(r'("(?:[^"\\]|\\.)*")(\s*:\s*)(?=[{\[])')
-# where a property's definition can carry a literal value; everything else in it (type, label, description) is about the value
-_LITERAL_KEYS = ("default", "example", "examples", "const", "enum", "value")
+# what a property's definition says ABOUT its value. Any other key in it is read as carrying a value: a list of the keys that
+# can carry one was tried first and let `defaultExpression`, `values` or `{"token": {"prod": "..."}}` through.
+_DESCRIPTIVE_KEYS = frozenset((
+    "type", "format", "name", "label", "shortLabel", "title", "description", "classification", "required", "sensitive", "system",
+    "nullable", "unique", "minLength", "maxLength", "min", "max", "minimum", "maximum", "precision", "scale", "digits",
+    "minItems", "maxItems", "uniqueItems", "pattern", "regex", "checksum", "$ref", "schemaRef", "conceptRef"))
+# the keys that carry a value in a member written as {"name": "token", ...}, where the other keys are ordinary field settings
+_VALUE_KEYS = frozenset(("default", "defaultValue", "example", "examples", "const", "value", "defaultExpression", "derivedExpression"))
+_QUOTED = re.compile(r"""'([^']+)'|"([^"]+)\"""")
+
+
+class _Members(list):
+    """A JSON object as (key, value) pairs: a key written twice keeps both values, a dict would hide the first one."""
 
 
 def _named_like_a_secret(name: str, literal) -> bool:
@@ -102,32 +113,57 @@ def _named_like_a_secret(name: str, literal) -> bool:
 
 def _literals(node) -> list:
     """The literal values a property's definition carries, at any depth."""
-    if isinstance(node, list):
-        return [found for item in node for found in (_literals(item) if isinstance(item, (dict, list)) else [item])]
+    if not isinstance(node, list):
+        return [node]
+    if not isinstance(node, _Members):
+        return [found for item in node for found in _literals(item)]
     found: list = []
-    for key, value in node.items():
-        if key in _LITERAL_KEYS and not isinstance(value, dict):
-            found.extend(_literals(value) if isinstance(value, list) else [value])
-        elif isinstance(value, dict) or (isinstance(value, list) and any(isinstance(item, dict) for item in value)):
-            found.extend(_literals([item for item in value if isinstance(item, dict)] if isinstance(value, list) else value))
+    for key, value in node:
+        if key == "properties" and isinstance(value, _Members):  # its keys are names, whatever they spell
+            found.extend(item for _name, definition in value for item in _literals(definition))
+        elif key.endswith("Expression") and isinstance(value, str):
+            found.extend(single or double for single, double in _QUOTED.findall(value))
+        elif key in ("default", "defaultValue", "example", "examples", "const"):
+            found.extend(_scalars(value))
+        elif key in _DESCRIPTIVE_KEYS:  # `"required": ["last4"]` is names; an object here is a property that has this name
+            found.extend(_literals([item for item in value if isinstance(item, list)] if type(value) is list
+                                   else value if isinstance(value, _Members) else []))
+        else:
+            found.extend(_literals(value))
     return found
 
 
+def _scalars(node) -> list:
+    if isinstance(node, _Members):
+        return [found for _key, value in node for found in _scalars(value)]
+    return [found for item in node for found in _scalars(item)] if isinstance(node, list) else [node]
+
+
 def _carries_secret(node) -> bool:
-    if isinstance(node, list):
-        return any(_carries_secret(item) for item in node)
-    if not isinstance(node, dict):
+    if not isinstance(node, list):
         return False
-    return any(isinstance(value, (dict, list)) and (any(_named_like_a_secret(key, item) for item in _literals(value))
-                                                    or _carries_secret(value))
-               for key, value in node.items())
+    if not isinstance(node, _Members):
+        return any(_carries_secret(item) for item in node)
+    named = next((value for key, value in node if key == "name" and isinstance(value, str)), None)
+    if named and any(_named_like_a_secret(named, item)
+                     for item in _literals(_Members((key, value) for key, value in node if key in _VALUE_KEYS))):
+        return True
+    # a plain number stays with the text scan: `"maxTokens": 44` is not a definition
+    return any(any(_named_like_a_secret(key, item) for item in _literals(value)) or _carries_secret(value)
+               for key, value in node if isinstance(value, (list, str)))
 
 
 def has_secret(pack, text: str) -> bool:
     """REG-394: a property NAMED `token` whose value is its definition is a name, not a secret, so object and array values
     are taken out of the text scan (the rule would read their `{` as the value) and only the literals inside them are read."""
     scanned = _OBJECT_PROPERTY.sub(lambda m: m.group(1)[:-1] + '_obj"' + m.group(2), text)
-    return bool(npdev_redact.redact_text(scanned, classes=("secret",))[1]) or _carries_secret(pack)
+    if npdev_redact.redact_text(scanned, classes=("secret",))[1]:
+        return True
+    try:
+        members = json.loads(text, object_pairs_hook=_Members)
+    except ValueError:  # the caller parsed something else than this text
+        members = json.loads(json.dumps(pack), object_pairs_hook=_Members)
+    return _carries_secret(members)
 
 
 def static_errors(pack, pack_id: str, text: str) -> list[str]:

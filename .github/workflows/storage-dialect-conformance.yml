@@ -112,7 +112,7 @@ jobs:
       # REG-144: pin the build root so Gradle and PowerShell cannot resolve different ones on a
       # checkout not named NPDev_General. Same reasoning as npdev-ci-validation.yml.
       NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
-      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.internal.repository.max.tentatives=7
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -145,7 +145,7 @@ jobs:
     env:
       CI: true
       NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
-      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.internal.repository.max.tentatives=7
       # The flip. Without it this job would run H2 and report a green that means nothing.
       NPDEV_DIALECT_BACKEND: container
     steps:

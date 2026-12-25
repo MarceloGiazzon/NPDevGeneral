@@ -6,6 +6,7 @@ import com.npdev.kernel.audit.AuditRecord;
 import com.npdev.kernel.ports.AuditLogStore;
 import com.npdev.kernel.ports.ConceptStore;
 import com.npdev.kernel.ports.PermissionEvaluator;
+import com.npdev.kernel.ports.PersistenceCapabilityContract;
 import com.npdev.kernel.ports.TenantIsolationPolicy;
 import com.npdev.kernel.ports.TransactionRunner;
 import com.npdev.kernel.security.PermissionDecision;
@@ -502,17 +503,17 @@ public final class DefaultConceptGateway implements ConceptGateway {
      * commits or rolls back -- closing the race window a plain {@code findById} left open.
      */
     private ConceptRecord saveWithinTransaction(ConceptWriteRequest request, ExecutionContext effectiveContext, String tenantId) {
+        Optional<ConceptRecord> stored = store.findByIdForUpdate(tenantId, request.conceptName(), request.id());
+        Optional<ConceptRecord> previous = stored.map(this::withDeclaredFieldNames);
         ConceptGatewayRequestContext requestContext = requestContext(
                 ConceptGatewayOperation.SAVE,
                 request.conceptName(),
                 request.id(),
                 tenantId,
-                request.data(),
+                previous.map(ConceptRecord::data).orElse(Map.of()),
                 effectiveContext,
                 Optional.empty()
-        );
-        Optional<ConceptRecord> previous = store.findByIdForUpdate(tenantId, request.conceptName(), request.id());
-        requestContext = requestContext.withPreviousRecord(previous);
+        ).withPreviousRecord(previous);
 
         // REG-41 (LNCH13-F2, REG-16-resid Round 2): authorization must run BEFORE any semantic
         // validation that touches the previous record's data (normalizeAndValidate /
@@ -524,8 +525,27 @@ public final class DefaultConceptGateway implements ConceptGateway {
         // FETCH above stays where it is -- enforceRowWritable needs it for update/delete -- it is
         // the semantic-validation USE of that data that must wait until authorization passes.
         enforcePermission(effectiveContext, "concept.write", request.conceptName(), "CONCEPT_WRITE", request.id());
+        // The store takes other spellings of a field ("SALARY") for the same column, so the rules below judge, and the
+        // store gets, the declared names. Callers here pass a body whose keys the user chose, often merged over the row.
+        try {
+            requestContext = requestContext.withData(semanticPolicy.withDeclaredFieldNames(
+                    request.conceptName(), request.data(), stored.map(ConceptRecord::data).orElse(Map.of())));
+        } catch (ConceptGatewayAccessDeniedException namedTwice) {
+            // Whether a field is named twice depends on the stored value: only who may write the row is told.
+            if (previous.isPresent()) {
+                enforceRowWritable(requestContext, "CONCEPT_WRITE");
+            }
+            throw namedTwice;
+        }
         enforceRowWritable(requestContext, "CONCEPT_WRITE");
         enforceFieldWriteAccess(requestContext, "CONCEPT_WRITE");
+        if (previous.isEmpty() && !ExecutionContext.isSeeding(effectiveContext)
+                && store.findDeletedById(tenantId, request.conceptName(), request.id()).isPresent()) {
+            // The rules saw no row, but the store would write over the soft-deleted one. The answer is the one an id
+            // taken in another tenant gets. A seed file names its ids, and seeding twice stays harmless.
+            audit(effectiveContext, "CONCEPT_WRITE", request.conceptName(), request.id(), "DENIED", "id_of_deleted_record", tenantId);
+            throw new ConceptStoreUniqueViolationException(request.conceptName(), null, List.of("id"));
+        }
 
         ConceptSemanticDecision decision = runWriteSemantics(
                 requestContext,
@@ -954,7 +974,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 request.conceptName(),
                 request.id(),
                 tenantId,
-                request.data(),
+                semanticPolicy.withDeclaredFieldNames(request.conceptName(), request.data()),
                 effectiveContext,
                 Optional.empty()
         );
@@ -985,29 +1005,59 @@ public final class DefaultConceptGateway implements ConceptGateway {
             boolean update,
             ExecutionContext context
     ) {
+        Map<String, Object> written = semanticPolicy.withDeclaredFieldNames(conceptName, data == null ? Map.of() : data);
+        Object named = id == null ? PersistenceCapabilityContract.writtenRowId(conceptName, written) : id;
+        String rowId = named == null ? null : String.valueOf(named);
         ExecutionContext effectiveContext = normalizeContext(context);
-        String tenantId = enforceTenant(null, effectiveContext, "CONCEPT_WRITE", conceptName, id == null ? "*" : id);
-        Optional<ConceptRecord> previous = Optional.empty();
-        if (update) {
-            if (id == null) {
-                return;
-            }
-            previous = store.findById(tenantId, conceptName, id);
-            if (previous.isEmpty()) {
-                return;
-            }
+        String tenantId = enforceTenant(null, effectiveContext, "CONCEPT_WRITE", conceptName, rowId == null ? "*" : rowId);
+        // The store writes over the row an id names, for a create too: a create that names somebody else's row is judged
+        // as the update it would be.
+        Optional<ConceptRecord> previous = rowId == null
+                ? Optional.empty()
+                : store.findById(tenantId, conceptName, rowId).map(this::withDeclaredFieldNames);
+        if (update && previous.isEmpty()) {
+            return;
         }
+        judgeFlowWrite(conceptName, rowId, tenantId, written, previous, effectiveContext);
+    }
+
+    /** The two write gates of {@link #authorizeFlowWrite} on the payload alone: this step can only add a row. */
+    @Override
+    public void authorizeFlowInsert(String conceptName, Map<String, Object> data, ExecutionContext context) {
+        Map<String, Object> written = semanticPolicy.withDeclaredFieldNames(conceptName, data == null ? Map.of() : data);
+        Object named = PersistenceCapabilityContract.writtenRowId(conceptName, written);
+        String rowId = named == null ? null : String.valueOf(named);
+        ExecutionContext effectiveContext = normalizeContext(context);
+        String tenantId = enforceTenant(null, effectiveContext, "CONCEPT_WRITE", conceptName, rowId == null ? "*" : rowId);
+        judgeFlowWrite(conceptName, rowId, tenantId, written, Optional.empty(), effectiveContext);
+    }
+
+    private void judgeFlowWrite(
+            String conceptName,
+            String rowId,
+            String tenantId,
+            Map<String, Object> written,
+            Optional<ConceptRecord> previous,
+            ExecutionContext effectiveContext
+    ) {
         ConceptGatewayRequestContext requestContext = requestContext(
                 ConceptGatewayOperation.SAVE,
                 conceptName,
-                id,
+                rowId,
                 tenantId,
-                data == null ? Map.of() : data,
+                written,
                 effectiveContext,
                 Optional.empty()
         ).withPreviousRecord(previous);
         enforceRowWritable(requestContext, "CONCEPT_WRITE");
         enforceFieldWriteAccess(requestContext, "CONCEPT_WRITE");
+    }
+
+    /** The stored row under the declared field names, for one an in-process store kept as an older write spelled it. */
+    private ConceptRecord withDeclaredFieldNames(ConceptRecord record) {
+        Map<String, Object> data = semanticPolicy.withDeclaredFieldNames(record.conceptName(), record.data(), record.data());
+        return data == record.data() ? record : new ConceptRecord(
+                record.conceptName(), record.id(), record.tenantId(), data, record.rowVersion());
     }
 
     /**

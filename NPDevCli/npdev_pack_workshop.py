@@ -1374,7 +1374,8 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
         if screens and probes_ok and (populated or {}).get("result") != "fail" and not (exposed or {}).get("violations"):
             import npdev_pack_screens
             try:
-                shots = npdev_pack_screens.capture(base_url, users, keys, run / "screens", f"{pack_id}@{version}", shoot=shoot)
+                shots = npdev_pack_screens.capture(base_url, users, keys, run / "screens", f"{pack_id}@{version}", shoot=shoot,
+                                                    own_pack=pack_id)
             except npdev_pack_screens.ScreensUnavailable as exc:
                 screens_note = str(exc)
     finally:
@@ -1717,12 +1718,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     promote.add_argument("--root", default=None, help="workshop root")
     promote.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="Scan the staged packs for anything private before they are pushed to the public NPR "
-                                       "(secrets, real e-mails, this machine's paths, screenshot metadata); --fix rewrites the paths.")
+                                       "(secrets, real e-mails, this machine's paths, made-up web addresses in the demo rows, "
+                                       "screenshot metadata); --fix rewrites the paths and the web addresses.")
     scan.add_argument("pack", nargs="?", default=None, help="<packId> or <packId>@<version> (default: every staged pack)")
     scan.add_argument("--latest", action="store_true", help="only the highest staged version of each pack (what the public pages show)")
     scan.add_argument("--fix", action="store_true",
                       help="rewrite this machine's paths in the staged copies (build output -> <build-root>, workshop -> <workshop-root>, "
-                           "anything else -> <local-path>); secrets, e-mails and forbidden files are never edited")
+                           "anything else -> <local-path>) and point the demo rows' web addresses at example.com; secrets, e-mails and "
+                           "forbidden files are never edited")
     scan.add_argument("--root", default=None, help="workshop root")
     scan.add_argument("--json", action="store_true")
     site = sub.add_parser("site", help="Build the public pack pages (catalogue, one page per pack version with its model map, evidence, "

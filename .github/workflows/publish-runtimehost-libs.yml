@@ -34,7 +34,7 @@ jobs:
 
     env:
       CI: true
-      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.vfs.watch=false
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.internal.repository.max.tentatives=7 -Dorg.gradle.vfs.watch=false
 
     steps:
       - name: Resolve tag

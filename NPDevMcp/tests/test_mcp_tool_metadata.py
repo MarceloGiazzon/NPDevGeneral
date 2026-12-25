@@ -28,7 +28,7 @@ READ_ONLY_TOOLS = {
     "npdev_list_schemas", "npdev_get_schema", "npdev_get_constrained_schema", "npdev_core_context",
     "npdev_app_context", "npdev_search_examples", "npdev_pack_search", "npdev_pack_card", "npdev_search_fix",
     "npdev_check_support", "npdev_graph_explain", "npdev_graph_reuse", "npdev_author_tier",
-    "npdev_migration_diff", "npdev_author_diff_gate", "npdev_impact",
+    "npdev_migration_diff", "npdev_author_diff_gate", "npdev_impact", "npdev_test_model",
 }
 WRITING_TOOLS = {
     # name: (destructiveHint, idempotentHint)
@@ -116,7 +116,7 @@ class ToolMetadataTest(unittest.TestCase):
         self.tools = {t["name"]: t for t in _rpc("tools/list")["result"]["tools"]}
 
     def test_the_decision_covers_exactly_the_tools_the_server_has(self):
-        self.assertEqual(28, len(self.tools))
+        self.assertEqual(29, len(self.tools))
         self.assertEqual(set(self.tools), READ_ONLY_TOOLS | set(WRITING_TOOLS))
         self.assertFalse(READ_ONLY_TOOLS & set(WRITING_TOOLS))
         self.assertEqual(set(self.tools), set(server.TOOL_HANDLERS))

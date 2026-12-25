@@ -125,6 +125,21 @@ class ScanTest(unittest.TestCase):
         self.assertTrue(all(f["file"] == "evidence/populate/requests.jsonl" for f in result["findings"]))
         self.assertIn("<local-path>", (self.folder / "evidence/populate/created.jsonl").read_text(encoding="utf-8"))
 
+    def test_a_made_up_web_address_in_the_demo_rows_becomes_an_example_one_the_same_everywhere(self):
+        # the generated rows carry addresses nobody chose; some are somebody's real site, and the public pages would link them to a demo
+        rows = ('{"website": "https://www.realshop.com.br/", "other": "http://realshop.gov.br:8080/x?y=1"}\n'
+                '{"website": "https://www.realshop.com.br/", "app": "http://localhost:18080/api", "ok": "https://acme.example.com/a"}\n')
+        self.put("evidence/populate/requests.jsonl", rows)
+        self.put("evidence/logs/build.log", "see https://docs.gradle.org/8.10/userguide\n")   # a tool's own link, not a row
+        self.assertEqual(self.rules(scrub.scan_folder(self.folder)), ["web-address"] * 3)
+        fixed = scrub.scan_folder(self.folder, fix=True)
+        self.assertEqual((fixed["findings"], fixed["fixedFiles"], fixed["fixedAddresses"], fixed["fixedPaths"]), ([], 1, 3, 0))
+        self.assertIn("3 web address(es)", scrub.format_report(fixed))
+        self.assertEqual((self.folder / "evidence/populate/requests.jsonl").read_text(encoding="utf-8"),
+                         '{"website": "https://realshop-com-br.example.com/", "other": "http://realshop-gov-br.example.com:8080/x?y=1"}\n'
+                         '{"website": "https://realshop-com-br.example.com/", "app": "http://localhost:18080/api", "ok": "https://acme.example.com/a"}\n')
+        self.assertIn("docs.gradle.org", (self.folder / "evidence/logs/build.log").read_text(encoding="utf-8"))
+
     def test_forbidden_file_names_and_unscanned_extensions(self):
         self.put(".env", "A=1")
         self.put("keys/server.PEM", "x")

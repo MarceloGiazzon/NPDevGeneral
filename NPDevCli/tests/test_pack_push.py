@@ -113,6 +113,20 @@ class PushTests(PushCase):
         self.assertEqual(result["error"], "push-failed")
         self.assertIn("Nothing was published", result["message"])
 
+    def test_when_the_catalog_refuses_the_tag_the_commit_does_not_go_either(self):
+        hook = self.bare / "hooks" / "update"   # the server says no to tags only, as a tag protection rule does
+        hook.write_bytes(b'#!/bin/sh\ncase "$1" in refs/tags/*) echo "tags are protected" >&2; exit 1;; esac\n')
+        hook.chmod(0o755)
+        before = git(self.bare, "rev-parse", "main")
+        result = self.run_push(confirm_public="ratings@1.0.0")
+        self.assertEqual((result["ok"], result["pushed"], result["error"]), (False, False, "push-failed"))
+        self.assertIn("Nothing was published", result["message"])
+        self.assertEqual(self.bare_tags(), [])
+        self.assertEqual(git(self.bare, "rev-parse", "main"), before)   # ... and the message is true
+        hook.unlink()
+        self.assertTrue(self.run_push(confirm_public="ratings@1.0.0")["pushed"])   # the same command publishes once the rule is gone
+        self.assertEqual(self.bare_tags(), ["ratings-1.0.0"])
+
     def test_a_published_version_cannot_be_changed(self):
         self.run_push(confirm_public="ratings@1.0.0")
         self.write({**PACK, "description": "changed after publishing"})

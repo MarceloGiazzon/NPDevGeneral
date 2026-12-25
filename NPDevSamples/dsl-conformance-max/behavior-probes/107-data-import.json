@@ -205,6 +205,86 @@
       ]
     },
     {
+      "id": "cf-data-import-tsv-declared-columns",
+      "keywords": [
+        "dataImport.source",
+        "dataImport.fields"
+      ],
+      "description": "DATA-IMPORT: WidgetSupplierNamesTsv reads a tab-separated file with no title line. source.columns names the columns in order, so the first line is imported as a row and not taken as titles: two lines give two created rows, and the mapping finds code and name.",
+      "steps": [
+        {
+          "name": "a fresh token so this probe's supplier codes are its own",
+          "method": "POST",
+          "path": "/api/widget_catalog_entries",
+          "body": {
+            "sku": "TSV-${rand}",
+            "displayName": "headerless import probe",
+            "unitPrice": 2,
+            "discontinued": false
+          },
+          "expect": {
+            "status": [
+              200,
+              201
+            ]
+          },
+          "save": {
+            "token": "$.sku"
+          }
+        },
+        {
+          "name": "preview: the first line is a row, mapped by the declared column names",
+          "method": "POST",
+          "path": "/api/imports/WidgetSupplierNamesTsv/preview?rows=20",
+          "rawBody": {
+            "content": "${token}a\tAlpha\n${token}b\tBeta\n"
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.counts.read": 2,
+              "$.counts.rejected": 0,
+              "$.rows[0].data.displayName": "Alpha",
+              "$.rows[0].data.supplierCode": {
+                "matches": "^TSV-[0-9A-F]{8}A$"
+              }
+            }
+          }
+        },
+        {
+          "name": "run",
+          "method": "POST",
+          "path": "/api/imports/WidgetSupplierNamesTsv/runs?fileName=names.tsv",
+          "rawBody": {
+            "content": "${token}a\tAlpha\n${token}b\tBeta\n"
+          },
+          "expect": {
+            "status": 202
+          },
+          "save": {
+            "run": "$.id"
+          }
+        },
+        {
+          "name": "both lines became rows",
+          "method": "GET",
+          "path": "/api/imports/runs/${run}",
+          "retry": {
+            "attempts": 30,
+            "delaySeconds": 1
+          },
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.status": "SUCCEEDED",
+              "$.counts.created": 2,
+              "$.counts.rejected": 0
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "cf-data-import-jsonl-references-undo",
       "keywords": [
         "dataImport.references",

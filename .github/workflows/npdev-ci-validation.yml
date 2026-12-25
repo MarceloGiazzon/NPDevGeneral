@@ -85,7 +85,7 @@ jobs:
       # rather than coincidental. <workspace>/Build is where Gradle already wrote, so the artifact
       # upload globs below (Build/gradle/...) stay valid.
       NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
-      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.vfs.watch=false
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.internal.repository.max.tentatives=7 -Dorg.gradle.vfs.watch=false
 
     steps:
       - name: Checkout
@@ -514,7 +514,7 @@ jobs:
       # candidate roots as a fallback list, so it is unaffected either way.
       NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
       CI: true
-      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.vfs.watch=false
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.internal.repository.max.tentatives=7 -Dorg.gradle.vfs.watch=false
 
     steps:
       - name: Checkout

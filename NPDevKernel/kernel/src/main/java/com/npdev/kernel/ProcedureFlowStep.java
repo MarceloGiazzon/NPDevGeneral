@@ -45,7 +45,7 @@ final class ProcedureFlowStep {
         ProcedureDefinition oneStep = new ProcedureDefinition(
                 "flow:" + req.flow().getName() + ":" + step.getName(), List.of(embedded));
         Map<String, Object> view = new LinkedHashMap<>(state);
-        ProcedureExecutionResult result = executor.execute(oneStep, view, req.effectiveContext());
+        ProcedureExecutionResult result = executor.execute(oneStep, view, FlowActor.stepContext(state, req.effectiveContext()));
         if (!result.ok()) {
             String message = (result.failureCode().isBlank() ? "PROCEDURE_STEP_FAILED" : result.failureCode())
                     + (result.failureMessage().isBlank() ? "" : ": " + result.failureMessage());

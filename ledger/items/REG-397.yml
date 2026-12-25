@@ -1,0 +1,20 @@
+id: REG-397
+title: "A flow createConcept stores a record that breaks the concept's own invariants"
+type: BUG
+severity: HIGH
+status: OPEN
+opened: 2026-12-25
+verification: VERIFIED_LIVE
+source: Model-test authoring work, 2026-12-25; reproduced on a booted app.
+surface: kernel
+actor: agent
+files:
+  - NPDevKernel/kernel/src/main/java/com/npdev/kernel/CapabilityCallStep.java
+detail: |
+  Invariant amount <= 100 || receiptNumber != null, body with amount 250 and no receipt: REST create answers 422,
+  a flow with one createConcept step answers 200 and the row is stored. The REG-262 block evaluates only the
+  required(<field>) refs, and only for a create. updateConcept with input looks the same (read, not run).
+  About 30 flows in this repo's models save this way, golden-expense-approval among them.
+  Workaround: an invariantCheck step before the save.
+  Done when: a flow create and update refuse what REST refuses, proved by a test, and the workaround sentence is
+  removed from docs/content/authoring-for-ai.yml, docs/reference/MODEL_TESTS.md and the recipe-model-tests card.

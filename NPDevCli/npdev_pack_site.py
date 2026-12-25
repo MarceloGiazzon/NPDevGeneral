@@ -42,6 +42,10 @@ SCRIPT_TAG_OLD = 'src="/npdev-model-map/'
 SCRIPT_TAG_NEW = 'src="assets/'
 MODEL_MAP_TAG = '<script src="assets/model-map.js"></script>'
 HOOK_TAG = '<script src="assets/graph-from-url.js"></script>'
+# elk.bundled.js (EPL-2.0) is the one script on the site that is not NPDev's: its licence, and the file that says where its source
+# is, are published beside it
+ELK_VENDOR = Path(__file__).resolve().parents[1] / "NPDevGenerator/generator/src/main/resources/npdev-vendor/elkjs"
+ELK_NOTICES = {"LICENSE.md": "elk.bundled.LICENSE.md", "VERSION.json": "elk.bundled.VERSION.json"}
 DESCRIPTION_CHARS = 170
 DEMO_FILES = ("identities.json", "mockuper.yaml")   # the small, readable part of a pack's demo/ (its cache/ stays out)
 
@@ -318,10 +322,16 @@ def build(packs_dir: Path, out: Path, assets_from: Path, only: list[str] | None 
         raise SiteError(f"{resources} was generated before the viewer hooks existed (no NPDevGraphSource in model-map.js); "
                         f"generate an app again with a current NPDev and name that one")
     viewer = viewer_html(page)
+    missing = [name for name in ELK_NOTICES if not (ELK_VENDOR / name).is_file()]
+    if missing:
+        raise SiteError(f"the site ships elk.bundled.js, and its licence notice is not where it should be: {ELK_VENDOR} "
+                        f"has no {', '.join(missing)}")
 
     _prepare_out(out)
     out = Path(out)
     shutil.copytree(scripts, out / "assets")
+    for name, published in ELK_NOTICES.items():
+        shutil.copy2(ELK_VENDOR / name, out / "assets" / published)
     shutil.copy2(ASSET_SOURCE / "graph-from-url.js", out / "assets" / "graph-from-url.js")
     (out / "assets" / "site.css").write_text(_CSS.strip() + "\n", encoding="utf-8", newline="\n")
     (out / "assets" / "filter.js").write_text(_FILTER_JS.strip() + "\n", encoding="utf-8", newline="\n")

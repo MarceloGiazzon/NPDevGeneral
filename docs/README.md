@@ -64,7 +64,8 @@ One file per built-in feature.
 [PLUGIN_SANDBOX.md](reference/PLUGIN_SANDBOX.md) ·
 [LEAVING_NPDEV.md](reference/LEAVING_NPDEV.md) ·
 [LEGACY_SCHEMA_MIGRATION.md](reference/LEGACY_SCHEMA_MIGRATION.md) ·
-[IMPACT_REPORTS.md](reference/IMPACT_REPORTS.md)
+[IMPACT_REPORTS.md](reference/IMPACT_REPORTS.md) ·
+[MODEL_TESTS.md](reference/MODEL_TESTS.md)
 
 ## Understand it
 

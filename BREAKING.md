@@ -6,6 +6,18 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-25 - a flow step cannot write the names that say who the flow runs for
+
+`output`, `errorTarget` and `awaitRef` refuse `tenantId`, `actorId`, `actorRoles`, `actorSystem`, `executionId` and `_npdevEntityName`. The steps in `onFailure` are validated like any other step.
+
+## 2026-12-25 - after `awaitEvent` a flow still runs as the person who started it
+
+Read, list, query, delete and `callFlow` steps after the wait used an administrator's rights. A flow that needs them declares `runAs: "system"`. A `createConcept` that names the id of an existing row must pass that row's `access.write` rule.
+
+## 2026-12-25 - a soft-deleted record cannot be written over
+
+Saving or creating a record with the id of a soft-deleted record is refused (409; in a flow `PERSISTENCE_RECORD_DELETED`). Restore it instead. `deletedAt` in a saved body is ignored, and refused in a flow's save. A write that names one field twice under two spellings with two new values is refused with `FIELD_NAMED_TWICE`.
+
 ## 2026-12-25 - a flow cannot call the record store directly
 
 A `capabilityCall` step on a `PersistenceCapability`, under any name, is refused by the validator: it skipped the access rules of the records. Use `createConcept`, `updateConcept`, `deleteConcept`, `readConcept` or `listConcepts`; `python NPDevCli/dsl_v2_migration.py` rewrites a `persistence.save` with one argument.

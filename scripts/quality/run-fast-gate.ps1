@@ -238,6 +238,17 @@ try {
     $stages.Add([pscustomobject]@{ id = "check-dsl-coverage"; tier = "T1"; status = $result })
     if ($result -ne "passed") { $overallFailed = $true }
 
+    # -- T1: the model tests taught to AI authors ----------------------------------------------------
+    # docs/reference/MODEL_TESTS.md and the recipe-model-tests card teach these files; NPDevMcp/tests only
+    # checks that the card shows them. This runs them, so the taught example cannot stop being true.
+    Write-Section "T1: taught model tests (acceptance run --in-process)"
+    $modelTests = Join-Path $repoRoot "NPDevMcp\tests\fixtures\model-tests"
+    & $py (Join-Path $repoRoot "NPDevCli\npdev_cli.py") acceptance run --in-process --model (Join-Path $modelTests "model.json") --scenarios (Join-Path $modelTests "tests") | Out-Host
+    $result = if ($LASTEXITCODE -eq 0) { "passed" } else { "failed" }
+    Record-Cadence -Id "taught-model-tests" -Tier "T1" -Result $result
+    $stages.Add([pscustomobject]@{ id = "taught-model-tests"; tier = "T1"; status = $result })
+    if ($result -ne "passed") { $overallFailed = $true }
+
     # -- T1: check-panel-provenance-impact --discover ------------------------------------------------
     Write-Section "T1: check-panel-provenance-impact --discover"
     & $py (Join-Path $repoRoot "scripts\quality\check-panel-provenance-impact.py") --discover | Out-Host

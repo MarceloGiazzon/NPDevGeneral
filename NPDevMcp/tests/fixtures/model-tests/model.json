@@ -1,0 +1,46 @@
+{
+  "dslVersion": "3.0.0",
+  "version": "1.0.0",
+  "namespace": "com.example.expenses",
+  "concepts": [
+    {
+      "name": "Expense",
+      "fields": [
+        { "name": "title", "type": "string", "required": true },
+        { "name": "amount", "type": "decimal", "required": true, "min": 0 },
+        { "name": "receiptNumber", "type": "string" },
+        { "name": "status", "type": "enum", "enumValues": ["OPEN", "APPROVED"], "required": true }
+      ],
+      "invariants": [
+        { "name": "ReceiptAbove100", "expr": "amount <= 100 || receiptNumber != null" }
+      ],
+      "access": {
+        "read": "$user.roles.contains('Clerk') || $user.roles.contains('Manager')",
+        "write": "$user.roles.contains('Manager') || status == 'OPEN'"
+      }
+    }
+  ],
+  "roles": [
+    { "name": "Clerk", "concepts": { "Expense": ["read", "create", "update"] } },
+    { "name": "Manager", "concepts": { "Expense": ["read", "create", "update"] } }
+  ],
+  "flows": [
+    {
+      "name": "ApproveExpense",
+      "input": { "concept": "Expense", "mode": "update" },
+      "steps": [
+        { "type": "updateConcept", "scope": "Expense", "id": "$input.id", "set": { "status": "APPROVED" }, "output": "$saved" },
+        "return $saved"
+      ]
+    },
+    {
+      "name": "SubmitExpense",
+      "input": { "concept": "Expense", "mode": "create" },
+      "steps": [
+        { "name": "check-receipt", "type": "invariantCheck", "scope": "Expense", "invariants": ["ReceiptAbove100"] },
+        { "type": "createConcept", "scope": "Expense", "input": "$input", "output": "$saved" },
+        "return $saved"
+      ]
+    }
+  ]
+}

@@ -146,7 +146,8 @@ public interface ConceptGateway {
      * (a flow may legitimately write rows its caller has no REST write permission on -- that is what
      * the flow's own {@code flow.execute} role gate is for) and no semantic checks (defaults,
      * lifecycle, rule profiles). The row rule runs against the supplied payload for a create, and
-     * against the stored row plus the row as it will be written for an update; the field rules look
+     * against the stored row plus the row as it will be written for an update (and for a create whose
+     * payload names an existing row, because the store writes over it); the field rules look
      * only at fields whose value the step changes -- exactly the evaluation {@link #save} makes. An
      * update of an id with no stored row checks nothing here; the step's own update path reports it
      * missing. A write that must touch what its caller may not goes through a {@code runAs: "system"}
@@ -154,7 +155,7 @@ public interface ConceptGateway {
      *
      * <p>Fail-closed by default, matching {@link #authorizeWrite}.
      *
-     * @param id the row id for an update; {@code null} for a create that has no id yet
+     * @param id the row id when the caller knows it; {@code null} to take it from {@code data}, as the save does
      */
     default void authorizeFlowWrite(
             String conceptName,
@@ -167,6 +168,15 @@ public interface ConceptGateway {
                 "AUTHORIZATION_UNAVAILABLE",
                 "This ConceptGateway cannot authorize a flow write; denying "
                         + conceptName + " rather than proceeding unchecked.");
+    }
+
+    /**
+     * {@link #authorizeFlowWrite} for a {@code createConcept} step with {@code ifExists: "skip"}. Its save can only add a
+     * row ({@code PersistenceCapabilityContract.WRITE_MODE_INSERT}), so the payload is judged alone: an id somebody else's
+     * row has is a skip, not a refusal. By default it is judged as any other create, which refuses more, never less.
+     */
+    default void authorizeFlowInsert(String conceptName, java.util.Map<String, Object> data, ExecutionContext context) {
+        authorizeFlowWrite(conceptName, null, data, false, context);
     }
 
     void delete(ConceptReadRequest request, ExecutionContext context);

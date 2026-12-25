@@ -142,6 +142,12 @@ public final class IdentityRowGuardConceptGateway implements ConceptGateway {
     }
 
     @Override
+    public void authorizeFlowInsert(String conceptName, Map<String, Object> data, ExecutionContext context) {
+        refuseWrite(conceptName, context);
+        delegate.authorizeFlowInsert(conceptName, data, context);
+    }
+
+    @Override
     public void delete(ConceptReadRequest request, ExecutionContext context) {
         refuseWrite(request.conceptName(), context);
         delegate.delete(request, context);

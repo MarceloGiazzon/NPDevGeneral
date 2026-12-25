@@ -56,8 +56,8 @@ def find_engine_root() -> Path:
 
 
 def run_shoot(engine_root: Path, base_url: str, out_dir: Path, users: list[dict], keys: dict[str, str],
-              budget: float = SCREENS_BUDGET_SECONDS) -> None:
-    """Run the node script. Keys travel in a temp file that is removed in every case."""
+              budget: float = SCREENS_BUDGET_SECONDS, own_pack: str = "") -> None:
+    """Run the node script. Keys travel in a temp file that is removed in every case. `own_pack`: its screens come first."""
     node = shutil.which("node")
     if node is None:
         raise ScreensUnavailable("node is not on PATH")
@@ -70,7 +70,8 @@ def run_shoot(engine_root: Path, base_url: str, out_dir: Path, users: list[dict]
             json.dump(payload, out)
         try:
             proc = subprocess.run([node, str(SHOOT_SCRIPT), str(engine_root), base_url, str(out_dir), tmp],
-                                  capture_output=True, text=True, timeout=budget, cwd=str(out_dir.parent))
+                                  capture_output=True, text=True, timeout=budget, cwd=str(out_dir.parent),
+                                  env={**os.environ, "NPDEV_SCREENS_OWN_PACK": own_pack})
         except subprocess.TimeoutExpired:
             raise ScreensUnavailable(f"the capture did not finish inside {budget:.0f} s") from None
         except OSError as exc:
@@ -117,8 +118,9 @@ def gallery_html(title: str, manifest: list[dict]) -> str:
 
 
 def capture(base_url: str, users: list[dict], keys: dict[str, str], out_dir: Path, title: str,
-            shoot=None, engine_root: Path | None = None) -> dict:
-    """Capture and write the gallery. `shoot(base_url, out_dir, users, keys)` is injectable for tests.
+            shoot=None, engine_root: Path | None = None, own_pack: str = "") -> dict:
+    """Capture and write the gallery. `shoot(base_url, out_dir, users, keys)` is injectable for tests. `own_pack` is the pack
+    under test: its own screens are taken first, because only the first 12 of an identity's menu are.
     Returns {shots, identities, gallery, manifest, consoleErrors}; raises ScreensUnavailable."""
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -128,7 +130,7 @@ def capture(base_url: str, users: list[dict], keys: dict[str, str], out_dir: Pat
         root = engine_root or find_engine_root()
         # one pass per identity at ~3 s a screen: quotes@1.0.5 (4 identities, 11 routes) did not fit a flat 90 s (2026-11-28)
         budget = max(SCREENS_BUDGET_SECONDS, SCREENS_SECONDS_PER_IDENTITY * len(users))
-        shoot = lambda url, out, us, ks: run_shoot(root, url, out, us, ks, budget=budget)  # noqa: E731
+        shoot = lambda url, out, us, ks: run_shoot(root, url, out, us, ks, budget=budget, own_pack=own_pack)  # noqa: E731
     shoot(base_url, out_dir, users, keys)
     manifest_path = out_dir / "manifest.json"
     if not manifest_path.is_file():

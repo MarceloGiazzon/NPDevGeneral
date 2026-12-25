@@ -427,11 +427,13 @@ final class CapabilityCallStep {
         for (Map.Entry<?, ?> entry : payload.entrySet()) {
             data.put(String.valueOf(entry.getKey()), entry.getValue());
         }
-        Object rawId = data.get("id");
-        String id = rawId == null || String.valueOf(rawId).isBlank() ? null : String.valueOf(rawId).trim();
         try {
-            runner.conceptGateway().authorizeFlowWrite(
-                    conceptName, id, data, step.getConceptWrite().isUpdate(), actor);
+            if (CapabilityInvoker.onlyAddsARow(step)) {
+                runner.conceptGateway().authorizeFlowInsert(conceptName, data, actor);
+            } else {
+                runner.conceptGateway().authorizeFlowWrite(
+                        conceptName, null, data, step.getConceptWrite().isUpdate(), actor);
+            }
             return null;
         } catch (com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException denied) {
             return new CapabilityError(

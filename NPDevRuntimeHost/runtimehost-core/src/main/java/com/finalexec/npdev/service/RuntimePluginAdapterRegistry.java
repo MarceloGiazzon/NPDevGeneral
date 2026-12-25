@@ -63,7 +63,9 @@ public final class RuntimePluginAdapterRegistry {
     static String builtInCapabilityOfType(String capabilityType) {
         String type = capabilityType == null ? "" : capabilityType.trim();
         String suffix = "Capability";
-        if (type.length() <= suffix.length() || !type.endsWith(suffix)) {
+        // a type with a space in it is no built-in: every other reader of the type (validator, system concept guard) takes
+        // "Persistence Capability" for an unknown one, so binding it to the record store here would skip their checks
+        if (type.length() <= suffix.length() || !type.endsWith(suffix) || type.chars().anyMatch(Character::isWhitespace)) {
             return "";
         }
         String base = type.substring(0, type.length() - suffix.length());

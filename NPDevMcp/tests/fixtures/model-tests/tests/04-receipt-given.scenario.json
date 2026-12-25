@@ -1,0 +1,7 @@
+{
+  "name": "An expense above 100 with a receipt is accepted",
+  "approved": true,
+  "stubs": { "persistence.save": {} },
+  "when": { "flow": "SubmitExpense", "input": { "title": "Hotel", "amount": 250, "receiptNumber": "R-9", "status": "OPEN" }, "roles": ["Clerk"] },
+  "then": [{ "path": "$.ok", "equals": true }]
+}

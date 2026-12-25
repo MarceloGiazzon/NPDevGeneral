@@ -146,6 +146,17 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public java.util.Map<String, Object> withDeclaredFieldNames(
+            String conceptName, java.util.Map<String, Object> data, java.util.Map<String, Object> stored) {
+        return current().withDeclaredFieldNames(conceptName, data, stored);
+    }
+
+    @Override
+    public java.util.Map<String, Object> withDeclaredFieldNames(String conceptName, java.util.Map<String, Object> data) {
+        return current().withDeclaredFieldNames(conceptName, data);
+    }
+
+    @Override
     public List<String> deniedWriteFields(ConceptGatewayRequestContext request) {
         return current().deniedWriteFields(request);
     }

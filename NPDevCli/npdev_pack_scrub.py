@@ -8,8 +8,11 @@ module looks for what must not travel, BEFORE the push:
   email           a real e-mail address (RFC 2606 example names are fine)
   unix-user-home  /home/<name> or /Users/<name>
   local-path      a drive-letter path (build output, workshop runs): this machine's layout, and the portable-tooling check
-                  rejects it anyway. The ONLY finding that can be fixed by rewriting (`fix=True`): known roots become
-                  <build-root> / <workshop-root> with the tail kept, any other path becomes <local-path>
+                  rejects it anyway. Fixed by rewriting (`fix=True`): known roots become <build-root> / <workshop-root>
+                  with the tail kept, any other path becomes <local-path>
+  web-address     a web address in the demo rows (populate/) that is not an example.* one: the row generator invents them, so
+                  some belong to a real site. Fixed by rewriting too: www.shop.com.br becomes shop-com-br.example.com, the
+                  same everywhere
   png-metadata    a text/EXIF chunk inside a screenshot
   forbidden-file  a key store, a database, an .env, a private key file by NAME
 
@@ -35,6 +38,9 @@ import npdev_redact
 POLICY_PATH = Path(__file__).resolve().parent / "pack-scrub-policy.json"
 VERSION_DIR = re.compile(r"^\d+\.\d+\.\d+$")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+DEMO_ROWS = re.compile(r"(?:^|/)populate/")
+WEB_HOST = re.compile(r"(?i)(?<=http://|ttps://)(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)")
+LOOPBACK = "127.0.0.1"   # the app under test, in the records of its own load
 
 _cache: dict | None = None
 
@@ -114,6 +120,24 @@ def rewrite_paths(text: str, known: dict | None = None) -> tuple[str, int]:
     return p["path_rx"].sub(sub, text), count
 
 
+def _real_host(match: re.Match) -> bool:
+    return match.group(1) != LOOPBACK and not _policy()["email_ok"].search(match.group(1))
+
+
+def rewrite_web_addresses(text: str) -> tuple[str, int]:
+    """Point every web address that is not an example.* one at a name nobody owns, keeping different hosts different."""
+    count = 0
+
+    def sub(match: re.Match) -> str:
+        nonlocal count
+        if not _real_host(match):
+            return match.group(0)
+        count += 1
+        return match.group(1).replace(".", "-") + ".example.com"
+
+    return WEB_HOST.sub(sub, text), count
+
+
 def _line(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
 
@@ -135,6 +159,9 @@ def scan_text(text: str, rel: str) -> list[dict]:
     for m in p["path_rx"].finditer(text):
         if _split_trailing(m.group(0), p["path_trim"])[0]:
             found.append({"file": rel, "line": _line(text, m.start()), "rule": p["path_rule"], "fixable": True})
+    if DEMO_ROWS.search(rel):
+        found += [{"file": rel, "line": _line(text, m.start()), "rule": "web-address", "fixable": True}
+                  for m in WEB_HOST.finditer(text) if _real_host(m)]
     return found
 
 
@@ -174,12 +201,13 @@ def png_text_chunks(path: Path, wanted: set[str]) -> list[str]:
 def scan_folder(folder: Path, known: dict | None = None, fix: bool = False, label: str | None = None) -> dict:
     """Scan (and with fix=True, repair the fixable findings of) one staged folder.
 
-    -> {"folder", "files", "fixedFiles", "fixedPaths", "unscanned": {ext: n}, "findings": [...]}  (findings AFTER the fix)."""
+    -> {"folder", "files", "fixedFiles", "fixedPaths", "fixedAddresses", "unscanned": {ext: n}, "findings": [...]}  (findings
+    AFTER the fix)."""
     p = _policy()
     folder = Path(folder)
     prefix = f"{label}/" if label else ""
     findings: list[dict] = []
-    files = fixed_files = fixed_paths = 0
+    files = fixed_files = fixed_paths = fixed_addresses = 0
     unscanned: dict[str, int] = {}
     for dirpath, dirnames, filenames in os.walk(folder):
         dirnames.sort()
@@ -209,14 +237,16 @@ def scan_folder(folder: Path, known: dict | None = None, fix: bool = False, labe
                 fixable_here = True
             if fix and fixable_here:
                 new, count = rewrite_paths(text, known)
-                if count:
+                new, addresses = rewrite_web_addresses(new) if DEMO_ROWS.search(rel) else (new, 0)
+                if count or addresses:
                     path.write_bytes(new.encode("utf-8"))
                     text = new
                     fixed_files += 1
                     fixed_paths += count
+                    fixed_addresses += addresses
             findings += scan_text(text, rel)
     return {"folder": str(folder), "versions": 1, "files": files, "fixedFiles": fixed_files, "fixedPaths": fixed_paths,
-            "unscanned": dict(sorted(unscanned.items())), "byRule": _count_by_rule(findings), "findings": findings}
+            "fixedAddresses": fixed_addresses, "unscanned": dict(sorted(unscanned.items())), "byRule": _count_by_rule(findings), "findings": findings}
 
 
 def _count_by_rule(findings: list[dict]) -> dict:
@@ -257,7 +287,7 @@ def scan_staging(packs_dir: Path, pack: str | None = None, version: str | None =
     """Scan every staged pack version selected. -> {"versions": n, "files": n, "findings": [...], "byRule": {...}, ...}."""
     selected = staged_versions(packs_dir, pack, version, latest_only, only)
     findings: list[dict] = []
-    files = fixed_files = fixed_paths = 0
+    files = fixed_files = fixed_paths = fixed_addresses = 0
     unscanned: dict[str, int] = {}
     for pack_id, ver, folder in selected:
         one = scan_folder(folder, known, fix, f"{pack_id}/{ver}")
@@ -265,17 +295,20 @@ def scan_staging(packs_dir: Path, pack: str | None = None, version: str | None =
         files += one["files"]
         fixed_files += one["fixedFiles"]
         fixed_paths += one["fixedPaths"]
+        fixed_addresses += one["fixedAddresses"]
         for ext, n in one["unscanned"].items():
             unscanned[ext] = unscanned.get(ext, 0) + n
     return {"versions": len(selected), "files": files, "fixedFiles": fixed_files, "fixedPaths": fixed_paths,
-            "unscanned": dict(sorted(unscanned.items())), "byRule": _count_by_rule(findings), "findings": findings}
+            "fixedAddresses": fixed_addresses, "unscanned": dict(sorted(unscanned.items())), "byRule": _count_by_rule(findings), "findings": findings}
 
 
 def format_report(result: dict, limit: int = 40) -> str:
     """The human report: counts first, then the first `limit` findings (rule, file:line), never matched text."""
     lines = [f"scanned {result['versions']} staged version(s), {result['files']} file(s)"]
-    if result.get("fixedPaths"):
-        lines.append(f"fixed: {result['fixedPaths']} local path(s) rewritten in {result['fixedFiles']} file(s)")
+    fixed = [f"{result[key]} {what}" for key, what in (("fixedPaths", "local path(s)"), ("fixedAddresses", "web address(es)"))
+             if result.get(key)]
+    if fixed:
+        lines.append(f"fixed: {' and '.join(fixed)} rewritten in {result['fixedFiles']} file(s)")
     if result.get("unscanned"):
         lines.append("not scanned (no text rule applies): " + ", ".join(f"{ext} x{n}" for ext, n in result["unscanned"].items()))
     if not result["findings"]:

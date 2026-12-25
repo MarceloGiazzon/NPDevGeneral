@@ -18,6 +18,7 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/npdev_plugin.py" npdev --root '${user_conf
 3. **The folder.** `NP init <folder>` (outside the NPDev clone; it writes model.json, config.json, db.definition.json). For an app close to a sample: `NP init --list`, then `--from <sample>`.
 4. **The model.** Replace `<folder>/model.json` with the user's app; keep the `namespace` and `dslVersion` that `init` wrote.
 5. **Validate until it passes.** A structure check runs by itself when you save. Then run `NP validate model <folder>/model.json --human`, or the MCP tool `npdev_validate` with an **absolute** path. Stuck on an error: MCP `npdev_search_fix` or `npdev_search_examples`.
-6. **Run it** with the `npdev:run-app` skill. First time on a machine, `NP doctor` says what is missing and `NP setup` builds NPDev's own jars once.
+6. **Test the rules** when the app has a flow with a rule or a role in it: one allowed and one refused case each, as files in `<folder>/acceptance`. MCP `npdev_search_examples` "model tests" shows the format; run them with `npdev_test_model`. No app is needed.
+7. **Run it** with the `npdev:run-app` skill. First time on a machine, `NP doctor` says what is missing and `NP setup` builds NPDev's own jars once.
 
 Finish with: the address to open, where the login key is, what the app does, and what you assumed.

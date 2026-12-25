@@ -251,6 +251,11 @@ final class CapabilityInvoker {
         );
     }
 
+    /** A {@code createConcept} step with {@code ifExists: "skip"}: its save never writes over a row that is there. */
+    static boolean onlyAddsARow(FlowStepDefinition step) {
+        return step.getConceptWrite() != null && step.getConceptWrite().isCreate() && "skip".equals(step.getIfExists());
+    }
+
     /** FORM P3-T5c: a unique-constraint / duplicate-key conflict (what {@code createConcept ifExists: skip} tolerates). */
     static boolean isUniqueViolation(CapabilityError error) {
         if (error == null || error.message() == null) {
@@ -954,11 +959,16 @@ final class CapabilityInvoker {
                         stamped.put(com.npdev.kernel.ports.PersistenceCapabilityContract.ACTOR_KEY, flowActor);
                     }
                     // REG-264: tell the adapter this save is an updateConcept, so it refuses an id
-                    // with no row instead of creating one (and merges into the row it finds).
+                    // with no row instead of creating one (and merges into the row it finds). A create that
+                    // skips an existing row may only add one. The step says which, never the payload.
+                    stamped.remove(com.npdev.kernel.ports.PersistenceCapabilityContract.WRITE_MODE_KEY);
                     FlowStepDefinition.ConceptWrite conceptWrite = step.getConceptWrite();
                     if (conceptWrite != null && conceptWrite.isUpdate()) {
                         stamped.put(com.npdev.kernel.ports.PersistenceCapabilityContract.WRITE_MODE_KEY,
                                 com.npdev.kernel.ports.PersistenceCapabilityContract.WRITE_MODE_UPDATE);
+                    } else if (onlyAddsARow(step)) {
+                        stamped.put(com.npdev.kernel.ports.PersistenceCapabilityContract.WRITE_MODE_KEY,
+                                com.npdev.kernel.ports.PersistenceCapabilityContract.WRITE_MODE_INSERT);
                     }
                     callArgs = List.of(stamped);
                     effectiveArgs = callArgs;

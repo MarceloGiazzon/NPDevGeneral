@@ -57,12 +57,17 @@ def looks_like_routine(payload: object) -> bool:
     return any(isinstance(step, dict) and "action" in step for step in steps)
 
 
+def is_generated(root: Path, path: Path) -> bool:
+    """A build or run copy, not a checked-in file: `NPDevSamples/**/Output/` is gitignored."""
+    return not {"Output", "build", "node_modules"}.isdisjoint(path.relative_to(root).parts[:-1])
+
+
 def find_corpus(root: Path) -> list[Path]:
     files: list[Path] = []
     for search_root in SEARCH_ROOTS:
         base = root / search_root
         if base.is_dir():
-            files.extend(sorted(base.glob(CORPUS_GLOB)))
+            files.extend(p for p in sorted(base.glob(CORPUS_GLOB)) if not is_generated(root, p))
     return files
 
 
@@ -75,8 +80,7 @@ def find_strays(root: Path) -> list[Path]:
         if not base.is_dir():
             continue
         for path in base.rglob("*.json"):
-            parts = {p.name for p in path.parents}
-            if "browser-routines" in parts or "build" in parts or "node_modules" in parts:
+            if "browser-routines" in path.relative_to(root).parts[:-1] or is_generated(root, path):
                 continue
             try:
                 payload = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -178,6 +182,17 @@ def self_test() -> int:
             ok = False
         else:
             print("  PASS  a routine outside browser-routines/ is reported")
+
+        # A sample that was built and run leaves copies of its routines in its gitignored Output folder.
+        for folder in ("RunOutput/browser", "App/browser-routines"):
+            copy_dir = base / "NPDevSamples" / "x" / "Output" / folder
+            copy_dir.mkdir(parents=True)
+            (copy_dir / "copied-routine.json").write_text(json.dumps(bad), encoding="utf-8")
+        if any("Output" in p.parts for p in find_strays(base) + find_corpus(base)):
+            print("  FAIL  a run copy under a sample's Output/ was read as a checked-in routine")
+            ok = False
+        else:
+            print("  PASS  run copies under a sample's Output/ are left out")
 
     return 0 if ok else 1
 

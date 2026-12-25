@@ -7,6 +7,7 @@ import com.npdev.dsl.v1.compiled.CompiledLifecycle;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 import com.npdev.dsl.v1.compiled.SqlTypeSupport;
+import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptGatewayOperation;
 import com.npdev.kernel.concepts.ConceptGatewayRequestContext;
 import com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy;
@@ -116,19 +117,15 @@ public final class PostgresPersistenceCapabilityAdapter
     public Object save(Object concept, Object entity) {
         String table = tableName(concept);
         Map<String, Object> runtimeRecord = mutableRecord(entity);
-        // REG-264: a flow updateConcept step marks its save; the marker is never a column.
-        boolean updateOnly = PersistenceCapabilityContract.WRITE_MODE_UPDATE.equals(
-                runtimeRecord.remove(PersistenceCapabilityContract.WRITE_MODE_KEY));
+        // REG-264: a flow updateConcept step, or a createConcept that skips, marks its save; the marker is never a column.
+        Object writeMode = runtimeRecord.remove(PersistenceCapabilityContract.WRITE_MODE_KEY);
         // REG-337: the flow's authenticated actor, for a $user default on create; never a column.
         Object flowActor = runtimeRecord.remove(PersistenceCapabilityContract.ACTOR_KEY);
-        String conceptIdField = inferredRuntimeIdField(concept, table);
+        useDeclaredFieldNames(concept, runtimeRecord);
 
-        Object id = runtimeRecord.get("id");
-        if (id == null && conceptIdField != null) {
-            id = runtimeRecord.get(conceptIdField);
-        }
+        Object id = PersistenceCapabilityContract.writtenRowId(concept, runtimeRecord);
         boolean idWasGenerated = false;
-        if (id == null || String.valueOf(id).isBlank()) {
+        if (id == null) {
             id = UUID.randomUUID().toString();
             idWasGenerated = true;
         }
@@ -142,12 +139,31 @@ public final class PostgresPersistenceCapabilityAdapter
         boolean newId = idWasGenerated;
         CompiledConcept followed = followedConcept(concept);
         if (followed == null) {
-            return writeRow(concept, table, runtimeRecord, rowId, newId, updateOnly, flowActor);
+            return writeRow(concept, table, runtimeRecord, rowId, newId, writeMode, flowActor);
         }
         String tenant = recordTenant(runtimeRecord);
         return conceptStore.writeThrough(tenant == null ? TenantScope.DEFAULT_TENANT_ID : tenant,
                 followed.getName(), String.valueOf(rowId),
-                () -> writeRow(concept, table, runtimeRecord, rowId, newId, updateOnly, flowActor));
+                () -> writeRow(concept, table, runtimeRecord, rowId, newId, writeMode, flowActor));
+    }
+
+    /**
+     * The payload under the declared field names: the lifecycle and value checks below look a field up by its declared
+     * name, while {@link #resolveColumn} takes other spellings of it to the same column.
+     */
+    private void useDeclaredFieldNames(Object concept, Map<String, Object> runtimeRecord) {
+        ConceptGatewaySemanticPolicy policy = semanticPolicy;
+        if (policy == null) {
+            return;
+        }
+        Map<String, Object> declared;
+        try {
+            declared = new LinkedHashMap<>(policy.withDeclaredFieldNames(String.valueOf(concept), runtimeRecord));
+        } catch (ConceptGatewayAccessDeniedException refused) {
+            throw new IllegalArgumentException(refused.code() + ": " + refused.getMessage(), refused);
+        }
+        runtimeRecord.clear();
+        runtimeRecord.putAll(declared);
     }
 
     /** The model's concept behind {@code concept} when this adapter's writes go through a store, else {@code null}. */
@@ -156,7 +172,9 @@ public final class PostgresPersistenceCapabilityAdapter
     }
 
     private Object writeRow(Object concept, String table, Map<String, Object> runtimeRecord, Object id,
-                            boolean idWasGenerated, boolean updateOnly, Object flowActor) {
+                            boolean idWasGenerated, Object writeMode, Object flowActor) {
+        boolean updateOnly = PersistenceCapabilityContract.WRITE_MODE_UPDATE.equals(writeMode);
+        boolean insertOnly = PersistenceCapabilityContract.WRITE_MODE_INSERT.equals(writeMode);
         try (Connection connection = dataSource.getConnection()) {
             TableColumns tableColumns = resolveTableColumns(connection, table);
             String idColumn = resolveIdColumn(table, tableColumns);
@@ -173,13 +191,22 @@ public final class PostgresPersistenceCapabilityAdapter
             }
             RowOwnership ownership = idWasGenerated
                     ? RowOwnership.ABSENT
-                    : rowOwnership(connection, table, tableColumns, idColumn, id, tenantScoped ? recordTenant : null);
+                    : rowOwnership(connection, table, tableColumns, idColumn, id, tenantScoped ? recordTenant : null,
+                            deletionMarkColumn(concept, tableColumns));
             if (ownership == RowOwnership.OTHER_TENANT) {
                 throw new IllegalArgumentException(
                         "PERSISTENCE_RECORD_NOT_IN_TENANT: record not found for this tenant in " + table);
             }
+            if (ownership == RowOwnership.DELETED && !updateOnly) {
+                throw new IllegalArgumentException("PERSISTENCE_RECORD_DELETED: Unique constraint violated: a deleted "
+                        + table + " record has id " + id);
+            }
+            if (ownership == RowOwnership.SAME_TENANT && insertOnly) {
+                throw new IllegalArgumentException(
+                        "Unique constraint violated: a " + table + " record already has id " + id);
+            }
             boolean creating = ownership == RowOwnership.ABSENT;
-            if (creating && updateOnly) {
+            if (updateOnly && ownership != RowOwnership.SAME_TENANT) {
                 // REG-264: the REST PUT answers 404 for an id with no row; an updateConcept step must
                 // not turn the same id into a create. IllegalArgumentException is the adapter's
                 // CONTRACT-failure signal (the caller named something that is not there).
@@ -197,16 +224,23 @@ public final class PostgresPersistenceCapabilityAdapter
             enforceLifecycleTransition(connection, concept, table, tableColumns, id, runtimeRecord,
                     tenantScoped ? recordTenant : null);
             Map<String, Object> sqlRecord = normalizeRecordForSave(table, runtimeRecord, tableColumns);
+            refuseDeletionMark(concept, table, tableColumns, sqlRecord);
             // TEN-1: tenantId, tenant_id and TENANT_ID name one column and the last one wins. The tenant written is
             // the one the ownership check above used, not another spelling a caller's payload carried.
             if (tenantScoped) {
                 sqlRecord.put(tableColumns.columnName(TENANT_COLUMN), recordTenant);
             }
+            // The same for the id: the row written is the row the ownership check looked at, not another one named by a
+            // second spelling ("ID") in the payload.
+            sqlRecord.put(idColumn, id);
 
             List<String> columns = new ArrayList<>(sqlRecord.keySet());
             ensureColumnFirst(columns, idColumn);
 
-            UpsertPlan plan = buildUpsertPlan(connection, table, columns, idColumn);
+            // A row that appears after the check above still ends as a unique violation when only an insert is allowed.
+            UpsertPlan plan = insertOnly
+                    ? buildInsertPlan(connection, table, columns)
+                    : buildUpsertPlan(connection, table, columns, idColumn);
             Map<String, String> dslTypeByColumn = dslTypeByColumn(concept, table, tableColumns);
             // UpsertPlan's execution rule, in one place: run the steps in order and STOP after the
             // first that affects a row. One step is "just run it" (the engines whose native upsert
@@ -278,8 +312,31 @@ public final class PostgresPersistenceCapabilityAdapter
         }
     }
 
-    /** Who owns the row an id points at, as far as the caller's tenant is concerned (TEN-1). */
-    private enum RowOwnership { ABSENT, SAME_TENANT, OTHER_TENANT }
+    /** Who owns the row an id points at, as far as the caller's tenant is concerned (TEN-1). DELETED is a soft-deleted
+     *  row of the caller's own tenant: the access rules read live rows only, so nothing here may write over it. */
+    private enum RowOwnership { ABSENT, SAME_TENANT, OTHER_TENANT, DELETED }
+
+    private static final String DELETION_MARK_COLUMN = "deleted_at";
+
+    /** The column that marks a soft-deleted row, or null when the concept is not soft-deleted or declares that field itself. */
+    private String deletionMarkColumn(Object concept, TableColumns tableColumns) {
+        CompiledConcept compiledConcept = findCompiledConcept(concept);
+        if (compiledConcept == null || !compiledConcept.isSoftDelete() || !tableColumns.hasColumn(DELETION_MARK_COLUMN)
+                || compiledConcept.getFields().stream()
+                        .anyMatch(field -> DELETION_MARK_COLUMN.equalsIgnoreCase(toDbColumn(field.getName())))) {
+            return null;
+        }
+        return tableColumns.columnName(DELETION_MARK_COLUMN);
+    }
+
+    /** Only a delete or a restore sets the deletion mark, each with its own rule; a save naming it would be either one
+     *  unjudged. An empty mark on the live row says nothing new and is dropped. */
+    private void refuseDeletionMark(Object concept, String table, TableColumns tableColumns, Map<String, Object> sqlRecord) {
+        String column = deletionMarkColumn(concept, tableColumns);
+        if (column != null && sqlRecord.remove(column) != null) {
+            throw unknownFieldException(table, List.of(toRuntimeField(column)), tableColumns);
+        }
+    }
 
     /** The tenant stamped on a save payload (tenantId / tenant_id), or null when it carries none. */
     private static String recordTenant(Map<String, Object> runtimeRecord) {
@@ -298,12 +355,11 @@ public final class PostgresPersistenceCapabilityAdapter
      * primary key alone.
      */
     private RowOwnership rowOwnership(Connection connection, String table, TableColumns tableColumns,
-                                      String idColumn, Object id, String tenantId) throws SQLException {
+                                      String idColumn, Object id, String tenantId, String deletionMark) throws SQLException {
         String tenantColumn = tenantId == null ? null : tableColumns.columnName(TENANT_COLUMN);
-        String sql = tenantColumn == null
-                ? SqlIdentifierSupport.sqlWithIdentifiers("SELECT {0} FROM {1} WHERE {0} = ?", idColumn, table)
-                : SqlIdentifierSupport.sqlWithIdentifiers(
-                        "SELECT {0}, {2} FROM {1} WHERE {0} = ?", idColumn, table, tenantColumn);
+        String sql = SqlIdentifierSupport.sqlWithIdentifiers(
+                "SELECT {0}" + (tenantColumn == null ? "" : ", {2}") + (deletionMark == null ? "" : ", {3}")
+                        + " FROM {1} WHERE {0} = ?", idColumn, table, tenantColumn, deletionMark);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
             // A null ResultSet (a minimal JDBC double that does not stub executeQuery) means "no row".
@@ -311,11 +367,12 @@ public final class PostgresPersistenceCapabilityAdapter
                 if (rs == null || !rs.next()) {
                     return RowOwnership.ABSENT;
                 }
-                if (tenantColumn == null) {
-                    return RowOwnership.SAME_TENANT;
+                String owner = tenantColumn == null ? null : rs.getString(2);
+                if (owner != null && !owner.equals(tenantId)) {
+                    return RowOwnership.OTHER_TENANT;
                 }
-                String owner = rs.getString(2);
-                return owner == null || owner.equals(tenantId) ? RowOwnership.SAME_TENANT : RowOwnership.OTHER_TENANT;
+                return deletionMark != null && rs.getObject(tenantColumn == null ? 2 : 3) != null
+                        ? RowOwnership.DELETED : RowOwnership.SAME_TENANT;
             }
         }
     }
@@ -1294,6 +1351,14 @@ public final class PostgresPersistenceCapabilityAdapter
     private static UpsertPlan buildUpsertPlan(Connection connection, String table, List<String> columns, String idColumn) {
         SqlDialect connectionDialect = SqlDialects.forConnection(connection);
         return connectionDialect.upsert().planFor(table, List.of(idColumn), columns);
+    }
+
+    /** A plain insert, for a save that may only add a row: an existing one is then a unique violation on every engine. */
+    private static UpsertPlan buildInsertPlan(Connection connection, String table, List<String> columns) {
+        SqlDialect connectionDialect = SqlDialects.forConnection(connection);
+        return UpsertPlan.single("INSERT INTO " + connectionDialect.identifier(table)
+                + " (" + String.join(", ", connectionDialect.identifiers(columns)) + ") VALUES ("
+                + String.join(", ", Collections.nCopies(columns.size(), "?")) + ")", columns);
     }
 
     private static boolean isH2Connection(Connection connection) {

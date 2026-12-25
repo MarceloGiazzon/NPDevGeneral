@@ -104,6 +104,19 @@ class PostgresPersistenceCapabilityAdapterTenantOverwriteTest {
     }
 
     @Test
+    void aSecondSpellingOfTheIdCannotMoveTheWriteToAnotherRow() throws SQLException {
+        adapter.save("Note", record("V", "A-original", "tenantA"));
+
+        Map<String, Object> forged = record("mine", "B-overwrite", "tenantB");
+        forged.put("ID", "V");
+        adapter.save("Note", forged);
+
+        assertEquals("A-original", row("notes", "V")[0]);
+        assertEquals("tenantA", row("notes", "V")[1]);
+        assertEquals("B-overwrite", row("notes", "mine")[0], "the row written is the one that was checked");
+    }
+
+    @Test
     void sameTenantStillUpdatesItsOwnRecord() throws SQLException {
         adapter.save("Note", record("Z", "first", "tenantA"));
         adapter.save("Note", record("Z", "second", "tenantA"));

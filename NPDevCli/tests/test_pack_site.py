@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 CLI_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CLI_DIR))
@@ -85,6 +86,17 @@ class SiteTest(unittest.TestCase):
         self.assertLess(viewer.index("assets/graph-from-url.js"), viewer.index("assets/model-map.js"))   # the hook is defined first
         self.assertEqual(viewer.count("graph-from-url.js"), 1)
         self.assertFalse(any(p.name == "model-map.html" for p in self.out.rglob("*")))   # no page per pack
+
+    def test_the_layout_library_travels_with_its_licence_and_where_its_source_is(self):
+        self.build()
+        self.assertIn("Eclipse Public License - v 2.0", self.read("assets/elk.bundled.LICENSE.md"))
+        self.assertIn("registry.npmjs.org/elkjs", json.loads(self.read("assets/elk.bundled.VERSION.json"))["source"])
+
+    def test_without_the_licence_file_no_site_is_built(self):
+        with mock.patch.object(site, "ELK_VENDOR", Path(self._tmp.name) / "gone"), self.assertRaises(site.SiteError) as caught:
+            self.build()
+        self.assertIn("licence", str(caught.exception))
+        self.assertFalse(self.out.exists())
 
     def test_the_map_is_a_graph_file_and_a_link_to_the_viewer_with_a_comparison_to_the_previous_version(self):
         self.build()
@@ -284,6 +296,14 @@ class AppRunEvidenceTest(unittest.TestCase):
         summary = evidence.summarize({"status": "probed"}, plan, None, [], None, self.APP_RUN)
         self.assertTrue(summary["line"].startswith("1/1 probe steps passed"))
         self.assertIn("booted as an app of 13 packs", summary["line"])
+
+    def test_a_copied_file_keeps_its_line_ends(self):
+        # on Windows the copy turned \r\n into \r\r\n, and the published demo rows carried it
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "plan.json"
+            source.write_bytes(b'{\r\n  "rows": 2\r\n}\r\n')
+            evidence._copy_text(source, Path(tmp) / "out" / "plan.json")
+            self.assertEqual((Path(tmp) / "out" / "plan.json").read_bytes(), source.read_bytes())
 
 
 class GraphFromUrlTest(unittest.TestCase):
