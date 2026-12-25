@@ -26,6 +26,7 @@ import npdev_pack_author as author  # noqa: E402
 import npdev_pack_push as push  # noqa: E402
 import npdev_pack_workshop as ws  # noqa: E402
 import npdev_relay_engine as engine  # noqa: E402
+import npdev_relay_pack  # noqa: E402
 
 PASSED = {"status": "passed", "diagnostics": []}
 
@@ -95,17 +96,19 @@ class LintTests(AuthorCase):
         self.assertEqual(code, 2)
         self.assertIn("ERROR   pack.json bindings", out)
 
-    def test_an_object_property_the_gate_reads_as_a_secret_is_reported_with_its_line(self):
+    def test_a_property_named_like_a_secret_passes_and_a_value_written_for_it_does_not(self):
         path = self.new()
         self.rewrite(path, domainTypes=[{"name": "Charge", "paymentToken": {"digits": 44}}])
+        self.assertFalse(any("key, password or token" in line for line in self.lint(path)["errors"]))
+        self.assertFalse(any("key, password or token" in line for line in ws.lint_pack(path)[1]))
+        self.rewrite(path, domainTypes=[{"name": "Charge", "paymentToken": {"default": "a-value-written-here"}}])
         report = self.lint(path)
         self.assertFalse(report["ok"])
         self.assertTrue(any("key, password or token" in line for line in report["errors"]), report)
-        self.assertTrue(any("paymentToken" in line for line in report["warnings"]), report)
-        # the ladder's lint says it too, as a warning: a verdict that was 'secure' stays 'secure'
-        errors, warnings = ws.lint_pack(path)
-        self.assertEqual(errors, [])
-        self.assertTrue(any("pack push" in line and "paymentToken" in line for line in warnings), warnings)
+        # the workshop ladder reads the same rule, so it rejects the pack before anyone tries to push it
+        text = path.read_text(encoding="utf-8")
+        ladder = npdev_relay_pack.static_errors(json.loads(text), "expense-claims", text)
+        self.assertTrue(any("key, password or token" in line for line in ladder), ladder)
 
     def test_a_part_too_big_for_the_catalog_is_reported(self):
         path = self.new()

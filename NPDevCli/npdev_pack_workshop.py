@@ -354,7 +354,7 @@ _ASCII_FOR = {"‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―":
               "‘": "'", "’": "'", "“": '"', "”": '"', "…": "...", " ": " "}
 
 
-def _publish_gate_notes(path: Path, raw: str) -> list[str]:
+def _publish_gate_notes(path: Path) -> list[str]:
     """What `npdev pack push` refuses and the ladder's own static rung lets through. Warnings here, so a verdict does not
     change; `npdev pack lint` runs the gate itself and reports them as errors. The gate is not loosened to match."""
     import npdev_pack_push
@@ -375,7 +375,7 @@ def lint_pack(path: Path) -> tuple[list[str], list[str]]:
     if not isinstance(doc, dict):
         return ["pack.json - it must be one JSON object - start from `npdev pack new`"], []
     errors: list[str] = []
-    warnings: list[str] = _publish_gate_notes(path, raw)
+    warnings: list[str] = _publish_gate_notes(path)
     first_at: dict[str, int] = {}
     count: dict[str, int] = {}
     for i, ch in enumerate(raw):
