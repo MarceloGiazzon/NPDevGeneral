@@ -1525,6 +1525,10 @@ final EventBus eventBus;
         return CapabilityInvoker.reclassifyIntegrityViolation(error);
     }
 
+    boolean answersFromCache(FlowStepDefinition step, String idempotencyKey, String tenantId) {
+        return capabilityInvoker.answersFromCache(step, idempotencyKey, tenantId);
+    }
+
     CapabilityResult invokeCapabilityWithPolicy(
             FlowStepDefinition step,
             List<Object> args,

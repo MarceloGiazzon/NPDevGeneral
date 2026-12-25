@@ -277,6 +277,27 @@ class BootStartsTheEnvironmentFirst(unittest.TestCase):
             self.assertIn("boom", options.app_log.read_text(encoding="utf-8"))
 
 
+@unittest.skipUnless(sys.platform == "win32", "tasklist is Windows only")
+class StaleLockOnANonEnglishWindows(unittest.TestCase):
+    """tasklist replies in the console code page; the Manager runs the CLI with PYTHONUTF8=1."""
+
+    def test_an_accented_no_task_reply_frees_the_port(self):
+        real_run = dev_loop.subprocess.run
+        # "INFORMACOES: nenhuma tarefa" as cp850 bytes, read the way text=True reads them under PYTHONUTF8=1.
+        reply = b"INFORMA\x80\xe5ES: nenhuma tarefa em execu\x87\xc6o.\n"
+
+        def tasklist(_command, **kwargs):
+            return real_run([sys.executable, "-c", f"import sys; sys.stdout.buffer.write({reply!r})"],
+                            encoding="utf-8", **kwargs)
+
+        with TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "port.lock"
+            lock.write_text("999999", encoding="utf-8")
+            with mock.patch.object(dev_loop.subprocess, "run", tasklist):
+                self.assertIsNone(dev_loop._lock_holder(lock))
+            self.assertFalse(lock.exists())
+
+
 class OpsToolboxCanStopTheApp(unittest.TestCase):
     """RUN-38: _ops/Stop-App.ps1 reads _ops/app.pid; an app the CLI booted must leave it there."""
 

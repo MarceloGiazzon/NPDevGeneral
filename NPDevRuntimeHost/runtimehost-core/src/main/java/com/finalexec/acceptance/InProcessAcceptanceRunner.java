@@ -200,7 +200,7 @@ public final class InProcessAcceptanceRunner {
         ReloadableInvariantEngine invariants = new ReloadableInvariantEngine(model,
                 (tenantId, conceptName) -> store == null
                         ? CelInvariantEngine.Lookups.unavailable("no concept store wired")
-                        : CelInvariantEngine.Lookups.fromConceptStore(store, tenantId));
+                        : CelInvariantEngine.Lookups.fromConceptStore(store, tenantId, conceptName));
         CapabilityDispatcher effectiveDispatcher = dispatcher != null ? dispatcher
                 : (call, state) -> CapabilityResult.failure("CAPABILITY_UNAVAILABLE",
                         "no capability dispatcher wired for " + (call == null ? "" : call.capability()),

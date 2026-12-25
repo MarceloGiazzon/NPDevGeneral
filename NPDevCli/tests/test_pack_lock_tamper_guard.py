@@ -217,7 +217,8 @@ class PackTreeDigestMatchesJavaTest(unittest.TestCase):
 
             lock = json.loads((app_dir / "npdev.lock").read_text(encoding="utf-8"))
             java_digest = lock["packs"]["digestcheck"]["digest"]
-            python_digest = npdev_cli._pack_content_digest({"pack.json": source_bytes})
+            # the fetch hashes the committed bytes; Git for Windows commits a CRLF source file with LF
+            python_digest = npdev_cli._pack_content_digest({"pack.json": source_bytes.replace(b"\r\n", b"\n")})
             self.assertEqual(java_digest, python_digest,
                               "the Python port of PackCache#sha256OfTree must match the real Java "
                               "digest bit for bit -- this is what makes it usable for a mutation check")

@@ -7,6 +7,7 @@
 //! return a fixture captured from the real CLI instead of spawning anything -- the whole UI can be
 //! built and every failure screen exercised with NPDev absent from the machine.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Mutex;
@@ -53,6 +54,8 @@ const FIXTURE_DB_DETECT: &str = include_str!("../fixtures/db-detect.json");
 // the container and its password are made up.
 const FIXTURE_DB_PROVISION: &str = include_str!("../fixtures/db-provision.json");
 const FIXTURE_INIT_RESULT: &str = include_str!("../fixtures/init-result.json");
+// `npdev init --list --json`, captured from the real CLI and cut to the starters plus two other samples.
+const FIXTURE_INIT_LIST: &str = include_str!("../fixtures/init-list.json");
 const FIXTURE_SETUP_EVENTS: &str = include_str!("../fixtures/setup-events.jsonl");
 const FIXTURE_DEV_EVENTS: &str = include_str!("../fixtures/dev-events.jsonl");
 // MONITOR_PLAN B1/D1/G1. Every one of these was CAPTURED from the real CLI on 2026-08-10 (see each
@@ -515,6 +518,28 @@ pub async fn run_engines(
     parse_single_json(&output.stdout, &output.stderr, "engines")
 }
 
+/// The samples `init --from` accepts, **read from the CLI** (`npdev init --list --json`), so the New-app
+/// screen offers only the starters the NPDev in use actually has. An older NPDev without `--list` is an
+/// `Err`, which the screen treats as "no starters" -- a blank app can always be created.
+pub async fn run_init_list(
+    python_exe: &Path,
+    npdev_cli: &Path,
+    java_home: Option<&str>,
+) -> Result<Value, String> {
+    if fake_mode() {
+        return serde_json::from_str(FIXTURE_INIT_LIST).map_err(|e| format!("fixture did not parse: {e}"));
+    }
+    let output = build_command(python_exe, npdev_cli, &["init", "--list", "--json"], java_home, None)
+        .output_recorded()
+        .await
+        .map_err(|e| format!("could not list the starters: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("npdev init --list failed: {stderr}"));
+    }
+    parse_single_json(&output.stdout, &output.stderr, "init --list")
+}
+
 /// Scaffold an app. `engine` and the connection fields are optional so the no-engine call is
 /// byte-identical to what it always was -- the CLI's own default is `h2local`, which is what this
 /// used to produce implicitly.
@@ -530,11 +555,16 @@ pub async fn run_init(
     db_user: Option<&str>,
     db_password: Option<&str>,
     externally_provisioned: bool,
+    from_sample: Option<&str>,
 ) -> Result<Value, String> {
     if fake_mode() {
         return serde_json::from_str(FIXTURE_INIT_RESULT).map_err(|e| e.to_string());
     }
     let mut args: Vec<String> = vec!["init".into(), target_dir.into(), "--json".into()];
+    if let Some(value) = from_sample.filter(|v| !v.is_empty()) {
+        args.push("--from".into());
+        args.push(value.into());
+    }
     if let Some(value) = engine {
         args.push("--engine".into());
         args.push(value.into());
@@ -1527,6 +1557,29 @@ pub async fn run_setup_streaming_with(
     }
 }
 
+/// How many of the last lines `npdev dev` printed for a person go with a failure event.
+const WHY_LINES: usize = 40;
+
+/// Keeps one stderr line for the window's log: without these, "the log says why" pointed at a log that did not.
+/// Lines that carry the app's key never go on screen, and the rest is redacted like a help report.
+fn keep_why(tail: &mut VecDeque<String>, line: &str) {
+    if line.trim().is_empty() || line.contains("npdev-key=") || line.to_ascii_lowercase().contains("x-api-key") {
+        return;
+    }
+    if tail.len() == WHY_LINES {
+        tail.pop_front();
+    }
+    tail.push_back(crate::redact::redact(line, &[]).0);
+}
+
+fn tells_a_failure(event: &Value) -> bool {
+    match event["kind"].as_str() {
+        Some("result") => event["result"].as_str().is_some_and(|r| r != "ok"),
+        Some("down") => true,
+        _ => false,
+    }
+}
+
 /// `dev` is long-running (watches the model forever) -- the returned `RunningProcess` is stashed
 /// in `AppState.running_dev` so a later `stop_dev` command can kill it. Never buffers to the end:
 /// a frozen window would be indistinguishable from a crash during the first ~45s cycle.
@@ -1566,12 +1619,15 @@ pub async fn start_dev_streaming(
     let stderr = child.stderr.take().ok_or("dev: no stderr pipe")?;
     let mut reader = BufReader::new(stdout).lines();
 
-    // Same reasoning as run_setup_streaming: drain stderr concurrently so the child can never
-    // stall on a full pipe buffer even though nothing here surfaces it yet.
+    // Same reasoning as run_setup_streaming: drain stderr concurrently so the child can never stall on a full
+    // pipe buffer. Its last lines are kept: they are what `npdev dev` says about a failure.
     let mut stderr_reader = BufReader::new(stderr).lines();
+    let why = std::sync::Arc::new(Mutex::new(VecDeque::new()));
+    let why_in = why.clone();
     tokio::spawn(async move {
         while let Ok(Some(line)) = stderr_reader.next_line().await {
             sink.stderr(&line);
+            keep_why(&mut why_in.lock().expect("lock poisoned"), &line);
         }
     });
 
@@ -1582,11 +1638,20 @@ pub async fn start_dev_streaming(
                 continue;
             }
             sink.stdout(line);
-            if let Ok(value) = serde_json::from_str::<Value>(line) {
+            if let Ok(mut value) = serde_json::from_str::<Value>(line) {
+                if tells_a_failure(&value) {
+                    // The other pipe may be a moment behind this one.
+                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    let lines: Vec<String> = why.lock().expect("lock poisoned").drain(..).collect();
+                    value["detail"] = serde_json::json!(lines);
+                }
                 let _ = app.emit("dev-event", value);
             }
         }
-        let _ = app.emit("dev-event", serde_json::json!({"kind": "stopped"}));
+        // `dev` can end without ever sending a result (it refused to begin, or crashed): its last words go along.
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        let lines: Vec<String> = why.lock().expect("lock poisoned").drain(..).collect();
+        let _ = app.emit("dev-event", serde_json::json!({"kind": "stopped", "detail": lines}));
     });
 
     Ok(Some(RunningProcess {
@@ -3240,6 +3305,45 @@ mod relay_pipe_tests {
 
     fn has_pair(argv: &[String], flag: &str, value: &str) -> bool {
         argv.windows(2).any(|w| w[0] == flag && w[1] == value)
+    }
+
+    #[test]
+    fn a_dev_failure_carries_its_last_lines_without_the_apps_key() {
+        use serde_json::json;
+        let mut tail = std::collections::VecDeque::new();
+        for n in 0..50 {
+            keep_why(&mut tail, &format!("line {n}"));
+        }
+        keep_why(&mut tail, "  07:36:27  X-Api-Key: 40774578327a17473f9462926a08a5d5  (saved to secrets)");
+        keep_why(&mut tail, "  07:36:27  Open http://localhost:8295/#npdev-key=40774578327a1747");
+        keep_why(&mut tail, "");
+        keep_why(&mut tail, "  FAILED after 20.2s");
+        assert_eq!(tail.len(), WHY_LINES);
+        assert_eq!(tail.back().map(String::as_str), Some("  FAILED after 20.2s"));
+        assert!(!tail.iter().any(|line| line.contains("40774578")), "{tail:?}");
+        assert!(tells_a_failure(&json!({ "kind": "result", "result": "FAILED" })));
+        assert!(tells_a_failure(&json!({ "kind": "down", "reason": "the app stopped" })));
+        assert!(!tells_a_failure(&json!({ "kind": "result", "result": "ok" })));
+        assert!(!tells_a_failure(&json!({ "kind": "phase", "phase": "build" })));
+    }
+
+    #[tokio::test]
+    async fn the_starter_picked_in_new_app_reaches_init_as_from() {
+        let Some(python) = find_python() else {
+            eprintln!("SKIPPED: no python on PATH");
+            return;
+        };
+        if fake_mode() {
+            return;
+        }
+        let dir = scratch("init-from");
+        let script = write_echo_cli(&dir);
+        let init = |starter: Option<&'static str>| run_init(&python, &script, None, "D:/apps/shop/shop", None, None, None, None, None, false, starter);
+        let from = argv_of(&init(Some("starter-shop")).await.expect("echo CLI answers"));
+        assert!(has_pair(&from, "--from", "starter-shop"), "{from:?}");
+        let basic = argv_of(&init(None).await.expect("echo CLI answers"));
+        assert!(!basic.iter().any(|a| a == "--from"), "the basic app is plain `init`: {basic:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

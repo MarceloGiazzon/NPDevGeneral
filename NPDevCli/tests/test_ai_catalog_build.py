@@ -197,6 +197,51 @@ class Workshop(unittest.TestCase):
         self.assertEqual(cat.main(["--no-workshop", "--out", str(self.root / "o2"), "--only-file", str(good)]), 0)
         self.assertEqual((self.root / "o2" / "catalog" / "l0.txt").read_text(encoding="utf-8").count("\n"), 1)
 
+    def test_a_pinned_version_wins_over_a_newer_workshop_copy(self):
+        # only the PUBLIC version may get a card: a newer copy that is not public would give a dead `use` line, and a newer
+        # untested one hid the public pack altogether
+        self.put(_doc("leads", "1.0.0"), "probed")
+        self.put(_doc("leads", "2.0.0"), "probed")
+        self.put(_doc("quotes", "1.0.1"), "probed")
+        self.put(_doc("quotes", "1.1.0"))
+        self.put(_doc("notes", "1.0.0"), "probed")
+        entries, skipped, problems = cat.build(self.root, include_builtin=False,
+                                               only={"leads": "1.0.0", "quotes": "1.0.1", "notes": "3.0.0"})
+        self.assertEqual(problems, [])
+        self.assertEqual({e["id"]: e["version"] for e in entries}, {"leads": "1.0.0", "quotes": "1.0.1"})
+        self.assertIn("@leads-1.0.0", next(e for e in entries if e["id"] == "leads")["card"]["use"])
+        self.assertIn(("notes", "named by --only but has no catalog entry at version 3.0.0"),
+                      [(s["id"], s["why"]) for s in skipped])
+
+    def test_a_pin_also_holds_for_a_built_in_pack(self):
+        entries, skipped, _ = cat.build(None, include_builtin=True, only={"products": "99.0.0"})
+        self.assertEqual(entries, [])
+        self.assertEqual([(s["id"], s["why"]) for s in skipped],
+                         [("products", "named by --only but has no catalog entry at version 99.0.0")])
+
+    def test_only_and_only_file_accept_version_pins(self):
+        self.put(_doc("leads", "1.0.0"), "probed")
+        self.put(_doc("leads", "2.0.0"), "probed")
+        pins = self.root / "pins.json"
+        for given in ({"leads": "1.0.0"}, ["leads@1.0.0"], None):
+            out = self.root / f"out-{type(given).__name__}"
+            argv = ["--workshop", str(self.root), "--no-builtin", "--out", str(out)]
+            if given is None:
+                argv += ["--only", "leads@1.0.0"]
+            else:
+                pins.write_text(json.dumps(given), encoding="utf-8")
+                argv += ["--only-file", str(pins)]
+            self.assertEqual(cat.main(argv), 0, given)
+            self.assertEqual(json.loads((out / "catalog" / "cards" / "leads.json").read_text(encoding="utf-8"))["version"], "1.0.0")
+        for bad in ({"leads": 1}, ["leads@"]):
+            pins.write_text(json.dumps(bad), encoding="utf-8")
+            self.assertEqual(cat.main(["--no-workshop", "--no-builtin", "--out", str(self.root / "o"), "--only-file", str(pins)]), 2, bad)
+
+    def test_requires_is_what_the_pack_declares_not_what_the_roadmap_plans(self):
+        road = {"need": "n", "requires": ["cash-flow", "fiscal-br"]}
+        self.assertEqual(cat.requires_of(_doc("accounting"), road), [])
+        self.assertEqual(cat.requires_of(_doc("accounting", packs=[{"pack": "contacts", "version": "^1.0"}]), road), ["contacts"])
+
     def test_output_layout_and_report(self):
         self.put(_doc("leads"), "probed")
         entries, skipped, problems = cat.build(self.root, include_builtin=False)

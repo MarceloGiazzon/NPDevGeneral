@@ -444,6 +444,36 @@ class PushSigningUnitTest(unittest.TestCase):
             self.assertEqual(1, len(add_calls))
             self.assertIn(f"signatures/sha256/{digest_hex}.sig", add_calls[0].args[0])
 
+    def test_a_crlf_authored_pack_is_published_and_signed_as_a_consumer_will_read_it(self):
+        """`pack add` hashes the committed bytes (line-ending conversion off). Git for Windows commits LF, so a CRLF
+        source or checkout must not decide what is signed, or the signature is filed under a digest nobody computes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            catalog_repo = tmp_dir / "catalog-repo"
+            (catalog_repo / ".git").mkdir(parents=True)
+            lf = json.dumps({"dslVersion": "3.0.0", "pack": "widgets", "version": "1.0.0",
+                             "concepts": [{"name": "Widget", "fields": [
+                                 {"name": "id", "type": "uuid", "id": True, "required": True}]}]}, indent=2).encode()
+            new_pack_path = tmp_dir / "widgets.json"
+            new_pack_path.write_bytes(lf.replace(b"\n", b"\r\n"))
+            key_path = tmp_dir / "key.json"
+            with redirect_stdout(io.StringIO()):
+                npdev_cli.run_pack_sign_keygen(argparse.Namespace(out=str(key_path)))
+            args = argparse.Namespace(catalog_repo=str(catalog_repo), remote="origin",
+                                      repository_url="https://example.com/catalog", push=False,
+                                      sign_with=str(key_path))
+            with mock.patch.object(npdev_cli, "_run_git", return_value=mock.Mock(stdout="deadbeef\n")):
+                npdev_cli._push_pack_to_catalog(new_pack_path, args)
+                published = catalog_repo / "packs" / "widgets" / "pack.json"
+                self.assertEqual(lf, published.read_bytes())
+                digest_hex = npdev_cli._pack_content_digest({"pack.json": lf}).split(":", 1)[1]
+                self.assertTrue((catalog_repo / "signatures" / "sha256" / f"{digest_hex}.sig").is_file())
+
+                # a later checkout of the catalog with CRLF is still the same published version
+                published.write_bytes(lf.replace(b"\n", b"\r\n"))
+                again = npdev_cli._push_pack_to_catalog(new_pack_path, args)
+            self.assertTrue(again["alreadyPublished"], again)
+
     def test_no_sign_with_writes_no_signature_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
@@ -644,7 +674,7 @@ class PackSigningRoundTripTest(unittest.TestCase):
         pack_json_path = honest_pack_dir / "pack.json"
         mutated = json.loads(pack_json_path.read_text(encoding="utf-8"))
         mutated["concepts"][0]["fields"].append({"name": "backdoor", "type": "string", "required": False})
-        _write(pack_json_path, mutated)
+        pack_json_path.write_bytes(json.dumps(mutated, indent=2).encode())  # LF: the bytes that get committed
         mutated_digest = npdev_cli._pack_content_digest_of_dir(honest_pack_dir)
         mutated_digest_hex = mutated_digest.split(":", 1)[1]
         self.assertNotEqual(honest_digest_hex, mutated_digest_hex, "the mutation must change the digest")

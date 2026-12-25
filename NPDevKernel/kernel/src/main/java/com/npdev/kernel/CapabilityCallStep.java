@@ -2,7 +2,6 @@ package com.npdev.kernel;
 
 import com.npdev.kernel.capabilities.CapabilityExecutionPolicy;
 import com.npdev.kernel.events.EventEnvelope;
-import com.npdev.kernel.ports.InvariantEngine;
 import com.npdev.kernel.security.PermissionDecision;
 import com.npdev.kernel.security.PermissionRequirement;
 import com.npdev.kernel.trace.FlowTraceMeta;
@@ -131,71 +130,10 @@ final class CapabilityCallStep {
             ));
         }
 
-        // REG-262: a createConcept step must satisfy the concept's required-field invariants exactly
-        // as the REST create does -- the persistence adapter only fills defaults, it never refuses a
-        // row for a missing required field, so without this a flow stored nulls in required columns.
-        // Same engine, same required(<field>) refs and the same INVARIANT_FAILED outcome an
-        // invariantCheck step produces, so a caller sees one failure shape for one kind of failure.
-        FlowStepDefinition.ConceptWrite conceptWrite = step.getConceptWrite();
-        if (conceptWrite != null
-                && conceptWrite.isCreate()
-                && !conceptWrite.requiredInvariantRefs().isEmpty()
-                && args != null
-                && !args.isEmpty()
-                && args.get(0) instanceof Map<?, ?>) {
-            String conceptName = KernelRunner.resolveInvariantConceptName(step, flow);
-            List<String> invariantRefs = conceptWrite.requiredInvariantRefs();
-            InvariantEngine.InvariantEvaluationResult evalResult = runner.invariantEngine.evaluate(
-                    new InvariantEngine.InvariantEvaluationRequest(
-                            conceptName,
-                            args.get(0),
-                            invariantRefs,
-                            new InvariantEngine.EvaluationMetadata(
-                                    flow.getName(),
-                                    step.getName(),
-                                    traceStepIndex,
-                                    FlowStepDefinition.InvariantCheckpoint.PRE,
-                                    Objects.toString(state.get("correlationId"), defaultCorrelationId)
-                            ),
-                            state
-                    )
-            );
-            List<InvariantEngine.Violation> violations = KernelRunner.enrichInvariantViolations(
-                    evalResult.violations(),
-                    conceptName,
-                    flow.getName(),
-                    step.getName(),
-                    traceStepIndex,
-                    invariantRefs
-            );
-            if (!violations.isEmpty()) {
-                runner.traceFailedStep(
-                        traceMeta,
-                        step,
-                        traceStepIndex,
-                        stepStartedAt,
-                        stateBefore,
-                        state,
-                        stepInfo,
-                        violations,
-                        null,
-                        stepTraces
-                );
-                return KernelRunner.StepExecutionOutcome.failed(ExecutionResult.invariantFailed(
-                        flow.getName(),
-                        violations,
-                        emittedEvents,
-                        "Required-field check failed at step: " + step.getName(),
-                        executionId,
-                        Objects.toString(state.get("correlationId"), defaultCorrelationId),
-                        executionId
-                ));
-            }
-        }
-
         // REG-338 / REG-330: a createConcept / updateConcept step must pass the concept's row-level and
         // field-level write rules as the flow's actor, exactly as the REST write does -- the adapter
-        // below never consults them.
+        // below never consults them. They answer before any invariant does (REG-363), as on the REST write.
+        FlowStepDefinition.ConceptWrite conceptWrite = step.getConceptWrite();
         if (conceptWrite != null && runner.conceptGateway() != null) {
             CapabilityError rowScopeDenied = rowWriteDenial(runner, flow, step, args, state, effectiveContext);
             if (rowScopeDenied != null) {
@@ -255,7 +193,42 @@ final class CapabilityCallStep {
             stepInfo.put("idempotencyKey", idempotencyKey);
         }
 
-        CapabilityResult capabilityResult = runner.invokeCapabilityWithPolicy(
+        // REG-397: a createConcept / updateConcept step must satisfy the concept's invariants exactly as the REST create
+        // and update do -- the persistence adapter fills defaults and refuses bad values, it never evaluates an
+        // invariant. A failure is the INVARIANT_FAILED outcome an invariantCheck step produces.
+        CapabilityResult refusal = null;
+        String tenantId = KernelRunner.normalizeTenantOrDefault(effectiveContext.tenantId());
+        if (conceptWrite != null && !runner.answersFromCache(step, idempotencyKey, tenantId)) {
+            FlowWriteRules.Verdict verdict = FlowWriteRules.judge(runner, flow, step, args, state, traceStepIndex,
+                    Objects.toString(state.get("correlationId"), defaultCorrelationId));
+            if (!verdict.violations().isEmpty()) {
+                runner.traceFailedStep(
+                        traceMeta,
+                        step,
+                        traceStepIndex,
+                        stepStartedAt,
+                        stateBefore,
+                        state,
+                        stepInfo,
+                        verdict.violations(),
+                        null,
+                        stepTraces
+                );
+                return KernelRunner.StepExecutionOutcome.failed(ExecutionResult.invariantFailed(
+                        flow.getName(),
+                        verdict.violations(),
+                        emittedEvents,
+                        "Invariant check failed at step: " + step.getName(),
+                        executionId,
+                        Objects.toString(state.get("correlationId"), defaultCorrelationId),
+                        executionId
+                ));
+            }
+            args = verdict.args();
+            refusal = verdict.refusal();
+        }
+
+        CapabilityResult capabilityResult = refusal != null ? refusal : runner.invokeCapabilityWithPolicy(
                 step,
                 args,
                 state,
@@ -264,7 +237,7 @@ final class CapabilityCallStep {
                 policy,
                 effectivePolicy,
                 stepInfo,
-                KernelRunner.normalizeTenantOrDefault(effectiveContext.tenantId())
+                tenantId
         );
         if (!capabilityResult.ok()) {
             CapabilityError capabilityError = capabilityResult.error();

@@ -20,7 +20,8 @@
     "ui.a11y.menu": true
   },
   "overrides": {
-    "module:Labeling": { "ui.frame.mode": "minimal" }
+    "module:Labeling": { "ui.frame.mode": "minimal" },
+    "concept:WidgetShipmentEvent": { "ui.guidePage": "ShippingDeskGuide" }
   },
   "bootstrap": {
     "root": "..\\..\\NPDevRuntimeHost",

@@ -6,6 +6,18 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-25 - a flow write holds the concept's invariants and unique values
+
+A flow `createConcept` / `updateConcept` (with `input`) refuses what REST refuses: the flow ends `INVARIANT_FAILED` (422) or with a unique refusal (409) and stores nothing. A caller's value for a rollup field is dropped, an update stores its recomputed derived values, and the step's failure message is `Invariant check failed at step: <step>`.
+
+## 2026-12-25 - `/api/files` follows roles and access rules
+
+`DELETE` needs ADMIN or SUPERUSER. Upload needs a role that could write the field (403). Where reading is restricted, a download needs read access to a record holding the file, or being its uploader (404).
+
+## 2026-12-25 - `acceptance run` fails when nothing was checked; remote pack digests are over committed bytes
+
+`acceptance run` exits 2 (before: 0) when no scenario ran or a scenario has an empty `then`. On Windows a remote pack's digest is now taken over the committed bytes: if `npdev.lock` was written from a CRLF checkout, run `npdev pack update`. A git pack with a symlink in or on the way to its folder is refused.
+
 ## 2026-12-25 - a flow step cannot write the names that say who the flow runs for
 
 `output`, `errorTarget` and `awaitRef` refuse `tenantId`, `actorId`, `actorRoles`, `actorSystem`, `executionId` and `_npdevEntityName`. The steps in `onFailure` are validated like any other step.

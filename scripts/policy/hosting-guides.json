@@ -78,8 +78,8 @@
           "id": "neon",
           "title": { "en": "Create the database on Neon", "pt": "Criar o banco no Neon" },
           "body": {
-            "en": "Sign up on Neon (Free plan), create a project, and pick a region near Render's. If the form offers a Postgres version, choose 17: the migration tool inside the app lists 17 as the newest it knows, and on 18 the proof ran with only a warning in the log. On the project, click Connect and turn Connection pooling OFF: you want the host that does NOT contain -pooler. Write down four values: the host, the database name (usually neondb), the user (usually neondb_owner) and the password.",
-            "pt": "Cadastre-se no Neon (plano Free), crie um projeto e escolha uma região perto da do Render. Se o formulário oferecer a versão do Postgres, escolha 17: a ferramenta de migração dentro do app lista 17 como a mais nova que conhece, e na 18 a prova rodou só com um aviso no log. No projeto, clique em Connect e desligue o Connection pooling: você quer o host que NÃO contém -pooler. Anote quatro valores: o host, o nome do banco (em geral neondb), o usuário (em geral neondb_owner) e a senha."
+            "en": "Sign up on Neon (Free plan), create a project, and pick a region near Render's. If the form offers a Postgres version, choose 17 (Neon picks a newer one unless you change it): the migration tool inside the app lists 17 as the newest it knows, and on 18 the proof ran with only a warning in the log. On the project, click Connect and turn Connection pooling OFF: you want the host that does NOT contain -pooler. Write down four values: the host, the database name (usually neondb), the user (usually neondb_owner) and the password.",
+            "pt": "Cadastre-se no Neon (plano Free), crie um projeto e escolha uma região perto da do Render. Se o formulário oferecer a versão do Postgres, escolha 17 (o Neon escolhe uma mais nova se você não mudar): a ferramenta de migração dentro do app lista 17 como a mais nova que conhece, e na 18 a prova rodou só com um aviso no log. No projeto, clique em Connect e desligue o Connection pooling: você quer o host que NÃO contém -pooler. Anote quatro valores: o host, o nome do banco (em geral neondb), o usuário (em geral neondb_owner) e a senha."
           },
           "links": [
             { "label": { "en": "Neon console", "pt": "Console do Neon" }, "url": "https://console.neon.tech" }
@@ -115,8 +115,8 @@
           "id": "render",
           "title": { "en": "Create the service on Render", "pt": "Criar o serviço no Render" },
           "body": {
-            "en": "Sign up on Render (signing in with GitHub is fine). Choose New > Blueprint, connect the GitHub repository from the step above and allow Render to read it. Render reads render.yaml and asks for six values. Type them in:",
-            "pt": "Cadastre-se no Render (entrar com o GitHub serve). Escolha New > Blueprint, conecte o repositório do GitHub do passo acima e autorize o Render a lê-lo. O Render lê o render.yaml e pede seis valores. Digite-os:"
+            "en": "Sign up on Render (signing in with GitHub is fine). Choose New > Blueprint, allow Render to read your GitHub account and press Connect next to the repository from the step above. Give the Blueprint a name. Render reads render.yaml and asks for six values. Type them in, then press Deploy Blueprint:",
+            "pt": "Cadastre-se no Render (entrar com o GitHub serve). Escolha New > Blueprint, autorize o Render a ler a sua conta do GitHub e clique em Connect ao lado do repositório do passo acima. Dê um nome ao Blueprint. O Render lê o render.yaml e pede seis valores. Digite-os e clique em Deploy Blueprint:"
           },
           "links": [
             { "label": { "en": "Render dashboard", "pt": "Painel do Render" }, "url": "https://dashboard.render.com/" }
@@ -198,10 +198,10 @@
       "targets": ["cloudflared"],
       "status": {
         "level": "docs-checked",
-        "date": "2026-12-16",
+        "date": "2026-12-25",
         "note": {
-          "en": "Cloudflare's own Quick Tunnels page was read on 2026-12-16. NPDev has not recorded a real run of this guide.",
-          "pt": "A página Quick Tunnels da própria Cloudflare foi lida em 2026-12-16. O NPDev não registrou uma execução real deste guia."
+          "en": "Cloudflare's own Quick Tunnels page was read on 2026-12-25. NPDev has not recorded a real run of this guide.",
+          "pt": "A página Quick Tunnels da própria Cloudflare foi lida em 2026-12-25. O NPDev não registrou uma execução real deste guia."
         }
       },
       "title": {
@@ -309,10 +309,10 @@
       "targets": [],
       "status": {
         "level": "docs-checked",
-        "date": "2026-12-16",
+        "date": "2026-12-25",
         "note": {
-          "en": "Cloudflare's pages for a locally-managed tunnel were read on 2026-12-16. NPDev has not recorded a real run of this guide.",
-          "pt": "As páginas da Cloudflare sobre túnel gerenciado localmente foram lidas em 2026-12-16. O NPDev não registrou uma execução real deste guia."
+          "en": "Cloudflare's pages for a locally-managed tunnel were read on 2026-12-25. NPDev has not recorded a real run of this guide.",
+          "pt": "As páginas da Cloudflare sobre túnel gerenciado localmente foram lidas em 2026-12-25. O NPDev não registrou uma execução real deste guia."
         }
       },
       "title": {
@@ -332,11 +332,11 @@
           "id": "domain",
           "title": { "en": "Add your domain to Cloudflare", "pt": "Adicionar o seu domínio à Cloudflare" },
           "body": {
-            "en": "Add the domain as a website in your Cloudflare account, then change the domain's nameservers to the ones Cloudflare shows (at the place where you bought the domain). Wait until Cloudflare says the domain is active.",
-            "pt": "Adicione o domínio como site na sua conta da Cloudflare e depois troque os nameservers do domínio pelos que a Cloudflare mostrar (no lugar onde você comprou o domínio). Espere a Cloudflare dizer que o domínio está ativo."
+            "en": "In your Cloudflare dashboard choose Onboard a domain (older screens call it Add a website), type the domain and pick the Free plan. Then change the domain's nameservers to the two Cloudflare shows, at the place where you bought the domain (turn DNSSEC off there first if it is on). Wait until Cloudflare says the domain is active.",
+            "pt": "No painel da Cloudflare, escolha Onboard a domain (telas antigas chamam de Add a website), digite o domínio e escolha o plano Free. Depois troque os nameservers do domínio pelos dois que a Cloudflare mostrar, no lugar onde você comprou o domínio (se o DNSSEC estiver ligado lá, desligue antes). Espere a Cloudflare dizer que o domínio está ativo."
           },
           "links": [
-            { "label": { "en": "Add a website to Cloudflare", "pt": "Adicionar um site à Cloudflare" }, "url": "https://developers.cloudflare.com/fundamentals/manage-domains/add-site/" },
+            { "label": { "en": "Add your domain to Cloudflare", "pt": "Adicionar o seu domínio à Cloudflare" }, "url": "https://developers.cloudflare.com/fundamentals/manage-domains/add-site/" },
             { "label": { "en": "Change nameservers to Cloudflare", "pt": "Trocar os nameservers para a Cloudflare" }, "url": "https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/" }
           ]
         },

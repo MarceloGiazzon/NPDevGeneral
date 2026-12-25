@@ -293,7 +293,7 @@ final class CrudReferenceLookupSupport {
         });
     }
 
-    private static boolean overlaps(OffsetDateTime start, OffsetDateTime newEnd, Object existingStartValue, Object existingDurationValue) {
+    static boolean overlaps(OffsetDateTime start, OffsetDateTime newEnd, Object existingStartValue, Object existingDurationValue) {
         OffsetDateTime existingStart = toOffsetDateTime(existingStartValue);
         Integer existingDuration = toInteger(existingDurationValue);
         if (existingStart == null || existingDuration == null || existingDuration <= 0) {

@@ -301,7 +301,7 @@ async fn scaffold_app(python: &std::path::Path, cli: &std::path::Path, java_home
     // toolbox two steps earlier. Passing true here would make the very next step (Reset) refuse,
     // which is correct behaviour and the wrong fixture.
     npdev::run_init(python, cli, java_home, &dir.to_string_lossy(), Some("postgres"),
-                    Some("localhost"), Some(port), Some("npdev"), Some("npdev"), false)
+                    Some("localhost"), Some(port), Some("npdev"), Some("npdev"), false, None)
         .await
         .map_err(|e| ("8/10 scaffold", format!("npdev init {name}: {e}")))?;
     npdev::run_generate_app(

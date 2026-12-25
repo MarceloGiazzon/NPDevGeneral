@@ -345,6 +345,10 @@ def official_usage(model: dict, pack: dict, slots: set[str], root_slots: set[str
     from dsl_coverage.corpus import find_models  # noqa: E402
     roles = json.loads((ROOT / "scripts" / "quality" / "corpus-roles.json").read_text(encoding="utf-8"))["roles"]
     for label, path in find_models(DEFAULT_APPGEN_ROOT, DEFAULT_SAMPLES_ROOT):
+        # The page is public and copies examples out of the models it reads, so it reads only this repository's: the
+        # private definitions beside it must not leak into it, nor make a keyword look covered here and not in CI.
+        if not path.resolve().is_relative_to(ROOT.resolve()):
+            continue
         role = roles.get(label, "unclassified")
         if role not in OFFICIAL_ROLES:
             usage.other_models.add(label)

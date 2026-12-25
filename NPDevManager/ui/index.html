@@ -241,6 +241,13 @@
       <form id="new-app-form" class="panel">
         <h2 class="panel-title">New app</h2>
 
+        <!-- Filled from `npdev init --list` (apps.js); stays hidden when this NPDev has no starter apps. -->
+        <fieldset id="new-app-start-from" class="field-group" hidden>
+          <legend>Start from</legend>
+          <div id="new-app-starters" class="starter-choices" role="radiogroup" aria-label="Start from"></div>
+          <p id="new-app-starter-about" class="field-hint" role="status" aria-live="polite"></p>
+        </fieldset>
+
         <fieldset class="field-group">
           <legend>Name and folder</legend>
           <div class="field-row">
@@ -337,6 +344,7 @@
         <div class="panel-actions">
           <button type="submit" id="new-app-create-btn" class="primary">Create</button>
           <button type="button" id="new-app-start-btn" class="primary" hidden>Start it now</button>
+          <button type="button" id="new-app-guide-btn" hidden>What to try first</button>
           <p id="new-app-status" class="status-line" role="status" aria-live="polite"></p>
         </div>
         <p id="new-app-progress" class="app-stage" hidden><span class="stage-name" role="status" aria-live="polite"></span> <span class="stage-time"></span></p>
@@ -1670,8 +1678,9 @@
 
   <script src="i18n.js"></script>
   <script src="dbsetup.js"></script>
-  <script src="app.js"></script>
+  <!-- Before app.js: app.js's first run draws the app list and asks NPDevApps for the folder and the guides. -->
   <script src="apps.js"></script>
+  <script src="app.js"></script>
   <script src="nav.js"></script>
   <script src="help.js"></script>
   <script src="support.js"></script>

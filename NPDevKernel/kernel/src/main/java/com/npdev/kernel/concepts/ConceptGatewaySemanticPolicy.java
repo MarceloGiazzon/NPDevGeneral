@@ -96,6 +96,36 @@ public interface ConceptGatewaySemanticPolicy {
         return ConceptSemanticDecision.allow(request.data());
     }
 
+    /**
+     * REG-397: the fields of one of the concept's unique values (a {@code unique} field or a unique index) that another
+     * live row already holds, or an empty list when all are free. {@code request.id()} names the row being written, which
+     * does not collide with itself. The default finds none: a policy with no model declares nothing unique.
+     */
+    default List<String> takenUniqueFields(ConceptGatewayRequestContext request, UniqueLookup lookup) {
+        return List.of();
+    }
+
+    /** The fields the platform computes and keeps itself (rollup targets): a writer's value for one is not the value. */
+    default java.util.Set<String> platformKeptFields(String conceptName) {
+        return java.util.Set.of();
+    }
+
+    /**
+     * A stored row with a write merged in, completed as a REST update completes it before its rules run: blank fields
+     * take their fixed default, a blank status the initial state, and derived values are computed again. Takes no
+     * counter: a {@code nextNumber()} default belongs to a create.
+     */
+    default java.util.Map<String, Object> completeStoredRow(String conceptName, java.util.Map<String, Object> row) {
+        return row;
+    }
+
+    /** The tenant-scoped read {@link #takenUniqueFields} needs. */
+    @FunctionalInterface
+    interface UniqueLookup {
+        /** True when a live row other than {@code excludeId} has all of these values. */
+        boolean liveValuesExist(String conceptName, List<String> fields, List<Object> values, String excludeId);
+    }
+
     /** The tenant-scoped reads of LIVE rows that {@link #validateRestore} needs. */
     interface RestoreLookup {
         boolean liveRowExists(String conceptName, String id);

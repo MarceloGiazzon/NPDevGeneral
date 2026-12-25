@@ -111,8 +111,8 @@ guide for ..." under the ladder, and "All step-by-step guides"), in the Manager'
 | Guide | What it covers | How far NPDev has taken it |
 |---|---|---|
 | `render-neon` | Accounts on GitHub, Neon and Render, the private repository, the three keys to make and the six values Render asks for, the check from outside | **Run by NPDev on the real providers, 2026-12-14 to 2026-12-16** (online, sign-in, create a record, reload, a 36 minute sleep and a 124 second wake-up) |
-| `cloudflare-quick` | Keep the app on this computer; Cloudflare gives it a temporary https address (`npdev host share`); no account, no domain | Cloudflare's own Quick Tunnels page read on 2026-12-16; no recorded real run |
-| `cloudflare-named` | Keep the app on this computer behind your own domain on Cloudflare (login, create, `config.yml`, route DNS, run) | Cloudflare's locally-managed tunnel pages read on 2026-12-16; no recorded real run |
+| `cloudflare-quick` | Keep the app on this computer; Cloudflare gives it a temporary https address (`npdev host share`); no account, no domain | Cloudflare's own Quick Tunnels page read on 2026-12-25; no recorded real run |
+| `cloudflare-named` | Keep the app on this computer behind your own domain on Cloudflare (login, create, `config.yml`, route DNS, run) | Cloudflare's locally-managed tunnel pages read on 2026-12-25; no recorded real run |
 | `generic-<target>` | Any other target (ngrok, shared ingress, Koyeb, Render + H2, VPS): only NPDev's own commands and the provider's pages NPDev read | Built from `hosting-targets.json`; says on its first lines that NPDev has not run it |
 
 The guides are data, not code: `scripts/policy/hosting-guides.json`, every text in English and

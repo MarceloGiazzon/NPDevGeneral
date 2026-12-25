@@ -245,6 +245,27 @@ function resultLines(doc, name, updating) {
   }
 }
 
+// What `pack add` decided about people, in plain sentences. A part names roles ("buyer"); each one is played by the
+// app's role of that name, else the administrator (`rolesBound`). New lists with no access rule of their own go to the
+// administrator only (`conceptsGranted`; other roles may get to read them).
+function whoDoesWhat(doc) {
+  const bound = Object.entries(doc.rolesBound || {});
+  const lines = [];
+  const byAdmin = bound.filter(([, role]) => String(role).toLowerCase() === "admin").map(([name]) => name);
+  if (byAdmin.length) {
+    lines.push(T("This part has work for these roles: {names}. In this app the administrator does it.", { names: byAdmin.join(", ") }));
+  }
+  for (const [name, role] of bound) {
+    if (String(role).toLowerCase() === "admin") continue;
+    lines.push(T("This part's work for the “{name}” role goes to your {role} role.", { name, role }));
+  }
+  const lists = [...new Set(Object.values(doc.conceptsGranted || {}).flat())].map((c) => String(c).replace(/^.*::/, ""));
+  if (lists.length) {
+    lines.push(T("Only the administrator can add or change records in these new lists: {lists}.", { lists: lists.join(", ") }));
+  }
+  return lines;
+}
+
 async function changeParts(addId, updateId) {
   const appDir = packsCurrentAppDir();
   if (!appDir || packsState.busy) return;
@@ -269,7 +290,8 @@ async function changeParts(addId, updateId) {
   const rebuild = line.ok && !updating && doc.code === "DONE"
     ? `<br><button class="btn" id="packs-rebuild">${packsEsc(T("Rebuild the app"))}</button>`
     : "";
-  resultBox(line.ok ? "ok" : "bad", `${packsEsc(line.text)}${details}${rebuild}`);
+  const who = line.ok ? whoDoesWhat(doc).map((text) => `<br>${packsEsc(text)}`).join("") : "";
+  resultBox(line.ok ? "ok" : "bad", `${packsEsc(line.text)}${who}${details}${rebuild}`);
   const rebuildBtn = document.getElementById("packs-rebuild");
   if (rebuildBtn) rebuildBtn.addEventListener("click", () => window.__npdevShowScreen("run"));
   await refreshPacks({ keepResult: true });

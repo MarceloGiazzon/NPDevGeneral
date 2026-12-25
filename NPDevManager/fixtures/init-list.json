@@ -1,0 +1,44 @@
+{
+  "_captured": "2026-12-25, `python NPDevCli/npdev_cli.py init --list --json`, cut to the starters and two other samples.",
+  "schemaVersion": "npdev-cli-result.v1",
+  "command": "init",
+  "ok": true,
+  "exitCode": 0,
+  "samples": [
+    {
+      "name": "starter-appointments",
+      "description": "Salon bookings: clients, services, stylists and appointments, with a diary dashboard.",
+      "hasConfig": true,
+      "hasPacks": false,
+      "default": false
+    },
+    {
+      "name": "starter-field-service",
+      "description": "Field service: customers, technicians, work orders and parts, with a job dashboard.",
+      "hasConfig": true,
+      "hasPacks": false,
+      "default": false
+    },
+    {
+      "name": "starter-shop",
+      "description": "Small shop: products, customers, orders and stock.",
+      "hasConfig": true,
+      "hasPacks": false,
+      "default": false
+    },
+    {
+      "name": "canonical-demo",
+      "description": "Platform-owned reference sample used to prove the canonical CRUD, lifecycle, orchestration, and m...",
+      "hasConfig": true,
+      "hasPacks": false,
+      "default": false
+    },
+    {
+      "name": "dom-approvals",
+      "description": "A consumer of the built-in approvals pack.",
+      "hasConfig": true,
+      "hasPacks": true,
+      "default": false
+    }
+  ]
+}

@@ -886,6 +886,7 @@ public class PanelRuntime {
         }
 
         String id = UUID.randomUUID().toString();
+        data.put("id", id); // the gateway requires the id field present in the write payload
         ConceptRecord saved = requireConceptGateway().save(new ConceptWriteRequest(conceptName, id, null, data), effectiveContext);
 
         Map<String, Object> response = new LinkedHashMap<>();

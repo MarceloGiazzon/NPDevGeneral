@@ -1032,6 +1032,70 @@ public final class DefaultConceptGateway implements ConceptGateway {
         judgeFlowWrite(conceptName, rowId, tenantId, written, Optional.empty(), effectiveContext);
     }
 
+    /**
+     * REG-397: {@link ConceptGateway#previewFlowWrite}'s implementation. It builds the row the persistence adapter will
+     * leave: for an id that names no row, the same defaulting a create runs (run here ONCE, its result handed to the
+     * write); otherwise the payload laid over the stored row, which is how the adapter merges it.
+     */
+    @Override
+    public Optional<FlowWritePreview> previewFlowWrite(
+            String conceptName,
+            Map<String, Object> data,
+            boolean update,
+            String tenantId,
+            ExecutionContext actor
+    ) {
+        Map<String, Object> written = new LinkedHashMap<>(
+                semanticPolicy.withDeclaredFieldNames(conceptName, data == null ? Map.of() : data));
+        Object named = PersistenceCapabilityContract.writtenRowId(conceptName, written);
+        String rowId = named == null ? null : String.valueOf(named);
+        Optional<ConceptRecord> previous = rowId == null
+                ? Optional.empty()
+                : store.findById(tenantId, conceptName, rowId).map(this::withDeclaredFieldNames);
+        if (previous.isEmpty() && update) {
+            return Optional.of(FlowWritePreview.nothingToJudge());
+        }
+        // As the REST create and update: a rollup is the platform's to keep, so the rules see its stored value.
+        semanticPolicy.platformKeptFields(conceptName).forEach(written::remove);
+        ConceptGatewayRequestContext context = new ConceptGatewayRequestContext(
+                ConceptGatewayOperation.SAVE, conceptName, rowId, tenantId, written, actor, previous);
+        Map<String, Object> row;
+        if (previous.isEmpty()) {
+            ConceptSemanticDecision defaults = semanticPolicy.applyDefaultsAndDerivedValues(context);
+            if (defaults.allowed()) {
+                written = new LinkedHashMap<>(defaults.data());
+                ConceptSemanticDecision initial = semanticPolicy.validateLifecycleTransition(context.withData(written));
+                if (initial.allowed()) {
+                    written = new LinkedHashMap<>(initial.data());
+                }
+            }
+            row = new LinkedHashMap<>(written);
+        } else {
+            Map<String, Object> merged = new LinkedHashMap<>(previous.get().data());
+            merged.putAll(written);
+            row = new LinkedHashMap<>(semanticPolicy.completeStoredRow(conceptName, merged));
+            // The write carries what completing added (a derived value computed again), so what is judged is stored.
+            for (Map.Entry<String, Object> entry : row.entrySet()) {
+                if (!Objects.equals(entry.getValue(), merged.get(entry.getKey()))) {
+                    written.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        // The values as they are stored (a domain type's normalization). A value rule that refuses is the write's to
+        // report, in its own words.
+        ConceptSemanticDecision normalized = semanticPolicy.validateFieldRules(context.withData(row));
+        if (normalized.allowed()) {
+            row = new LinkedHashMap<>(normalized.data());
+        }
+        if (rowId != null) {
+            row.put("id", rowId);
+        }
+        List<String> takenUnique = semanticPolicy.takenUniqueFields(
+                context.withData(row),
+                (concept, fields, values, excludeId) -> store.existsUnique(tenantId, concept, fields, values, excludeId));
+        return Optional.of(new FlowWritePreview(row, written, previous.isPresent(), takenUnique));
+    }
+
     private void judgeFlowWrite(
             String conceptName,
             String rowId,

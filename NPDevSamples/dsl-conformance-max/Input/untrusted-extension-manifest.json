@@ -7,6 +7,18 @@
       "relativePath": "widgets/star-rating.js",
       "language": "javascript",
       "sha256": "1d4c9e010416fd60383cab7fff323e9593d0bf3b60fd9f05b21b6444d56b7d5b"
+    },
+    {
+      "entryId": "flow-plan-shipment-calendar",
+      "kind": "flow",
+      "relativePath": "trusted-source/flow/PlanShipmentCalendarFlow.java",
+      "language": "java",
+      "sha256": "710ea0f2ad5079f899e21d88d602b6a05c389eb2402ace1d2e756f169e5259a7",
+      "runtimeBinding": "flow:PlanShipmentCalendar",
+      "className": "PlanShipmentCalendarFlow",
+      "method": "execute",
+      "requiredRole": "USER",
+      "tenantScoped": true
     }
   ]
 }

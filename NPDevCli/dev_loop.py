@@ -1217,8 +1217,10 @@ def _lock_holder(lockfile: Path) -> int | None:
     # python process before believing it is us.
     try:
         if os.name == "nt":
+            # tasklist answers in the console's code page (cp850 on a Portuguese Windows), and under PYTHONUTF8=1
+            # its accented "no task" reply is not UTF-8: only the ASCII pid and image name are read, so replace.
             out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                                 capture_output=True, text=True, timeout=10).stdout
+                                 capture_output=True, text=True, errors="replace", timeout=10).stdout or ""
             alive = str(pid) in out and "python" in out.lower()
         else:
             os.kill(pid, 0)

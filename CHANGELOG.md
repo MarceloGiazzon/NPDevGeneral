@@ -4,6 +4,20 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- Security: any signed-in user of a workspace could delete or upload attached files, and a download did not check read access.
+- Security: a pack fetched from git that holds a symlink is refused.
+- Fixed: a flow's `createConcept` / `updateConcept` step stored records that broke the concept's own invariants.
+- Fixed: a panel's "add row" answered 422 for a concept with a required id.
+- Fixed: on a Windows that is not in English, an app stopped in the Manager could not be started again on the same port.
+- Fixed: "Add a part" binds the roles a part names, so parts with access rules can be added.
+- Added: the Manager's New app can start from a ready-made app (Appointments, Field service, Small shop), shows what to try first and proposes a folder.
+- Added: adding a ready-made part in the Manager says who does its work and who can change its new lists.
+- Fixed: when a build or start fails, the Manager's log shows why, and it no longer says an app is still running when none is.
+- Fixed: the Share guides match the providers' current pages (Render, Neon, Cloudflare).
+- Fixed: a pack published from Windows is signed over the bytes a consumer fetches, its digest is the same on Windows and Linux, and only the pack's folder is downloaded.
+- Fixed: `acceptance run` no longer passes when nothing was checked, and `--in-process` keeps Gradle's error text on a non-UTF-8 console.
+- Fixed: the pack catalog builder can pin the public version; `requires` lists only what a pack declares.
+- Fixed: the capabilities page and its completeness check read only this repository, and the sample uses the 15 keywords that only private definitions exercised.
 - Security: a flow reads and writes records only through the concept steps, which apply the access rules as the person running the flow. A direct call to the record store is refused when the model is validated.
 - Fixed: a new app keeps its records when it stops. It started on a temporary in-memory database; a run that still does says so first.
 - Fixed: `npdev pack push` no longer refuses a pack because a property is named `token` or `accessKey`. A value written for it is still refused.

@@ -179,6 +179,27 @@ public interface ConceptGateway {
         authorizeFlowWrite(conceptName, null, data, false, context);
     }
 
+    /**
+     * REG-397: the row a flow's createConcept / updateConcept step with {@code input} is about to write. The step reaches
+     * persistence through the capability adapter, never through {@link #save}, so without this the concept's invariants
+     * guarded REST and were not consulted for a flow. Nothing is persisted and nothing is authorized here:
+     * {@link #authorizeFlowWrite} runs first.
+     *
+     * @param tenantId the tenant the flow writes in
+     * @param actor    the flow's acting user, for a {@code $user} default; {@code null} when there is none
+     * @return empty when this gateway cannot say (the kernel then checks the required fields alone). A gateway that
+     *         wraps another one must delegate this, or the wrapped gateway's answer is lost.
+     */
+    default Optional<FlowWritePreview> previewFlowWrite(
+            String conceptName,
+            java.util.Map<String, Object> data,
+            boolean update,
+            String tenantId,
+            ExecutionContext actor
+    ) {
+        return Optional.empty();
+    }
+
     void delete(ConceptReadRequest request, ExecutionContext context);
 
     /**

@@ -13,6 +13,7 @@ import com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy;
 import com.npdev.kernel.concepts.ConceptGatewayTraceSink;
 import com.npdev.kernel.concepts.ConceptListRequest;
 import com.npdev.kernel.concepts.ConceptRecord;
+import com.npdev.kernel.concepts.ConfiguredConceptGatewaySemanticPolicy;
 import com.npdev.kernel.concepts.DefaultConceptGateway;
 import com.npdev.kernel.inproc.InMemoryConceptStore;
 import com.npdev.kernel.ports.AuditLogStore;
@@ -108,6 +109,32 @@ class PanelRuntimeRowOpsTest {
 
         List<ConceptRecord> rows = gateway.list(new ConceptListRequest("Order", null), ExecutionContext.of("dev", "operator"));
         assertEquals(1, rows.size());
+    }
+
+    /** Found live: every "add row" answered 422 CONCEPT_FIELD_REQUIRED for the id, which every concept requires. */
+    @Test
+    void createRowGivesTheNewRowTheIdAConceptRequires() {
+        DefaultConceptGateway gateway = new DefaultConceptGateway(
+                new InMemoryConceptStore(),
+                PermissionEvaluator.allowAll(),
+                TenantIsolationPolicy.STRICT_EQUALS,
+                AuditLogStore.noop(),
+                new ConfiguredConceptGatewaySemanticPolicy(List.of(ConfiguredConceptGatewaySemanticPolicy
+                        .ConceptDefinition.of("Order", List.of(requiredField("id"), requiredField("sku")), List.of(), null))),
+                ConceptGatewayTraceSink.noop()
+        );
+        PanelRuntime runtime = runtimeFor(rowOpsPanelModel(), gateway);
+        ExecutionContext ctx = ExecutionContext.of("dev", "operator");
+
+        Map<String, Object> result = runtime.createRow("OrderPanel", "orders", Map.of("data", Map.of("sku", "ABC-1")), ctx);
+
+        assertEquals("OK", result.get("status"));
+        ConceptRecord row = gateway.list(new ConceptListRequest("Order", null), ctx).get(0);
+        assertEquals(row.id(), row.data().get("id"));
+    }
+
+    private static ConfiguredConceptGatewaySemanticPolicy.FieldDefinition requiredField(String name) {
+        return new ConfiguredConceptGatewaySemanticPolicy.FieldDefinition(name, true, List.of(), null, null, null);
     }
 
     @Test

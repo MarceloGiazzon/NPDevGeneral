@@ -1,5 +1,6 @@
-// Apps screen, two things:
+// Apps screen, three things:
 //   * NPDevStage: one line saying which step creating or building an app is on, and how long it has taken.
+//   * NPDevApps: the starter apps New app offers, and the "What to try first" guide they come with.
 //   * Rename, Duplicate, Backups and Delete for an app in the list. What each one touches is decided in Rust
 //     (app_manage.rs, app_backups.rs); this file only asks, shows what will happen in plain words, and says what
 //     happened.
@@ -327,6 +328,7 @@
         window.NPDevStage.run.hide();
       }
       byId("new-app-start-btn").hidden = true;
+      byId("new-app-guide-btn").hidden = true;
       window.NPDevStage.create.hide();
       byId("new-app-status").textContent = "";
       await followWorkspace(directory, null);
@@ -479,6 +481,211 @@
     });
   }
 
+  // -------------------------------------------------------------------------------------------
+  // Starter apps: New app's "Start from", and the guide (STARTER.md) a starter app comes with. Which starters
+  // exist is the CLI's answer (`npdev init --list`); only the plain words for them are here.
+  // -------------------------------------------------------------------------------------------
+
+  const BASIC = { id: "", label: "Basic", about: "Two lists to start from: customers and orders." };
+  const STARTER_WORDS = {
+    "starter-appointments": { label: "Appointments", about: "Bookings for a salon or a small clinic: clients, services, staff and a diary." },
+    "starter-field-service": { label: "Field service", about: "For people who go out to fix things: customers, technicians, jobs and parts." },
+    "starter-shop": { label: "Small shop", about: "Products, customers, orders and stock. Shipping an order takes the items out of stock." },
+  };
+  let chosen = "";
+
+  function starterWords(starter) {
+    if (STARTER_WORDS[starter.id]) return STARTER_WORDS[starter.id];
+    // A starter newer than this Manager: its own name and the CLI's description.
+    const name = starter.id.replace(/^starter-/, "").replace(/-/g, " ");
+    return { label: name.charAt(0).toUpperCase() + name.slice(1), about: starter.description || "" };
+  }
+
+  function drawStarters(choices) {
+    const group = byId("new-app-start-from");
+    group.hidden = choices.length === 0;
+    if (!choices.some((c) => c.id === chosen)) chosen = "";
+    const about = () => {
+      const picked = choices.find((c) => c.id === chosen);
+      byId("new-app-starter-about").textContent = picked ? picked.about : "";
+    };
+    byId("new-app-starters").replaceChildren(
+      ...choices.map((choice) => {
+        const input = el("input", { type: "radio", name: "new-app-starter", value: choice.id });
+        input.checked = choice.id === chosen;
+        input.addEventListener("change", () => {
+          chosen = choice.id;
+          about();
+        });
+        return el("label", { class: "starter-choice" }, input, el("span", { text: choice.label }));
+      }),
+    );
+    about();
+  }
+
+  // An NPDev without starters (or without `init --list`) offers no choice: the basic app is always there.
+  async function loadStarters() {
+    let found = [];
+    try {
+      found = await call("list_starters");
+    } catch (err) {
+      found = [];
+    }
+    if (!Array.isArray(found) || found.length === 0) return drawStarters([]);
+    drawStarters([BASIC, ...found.map((s) => Object.assign({ id: s.id }, starterWords(s)))]);
+  }
+
+  // Back to the basic app, for the next New app.
+  function resetStarter() {
+    chosen = "";
+    const first = byId("new-app-starters").querySelector('input[value=""]');
+    if (first) first.click();
+  }
+
+  // STARTER.md is shown as written; i18n/starter-guides.<lang>.json translates it block by block, keyed by the
+  // English block, so a sentence that changes shows in English until it is translated. The terminal commands
+  // (from the first command block to the next heading) are left out: this window does those steps itself.
+  function guideBlocks(markdown) {
+    const blocks = [];
+    let current = null;
+    let fenced = false;
+    let skipping = false;
+    const flush = () => {
+      if (current) blocks.push(current);
+      current = null;
+    };
+    for (const line of String(markdown).replace(/\r\n?/g, "\n").split("\n")) {
+      if (/^\s*\x60{3}/.test(line)) {
+        flush();
+        fenced = !fenced;
+        skipping = true;
+        continue;
+      }
+      if (fenced) continue;
+      const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (heading) {
+        flush();
+        skipping = false;
+        blocks.push({ kind: heading[1].length === 1 ? "title" : "h", text: heading[2].trim() });
+        continue;
+      }
+      if (skipping) continue;
+      const item = /^\s*(\d+\.|[-*])\s+(.*)$/.exec(line);
+      if (item) {
+        flush();
+        current = { kind: item[1].endsWith(".") ? "ol" : "ul", text: item[2].trim() };
+      } else if (!line.trim()) {
+        flush();
+      } else if (current) {
+        current.text += ` ${line.trim()}`;
+      } else {
+        current = { kind: "p", text: line.trim() };
+      }
+    }
+    flush();
+    return blocks;
+  }
+
+  // Bold and code spans only (\x60 is the backtick); everything else is text.
+  function inline(text) {
+    const nodes = [];
+    let at = 0;
+    for (const match of text.matchAll(/\*\*(.+?)\*\*|\x60([^\x60]+)\x60/g)) {
+      const span = match[1] !== undefined ? el("strong", { text: match[1] }) : el("code", { text: match[2] });
+      nodes.push(text.slice(at, match.index), span);
+      at = match.index + match[0].length;
+    }
+    nodes.push(text.slice(at));
+    return nodes;
+  }
+
+  const guideWords = {}; // lang -> { English block: translated block }
+
+  async function loadGuideWords(lang) {
+    if (lang === "en" || guideWords[lang]) return;
+    try {
+      const answer = await fetch(`i18n/starter-guides.${lang}.json`);
+      if (answer.ok) guideWords[lang] = await answer.json();
+    } catch (err) {
+      /* no translation: the guide is shown in English */
+    }
+  }
+
+  function guideBody(markdown) {
+    const words = guideWords[window.NPDevI18n.lang] || {};
+    const body = el("div", { class: "app-guide", translate: "no" });
+    let list = null;
+    for (const block of guideBlocks(markdown)) {
+      if (block.kind === "title") continue;
+      const text = words[block.text] || block.text;
+      if (block.kind === "ol" || block.kind === "ul") {
+        if (!list || list.tagName !== block.kind.toUpperCase()) {
+          list = el(block.kind);
+          body.append(list);
+        }
+        list.append(el("li", null, ...inline(text)));
+      } else {
+        list = null;
+        body.append(el(block.kind === "h" ? "h3" : "p", null, ...inline(text)));
+      }
+    }
+    return body;
+  }
+
+  const readGuide = async (directory) => {
+    try {
+      const text = await call("starter_guide", { appDir: directory });
+      return typeof text === "string" ? text : null;
+    } catch (err) {
+      return null;
+    }
+  };
+
+  async function guideDialog(directory, name) {
+    const markdown = await readGuide(directory);
+    if (markdown === null) return notice(tr("This app has no guide."));
+    await loadGuideWords(window.NPDevI18n.lang);
+    show(() => [
+      el("h2", { id: "app-dialog-title", text: tr("What to try first in {name}", { name }) }),
+      guideBody(markdown),
+      // The starters' own pages also serve people at a terminal; say what that command is in this window.
+      ...(markdown.includes("npdev dev")
+        ? [el("p", { class: "field-hint", text: tr("In this window, the Start the app button does what “npdev dev” does.") })]
+        : []),
+      buttons(cancel(tr("Close"))),
+    ]);
+    // Focusing Close would scroll a long guide to its end.
+    dialog().scrollTop = 0;
+  }
+
+  // New app's "Folder" starts filled in (Rust says where); a folder the person typed or picked is left alone.
+  async function proposeFolder() {
+    const field = byId("new-app-parent");
+    if (field.value.trim()) return;
+    const proposed = await call("default_apps_folder").catch(() => null);
+    if (typeof proposed === "string" && !field.value.trim()) field.value = proposed;
+  }
+
+  // The apps that came with a guide get a button for it in the list (app.js draws the rows, then calls this).
+  async function markGuides() {
+    const rows = [...document.querySelectorAll("#app-list .app-item")];
+    await Promise.all(rows.map(async (row) => {
+      const source = row.querySelector("[data-app-action]");
+      if (!source || (await readGuide(source.dataset.appDir)) === null || row.querySelector('[data-app-action="guide"]')) return;
+      const node = el("button", { type: "button", "data-app-action": "guide", "data-app-dir": source.dataset.appDir, "data-name": source.dataset.name, text: "What to try first" });
+      row.querySelector("[data-open]").before(node);
+    }));
+  }
+
+  window.NPDevApps = {
+    loadStarters,
+    resetStarter,
+    chosenStarter: () => chosen || null,
+    showGuide: guideDialog,
+    markGuides,
+    proposeFolder,
+  };
+
   // The list's "More" menu (app.js draws the rows).
   document.addEventListener("click", async (event) => {
     const action = event.target.closest("[data-app-action]");
@@ -489,7 +696,8 @@
     const { appAction, appDir, name } = action.dataset;
     notice("");
     try {
-      if (appAction === "rename") renameDialog(appDir, name);
+      if (appAction === "guide") await guideDialog(appDir, name);
+      else if (appAction === "rename") renameDialog(appDir, name);
       else if (appAction === "duplicate") await duplicateDialog(appDir);
       else if (appAction === "backups") await backupsDialog(appDir);
       else if (appAction === "delete") await deleteDialog(appDir);

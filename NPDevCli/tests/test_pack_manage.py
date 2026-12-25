@@ -41,6 +41,9 @@ class FakeCli:
 
     run_pack_add = run_pack_update = _runner
     read_json = staticmethod(npdev_cli.read_json)
+    resolve_split_model = staticmethod(npdev_cli.resolve_split_model)
+    _read_lock_entries_from_text = staticmethod(npdev_cli._read_lock_entries_from_text)
+    _resolve_pack_source_path = staticmethod(npdev_cli._resolve_pack_source_path)
 
     def _pack_catalog_url(self, override):
         return override
@@ -185,6 +188,95 @@ class NeedsTests(unittest.TestCase):
         self.assertEqual((doc["ok"], doc["code"], doc["alsoAdded"]), (True, "DONE", ["contacts", "units", "products"]))
 
 
+def concept(name, **access):
+    return {"name": name, **({"access": access} if access else {})}
+
+
+# `purchasing` names a role in its access rules; `contacts`, which it builds on, has concepts with no rule at all.
+PARTS = {
+    "purchasing": {"pack": "purchasing", "concepts": [
+        concept("Order", read="contains(user.roles, role('buyer'))", write="contains(user.roles, role( \"payables\" ))")]},
+    "contacts": {"pack": "contacts", "concepts": [concept("Organization"), concept("Address")]},
+}
+
+
+class RoleBindingTests(unittest.TestCase):
+    """`pack add --from-catalog purchasing` used to be refused: the pack says role('buyer') and no app binds it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.model = self.dir / "model.json"
+
+    def add(self, app, parts=PARTS, locked_before=(), **fake):
+        """`change` with a runner that does what the real `pack add` leaves behind: the pack files and the lock."""
+        self.model.write_text(json.dumps(app), encoding="utf-8")
+
+        def lock(ids):
+            entries = {}
+            for pack_id in ids:
+                folder = self.dir / "packs" / pack_id
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "pack.json").write_text(json.dumps(parts[pack_id]), encoding="utf-8")
+                entries[pack_id] = {"resolvedVersion": "1.0.0", "sourcePath": f"packs/{pack_id}/pack.json"}
+            (self.dir / "npdev.lock").write_text(json.dumps({"packs": entries}), encoding="utf-8")
+
+        if locked_before:
+            lock(locked_before)
+        cli = FakeCli(self.dir, **fake)
+        cli.run_pack_add = lambda args: lock(parts) or 0
+        return manage.change(cli, "add", argparse.Namespace(model=str(self.model), from_catalog="purchasing"))
+
+    def written(self):
+        return json.loads(self.model.read_text(encoding="utf-8"))
+
+    def test_an_app_without_roles_gets_the_pack_roles_bound_and_stays_without_roles(self):
+        doc = self.add({"concepts": [concept("Customer")]})
+        self.assertEqual((doc["ok"], doc["code"]), (True, "DONE"), doc)
+        self.assertEqual(self.written()["provides"], {"roleBindings": {"buyer": "ADMIN", "payables": "ADMIN"}})
+        self.assertNotIn("roles", self.written(), "roles[] would switch default deny on for the app's own concepts")
+        self.assertEqual(doc["rolesBound"], {"buyer": "ADMIN", "payables": "ADMIN"})
+        self.assertNotIn("conceptsGranted", doc)
+
+    def test_a_role_the_app_already_has_is_used_and_an_earlier_binding_is_kept(self):
+        doc = self.add({"roles": [{"name": "Buyer", "concepts": {"Customer": ["read"]}}, {"name": "Treasurer",
+                        "concepts": {"Customer": ["read"]}}], "provides": {"roleBindings": {"payables": "Treasurer"}},
+                        "concepts": [concept("Customer")]})
+        self.assertEqual(doc["rolesBound"], {"buyer": "Buyer"})
+        self.assertEqual(self.written()["provides"]["roleBindings"], {"payables": "Treasurer", "buyer": "Buyer"})
+
+    def test_an_app_with_roles_gets_the_new_unruled_concepts_granted_and_nothing_else(self):
+        roles = [{"name": "Buyer", "concepts": {"Customer": ["read"]}}, {"name": "Guest", "concepts": {"Customer": ["read"]}}]
+        doc = self.add({"roles": roles, "concepts": [concept("Customer")]})
+        everything = ["read", "create", "update", "delete"]
+        new = ["contacts::Organization", "contacts::Address"]
+        self.assertEqual(self.written()["roles"], [
+            {"name": "Buyer", "concepts": {"Customer": ["read"], new[0]: ["read"], new[1]: ["read"]}},
+            {"name": "Guest", "concepts": {"Customer": ["read"]}},
+            {"name": "ADMIN", "concepts": {name: everything for name in new}},
+        ])
+        self.assertEqual(doc["conceptsGranted"], {"ADMIN": new, "Buyer": new})
+
+    def test_grants_use_the_name_the_app_gave_the_part_and_skip_what_was_already_there(self):
+        app = {"packs": [{"$ref": "packs/contacts/pack.json", "as": "crm"}],
+               "roles": [{"name": "admin", "concepts": {"Customer": ["read"]}}], "concepts": [concept("Customer")]}
+        self.assertEqual(self.add(app)["conceptsGranted"], {"admin": ["crm::Organization", "crm::Address"]})
+        self.assertNotIn("conceptsGranted", self.add(app, locked_before=["contacts"]))
+
+    def test_a_required_role_is_declared_as_provided(self):
+        parts = {"comments": {"pack": "comments", "requires": {"roles": ["commenter"]}, "concepts": []}}
+        doc = self.add({"provides": {"roles": ["clerk"]}}, parts=parts)
+        self.assertEqual(self.written()["provides"]["roles"], ["clerk", "commenter"])
+        self.assertEqual(doc["rolesProvided"], ["commenter"])
+
+    def test_a_refused_part_takes_its_bindings_with_it(self):
+        doc = self.add({"concepts": []}, valid=False, lines=["no"])
+        self.assertEqual(doc["code"], "INVALID")
+        self.assertEqual(self.written(), {"concepts": []})
+        self.assertNotIn("rolesBound", doc)
+
+
 class EnrichTests(unittest.TestCase):
     def cli(self, catalog=None, rules=()):
         tmp = tempfile.TemporaryDirectory()
@@ -238,6 +330,29 @@ class CliDispatchTests(unittest.TestCase):
                 mock.patch.object(npdev_cli, "_run_pack_gradle_task_with_tamper_guard", return_value=0):
             self.assertEqual(npdev_cli.run_pack_add(args), 0)
         self.assertEqual(seen, ["needs", "add"])
+
+    def test_the_text_form_binds_the_roles_and_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            model = folder / "model.json"
+            model.write_text("{}", encoding="utf-8")
+
+            def gradle(task, path, args):
+                (folder / "packs").mkdir()
+                (folder / "packs" / "p.json").write_text(json.dumps(PARTS["purchasing"]), encoding="utf-8")
+                (folder / "npdev.lock").write_text(json.dumps({"packs": {"purchasing": {"sourcePath": "packs/p.json"}}}),
+                                                   encoding="utf-8")
+                return 0
+
+            out = io.StringIO()
+            args = argparse.Namespace(model=str(model), from_catalog="purchasing", json=False, allow_unsigned=False)
+            with mock.patch.object(manage, "add_needs"), mock.patch.object(npdev_cli, "_add_pack_from_catalog"), \
+                    mock.patch.object(npdev_cli, "_run_pack_gradle_task_with_tamper_guard", side_effect=gradle), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(npdev_cli.run_pack_add(args), 0)
+            self.assertEqual(json.loads(model.read_text(encoding="utf-8"))["provides"]["roleBindings"]["buyer"], "ADMIN")
+            self.assertIn("'buyer'", out.getvalue())
+            self.assertIn("provides.roleBindings", out.getvalue())
 
     def test_the_parser_knows_json_on_add_and_update(self):
         parser_source = (Path(__file__).resolve().parent.parent / "npdev_cli.py").read_text(encoding="utf-8")

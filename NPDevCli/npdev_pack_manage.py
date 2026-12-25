@@ -24,6 +24,9 @@ from pathlib import Path
 
 SCHEMA = "npdev-pack-change.v1"
 LOCK = "npdev.lock"
+# the token PackRoleBindingRewriter substitutes; an app that does not bind it is refused
+_ROLE_TOKEN = re.compile(r"""role\(\s*['"]([A-Za-z][A-Za-z0-9_]*)['"]\s*\)""")
+_PLATFORM_PACKS = {"identity", "workspace", "tracing"}  # platform-owned: super-user only by construction, never granted
 _OFFLINE = ("could not resolve host", "unable to access", "failed to connect", "network is unreachable", "timed out",
             "unknownhost", "name resolution", "could not read from remote", "connection refused", "could not reach",
             "no cached pack catalog")
@@ -153,6 +156,131 @@ def add_needs(cli, model_path: Path, pack: str, args: argparse.Namespace) -> lis
     return order
 
 
+def locked_packs(cli, model_path: Path) -> dict:
+    """{pack id: entry} of the app's npdev.lock ({} when there is none)."""
+    lock = Path(model_path).expanduser().resolve().parent / LOCK
+    return cli._read_lock_entries_from_text(lock.read_text(encoding="utf-8") if lock.is_file() else None)
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (dict, list)):
+        for child in value.values() if isinstance(value, dict) else value:
+            yield from _strings(child)
+
+
+def _part_names(model_path: Path, model: dict, entries: dict) -> dict:
+    """{pack id: the prefix its concepts carry in this app} for the parts the app renamed with `as`."""
+    names: dict = {}
+    for item in model.get("packs") or []:
+        if not isinstance(item, dict) or not item.get("as"):
+            continue
+        address, local = item.get("from"), item.get("$ref")
+        for pack_id, entry in entries.items():
+            if (address and address == entry.get("from")) or (
+                    local and (model_path.parent / str(local)).resolve()
+                    == (model_path.parent / str(entry.get("sourcePath") or "")).resolve()):
+                names[pack_id] = str(item["as"])
+    return names
+
+
+def bind_roles(cli, model_path: Path, known: set) -> dict:
+    """After a pack add, write into model.json what the app must say for its parts to compose: `provides.roleBindings` for
+    every role('x') a locked part names (the app's own role of that name, else ADMIN) and `provides.roles` for what a part
+    requires. `known` = the pack ids locked before the add. Returns what was written ({} = nothing).
+
+    What anyone could read before does not change: an app with no roles[] never gets one (that would switch default deny on
+    for its own concepts), and in an app with roles only the NEW parts' concepts that have no access rule are granted."""
+    model_path = Path(model_path).expanduser().resolve()
+    entries = locked_packs(cli, model_path)
+    parts: dict = {}
+    for pack_id, entry in entries.items():
+        source = cli._resolve_pack_source_path(model_path, str(entry.get("sourcePath") or ""), str(entry.get("from") or ""))
+        if source.is_file():
+            parts[pack_id] = cli.read_json(source)
+    if not parts:
+        return {}
+
+    model = cli.read_json(model_path)
+    try:
+        composed = cli.resolve_split_model(model_path)  # roles may be declared in a fragment
+    except cli.CliError:
+        composed = model
+    spelled = {str(r["name"]).lower(): str(r["name"]) for r in composed.get("roles") or []
+               if isinstance(r, dict) and r.get("name")}
+    admin = spelled.get("admin", "ADMIN")
+    provides = model.get("provides") or {}
+    bindings = dict(provides.get("roleBindings") or {})
+    tokens = {pack_id: {t for text in _strings(doc) for t in _ROLE_TOKEN.findall(text)} for pack_id, doc in parts.items()}
+    bound = {t: spelled.get(t.lower(), admin) for t in sorted(set().union(*tokens.values())) if not bindings.get(t)}
+    declared = [str(r) for r in provides.get("roles") or []]
+    required = [str(r) for doc in parts.values() for r in (doc.get("requires") or {}).get("roles") or []]
+    provided = [r for r in dict.fromkeys(required) if r not in declared]
+    result: dict = {}
+    if bound or provided:
+        provides = model.setdefault("provides", {})
+        if bound:
+            provides["roleBindings"] = {**bindings, **bound}
+            result["rolesBound"] = bound
+        if provided:
+            provides["roles"] = [*declared, *provided]
+            result["rolesProvided"] = provided
+
+    granted = _grant_new_concepts(model_path, model, entries, parts, set(known), spelled, {**bindings, **bound}, tokens)
+    if granted:
+        result["conceptsGranted"] = granted
+    if result:
+        model_path.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return result
+
+
+def _grant_new_concepts(model_path, model, entries, parts, known, spelled, bindings, tokens) -> dict:
+    """In an app that declares roles, a concept with no access rule and no grant is refused (default deny). Give the new
+    ones to the administrator, and `read` to the app's roles that the new parts were bound to. {role: [concepts]}."""
+    roles = model.get("roles", [])
+    if not spelled or not isinstance(roles, list):
+        return {}
+    named = {str(concept).lower() for role in roles if isinstance(role, dict) for concept in role.get("concepts") or {}}
+    prefixes = _part_names(model_path, model, entries)
+    new = [pack_id for pack_id in parts if pack_id not in known and pack_id not in _PLATFORM_PACKS]
+    concepts = []
+    for pack_id in new:
+        for concept in parts[pack_id].get("concepts") or []:
+            name = f"{prefixes.get(pack_id, pack_id)}::{concept.get('name')}"
+            ruled = any((concept.get("access") or {}).get(key) for key in ("read", "write", "delete"))
+            if not (concept.get("system") or ruled or name.lower() in named):
+                concepts.append(name)
+    if not concepts:
+        return {}
+    admin = spelled.get("admin", "ADMIN")
+    readers = {bindings[t] for pack_id in new for t in tokens[pack_id] if bindings.get(t)}
+    grants = [(admin, ["read", "create", "update", "delete"])]
+    grants += [(spelled[r.lower()], ["read"]) for r in sorted(readers) if r.lower() in spelled and r.lower() != "admin"]
+    granted: dict = {}
+    for name, operations in grants:
+        role = next((r for r in roles if isinstance(r, dict) and str(r.get("name", "")).lower() == name.lower()), None)
+        if role is None:
+            if name.lower() in spelled:
+                continue  # declared in a fragment: a second entry would be a duplicate role
+            role = {"name": name}
+            model.setdefault("roles", roles).append(role)
+        role.setdefault("concepts", {}).update({concept: list(operations) for concept in concepts})
+        granted[name] = list(concepts)
+    return granted
+
+
+def describe_binding(written: dict) -> list:
+    """What `bind_roles` wrote, one plain line each."""
+    lines = [f"the part names the role '{token}': it is now {role} (to give it to other people, change "
+             f"provides.roleBindings in model.json)" for token, role in (written.get("rolesBound") or {}).items()]
+    lines += [f"provides.roles in model.json now names '{role}', which the part requires"
+              for role in written.get("rolesProvided") or []]
+    lines += [f"{role} now has access to: {', '.join(concepts)} (see roles[] in model.json)"
+              for role, concepts in (written.get("conceptsGranted") or {}).items()]
+    return lines
+
+
 def change(cli, action: str, args: argparse.Namespace) -> dict:
     """Run `pack add` (action "add") or `pack update` ("update") for the Manager. Returns the document `main` prints."""
     model = Path(args.model).expanduser().resolve()
@@ -167,11 +295,15 @@ def change(cli, action: str, args: argparse.Namespace) -> dict:
     runner = cli.run_pack_add if action == "add" else cli.run_pack_update
     args = argparse.Namespace(**{**vars(args), "managed": True})  # the runner must not come back here
     also_added: list[str] = []
+    bound: dict = {}
     try:
+        known = set(locked_packs(cli, model))
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             if action == "add" and pack:
                 also_added = add_needs(cli, model, pack, args)
             code = runner(args)
+        if code == 0 and action == "add" and pack:
+            bound = bind_roles(cli, model, known)
     except (cli.CliError, OSError, ValueError, SystemExit) as exc:
         _restore(snapshot)
         doc["code"], doc["message"] = _classify(str(exc))
@@ -193,6 +325,7 @@ def change(cli, action: str, args: argparse.Namespace) -> dict:
                message="Done.", validated=valid is True)
     if also_added:
         doc["alsoAdded"] = also_added
+    doc.update(bound)
     if err.getvalue().strip():
         doc["warnings"] = [_first_line(err.getvalue())]
     return doc

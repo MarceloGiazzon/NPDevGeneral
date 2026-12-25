@@ -61,10 +61,11 @@ A step that changes a row by `id` and `set` (`updateConcept`) runs completely: f
 access rules, and the new row is there to check.
 
 A step that saves a whole object (`createConcept`, or `updateConcept` with `input`) is checked for required fields
-(on create) and access rules, and the row is then handed to `persistence.save`, which this mode does not have. Add
-`"stubs": { "persistence.save": {} }` and check the result, not the stored rows. Such a step does not check the
-concept's invariants by itself, here or in the application: name them in an `invariantCheck` step before it, as
-`SubmitExpense` does in the example model.
+(on create), invariants, unique values and access rules, as a REST create or update is, and the row is then handed to
+`persistence.save`, which this mode does not have. Add `"stubs": { "persistence.save": {} }` and check the result, not
+the stored rows. A broken invariant ends the flow with `$.status` `INVARIANT_FAILED` and `$.failureMessage`
+`Invariant check failed at step: <step name>`. The example model also names its invariant in an `invariantCheck` step
+before the save, which gives the refusal a step name of its own.
 
 An `emitEvent` step fails in this mode (`$.status` is `EVENT_PERSIST_FAILED`), because there is no event store. An
 `awaitEvent` step ends the test with `WAITING_EVENT`. Test what comes after either of them on a running application.

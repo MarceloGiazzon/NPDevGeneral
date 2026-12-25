@@ -90,8 +90,9 @@ def immutable_problem(cli, pack_dir: Path, checkout: Path, pack: dict) -> str | 
         return None
     if not isinstance(existing, dict) or existing.get("version") != pack.get("version"):
         return None
-    mine = cli._pack_content_digest({"pack.json": (pack_dir / "pack.json").read_bytes()})  # noqa: SLF001 -- the writer's own rule
-    if cli._pack_content_digest_of_dir(published.parent) == mine:  # noqa: SLF001
+    content = (pack_dir / "pack.json").read_bytes().replace(b"\r\n", b"\n")  # the writer's own rule: LF
+    mine = cli._pack_content_digest({"pack.json": content})  # noqa: SLF001
+    if cli._pack_content_digest_of_dir(published.parent, committed=True) == mine:  # noqa: SLF001
         return None
     return (f"Version {pack.get('version')} of this part is already in the catalog with different content. A published version "
             f"cannot change: raise \"version\" and try again.")

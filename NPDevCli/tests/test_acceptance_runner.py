@@ -7,6 +7,7 @@ quality-gate scripts -- mirrors test_dsl_v2_migration.py's own style. Run with:
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -342,6 +343,63 @@ class RunAcceptanceSummaryTest(unittest.TestCase):
             npdev_cli.run_acceptance(args)
 
 
+class NothingCheckedIsNotAPassTest(unittest.TestCase):
+    """A run or a scenario that asserted nothing must never be reported as passing."""
+
+    PROCEDURE = {"approved": True, "when": {"procedure": "P"}, "then": [{"path": "$.ok", "equals": True}]}
+
+    def _run_over_http(self, directory: str) -> dict:
+        args = RunAcceptanceSummaryTest._acceptance_args(directory, base_url="http://127.0.0.1:8103")
+        return npdev_cli.run_acceptance(args)
+
+    def test_a_directory_with_no_scenarios_is_not_ok(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            report = self._run_over_http(tmp)
+        self.assertFalse(report["ok"])
+        self.assertIn("no *.scenario.json", report["error"])
+
+    def test_a_directory_where_every_scenario_is_skipped_is_not_ok(self):
+        import json as _json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "01.scenario.json").write_text(_json.dumps(self.PROCEDURE), encoding="utf-8")
+            report = self._run_over_http(tmp)
+        self.assertFalse(report["ok"])
+        self.assertEqual(1, report["summary"]["skipped"])
+        self.assertIn("skipped", report["error"])
+
+    def test_a_mistyped_scenarios_directory_is_refused_before_anything_runs(self):
+        with patch("npdev_cli.run_app") as mock_run_app, self.assertRaises(npdev_cli.CliError) as ctx:
+            npdev_cli.run_acceptance(RunAcceptanceSummaryTest._acceptance_args("no-such-scenarios-directory"))
+        mock_run_app.assert_not_called()
+        self.assertIn("no-such-scenarios-directory", str(ctx.exception))
+
+    @patch("urllib.request.urlopen")
+    def test_a_scenario_without_then_is_an_error_and_sends_nothing(self, mock_urlopen):
+        for then in ({}, {"then": []}):
+            scenario = {"approved": True, "when": {"method": "POST", "path": "/x"}, **then}
+            result = _run_one_scenario("http://127.0.0.1:1", scenario, "x.scenario.json")
+            self.assertEqual("ERROR", result["outcome"], then)
+            self.assertIn("'then'", result["error"])
+        mock_urlopen.assert_not_called()
+
+    def test_app_level_test_reports_an_in_process_only_folder_as_not_measured(self):
+        import json as _json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "acceptance").mkdir()
+            (Path(tmp) / "acceptance" / "01.scenario.json").write_text(_json.dumps(self.PROCEDURE), encoding="utf-8")
+            layer = npdev_cli._acceptance_layer(
+                {"appDir": tmp, "apiKey": "k", "probeBaseUrl": "http://127.0.0.1:1"})
+        self.assertEqual("empty", layer["status"])
+        self.assertIsNone(layer["green"])
+        self.assertIn("--in-process", layer["detail"])
+
+
 class ResolveAcceptanceApiKeyTest(unittest.TestCase):
     """OPS-4: an explicit --api-key wins; otherwise the boot phase's secrets/api-key.env."""
 
@@ -495,6 +553,36 @@ class InProcessAcceptanceTest(unittest.TestCase):
     def test_model_is_required(self):
         with self.assertRaises(npdev_cli.CliError):
             self._run(args_overrides={"model": None})
+
+    def test_a_scenario_without_then_does_not_pass_in_process(self):
+        observed = {"scenarios": [{"file": "04-flow.scenario.json", "observed": {"ok": True}}]}
+        report, _ = self._run(observed)
+        flow = next(s for s in report["scenarios"] if s["file"] == "04-flow.scenario.json")
+        self.assertEqual("ERROR", flow["outcome"])
+        self.assertIn("'then'", flow["error"])
+
+    def test_a_child_that_writes_non_utf8_bytes_keeps_its_error_text(self):
+        # Gradle on a Portuguese Windows writes its messages in the console code page; with text=True the reader thread
+        # died on such a byte and the whole error text was lost. A real child process, so the decoding is real.
+        real_run = subprocess.run
+        child = "import sys; sys.stderr.buffer.write(b'Execu\\xe7\\xe3o \\x81 falhou'); sys.exit(1)"
+
+        def run_child(command, **kwargs):
+            return real_run([sys.executable, "-c", child], **{**kwargs, "cwd": None})
+
+        import argparse
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            model = tmp_path / "model.json"
+            model.write_text("{}", encoding="utf-8")
+            args = argparse.Namespace(model=str(model), scenarios=tmp, in_process=True)
+            with patch("npdev_cli._ai_build_root", return_value=tmp_path / "Build"), \
+                 patch("npdev_cli.subprocess.run", side_effect=run_child):
+                report = npdev_cli.run_acceptance(args)
+        self.assertFalse(report["ok"])
+        self.assertIn("falhou", report["boot"]["error"])
 
     def test_http_runner_skips_a_procedure_scenario_instead_of_raising_keyerror(self):
         result = _run_one_scenario("http://127.0.0.1:1", {"approved": True, "when": {"procedure": "P"}}, "x.scenario.json")

@@ -10,6 +10,7 @@ import com.npdev.dsl.v1.expr.ComputedExpression;
 import com.npdev.kernel.i18n.RuleRefusalText;
 import com.npdev.kernel.ports.ConceptStore;
 import com.npdev.kernel.ports.InvariantEngine;
+import com.npdev.runtime.support.crud.valuecoercion.ValueCoercionSupport;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -121,8 +122,8 @@ public final class CelInvariantEngine implements InvariantEngine {
          * runtime): unique, compound unique and scope.exists all ask {@link ConceptStore#existsUnique}
          * scoped to {@code tenantId} -- the flow's own {@code state.tenantId}, never an ambient context a
          * resumed or background step may not have. scope.exists is that probe with no excluded row, so
-         * it matches text case-insensitively like unique does. There is no conflict lookup for flows
-         * yet, so a conflicts()/overlapsProvider() rule in a flow check is INVARIANT_UNCHECKABLE.
+         * it matches text case-insensitively like unique does. conflicts()/overlapsProvider() needs the
+         * checked concept: without one (this overload) such a rule is INVARIANT_UNCHECKABLE.
          */
         public static Lookups fromConceptStore(ConceptStore conceptStore, String tenantId) {
             Objects.requireNonNull(conceptStore, "conceptStore");
@@ -137,6 +138,32 @@ public final class CelInvariantEngine implements InvariantEngine {
                     (conceptName, fieldPath, expectedValue, state, payload) -> expectedValue != null
                             && conceptStore.existsUnique(tenantId, conceptName, List.of(fieldPath), List.of(expectedValue), null)
             );
+        }
+
+        /**
+         * {@link #fromConceptStore(ConceptStore, String)} for a check of {@code conceptName}'s rows: conflicts() and
+         * overlapsProvider() read that concept's live rows of the tenant, the overlap judged as the REST create judges
+         * it (REG-397: a flow write is held to every invariant of its concept, this one included).
+         */
+        public static Lookups fromConceptStore(ConceptStore conceptStore, String tenantId, String conceptName) {
+            Lookups lookups = fromConceptStore(conceptStore, tenantId);
+            ConflictChecker conflict = (resourceField, resourceId, startsAtField, startsAt, durationField,
+                    durationMinutes, excludeId, payload) -> {
+                java.time.OffsetDateTime start = ValueCoercionSupport.toOffsetDateTime(startsAt);
+                Integer minutes = ValueCoercionSupport.toInteger(durationMinutes);
+                if (resourceId == null || start == null || minutes == null || minutes <= 0) {
+                    return false;
+                }
+                String self = excludeId == null || String.valueOf(excludeId).isBlank()
+                        ? payloadId(payload) : String.valueOf(excludeId);
+                java.time.OffsetDateTime end = start.plusMinutes(minutes);
+                return conceptStore.findAll(tenantId, conceptName).stream().anyMatch(row ->
+                        !row.id().equalsIgnoreCase(self == null ? "" : self)
+                                && ValueCoercionSupport.referenceValuesEqual(row.data().get(resourceField), resourceId)
+                                && CrudReferenceLookupSupport.overlaps(
+                                        start, end, row.data().get(startsAtField), row.data().get(durationField)));
+            };
+            return new Lookups(lookups.unique(), lookups.compoundUnique(), conflict, lookups.scope());
         }
 
         /** The row being checked, so an update does not collide with itself; null for a create. */

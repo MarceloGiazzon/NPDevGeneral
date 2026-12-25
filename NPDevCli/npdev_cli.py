@@ -8439,6 +8439,9 @@ def _eval_assertion(root: object, assertion: dict) -> dict:
     return {"path": path, "operator": op, "expected": expected, "actual": actual, "passed": passed}
 
 
+_EMPTY_THEN_ERROR = "'then' is empty: nothing would be checked, so this scenario cannot pass"
+
+
 def _run_one_scenario(base_url: str, scenario: dict, filename: str, api_key: str = "") -> dict:
     import urllib.error
     import urllib.request
@@ -8454,6 +8457,9 @@ def _run_one_scenario(base_url: str, scenario: dict, filename: str, api_key: str
     if "path" not in (scenario.get("when") or {}):
         result["outcome"] = "SKIPPED"
         result["error"] = "in-process scenario -- run with --in-process"
+        return result
+    if not scenario.get("then"):
+        result["error"] = _EMPTY_THEN_ERROR  # before seeding: a scenario that cannot be judged writes nothing
         return result
 
     for given in scenario.get("given", []):
@@ -8552,6 +8558,9 @@ def run_acceptance(args: argparse.Namespace) -> dict:
     """
     if getattr(args, "in_process", False):
         return _run_acceptance_in_process(args)
+    scenarios_dir = Path(args.scenarios).expanduser().resolve()
+    if not scenarios_dir.is_dir():
+        raise CliError(f"acceptance run: scenarios directory not found: {scenarios_dir}")
     base_url = getattr(args, "base_url", None)
     if base_url:
         boot_result = {"ok": True, "baseUrl": base_url, "skipped": "boot skipped -- --base-url was supplied"}
@@ -8587,7 +8596,6 @@ def run_acceptance(args: argparse.Namespace) -> dict:
         # An explicit --api-key wins; otherwise read that SAME file (OPS-4: the old static
         # "dev-key" default could not be told apart from an explicit value, so it overrode it).
         api_key = _resolve_acceptance_api_key(getattr(args, "api_key", None), boot_result.get("apiKeyFile"))
-    scenarios_dir = Path(args.scenarios).expanduser().resolve()
     scenario_files = sorted(scenarios_dir.glob("*.scenario.json"))
     results = [
         _run_one_scenario(base_url, json.loads(sf.read_text(encoding="utf-8")), sf.name, api_key)
@@ -8603,13 +8611,14 @@ def run_acceptance(args: argparse.Namespace) -> dict:
 
 def _acceptance_verdict(results: list[dict], boot_ok: bool) -> dict:
     """ok/scenarios/summary for a list of per-scenario results. SKIPPED scenarios (the other
-    execution mode's) are counted under 'skipped' and, like unapproved ones, never affect pass/fail."""
+    execution mode's) are counted under 'skipped' and, like unapproved ones, never affect pass/fail --
+    but a run in which NO scenario ran checked nothing and is not ok."""
     ran = [r for r in results if r["outcome"] != "SKIPPED"]
     approved = [r for r in ran if r["approved"]]
     passed = sum(1 for r in approved if r["outcome"] == "PASS")
     failed = len(approved) - passed
-    return {
-        "ok": failed == 0 and boot_ok,
+    verdict = {
+        "ok": bool(ran) and failed == 0 and boot_ok,
         "scenarios": results,
         "summary": {
             "total": len(results), "approvedTotal": len(approved),
@@ -8617,6 +8626,10 @@ def _acceptance_verdict(results: list[dict], boot_ok: bool) -> dict:
             "skipped": len(results) - len(ran),
         },
     }
+    if not ran:
+        verdict["error"] = (f"no scenario ran: all {len(results)} were skipped (each one's 'error' says why)"
+                            if results else "no scenario ran: the directory has no *.scenario.json file")
+    return verdict
 
 
 def _run_acceptance_in_process(args: argparse.Namespace) -> dict:
@@ -8652,7 +8665,7 @@ def _run_acceptance_in_process(args: argparse.Namespace) -> dict:
     ]
     if os.name == "nt" and wrapper.suffix.lower() == ".bat":
         command = ["cmd.exe", "/c"] + command
-    completed = subprocess.run(command, cwd=core_root, capture_output=True, text=True)
+    completed = _run_captured(command, cwd=core_root)  # never text=True: Gradle writes in the console code page
     boot = {"ok": completed.returncode == 0 and out_file.is_file(), "skipped": "in-process",
             "observedFile": str(out_file)}
     if not boot["ok"]:
@@ -8680,6 +8693,8 @@ def _run_acceptance_in_process(args: argparse.Namespace) -> dict:
             result["error"] = row["skipped"]
         elif "error" in row:
             result["error"] = row["error"]
+        elif not scenario.get("then"):
+            result["error"] = _EMPTY_THEN_ERROR
         else:
             all_passed = True
             try:
@@ -9206,6 +9221,12 @@ def _acceptance_layer(app_record: dict) -> dict:
         api_key=api_key,
         model=None, config=None, output=None, port=None, timeout=None,
     ))
+    summary = report.get("summary") or {}
+    if summary.get("total") and summary.get("total") == summary.get("skipped"):
+        layer.update(status="empty", green=None, detail=(
+            f"all {summary['total']} scenario(s) are in-process (when.flow / when.procedure); run them with "
+            "`npdev acceptance run --in-process`"))
+        return layer
     layer["report"] = report
     layer["green"] = bool(report.get("ok"))
     layer["status"] = "green" if layer["green"] else "red"
@@ -10401,17 +10422,21 @@ def _pack_content_digest(file_bytes_by_relpath: dict) -> str:
     return f"sha256:{digest.hexdigest()}"
 
 
-def _pack_content_digest_of_dir(root: Path) -> str:
+def _pack_content_digest_of_dir(root: Path, *, committed: bool = False) -> str:
     """`_pack_content_digest` read from an existing directory tree, skipping any `.git` subtree --
     matches `PackCache.copyTree`/`sha256OfTree`'s own exclusion so a digest computed over a
-    catalog-repo working-copy directory is comparable to one computed over a freshly-fetched tree."""
+    catalog-repo working-copy directory is comparable to one computed over a freshly-fetched tree.
+
+    `committed=True` for a catalog's working copy: a fetch takes the committed bytes (line-ending
+    conversion off), while the working copy of Git for Windows may hold the same text with CRLF."""
     files: dict = {}
     for path in root.rglob("*"):
         if not path.is_file():
             continue
         if ".git" in path.relative_to(root).parts:
             continue
-        files[path.relative_to(root).as_posix()] = path.read_bytes()
+        data = path.read_bytes()
+        files[path.relative_to(root).as_posix()] = data.replace(b"\r\n", b"\n") if committed else data
     return _pack_content_digest(files)
 
 
@@ -10785,7 +10810,8 @@ def _push_pack_to_catalog(new_pack_path: Path, args: argparse.Namespace) -> dict
     if not pack_id or not version:
         raise CliError(f"{new_pack_path} has no 'pack'/'version' -- cannot publish it to the catalog")
 
-    new_pack_bytes = Path(new_pack_path).read_bytes()
+    # written with LF so that what is committed, fetched and signed is the same bytes on every system
+    new_pack_bytes = Path(new_pack_path).read_bytes().replace(b"\r\n", b"\n")
     target_dir = catalog_repo / "packs" / pack_id
     target_file = target_dir / "pack.json"
     new_digest = _pack_content_digest({"pack.json": new_pack_bytes})
@@ -10793,7 +10819,7 @@ def _push_pack_to_catalog(new_pack_path: Path, args: argparse.Namespace) -> dict
     if target_file.is_file():
         existing = read_json(target_file)
         existing_version = existing.get("version")
-        existing_digest = _pack_content_digest_of_dir(target_dir)
+        existing_digest = _pack_content_digest_of_dir(target_dir, committed=True)
         if existing_version == version:
             if existing_digest == new_digest:
                 return {
@@ -10844,7 +10870,7 @@ def _push_pack_to_catalog(new_pack_path: Path, args: argparse.Namespace) -> dict
     signature_result = None
     sign_with = getattr(args, "sign_with", None)
     if sign_with:
-        signing_digest = _pack_content_digest_of_dir(target_dir)
+        signing_digest = _pack_content_digest_of_dir(target_dir, committed=True)
         key_record = _load_pack_signing_key(Path(sign_with).expanduser().resolve())
         signature_bytes = ed25519_sign(
             signing_digest.encode("utf-8"),
@@ -12290,13 +12316,20 @@ def run_pack_add(args: argparse.Namespace) -> int:
 
         return npdev_pack_manage.main(sys.modules[__name__], "add", args)
     from_catalog = getattr(args, "from_catalog", None)
+    known = None  # set = this call adds a catalog part and owes what `npdev_pack_manage.change` does for `--json`
     if from_catalog:
         if not getattr(args, "managed", False):  # `--json` already brought them (npdev_pack_manage.change)
             import npdev_pack_manage
 
+            known = set(npdev_pack_manage.locked_packs(sys.modules[__name__], Path(args.model)))
             npdev_pack_manage.add_needs(sys.modules[__name__], Path(args.model), from_catalog, args)
         _add_pack_from_catalog(Path(args.model), from_catalog, args)
-    return _run_pack_gradle_task_with_tamper_guard("packAdd", Path(args.model), args)
+    code = _run_pack_gradle_task_with_tamper_guard("packAdd", Path(args.model), args)
+    if code == 0 and known is not None:
+        written = npdev_pack_manage.bind_roles(sys.modules[__name__], Path(args.model), known)
+        for line in npdev_pack_manage.describe_binding(written):
+            print(line)
+    return code
 
 
 def run_pack_update(args: argparse.Namespace) -> int:
@@ -18982,12 +19015,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     acceptance_run.add_argument(
         "--in-process", action="store_true",
-        help="Run procedure-form scenarios (when.procedure, given[].concept rows, stubs{capability.operation}) "
-             "against the compiled --model in-process: in-memory store, the app's own ProcedureRunner, "
-             "stubbed capability answers -- no generate/build/boot (seconds). Seed rows bypass invariants and "
-             "permissions (like a DB fixture); the procedure's own writes are validated. HTTP scenarios "
-             "(when.path) are SKIPPED; flow scenarios (when.flow) report ERROR. Only --model and "
-             "--scenarios are needed.",
+        help="Run procedure- and flow-form scenarios (when.procedure / when.flow, given[].concept rows, "
+             "stubs{capability.operation}) against the compiled --model in-process: in-memory store, the app's own "
+             "ProcedureRunner, stubbed capability answers -- no generate/build/boot (seconds). Seed rows bypass "
+             "invariants and permissions (like a DB fixture); the procedure's own writes are validated. HTTP "
+             "scenarios (when.path) are SKIPPED. Only --model and --scenarios are needed.",
     )
     acceptance_run.add_argument("--model", required=False)
     acceptance_run.add_argument("--config", required=False)

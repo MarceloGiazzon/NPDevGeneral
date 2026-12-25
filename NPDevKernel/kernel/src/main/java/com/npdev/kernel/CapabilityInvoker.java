@@ -281,6 +281,18 @@ final class CapabilityInvoker {
     }
 
     /**
+     * True when this step's call will be answered from the idempotency cache, so it writes nothing: a replayed create
+     * must not be judged against the row its first run stored.
+     */
+    boolean answersFromCache(FlowStepDefinition step, String idempotencyKey, String tenantId) {
+        return idempotencyKey != null && !idempotencyKey.isBlank()
+                && idempotencyStore.find(
+                        normalizeTenantOrDefault(tenantId), step.getCapability(), step.getOperation(), idempotencyKey)
+                .map(IdempotencyRecord::success)
+                .orElse(false);
+    }
+
+    /**
      * FORM P3-T5c: a createConcept/updateConcept step names its own concept ({@code scope}); a flow with no concept of
      * its own (or another one) must still write THAT concept. The persistence dispatchers read the concept from the
      * flow state's {@code _npdevEntityName}, so it is pointed at the step's concept for the duration of the call.
@@ -1101,7 +1113,7 @@ CapabilityCall call = new CapabilityCall(
      * present (e.g. an unauthenticated trial boot). Mirrors the generated-CRUD currentTenantId().
      */
     /** The flow's authenticated actor, or null for an anonymous run (no real user to default to). */
-    private static String flowStateActorId(Map<String, Object> state) {
+    static String flowStateActorId(Map<String, Object> state) {
         Object actor = state == null ? null : state.get("actorId");
         String actorId = actor == null ? null : String.valueOf(actor).trim();
         if (actorId == null || actorId.isBlank()) {
@@ -1110,7 +1122,7 @@ CapabilityCall call = new CapabilityCall(
         return ExecutionContext.of(flowStateTenantId(state), actorId).hasActor() ? actorId : null;
     }
 
-    private static String flowStateTenantId(Map<String, Object> state) {
+    static String flowStateTenantId(Map<String, Object> state) {
         Object tenant = state == null ? null : state.get("tenantId");
         String tenantId = tenant == null ? null : String.valueOf(tenant).trim();
         return (tenantId == null || tenantId.isBlank()) ? "default" : tenantId;

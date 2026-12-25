@@ -181,9 +181,9 @@ def is_alive(state: dict) -> bool:
     if os.name == "nt":
         try:
             result = subprocess.run(
-                ["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True, timeout=5,
+                ["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True, errors="replace", timeout=5,
             )
-            return str(pid) in result.stdout
+            return str(pid) in (result.stdout or "")
         except OSError:
             return False
     try:

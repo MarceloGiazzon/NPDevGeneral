@@ -1209,8 +1209,8 @@ def _test_file_problems(scenario: Any) -> list[str]:
 def tool_test_model(arguments: dict[str, Any]) -> dict[str, Any]:
     """`npdev acceptance run --in-process`: the model's own tests, with no generated app and no boot.
 
-    The CLI's verdict counts only owner-approved tests, and is green when nothing ran. An author checking its
-    own work needs the other question answered -- did every test I wrote run and pass? -- so `ok` here says that.
+    The CLI's verdict is decided by owner-approved tests only. An author checking its own work needs the other
+    question answered -- did every test I wrote run and pass? -- so `ok` here says that.
     """
     model = arguments.get("model_path")
     scenarios = arguments.get("scenarios")

@@ -9,6 +9,7 @@ import com.npdev.dsl.v1.compiled.CompiledIndex;
 import com.npdev.dsl.v1.compiled.CompiledInvariant;
 import com.npdev.dsl.v1.compiled.CompiledLifecycle;
 import com.npdev.dsl.v1.compiled.CompiledModel;
+import com.npdev.dsl.v1.compiled.CompiledRollup;
 import com.npdev.dsl.v1.compiled.CompiledSchema;
 import com.npdev.dsl.v1.compiled.CompiledSequence;
 import com.npdev.dsl.v1.compiled.CompiledSettings;
@@ -760,6 +761,72 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
 
     private ConceptSemanticDecision takenUniqueValue(
             CompiledConcept concept, ConceptGatewayRequestContext request, RestoreLookup lookup) {
+        List<String> taken = firstTakenUniqueSet(concept, request, lookup::liveValuesExist);
+        if (taken.isEmpty()) {
+            return null;
+        }
+        String names = String.join(", ", taken);
+        return ConceptSemanticDecision.deny(
+                "CONCEPT_RESTORE_UNIQUE_CONFLICT",
+                "Cannot restore: another record already uses this value for " + names,
+                Map.of("field", names));
+    }
+
+    @Override
+    public List<String> takenUniqueFields(ConceptGatewayRequestContext request, UniqueLookup lookup) {
+        CompiledConcept concept = compiledConceptsByName.get(normalizeKey(request.conceptName()));
+        return concept == null ? List.of() : firstTakenUniqueSet(concept, request, lookup);
+    }
+
+    @Override
+    public Set<String> platformKeptFields(String conceptName) {
+        CompiledConcept concept = compiledConceptsByName.get(normalizeKey(conceptName));
+        if (concept == null) {
+            return Set.of();
+        }
+        Set<String> kept = new LinkedHashSet<>();
+        for (CompiledRollup rollup : concept.getRollups()) {
+            if (rollup != null && rollup.field() != null) {
+                kept.add(rollup.field());
+            }
+        }
+        return kept;
+    }
+
+    @Override
+    public Map<String, Object> completeStoredRow(String conceptName, Map<String, Object> row) {
+        ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
+        if (concept == null) {
+            return row;
+        }
+        Map<String, Object> data = new LinkedHashMap<>(row);
+        LifecycleDefinition lifecycle = concept.lifecycle();
+        if (lifecycle != null && hasText(lifecycle.statusField()) && hasText(lifecycle.initialState())
+                && isBlankValue(data.get(lifecycle.statusField()))) {
+            data.put(lifecycle.statusField(), lifecycle.initialState());
+        }
+        // A derived value may read another one, and the fields have no order here: repeat until nothing moves.
+        boolean changed = true;
+        for (int pass = 0; changed && pass <= concept.fields().size(); pass++) {
+            changed = false;
+            for (FieldDefinition field : concept.fields().values()) {
+                Object current = data.get(field.name());
+                Object next = isBlankValue(current) && field.defaultValue() != null ? field.defaultValue() : current;
+                if (hasText(field.derivedExpression())) {
+                    Object derived = evaluateValueExpression(field.derivedExpression(), data);
+                    next = derived != null ? derived : next;
+                }
+                if (next != null && !Objects.equals(current, next)) {
+                    data.put(field.name(), next);
+                    changed = true;
+                }
+            }
+        }
+        return data;
+    }
+
+    private List<String> firstTakenUniqueSet(
+            CompiledConcept concept, ConceptGatewayRequestContext request, UniqueLookup lookup) {
         List<List<String>> uniqueSets = new ArrayList<>();
         Map<String, String> declared = new LinkedHashMap<>();
         for (CompiledField field : concept.getFields()) {
@@ -790,14 +857,10 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 continue;
             }
             if (lookup.liveValuesExist(concept.getName(), fields, values, request.id())) {
-                String names = String.join(", ", fields);
-                return ConceptSemanticDecision.deny(
-                        "CONCEPT_RESTORE_UNIQUE_CONFLICT",
-                        "Cannot restore: another record already uses this value for " + names,
-                        Map.of("field", names));
+                return fields;
             }
         }
-        return null;
+        return List.of();
     }
 
     private static Object valueOf(Map<String, Object> data, String fieldName) {

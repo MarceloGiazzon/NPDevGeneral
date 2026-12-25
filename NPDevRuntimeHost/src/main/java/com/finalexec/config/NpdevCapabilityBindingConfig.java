@@ -109,7 +109,7 @@ public class NpdevCapabilityBindingConfig {
         // REG-283: flow checks look up in the flow's own tenant; before, a unique/scope rule passed unlooked.
         ReloadableInvariantEngine engine = new ReloadableInvariantEngine(
                 modelHolder.get(),
-                (tenantId, conceptName) -> CelInvariantEngine.Lookups.fromConceptStore(conceptStore, tenantId));
+                (tenantId, conceptName) -> CelInvariantEngine.Lookups.fromConceptStore(conceptStore, tenantId, conceptName));
         modelHolder.addReloadListener((before, after) -> engine.setModel(after));
         return engine;
     }

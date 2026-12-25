@@ -4,14 +4,17 @@ r"""FORM P7-T1: build the AI catalog -- L0 index lines and L1 cards -- from pack
     python scripts/pack-repo/build-ai-catalog.py [--workshop <root>] [--out <dir>] [--no-builtin] [--only <ids> | --only-file <json>]
 
 Without --only every pack the sources know is catalogued (the workshop alone holds ~190); for the public NPR pass the ids that
-are PUBLIC there, or its cards would point at packs that cannot be fetched.
+are PUBLIC there, or its cards would point at packs that cannot be fetched. An id may pin the public version (`id@1.0.1` in
+--only or in the --only-file array, or an --only-file object `{"id": "1.0.1"}`): without a pin the newest copy is taken, even
+when that copy is not public.
 
 Sources (JSON only, never markdown):
   * the built-in packs `NPDevContract/packs/<id>/pack.json` (trust `verified`: each was accepted by a booted probe);
   * the PackWorkshop (`npdev pack workshop`): the highest version of every pack that has a verdict and was not rejected.
     Trust comes from the verdict: probed -> verified, reviewed/published -> certified, anything lower -> draft.
     A workshop pack replaces a built-in of the same id only when its version is higher.
-  * `NPDevContract/pack-catalog/pack-roadmap.json` supplies kind / area / need / requires for roadmap ids.
+  * `NPDevContract/pack-catalog/pack-roadmap.json` supplies kind / area / need for roadmap ids. `requires` is what the pack
+    itself declares in packs[]: the roadmap's list is a plan, and may name packs that do not exist in public.
 
 Output (the NPR layout), default `<Build root>/npr-catalog/catalog/`:
     l0.txt            one line per pack: id|kind|area|trust|need|requires:a,b     (<= 40 tokens a line, <= 8000 in all)
@@ -86,9 +89,9 @@ def need_of(doc: dict, road: dict | None) -> str:
     return first_sentence(meta.get("summary") or doc.get("description") or doc.get("pack", ""))
 
 
-def requires_of(doc: dict, road: dict | None) -> list[str]:
-    deps = [d["pack"] for d in doc.get("packs", []) if isinstance(d, dict) and "pack" in d]
-    return deps or list((road or {}).get("requires", []))
+def requires_of(doc: dict, road: dict | None = None) -> list[str]:
+    """The packs this pack declares. `road` is not consulted: its `requires` is a plan, not what composition pulls in."""
+    return [d["pack"] for d in doc.get("packs", []) if isinstance(d, dict) and "pack" in d]
 
 
 def kind_of(doc: dict, road: dict | None) -> str:
@@ -272,10 +275,11 @@ def first_review_note(doc: dict) -> str:
     return ""
 
 
-def load_workshop(root: Path, roadmap: dict[str, dict], skipped: list[dict]) -> list[dict]:
+def load_workshop(root: Path, roadmap: dict[str, dict], skipped: list[dict], pins: dict[str, str] | None = None) -> list[dict]:
     import npdev_pack_workshop as ws
     entries = []
-    seen = {(p, v): a for p, v, a in ws.list_workshop_packs(root)}
+    pins = pins or {}
+    seen = {(p, v): a for p, v, a in ws.list_workshop_packs(root) if pins.get(p, v) == v}
     newest: dict[str, tuple[str, str]] = {}
     for (pack, version), area in seen.items():
         if pack not in newest or ws._semver(version) > ws._semver(newest[pack][0]):
@@ -301,24 +305,48 @@ def load_workshop(root: Path, roadmap: dict[str, dict], skipped: list[dict]) -> 
     return entries
 
 
-def build(workshop: Path | None, include_builtin: bool, only: set[str] | None = None) -> tuple[list[dict], list[dict], list[str]]:
+def parse_only(items) -> dict[str, str | None]:
+    """{id: pinned version or None} from `id` / `id@version` strings, or from an {id: version} object. ValueError when it is
+    neither."""
+    if isinstance(items, dict):
+        pairs = list(items.items())
+        if not all(isinstance(version, str) and semver(version) for _, version in pairs):
+            raise ValueError("every value of the object must be a version such as \"1.0.1\"")
+        return dict(pairs)
+    if not isinstance(items, (list, tuple)) or not all(isinstance(i, str) for i in items):
+        raise ValueError("expected a JSON array of pack ids (id or id@version) or an object {id: version}")
+    parsed: dict[str, str | None] = {}
+    for item in items:
+        pack_id, at, version = item.partition("@")
+        if at and not semver(version):
+            raise ValueError(f"'{item}' does not name a version after '@'")
+        parsed[pack_id] = version or parsed.get(pack_id)
+    return parsed
+
+
+def build(workshop: Path | None, include_builtin: bool,
+          only: set[str] | dict[str, str | None] | None = None) -> tuple[list[dict], list[dict], list[str]]:
     """(entries, skipped, problems). Entries are sorted by area then id; problems are budget/schema failures.
     `only` keeps just those pack ids (a catalog for the packs that are PUBLIC: a card's `use` line points at the NPR, so a
-    card for a pack that is not there yet is a dead link); an id with no entry is reported in `skipped`, never silently."""
+    card for a pack that is not there yet is a dead link); given as {id: version} it also keeps each id at that version.
+    An id with no entry is reported in `skipped`, never silently."""
+    pins = {pack_id: version for pack_id, version in only.items() if version} if isinstance(only, dict) else {}
     road_path = REPO / "NPDevContract" / "pack-catalog" / "pack-roadmap.json"
     roadmap = {p["id"]: p for p in read_json(road_path).get("packs", []) if isinstance(p, dict) and "id" in p} if road_path.is_file() else {}
     skipped: list[dict] = []
     chosen: dict[str, dict] = {}
     for entry in (load_builtin(roadmap) if include_builtin else []):
-        chosen[entry["id"]] = entry
+        if pins.get(entry["id"], entry["version"]) == entry["version"]:
+            chosen[entry["id"]] = entry
     if workshop is not None and (workshop / "packs").is_dir():
-        for entry in load_workshop(workshop, roadmap, skipped):
+        for entry in load_workshop(workshop, roadmap, skipped, pins):
             known = chosen.get(entry["id"])
             if known is None or semver(entry["version"]) > semver(known["version"]):
                 chosen[entry["id"]] = entry
     if only is not None:
-        for missing in sorted(only - set(chosen)):
-            skipped.append({"id": missing, "version": "-", "why": "named by --only but has no catalog entry"})
+        for missing in sorted(set(only) - set(chosen)):
+            at = f" at version {pins[missing]}" if missing in pins else ""
+            skipped.append({"id": missing, "version": "-", "why": f"named by --only but has no catalog entry{at}"})
         chosen = {pack_id: entry for pack_id, entry in chosen.items() if pack_id in only}
     import npdev_jsonschema
     schema = read_json(REPO / "NPDevContract" / "schemas" / "ai-catalog" / "card.schema.json")
@@ -390,18 +418,22 @@ def main(argv=None) -> int:
     ap.add_argument("--no-builtin", action="store_true", help="workshop packs only")
     ap.add_argument("--out", default=None, help="output folder (default: <Build root>/npr-catalog)")
     ap.add_argument("--only", action="append", default=None, metavar="IDS",
-                    help="keep only these pack ids (comma separated, repeatable): the packs that are public in the NPR")
-    ap.add_argument("--only-file", default=None, metavar="JSON", help="like --only, ids read from a JSON array of strings")
+                    help="keep only these pack ids (id or id@version, comma separated, repeatable): the packs that are "
+                         "public in the NPR")
+    ap.add_argument("--only-file", default=None, metavar="JSON",
+                    help="like --only: a JSON array of the same strings, or an object {id: version}")
     args = ap.parse_args(argv)
     only = None
     if args.only is not None or args.only_file:
-        only = {i.strip() for chunk in (args.only or []) for i in chunk.split(",") if i.strip()}
-        if args.only_file:
-            listed = read_json(Path(args.only_file))
-            if not isinstance(listed, list) or not all(isinstance(i, str) for i in listed):
-                print(f"--only-file {args.only_file}: expected a JSON array of pack ids", file=sys.stderr)
-                return 2
-            only |= set(listed)
+        try:
+            only = parse_only([i.strip() for chunk in (args.only or []) for i in chunk.split(",") if i.strip()])
+            if args.only_file:
+                for pack_id, version in parse_only(read_json(Path(args.only_file))).items():
+                    only[pack_id] = version or only.get(pack_id)
+        except ValueError as exc:
+            source = f"--only-file {args.only_file}" if args.only_file else "--only"
+            print(f"{source}: {exc}", file=sys.stderr)
+            return 2
     from npdev_ai_common import build_root
     from npdev_definitions import definition_dir
     out = Path(args.out) if args.out else build_root() / "npr-catalog"

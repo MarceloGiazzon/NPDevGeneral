@@ -147,6 +147,13 @@ public final class IdentityRowGuardConceptGateway implements ConceptGateway {
         delegate.authorizeFlowInsert(conceptName, data, context);
     }
 
+    /** Writes nothing; {@link #authorizeFlowWrite} has already refused an identity row. */
+    @Override
+    public Optional<com.npdev.kernel.concepts.FlowWritePreview> previewFlowWrite(
+            String conceptName, Map<String, Object> data, boolean update, String tenantId, ExecutionContext actor) {
+        return delegate.previewFlowWrite(conceptName, data, update, tenantId, actor);
+    }
+
     @Override
     public void delete(ConceptReadRequest request, ExecutionContext context) {
         refuseWrite(request.conceptName(), context);

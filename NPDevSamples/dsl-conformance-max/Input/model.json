@@ -5689,6 +5689,89 @@
       ]
     },
     {
+      "name": "ListOrderableEntriesProcedure",
+      "description": "Rows for the order line desk: the catalogue entries that can be ordered today. A panel data source whose rows come from a flow (panelDataSource.procedure) instead of from one concept.",
+      "expose": "ui",
+      "steps": [
+        {
+          "name": "find-active-entries",
+          "type": "runQuery",
+          "query": "ActiveCatalogEntries",
+          "output": "$orderable"
+        },
+        {
+          "name": "return-orderable",
+          "type": "return",
+          "value": "$orderable"
+        }
+      ]
+    },
+    {
+      "name": "OpenTransferForWaitingOrder",
+      "description": "Opens a draft stock transfer for an order that cannot be picked from stock, and marks that order as waiting. It writes two aggregates on purpose, so it has to say why.",
+      "crossAggregateReason": "An order may only say it is waiting for stock when the transfer that will supply it exists, so both records are written by the same run instead of by two flows linked by an event.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "orderId"
+        ],
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "steps": [
+        {
+          "name": "describe-transfer",
+          "type": "map",
+          "select": {
+            "reference": "$input.orderId",
+            "status": "Draft"
+          },
+          "output": "$transferDraft"
+        },
+        {
+          "name": "open-transfer",
+          "type": "createConcept",
+          "scope": "StockTransfer",
+          "input": "$transferDraft",
+          "output": "$transfer"
+        },
+        {
+          "name": "mark-order-waiting",
+          "type": "updateConcept",
+          "scope": "WidgetOrder",
+          "id": "$input.orderId",
+          "set": {
+            "status": "awaiting-stock"
+          },
+          "output": "$waitingOrder"
+        },
+        {
+          "name": "return-transfer",
+          "type": "return",
+          "value": "$transfer"
+        }
+      ]
+    },
+    {
+      "name": "PlanShipmentCalendar",
+      "description": "Writes ten weeks of planned shipments for two warehouses, so the shipping desk chart has something to show. The hash-pinned Java class PlanShipmentCalendarFlow runs instead of the steps below, because a loop over weeks and warehouses reads better in Java than in flow steps. Run it through /generated/procedures/PlanShipmentCalendar. Running it again writes the same rows again, never new ones.",
+      "steps": [
+        {
+          "name": "placeholder",
+          "type": "return",
+          "value": "$input"
+        }
+      ],
+      "metadata": {
+        "untrustedExtensionEntrypoint": "trusted-source/flow/PlanShipmentCalendarFlow.java",
+        "affectedConcepts": "WidgetShipmentEvent"
+      }
+    },
+    {
       "name": "AuditWidgetOrderProcedure",
       "description": "Coverage for aggregate.onCommit + the patchConcept procedure step (Move 4, docs/MOVE4_CROSS_RECORD_WRITE_PLAN.md). Runs after WidgetOrder commits (input is the freshly reloaded tree) and patches a SIBLING record -- WidgetOrderAudit, outside the aggregate's own tree -- with the order's current lineCount/status, preserving every other field on that audit row. set values resolve like every other *Ref field: a literal by default, a leading '$' resolves against procedure state.",
       "expose": "ui",
@@ -6061,6 +6144,28 @@
                 "query": "ShippedUnitsByWarehouseMonth",
                 "x": "warehouseId",
                 "y": "totalUnits"
+              }
+            ]
+          },
+          {
+            "name": "ShippingDeskGuide",
+            "regions": {
+              "right": {
+                "enabled": true,
+                "collapsible": true,
+                "defaultCollapsed": true,
+                "width": 360
+              }
+            },
+            "gadgets": [
+              {
+                "name": "unitsPerMonthByWarehouse",
+                "type": "bar",
+                "title": "Units shipped per month, by warehouse",
+                "query": "ShippedUnitsByWarehouseMonth",
+                "x": "shippedAt",
+                "y": "totalUnits",
+                "series": "warehouseId"
               }
             ]
           }
@@ -6482,6 +6587,9 @@
           ],
           "visibleWhen": {
             "lines": "$root.status != 'CANCELLED'"
+          },
+          "metadata": {
+            "reviewNote": "The order's lines are edited here as one draft and saved together; the order line desk panel is the quick row-by-row view of the same lines."
           }
         }
       }
@@ -6914,6 +7022,77 @@
             "metadata": {
               "purpose": "W1.7 (NPDEV_ROADMAP_2026-09-12.md Wave 1): a UI-reachable entry point for an awaitEvent flow, so the browser gate can prove the 202/WAITING + execution.statusRoute-polling behaviour docs/UI_CONTRACT.md's 'a UI that shows Saved! on a 202 is lying' describes end-to-end. Bound to WidgetCatalogEntry rather than WidgetOrder (whose own PlaceWidgetOrder-routed create hits an intentionally-unbound generatedAction coverage step, ScoreWidgetOrderRisk) so creating the row this action needs stays a plain, uncomplicated write."
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "WidgetOrderLineDesk",
+      "kind": "custom",
+      "panel": {
+        "route": "/widget-order-lines",
+        "title": "Order line desk",
+        "dataSources": [
+          {
+            "name": "orders",
+            "concept": "WidgetOrder"
+          },
+          {
+            "name": "lines",
+            "concept": "WidgetOrderLine",
+            "parentDataSource": "orders",
+            "parentField": "id",
+            "childField": "widgetOrderId",
+            "rowOps": [
+              "add",
+              "delete"
+            ],
+            "addFormFields": [
+              "sku",
+              "quantity",
+              "unitPrice"
+            ],
+            "totalField": "quantity"
+          },
+          {
+            "name": "orderable",
+            "procedure": "ListOrderableEntriesProcedure"
+          }
+        ],
+        "fieldBindings": [
+          {
+            "field": "orderNumber",
+            "source": "orders.orderNumber"
+          },
+          {
+            "field": "customerEmail",
+            "source": "orders.customerEmail"
+          },
+          {
+            "field": "status",
+            "source": "orders.status"
+          },
+          {
+            "field": "sku",
+            "source": "lines.sku"
+          },
+          {
+            "field": "quantity",
+            "source": "lines.quantity",
+            "editable": true
+          },
+          {
+            "field": "unitPrice",
+            "source": "lines.unitPrice"
+          }
+        ],
+        "actions": [
+          {
+            "name": "saveLine",
+            "label": "Save line",
+            "binding": "conceptMutation",
+            "concept": "WidgetOrderLine",
+            "operation": "update"
           }
         ]
       }

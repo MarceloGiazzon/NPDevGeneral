@@ -944,6 +944,7 @@ document.getElementById("apppaths-browse").addEventListener("click", async () =>
 async function refreshAppList() {
   const apps = await invoke("list_apps");
   const container = document.getElementById("app-list");
+  await window.NPDevApps.proposeFolder();
   if (apps.length === 0) {
     container.innerHTML = `<p class="status-line">no apps yet -- create one below.</p>`;
     return;
@@ -975,6 +976,7 @@ async function refreshAppList() {
   container.querySelectorAll("[data-open]").forEach((btn) => {
     btn.addEventListener("click", () => invoke("open_folder", { path: btn.dataset.open }));
   });
+  await window.NPDevApps.markGuides();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -993,6 +995,9 @@ let engineLoadError = null;
 
 async function loadEngines() {
   const select = document.getElementById("new-app-engine");
+  // The starters come from the same installed CLI as the engines, so they are re-read at the same moments.
+  // Not awaited: the first screen must not wait for them.
+  window.NPDevApps.loadStarters();
   try {
     const listing = await invoke("list_engines");
     engineCatalog = listing.engines || [];
@@ -1230,6 +1235,7 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
   if (createBtn.disabled) return;
   createBtn.disabled = true;
   document.getElementById("new-app-start-btn").hidden = true;
+  document.getElementById("new-app-guide-btn").hidden = true;
   statusEl.textContent = "creating…";
   NPDevSupport.clearHelp(statusEl);
   const progress = window.NPDevStage.create;
@@ -1299,6 +1305,7 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
       // indistinguishable at the CLI -- which is the state this item exists to end.
       externallyProvisioned:
         document.getElementById("new-app-externally-provisioned").checked === true,
+      starter: window.NPDevApps.chosenStarter(),
     });
     const createdDir = (result && result.created && result.created.directory) || `${parentDir}\\${name}\\${name}`;
     progress.finish(NPDevI18n.tr("Your app is created."));
@@ -1307,6 +1314,12 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
     const startBtn = document.getElementById("new-app-start-btn");
     startBtn.hidden = false;
     startBtn.onclick = () => startNewApp(name, createdDir);
+    if (((result && result.created && result.created.files) || []).includes("STARTER.md")) {
+      const guideBtn = document.getElementById("new-app-guide-btn");
+      guideBtn.hidden = false;
+      guideBtn.onclick = () => window.NPDevApps.showGuide(createdDir, name);
+    }
+    window.NPDevApps.resetStarter();
     if (provisioned) {
       const detail = document.createElement("span");
       detail.className = "field-hint db-detail";
@@ -1501,6 +1514,7 @@ async function startFromRunScreen() {
   const logEl = document.getElementById("run-log");
   logEl.textContent = "";
   document.getElementById("run-banner").hidden = true;
+  devStopAsked = false;
   document.getElementById("run-link").textContent = `http://localhost:${port}`;
   document.getElementById("run-link").href = `http://localhost:${port}`;
   document.getElementById("run-widgets-link").href = `http://localhost:${port}/widget-catalog.html`;
@@ -1525,7 +1539,16 @@ async function startFromRunScreen() {
 
 document.getElementById("run-start-btn").addEventListener("click", () => startFromRunScreen());
 
+// The person pressed Stop (so an ending dev loop is expected, not a failure).
+let devStopAsked = false;
+
+// `dev` ended on its own before the app ever answered.
+function devDiedStarting() {
+  return !devStopAsked && document.getElementById("run-state").dataset.state === "starting";
+}
+
 document.getElementById("run-stop-btn").addEventListener("click", async () => {
+  devStopAsked = true;
   await invoke("stop_dev");
   devRunning = false;
   devStageEnd(NPDevI18n.tr("Stopped."));
@@ -1662,7 +1685,9 @@ function devStageFollow(payload) {
   else if (payload.kind === "ready") devStageEnd(NPDevI18n.tr("Your app is running."));
   else if (payload.kind === "result" && payload.result !== "ok") devStageEnd(NPDevI18n.tr("It stopped at this step. The log says why."));
   else if (payload.kind === "down") devStageEnd(NPDevI18n.tr("The app is not running. The log says why."));
-  else if (payload.kind === "stopped") devStageEnd(NPDevI18n.tr("Stopped."));
+  else if (payload.kind === "stopped") {
+    devStageEnd(devDiedStarting() ? NPDevI18n.tr("It stopped at this step. The log says why.") : NPDevI18n.tr("Stopped."));
+  }
 }
 
 listen("dev-event", (event) => {
@@ -1684,10 +1709,20 @@ listen("dev-event", (event) => {
       if (payload.result === "FAILED") {
         banner.hidden = false;
         banner.className = "run-banner";
-        banner.textContent = "The last save had a problem. The app you already had running is still live -- fix the model and save again.";
+        if (document.getElementById("run-state").dataset.state === "running") {
+          banner.textContent = "The last save had a problem. The app you already had running is still live -- fix the model and save again.";
+        } else {
+          // Nothing is running yet: the first build of this start failed.
+          banner.textContent = "NPDev could not build the app. The log under Advanced says why. Press Stop before you start it again.";
+          setRunState("failed");
+          document.querySelector("#screen-run .run-advanced").open = true;
+        }
       } else if (payload.result === "ok") {
         banner.hidden = true;
       }
+      break;
+    case "down":
+      line = payload.reason || "the app is not running";
       break;
     case "classification":
       line = payload.appliedLive ? "change applied live (model-reload)" : `needs a rebuild -- ${payload.detail || "full regenerate + build"}`;
@@ -1703,7 +1738,15 @@ listen("dev-event", (event) => {
     case "stopped":
       line = "stopped.";
       devRunning = false;
-      setRunState("stopped");
+      if (devDiedStarting()) {
+        banner.hidden = false;
+        banner.className = "run-banner";
+        banner.textContent = "NPDev could not start the app. The log under Advanced says why.";
+        setRunState("failed");
+        document.querySelector("#screen-run .run-advanced").open = true;
+      } else if (document.getElementById("run-state").dataset.state !== "failed") {
+        setRunState("stopped");
+      }
       document.getElementById("run-start-btn").disabled = false;
       document.getElementById("run-stop-btn").disabled = true;
       break;
@@ -1711,6 +1754,8 @@ listen("dev-event", (event) => {
       line = JSON.stringify(payload);
   }
   logEl.textContent += line + "\n";
+  // What `npdev dev` printed before it gave up (a failure event carries it).
+  if (payload.detail && payload.detail.length) logEl.textContent += payload.detail.join("\n") + "\n";
   logEl.scrollTop = logEl.scrollHeight;
 });
 

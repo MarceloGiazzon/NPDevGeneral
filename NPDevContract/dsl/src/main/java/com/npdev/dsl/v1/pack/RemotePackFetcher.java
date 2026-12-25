@@ -11,7 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -26,10 +29,11 @@ import java.util.zip.ZipInputStream;
  *
  * <p><b>Git substrate: fully implemented, real, and live-verified</b> ({@code
  * RemotePackFetcherGitLiveTest}) -- shells out to the system {@code git} binary
- * ({@code git clone --branch <tag> --depth 1 <url> <dest>}), which is already a hard runtime
- * dependency of this repository's own tooling. {@code file://} is a first-class transport (not a
- * test-only shim) precisely because it lets the whole two-phase fetch->cache->offline-read pipeline
- * be proven end to end with a real {@code git clone} and zero network I/O.
+ * ({@code git clone --branch <tag> --depth 1}, partial and sparse when the pack is a subdirectory: see
+ * {@link #checkOut}), which is already a hard runtime dependency of this repository's own tooling.
+ * {@code file://} is a first-class transport (not a test-only shim) precisely because it lets the whole
+ * two-phase fetch->cache->offline-read pipeline be proven end to end with a real {@code git clone} and zero
+ * network I/O.
  *
  * <p><b>OCI substrate: fully implemented</b> -- uses a minimal OCI Distribution API v2 HTTP client
  * ({@link OciDistributionClient}) built on {@code java.net.http.HttpClient}, with Bearer token
@@ -64,8 +68,7 @@ public final class RemotePackFetcher {
     private static FetchResult fetchGit(GitCoordinate git, PackCache cache) throws IOException {
         Path tempClone = Files.createTempDirectory("npdev-pack-fetch-");
         try {
-            String cloneSource = "file".equals(git.transport()) ? filePathFor(git) : git.fullUrl();
-            runGitClone(cloneSource, git.tag(), tempClone);
+            checkOut(git, tempClone);
 
             Path packSourceDir = git.subpath().isEmpty() ? tempClone : tempClone.resolve(git.subpath());
             if (!Files.isDirectory(packSourceDir)) {
@@ -95,9 +98,61 @@ public final class RemotePackFetcher {
         }
     }
 
-    private static void runGitClone(String source, String tag, Path dest) throws IOException {
-        List<String> command = new ArrayList<>(List.of(
-                "git", "clone", "--quiet", "--branch", tag, "--depth", "1", source, dest.toString()));
+    /**
+     * Clones {@code git} at its tag into {@code dest} with only what the coordinate needs: for a pack inside a
+     * repository, a shallow partial clone whose checkout is that directory (plus the files of its parent directories,
+     * which git's sparse checkout always includes). A catalog repository holds every pack and its web site; none of
+     * that is read. The cache digest covers the pack's own directory alone, so what else is on disk cannot change it.
+     * A server without partial clone support ignores the filter and sends the whole shallow tree.
+     */
+    static void checkOut(GitCoordinate git, Path dest) throws IOException {
+        String source = "file".equals(git.transport()) ? filePathFor(git) : git.fullUrl();
+        String subpath = git.subpath().isEmpty()
+                ? "" : Path.of(git.subpath()).normalize().toString().replace('\\', '/');
+        List<String> clone = new ArrayList<>(List.of("clone", "--quiet", "--branch", git.tag(), "--depth", "1"));
+        if (!subpath.isEmpty()) {
+            clone.addAll(List.of("--filter=blob:none", "--sparse"));
+        }
+        clone.addAll(List.of(source, dest.toString()));
+        runGit("clone", source + "@" + git.tag(), clone);
+        refuseLinks(dest, subpath, source + "@" + git.tag());
+        if (!subpath.isEmpty()) {
+            runGit("sparse-checkout", source + "@" + git.tag(),
+                    List.of("-C", dest.toString(), "sparse-checkout", "set", "--", subpath));
+        }
+    }
+
+    /** A link as {@code git ls-files --stage} lists it: mode 120000, object, stage, tab, path. */
+    private static final Pattern STAGED_LINK = Pattern.compile("120000 [0-9a-f]+ [0-3]\t(.+)\\z", Pattern.DOTALL);
+
+    /**
+     * A link in a pack points wherever its author chose, so copying the pack into the cache could read any file of this
+     * computer: a pack holds plain files only. Judged by what git recorded, which also holds where a checkout writes a
+     * link as a plain file. A link inside the pack's directory or on the way to it refuses the fetch; one elsewhere in
+     * the same repository is not this pack's business.
+     */
+    private static void refuseLinks(Path clone, String subpath, String what) throws IOException {
+        String listed = runGit("ls-files", what, List.of("-C", clone.toString(), "ls-files", "--stage", "-z"));
+        String pack = subpath.isEmpty() ? "" : (subpath + "/").toLowerCase(Locale.ROOT);
+        for (String entry : listed.split("\0")) {
+            Matcher link = STAGED_LINK.matcher(entry);
+            if (!link.find()) {
+                continue;
+            }
+            String path = (link.group(1) + "/").toLowerCase(Locale.ROOT);
+            if (path.startsWith(pack) || pack.startsWith(path)) {
+                throw new IOException("the pack at " + what + " contains a link ('" + link.group(1)
+                        + "'), which is refused: a pack holds plain files only");
+            }
+        }
+    }
+
+    /** Runs git with line-ending conversion off: the digest is over the committed bytes, so an {@code npdev.lock}
+     *  written on Windows ({@code core.autocrlf=true} by default) holds on Linux and the other way round. Returns what
+     *  git printed. */
+    private static String runGit(String verb, String what, List<String> arguments) throws IOException {
+        List<String> command = new ArrayList<>(List.of("git", "-c", "core.autocrlf=false", "-c", "core.eol=lf"));
+        command.addAll(arguments);
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
         Process process;
         try {
@@ -111,16 +166,17 @@ public final class RemotePackFetcher {
             boolean finished = process.waitFor(120, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
-                throw new IOException("git clone timed out after 120s cloning " + source + "@" + tag);
+                throw new IOException("git " + verb + " timed out after 120s for " + what);
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new IOException("git clone was interrupted: " + source + "@" + tag, interrupted);
+            throw new IOException("git " + verb + " was interrupted: " + what, interrupted);
         }
         if (process.exitValue() != 0) {
-            throw new IOException("git clone failed (exit " + process.exitValue() + ") for " + source + "@" + tag
+            throw new IOException("git " + verb + " failed (exit " + process.exitValue() + ") for " + what
                     + ": " + output.trim());
         }
+        return output;
     }
 
     private static FetchResult fetchOci(OciCoordinate oci, PackCache cache) throws IOException {

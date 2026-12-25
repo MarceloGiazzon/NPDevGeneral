@@ -7,6 +7,7 @@ import com.npdev.dsl.v1.compiled.CompiledCapabilityOperation;
 import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledFlow;
+import com.npdev.dsl.v1.compiled.CompiledInvariant;
 import com.npdev.dsl.v1.compiled.CompiledSchema;
 import com.npdev.dsl.v1.compiled.CompiledFlowStep;
 import com.npdev.dsl.v1.compiled.CompiledModel;
@@ -17,11 +18,13 @@ import com.npdev.kernel.ports.FlowDefinitionProvider;
 import com.npdev.kernel.schema.SchemaObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -412,7 +415,8 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
     private record ModelFacts(
             Map<String, List<String>> requiredRefsByConcept,
             Map<String, String> inProcessFlowByAction,
-            Map<String, String> conceptByQuery
+            Map<String, String> conceptByQuery,
+            Map<String, List<String>> invariantRefsByConcept
     ) {
         static ModelFacts of(CompiledModel compiledModel) {
             Map<String, String> conceptByQuery = new LinkedHashMap<>();
@@ -429,7 +433,8 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
                 }
                 flowByAction.putIfAbsent(normalize(flow.getName()), flow.getName());
             }
-            return new ModelFacts(computeRequiredRefsByConcept(compiledModel), flowByAction, conceptByQuery);
+            return new ModelFacts(computeRequiredRefsByConcept(compiledModel), flowByAction, conceptByQuery,
+                    computeInvariantRefsByConcept(compiledModel));
         }
 
         /** The declared flow a generatedAction named {@code actionName} resolves to, or null. */
@@ -447,11 +452,37 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
             case "createconcept", "createentity" -> new FlowStepDefinition.ConceptWrite(
                     FlowStepDefinition.ConceptWrite.CREATE,
                     facts.requiredRefsByConcept().getOrDefault(normalize(flowConcept), List.of()),
-                    flowConcept);
+                    flowConcept,
+                    facts.invariantRefsByConcept().getOrDefault(normalize(flowConcept), List.of()));
             case "updateconcept", "updateentity" -> new FlowStepDefinition.ConceptWrite(
-                    FlowStepDefinition.ConceptWrite.UPDATE, List.of(), flowConcept);
+                    FlowStepDefinition.ConceptWrite.UPDATE, List.of(), flowConcept,
+                    facts.invariantRefsByConcept().getOrDefault(normalize(flowConcept), List.of()));
             default -> null;
         };
+    }
+
+    /**
+     * REG-397: per concept, every invariant ref the REST create and update evaluate. {@code required(<id>)} is left out:
+     * the write mints the id.
+     */
+    private static Map<String, List<String>> computeInvariantRefsByConcept(CompiledModel compiledModel) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (CompiledConcept concept : compiledModel.getConcepts()) {
+            Set<String> idRefs = new HashSet<>();
+            for (CompiledField field : concept.getFields()) {
+                if (field.isId()) {
+                    idRefs.add("required(" + field.getName() + ")");
+                }
+            }
+            List<String> refs = new ArrayList<>();
+            for (CompiledInvariant invariant : concept.getInvariants()) {
+                if (invariant != null && hasText(invariant.getRef()) && !idRefs.contains(invariant.getRef().trim())) {
+                    refs.add(invariant.getRef().trim());
+                }
+            }
+            out.put(normalize(concept.getName()), List.copyOf(refs));
+        }
+        return out;
     }
 
     /**

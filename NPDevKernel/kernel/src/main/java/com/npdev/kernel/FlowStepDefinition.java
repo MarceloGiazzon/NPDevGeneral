@@ -393,10 +393,13 @@ public final class FlowStepDefinition {
      * @param mode                    {@code "create"} or {@code "update"}
      * @param requiredInvariantRefs   for a create: the {@code required(field)} refs the persistence
      *                                layer will NOT satisfy by itself (no default, no derived value, not
-     *                                the lifecycle status field), checked against the payload before the
-     *                                write. Empty for an update.
+     *                                the lifecycle status field), checked against the payload when there
+     *                                is no ConceptGateway to say what the stored row will be. Empty for an update.
+     * @param invariantRefs           every invariant ref of the concept, as the REST create and update
+     *                                evaluate them (REG-397), checked against the row as it will be stored
      */
-    public record ConceptWrite(String mode, List<String> requiredInvariantRefs, String conceptName) {
+    public record ConceptWrite(
+            String mode, List<String> requiredInvariantRefs, String conceptName, List<String> invariantRefs) {
         public static final String CREATE = "create";
         public static final String UPDATE = "update";
 
@@ -405,11 +408,16 @@ public final class FlowStepDefinition {
             this(mode, requiredInvariantRefs, null);
         }
 
+        public ConceptWrite(String mode, List<String> requiredInvariantRefs, String conceptName) {
+            this(mode, requiredInvariantRefs, conceptName, requiredInvariantRefs);
+        }
+
         public ConceptWrite {
             if (!CREATE.equals(mode) && !UPDATE.equals(mode)) {
                 throw new IllegalArgumentException("mode must be create or update: " + mode);
             }
             requiredInvariantRefs = requiredInvariantRefs == null ? List.of() : List.copyOf(requiredInvariantRefs);
+            invariantRefs = invariantRefs == null ? List.of() : List.copyOf(invariantRefs);
         }
 
         public boolean isCreate() {

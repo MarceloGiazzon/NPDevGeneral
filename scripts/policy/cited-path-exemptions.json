@@ -11,7 +11,7 @@
     "why": "Plan documents are working state and left the repository on 2026-12-22; the references to them that remain are frozen at this count so no new one is added. Counted over the files git would commit, ledger/ excluded. The ceiling only goes down.",
     "pattern": "[A-Za-z0-9_\\-]*(?i:plan|plano)[A-Za-z0-9_\\-]*\\.md\\b",
     "skipPrefixes": ["ledger/"],
-    "ceiling": 950
+    "ceiling": 949
   },
   "placeholderRule": {
     "segment": "/.../",

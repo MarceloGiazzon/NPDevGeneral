@@ -31,6 +31,23 @@ dialog.app-dialog button.destructive { margin-left: 0; }
 .app-problem { color: var(--t-negative); }
 .app-problem .app-path { display: block; }
 
+/* New app's "Start from": one row of choices, one line about the one picked. */
+.starter-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+form .starter-choice {
+  display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px 12px; cursor: pointer;
+  border: 1px solid var(--t-border-strong); border-radius: 999px;
+}
+form .starter-choice input { display: inline-block; width: auto; margin: 0; padding: 0; }
+form .starter-choice:has(input:checked) { border-color: var(--t-accent); background: var(--t-accent-tint); }
+#new-app-starter-about { margin: 0 0 8px; }
+
+/* The guide a starter app comes with. */
+.app-guide h3 { margin: 14px 0 6px; font-size: 14px; }
+.app-guide p { margin: 6px 0; line-height: 1.45; }
+.app-guide ol, .app-guide ul { margin: 6px 0; padding-left: 20px; line-height: 1.45; }
+.app-guide li { margin: 4px 0; }
+dialog.app-dialog .app-guide code { font-family: var(--t-font-mono); font-size: 12px; overflow-wrap: anywhere; }
+
 .app-stage { margin: 6px 0; font-size: 13px; }
 .app-stage .stage-time { color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
 .app-stage[data-busy="true"] .stage-name { font-weight: 600; }

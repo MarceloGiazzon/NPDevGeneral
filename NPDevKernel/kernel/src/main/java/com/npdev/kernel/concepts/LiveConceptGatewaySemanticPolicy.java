@@ -116,6 +116,21 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public java.util.List<String> takenUniqueFields(ConceptGatewayRequestContext request, UniqueLookup lookup) {
+        return current().takenUniqueFields(request, lookup);
+    }
+
+    @Override
+    public java.util.Set<String> platformKeptFields(String conceptName) {
+        return current().platformKeptFields(conceptName);
+    }
+
+    @Override
+    public java.util.Map<String, Object> completeStoredRow(String conceptName, java.util.Map<String, Object> row) {
+        return current().completeStoredRow(conceptName, row);
+    }
+
+    @Override
     public boolean hasRowReadScope(String conceptName) {
         return current().hasRowReadScope(conceptName);
     }
