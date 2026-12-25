@@ -282,9 +282,10 @@ public class SupportDiagnosticsService {
             return List.of();
         }
         String sql = "SELECT version, description, script, success FROM flyway_schema_history "
-                + "WHERE script LIKE ? AND success = TRUE ORDER BY installed_rank";
+                + "WHERE script LIKE ? AND success = ? ORDER BY installed_rank";
         try (var statement = connection.prepareStatement(sql)) {
             statement.setString(1, scriptLikePattern);
+            statement.setBoolean(2, true);
             try (ResultSet rows = statement.executeQuery()) {
                 List<Map<String, Object>> scripts = new ArrayList<>();
                 while (rows.next()) {

@@ -94,11 +94,12 @@ public final class OAuthAccessTokenMinter implements OAuthServerController.Acces
     private static OptionalInt activeVersion(DataSource ds, IdentityPackTableNames tables, String tenantId,
                                              String username) {
         String sql = "SELECT token_version FROM " + tables.usersTable()
-                + " WHERE username = ? AND tenant_id = ? AND active = TRUE";
+                + " WHERE username = ? AND tenant_id = ? AND active = ?";
         try (Connection connection = ds.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, username);
             statement.setString(2, tenantId == null || tenantId.isBlank() ? "default" : tenantId);
+            statement.setBoolean(3, true);
             try (ResultSet rs = statement.executeQuery()) {
                 // getInt answers 0 for a NULL column, the version of a user nobody has signed out yet.
                 return rs.next() ? OptionalInt.of(rs.getInt(1)) : OptionalInt.empty();

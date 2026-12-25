@@ -454,8 +454,9 @@ public final class StartupValidator implements InitializingBean {
                     throw configError("Flyway schema history table not found in current schema", POSTGRES_ANCHOR);
                 }
                 try (PreparedStatement applied = connection.prepareStatement(
-                        "SELECT COUNT(*) FROM flyway_schema_history WHERE success = TRUE"
+                        "SELECT COUNT(*) FROM flyway_schema_history WHERE success = ?"
                 )) {
+                    applied.setBoolean(1, true);
                     try (ResultSet rs = applied.executeQuery()) {
                         rs.next();
                         if (rs.getInt(1) <= 0) {

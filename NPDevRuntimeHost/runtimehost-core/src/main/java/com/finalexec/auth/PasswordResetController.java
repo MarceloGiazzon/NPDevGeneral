@@ -225,10 +225,11 @@ public class PasswordResetController {
     private UserLookup findActiveUserWithEmail(Connection connection, IdentityPackTableNames identityTables,
             String tenantId, String username) throws Exception {
         String sql = "SELECT id, email FROM " + identityTables.usersTable()
-                + " WHERE username = ? AND tenant_id = ? AND active = TRUE";
+                + " WHERE username = ? AND tenant_id = ? AND active = ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, username);
             ps.setString(2, tenantId);
+            ps.setBoolean(3, true);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;

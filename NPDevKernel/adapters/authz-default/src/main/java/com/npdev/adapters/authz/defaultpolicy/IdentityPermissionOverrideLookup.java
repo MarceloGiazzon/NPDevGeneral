@@ -46,7 +46,7 @@ final class IdentityPermissionOverrideLookup {
             JOIN %s ur ON ur.user_id = u.id
             JOIN %s r ON r.id = ur.role_id
             JOIN %s p ON p.user_role_id = ur.id
-            WHERE u.username = ? AND u.tenant_id = ? AND u.active = TRUE
+            WHERE u.username = ? AND u.tenant_id = ? AND u.active = ?
               AND ur.tenant_id = ? AND r.tenant_id = ? AND p.tenant_id = ?
             """;
 
@@ -75,9 +75,10 @@ final class IdentityPermissionOverrideLookup {
              PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setString(1, actorId);
             statement.setString(2, tenant);
-            statement.setString(3, tenant);
+            statement.setBoolean(3, true);
             statement.setString(4, tenant);
             statement.setString(5, tenant);
+            statement.setString(6, tenant);
             try (ResultSet resultSet = statement.executeQuery()) {
                 Map<String, Set<String>> overrides = new LinkedHashMap<>();
                 while (resultSet.next()) {

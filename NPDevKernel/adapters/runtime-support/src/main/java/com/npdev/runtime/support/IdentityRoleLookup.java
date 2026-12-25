@@ -52,7 +52,7 @@ public final class IdentityRoleLookup {
             """;
 
     private static final String TOKEN_VERSION_QUERY_TEMPLATE = """
-            SELECT token_version FROM %s WHERE username = ? AND tenant_id = ? AND active = TRUE
+            SELECT token_version FROM %s WHERE username = ? AND tenant_id = ? AND active = ?
             """;
 
     private IdentityRoleLookup() {
@@ -100,6 +100,7 @@ public final class IdentityRoleLookup {
              PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setString(1, actorId);
             statement.setString(2, tenant);
+            statement.setBoolean(3, true);
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) {
                     return java.util.OptionalInt.of(0);

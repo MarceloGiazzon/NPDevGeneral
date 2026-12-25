@@ -5,6 +5,8 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 ## [Unreleased]
 
 - Security: the generated `.env.example` no longer holds a working example API key, and an app refuses to start with one.
+- Security: on SQL Server, revoking a person's sign-in tokens and per-user permission limits work as on the other engines.
+- Fixed: an app on SQL Server starts under the `prod` profile, as the generated Docker files run it.
 - Fixed: an app with sign-in keeps its sign-in when started with the generated Docker files; they always switched it to API keys.
 - Fixed: `npdev setup` downloads the published jars only when they were built from the sources in your checkout, and builds them locally otherwise.
 - Security: the first administrator of a sign-in app is now created with the Super User key, in the Control Panel. `POST /api/auth/bootstrap-admin` is removed.

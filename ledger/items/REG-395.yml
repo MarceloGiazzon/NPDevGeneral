@@ -1,0 +1,21 @@
+id: REG-395
+title: "An app with sign-in on SQL Server is not covered by any run, and six account queries cast ids in a way its driver does not support"
+type: BUG
+severity: MEDIUM
+status: OPEN
+opened: 2026-12-24
+verification: NOT_VERIFIED
+source: The compose boot step added to engine-support.yml failed on SQL Server and led to the account queries.
+surface: runtime-host, identity, storage
+files:
+  - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/auth/IdentityProvisioning.java
+  - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/auth/PasswordResetController.java
+  - NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/workspace/WorkspaceMenuSeeder.java
+  - NPDevRuntimeHost/src/main/java/com/finalexec/controlpanel/ControlPanelTenantUsersController.java
+detail: |
+  The engine workflow boots an app with API keys only. These files read an id with `(UUID) rs.getObject(..)`;
+  the SQL Server driver answers a String for that column type, so creating an account with an existing role,
+  a password reset and the workspace menu are expected to fail there. Read in the code, not executed.
+  Six queries that compared with the word TRUE, which SQL Server does not know, were already corrected.
+  Done when: the identity journeys pass on SQL Server, and the casts go through one helper that accepts
+  both forms.

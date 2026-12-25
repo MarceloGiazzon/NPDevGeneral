@@ -48,6 +48,8 @@ SCAN_ROOTS = [
     # to prevent.
     "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db",
     "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev",
+    "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/auth",
+    "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/oauth",
     "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig",
 ]
 
@@ -200,6 +202,11 @@ CONSTRUCTS = {
     # supported the keyword at any version, and SQL Server has no equivalent syntax at all. This
     # construct was ADDED (not present when the gate first shipped), which is why it is documented as
     # having gone RED against that exact site before the fix -- see ledger/items/RUN-3.yml.
+    "boolean-literal": (
+        r"(?-i:\b(?:WHERE|AND|OR|SET)\b.*=\s*(?:TRUE|FALSE)\b)",
+        "a bound parameter (`= ?` with setBoolean) -- SQL Server has no TRUE/FALSE and reads the word "
+        "as a column name",
+    ),
     "nulls-ordering": (
         r"\bNULLS\s+(?:FIRST|LAST)\b",
         "dialect.nullsFirstAscending(column) -- NULLS FIRST/LAST is Postgres/H2 syntax; MySQL has "
