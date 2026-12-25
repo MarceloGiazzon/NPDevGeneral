@@ -209,24 +209,24 @@ class RoleBindingTests(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.model = self.dir / "model.json"
 
-    def add(self, app, parts=PARTS, locked_before=(), **fake):
+    def lock(self, ids, parts):
+        entries = {}
+        for pack_id in ids:
+            folder = self.dir / "packs" / pack_id
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "pack.json").write_text(json.dumps(parts[pack_id]), encoding="utf-8")
+            entries[pack_id] = {"resolvedVersion": "1.0.0", "sourcePath": f"packs/{pack_id}/pack.json"}
+        (self.dir / "npdev.lock").write_text(json.dumps({"packs": entries}), encoding="utf-8")
+
+    def add(self, app, parts=PARTS, locked_before=(), provides=None, **fake):
         """`change` with a runner that does what the real `pack add` leaves behind: the pack files and the lock."""
         self.model.write_text(json.dumps(app), encoding="utf-8")
-
-        def lock(ids):
-            entries = {}
-            for pack_id in ids:
-                folder = self.dir / "packs" / pack_id
-                folder.mkdir(parents=True, exist_ok=True)
-                (folder / "pack.json").write_text(json.dumps(parts[pack_id]), encoding="utf-8")
-                entries[pack_id] = {"resolvedVersion": "1.0.0", "sourcePath": f"packs/{pack_id}/pack.json"}
-            (self.dir / "npdev.lock").write_text(json.dumps({"packs": entries}), encoding="utf-8")
-
         if locked_before:
-            lock(locked_before)
+            self.lock(locked_before, parts)
         cli = FakeCli(self.dir, **fake)
-        cli.run_pack_add = lambda args: lock(parts) or 0
-        return manage.change(cli, "add", argparse.Namespace(model=str(self.model), from_catalog="purchasing"))
+        cli.run_pack_add = lambda args: self.lock(parts, parts) or 0
+        return manage.change(cli, "add", argparse.Namespace(model=str(self.model), from_catalog="purchasing",
+                                                            provides=provides))
 
     def written(self):
         return json.loads(self.model.read_text(encoding="utf-8"))
@@ -275,6 +275,159 @@ class RoleBindingTests(unittest.TestCase):
         self.assertEqual(doc["code"], "INVALID")
         self.assertEqual(self.written(), {"concepts": []})
         self.assertNotIn("rolesBound", doc)
+
+
+class UpdateBindingTests(unittest.TestCase):
+    """A new version of a part names a new role or brings a new concept: `pack update` used to be refused for it."""
+
+    setUp = RoleBindingTests.setUp
+    lock = RoleBindingTests.lock
+    written = RoleBindingTests.written
+
+    NEW = {**PARTS, "purchasing": {"pack": "purchasing", "concepts": [
+        *PARTS["purchasing"]["concepts"], concept("Audit", read="contains(user.roles, role('auditor'))"),
+        concept("Quote")]}}
+
+    def update(self, app, after=NEW, **fake):
+        self.model.write_text(json.dumps(app), encoding="utf-8")
+        self.lock(PARTS, PARTS)
+        cli = FakeCli(self.dir, **fake)
+        cli.run_pack_update = lambda args: self.lock(after, after) or 0
+        return manage.change(cli, "update", argparse.Namespace(model=str(self.model)))
+
+    def app(self):
+        return {"roles": [{"name": "Buyer", "concepts": {"Customer": ["read"]}}], "concepts": [concept("Customer")],
+                "provides": {"roleBindings": {"buyer": "Buyer", "payables": "Buyer"}}}
+
+    def test_a_new_role_is_bound_and_only_the_new_unruled_concept_is_granted(self):
+        doc = self.update(self.app())
+        self.assertTrue(doc["ok"], doc)
+        self.assertEqual(doc.get("rolesBound"), {"auditor": "ADMIN"})
+        self.assertEqual(self.written()["provides"]["roleBindings"],
+                         {"buyer": "Buyer", "payables": "Buyer", "auditor": "ADMIN"})
+        self.assertEqual(doc.get("conceptsGranted"), {"ADMIN": ["purchasing::Quote"], "Buyer": ["purchasing::Quote"]},
+                         "Organization and Address were there before: the app decides about them")
+
+    def edited_where_it_lies(self, roles):
+        """A part of the app's own: the person changes its pack.json, then runs `pack update`. What it held before is
+        gone, and only the lock's digest says it changed."""
+        app = self.app()
+        app["roles"] = roles
+        self.model.write_text(json.dumps(app), encoding="utf-8")
+        self.lock(self.NEW, self.NEW)
+        lock = self.dir / "npdev.lock"
+        entries = json.loads(lock.read_text(encoding="utf-8"))["packs"]
+        entries["purchasing"]["digest"] = "sha256:" + "0" * 64  # locked from the earlier text of the file
+        lock.write_text(json.dumps({"packs": entries}), encoding="utf-8")
+        return FakeCli(self.dir)
+
+    def test_a_part_edited_where_it_lies_still_gets_its_new_concept_granted(self):
+        cli = self.edited_where_it_lies([{"name": "Buyer", "concepts": {
+            "Customer": ["read"], "contacts::Organization": ["read"], "contacts::Address": ["read"]}}])
+        cli.run_pack_update = lambda args: self.lock(self.NEW, self.NEW) or 0
+        doc = manage.change(cli, "update", argparse.Namespace(model=str(self.model)))
+        self.assertEqual(doc.get("conceptsGranted"), {"ADMIN": ["purchasing::Quote"], "Buyer": ["purchasing::Quote"]},
+                         doc)
+
+    def test_a_grant_made_in_a_model_fragment_is_not_widened(self):
+        roles = [{"name": "Buyer", "concepts": {"Customer": ["read"]}}]
+        cli = self.edited_where_it_lies(roles)
+        fragment = {"name": "Clerk", "concepts": {
+            "purchasing::Quote": ["read"], "contacts::Organization": ["read"], "contacts::Address": ["read"]}}
+        cli.resolve_split_model = lambda path: {"roles": [*roles, fragment]}
+        cli.run_pack_update = lambda args: self.lock(self.NEW, self.NEW) or 0
+        doc = manage.change(cli, "update", argparse.Namespace(model=str(self.model)))
+        self.assertTrue(doc["ok"], doc)
+        self.assertNotIn("conceptsGranted", doc, "the app already says who reads these")
+
+    def test_an_update_that_brings_nothing_new_writes_nothing(self):
+        doc = self.update(self.app(), after=PARTS)
+        self.assertEqual(self.written(), self.app())
+        self.assertNotIn("conceptsGranted", doc)
+
+    def test_a_refused_update_takes_its_bindings_with_it(self):
+        doc = self.update(self.app(), valid=False, lines=["no"])
+        self.assertEqual(doc["code"], "INVALID")
+        self.assertEqual(self.written(), self.app())
+
+    def test_the_text_form_binds_and_says_so(self):
+        self.model.write_text(json.dumps(self.app()), encoding="utf-8")
+        self.lock(PARTS, PARTS)
+        out = io.StringIO()
+        with mock.patch.object(npdev_cli, "_run_pack_gradle_task_with_tamper_guard",
+                               side_effect=lambda *a: self.lock(self.NEW, self.NEW) or 0), \
+                contextlib.redirect_stdout(out):
+            code = npdev_cli.run_pack_update(argparse.Namespace(model=str(self.model), json=False, allow_unsigned=False))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.written()["provides"]["roleBindings"].get("auditor"), "ADMIN")
+        self.assertIn("'auditor'", out.getvalue())
+
+
+def requiring(capability, **declared):
+    """A part that needs `capability` connected, and declares its contract the way pix-charge does."""
+    return {"pay": {"pack": "pay", "requires": {"capabilities": [capability]}, "concepts": [],
+                    "capabilities": [{"name": capability, "operations": [], **declared}]}}
+
+
+class CapabilityTests(unittest.TestCase):
+    """A part with `requires.capabilities` was refused with no way to say yes: the CLI never wrote
+    provides.capabilities, and the text form left an app that no longer validated."""
+
+    setUp = RoleBindingTests.setUp
+    lock = RoleBindingTests.lock
+    written = RoleBindingTests.written
+    add = RoleBindingTests.add
+
+    def test_an_unconnected_service_is_refused_with_the_way_to_say_yes(self):
+        doc = self.add({"concepts": []}, parts=requiring("pixProvider"))
+        self.assertEqual((doc["ok"], doc["code"]), (False, "INVALID"), doc)
+        self.assertEqual(doc["needsConnection"], ["pixProvider"])
+        self.assertIn("--provides pixProvider", " ".join(doc["details"]))
+        self.assertEqual(self.written(), {"concepts": []})
+        self.assertFalse((self.dir / "npdev.lock").exists(), "a refused part leaves no lock behind")
+
+    def test_the_person_can_say_yes_and_is_told_it_is_not_connected(self):
+        doc = self.add({"concepts": []}, parts=requiring("pixProvider"), provides=["pixProvider"])
+        self.assertTrue(doc["ok"], doc)
+        self.assertEqual(self.written()["provides"]["capabilities"], ["pixProvider"])
+        self.assertEqual(doc["capabilitiesProvided"], ["pixProvider"])
+        self.assertEqual(doc["notConnected"], ["pixProvider"])
+
+    def test_what_every_app_has_connected_is_declared_without_asking(self):
+        doc = self.add({"concepts": []}, parts={"c": {"pack": "c", "concepts": [],
+                                                      "requires": {"capabilities": ["notification"]}}})
+        self.assertTrue(doc["ok"], doc)
+        self.assertEqual(self.written()["provides"]["capabilities"], ["notification"])
+        self.assertNotIn("notConnected", doc)
+
+    def test_a_service_the_app_already_connected_is_declared_without_asking(self):
+        app = {"concepts": [], "capabilities": [{"name": "pixProvider", "adapter": "http-connector"}]}
+        doc = self.add(app, parts={"d": {"pack": "d", "concepts": [], "requires": {"capabilities": ["pixProvider"]}}})
+        self.assertTrue(doc["ok"], doc)
+        self.assertEqual(self.written()["provides"]["capabilities"], ["pixProvider"])
+        self.assertNotIn("notConnected", doc)
+
+    def test_the_text_form_refuses_and_leaves_the_app_as_it_was(self):
+        app = '{"concepts": []}'
+        self.model.write_text(app, encoding="utf-8")
+        parts = requiring("pixProvider")
+        err = io.StringIO()
+        with mock.patch.object(manage, "add_needs"), mock.patch.object(npdev_cli, "_add_pack_from_catalog"), \
+                mock.patch.object(npdev_cli, "_run_pack_gradle_task_with_tamper_guard",
+                                  side_effect=lambda *a: self.lock(parts, parts) or 0), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = npdev_cli.run_pack_add(argparse.Namespace(model=str(self.model), from_catalog="pay", json=False,
+                                                             allow_unsigned=False, provides=None))
+        self.assertEqual(code, 2)
+        self.assertIn("--provides pixProvider", err.getvalue())
+        self.assertEqual(self.model.read_text(encoding="utf-8"), app)
+        self.assertFalse((self.dir / "npdev.lock").exists())
+
+    def test_the_parser_takes_provides_on_add_and_update(self):
+        for command in ("add", "update"):
+            args = npdev_cli.build_parser().parse_args(
+                ["pack", command, "--model", "m.json", "--provides", "a", "--provides", "b"])
+            self.assertEqual(args.provides, ["a", "b"])
 
 
 class EnrichTests(unittest.TestCase):

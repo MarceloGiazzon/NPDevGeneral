@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -185,20 +186,50 @@ def _part_names(model_path: Path, model: dict, entries: dict) -> dict:
     return names
 
 
-def bind_roles(cli, model_path: Path, known: set) -> dict:
-    """After a pack add, write into model.json what the app must say for its parts to compose: `provides.roleBindings` for
-    every role('x') a locked part names (the app's own role of that name, else ADMIN) and `provides.roles` for what a part
-    requires. `known` = the pack ids locked before the add. Returns what was written ({} = nothing).
-
-    What anyone could read before does not change: an app with no roles[] never gets one (that would switch default deny on
-    for its own concepts), and in an app with roles only the NEW parts' concepts that have no access rule are granted."""
-    model_path = Path(model_path).expanduser().resolve()
-    entries = locked_packs(cli, model_path)
+def _locked_parts(cli, model_path: Path, entries: dict) -> dict:
+    """{pack id: its pack.json} for every lock entry whose file is here."""
     parts: dict = {}
     for pack_id, entry in entries.items():
         source = cli._resolve_pack_source_path(model_path, str(entry.get("sourcePath") or ""), str(entry.get("from") or ""))
         if source.is_file():
             parts[pack_id] = cli.read_json(source)
+    return parts
+
+
+EDITED_IN_PLACE = "edited where it lies"
+
+
+def _edited_in_place(cli, model_path: Path, entry: dict) -> bool:
+    """A part of the app's own (no `from`) whose pack.json is no longer what the lock recorded."""
+    digest = str(entry.get("digest") or "")
+    if entry.get("from") or not digest:
+        return False
+    source = cli._resolve_pack_source_path(model_path, str(entry.get("sourcePath") or ""), "")
+    return source.is_file() and "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest() != digest
+
+
+def concepts_now(cli, model_path: Path) -> dict:
+    """What the locked parts hold before an add or update: {pack id: {concept names}}, None for a part that cannot be
+    read (nothing of it is then called new), EDITED_IN_PLACE when what it held is gone."""
+    model_path = Path(model_path).expanduser().resolve()
+    entries = locked_packs(cli, model_path)
+    parts = _locked_parts(cli, model_path, entries)
+    return {pack_id: EDITED_IN_PLACE if _edited_in_place(cli, model_path, entry)
+            else {str(c.get("name")) for c in parts[pack_id].get("concepts") or []} if pack_id in parts else None
+            for pack_id, entry in entries.items()}
+
+
+def bind_roles(cli, model_path: Path, before: dict, grant: bool = True) -> dict:
+    """After a pack add or update, write into model.json what the app must say for its parts to compose:
+    `provides.roleBindings` for every role('x') a locked part names (the app's own role of that name, else ADMIN) and
+    `provides.roles` for what a part requires. `before` = concepts_now() from before the change. Returns what was written
+    ({} = nothing).
+
+    What anyone could read before does not change: an app with no roles[] never gets one (that would switch default deny on
+    for its own concepts), and in an app with roles only the NEW concepts that have no access rule are granted."""
+    model_path = Path(model_path).expanduser().resolve()
+    entries = locked_packs(cli, model_path)
+    parts = _locked_parts(cli, model_path, entries)
     if not parts:
         return {}
 
@@ -227,7 +258,10 @@ def bind_roles(cli, model_path: Path, known: set) -> dict:
             provides["roles"] = [*declared, *provided]
             result["rolesProvided"] = provided
 
-    granted = _grant_new_concepts(model_path, model, entries, parts, set(known), spelled, {**bindings, **bound}, tokens)
+    named = {str(concept).lower() for role in composed.get("roles") or [] if isinstance(role, dict)
+             for concept in role.get("concepts") or {}}  # fragments included: what already has a grant
+    granted = _grant_new_concepts(model_path, model, entries, parts, before, named, spelled, {**bindings, **bound},
+                                  tokens) if grant else {}
     if granted:
         result["conceptsGranted"] = granted
     if result:
@@ -235,21 +269,31 @@ def bind_roles(cli, model_path: Path, known: set) -> dict:
     return result
 
 
-def _grant_new_concepts(model_path, model, entries, parts, known, spelled, bindings, tokens) -> dict:
+def _grant_new_concepts(model_path, model, entries, parts, before, named, spelled, bindings, tokens) -> dict:
     """In an app that declares roles, a concept with no access rule and no grant is refused (default deny). Give the new
-    ones to the administrator, and `read` to the app's roles that the new parts were bound to. {role: [concepts]}."""
+    ones to the administrator, and `read` to the app's roles that their parts were bound to. {role: [concepts]}."""
     roles = model.get("roles", [])
     if not spelled or not isinstance(roles, list):
         return {}
-    named = {str(concept).lower() for role in roles if isinstance(role, dict) for concept in role.get("concepts") or {}}
     prefixes = _part_names(model_path, model, entries)
-    new = [pack_id for pack_id in parts if pack_id not in known and pack_id not in _PLATFORM_PACKS]
-    concepts = []
-    for pack_id in new:
+    new, concepts = [], []
+    for pack_id in parts:
+        had = before.get(pack_id, set())  # a part that was not there had nothing
+        if had is None or pack_id in _PLATFORM_PACKS:
+            continue
         for concept in parts[pack_id].get("concepts") or []:
             name = f"{prefixes.get(pack_id, pack_id)}::{concept.get('name')}"
             ruled = any((concept.get("access") or {}).get(key) for key in ("read", "write", "delete"))
-            if not (concept.get("system") or ruled or name.lower() in named):
+            unreachable = not (concept.get("system") or ruled or name.lower() in named)
+            # Of a file edited where it lies, only what nobody can reach: an app with roles is refused as it stands, so
+            # granting it changes nothing anyone could read before.
+            if had == EDITED_IN_PLACE:
+                if not unreachable:
+                    continue
+            elif str(concept.get("name")) in had:
+                continue
+            new.append(pack_id)  # it brought something: the app's roles bound to it may read the new records
+            if unreachable:
                 concepts.append(name)
     if not concepts:
         return {}
@@ -270,14 +314,98 @@ def _grant_new_concepts(model_path, model, entries, parts, known, spelled, bindi
     return granted
 
 
+_SELF_CONNECTED = ("persistence", "eventBus", "notification")  # NPDev connects these in every app by itself
+
+
+def _connected_capabilities(cli, model_path: Path, parts: dict) -> set:
+    """The capability names the app can really call: NPDev's own, one declared with an adapter, or one config.json binds."""
+    try:
+        composed = cli.resolve_split_model(model_path)
+    except cli.CliError:
+        composed = cli.read_json(model_path)
+    names = set(_SELF_CONNECTED)
+    for doc in [composed, *parts.values()]:
+        names |= {str(c.get("name")).split("::")[-1] for c in doc.get("capabilities") or []
+                  if isinstance(c, dict) and c.get("adapter")}
+    try:
+        config = json.loads((model_path.parent / "config.json").read_text(encoding="utf-8-sig"))
+        names |= {str(name).split("::")[-1] for name in config.get("adapters") or {}}
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return names
+
+
+def provide_capabilities(cli, model_path: Path, accepted: set) -> tuple[list, list, list]:
+    """Writes `provides.capabilities` for what the locked parts require: what is connected already, and what the person
+    accepted with --provides. Returns (written, of those not connected, missing); nothing is written if any is missing."""
+    model_path = Path(model_path).expanduser().resolve()
+    parts = _locked_parts(cli, model_path, locked_packs(cli, model_path))
+    required = [str(c) for doc in parts.values() for c in (doc.get("requires") or {}).get("capabilities") or []]
+    if not required:
+        return [], [], []
+    model = cli.read_json(model_path)
+    declared = [str(c) for c in (model.get("provides") or {}).get("capabilities") or []]
+    needed = [c for c in dict.fromkeys(required) if c not in declared]
+    connected = _connected_capabilities(cli, model_path, parts)
+    missing = [c for c in needed if c not in connected and c not in accepted]
+    if missing or not needed:
+        return [], [], missing
+    model.setdefault("provides", {})["capabilities"] = [*declared, *needed]
+    model_path.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return needed, [c for c in needed if c not in connected], []
+
+
+def after_resolve(cli, model_path: Path, before: dict, accepted: set, grant: bool = True) -> dict:
+    """What the app must say for the parts now locked: connections first (a refusal writes nothing), then roles.
+    {"missing": [...]} is a refusal."""
+    provided, unconnected, missing = provide_capabilities(cli, model_path, accepted)
+    if missing:
+        return {"missing": missing}
+    result = bind_roles(cli, model_path, before, grant)
+    if provided:
+        result["capabilitiesProvided"] = provided
+    if unconnected:
+        result["notConnected"] = unconnected
+    return result
+
+
+def _connection_lines(action: str, args: argparse.Namespace, missing: list) -> list:
+    """Why a part was refused and the exact command that adds it anyway."""
+    pack = getattr(args, "from_catalog", None)
+    command = f"npdev pack {action}" + (f" --from-catalog {pack}" if action == "add" and pack else "") \
+              + f' --model "{args.model}" ' + " ".join(f"--provides {name}" for name in missing)
+    return [f"It needs {', '.join(repr(n) for n in missing)}: a connection to an outside service that this app does not "
+            f"have. Nothing was changed.",
+            f"To have it anyway and connect the service afterwards (anything that calls it fails until then): {command}"]
+
+
+def finish_text(cli, action: str, args: argparse.Namespace, snapshot: dict, before: dict) -> int:
+    """The terminal form of what `change` does after the resolve. Returns the exit code."""
+    outcome = after_resolve(cli, Path(args.model), before, set(getattr(args, "provides", None) or ()),
+                            grant=action == "add" or bool(before))
+    if outcome.get("missing"):
+        _restore(snapshot)
+        for line in _connection_lines(action, args, outcome["missing"]):
+            print("npdev: " + line, file=sys.stderr)
+        return 2
+    for line in describe_binding(outcome):
+        print(line)
+    return 0
+
+
 def describe_binding(written: dict) -> list:
-    """What `bind_roles` wrote, one plain line each."""
+    """What `after_resolve` wrote, one plain line each."""
     lines = [f"the part names the role '{token}': it is now {role} (to give it to other people, change "
              f"provides.roleBindings in model.json)" for token, role in (written.get("rolesBound") or {}).items()]
     lines += [f"provides.roles in model.json now names '{role}', which the part requires"
               for role in written.get("rolesProvided") or []]
     lines += [f"{role} now has access to: {', '.join(concepts)} (see roles[] in model.json)"
               for role, concepts in (written.get("conceptsGranted") or {}).items()]
+    unconnected = written.get("notConnected") or []
+    lines += [f"'{name}' is NOT connected: anything that calls it fails until an adapter is set for it (the part's "
+              f"description says which service it expects)" if name in unconnected else
+              f"provides.capabilities in model.json now names '{name}', which the app already has connected"
+              for name in written.get("capabilitiesProvided") or []]
     return lines
 
 
@@ -297,13 +425,14 @@ def change(cli, action: str, args: argparse.Namespace) -> dict:
     also_added: list[str] = []
     bound: dict = {}
     try:
-        known = set(locked_packs(cli, model))
+        before = concepts_now(cli, model)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             if action == "add" and pack:
                 also_added = add_needs(cli, model, pack, args)
             code = runner(args)
-        if code == 0 and action == "add" and pack:
-            bound = bind_roles(cli, model, known)
+        if code == 0 and (pack or action == "update"):
+            bound = after_resolve(cli, model, before, set(getattr(args, "provides", None) or ()),
+                                  grant=action == "add" or bool(before))
     except (cli.CliError, OSError, ValueError, SystemExit) as exc:
         _restore(snapshot)
         doc["code"], doc["message"] = _classify(str(exc))
@@ -314,6 +443,13 @@ def change(cli, action: str, args: argparse.Namespace) -> dict:
         text = out.getvalue() + "\n" + err.getvalue()
         doc["code"], doc["message"] = _classify(text)
         doc["details"] = [_first_line(text)]
+        return doc
+    if bound.get("missing"):
+        _restore(snapshot)
+        # INVALID is the code the Manager already words; `needsConnection` says which kind of invalid.
+        doc.update(code="INVALID", needsConnection=bound["missing"],
+                   message="This needs a connection to an outside service your app does not have yet. Nothing was changed.",
+                   details=_connection_lines(action, args, bound["missing"]))
         return doc
     valid, lines = _validates(cli, model)
     if valid is False:

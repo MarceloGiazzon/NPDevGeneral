@@ -341,19 +341,65 @@ def _service_refusal(args: argparse.Namespace, cli, app: _App) -> dict | None:
     return None
 
 
+# Which model and config the app was generated from. Under data/: regeneration keeps it, and nothing publishes it
+# (it holds paths of this machine).
+_SOURCE_RECORD = Path("data") / "npdev-source.json"
+
+
+def record_app_source(app_root: Path, model: Path, config: Path) -> None:
+    """Written by every generate, so `upgrade` needs no --model. A failure to write it never fails the generate."""
+    path = Path(app_root) / _SOURCE_RECORD
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"schemaVersion": "npdev-app-source.v1", "model": str(model),
+                                    "config": str(config)}, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _recorded_sources(app: _App):
+    """(model, config) pairs the app says it was generated from, best first: its plan's model (AppGen apps), then
+    what the last `run app` / `generate app` wrote."""
+    plan_model = app.record.get("modelPath")
+    if plan_model:
+        yield Path(plan_model), Path(plan_model).parent / "config.json"
+    try:
+        written = json.loads((app.root / _SOURCE_RECORD).read_text(encoding="utf-8"))
+        yield Path(written["model"]), Path(written["config"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+
+
+def _say_what_to_pass(cli, app: _App) -> dict:
+    """No model anywhere: name the arguments, and the folder that looks like the source without using it."""
+    gone = next((str(model) for model, _ in _recorded_sources(app)), None)
+    why = (f"this app was generated from {gone}, which is not there now." if gone else
+           "this app does not record which model it was generated from (apps built by beta1.21 and earlier do not).")
+    message = f"{why} Pass the model and config files you generated it from."
+    model_arg, config_arg = "<your model.json>", "<your config.json>"
+    # `npdev run app` puts the app beside the model's folder, as <folder>-app.
+    beside = app.root.parent / app.root.name.removesuffix("-app")
+    if app.root.name.endswith("-app") and (beside / "model.json").is_file() and (beside / "config.json").is_file():
+        model_arg, config_arg = f'"{beside / "model.json"}"', f'"{beside / "config.json"}"'
+        message += f" The files in {beside} look like them: check that they are before you pass them."
+    return _refusal(cli, "PREFLIGHT", "MODEL_NOT_FOUND", message,
+                    f'npdev upgrade --app "{app.root}" --model {model_arg} --config {config_arg}')
+
+
 def _infer_model(args: argparse.Namespace, cli, app: _App, remaining: int) -> tuple[argparse.Namespace, dict | None]:
-    """The model/config the upgrade would generate from, inferred like `npdev run app`; else the one the app was
+    """The model/config the upgrade would generate from, inferred like `npdev run app`; else the ones the app was
     generated from."""
     infer_args = _run_app_args(args, app.root, app.port, remaining)
     failure = cli._infer_run_app_paths(infer_args)
     if failure is not None:
-        fallback = app.record.get("modelPath")
-        if not getattr(args, "model", None) and fallback and Path(fallback).is_file() \
-                and (Path(fallback).parent / "config.json").is_file():
-            infer_args.model = fallback
-            infer_args.config = getattr(args, "config", None) or str(Path(fallback).parent / "config.json")
-        else:
+        if getattr(args, "model", None):
             return infer_args, failure
+        found = next(((m, c) for m, c in _recorded_sources(app)
+                      if m.is_file() and (getattr(args, "config", None) or c.is_file())), None)
+        if found is None:
+            return infer_args, _say_what_to_pass(cli, app) if failure.get("code") == "MODEL_NOT_FOUND" else failure
+        infer_args.model = str(found[0])
+        infer_args.config = getattr(args, "config", None) or str(found[1])
     infer_args.output = str(app.root)
     return infer_args, None
 
@@ -488,7 +534,8 @@ def check_app(args: argparse.Namespace, cli) -> dict:
         result["diagnostics"].append(refusal)
         return result
     stop_first = app.listening and bool(getattr(args, "stop", False))
-    blockers = [_running_refusal(cli, app) if app.listening and not stop_first else None,
+    blockers = [cli.stale_jars_diagnostic("PREFLIGHT"),
+                _running_refusal(cli, app) if app.listening and not stop_first else None,
                 _service_refusal(args, cli, app)]
     infer_args, failure = _infer_model(args, cli, app, timeout)
     model_path = None
@@ -557,6 +604,11 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
         return refuse(refusal)
     app_root, port, engine = app.root, app.port, app.engine
     is_embedded, is_memory, data_root = app.is_embedded, app.is_memory, app.data_root
+
+    # Jars from before a `git pull` fail the build and roll back: refuse while the app is still running.
+    refusal = cli.stale_jars_diagnostic("PREFLIGHT")
+    if refusal is not None:
+        return refuse(refusal)
 
     if app.listening:
         if not getattr(args, "stop", False):

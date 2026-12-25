@@ -108,6 +108,7 @@ class UpgradeAppTest(unittest.TestCase):
         self.listening = False
         self.service = "no"
         self.stop_calls = 0
+        self.stale_jars = False
 
     def _upgrade(self, **overrides):
         self._patch_world()
@@ -137,6 +138,10 @@ class UpgradeAppTest(unittest.TestCase):
                               side_effect=lambda *a, **k: (self.impact, self.impact_text)),
             mock.patch.object(npdev_app_upgrade, "service_state", side_effect=lambda *a, **k: self.service),
             mock.patch.object(npdev_app_upgrade, "_stop_app", side_effect=fake_stop),
+            # Never this machine's own jars: a test says whether they are older than the sources.
+            mock.patch.object(npdev_cli, "stale_jars_diagnostic", side_effect=lambda phase, libs=None:
+                              npdev_cli._diag(phase, "STALE_JARS", "old jars", suggested_fix="npdev setup")
+                              if self.stale_jars else None),
         ]
         for p in patches:
             p.start()
@@ -229,6 +234,22 @@ class UpgradeAppTest(unittest.TestCase):
         result = self._upgrade(stop=True)
         self.assertEqual(self.stop_calls, 1)
         self.assertEqual(result["outcome"], "UPGRADED")
+
+    def test_jars_older_than_the_sources_are_refused_before_the_app_is_stopped(self):
+        self.listening = True
+        self.stale_jars = True
+        result = self._upgrade(stop=True)
+        self.assertEqual("REFUSED", result["outcome"])
+        self.assertEqual(["STALE_JARS"], [d["code"] for d in result["diagnostics"]])
+        self.assertEqual(0, self.stop_calls)
+        self.assertEqual([], self.app.calls)
+        self.assertIsNone(result["backupDir"])
+
+    def test_check_lists_jars_older_than_the_sources(self):
+        self.stale_jars = True
+        result = self._check()
+        self.assertFalse(result["ok"])
+        self.assertIn("STALE_JARS", [d["code"] for d in result["diagnostics"]])
 
     def test_installed_service_is_refused(self):
         self.service = "yes"
@@ -440,6 +461,109 @@ class UpgradeAppTest(unittest.TestCase):
             result = npdev_app_upgrade.upgrade_app(_args(self.app), npdev_cli)
         self.assertEqual(result["outcome"], "REFUSED")
         self.assertEqual(result["diagnostics"][0]["code"], "NOT_AN_APP")
+
+
+class UpgradeFindsTheModelTest(unittest.TestCase):
+    """`upgrade --app` run from any folder, with no --model. An app built by beta1.21 `run app` records nothing about
+    where it came from: the answer then has to say exactly what to pass."""
+
+    _patch_world = UpgradeAppTest._patch_world
+    _check = UpgradeAppTest._check
+
+    def setUp(self):
+        UpgradeAppTest.setUp(self)
+        empty = Path(self._tmp.name) / "elsewhere"
+        empty.mkdir()
+        cwd = mock.patch.object(Path, "cwd", return_value=empty)
+        cwd.start()
+        self.addCleanup(cwd.stop)
+        record = self.app.record
+        self.app.record = lambda **kw: {**record(**kw), "modelPath": None}
+
+    def _record_source(self, model: Path, config: Path) -> None:
+        (self.app.root / "data" / "npdev-source.json").write_text(
+            json.dumps({"model": str(model), "config": str(config)}), encoding="utf-8")
+
+    def test_the_model_and_config_the_app_was_generated_from_are_used(self):
+        other = Path(self._tmp.name) / "settings.json"
+        other.write_text("{}", encoding="utf-8")
+        self._record_source(self.app.model, other)
+        result = self._check(model=None)
+        self.assertEqual([], result["diagnostics"])
+        self.assertEqual(str(self.app.model.resolve()), result["model"])
+        self.assertEqual(str(other), self._inferred_config())
+
+    def _inferred_config(self) -> str:
+        app, _ = npdev_app_upgrade._probe(_args(self.app, model=None), npdev_cli)
+        infer_args, failure = npdev_app_upgrade._infer_model(_args(self.app, model=None), npdev_cli, app, 60)
+        self.assertIsNone(failure)
+        return infer_args.config
+
+    def test_without_a_record_it_says_what_to_pass_and_points_at_the_folder_beside_the_app(self):
+        beside = Path(self._tmp.name) / "demo"
+        beside.mkdir()
+        for name in ("model.json", "config.json"):
+            (beside / name).write_text("{}", encoding="utf-8")
+        result = self._check(model=None)
+        diagnostic = next(d for d in result["diagnostics"] if d["code"] == "MODEL_NOT_FOUND")
+        self.assertIn("does not record", diagnostic["message"])
+        self.assertIn(f'--model "{beside.resolve() / "model.json"}"', diagnostic["suggestedFix"])
+        self.assertIn(f'--config "{beside.resolve() / "config.json"}"', diagnostic["suggestedFix"])
+        self.assertIsNone(result["model"], "a folder that only looks right is never used by itself")
+
+    def test_without_a_record_or_a_folder_it_still_names_both_arguments(self):
+        result = self._check(model=None)
+        diagnostic = next(d for d in result["diagnostics"] if d["code"] == "MODEL_NOT_FOUND")
+        self.assertIn("--model <your model.json>", diagnostic["suggestedFix"])
+        self.assertIn("--config <your config.json>", diagnostic["suggestedFix"])
+
+    def test_a_recorded_model_that_is_gone_is_named(self):
+        self._record_source(Path(self._tmp.name) / "moved" / "model.json", Path(self._tmp.name) / "config.json")
+        result = self._check(model=None)
+        diagnostic = next(d for d in result["diagnostics"] if d["code"] == "MODEL_NOT_FOUND")
+        self.assertIn("moved", diagnostic["message"])
+
+
+class GenerateRecordsItsSourceTest(unittest.TestCase):
+    """Both ways of generating an app leave behind which model and config they used."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        root = Path(self._tmp.name).resolve()
+        self.model = root / "model.json"
+        self.config = root / "config.json"
+        for path in (self.model, self.config):
+            path.write_text("{}", encoding="utf-8")
+        (root / "gradlew").write_text("", encoding="utf-8")
+        self.app_root = root / "out-app"
+        done = argparse.Namespace(returncode=0, stdout="", stderr="")
+        for name, value in (("gradle_wrapper", root / "gradlew"), ("_run_bounded", done),
+                            ("_run_with_phase_narration", None), ("claim_artifact_dir", None),
+                            ("stage_seeds_into_final_app", None), ("_emit_static_pages", None),
+                            ("_missing_generate_input", None), ("resolve_web_assets_root", None),
+                            ("_tell_if_jars_stale", None)):
+            patch = mock.patch.object(npdev_cli, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.args = argparse.Namespace(model=str(self.model), config=str(self.config), output=str(self.app_root))
+
+    def _recorded(self) -> dict:
+        path = self.app_root / "data" / "npdev-source.json"
+        self.assertTrue(path.is_file(), "nothing says which model the app was generated from")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_run_app_records_it(self):
+        ok, output = npdev_cli._generate_phase_captured(npdev_cli.repo_root(), self.args, self.app_root, 0.0)
+        self.assertTrue(ok, output)
+        self.assertEqual((str(self.model), str(self.config)),
+                         (self._recorded()["model"], self._recorded()["config"]))
+
+    def test_generate_app_records_it(self):
+        with mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            npdev_cli.run_generate(self.args)
+        self.assertEqual((str(self.model), str(self.config)),
+                         (self._recorded()["model"], self._recorded()["config"]))
 
 
 class ServiceStateTest(unittest.TestCase):

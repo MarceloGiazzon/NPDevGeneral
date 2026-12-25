@@ -49,6 +49,8 @@ import npdev_truth
 # errors that teach: file/line/column + snippet on each diagnostic, and `npdev why <validator code>`
 import npdev_locate
 import npdev_why
+# Are the staged jars built from the sources in this checkout? Asked whenever a command is about to use them.
+import npdev_runtime_jars
 
 VERSION = "0.9.0"
 # REG-130: the three numbers a bug report could cite, none of them derived from the others.
@@ -3146,6 +3148,7 @@ def run_generate(args: argparse.Namespace) -> None:
     runtime_host = root / "NPDevRuntimeHost"
     if not runtime_host.exists():
         raise CliError(f"NPDevRuntimeHost not found: {runtime_host}")
+    _tell_if_jars_stale()  # the assembled app gets a copy of the staged jars
 
     with contextlib.ExitStack() as stack:
         db_definition = config.parent / "db.definition.json"
@@ -3201,6 +3204,7 @@ def run_generate(args: argparse.Namespace) -> None:
     stage_seeds_into_final_app(config.parent, final_app_out)
 
     _emit_static_pages(root, final_app_out, config)
+    _record_app_source(final_app_out, model, config)
 
     # W3 (FIRST_IMPRESSION_PLAN.md I3): `generate app` used to end with assembly diagnostics and
     # nothing else -- a newcomer had a directory full of files and no stated next step. Print one
@@ -3301,7 +3305,8 @@ def _classify_build_failure(output: str) -> dict | None:
                            "scripts/appgen/Rebuild-And-Restage.ps1, before retrying.",
             help_key="runtimehost-libs-dir-mismatch",
         )
-    return None
+    # Jars from before a `git pull` fail as a compiler line ("cannot find symbol") that names no cure.
+    return stale_jars_diagnostic("BUILD")
 
 
 def _classify_boot_failure(log_text: str) -> dict | None:
@@ -3694,6 +3699,7 @@ def _generate_phase_captured(
     runtime_host = root / "NPDevRuntimeHost"
     if not runtime_host.exists():
         return False, f"NPDevRuntimeHost not found: {runtime_host}"
+    _tell_if_jars_stale()  # the assembled app gets a copy of the staged jars
 
     with contextlib.ExitStack() as stack:
         db_definition = config.parent / "db.definition.json"
@@ -3743,7 +3749,15 @@ def _generate_phase_captured(
             _emit_static_pages(root, final_app_out, config)
         except (CliError, ValueError) as exc:   # ValueError: a seed file that is not JSON must stop the phase, not crash it
             return False, output + f"\n{exc}"
+        _record_app_source(final_app_out, model, config)
         return True, output
+
+
+def _record_app_source(final_app_out: Path, model: Path, config: Path) -> None:
+    """So `npdev upgrade --app` can find what this app was generated from."""
+    import npdev_app_upgrade  # local import, as elsewhere
+
+    npdev_app_upgrade.record_app_source(final_app_out, model, config)
 
 
 def _find_jar(app_root: Path) -> Path | None:
@@ -3841,13 +3855,41 @@ class _SetupOutput:
 # fallback is not optional -- a fork, an offline machine, or an untagged commit must still work).
 _RUNTIMEHOST_LIBS_RELEASE_REPO = "MarceloGiazzon/NPDevGeneral"
 
-# What those jars are built from: the trees Get-NPDevRuntimeHostLibsSourceDirs (scripts/npdev-common.ps1)
-# lists, without the tests, which are in no jar.
-_RUNTIMEHOST_LIBS_SOURCES = (
-    "NPDevContract", "NPDevGenerator", "NPDevKernel", "NPDevRuntimeHost/runtimehost-core",
-    "NPDevCli/ai-providers.json",  # copied into the dsl and external-ai-http jars
-    ":(exclude,glob)**/src/test/**",
-)
+# What those jars are built from (npdev_runtime_jars owns the list).
+_RUNTIMEHOST_LIBS_SOURCES = npdev_runtime_jars.SOURCES
+
+# The libs folders already asked about in this process: one command says it once, on stderr (stdout is JSON).
+_STALE_JARS_TOLD: set[str] = set()
+
+
+def _jars_dir_in_use() -> Path:
+    """The folder a generate or build takes NPDev's jars from."""
+    override = os.environ.get("NPDEV_RUNTIMEHOST_LIBS_DIR", "").strip()
+    return Path(override).expanduser() if override else _ai_build_root() / "runtimehost-libs"
+
+
+def stale_jars_diagnostic(phase: str, libs_dir: Path | None = None) -> dict | None:
+    """A diagnostic when the staged jars were built from other sources than this checkout holds; None when they
+    match or that cannot be told. Never raises: a hint must not break the command it is about."""
+    try:
+        libs = libs_dir or _jars_dir_in_use()
+        root = repo_root()
+        if not npdev_runtime_jars.is_stale(libs, root):
+            return None
+        return _diag(phase, "STALE_JARS", npdev_runtime_jars.stale_message(libs, root),
+                     suggested_fix=npdev_runtime_jars.setup_command())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _tell_if_jars_stale(libs_dir: Path | None = None) -> None:
+    libs = libs_dir or _jars_dir_in_use()
+    if str(libs) in _STALE_JARS_TOLD or "doctor" in _STALE_JARS_TOLD:  # doctor reports it as a check row
+        return
+    _STALE_JARS_TOLD.add(str(libs))
+    diagnostic = stale_jars_diagnostic("BUILD", libs)
+    if diagnostic:
+        print("npdev: " + diagnostic["message"], file=sys.stderr)
 
 
 def _current_git_tag(root: Path) -> str | None:
@@ -4095,6 +4137,8 @@ def run_setup(args: argparse.Namespace) -> int:
     (~573s), so the Manager needs progress, not just a final verdict."""
     out = _SetupOutput(getattr(args, "json", False))
     root = repo_root()
+    # Taken BEFORE building, so an edit made during the build is seen as stale next time, never as current.
+    jar_sources = npdev_runtime_jars.fingerprint(root)
     kernel_root = root / "NPDevKernel"
     generator_root = root / "NPDevGenerator"
     # BT-1: runtimehost-core is the app-independent half of RuntimeHost's source tree
@@ -4154,6 +4198,8 @@ def run_setup(args: argparse.Namespace) -> int:
         # _try_download_runtimehost_libs already staged the jars + manifest into libs_dir. A tools jar left by an
         # earlier version would keep validating with that version's rules: remove it (it is built again on demand).
         (build_root / "ai-tools" / "npdev-ai-tools.jar").unlink(missing_ok=True)
+        # The published jars match these sources (_tag_jars_match_head): say so in the manifest they came with.
+        npdev_runtime_jars.record(libs_dir, jar_sources)
     else:
         out.narrate(f"npdev setup: [1/3] building Kernel/Contract runtime jars (npdevBuildRoot={build_root})")
         kernel_command = [str(kernel_wrapper), "jar", f"-PnpdevBuildRoot={build_root}",
@@ -4222,6 +4268,7 @@ def run_setup(args: argparse.Namespace) -> int:
         }
         (libs_dir / "runtimehost-libs-manifest.json").write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        npdev_runtime_jars.record(libs_dir, jar_sources)
         out.narrate(f"npdev setup: {len(copied)} jar(s) copied, {len(up_to_date)} already current -> {libs_dir}")
     out.event("jars", "done", seconds=round(time.monotonic() - jars_started, 1), source=jars_source)
 
@@ -7683,6 +7730,11 @@ def run_doctor(args: argparse.Namespace) -> int:
             detail="Runtimehost jars not staged -- run `npdev setup`.",
             fix="Run npdev setup.", fixCommand="npdev setup",
         ))
+    elif stale := stale_jars_diagnostic("DOCTOR", _default_runtimehost_libs_dir()):
+        # doctor says it as a check row; no second copy on stderr.
+        checks.append(_check("runtimehost-jars", "NPDev jars", "warn", expected="built from this checkout",
+                             found=str(_default_runtimehost_libs_dir()), detail=stale["message"],
+                             fix="Run npdev setup.", fixCommand="npdev setup"))
     else:
         checks.append(_check("runtimehost-jars", "NPDev jars", "pass", expected="staged",
                              found=str(_default_runtimehost_libs_dir())))
@@ -8042,7 +8094,10 @@ def _default_runtimehost_libs_dir() -> Path | None:
     build_root = (Path(build_root_env).expanduser().resolve() if build_root_env and build_root_env.strip()
                   else repo_root().parent / "Build")
     candidate = build_root / "runtimehost-libs"
-    return candidate if candidate.is_dir() else None
+    if not candidate.is_dir():
+        return None
+    _tell_if_jars_stale(candidate)
+    return candidate
 
 
 AI_TOOLS_VALIDATOR_MAIN = "com.npdev.dsl.v1.cli.ModelValidatorMain"
@@ -8086,7 +8141,11 @@ def _default_ai_tools_jar() -> Path | None:
         candidate = Path(override).expanduser()
     else:
         candidate = _ai_build_root() / "ai-tools" / "npdev-ai-tools.jar"
-    return candidate if candidate.is_file() else None
+    if not candidate.is_file():
+        return None
+    if not override:
+        _tell_if_jars_stale(_ai_build_root() / "runtimehost-libs")
+    return candidate
 
 
 def _import_tools_jar() -> Path | None:
@@ -12338,19 +12397,19 @@ def run_pack_add(args: argparse.Namespace) -> int:
 
         return npdev_pack_manage.main(sys.modules[__name__], "add", args)
     from_catalog = getattr(args, "from_catalog", None)
-    known = None  # set = this call adds a catalog part and owes what `npdev_pack_manage.change` does for `--json`
+    before = None  # set = this call adds a catalog part and owes what `npdev_pack_manage.change` does for `--json`
     if from_catalog:
         if not getattr(args, "managed", False):  # `--json` already brought them (npdev_pack_manage.change)
             import npdev_pack_manage
 
-            known = set(npdev_pack_manage.locked_packs(sys.modules[__name__], Path(args.model)))
+            if Path(args.model).is_file():
+                snapshot = npdev_pack_manage._snapshot(Path(args.model).resolve())
+                before = npdev_pack_manage.concepts_now(sys.modules[__name__], Path(args.model))
             npdev_pack_manage.add_needs(sys.modules[__name__], Path(args.model), from_catalog, args)
         _add_pack_from_catalog(Path(args.model), from_catalog, args)
     code = _run_pack_gradle_task_with_tamper_guard("packAdd", Path(args.model), args)
-    if code == 0 and known is not None:
-        written = npdev_pack_manage.bind_roles(sys.modules[__name__], Path(args.model), known)
-        for line in npdev_pack_manage.describe_binding(written):
-            print(line)
+    if code == 0 and before is not None:
+        code = npdev_pack_manage.finish_text(sys.modules[__name__], "add", args, snapshot, before)
     return code
 
 
@@ -12359,7 +12418,18 @@ def run_pack_update(args: argparse.Namespace) -> int:
         import npdev_pack_manage
 
         return npdev_pack_manage.main(sys.modules[__name__], "update", args)
-    return _run_pack_gradle_task_with_tamper_guard("packUpdate", Path(args.model), args)
+    model = Path(args.model)
+    if getattr(args, "managed", False) or not model.is_file():
+        return _run_pack_gradle_task_with_tamper_guard("packUpdate", model, args)
+    import npdev_pack_manage
+
+    # A new version may name a new role, concept or connection: the app has to say so, or it stops validating.
+    snapshot = npdev_pack_manage._snapshot(model.resolve())
+    before = npdev_pack_manage.concepts_now(sys.modules[__name__], model)
+    code = _run_pack_gradle_task_with_tamper_guard("packUpdate", model, args)
+    if code == 0:
+        code = npdev_pack_manage.finish_text(sys.modules[__name__], "update", args, snapshot, before)
+    return code
 
 
 def _enrich_pack_list_report(model_path: Path, report: dict) -> None:
@@ -17251,6 +17321,13 @@ class GroupedHelpFormatter(argparse.RawDescriptionHelpFormatter):
         return "\n\n".join(sections) + "\n\n"
 
 
+def _add_provides_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--provides", action="append", metavar="<capability>",
+        help="take a part that needs this connection to an outside service although the app does not have it yet "
+             "(written to provides.capabilities; anything that calls it fails until it is connected). Repeatable.")
+
+
 def build_parser() -> argparse.ArgumentParser:
     # P3 (FIRST_IMPRESSION_PLAN.md I4): the top-level command list used to show all 13 commands
     # with zero descriptions -- a newcomer could not tell which four are theirs. The epilog is the
@@ -18417,8 +18494,10 @@ def build_parser() -> argparse.ArgumentParser:
              "version that names a successor via `supersededBy`. A deprecated version with no "
              "named successor still only warns -- there is nothing to redirect the refusal to.",
     )
+    _add_provides_argument(pack_add)
     pack_update = pack_sub.add_parser("update", help="Re-resolve the pack graph and rewrite npdev.lock.")
     pack_update.add_argument("--model", required=True, help="path to the model.json to resolve")
+    _add_provides_argument(pack_update)
     pack_update.add_argument("--json", action="store_true",
                         help="print ONE JSON document (npdev-pack-change.v1: ok, code, message) and put model.json and "
                              "npdev.lock back if the pack is refused or the app stops validating -- what the Manager calls")
@@ -20312,6 +20391,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "engines":
             return run_engines(args)
         if args.command == "doctor":
+            _STALE_JARS_TOLD.add("doctor")  # it is a row of the report, not a second line on stderr
             return run_doctor(args)
         if args.command == "tester":
             return run_tester(args)
