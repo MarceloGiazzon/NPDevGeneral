@@ -40,21 +40,21 @@
     "containerName": "npdev-simple-user-registry"
   },
   "runtime": {
-    "springProfile": "dev,step0,trial",
+    "springProfile": "dev,trial",
     "serverPort": 8082,
     "javaArgs": [],
     "gradleTask": "bootRun"
   },
   "trialDefaults": {
     "apiKey": "dev-key",
-    "recommendedProfiles": "dev,step0,trial",
+    "recommendedProfiles": "dev,trial",
     "runtimeUrl": "http://localhost:8082/",
-    "databaseMode": "step0-h2",
+    "databaseMode": "h2-local",
     "pluginDiscoveryMode": "filesystem-folder",
     "pluginPackageDirectory": "./npdev-generated/src/main/resources/npdev/plugin-packages",
     "notes": [
       "This first-contact sample uses an isolated stable port for repeated guided trials.",
-      "The step0 profile keeps the sample runnable without external database setup."
+      "The built-in H2 database needs no setup and keeps its records between restarts."
     ]
   }
 }

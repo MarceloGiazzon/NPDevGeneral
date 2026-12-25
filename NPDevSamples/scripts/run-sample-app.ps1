@@ -33,7 +33,12 @@ if ($Port -le 0) {
 }
 
 if ([string]::IsNullOrWhiteSpace($Profiles)) {
-    $Profiles = Get-ConfigString -Config $config -Path @("runtime", "springProfile") -Fallback "dev,step0,trial"
+    # npdev-default-start-profile (REG-392): the sample's own database unless it has none.
+    $declaredDb = Join-Path $sample.InputRoot "db.definition.json"
+    $hasDatabase = (Test-Path -LiteralPath $declaredDb) -and
+        ((Get-Content -Raw -LiteralPath $declaredDb | ConvertFrom-Json).database.engine -ne "InMemory")
+    $fallbackProfiles = if ($hasDatabase) { "dev,trial" } else { "dev,step0,trial" }
+    $Profiles = Get-ConfigString -Config $config -Path @("runtime", "springProfile") -Fallback $fallbackProfiles
 }
 
 $gradlew = Get-NPDevGradleWrapperExecutable $AppRoot

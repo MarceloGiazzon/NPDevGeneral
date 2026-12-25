@@ -11,15 +11,14 @@ detail: |
   viewer and shows each diagnostic with its suggested fix; an Ask Claude action explains a diagnostic. The template
   must pass the same argument names the validator tools declare.
 resolution: >-
-  The validator page template is ready in the plan pack and its tool arguments were checked against
-  NPDevMcp/validation_service.py. Publishing it as a claude.ai artifact page and declaring the mcp and sample
-  capabilities is the owner's step (needs the NPDevValidate connector working, SURF-1).
+  The page exists on claude.ai, private to the owner, with the mcp (NPDevValidate) and sample capabilities declared
+  (2026-12-25). Its example uses DSL 3.0.0 and gives exactly one error through the public validator.
 verification: NOT_VERIFIED
 actor: owner
 blocker:
   type: owner-act
   ref: SURF-1
-  since: 2026-12-21
+  since: 2026-12-25
   note: >-
-    Publish the validator page on claude.ai and declare its capabilities once the NPDevValidate connector answers
-    again.
+    Once the NPDevValidate connector is back in claude.ai (SURF-1), open the page, press Load example and Validate:
+    one error, EmailRequred. Then close this item.

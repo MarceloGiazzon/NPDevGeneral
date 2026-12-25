@@ -87,6 +87,49 @@ def _language_errors(pack: dict) -> list[str]:
     return lines
 
 
+_OBJECT_PROPERTY = re.compile(r'("(?:[^"\\]|\\.)*")(\s*:\s*)(?=[{\[])')
+# where a property's definition can carry a literal value; everything else in it (type, label, description) is about the value
+_LITERAL_KEYS = ("default", "example", "examples", "const", "enum", "value")
+
+
+def _named_like_a_secret(name: str, literal) -> bool:
+    """Whether the shared `key-value` rule reads `name: literal` as a secret (one definition of "secret", not a second list)."""
+    if isinstance(literal, bool) or literal is None or literal == "":
+        return False
+    line = f"{json.dumps(name)}: {json.dumps(str(literal))}"
+    return bool(npdev_redact.redact_text(line, classes=("secret",))[1])
+
+
+def _literals(node) -> list:
+    """The literal values a property's definition carries, at any depth."""
+    if isinstance(node, list):
+        return [found for item in node for found in (_literals(item) if isinstance(item, (dict, list)) else [item])]
+    found: list = []
+    for key, value in node.items():
+        if key in _LITERAL_KEYS and not isinstance(value, dict):
+            found.extend(_literals(value) if isinstance(value, list) else [value])
+        elif isinstance(value, dict) or (isinstance(value, list) and any(isinstance(item, dict) for item in value)):
+            found.extend(_literals([item for item in value if isinstance(item, dict)] if isinstance(value, list) else value))
+    return found
+
+
+def _carries_secret(node) -> bool:
+    if isinstance(node, list):
+        return any(_carries_secret(item) for item in node)
+    if not isinstance(node, dict):
+        return False
+    return any(isinstance(value, (dict, list)) and (any(_named_like_a_secret(key, item) for item in _literals(value))
+                                                    or _carries_secret(value))
+               for key, value in node.items())
+
+
+def has_secret(pack, text: str) -> bool:
+    """REG-394: a property NAMED `token` whose value is its definition is a name, not a secret, so object and array values
+    are taken out of the text scan (the rule would read their `{` as the value) and only the literals inside them are read."""
+    scanned = _OBJECT_PROPERTY.sub(lambda m: m.group(1)[:-1] + '_obj"' + m.group(2), text)
+    return bool(npdev_redact.redact_text(scanned, classes=("secret",))[1]) or _carries_secret(pack)
+
+
 def static_errors(pack, pack_id: str, text: str) -> list[str]:
     """Checks 1-3: nothing here needs Java or the network."""
     if not isinstance(pack, dict):
@@ -119,8 +162,7 @@ def static_errors(pack, pack_id: str, text: str) -> list[str]:
             lines.append(f'pack.json {key} - NPDev fills this when the pack is published - remove "{key}"')
     lines.extend(_roles_errors(pack))
     lines.extend(_language_errors(pack))
-    _, counts = npdev_redact.redact_text(text, classes=("secret",))
-    if counts:
+    if has_secret(pack, text):
         lines.append("pack.json - it contains something that looks like a key, password or token - "
                      "remove it; a reusable pack never carries secrets")
     return lines

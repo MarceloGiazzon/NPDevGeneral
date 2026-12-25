@@ -183,7 +183,7 @@ sections:
     | --- | --- |
     | `invariantCheck` | Checks the invariants you name; stops the flow with an error if any fail. |
     | `capabilityCall` (`capability`+`operation`) | Calls a capability operation — save something, send a notification, run custom logic. |
-    | `createConcept` / `updateConcept` | Persists a concept record (the "obvious" built-in way to save data, simpler than calling the `persistence` capability yourself). |
+    | `createConcept` / `updateConcept` | Persists a concept record, applying its access rules as the person running the flow. A flow cannot call the `persistence` capability itself. |
     | `emitEvent` | Broadcasts an event with data taken `from` a variable. |
     | `scheduleEvent` | Same as `emitEvent`, but delayed (`delaySeconds`). |
     | `branch` | Conditional: `condition`, then `then: [...]`, optional `else: [...]`. |

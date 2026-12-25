@@ -6,6 +6,14 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-25 - a flow cannot call the record store directly
+
+A `capabilityCall` step on a `PersistenceCapability`, under any name, is refused by the validator: it skipped the access rules of the records. Use `createConcept`, `updateConcept`, `deleteConcept`, `readConcept` or `listConcepts`; `python NPDevCli/dsl_v2_migration.py` rewrites a `persistence.save` with one argument.
+
+## 2026-12-25 - an app starts on its own database by default
+
+With no `runtime.springProfile`, `_ops/Start-App.ps1` and `start-app.sh` use `dev,trial`; only an app on the `InMemory` engine still gets `step0`. `npdev init` no longer writes `step0`. An app on a server engine needs that database running.
+
 ## 2026-12-24 - the generated Docker files publish only the proxy on the network
 
 The app's port is bound to `127.0.0.1`; set `APP_BIND=0.0.0.0` in `.env` for the old behaviour. The mail catcher, Prometheus, Alertmanager and Grafana also answer on this machine only, and Grafana needs `GRAFANA_ADMIN_PASSWORD`.

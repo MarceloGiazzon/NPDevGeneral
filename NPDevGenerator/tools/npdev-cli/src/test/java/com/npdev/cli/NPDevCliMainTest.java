@@ -241,7 +241,7 @@ class NPDevCliMainTest {
         Path simulation = writeText("""
                 {
                   "operations": {
-                    "persistence.save": {
+                    "directory.save": {
                       "default": {
                         "ok": true,
                         "value": {
@@ -314,7 +314,7 @@ class NPDevCliMainTest {
         Map<String, Object> record = idempotencyRecords.get(0);
         assertEquals("tenant-idem", record.get("tenantId"));
         assertEquals("idem-1", record.get("idempotencyKey"));
-        assertEquals("persistence", record.get("capabilityName"));
+        assertEquals("directory", record.get("capabilityName"));
         assertEquals("save", record.get("operationName"));
         assertEquals("SUCCESS", record.get("status"));
         assertNotNull(record.get("resultJsonRedacted"));
@@ -577,8 +577,8 @@ class NPDevCliMainTest {
                   ],
                   "capabilities": [
                     {
-                      "name": "persistence",
-                      "type": "PersistenceCapability",
+                      "name": "directory",
+                      "type": "DirectoryCapability",
                       "operations": [
                         "save"
                       ],
@@ -593,7 +593,7 @@ class NPDevCliMainTest {
                         {
                           "name": "save",
                           "type": "capabilityCall",
-                          "capability": "persistence",
+                          "capability": "directory",
                           "operation": "save",
                           "args": [
                             "$input"

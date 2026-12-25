@@ -505,5 +505,8 @@ profile (`application-default.properties` — governed execution mode, no seeded
 than silently running as `dev`, so an un-profiled boot fails closed at `#authentication` instead of
 quietly picking up a dev key (`application-dev.yml` no longer seeds one either, so dev fails closed too). Every supported launcher passes an explicit
 profile: `_ops/Run-FinalApp.ps1` defaults to `-Profile dev` (pass `-Profile prod` to boot against
-`application-prod.properties` instead), and `Build-NpdevApp.ps1`/`Build-ClaudeApp.ps1` already pass
-`--spring.profiles.active=dev,step0,trial` explicitly.
+`application-prod.properties` instead). `_ops/Start-App.ps1` uses `runtime.springProfile` from `config.json`;
+when that is absent it uses `dev,trial`, or `dev,step0,trial` for an app on the `InMemory` engine.
+
+**`step0` keeps records in memory.** It replaces the app's database with a temporary one, so everything is
+lost when the app stops. Both launchers say so before they start.

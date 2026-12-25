@@ -39,6 +39,33 @@ public final class OperationalRunbookEmitter {
      * This RESOLVES the root {@code UserDatabaseDefinitionLoader} decided, for the five scripts --
      * one of which recursively deletes it.
      */
+    // REG-392: a run whose records will not survive says so BEFORE it starts. `-eq $false`, never
+    // `-not`: a plan written by an older generator has no physicalDatabase, and absent is not "no".
+    private static final String IN_MEMORY_NOTICE = """
+function Write-NpdevInMemoryNotice {
+  param([string]$Profiles, $PhysicalDatabase)
+  if ($PhysicalDatabase -eq $false -or (($Profiles -split ',').Trim() -contains 'step0')) {
+    Write-Host 'This run keeps its records in memory: they are LOST when the app stops.' -ForegroundColor Yellow
+    if ($PhysicalDatabase -eq $true) {
+      Write-Host "The 'step0' profile does this. Remove it from runtime.springProfile in config.json to keep them." -ForegroundColor Yellow
+    }
+  }
+}
+""";
+
+    private static final String IN_MEMORY_NOTICE_SH = """
+npdev_in_memory_notice() {
+  npdev_step0=0
+  case ",$(printf '%s' "$1" | tr -d ' ')," in *,step0,*) npdev_step0=1 ;; esac
+  if [ "$npdev_step0" = "1" ] || [ "$2" = "false" ]; then
+    echo "This run keeps its records in memory: they are LOST when the app stops."
+    if [ "$2" = "true" ]; then
+      echo "The 'step0' profile does this. Remove it from runtime.springProfile in config.json to keep them."
+    fi
+  fi
+}
+""";
+
     private static final String DATA_ROOT_HELPER = """
 # PORT-1/PORT-2: the plan carries APP-RELATIVE paths -- a data root ('data', or
 # 'data/<generated name>') and the app root itself ('.') -- never the absolute path of the machine
@@ -667,13 +694,15 @@ npdev_resolve_app_relative() {
         }
         // R9.4: the default Spring profile a GUARDED background start (Start-App.ps1/start-app.sh)
         // boots with. Read from the same config.runtime.springProfile the AppGen PowerShell layer's
-        // own (now-deleted) Start-App.ps1 used, via app-plan.json's springProfiles -- so an app that
-        // relies on it (dev,step0,trial's trial-mode seed data) keeps the same default now that this
-        // emitter, not that PowerShell block, owns the launcher. Deliberately NOT Run-FinalApp.ps1's
-        // 'dev'-only default: that script is unrelated and unchanged by this item.
+        // own (now-deleted) Start-App.ps1 used, via app-plan.json's springProfiles. Deliberately NOT
+        // Run-FinalApp.ps1's 'dev'-only default: that script is unrelated and unchanged by this item.
+        //
+        // npdev-default-start-profile (REG-392): with no declared profile the app starts on ITS OWN
+        // database. step0 replaces it with an in-memory one, so records vanished on stop; it is the
+        // default only for an app that has no database of its own (the InMemory engine).
         String springProfile = readText(config, "runtime", "springProfile");
         if (springProfile == null || springProfile.isBlank()) {
-            springProfile = "dev,step0,trial";
+            springProfile = plan.physicalDatabase() ? "dev,trial" : "dev,step0,trial";
         }
         boolean hasUserConcept = hasConcept(model, "User");
         Path runtimeHostLibs = resolveRuntimeHostLibs(normalizedFinalAppRoot);
@@ -694,12 +723,12 @@ npdev_resolve_app_relative() {
         write(opsRoot.resolve("Build-FinalApp.ps1"), buildFinalAppScript());
         writeExecutable(opsRoot.resolve("build-final-app.sh"), buildFinalAppScriptPosix());
         write(opsRoot.resolve("Run-FinalApp.ps1"), runFinalAppScript(serverPort));
-        writeExecutable(opsRoot.resolve("run-final-app.sh"), runFinalAppScriptPosix(serverPort));
+        writeExecutable(opsRoot.resolve("run-final-app.sh"), runFinalAppScriptPosix(serverPort, plan.physicalDatabase()));
         // R9.4: guarded background Start/Stop, promoted here from the AppGen PowerShell layer so
         // every generation path gets the duplicate-PID guard, the port-conflict guard and
         // restart-safe log handling -- not only apps built through Build-NpdevApp.ps1.
         write(opsRoot.resolve("Start-App.ps1"), startAppScript());
-        writeExecutable(opsRoot.resolve("start-app.sh"), startAppScriptPosix(serverPort, springProfile));
+        writeExecutable(opsRoot.resolve("start-app.sh"), startAppScriptPosix(serverPort, springProfile, plan.physicalDatabase()));
         write(opsRoot.resolve("Stop-App.ps1"), stopAppScript());
         writeExecutable(opsRoot.resolve("stop-app.sh"), stopAppScriptPosix());
         // R9.6: install/uninstall a supervisor around the launchers above, so a crash or a reboot is
@@ -2088,7 +2117,7 @@ exit $code
 param([string]$Profile = 'dev')
 $ErrorActionPreference = 'Stop'
 $plan = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'resolved-db-plan.json') | ConvertFrom-Json
-""" + DATA_ROOT_HELPER + """
+""" + DATA_ROOT_HELPER + IN_MEMORY_NOTICE + """
 $appRoot = Get-NpdevAppRoot -Plan $plan
 Set-Location $appRoot
 
@@ -2122,6 +2151,7 @@ Ensure-NpdevApiKey -AppRoot $appRoot
 # the person reading this file is looking for. Tee keeps the console live -- a run that only writes
 # to a file looks hung during the ~24s boot.
 Write-Host "Active Spring profile: $Profile"
+Write-NpdevInMemoryNotice -Profiles $Profile -PhysicalDatabase $plan.physicalDatabase
 java -jar (Join-Path $appRoot 'build\\libs\\FinalExec-0.1.0.jar') --server.port=%d "--spring.profiles.active=$Profile" 2>&1 |
   Tee-Object -FilePath $logFile
 exit $LASTEXITCODE
@@ -2145,7 +2175,7 @@ exit $LASTEXITCODE
      * parses it, which is what the plan's local verification checks; the real Linux boot is the
      * existing Linux CI job's job, not this machine's.
      */
-    private static String runFinalAppScriptPosix(int serverPort) {
+    private static String runFinalAppScriptPosix(int serverPort, boolean physicalDatabase) {
         String script = """
 #!/bin/sh
 # NPDev generated FinalApp launcher -- POSIX twin of Run-FinalApp.ps1. Usage: ./run-final-app.sh [profile]
@@ -2183,9 +2213,12 @@ load_npdev_agent_proxy_env "$APP_ROOT"
 # 2>&1 merges the JVM's stderr into the same stream, and tee keeps the console live -- a run that
 # only writes to a file looks hung during the ~24s boot.
 echo "Active Spring profile: $PROFILE"
+""" + IN_MEMORY_NOTICE_SH + """
+npdev_in_memory_notice "$PROFILE" __NPDEV_PHYSICAL_DATABASE__
 java -jar "$APP_ROOT/build/libs/FinalExec-0.1.0.jar" --server.port=__NPDEV_SERVER_PORT__ "--spring.profiles.active=$PROFILE" 2>&1 | tee "$LOG_FILE"
 """;
-        return script.replace("__NPDEV_SERVER_PORT__", Integer.toString(serverPort));
+        return script.replace("__NPDEV_SERVER_PORT__", Integer.toString(serverPort))
+                .replace("__NPDEV_PHYSICAL_DATABASE__", Boolean.toString(physicalDatabase));
     }
 
     /**
@@ -2210,7 +2243,7 @@ java -jar "$APP_ROOT/build/libs/FinalExec-0.1.0.jar" --server.port=__NPDEV_SERVE
 param([string]$Profile = '')
 $ErrorActionPreference = 'Stop'
 $plan = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'resolved-db-plan.json') | ConvertFrom-Json
-""" + DATA_ROOT_HELPER + ARGUMENT_QUOTER + """
+""" + DATA_ROOT_HELPER + ARGUMENT_QUOTER + IN_MEMORY_NOTICE + """
 $appRoot = Get-NpdevAppRoot -Plan $plan
 
 # Ensures the database environment first, same as the PowerShell original -- now available on every
@@ -2265,6 +2298,7 @@ if ($null -eq $jar) { Write-Host 'Runnable jar not found. Run Build-FinalApp.ps1
 
 $effectiveProfile = if ([string]::IsNullOrWhiteSpace($Profile)) { [string]$plan.defaultSpringProfiles } else { $Profile }
 Write-Host "Starting $($plan.appId) on http://localhost:$($plan.serverPort) (profiles: $effectiveProfile)"
+Write-NpdevInMemoryNotice -Profiles $effectiveProfile -PhysicalDatabase $plan.physicalDatabase
 Write-Host "Logging this run to $logFile"
 try {
   $npdevProgress = [ordered]@{ schemaVersion = 'npdev-run-app-progress.v1'; phase = 'BOOT'; updatedAt = (Get-Date).ToUniversalTime().ToString('o'); pid = $PID }
@@ -2319,7 +2353,7 @@ exit 0
      * bakes its port. The port-conflict guard is best-effort: it uses {@code nc} when present and
      * says so plainly when it is not, rather than silently skipping the check or guessing.
      */
-    private static String startAppScriptPosix(int serverPort, String defaultSpringProfiles) {
+    private static String startAppScriptPosix(int serverPort, String defaultSpringProfiles, boolean physicalDatabase) {
         String script = """
 #!/bin/sh
 # NPDev generated FinalApp guarded background launcher -- POSIX twin of Start-App.ps1.
@@ -2376,6 +2410,8 @@ if [ -z "$JAR" ]; then
 fi
 
 echo "Starting on http://localhost:$SERVER_PORT (profile: $PROFILE)"
+""" + IN_MEMORY_NOTICE_SH + """
+npdev_in_memory_notice "$PROFILE" __NPDEV_PHYSICAL_DATABASE__
 echo "Logging this run to $LOG_FILE"
 nohup java -jar "$JAR" "--server.port=$SERVER_PORT" "--spring.profiles.active=$PROFILE" >"$LOG_FILE" 2>"$ERR_FILE" &
 APP_PID=$!
@@ -2409,7 +2445,8 @@ fi
 exit 0
 """;
         return script.replace("__NPDEV_SERVER_PORT__", Integer.toString(serverPort))
-                .replace("__NPDEV_DEFAULT_PROFILE__", defaultSpringProfiles);
+                .replace("__NPDEV_DEFAULT_PROFILE__", defaultSpringProfiles)
+                .replace("__NPDEV_PHYSICAL_DATABASE__", Boolean.toString(physicalDatabase));
     }
 
     /**

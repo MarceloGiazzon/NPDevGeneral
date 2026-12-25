@@ -73,7 +73,7 @@ class DslFlowModelTest {
                       },
                       "steps": [
                         { "name": "pre", "type": "invariantCheck", "checkpoint": "pre", "invariants": ["emailUnique"] },
-                        { "name": "save", "type": "capabilityCall", "capability": "PersistenceCapability", "operation": "save", "input": "$input", "output": "$saved" },
+                        { "name": "save", "type": "createConcept", "scope": "User", "input": "$input", "output": "$saved" },
                         { "name": "emit", "type": "emitEvent", "event": "UserCreated", "from": "$saved" }
                       ]
                     }
@@ -99,8 +99,8 @@ class DslFlowModelTest {
         assertEquals("string", flow.getOutputSchema().getProperties().get("id").getType());
 
         CompiledFlowStep capabilityStep = flow.getSteps().get(1);
-        assertEquals("capability", capabilityStep.getType());
-        assertEquals("PersistenceCapability", capabilityStep.getCapabilityCall().getCapability());
+        assertEquals("createConcept", capabilityStep.getType());
+        assertEquals("persistence", capabilityStep.getCapabilityCall().getCapabilityName());
         assertEquals("save", capabilityStep.getCapabilityCall().getOperation());
         assertEquals("$input", capabilityStep.getCapabilityCall().getArgsRefs().get(0));
         assertEquals("$saved", capabilityStep.getCapabilityCall().getOutputRef());
@@ -142,7 +142,7 @@ class DslFlowModelTest {
                       "concept": "SpringInvoice",
                       "steps": [
                         { "name": "pre", "type": "invariantCheck", "checkpoint": "pre", "invariants": ["missingInvariant"] },
-                        { "name": "cap", "type": "capabilityCall", "capability": "PersistenceCapability", "operation": "missingOp" },
+                        { "name": "cap", "type": "capabilityCall", "capability": "eventBus", "operation": "missingOp" },
                         { "name": "evt", "type": "emitEvent", "event": "MissingEvent", "from": "$input" }
                       ]
                     }

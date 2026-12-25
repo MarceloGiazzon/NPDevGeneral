@@ -40,16 +40,16 @@
     "containerName": "npdev-init-seed-demo"
   },
   "runtime": {
-    "springProfile": "dev,step0,trial",
+    "springProfile": "dev,trial",
     "serverPort": 8081,
     "javaArgs": [],
     "gradleTask": "bootRun"
   },
   "trialDefaults": {
     "apiKey": "dev-key",
-    "recommendedProfiles": "dev,step0,trial",
+    "recommendedProfiles": "dev,trial",
     "runtimeUrl": "http://localhost:8081/",
-    "databaseMode": "step0-h2",
+    "databaseMode": "h2-local",
     "pluginDiscoveryMode": "filesystem-folder",
     "pluginPackageDirectory": "./npdev-generated/src/main/resources/npdev/plugin-packages",
     "notes": [

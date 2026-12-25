@@ -295,8 +295,8 @@ must be paired correctly, or the app refuses to start.
 
 | `engine` | pair with `runtime.springProfile` | Why |
 | --- | --- | --- |
-| `InMemory` | `dev,step0,trial` | Zero setup — an ephemeral in-memory database, wiped on every restart. Best for learning and Level 1–2 apps. |
-| `H2Server` / `H2Local` / `Postgres` / `MySQL` / `SqlServer` | `dev,trial` (**do not include `step0`**) | A real, persistent database. If `step0` is left in, it sets `npdev.trial.database-override: true`, which skips the startup check that the connected database is the one the app was generated for, so a wrong or stale database is not caught. |
+| `InMemory` | `dev,step0,trial` (the default for this engine) | Zero setup — an ephemeral in-memory database, wiped on every restart. Best for learning and Level 1–2 apps. |
+| `H2Server` / `H2Local` / `Postgres` / `MySQL` / `SqlServer` | `dev,trial` (the default; **do not include `step0`**) | A real, persistent database. If `step0` is left in, records are kept in memory and lost when the app stops, and it sets `npdev.trial.database-override: true`, which skips the startup check that the connected database is the one the app was generated for, so a wrong or stale database is not caught. |
 
 InMemory example:
 

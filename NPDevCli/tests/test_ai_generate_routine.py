@@ -20,7 +20,10 @@ import npdev_cli  # noqa: E402
 class GenerateRoutineThroughTheClientTest(unittest.TestCase):
     def setUp(self):
         self.payload = Path(tempfile.mkdtemp()) / "payload.json"
-        self.payload.write_text(json.dumps({"prompt": "repair this routine"}), encoding="utf-8")
+        self.sent = {"instructions": "Answer with one routine.", "prompt": "repair this routine",
+                     "concepts": [{"name": "Order"}], "routineSchema": {"actions": ["goto", "fill"]},
+                     "gotchas": ["Use 127.0.0.1"], "exemplars": [{"name": "x"}], "failure": {"error": "não achou #save"}}
+        self.payload.write_text(json.dumps(self.sent), encoding="utf-8")
 
     def args(self, **extra):
         base = dict(payload_file=str(self.payload), provider="ai", preset=None, assistant_command=[], endpoint=None,
@@ -35,13 +38,21 @@ class GenerateRoutineThroughTheClientTest(unittest.TestCase):
             code = npdev_cli.run_ai_generate_routine(self.args(**extra))
         return code, json.loads(out.getvalue()), complete
 
-    def test_uses_the_scrap_assistant_binding_and_the_payload_prompt(self):
+    def test_uses_the_scrap_assistant_binding_and_sends_the_whole_payload(self):
         code, result, complete = self.run_cli({"ok": True, "text": 'Here: {"steps": []}'})
         self.assertEqual((code, result["ok"], result["routine"]), (0, True, {"steps": []}))
         _, prompt = complete.call_args.args
-        self.assertEqual(prompt, "repair this routine")
+        self.assertEqual(json.loads(prompt), self.sent)   # what the Manager shows is what leaves (REG-390)
+        self.assertIn("não achou #save", prompt)
+        self.assertEqual(complete.call_args.kwargs["system"], "Answer with one routine.")
         self.assertEqual(complete.call_args.kwargs["feature"], "scrap-assistant")
         self.assertIsNone(complete.call_args.kwargs["preset"])
+
+    def test_a_payload_without_instructions_is_still_sent_whole(self):
+        self.payload.write_text(json.dumps({"prompt": "p", "failure": None}), encoding="utf-8")
+        _, _, complete = self.run_cli({"ok": True, "text": "{}"})
+        self.assertEqual(json.loads(complete.call_args.args[1]), {"prompt": "p", "failure": None})
+        self.assertIsNone(complete.call_args.kwargs["system"])
 
     def test_a_named_preset_is_passed_through(self):
         _, _, complete = self.run_cli({"ok": True, "text": "{}"}, preset="fast")

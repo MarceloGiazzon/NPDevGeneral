@@ -8,7 +8,7 @@ cookie alive), so each check asserts the OUTCOME a user would see, never an impl
 
   stranger   a caller with no credential creates no account and no administrator, by any path or spelling; the
              first administrator is created with the Super User key; a signed-up person cannot write an
-             account, a role or a platform row through a flow that takes the record type from the request
+             account or a role through a flow of the app that names those records
   signup     the Create-account link is mailed, choosing a password works, signing in works, a second
              signup for a finished account mails nothing, every outcome answers the same generic 200
   reset      request -> mailed link -> new password signs in, the old one no longer does, the link is
@@ -177,30 +177,27 @@ class Suite:
                    and other.get("ok") is True, f"{status} {other}")
 
     def own_role(self, token: str) -> None:
-        """What a person who just signed up can write through a flow whose record type comes from the request."""
+        """What a person who just signed up can write through the flows of the app."""
         self.journey = "stranger"
 
-        def save(record_type: str, record: dict) -> tuple[int, str]:
-            status, _, body = self.call("POST", "/api/v1/flows/SaveNamedRecord/execute",
-                                        {"recordType": record_type, "record": record}, token=token)
-            return status, json.dumps(body)
+        def run(flow: str, body: dict) -> tuple[int, str]:
+            status, _, answer = self.call("POST", f"/api/v1/flows/{flow}/execute", body, token=token)
+            return status, json.dumps(answer)
 
-        status, body = save("JourneyNote", {"id": str(uuid.uuid4()), "title": "An ordinary record"})
+        status, body = run("CreateJourneyNote", {"id": str(uuid.uuid4()), "title": "An ordinary record"})
         self.check("a signed-up person saves an ordinary record through the flow",
                    status == 200 and "An ordinary record" in body, f"{status} {body}")
-        role = {"id": str(uuid.uuid4()), "userId": str(uuid.uuid4()), "roleId": str(uuid.uuid4())}
-        for record_type, code in (
-                ("identity::UserRole", "IDENTITY_ROWS_ARE_MANAGED"),
-                ("identity_v1_user_roles", "IDENTITY_ROWS_ARE_MANAGED"),
-                ("IdentityV1UserRole", "IDENTITY_ROWS_ARE_MANAGED"),
-                (" identity_v1_user_role ", "IDENTITY_ROWS_ARE_MANAGED"),
-                ("identity_v1_users", "IDENTITY_ROWS_ARE_MANAGED"),
-                ("identity_v1_roles", "IDENTITY_ROWS_ARE_MANAGED"),
-                ("identity_v1_password_reset_tokens", "SYSTEM_CONCEPT"),
-                ("npdev_tenant", "SYSTEM_CONCEPT"),
-                ("some_other_table", "UNDECLARED_CONCEPT")):
-            status, body = save(record_type, role)
-            self.check(f"the flow does not save a {record_type!r}", code in body, f"{status} {body}")
+        some_id = str(uuid.uuid4())
+        for flow, record in (
+                ("GrantOwnRole", {"id": some_id, "userId": some_id, "roleId": some_id}),
+                ("AddAccount", {"id": some_id, "username": "made-by-flow", "displayName": "Made By Flow",
+                                "active": True}),
+                ("AddRole", {"id": some_id, "name": "MADE_BY_FLOW"}),
+                ("DropRole", {"id": some_id})):
+            status, body = run(flow, {"record": record})
+            # A write step carries the code; a delete step runs as a procedure and carries only the sentence.
+            refused = "IDENTITY_ROWS_ARE_MANAGED" in body or "Users and roles are changed on the Users screen" in body
+            self.check(f"the flow {flow} is refused", status >= 400 and refused, f"{status} {body}")
 
     def reset(self, admin_token: str) -> None:
         self.journey = "reset"

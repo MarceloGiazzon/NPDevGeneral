@@ -25,7 +25,7 @@ actor: owner
 blocker:
   type: owner-act
   ref: scripts/ai/build_health_snapshot.py
-  since: 2026-12-21
+  since: 2026-12-25
   note: >-
-    Build the health widget with Claude's widget builder and create the scheduled task that runs the script and
-    republishes data.json.
+    Accepted (BUILD). The agent needs one fact, the owner's phone type (iPhone or Android): each has its own widget
+    kind. Then it builds the widget and the scheduled task, and the owner pins the widget.

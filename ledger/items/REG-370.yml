@@ -11,7 +11,7 @@ actor: owner
 blocker:
   type: owner-act
   ref: NPR Pages setting and the pack pushes
-  since: '2026-12-03'
+  since: '2026-12-25'
   note: enabling Pages and the first publish are owner acts
 detail: |
   Built and proven in a real browser: model graphs, evidence pages, one shared viewer, the privacy scan
@@ -19,10 +19,12 @@ detail: |
   Owner, 2026-12-03: publish the five most complete packs first (rentals, mrp, payroll-br, marketplace,
   accounting-br).
   Done when: the NPR serves their pages, deployed by the Pages workflow (no gh-pages branch).
-  Left (owner): set Pages > Source = "GitHub Actions"; `npdev pack push` each pack of the dependency
-  closure with its own --confirm-public (publish_check.py in the outside-repo NPR_PAGES_2026-12-02 folder
-  writes publish-plan.json); copy the built site to <NPR>/site/ and NPDevCli/pack-site/pages-workflow.yml
-  to .github/workflows/pages.yml; push; rebuild the catalog with --only-file.
+  Checked again 2026-12-25 after REG-394: 21 packs pass every push check, 6 are already public, no range problem; the
+  site for them is built in Build/npr-site-6 with a clean privacy scan (publish_check.py: History/NPR_PAGES_2026-12-02).
+  Left (owner): say yes to the 21 pushes (a published version cannot be changed; commands in
+  Build/npr-publish-6/publish-plan.json) and set Pages > Source = "GitHub Actions". The agent then pushes each pack
+  with its --confirm-public, copies the site to <NPR>/site/ and pages-workflow.yml to .github/workflows/pages.yml,
+  and rebuilds the catalog with --only-file.
 files: [NPDevCli/npdev_pack_site.py, NPDevCli/npdev_pack_scrub.py, NPDevCli/pack-site/pages-workflow.yml]
 guard:
   kind: test

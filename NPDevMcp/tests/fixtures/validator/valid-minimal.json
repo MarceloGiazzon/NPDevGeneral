@@ -120,12 +120,9 @@
         },
         {
           "name": "save-message",
-          "type": "capabilityCall",
-          "args": [
-            "$input"
-          ],
-          "capability": "persistence",
-          "operation": "save",
+          "type": "createConcept",
+          "scope": "ContactMessage",
+          "input": "$input",
           "output": "$saved"
         },
         {

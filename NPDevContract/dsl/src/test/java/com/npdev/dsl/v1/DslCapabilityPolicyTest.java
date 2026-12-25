@@ -62,12 +62,9 @@ class DslCapabilityPolicyTest {
                       "steps": [
                         {
                           "name": "save",
-                          "type": "capabilityCall",
-                          "capability": "persistence",
-                          "operation": "save",
-                          "args": [
-                            "$input"
-                          ],
+                          "type": "createConcept",
+                          "scope": "User",
+                          "input": "$input",
                           "output": "$saved",
                           "policy": {
                             "retryCount": 3,

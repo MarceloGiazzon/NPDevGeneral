@@ -51,6 +51,17 @@ class InitScaffoldConfigTest(unittest.TestCase):
                              "the seed demo's 'dedicated port' note does not describe a scaffolded app")
             self.assertNotIn("8081", (target / "config.json").read_text(encoding="utf-8"))
 
+    def test_the_app_starts_on_its_own_database_even_from_an_in_memory_sample(self):
+        for sample in (None, "canonical-demo"):   # canonical-demo declares the InMemory engine and `step0` (REG-392)
+            with self.subTest(sample), TemporaryDirectory(prefix="npdev-init-config-") as tmp:
+                target = Path(tmp) / "myapp"
+                args = _init_args(target)
+                args.from_sample = sample
+                npdev_cli.run_init(args)
+                text = (target / "config.json").read_text(encoding="utf-8")
+                self.assertEqual("dev,trial", json.loads(text)["runtime"]["springProfile"])
+                self.assertNotIn("step0", text)
+
     def test_scaffolded_config_still_validates_against_the_config_schema(self):
         with TemporaryDirectory(prefix="npdev-init-config-") as tmp:
             target = Path(tmp) / "myapp"

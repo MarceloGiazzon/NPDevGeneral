@@ -326,6 +326,21 @@
       ]
     },
     {
+      "id": "default-start-profile-three-places",
+      "citedBy": "REG-392",
+      "description": "The Spring profile an app starts with when config.json declares none is decided in three places: OperationalRunbookEmitter (Start-App.ps1 / start-app.sh), Build-NpdevApp.ps1 (app-plan.json) and run-sample-app.ps1. All three must pick the app's own database and use step0, which keeps records in memory, only for an app on the InMemory engine.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "npdev-default-start-profile"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/OperationalRunbookEmitter.java",
+        "scripts/appgen/Build-NpdevApp.ps1",
+        "NPDevSamples/scripts/run-sample-app.ps1"
+      ]
+    },
+    {
       "id": "app-secrets-dir-spared-three-seams",
       "citedBy": "agent-proxy",
       "description": "The list of <FinalApp>/App directories that regeneration must NOT delete is decided independently in three places that all run during one build -- Build-NpdevApp.ps1's $SparedInsideApp, Build-ClaudeApp.ps1's copy of it, and FinalAppAssembler.PRESERVED_APP_DIRECTORIES. The Java layer runs LAST, so a directory added to a PowerShell list and not to the Java one is spared and then deleted again, silently, in the same build: exactly what happened to `logs` between MONITOR_PLAN D10 and the agent-proxy work. Anything holding state the generator cannot reproduce -- the database, the log archive, the operator-written secrets/agent-proxy.env -- must appear in all three.",

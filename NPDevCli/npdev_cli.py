@@ -2909,6 +2909,16 @@ def _align_config_database(config_path: Path, engine: dict, database_name: str, 
     trial = config.get("trialDefaults")
     if isinstance(trial, dict):
         trial["databaseMode"] = engine["provider"]
+        if isinstance(trial.get("notes"), list):
+            trial["notes"] = [note for note in trial["notes"] if "step0" not in str(note)]
+
+    # REG-392: every engine init offers keeps its records. A sample written for the InMemory engine declares `step0`,
+    # which would swap the chosen database for an in-memory one and lose the records on every stop.
+    for section, key in (("runtime", "springProfile"), ("trialDefaults", "recommendedProfiles")):
+        holder = config.get(section)
+        if isinstance(holder, dict) and isinstance(holder.get(key), str):
+            kept = [name.strip() for name in holder[key].split(",") if name.strip() not in ("", "step0")]
+            holder[key] = ",".join(kept or ["dev"])
 
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
@@ -17013,6 +17023,8 @@ def run_ai_generate_routine(args: argparse.Namespace) -> int:
     if not payload_path.is_file():
         raise CliError(f"no such payload file: {payload_path}")
     payload = read_json(payload_path)
+    if not isinstance(payload, dict):
+        raise CliError(f"{payload_path} is not a payload: it must hold one JSON object")
 
     if args.provider == "command":
         if not args.assistant_command:
@@ -17031,8 +17043,11 @@ def run_ai_generate_routine(args: argparse.Namespace) -> int:
         import npdev_ai_config
         try:
             config = npdev_ai_config.load()
+            # REG-390: the WHOLE payload, which is what the Manager showed the person before they pressed
+            # Send. Its `instructions` also go as the system text; they are already part of what was shown.
             answer = npdev_ai_client.complete(
-                config, payload.get("prompt") or json.dumps(payload), preset=getattr(args, "preset", None),
+                config, json.dumps(payload, ensure_ascii=False), system=payload.get("instructions") or None,
+                preset=getattr(args, "preset", None),
                 effort=getattr(args, "effort", None), feature="scrap-assistant", timeout=args.timeout)
         except (npdev_ai_config.AiConfigError, npdev_ai_client.AiCallError) as exc:
             raise CliError(str(exc)) from None

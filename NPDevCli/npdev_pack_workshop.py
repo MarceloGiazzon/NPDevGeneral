@@ -358,20 +358,12 @@ def _publish_gate_notes(path: Path, raw: str) -> list[str]:
     """What `npdev pack push` refuses and the ladder's own static rung lets through. Warnings here, so a verdict does not
     change; `npdev pack lint` runs the gate itself and reports them as errors. The gate is not loosened to match."""
     import npdev_pack_push
-    import npdev_redact
 
     notes: list[str] = []
     size = path.stat().st_size
     if size > npdev_pack_push.MAX_PACK_BYTES:
         notes.append(f"pack.json - `pack push` refuses it: {size} bytes, a public part must stay under "
                      f"{npdev_pack_push.MAX_PACK_BYTES} - split it into smaller parts")
-    # the ladder reads the text with object-valued keys renamed (_scan_text); the gate reads it as written
-    redacted, counts = npdev_redact.redact_text(raw, classes=("secret",))
-    if counts and not npdev_redact.redact_text(_scan_text(raw), classes=("secret",))[1]:
-        hit = [f"line {number}: {before.strip()[:60]}"
-               for number, (before, after) in enumerate(zip(raw.splitlines(), redacted.splitlines()), 1) if before != after]
-        notes.append(f"pack.json - `pack push` refuses it: it reads a property name as a key or password "
-                     f"({'; '.join(hit[:3])}) - rename that property")
     return notes
 
 
@@ -649,16 +641,6 @@ def compose_scratch(pack_id: str, scratch: Path, find) -> tuple[Path, list[str],
     path = scratch / "model.json"
     path.write_text(json.dumps(model, indent=1), encoding="utf-8")
     return path, order, sorted(roles)
-
-
-_OBJECT_PROPERTY = re.compile(r'("(?:[^"\\]|\\.)*")(\s*:\s*)(?=[{\[])')
-
-
-def _scan_text(text: str) -> str:
-    """The text the secret scan reads. A JSON property whose value is an object or array (a field NAMED `accessKey`
-    holding its definition) is a name, never a secret assignment: rename it for the scan so the shared redaction rule,
-    which matches `...key": <value>`, does not flag the NFe 'accessKey' field. Scalar values are untouched."""
-    return _OBJECT_PROPERTY.sub(lambda m: m.group(1)[:-1] + '_obj"' + m.group(2), text)
 
 
 def _default_validate(cli, model_path: Path, report_path: Path):
@@ -1170,7 +1152,7 @@ def test_pack(cli, root: Path, pack_id: str, version: str | None = None, *, stam
         _step(steps, "static", started, "fail", f"pack.json is not valid JSON ({exc})")
         feedback.append("pack.json - it is not valid JSON - fix the syntax and resend the whole file")
         return finish("rejected")
-    lines = npdev_relay_pack.static_errors(pack, pack_id, _scan_text(text))
+    lines = npdev_relay_pack.static_errors(pack, pack_id, text)
     lines.extend(line for line in _concept_key_errors(pack) if line not in lines)
     handoff_path = folder / "handoff.json"
     if handoff_path.is_file():

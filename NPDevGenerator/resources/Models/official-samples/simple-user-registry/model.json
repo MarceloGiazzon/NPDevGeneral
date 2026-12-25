@@ -118,12 +118,9 @@
         },
         {
           "name": "save-user",
-          "type": "capabilityCall",
-          "args": [
-            "$input"
-          ],
-          "capability": "persistence",
-          "operation": "save",
+          "type": "createConcept",
+          "scope": "User",
+          "input": "$input",
           "output": "$saved"
         },
         {

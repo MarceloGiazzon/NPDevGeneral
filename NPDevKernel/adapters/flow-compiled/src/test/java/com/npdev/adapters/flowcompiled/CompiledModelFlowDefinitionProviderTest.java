@@ -119,12 +119,9 @@ class CompiledModelFlowDefinitionProviderTest {
                         },
                         {
                           "name": "save",
-                          "type": "capabilityCall",
-                          "capability": "persistence",
-                          "operation": "save",
-                          "args": [
-                            "$input"
-                          ],
+                          "type": "createConcept",
+                          "scope": "User",
+                          "input": "$input",
                           "output": "$saved"
                         },
                         {
@@ -422,7 +419,7 @@ class CompiledModelFlowDefinitionProviderTest {
                       "name": "CreateUser",
                       "input": { "concept":"User", "mode":"create" },
                       "steps": [
-                        { "type":"capabilityCall", "capability":"persistence", "operation":"save", "args":["$input"], "output":"$saved" }
+                        { "type":"createConcept", "scope":"User", "input":"$input", "output":"$saved" }
                       ]
                     }
                   ]
@@ -957,12 +954,9 @@ class CompiledModelFlowDefinitionProviderTest {
                       },
                       "steps": [
                         {
-                          "type": "capabilityCall",
-                          "capability": "persistence",
-                          "operation": "save",
-                          "args": [
-                            "$input"
-                          ],
+                          "type": "createConcept",
+                          "scope": "User",
+                          "input": "$input",
                           "output": "$saved"
                         },
                         {

@@ -50,7 +50,6 @@ slice through NPDev's concept/capability/flow/event model.
     }
   ],
   "capabilities": [
-    { "name": "persistence", "type": "PersistenceCapability", "operations": ["save"] },
     { "name": "notification", "type": "NotificationCapability", "operations": ["send"] }
   ],
   "events": [
@@ -64,8 +63,8 @@ slice through NPDev's concept/capability/flow/event model.
     "steps": [
       { "name": "validate-contact-message", "type": "invariantCheck", "scope": "ContactMessage",
         "invariants": ["NameRequired", "EmailRequired", "MessageRequired"] },
-      { "name": "save-message", "type": "capabilityCall", "capability": "persistence", "operation": "save",
-        "args": ["$input"], "output": "$saved" },
+      { "name": "save-message", "type": "createConcept", "scope": "ContactMessage", "input": "$input",
+        "output": "$saved" },
       { "name": "send-notification", "type": "capabilityCall", "capability": "notification", "operation": "send",
         "args": ["$saved"], "output": "$delivery" },
       { "name": "emit-contact-event", "type": "emitEvent", "event": "ContactMessageReceived", "from": "$saved" },
@@ -77,7 +76,7 @@ slice through NPDev's concept/capability/flow/event model.
 
 Read it top to bottom: a **concept** is a data shape with fields and invariants (business rules
 that must hold, checked as an `invariantCheck` flow step or automatically around CRUD). A
-**capability** is a named, adapter-pluggable side effect (`persistence`/`notification` here — see
+**capability** is a named, adapter-pluggable side effect (`notification` here — see
 the generated `DSL_REFERENCE.md`'s Capability section for the full shape); a **binding** picks which
 concrete adapter backs it (`notification-inproc` here logs instead of sending real email — swap to
 an SMTP adapter, see `docs/reference/EMAIL_NOTIFICATIONS.md`, without touching the flow). A **flow** is an

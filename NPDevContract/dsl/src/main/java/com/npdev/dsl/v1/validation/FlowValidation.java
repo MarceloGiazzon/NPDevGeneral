@@ -86,6 +86,9 @@ final class FlowValidation {
     /** Prefix of the synthetic {@code operationsByCapability} keys that list a capability's typed-input operations. */
     private static final String TYPED_INPUT_KEY = "#typedInput:";
 
+    /** Synthetic key, like {@link #TYPED_INPUT_KEY}: every name a flow could call the record store by. */
+    private static final String PERSISTENCE_NAMES_KEY = "#persistence";
+
     private static final Map<String, Set<String>> BUILTIN_CAPABILITY_OPERATIONS = Map.of(
             "persistencecapability", Set.of("save", "delete", "query", "exists"),
             "persistence", Set.of("save", "delete", "query", "exists"),
@@ -378,7 +381,7 @@ final class FlowValidation {
         }
         warnings.add("Flow " + flow.getName() + ": input mode '" + flow.getMode()
                 + "' does not imply persistence by name or mode alone. Declare an explicit createConcept, "
-                + "updateConcept, saveConcept, or persistence.save step to persist business data.");
+                + "or updateConcept step to persist business data.");
     }
 
     private static boolean hasPersistenceSemantics(List<StepAst> steps) {
@@ -842,6 +845,14 @@ final class FlowValidation {
             return;
         }
         referencedCapabilities.add(capability);
+        if (operationsByCapability.getOrDefault(PERSISTENCE_NAMES_KEY, Set.of()).contains(capability)) {
+            // REG-393: the store applies no row, field or role rule; the concept steps do, as the person running the flow.
+            errors.add("Flow " + flow.getName() + " step " + step.getName()
+                    + ": a flow cannot call the capability " + step.getCapability()
+                    + " directly, because that skips the access rules of the records -- suggestedFix: "
+                    + conceptStepFor(operation));
+            return;
+        }
         if (operation.isBlank()) {
             errors.add("Flow " + flow.getName() + " step " + step.getName()
                     + ": operation is required for capability step");
@@ -867,6 +878,16 @@ final class FlowValidation {
                 step.getCapabilityPolicy(),
                 errors
         );
+    }
+
+    private static String conceptStepFor(String operation) {
+        return switch (operation) {
+            case "save" -> "use a createConcept step (new record) or an updateConcept step (existing record) with scope, input and output";
+            case "delete" -> "use a deleteConcept step with scope and id";
+            case "findbyid", "exists" -> "use a readConcept step with scope, id and output";
+            case "unique" -> "use an invariantCheck step that names a unique invariant of the concept";
+            default -> "use readConcept, listConcepts, createConcept, updateConcept or deleteConcept";
+        };
     }
 
     private static void validatePersistenceMutationAliasStep(
@@ -1182,8 +1203,13 @@ final class FlowValidation {
 
     private static Map<String, Set<String>> resolveCapabilityOperations(ModelAst modelAst) {
         Map<String, Set<String>> operationsByCapability = new HashMap<>(BUILTIN_CAPABILITY_OPERATIONS);
+        Set<String> persistenceNames = new HashSet<>(Set.of("persistence", "persistencecapability"));
+        operationsByCapability.put(PERSISTENCE_NAMES_KEY, persistenceNames);
         for (CapabilityAst capability : modelAst.getCapabilities()) {
             String capabilityKey = normalize(capability.getName());
+            if ("persistencecapability".equals(normalize(capability.getType()))) {
+                persistenceNames.add(capabilityKey);
+            }
             Set<String> operations = capability.getOperations().stream()
                     .map(CapabilityOperationAst::getName)
                     .map(SemanticValidator::normalize)

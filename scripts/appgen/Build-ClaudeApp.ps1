@@ -48,6 +48,7 @@ param(
   [string]$OutRoot = '',
   [int]$ServerPort = 8090,
   [string]$ApiKey = 'dev-key',
+  # step0 is right here: this one app declares the InMemory engine, so it has no database of its own (REG-392).
   [string]$SpringProfiles = 'dev,step0,trial',
   [string]$RuntimeHostLibsDir = '',
   [switch]$GenerateOnly,

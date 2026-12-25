@@ -66,5 +66,38 @@ class EnglishInAPackTests(unittest.TestCase):
         self.assertIn("5 more texts", lines[-1])
 
 
+class SecretsInAPackTests(unittest.TestCase):
+    """REG-394: `token` as the NAME of a property is not a secret; a value written in the pack is."""
+
+    def refused(self, **changes) -> bool:
+        return any("key, password or token" in line for line in _errors(_pack(**changes)))
+
+    def contract(self, name, definition):
+        return {"capabilities": [{"name": "Gateway", "operations": [
+            {"name": "charge", "input": {"type": "object", "properties": {name: definition}}}]}]}
+
+    def test_a_property_named_like_a_secret_is_only_a_name(self):
+        for name in ("token", "paymentToken", "accessKey", "pageToken", "password"):
+            with self.subTest(name):
+                self.assertFalse(self.refused(**self.contract(name, {"type": "string", "description": "From the provider."})))
+
+    def test_a_literal_in_its_definition_is_refused(self):
+        for definition in ({"type": "string", "default": "hunter2"}, {"type": "string", "example": "abc123"},
+                           {"type": "string", "examples": ["abc123"]}, {"const": "abc123"}, {"enum": ["abc123"]},
+                           {"type": "object", "properties": {"inner": {"type": "string", "default": "abc123"}}},
+                           {"anyOf": [{"type": "string"}, {"const": "abc123"}]}, ["abc123"], [["abc123"]]):
+            with self.subTest(definition):
+                self.assertTrue(self.refused(**self.contract("accessKey", definition)))
+
+    def test_an_empty_or_boolean_literal_is_not_a_secret(self):
+        for definition in ({"type": "string", "default": ""}, {"type": "boolean", "default": False}, {"default": None}):
+            with self.subTest(definition):
+                self.assertFalse(self.refused(**self.contract("token", definition)))
+
+    def test_a_scalar_secret_and_a_known_key_shape_are_refused_as_before(self):
+        self.assertTrue(self.refused(metadata={"password": "hunter2"}))
+        self.assertTrue(self.refused(description="Use sk-ant-" + "a" * 24))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -40,21 +40,21 @@
     "containerName": "npdev-medium-expense-approval"
   },
   "runtime": {
-    "springProfile": "dev,step0,trial",
+    "springProfile": "dev,trial",
     "serverPort": 8084,
     "javaArgs": [],
     "gradleTask": "bootRun"
   },
   "trialDefaults": {
     "apiKey": "dev-key",
-    "recommendedProfiles": "dev,step0,trial",
+    "recommendedProfiles": "dev,trial",
     "runtimeUrl": "http://localhost:8084/",
-    "databaseMode": "step0-h2",
+    "databaseMode": "h2-local",
     "pluginDiscoveryMode": "filesystem-folder",
     "pluginPackageDirectory": "./npdev-generated/src/main/resources/npdev/plugin-packages",
     "notes": [
       "The medium sample gets its own stable port so resumable-flow trials do not collide with simpler samples.",
-      "The step0 profile keeps the sample runnable without external database setup."
+      "The built-in H2 database needs no setup and keeps its records between restarts."
     ]
   }
 }

@@ -68,19 +68,39 @@
       ]
     },
     {
-      "name": "SaveNamedRecord",
-      "description": "Fixture: a flow whose record type comes from the request. The journey suite proves a signed-in user can save an ordinary record through it, and never an account, a role or a platform row, however the type is spelled.",
+      "name": "GrantOwnRole",
+      "description": "Fixture: the journey suite proves that a signed-in user cannot give a role through a flow, even one the model declares.",
       "input": { "concept": "JourneyNote", "mode": "query" },
       "steps": [
-        {
-          "name": "save-record",
-          "type": "capabilityCall",
-          "capability": "persistence",
-          "operation": "save",
-          "args": [ "$input.recordType", "$input.record" ],
-          "output": "$saved"
-        },
-        { "name": "return-saved", "type": "return", "value": "$saved" }
+        { "name": "grant", "type": "createConcept", "scope": "identity::UserRole", "input": "$input.record", "output": "$saved" },
+        { "name": "end-grantownrole", "type": "return", "value": "$input" }
+      ]
+    },
+    {
+      "name": "AddAccount",
+      "description": "Fixture: the journey suite proves that a signed-in user cannot add an account through a flow, even one the model declares.",
+      "input": { "concept": "JourneyNote", "mode": "query" },
+      "steps": [
+        { "name": "add", "type": "createConcept", "scope": "identity::User", "input": "$input.record", "output": "$saved" },
+        { "name": "end-addaccount", "type": "return", "value": "$input" }
+      ]
+    },
+    {
+      "name": "AddRole",
+      "description": "Fixture: the journey suite proves that a signed-in user cannot add a role through a flow, even one the model declares.",
+      "input": { "concept": "JourneyNote", "mode": "query" },
+      "steps": [
+        { "name": "add-role", "type": "createConcept", "scope": "identity::Role", "input": "$input.record", "output": "$saved" },
+        { "name": "end-addrole", "type": "return", "value": "$input" }
+      ]
+    },
+    {
+      "name": "DropRole",
+      "description": "Fixture: the journey suite proves that a signed-in user cannot remove a role through a flow, even one the model declares.",
+      "input": { "concept": "JourneyNote", "mode": "query" },
+      "steps": [
+        { "name": "drop", "type": "deleteConcept", "scope": "identity::UserRole", "id": "$input.record.id" },
+        { "name": "end-droprole", "type": "return", "value": "$input" }
       ]
     }
   ],

@@ -239,7 +239,10 @@ foreach ($p in @($AppFolder, $ProductRepo, $RuntimeCurrent, $Definition, $Config
 $cfg = Read-JsonFile $ConfigSrc
 $AppId          = $cfg.scenario.name
 $ServerPort     = if ($cfg.runtime.serverPort) { [int]$cfg.runtime.serverPort } else { 8090 }
-$SpringProfiles = if ($cfg.runtime.springProfile) { $cfg.runtime.springProfile } else { 'dev,step0,trial' }
+# npdev-default-start-profile (REG-392): the app's own database unless it has none. The same rule as OperationalRunbookEmitter.
+$DeclaredDb     = Join-Path $Definition 'db.definition.json'
+$HasDatabase    = (Test-Path -LiteralPath $DeclaredDb) -and ("$((Read-JsonFile $DeclaredDb).database.engine)" -ne 'InMemory')
+$SpringProfiles = if ($cfg.runtime.springProfile) { $cfg.runtime.springProfile } elseif ($HasDatabase) { 'dev,trial' } else { 'dev,step0,trial' }
 $ApiKey         = if ($cfg.trialDefaults.apiKey) { $cfg.trialDefaults.apiKey } else { 'dev-key' }
 $ConsoleMode    = if ($cfg.console -and $cfg.console.mode) { "$($cfg.console.mode)" } else { 'none' }
 $OutRoot        = Join-Path $BuildRoot $AppId

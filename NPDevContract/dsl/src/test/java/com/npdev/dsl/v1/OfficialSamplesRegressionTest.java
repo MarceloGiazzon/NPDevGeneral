@@ -182,7 +182,7 @@ class OfficialSamplesRegressionTest {
     private static void assertSimpleUserRegistry(CompiledFlow flow) {
         assertTrue(flow.getSteps().stream().anyMatch(step -> "invariant".equals(step.getType())),
                 "Expected invariant enforcement in simple-user-registry.");
-        assertTrue(flow.getSteps().stream().anyMatch(step -> "capability".equals(step.getType())
+        assertTrue(flow.getSteps().stream().anyMatch(step -> "createConcept".equals(step.getType())
                 && step.getCapabilityCall() != null
                 && "persistence".equals(step.getCapabilityCall().getCapabilityName())
                 && "save".equals(step.getCapabilityCall().getOperation())),
