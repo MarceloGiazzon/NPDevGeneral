@@ -2,10 +2,10 @@
   "schemaVersion": "npdev-lock.v1",
   "packs": {
     "identity": {
-      "resolvedVersion": "1.5.0",
-      "digest": "sha256:97623bb0c6ec96b81ad56a411e35f434cf76e665448f2c49cde9ad03610ebd3b",
-      "sourcePath": "sha256/97623bb0c6ec96b81ad56a411e35f434cf76e665448f2c49cde9ad03610ebd3b/pack.json",
-      "from": "git+file:///D:/WorkSpace/NPDev/Build/npdev-pack-repo//packs/identity@identity-1.5.0",
+      "resolvedVersion": "1.6.0",
+      "digest": "sha256:46a66af0894497c253ee40d1017904b58c2cdf19b0c6be1bd787c95d32ff6a94",
+      "sourcePath": "sha256/46a66af0894497c253ee40d1017904b58c2cdf19b0c6be1bd787c95d32ff6a94/pack.json",
+      "from": "git+file:///D:/WorkSpace/NPDev/Build/npdev-pack-repo//packs/identity@identity-1.6.0",
       "signature": {
         "status": "unsigned",
         "allowedUnsigned": true

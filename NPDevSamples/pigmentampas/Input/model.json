@@ -321,7 +321,7 @@
   ],
   "packs": [
     {
-      "from": "git+file:///D:/WorkSpace/NPDev/Build/npdev-pack-repo//packs/identity@identity-1.5.0",
+      "from": "git+file:///D:/WorkSpace/NPDev/Build/npdev-pack-repo//packs/identity@identity-1.6.0",
       "as": "identity"
     },
     {

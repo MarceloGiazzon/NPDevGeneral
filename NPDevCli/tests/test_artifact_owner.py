@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -57,7 +58,7 @@ class SiblingAppsDoNotShareArtifacts(unittest.TestCase):
 
     def test_the_shared_folder_of_a_deleted_app_is_taken_over(self):
         self.generate("alpha-app")
-        (self.parent / "alpha-app").rmdir()
+        shutil.rmtree(self.parent / "alpha-app")  # a generated app holds files (data/npdev-source.json)
         self.assertEqual(self.parent / "ArtifactNP", self.generate("gamma-app"))
 
     def test_the_provenance_index_is_read_from_the_apps_own_folder(self):
