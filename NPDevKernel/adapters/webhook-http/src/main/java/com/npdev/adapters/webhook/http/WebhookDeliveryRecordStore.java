@@ -27,7 +27,8 @@ import java.util.Objects;
  * same live working tree (not separate branches) risk silently clobbering each other with no merge.
  * So this table manages its own schema, using nothing but the existing {@link SqlDialect}
  * abstraction (no new dialect method needed -- {@link SqlDialect#guardedCreateTable},
- * {@link SqlDialect#keyableTextColumnType()}, {@link SqlDialect#defaultableTextColumnType()} and
+ * {@link SqlDialect#keyableTextColumnType()} (the indexed {@code status} too: SQL Server cannot index its
+ * defaultable type), {@link SqlDialect#jsonColumnType()} and
  * {@link SqlDialect#timestampColumnType()} already cover everything this shape needs). Wiring it
  * into the central registry so {@code npdev_webhook_delivery} appears in every generated app's
  * schema is follow-up work for whoever owns that surface next.
@@ -57,7 +58,7 @@ public final class WebhookDeliveryRecordStore {
                 + "destination_host " + dialect.keyableTextColumnType() + " NOT NULL, "
                 + "url " + dialect.portableColumnType("TEXT") + " NOT NULL, "
                 + "payload " + dialect.jsonColumnType() + " NOT NULL, "
-                + "status " + dialect.defaultableTextColumnType() + " NOT NULL DEFAULT '" + STATUS_PENDING + "', "
+                + "status " + dialect.keyableTextColumnType() + " NOT NULL DEFAULT '" + STATUS_PENDING + "', "
                 + "attempt_count INTEGER NOT NULL DEFAULT 0, "
                 + "response_status INTEGER, "
                 + "last_error " + dialect.portableColumnType("TEXT") + ", "

@@ -81,6 +81,8 @@ class PrivacyServiceH2Test {
     private static final String TENANT = "dev";
     /** Past the 64 KB a MySQL TEXT column holds, so a long stored document is rewritten whole or not at all. */
     private static final int LONG_TEXT = 70_000;
+    /** A real moment: MySQL refuses a TIMESTAMP near 1970. */
+    private static final long SEEDED_AT = 1_700_000_000_000L;
 
     // accented: a column or a driver that loses them would leave a half-name the sweep cannot see
     private static final String NAME = "Marisól Canárywood";
@@ -584,15 +586,15 @@ class PrivacyServiceH2Test {
         scan = upload(SCAN);
         comments.insert(new RecordComment("m-1", TENANT, "Person", person, "boss.admin", "Met " + NAME + " today",
                 RecordComment.KIND_ATTACHMENT, new AttachmentRef(scan.storeId(), scan.key(), "application/pdf",
-                scan.sizeBytes(), SCAN).toJson(), 1L, null));
+                scan.sizeBytes(), SCAN).toJson(), SEEDED_AT, null));
         comments.insert(new RecordComment("m-2", TENANT, "Person", other, "boss.admin", "An unrelated remark",
-                RecordComment.KIND_COMMENT, null, 2L, null));
+                RecordComment.KIND_COMMENT, null, SEEDED_AT + 1, null));
         comments.insert(new RecordComment("m-3", TENANT, "Invoice", invoice, USERNAME, "Sent by post",
-                RecordComment.KIND_COMMENT, null, 3L, null));
+                RecordComment.KIND_COMMENT, null, SEEDED_AT + 2, null));
         notifications.insert(new NotificationStore.Notification("n-1", TENANT, USERNAME, "Welcome", "Hi", null,
-                "test", 1L, null));
+                "test", SEEDED_AT, null));
         notifications.insert(new NotificationStore.Notification("n-2", TENANT, "boss.admin", "New person",
-                NAME + " registered", null, "test", 2L, null));
+                NAME + " registered", null, "test", SEEDED_AT + 1, null));
         try (Connection connection = dataSource.getConnection()) {
             WebhookDeliveryRecordStore webhooks = new WebhookDeliveryRecordStore(proof.dialect());
             webhooks.insertQueued(connection, "w-1", TENANT, "hooks.example.test",
