@@ -106,7 +106,7 @@ class WebPushServiceH2Test {
         IdentityPackTableNames tables = new IdentityPackTableNames("app_users", "r", "ur", "urp", "app_sessions");
         push = new WebPushService(VapidKeys.load(null, null, folder.resolve("vapid.properties")),
                 new JdbcPushSubscriptionStore(dataSource),
-                SubscriberGate.identity(dataSource, () -> Optional.of(tables)),
+                SubscriberGate.overUserTables(dataSource, () -> Optional.of(tables)),
                 new PushEndpointPolicy(List.of("127.0.0.1"), null), "mailto:owner@example.com", clock::get,
                 new long[] {10, 10});
         bell = push.wrap(new InMemoryNotificationStore());

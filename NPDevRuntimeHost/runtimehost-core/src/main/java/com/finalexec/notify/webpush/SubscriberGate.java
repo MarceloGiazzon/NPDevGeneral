@@ -45,7 +45,7 @@ interface SubscriberGate {
     };
 
     /** Over the identity pack's tables. {@code tables} is asked every time: a model reload may change them. */
-    static SubscriberGate identity(DataSource dataSource, Supplier<Optional<IdentityPackTableNames>> tables) {
+    static SubscriberGate overUserTables(DataSource dataSource, Supplier<Optional<IdentityPackTableNames>> tables) {
         Logger log = Logger.getLogger(SubscriberGate.class.getName());
         return new SubscriberGate() {
             @Override

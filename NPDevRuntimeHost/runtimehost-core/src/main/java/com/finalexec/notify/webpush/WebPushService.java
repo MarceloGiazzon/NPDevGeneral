@@ -123,7 +123,7 @@ public final class WebPushService implements AutoCloseable {
         PushSubscriptionStore store = dataSource == null
                 ? new InMemoryPushSubscriptionStore() : new JdbcPushSubscriptionStore(dataSource);
         SubscriberGate gate = dataSource == null || model == null ? SubscriberGate.OPEN
-                : SubscriberGate.identity(dataSource, () -> IdentityPackTableNames.tryResolve(model.get()));
+                : SubscriberGate.overUserTables(dataSource, () -> IdentityPackTableNames.tryResolve(model.get()));
         return new WebPushService(keys, store, gate, new PushEndpointPolicy(extraHosts, null), contact,
                 System::currentTimeMillis, new long[] {2_000, 30_000});
     }
