@@ -37,6 +37,7 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -166,6 +167,68 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         } finally {
             releaseConnection(connection);
         }
+    }
+
+    /** Ids bound per statement by {@link #findByIds}: well under every engine's parameter limit. */
+    private static final int IDS_PER_STATEMENT = 500;
+
+    /** {@link #findById} for many ids in one statement: same columns, same tenant and soft-delete predicate. */
+    @Override
+    public Map<String, ConceptRecord> findByIds(String tenantId, String conceptName, Collection<String> ids) {
+        ConceptShape shape = shape(conceptName);
+        List<String> asked = new ArrayList<>();
+        List<Object> bound = new ArrayList<>();
+        for (String id : ids) {
+            Object value = idValue(shape, id);
+            if (value != null && !cannotMatchIdColumn(shape, value)) {
+                asked.add(id);
+                bound.add(value);
+            }
+        }
+        Map<String, ConceptRecord> found = new LinkedHashMap<>();
+        if (bound.isEmpty()) {
+            return found;
+        }
+        List<ConceptRecord> rows = new ArrayList<>();
+        Connection connection = openConnection();
+        try {
+            String select = "SELECT " + selectListSql(connection, shape) + " FROM " + sqlId(shape.tableName())
+                    + " WHERE " + sqlId(shape.idColumn()) + " IN (";
+            for (int from = 0; from < bound.size(); from += IDS_PER_STATEMENT) {
+                List<Object> chunk = bound.subList(from, Math.min(from + IDS_PER_STATEMENT, bound.size()));
+                String sql = select + dialect.inPlaceholders(chunk.size()) + ") AND tenant_id = ?" + deletedAtFilter(shape);
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    int nextIndex = 1;
+                    for (Object value : chunk) {
+                        bindObject(statement, nextIndex++, value);
+                    }
+                    bindObject(statement, nextIndex, tenantId);
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        while (resultSet.next()) {
+                            rows.add(toRecord(shape, tenantId, resultSet));
+                        }
+                    }
+                }
+            }
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Failed reading concept " + conceptName + " from JDBC store", exception);
+        } finally {
+            releaseConnection(connection);
+        }
+        // Keyed by the id as it was asked for: the stored spelling can differ (UUID case, a case-insensitive column).
+        Map<String, ConceptRecord> byStoredId = new LinkedHashMap<>();
+        Map<String, ConceptRecord> byFoldedId = new LinkedHashMap<>();
+        for (ConceptRecord row : rows) {
+            byStoredId.put(row.id(), row);
+            byFoldedId.put(row.id().toLowerCase(Locale.ROOT), row);
+        }
+        for (String id : asked) {
+            ConceptRecord row = byStoredId.getOrDefault(id, byFoldedId.get(id.trim().toLowerCase(Locale.ROOT)));
+            if (row != null) {
+                found.put(id, row);
+            }
+        }
+        return found;
     }
 
     /**

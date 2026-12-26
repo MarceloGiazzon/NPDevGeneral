@@ -721,7 +721,7 @@
       console.warn("Server error HTTP " + status + ": " + raw);
       return platformString("app.error.server", "The server had a problem. Try again.");
     }
-    // "A referenced record does not exist or is restricted by a bond", on a delete: other records point at this one.
+    // A referential refusal on a delete: other records point at this one.
     if (method === "DELETE" && payload && payload.code === "reference_integrity_failed") {
       return platformString("app.error.inUse", "This cannot be deleted because other records use it. Delete or change those first.");
     }
@@ -999,7 +999,7 @@
           closeModal();
           return listCtx.setField(record, fieldName, value);
         },
-        canRestore: function (field) { return canRestoreField(concept, record, field); },
+        canRestore: function (field) { return rowMayBeUpdated(concept, record) && canRestoreField(concept, record, field); },
         restoreValue: function (field, value) { return restoreFieldValue(concept, record, field, value); },
         close: closeModal
       }
@@ -1381,35 +1381,45 @@
     renderAfterLoad(concept);
   }
 
-  // REG-366: a concept whose access.delete rule depends on the stored row (its status, owner or parent) cannot be judged by
-  // the browser, so a Delete was offered on rows the server then refused with a 403. For such a concept (manifest key
-  // deleteRuled) the rows on screen are asked about in one request (at most 100 ids each) and a row answered false is not
-  // offered a Delete. Only a hint: the delete itself still enforces the rule, and any failure here, or an id the server
-  // leaves out, keeps the button. The bulk bar uses the batch route, which reports each refused row itself.
+  // REG-366: a concept whose access.delete or access.write rule depends on the stored row (its status, owner or parent)
+  // cannot be judged by the browser, so Delete, Edit and the cell pencils were offered on rows the server then refused
+  // with a 403. For such a concept (manifest keys deleteRuled, updateRuled) the rows on screen are asked about in one
+  // request (at most 100 ids each) and what a row is answered false for is not offered. Only a hint: the write itself
+  // still enforces the rule, and any failure here, or an id the server leaves out, keeps the button. The bulk bar uses
+  // the batch route, which reports each refused row itself.
   const DELETE_HINT_MAX_IDS = 100;
 
   async function loadDeleteHints(concept, panel) {
-    if (!concept.deleteRuled || !Array.isArray(panel.records) || panel.records.length === 0) {
+    if (!(concept.deleteRuled || concept.updateRuled) || !Array.isArray(panel.records) || panel.records.length === 0) {
       return;
     }
     const ids = panel.records.map(function (record) { return String(record[concept.idField]); });
-    const refused = {};
+    const refused = { delete: {}, update: {} };
     try {
       for (let start = 0; start < ids.length; start += DELETE_HINT_MAX_IDS) {
         const params = new URLSearchParams({ concept: concept.conceptName, ids: ids.slice(start, start + DELETE_HINT_MAX_IDS).join(",") });
         const payload = await fetchJson("/api/concepts/_can?" + params.toString(), { method: "GET", headers: headers() });
-        const answers = payload && payload.delete && typeof payload.delete === "object" ? payload.delete : {};
-        Object.keys(answers).forEach(function (id) {
-          if (answers[id] === false) {
-            refused[id] = false;
-          }
+        Object.keys(refused).forEach(function (operation) {
+          const answers = payload && payload[operation] && typeof payload[operation] === "object" ? payload[operation] : {};
+          Object.keys(answers).forEach(function (id) {
+            if (answers[id] === false) {
+              refused[operation][id] = false;
+            }
+          });
         });
       }
     } catch (error) {
-      return; // no hint: every Delete stays and the server decides on the click
+      return; // no hint: every button stays and the server decides on the click
     }
-    panel.deleteHints = refused;
+    panel.deleteHints = refused.delete;
+    panel.updateHints = refused.update;
     renderAfterLoad(concept);
+  }
+
+  // The pencil and the cells are not offered where the server said this row's write rule refuses this person.
+  function rowMayBeUpdated(concept, record) {
+    const hints = panelState(concept).updateHints;
+    return !(hints && hints[String(record[concept.idField])] === false);
   }
 
   // MOB-2: a concept with ui.offlineWrite queues its creates and updates on this device while the
@@ -2875,7 +2885,7 @@
         };
         rowAction(platformString("app.row.view", "View"), platformString("app.row.viewNamed", "View {label}", { label: rowLabel }),
           "row-action", "view", function () { openDetails(concept, record); });
-        if (conceptAllows(concept, "update")) {
+        if (conceptAllows(concept, "update") && rowMayBeUpdated(concept, record)) {
           rowAction(platformString("app.row.edit", "Edit"), platformString("app.row.editNamed", "Edit {label}", { label: rowLabel }),
             "row-action", "edit", function () { openForm(concept, "edit", record); });
         }
@@ -4093,7 +4103,7 @@
     header.appendChild(title);
     const actions = document.createElement("div");
     actions.className = "details-actions";
-    if (conceptAllows(concept, "update")) {
+    if (conceptAllows(concept, "update") && rowMayBeUpdated(concept, record)) {
       actions.appendChild(iconButton(platformString("app.row.edit", "Edit"), "details-action", "edit", function () {
         closeModal();
         if (state.activeConcept !== concept) { showConcept(concept); }
@@ -4108,10 +4118,39 @@
         });
       }));
     }
+    if (mayAnonymise(concept)) {
+      actions.appendChild(iconButton(platformString("privacy.action.open", "Anonymise personal data"), "details-action danger",
+          "anonymise", function () { openAnonymise(concept, record); }));
+    }
     if (actions.children.length > 0) {
       header.appendChild(actions);
     }
     return header;
+  }
+
+  // LGPD/GDPR: the manifest says which kinds can be the picked person (concept.anonymisable); the server lets only an
+  // ADMIN or SUPERUSER of the workspace run it (PrivacyController), so only they are offered it.
+  function mayAnonymise(concept) {
+    return Boolean(concept.anonymisable && window.NPDevPrivacy
+        && (state.roles.indexOf("ADMIN") !== -1 || state.roles.indexOf("SUPERUSER") !== -1));
+  }
+
+  // The screen itself is /npdev-business-ui/privacy.js (shared with the Users page).
+  function openAnonymise(concept, record) {
+    window.NPDevPrivacy.open({
+      concept: concept.conceptName,
+      id: String(record[concept.idField]),
+      name: recordDisplayLabel(concept, record),
+      headers: headers,
+      manifest: function () { return Promise.resolve(state.manifest); },
+      authMode: runtimeAuthMode,
+      onDone: function () {
+        // Records of several kinds now hold other values: the open details, every cached name and every list are stale.
+        closeModal();
+        state.referenceLabels = {};
+        visibleConcepts().forEach(function (other) { loadPanel(other); });
+      }
+    });
   }
 
   // Several records in ONE dialog (the bulk bar's "Open selected"): the same per-record content
@@ -4370,6 +4409,22 @@
     return value !== undefined && value !== null && value !== false && String(value).length > 0;
   }
 
+  // Twin of the server's rule on a typed create (DefaultConceptGateway.enforceCreateState).
+  function mayStartInAnyState() {
+    return state.roles.indexOf("ADMIN") !== -1 || state.roles.indexOf("SUPERUSER") !== -1;
+  }
+
+  // The status field with its initial state as the only choice. A list that does not hold it is left as declared.
+  function onlyInitialState(field) {
+    const copy = Object.assign({}, field);
+    const values = (field.enumValues || []).filter(function (value) { return value === field.initialState; });
+    if (values.length) {
+      copy.enumValues = values;
+      copy.enumOptions = (field.enumOptions || []).filter(function (option) { return option && option.value === field.initialState; });
+    }
+    return copy;
+  }
+
   function buildFormElement(concept, mode, record, onDone) {
     const form = document.createElement("form");
     form.className = "record-form";
@@ -4451,8 +4506,13 @@
         // A new record starts with what the model says it starts with (`default`, or the lifecycle's initial state) --
         // except in a field this person may not write, which the server would refuse to take from them.
         const locked = field.accessWriteScoped || Boolean(field.permissionOverlay && field.permissionOverlay.editable === false);
-        const startsWith = record ? record[field.name] : (field.default === undefined || locked ? "" : field.default);
-        const input = createInput(field, startsWith, record ? record[concept.idField] : null);
+        // Only an administrator may create a record in a later state (the server refuses anyone else), so anyone else
+        // is offered the first one only.
+        const firstStateOnly = mode === "create" && Boolean(field.initialState) && !mayStartInAnyState();
+        const startsWith = firstStateOnly ? (locked ? "" : field.initialState)
+            : record ? record[field.name] : (field.default === undefined || locked ? "" : field.default);
+        const input = createInput(firstStateOnly ? onlyInitialState(field) : field, startsWith,
+            record ? record[concept.idField] : null);
         // R7.1: editing a flagged field clears ONLY that field's own highlight, so fixing one
         // problem does not hide the ones the user has not addressed yet.
         input.addEventListener("input", function () { form._npdevEdited[field.name] = true; clearFieldErrorsIn(wrapper); applyConditionals(concept, form, record); });
@@ -5816,7 +5876,8 @@
     lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3",
     alert: "M12 3l10 18H2L12 3z M12 10v4 M12 17.5v.5",
     key: "M15 7a4 4 0 1 1-3.9 4.9L4 19v-3h3v-2h2l1.1-1.1A4 4 0 0 1 15 7z",
-    cards: "M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z"
+    cards: "M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z",
+    anonymise: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0 M3 3l18 18"
   };
 
   function npIcon(name) {

@@ -29,6 +29,9 @@
       if (concept.admin || field.sensitive || NOT_IN_A_CELL.indexOf(field.widget) >= 0) { return false; }
       // a read-scoped field the server left out of this record: typing would overwrite a value nobody here can see
       if (field.accessReadScoped && !Object.prototype.hasOwnProperty.call(record, field.name)) { return false; }
+      // the server said this row's write rule refuses this person (see loadDeleteHints)
+      const hints = panelState(concept).updateHints;
+      if (hints && hints[String(record[concept.idField])] === false) { return false; }
       return canRestoreField(concept, record, field);
     }
 

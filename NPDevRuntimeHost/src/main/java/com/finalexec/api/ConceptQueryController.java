@@ -197,15 +197,17 @@ public class ConceptQueryController {
     static final int MAX_CAN_IDS = 100;
 
     /**
-     * REG-366: which of these rows the caller could delete RIGHT NOW -- a HINT so a screen can hide a Delete button the
-     * server would refuse (a concept whose {@code access.delete} depends on the stored row: its status, owner, parent).
+     * REG-366: which of these rows the caller could update and delete RIGHT NOW -- a HINT so a screen can hide an Edit or
+     * Delete the server would refuse (a concept whose {@code access.write} / {@code access.delete} depends on the stored
+     * row: its status, owner, parent).
      * {@code GET /api/concepts/_can?concept=<Concept>&ids=a,b,...} (ids also repeatable, at most {@value #MAX_CAN_IDS})
-     * answers {@code {concept, delete: {<id>: true|false}}}.
+     * answers {@code {concept, update: {<id>: true|false}, delete: {<id>: true|false}}}.
      *
-     * <p>Nothing here decides anything: the delete itself still enforces every gate, and a row the caller cannot read
+     * <p>Nothing here decides anything: the write itself still enforces every gate, and a row the caller cannot read
      * answers {@code false} exactly like a missing id, so the route reveals nothing a read would not. The caller must be
      * authenticated and hold READ on the concept (else 401 / 403); an unknown concept is 404. An id the gateway cannot
-     * judge is simply absent from {@code delete}: the screen keeps its button and the delete decides.
+     * judge is simply absent: the screen keeps its button and the write decides. {@code update} is the role's UPDATE and
+     * the row rule on the row as stored; field rules, the lifecycle and invariants judge the values actually sent.
      */
     @GetMapping("/_can")
     public Map<String, Object> can(HttpServletRequest request,
@@ -227,16 +229,21 @@ public class ConceptQueryController {
         if (!crudSupport.isCrudPermitted(target.getName(), "READ", context)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "forbidden: " + target.getName() + ".READ");
         }
+        Map<String, Boolean> updatable = new LinkedHashMap<>();
         Map<String, Boolean> deletable = new LinkedHashMap<>();
-        for (String id : ids) {
-            try {
-                deletable.put(id, conceptGateway.canDelete(new ConceptReadRequest(target.getName(), id, context.tenantId()), context));
-            } catch (RuntimeException unknown) {
-                // no answer for this id: the screen keeps the button and the delete decides
-            }
+        // The generated update asks the role before the row, so the hint does too.
+        boolean roleMayUpdate = crudSupport.isCrudPermitted(target.getName(), "UPDATE", context);
+        try {
+            conceptGateway.rowRights(target.getName(), ids, context.tenantId(), context).forEach((id, rights) -> {
+                updatable.put(id, roleMayUpdate && rights.update());
+                deletable.put(id, rights.delete());
+            });
+        } catch (RuntimeException unknown) {
+            // no answers: the screen keeps its buttons and the writes decide
         }
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("concept", target.getName());
+        response.put("update", updatable);
         response.put("delete", deletable);
         return response;
     }

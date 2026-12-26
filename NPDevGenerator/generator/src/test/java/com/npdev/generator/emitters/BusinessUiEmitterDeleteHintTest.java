@@ -10,13 +10,17 @@ import com.npdev.dsl.v1.settings.SettingStore;
 import com.npdev.generator.output.GeneratedSourceWriter;
 import com.npdev.generator.strategy.RegenerationPolicy;
 import com.npdev.generator.templates.TemplateEngine;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -89,6 +93,65 @@ class BusinessUiEmitterDeleteHintTest {
         assertTrue(concept("Slot").get("deleteRuled").asBoolean());
         assertFalse(concept("Ticket").has("deleteRuled"), "a write rule alone leaves the manifest as it was");
         assertFalse(concept("Note").has("deleteRuled"), "no rule at all leaves the manifest as it was");
+    }
+
+    @Test
+    void updateRuledIsSetOnlyForAConceptThatDeclaresAnAccessWriteRule() {
+        assertTrue(concept("Slot").get("updateRuled").asBoolean());
+        assertTrue(concept("Ticket").get("updateRuled").asBoolean());
+        assertFalse(concept("Note").has("updateRuled"), "no rule at all leaves the manifest as it was");
+    }
+
+    /** The shipped functions, run in node: a row answered false loses Edit (and Delete); a row with no answer keeps both. */
+    @Test
+    void aRowTheServerRefusesToUpdateLosesItsPencil() throws Exception {
+        Assumptions.assumeTrue(nodeAvailable(), "node not on PATH");
+        String app = new TemplateEngine("npdev-templates/").raw("business-ui-app.mustache").replace("\r\n", "\n");
+        StringBuilder body = new StringBuilder();
+        for (String head : new String[] {"async function loadDeleteHints(", "function rowMayBeUpdated("}) {
+            int at = app.indexOf("\n  " + head);
+            assertTrue(at >= 0, "no " + head);
+            body.append(app, at, app.indexOf("\n  }\n", at) + 5);
+        }
+        Path dir = Files.createTempDirectory("npdev-row-rights-");
+        Path src = dir.resolve("src.js");
+        Files.writeString(src, body.toString());
+        Path script = dir.resolve("harness.js");
+        Files.writeString(script, """
+                const fs = require('fs'), vm = require('vm');
+                const panel = { records: [ { id: 'open' }, { id: 'shipped' }, { id: 'unanswered' } ] };
+                const asked = [];
+                const ctx = { DELETE_HINT_MAX_IDS: 100, URLSearchParams, headers: () => ({}), renderAfterLoad() {},
+                  panelState: () => panel,
+                  fetchJson: async (url) => { asked.push(url.split('?')[0]);
+                    return { update: { open: true, shipped: false }, delete: { open: true, shipped: false } }; } };
+                vm.createContext(ctx);
+                vm.runInContext(fs.readFileSync(process.argv[2], 'utf8')
+                  + ';this.load = loadDeleteHints; this.may = rowMayBeUpdated;', ctx);
+                const concept = { conceptName: 'Ticket', idField: 'id', updateRuled: true };
+                ctx.load(concept, panel).then(() => console.log(JSON.stringify({ asked,
+                  may: panel.records.map((r) => ctx.may(concept, r)), deletes: panel.deleteHints })));
+                """);
+        Process run = new ProcessBuilder("node", script.toString(), src.toString()).redirectErrorStream(true).start();
+        String output = new String(run.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        assertTrue(run.waitFor(30, TimeUnit.SECONDS), output);
+        assertEquals("{\"asked\":[\"/api/concepts/_can\"],\"may\":[true,false,true],\"deletes\":{\"shipped\":false}}",
+                output.substring(output.lastIndexOf('\n') + 1), output);
+        // The grid, the record details, the history's restore and the cell editor all ask it.
+        assertEquals(2, app.split("conceptAllows\\(concept, \"update\"\\) && rowMayBeUpdated\\(concept, record\\)", -1).length - 1);
+        assertTrue(app.contains("return rowMayBeUpdated(concept, record) && canRestoreField(concept, record, field);"));
+        assertTrue(new TemplateEngine("npdev-templates/").raw("static-assets/business-ui/views/cell-edit.js")
+                .contains("panelState(concept).updateHints"), "no cell editor on a refused row");
+    }
+
+    private static boolean nodeAvailable() {
+        try {
+            Process p = new ProcessBuilder("node", "--version").redirectErrorStream(true).start();
+            p.getInputStream().readAllBytes();
+            return p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @Test

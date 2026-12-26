@@ -59,6 +59,12 @@ public final class TenantControlledConceptStoreDecorator implements ConceptStore
     }
 
     @Override
+    public java.util.Map<String, ConceptRecord> findByIds(String tenantId, String conceptName,
+            java.util.Collection<String> ids) {
+        return effectiveStore(tenantId).findByIds(tenantId, conceptName, ids);
+    }
+
+    @Override
     public List<ConceptRecord> findAll(String tenantId, String conceptName) {
         return effectiveStore(tenantId).findAll(tenantId, conceptName);
     }

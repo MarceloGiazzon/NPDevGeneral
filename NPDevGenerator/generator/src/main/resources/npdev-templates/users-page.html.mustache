@@ -45,8 +45,9 @@
 <script>NPDevI18n.use({{{i18nJson}}});</script>
 <script src="/npdev-display.js"></script>
 <script>if (window.NPDevDisplay) { NPDevDisplay.boot(); }</script>
+<script src="/npdev-business-ui/privacy.js"></script>
 </head>
-<body class="npa" data-app-name="{{appName}}">
+<body class="npa" data-app-name="{{appName}}" data-anonymise-concept="{{anonymiseConcept}}">
 <main class="card">
   <a href="/" data-i18n="users.page.back">Back to the app</a>
   <h1 data-i18n="users.page.heading">Users</h1>
@@ -117,6 +118,7 @@
   document.title = NPDevI18n.t("users.page.title", "Users — {appName}", { appName: document.body.getAttribute("data-app-name") });
   var TOKEN_KEYS = ["npdev.shell.token", "npdev.businessUi.apiKey"];
   var API = "/api/app-users";
+  var ANONYMISE_CONCEPT = document.body.getAttribute("data-anonymise-concept");
 
   var MESSAGES = {
     last_admin: NPDevI18n.t("users.err.lastAdmin", "This is the only active administrator. Make someone else an administrator first."),
@@ -301,8 +303,28 @@
         act(b, user, "/reactivate", null, NPDevI18n.t("users.msg.reactivated", "{name} was reactivated.", { name: name }));
       }));
     }
+    if (ANONYMISE_CONCEPT && window.NPDevPrivacy) {
+      box.appendChild(actionButton(NPDevI18n.t("privacy.action.open", "Anonymise personal data"), name, true, function () {
+        anonymise(user, name);
+      }));
+    }
     cell.appendChild(box);
     return cell;
+  }
+
+  // LGPD/GDPR: the screen is /npdev-business-ui/privacy.js, the same one the record view uses.
+  function anonymise(user, name) {
+    clearBanners();
+    window.NPDevPrivacy.open({
+      concept: ANONYMISE_CONCEPT,
+      id: user.userId,
+      name: name,
+      headers: function () { return { "Authorization": "Bearer " + currentToken() }; },
+      manifest: function () {
+        return fetch("/npdev-business-ui/generated-ui-manifest.json").then(function (r) { return r.ok ? r.json() : null; });
+      },
+      onDone: load
+    });
   }
 
   function editRoles(user, name, row) {

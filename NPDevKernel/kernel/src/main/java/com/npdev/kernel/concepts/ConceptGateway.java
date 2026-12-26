@@ -2,7 +2,9 @@ package com.npdev.kernel.concepts;
 
 import com.npdev.kernel.ExecutionContext;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public interface ConceptGateway {
@@ -249,6 +251,38 @@ public interface ConceptGateway {
      */
     default boolean canDelete(ConceptReadRequest request, ExecutionContext context) {
         return true;
+    }
+
+    /**
+     * The update twin of {@link #canDelete}, with the same contract: would a {@link #save} that changes this existing row,
+     * by this caller, pass the write permission and the concept's row rule ({@code access.write}) on the row as stored? A
+     * hint only -- field rules, the lifecycle and invariants are judged on the values actually sent.
+     */
+    default boolean canUpdate(ConceptReadRequest request, ExecutionContext context) {
+        return true;
+    }
+
+    /** What {@link #rowRights} answers for one row. */
+    record RowRights(boolean update, boolean delete) {
+    }
+
+    /**
+     * {@link #canUpdate} and {@link #canDelete} for a screenful of rows at once, keyed by id. A row the gateway cannot
+     * judge is absent from the answer: the screen keeps its buttons and the write decides. The default asks row by row;
+     * {@code DefaultConceptGateway} reads the rows together.
+     */
+    default Map<String, RowRights> rowRights(
+            String conceptName, List<String> ids, String tenantId, ExecutionContext context) {
+        Map<String, RowRights> answers = new LinkedHashMap<>();
+        for (String id : ids) {
+            ConceptReadRequest row = new ConceptReadRequest(conceptName, id, tenantId);
+            try {
+                answers.put(id, new RowRights(canUpdate(row, context), canDelete(row, context)));
+            } catch (RuntimeException cannotJudge) {
+                // no answer for this id
+            }
+        }
+        return answers;
     }
 
     default List<ConceptGatewayTraceRecord> explain() {

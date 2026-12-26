@@ -1,5 +1,6 @@
 package com.npdev.generator.emitters;
 
+import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.generator.output.GeneratedSourceWriter;
 import com.npdev.generator.templates.TemplateEngine;
@@ -28,7 +29,25 @@ public final class UsersPageEmitter extends AbstractEmitter {
         }
         writer.writeRelative(RELATIVE_PATH, templates.render("users-page.html.mustache", Map.of(
                 "appName", appName == null || appName.isBlank() ? "NPDev Generated App" : appName.trim(),
-                "i18nJson", PageI18n.inlineJson(model)
+                "i18nJson", PageI18n.inlineJson(model),
+                "anonymiseConcept", anonymiseConcept(model)
         )));
+    }
+
+    /**
+     * The identity pack's User concept when the model marks data on it as personal, else "" (no "Anonymise personal
+     * data" on the Users screen: the server would refuse with noPersonalData, e.g. an older identity pack).
+     */
+    private static String anonymiseConcept(CompiledModel model) {
+        if (model == null) {
+            return "";
+        }
+        return model.getConcepts().stream()
+                .filter(concept -> concept.getOrigin() != null && "identity".equalsIgnoreCase(concept.getOrigin().packId()))
+                .filter(concept -> concept.getName().equals("User") || concept.getName().endsWith("::User"))
+                .filter(concept -> BusinessUiEmitter.isAnonymisable(concept, model.getConcepts()))
+                .map(CompiledConcept::getName)
+                .findFirst()
+                .orElse("");
     }
 }

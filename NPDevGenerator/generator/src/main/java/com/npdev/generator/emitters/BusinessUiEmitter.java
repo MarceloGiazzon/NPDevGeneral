@@ -296,6 +296,7 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                 "/npdev-business-ui/style.css",
                 "/npdev-business-ui/generated-ui-manifest.json",
                 "/npdev-business-ui/shell-manifest.json",
+                "/npdev-business-ui/privacy.js",
                 "/npdev-business-ui/views/views.css",
                 "/shell.js",
                 "/shell.css",
@@ -674,7 +675,17 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                 // GET /api/concepts/_can for the rows it shows and does not offer a Delete the server would refuse.
                 node.put("deleteRuled", true);
             }
+            if (concept.getAccess() != null && concept.getAccess().getWrite() != null
+                    && !concept.getAccess().getWrite().isBlank()) {
+                // The same question for Edit and the cell pencils: the write rule is judged on the stored row.
+                node.put("updateRuled", true);
+            }
             node.put("admin", isAdminConcept(concept));
+            if (isAnonymisable(concept, model.getConcepts())) {
+                // LGPD/GDPR: the record view offers "Anonymise personal data" here (to an administrator).
+                // Key present only when true, so other manifests stay byte-identical.
+                node.put("anonymisable", true);
+            }
             // PK-2: route stays LOGICAL (alias-preserving), deliberately decoupled from the physical
             // SQL table name below -- a pack version bump must never silently rename a client's
             // already-bookmarked REST URL.
@@ -795,6 +806,27 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to serialize shell version manifest", exception);
         }
+    }
+
+    /**
+     * A record of this concept can be the picked person of the anonymise request: it has a field marked
+     * {@code personal} (a value, or a reference saying whose record it is), or another concept's personal reference
+     * points at it. Twin of the {@code noPersonalData} refusal in runtimehost-core's {@code PrivacyService}.
+     */
+    static boolean isAnonymisable(CompiledConcept concept, java.util.Collection<CompiledConcept> all) {
+        if (concept.getFields().stream().anyMatch(CompiledField::isPersonal)) {
+            return true;
+        }
+        return all.stream().anyMatch(other -> other.getFields().stream()
+                .anyMatch(field -> field.isPersonal() && concept.getName().equalsIgnoreCase(declaredTarget(field))));
+    }
+
+    /** The reference target the model declares (never an inferred one: the server does not follow those). */
+    private static String declaredTarget(CompiledField field) {
+        if (field.getReferenceTarget() != null && !field.getReferenceTarget().isBlank()) {
+            return field.getReferenceTarget();
+        }
+        return field.getReferenceSemantics() == null ? null : field.getReferenceSemantics().getTarget();
     }
 
     /** Every concept an aggregate lists as a collection (at any depth); the roots are not parts. */
@@ -920,6 +952,11 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             if (isLifecycleStatus(concept, field)) {
                 node.put("lifecycleStatus", true);
             }
+            String initialState = initialState(concept, field);
+            if (initialState != null) {
+                // The only state a plain user's new record may name: the create form offers them nothing else.
+                node.put("initialState", initialState);
+            }
             Object startsWith = formDefault(concept, field);
             if (startsWith != null) {
                 node.put("default", startsWith);
@@ -955,6 +992,20 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         String statusField = lifecycle.getStatusField() == null || lifecycle.getStatusField().isBlank()
                 ? "status" : lifecycle.getStatusField().trim();
         return statusField.equalsIgnoreCase(field.getName());
+    }
+
+    /** The lifecycle's initial state when this field is its status field, else null. */
+    private static String initialState(CompiledConcept concept, CompiledField field) {
+        CompiledLifecycle lifecycle = concept.getLifecycle();
+        if (lifecycle == null || lifecycle.getStatusField() == null
+                || !lifecycle.getStatusField().trim().equalsIgnoreCase(field.getName())) {
+            return null;
+        }
+        return lifecycle.getStates().stream()
+                .filter(state -> state.isInitial())
+                .map(state -> state.getValue())
+                .findFirst()
+                .orElse(null);
     }
 
     /**

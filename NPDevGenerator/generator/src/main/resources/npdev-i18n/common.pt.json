@@ -30,5 +30,7 @@
   "common.server.ruleChange": "Uma regra não permite a mudança de {from} para {to}.",
   "common.server.ruleChangeFields": "Uma regra não permite a mudança de {from} para {to}. Verifique: {fields}.",
   "common.server.ruleNotAllowed": "Você não tem permissão para mudar de {from} para {to}.",
-  "common.server.ruleNeeds": "Para mudar para {to}, preencha: {fields}."
+  "common.server.ruleNeeds": "Para mudar para {to}, preencha: {fields}.",
+  "common.server.stillInUse": "Não é possível excluir porque outros registros ainda usam este ({concept}). Altere ou exclua esses registros primeiro.",
+  "common.server.linkedRecord": "Falta um registro vinculado, ou outros registros ainda usam este. Verifique os registros vinculados e tente novamente."
 }

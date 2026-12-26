@@ -279,6 +279,20 @@ class PrivacyServiceH2Test {
         assertRefused(404, "unknownRecord", () -> privacy.preview(elsewhere, "Person", person));
     }
 
+    @Test
+    void aRecordOnlyPointedAtByAPersonalReferenceCanBeThePickedOne() throws Exception {
+        String household = UUID.randomUUID().toString();
+        String member = UUID.randomUUID().toString();
+        put("Household", household, "label", "Flat 4");
+        put("Member", member, "householdId", household, "nickname", "Zed");
+
+        String preview = JSON.writeValueAsString(privacy.preview(ADMIN, "Household", household));
+        privacy.anonymise(ADMIN, "Household", household, List.of());
+
+        assertTrue(preview.contains("{\"concept\":\"Member\",\"live\":1,\"trashed\":0}"), preview);
+        assertEquals(null, store.findById(TENANT, "Member", member).orElseThrow().data().get("nickname"));
+    }
+
     private static void assertRefused(int status, String code, Runnable request) {
         PrivacyService.Refused refused = assertThrows(PrivacyService.Refused.class, request::run);
         assertEquals(code, refused.getMessage());
@@ -388,6 +402,16 @@ class PrivacyServiceH2Test {
                         { "name": "personId", "type": "reference", "reference": { "target": "Person" } },
                         { "name": "amount", "type": "int" },
                         { "name": "createdBy", "type": "string", "defaultExpression": "$user.id" }
+                    ] },
+                    { "name": "Household", "fields": [
+                        { "name": "id", "type": "uuid", "id": true, "required": true },
+                        { "name": "label", "type": "string" }
+                    ] },
+                    { "name": "Member", "fields": [
+                        { "name": "id", "type": "uuid", "id": true, "required": true },
+                        { "name": "householdId", "type": "reference", "reference": { "target": "Household" },
+                          "personal": true },
+                        { "name": "nickname", "type": "string", "personal": true }
                     ] }
                   ]
                 }

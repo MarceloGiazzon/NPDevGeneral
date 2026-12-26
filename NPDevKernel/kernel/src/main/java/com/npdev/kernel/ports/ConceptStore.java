@@ -9,6 +9,8 @@ import com.npdev.kernel.concepts.ConceptQuery;
 import com.npdev.kernel.concepts.ConceptQueryEngine;
 import com.npdev.kernel.concepts.ConceptRecord;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +35,19 @@ public interface ConceptStore {
      */
     default Optional<ConceptRecord> findByIdForUpdate(String tenantId, String conceptName, String id) {
         return findById(tenantId, conceptName, id);
+    }
+
+    /**
+     * Several live rows of one tenant by id, keyed by the id that was asked for; an id with no live row there is absent.
+     * The default reads one row at a time; a database store overrides it with one statement, so asking about a screenful
+     * of rows costs one read.
+     */
+    default Map<String, ConceptRecord> findByIds(String tenantId, String conceptName, Collection<String> ids) {
+        Map<String, ConceptRecord> found = new LinkedHashMap<>();
+        for (String id : ids) {
+            findById(tenantId, conceptName, id).ifPresent(record -> found.put(id, record));
+        }
+        return found;
     }
 
     List<ConceptRecord> findAll(String tenantId, String conceptName);

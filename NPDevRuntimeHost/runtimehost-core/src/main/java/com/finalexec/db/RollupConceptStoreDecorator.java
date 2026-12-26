@@ -253,6 +253,11 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
     }
 
     @Override
+    public Map<String, ConceptRecord> findByIds(String tenantId, String conceptName, java.util.Collection<String> ids) {
+        return delegate.findByIds(tenantId, conceptName, ids);
+    }
+
+    @Override
     public List<ConceptRecord> findAll(String tenantId, String conceptName) {
         return delegate.findAll(tenantId, conceptName);
     }

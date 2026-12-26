@@ -55,7 +55,7 @@ sections:
     **Personal data (LGPD, GDPR).** Mark what identifies a person with `"personal": true` (name,
     e-mail, tax id, birth date, photo, remarks about them), and mark the reference that says whose
     record a row is (`patientId` on a consultation) the same way. An administrator can then
-    anonymise one person: `POST /api/admin/privacy/preview` with `{"concept","id"}` shows what would
+    anonymise one person from the record's detail view or the Users screen, or over the API: `POST /api/admin/privacy/preview` with `{"concept","id"}` shows what would
     change, `POST /api/admin/privacy/anonymise` with `"confirm": true` replaces the values in every
     record about them, the trash, their login and the platform's own logs. The records stay, so
     totals do not change. It cannot reach backups, server logs, exported files or messages already

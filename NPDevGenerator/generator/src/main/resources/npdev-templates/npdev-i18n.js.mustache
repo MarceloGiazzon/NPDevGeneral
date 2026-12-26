@@ -67,6 +67,8 @@
    */
   var E = "Entity (.+?): ";
   var SERVER_RULES = [
+    [new RegExp("^This cannot be deleted because other records still use it \\((.+?)\\)\\. Change or delete those records first\\.$"), ["concept"], function (v) { return NPDevI18n.t("common.server.stillInUse", "This cannot be deleted because other records still use it ({concept}). Change or delete those records first.", v); }],
+    [new RegExp("^A linked record is missing, or other records still use this one\\. Check the linked records and try again\\.$"), [], function (v) { return NPDevI18n.t("common.server.linkedRecord", "A linked record is missing, or other records still use this one. Check the linked records and try again.", v); }],
     [new RegExp("^A rule does not allow these values\\. Check: (.+)\\.$"), ["fields"], function (v) { return NPDevI18n.t("common.server.ruleFields", "A rule does not allow these values. Check: {fields}.", v); }],
     [new RegExp("^A rule does not allow these values\\.$"), [], function (v) { return NPDevI18n.t("common.server.rule", "A rule does not allow these values.", v); }],
     [new RegExp("^A rule does not allow the change from (.+?) to (.+?)\\. Check: (.+)\\.$"), ["from", "to", "fields"], function (v) { return NPDevI18n.t("common.server.ruleChangeFields", "A rule does not allow the change from {from} to {to}. Check: {fields}.", v); }],

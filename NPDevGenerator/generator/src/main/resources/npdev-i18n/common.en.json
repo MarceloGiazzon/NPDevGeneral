@@ -30,5 +30,7 @@
   "common.server.ruleChange": "A rule does not allow the change from {from} to {to}.",
   "common.server.ruleChangeFields": "A rule does not allow the change from {from} to {to}. Check: {fields}.",
   "common.server.ruleNotAllowed": "You are not allowed to change this from {from} to {to}.",
-  "common.server.ruleNeeds": "To change to {to}, fill in: {fields}."
+  "common.server.ruleNeeds": "To change to {to}, fill in: {fields}.",
+  "common.server.stillInUse": "This cannot be deleted because other records still use it ({concept}). Change or delete those records first.",
+  "common.server.linkedRecord": "A linked record is missing, or other records still use this one. Check the linked records and try again."
 }

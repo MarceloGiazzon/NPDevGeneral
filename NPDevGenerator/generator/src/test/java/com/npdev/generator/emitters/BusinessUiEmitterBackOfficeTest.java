@@ -130,7 +130,7 @@ public class BusinessUiEmitterBackOfficeTest {
     void everyWayToChangeARecordIsOfferedOnlyWhenThePermissionsAllowIt() throws Exception {
         String js = CarvedUiModules.appJsWithModules(out);
         for (String gate : new String[] {
-                "if (conceptAllows(concept, \"update\")) {\n          rowAction(platformString(\"app.row.edit\"",
+                "if (conceptAllows(concept, \"update\") && rowMayBeUpdated(concept, record)) {\n          rowAction(platformString(\"app.row.edit\"",
                 "if (conceptAllows(concept, \"delete\") && !(panel.deleteHints",
                 "if (conceptAllows(concept, \"create\")) {\n      actions.appendChild(button(platformString(\"app.toolbar.importCsv\"",
                 "if (conceptAllows(concept, \"update\")) {\n        bar.appendChild(button(NPDevI18n.t(\"panels.bulk.setFieldOpen\"",

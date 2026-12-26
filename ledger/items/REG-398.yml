@@ -1,17 +1,16 @@
 id: REG-398
-title: "Anonymise a person's data has no screen"
+title: "Anonymise a person's data: the screen exists, not run on SQL Server or Postgres"
 type: FEATURE
 severity: LOW
-status: OPEN
+status: PARTIAL
 opened: 2026-12-25
-verification: NOT_VERIFIED
+verification: VERIFIED_LIVE
 source: LGPD work, 2026-12-25.
 surface: business-ui
 actor: agent
 detail: |
-  `POST /api/admin/privacy/preview` and `/anonymise` work (ADMIN, own tenant). A person who is not a developer
-  cannot reach them. Not run on SQL Server or Postgres.
-  To build: "Anonymise personal data" on a record's detail view (where the concept has or is pointed at by a
-  `personal` field) and on the Users screen: preview, type to confirm, a printable receipt with the codes in
-  `cannotReach` translated (EN and PT).
-  Done when: an administrator does the whole request from the generated app, in both languages.
+  Built: "Anonymise personal data" on a record's detail view and on the Users screen (preview, type to confirm,
+  printable receipt, EN and PT), for ADMIN/SUPERUSER. Walked end to end in a real browser on a generated jwt app
+  with H2: record view in English, Users screen and a pointed-at record in Portuguese.
+  Left: not run on SQL Server or Postgres; the Super User key step of an app without sign-in (auth.mode=none) has
+  no browser walk; the experience client (/x/) has no such action.

@@ -231,8 +231,8 @@ public class BusinessUiEmitterNaturalSortAndDetailTest {
         assertTrue(js.contains("openModal(concept.displayName, buildDetailsContent(concept, record, { header: true }));"),
                 "only the one-record view asks for the header");
         assertTrue(js.contains("function buildDetailsHeader(concept, record)"));
-        assertTrue(js.contains("if (conceptAllows(concept, \"update\")) {\n      actions.appendChild(iconButton(platformString(\"app.row.edit\", \"Edit\")"),
-                "Edit is offered only where the role may update");
+        assertTrue(js.contains("if (conceptAllows(concept, \"update\") && rowMayBeUpdated(concept, record)) {\n      actions.appendChild(iconButton(platformString(\"app.row.edit\", \"Edit\")"),
+                "Edit is offered only where the role may update this row");
         assertTrue(js.contains("conceptAllows(concept, \"delete\") && !(hints && hints[recordId] === false)"),
                 "Delete follows the role and the server's per-row delete hint, like the grid's row button");
         assertTrue(js.contains("deleteRecord(concept, record).then(function (deleted) {"),

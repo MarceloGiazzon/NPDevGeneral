@@ -249,7 +249,8 @@ public class PrivacyService {
         if (job.picked == null) {
             throw new Refused(404, "unknownRecord");
         }
-        if (PrivacyModel.personalValues(concept).isEmpty() && PrivacyModel.personalReference(concept) == null) {
+        if (PrivacyModel.personalValues(concept).isEmpty() && PrivacyModel.personalReference(concept) == null
+                && !job.model.pointedAtByPersonalReference(concept)) {
             throw new Refused(422, "noPersonalData");
         }
         job.reached.putAll(job.planner.reach(job.picked));

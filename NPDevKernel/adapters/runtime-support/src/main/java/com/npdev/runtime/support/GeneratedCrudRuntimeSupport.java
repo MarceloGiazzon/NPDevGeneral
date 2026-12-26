@@ -1126,8 +1126,7 @@ public final class GeneratedCrudRuntimeSupport {
                             conceptName,
                             "in_memory_reference_constraint",
                             null,
-                            "A referenced record does not exist or is restricted by a bond ("
-                                    + shape.sourceEntity().getName() + "." + shape.sourceField().getName() + ")",
+                            stillInUse(shape),
                             false
                     )));
                 }
@@ -1184,13 +1183,19 @@ public final class GeneratedCrudRuntimeSupport {
                             conceptName,
                             "soft_delete_reference_constraint",
                             null,
-                            "A referenced record does not exist or is restricted by a bond ("
-                                    + shape.sourceEntity().getName() + "." + shape.sourceField().getName() + ")",
+                            stillInUse(shape),
                             false
                     )));
                 }
             }
         }
+    }
+
+    /** The refusal a person reads when a delete is stopped by records that still use this one. */
+    private static String stillInUse(BondRuntimeShape shape) {
+        String name = shape.sourceEntity().getName();
+        return "This cannot be deleted because other records still use it ("
+                + name.substring(name.lastIndexOf(':') + 1) + "). Change or delete those records first.";
     }
 
     private boolean liveSourceHolds(BondRuntimeShape shape, Object member, String tenantId) {
@@ -1891,7 +1896,7 @@ public final class GeneratedCrudRuntimeSupport {
                     safeConcept,
                     "database_reference_constraint",
                     safeField,
-                    "A referenced record does not exist or is restricted by a bond",
+                    "A linked record is missing, or other records still use this one. Check the linked records and try again.",
                     false
             ))));
         }

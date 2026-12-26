@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-25 - gateway wrappers forward the row hints
+
+A `ConceptGateway` that wraps another should forward `canUpdate` and `rowRights`. Restage jars before regenerating: the host calls `rowRights`.
+
 ## 2026-12-25 - a rule is enforced or refused
 
 Validation refuses what the app cannot read or enforce: broken syntax, an unknown function, `$user` in an invariant, an unknown or misspelled field anywhere in an invariant, guard, access rule or aggregate invariant. A child write that would break a parent's rule through a rollup is refused (422).

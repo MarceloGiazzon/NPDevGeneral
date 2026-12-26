@@ -132,6 +132,12 @@ public final class LiveChangeStoreDecorator implements ConceptStore {
     }
 
     @Override
+    public java.util.Map<String, ConceptRecord> findByIds(String tenantId, String conceptName,
+            java.util.Collection<String> ids) {
+        return delegate.findByIds(tenantId, conceptName, ids);
+    }
+
+    @Override
     public List<ConceptRecord> findAll(String tenantId, String conceptName) {
         return delegate.findAll(tenantId, conceptName);
     }

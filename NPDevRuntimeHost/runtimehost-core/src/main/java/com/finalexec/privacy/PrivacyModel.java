@@ -112,6 +112,15 @@ final class PrivacyModel {
         return concept.getFields().stream().filter(f -> f.isPersonal() && isReference(f)).findFirst().orElse(null);
     }
 
+    /**
+     * True when some concept's personal reference points at {@code target}: a record of it can be the picked person
+     * even with no personal field of its own. Twin of the generator's {@code BusinessUiEmitter.isAnonymisable}.
+     */
+    boolean pointedAtByPersonalReference(CompiledConcept target) {
+        return concepts().stream().map(PrivacyModel::personalReference)
+                .anyMatch(field -> field != null && pointsAt(field, target));
+    }
+
     /** Effective type in lower case: a domain type answers with its base type. */
     String type(CompiledField field) {
         String domain = field.getDomainType();

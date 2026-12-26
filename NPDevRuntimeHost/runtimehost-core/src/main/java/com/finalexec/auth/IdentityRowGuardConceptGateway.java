@@ -117,6 +117,25 @@ public final class IdentityRowGuardConceptGateway implements ConceptGateway {
     }
 
     @Override
+    public boolean canUpdate(ConceptReadRequest request, ExecutionContext context) {
+        refuseRead(request.conceptName(), context);
+        return !changedElsewhere(concept(request.conceptName()), context) && delegate.canUpdate(request, context);
+    }
+
+    @Override
+    public Map<String, RowRights> rowRights(
+            String conceptName, List<String> ids, String tenantId, ExecutionContext context) {
+        refuseRead(conceptName, context);
+        Map<String, RowRights> answers = delegate.rowRights(conceptName, ids, tenantId, context);
+        if (!changedElsewhere(concept(conceptName), context)) {
+            return answers;
+        }
+        Map<String, RowRights> refused = new java.util.LinkedHashMap<>();
+        answers.keySet().forEach(id -> refused.put(id, new RowRights(false, false)));
+        return refused;
+    }
+
+    @Override
     public ConceptRecord save(ConceptWriteRequest request, ExecutionContext context) {
         refuseWrite(request.conceptName(), context);
         return delegate.save(request, context);

@@ -18,7 +18,10 @@ import java.util.Map;
  *   <li>{@code np-page.js}: language, theme and back-link behaviour (never calls the server);</li>
  *   <li>{@code npdev-i18n.js}: the catalogue runtime (the business UI writes the same bytes when it is on);</li>
  *   <li>{@code np-page-i18n.js}: {@code NPDevI18n.use(...)} with the peripheral pages' ids only, for the pages that are
- *       not rendered by the generator and so cannot carry an inline catalogue.</li>
+ *       not rendered by the generator and so cannot carry an inline catalogue;</li>
+ *   <li>{@code npdev-business-ui/privacy.js}: the "Anonymise personal data" screen, shared by the business UI and the
+ *       Users page (which exists without the business UI). Under {@code npdev-business-ui/} because an author's
+ *       {@code web/} files cannot be there.</li>
  * </ul>
  * Line endings are normalised to LF so the bytes are the same on Windows and on CI.
  */
@@ -43,6 +46,7 @@ public final class PeripheralPageAssetsEmitter extends AbstractEmitter {
         writer.writeRelative(STATIC + "np-page.js", pageJs(templates));
         writer.writeRelative(STATIC + "npdev-i18n.js", templates.render("npdev-i18n.js.mustache", Map.of()));
         writer.writeRelative(STATIC + "np-page-i18n.js", catalogueScript(model));
+        writer.writeRelative(STATIC + "npdev-business-ui/privacy.js", lf(templates.raw("static-assets/privacy/privacy.js")));
     }
 
     String pageCss() {

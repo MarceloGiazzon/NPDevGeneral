@@ -16,6 +16,7 @@ import com.npdev.kernel.security.PermissionRequirement;
 import com.npdev.kernel.security.PermissionSubject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -856,19 +857,91 @@ public final class DefaultConceptGateway implements ConceptGateway {
             return false;
         }
         Optional<ConceptRecord> stored = store.findById(tenantId, request.conceptName(), request.id());
-        if (stored.isEmpty()) {
+        if (stored.isEmpty() || !readableByHint(stored.get(), request.conceptName(), request.id(), tenantId, effectiveContext)) {
             return false;
         }
-        ConceptGatewayRequestContext readContext = requestContext(
-                ConceptGatewayOperation.READ, request.conceptName(), request.id(), tenantId,
-                Map.of(), effectiveContext, Optional.empty());
-        if (!semanticPolicy.isRowReadable(stored.get(), readContext)) {
+        return rowAdmitsDelete(stored.get(), request.conceptName(), request.id(), tenantId, effectiveContext, store::findById);
+    }
+
+    /**
+     * The dry run of {@link #save}'s authorization on an existing row, on the same terms as {@link #canDelete}:
+     * {@code concept.write}, then the row rule ({@code access.write}) on the stored row; nothing written, audited or
+     * traced, and {@code false} for a row the caller cannot read.
+     */
+    @Override
+    public boolean canUpdate(ConceptReadRequest request, ExecutionContext context) {
+        ExecutionContext effectiveContext = normalizeContext(context);
+        String tenantId = normalizeTenant(request.tenantId(), effectiveContext.tenantId());
+        if (!tenantIsolationPolicy.sameTenant(effectiveContext.tenantId(), tenantId)
+                || !isPermitted(effectiveContext, "concept.read", request.conceptName())
+                || !isPermitted(effectiveContext, "concept.write", request.conceptName())) {
             return false;
         }
-        ConceptGatewayRequestContext deleteContext = requestContext(
-                ConceptGatewayOperation.DELETE, request.conceptName(), request.id(), tenantId,
-                stored.get().data(), effectiveContext, stored);
-        return semanticPolicy.isRowDeletable(deleteContext, store::findById);
+        Optional<ConceptRecord> stored = store.findById(tenantId, request.conceptName(), request.id());
+        if (stored.isEmpty() || !readableByHint(stored.get(), request.conceptName(), request.id(), tenantId, effectiveContext)) {
+            return false;
+        }
+        return rowAdmitsUpdate(stored.get(), request.conceptName(), request.id(), tenantId, effectiveContext, store::findById);
+    }
+
+    /**
+     * {@link #canUpdate} and {@link #canDelete} for a screenful of rows: the permissions are asked once, the rows are read
+     * together, and a parent row that a {@code parentField()} rule needs is read once however many rows share it.
+     */
+    @Override
+    public Map<String, RowRights> rowRights(
+            String conceptName, List<String> ids, String requestedTenantId, ExecutionContext context) {
+        ExecutionContext effectiveContext = normalizeContext(context);
+        String tenantId = normalizeTenant(requestedTenantId, effectiveContext.tenantId());
+        boolean mayRead = tenantIsolationPolicy.sameTenant(effectiveContext.tenantId(), tenantId)
+                && isPermitted(effectiveContext, "concept.read", conceptName);
+        boolean mayWrite = mayRead && isPermitted(effectiveContext, "concept.write", conceptName);
+        boolean mayDelete = mayRead && isPermitted(effectiveContext, "concept.delete", conceptName);
+        Map<String, ConceptRecord> rows = mayWrite || mayDelete
+                ? store.findByIds(tenantId, conceptName, ids) : Map.of();
+
+        Map<String, Optional<ConceptRecord>> parents = new HashMap<>();
+        ConceptGatewaySemanticPolicy.ParentRecordLookup lookup = (tenant, concept, id) -> parents.computeIfAbsent(
+                tenant + '\n' + concept + '\n' + id, key -> store.findById(tenant, concept, id));
+
+        Map<String, RowRights> answers = new LinkedHashMap<>();
+        for (String id : ids) {
+            ConceptRecord row = rows.get(id);
+            try {
+                // A missing row and a row outside the caller's read scope get the same answer.
+                boolean visible = row != null && readableByHint(row, conceptName, id, tenantId, effectiveContext);
+                answers.put(id, new RowRights(
+                        visible && mayWrite && rowAdmitsUpdate(row, conceptName, id, tenantId, effectiveContext, lookup),
+                        visible && mayDelete && rowAdmitsDelete(row, conceptName, id, tenantId, effectiveContext, lookup)));
+            } catch (RuntimeException cannotJudge) {
+                // no answer for this id
+            }
+        }
+        return answers;
+    }
+
+    private boolean readableByHint(
+            ConceptRecord row, String conceptName, String id, String tenantId, ExecutionContext context) {
+        return semanticPolicy.isRowReadable(row, requestContext(
+                ConceptGatewayOperation.READ, conceptName, id, tenantId, Map.of(), context, Optional.empty()));
+    }
+
+    /** What {@link #saveWithinTransaction} asks first: the row rule on the stored row, under its declared field names. */
+    private boolean rowAdmitsUpdate(
+            ConceptRecord row, String conceptName, String id, String tenantId, ExecutionContext context,
+            ConceptGatewaySemanticPolicy.ParentRecordLookup parents) {
+        Optional<ConceptRecord> previous = Optional.of(withDeclaredFieldNames(row));
+        return semanticPolicy.isRowWritable(requestContext(
+                ConceptGatewayOperation.SAVE, conceptName, id, tenantId, Map.of(), context, Optional.empty())
+                .withPreviousRecord(previous), parents);
+    }
+
+    /** What {@link #deleteWithinTransaction} asks: the delete rule on the stored row. */
+    private boolean rowAdmitsDelete(
+            ConceptRecord row, String conceptName, String id, String tenantId, ExecutionContext context,
+            ConceptGatewaySemanticPolicy.ParentRecordLookup parents) {
+        return semanticPolicy.isRowDeletable(requestContext(
+                ConceptGatewayOperation.DELETE, conceptName, id, tenantId, row.data(), context, Optional.of(row)), parents);
     }
 
     private boolean isPermitted(ExecutionContext context, String permission, String conceptName) {

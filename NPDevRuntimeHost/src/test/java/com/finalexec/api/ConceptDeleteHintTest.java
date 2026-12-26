@@ -17,8 +17,10 @@ import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGateway;
+import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy;
 import com.npdev.kernel.concepts.ConceptRecord;
+import com.npdev.kernel.concepts.ConceptWriteRequest;
 import com.npdev.kernel.concepts.DefaultConceptGateway;
 import com.npdev.kernel.inproc.InMemoryConceptStore;
 import com.npdev.kernel.ports.AuditLogStore;
@@ -38,10 +40,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * REG-366: {@code GET /api/concepts/_can} -- which rows the caller could delete right now, so a screen can hide a Delete
- * button the server would refuse. Through the REAL gateway (production semantic-policy bridge, in-memory store), so the
- * answer is the delete rule's own; only the role gate is a stub. The route is a hint: it never writes, never discloses a
- * row the caller cannot read, and leaves an unjudgeable id out so the screen keeps its button.
+ * REG-366: {@code GET /api/concepts/_can} -- which rows the caller could update and delete right now, so a screen can
+ * hide an Edit or Delete the server would refuse. Through the REAL gateway (production semantic-policy bridge, in-memory
+ * store), so the answer is the row rule's own; only the role gate is a stub. The route is a hint: it never writes, never
+ * discloses a row the caller cannot read, and leaves an unjudgeable id out so the screen keeps its button.
  */
 class ConceptDeleteHintTest {
 
@@ -49,6 +51,7 @@ class ConceptDeleteHintTest {
     private static final String DELETE_RULE = "ownerId == $user.id && status != 'POSTED'";
 
     private InMemoryConceptStore store;
+    private DefaultConceptGateway gateway;
     private RuntimeContextService contextService;
     private GeneratedCrudRuntimeSupport crud;
     private ModelHolder modelHolder;
@@ -59,7 +62,7 @@ class ConceptDeleteHintTest {
         CompiledModel model = model();
         store = new InMemoryConceptStore(model);
         ConceptGatewaySemanticPolicy policy = RuntimeConceptGatewaySemanticPolicies.fromCompiledModel(model);
-        DefaultConceptGateway gateway = new DefaultConceptGateway(store, PermissionEvaluator.allowAll(),
+        gateway = new DefaultConceptGateway(store, PermissionEvaluator.allowAll(),
                 TenantIsolationPolicy.STRICT_EQUALS, AuditLogStore.noop(), policy,
                 com.npdev.kernel.concepts.ConceptGatewayTraceSink.noop());
         contextService = Mockito.mock(RuntimeContextService.class);
@@ -125,6 +128,33 @@ class ConceptDeleteHintTest {
     }
 
     @Test
+    void updateIsAnsweredPerRowByTheRoleAndTheWriteRuleTheSaveEnforces() throws Exception {
+        caller("alice", "CLERK");
+        when(crud.isCrudPermitted(eq("Slot"), eq("UPDATE"), any())).thenReturn(true);
+        mvc.perform(get("/api/concepts/_can").param("concept", "Slot").param("ids", "draft,posted,bobs,nope"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.update.draft").value(true))
+                .andExpect(jsonPath("$.update.posted").value(true)) // access.write is by owner; only delete minds POSTED
+                .andExpect(jsonPath("$.delete.posted").value(false))
+                .andExpect(jsonPath("$.update.bobs").value(false))
+                .andExpect(jsonPath("$.update.nope").value(false));
+
+        // The same rows, saved for real: the refused one is refused, even when the new values name the caller as owner.
+        ExecutionContext alice = ExecutionContext.of(T1, "alice").withRoles(Set.of("CLERK"));
+        gateway.save(new ConceptWriteRequest("Slot", "draft", T1,
+                Map.of("id", "draft", "ownerId", "alice", "status", "DRAFT")), alice);
+        org.junit.jupiter.api.Assertions.assertThrows(ConceptGatewayAccessDeniedException.class,
+                () -> gateway.save(new ConceptWriteRequest("Slot", "bobs", T1,
+                        Map.of("id", "bobs", "ownerId", "alice", "status", "DRAFT")), alice));
+
+        // A role that may not UPDATE the concept is offered no update on any row.
+        when(crud.isCrudPermitted(eq("Slot"), eq("UPDATE"), any())).thenReturn(false);
+        mvc.perform(get("/api/concepts/_can").param("concept", "Slot").param("ids", "draft"))
+                .andExpect(jsonPath("$.update.draft").value(false))
+                .andExpect(jsonPath("$.delete.draft").value(true));
+    }
+
+    @Test
     void askingNeverDeletesAnything() throws Exception {
         caller("alice", "CLERK");
         mvc.perform(get("/api/concepts/_can").param("concept", "Slot").param("ids", "draft")).andExpect(status().isOk());
@@ -164,13 +194,13 @@ class ConceptDeleteHintTest {
 
     @Test
     void anIdTheGatewayCannotJudgeIsLeftOutSoTheScreenKeepsItsButton() throws Exception {
-        ConceptGateway flaky = Mockito.mock(ConceptGateway.class);
-        when(flaky.canDelete(any(), any())).thenAnswer(invocation -> {
+        ConceptGateway flaky = Mockito.mock(ConceptGateway.class, Mockito.CALLS_REAL_METHODS);
+        Mockito.doAnswer(invocation -> {
             if ("boom".equals(invocation.<com.npdev.kernel.concepts.ConceptReadRequest>getArgument(0).id())) {
                 throw new IllegalStateException("store unavailable");
             }
             return true;
-        });
+        }).when(flaky).canDelete(any(), any());
         MockMvc flakyMvc = MockMvcBuilders.standaloneSetup(
                 new ConceptQueryController(contextService, flaky, modelHolder, crud)).build();
         caller("alice", "CLERK");

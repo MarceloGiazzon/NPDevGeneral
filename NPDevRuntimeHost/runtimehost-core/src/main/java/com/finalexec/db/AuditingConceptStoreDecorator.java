@@ -6,7 +6,9 @@ import com.npdev.kernel.concepts.ConceptQuery;
 import com.npdev.kernel.concepts.ConceptRecord;
 import com.npdev.kernel.ports.ConceptStore;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -46,6 +48,12 @@ public final class AuditingConceptStoreDecorator implements ConceptStore {
     public Optional<ConceptRecord> findByIdForUpdate(String tenantId, String conceptName, String id) {
         log("findByIdForUpdate", id);
         return delegate.findByIdForUpdate(tenantId, conceptName, id);
+    }
+
+    @Override
+    public Map<String, ConceptRecord> findByIds(String tenantId, String conceptName, Collection<String> ids) {
+        log("findByIds", "");
+        return delegate.findByIds(tenantId, conceptName, ids);
     }
 
     @Override
