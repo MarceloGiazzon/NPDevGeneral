@@ -147,6 +147,8 @@
   "app.sort.descending": "Descending",
   "app.sort.reverseHint": "Reverse the sort order",
   "app.reference.missing": "<missing: {id}>",
+  "app.reference.hiddenAccount": "Account …{id} (name hidden)",
+  "app.reference.hidden": "{concept} …{id} (no access)",
   "app.reference.lookupFailedShort": "Reference label lookup failed.",
   "app.reference.lookupFailed": "Reference label lookup failed for {field}: {reason}",
   "app.file.download": "Download",

@@ -1,6 +1,6 @@
 /* PROC-4: the shell notification bell. Emitted verbatim (not Mustache) to
  * static/npdev-business-ui/collab/bell.js. shell.js loads it only when the generated manifest says
- * collaboration.notifications is true (the model binds the notify capability).
+ * collaboration.notifications is true (the model binds the notify capability, or a concept takes comments).
  * All HTTP goes through NPDevShell.api (token + the SEC-1 CSRF header). It must never throw or show an
  * error to the visitor when /api/notifications fails (auth.mode=none app, 401, network): chrome only.
  */

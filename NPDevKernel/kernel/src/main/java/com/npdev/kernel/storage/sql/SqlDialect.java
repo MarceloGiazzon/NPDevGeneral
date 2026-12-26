@@ -472,6 +472,24 @@ public interface SqlDialect {
     }
 
     /**
+     * JSON text as a {@code setObject} value for a column of {@link #jsonColumnType()}, stored as that document.
+     *
+     * <p>Plain {@code setString} is not the same everywhere: Postgres refuses a {@code varchar} parameter for a
+     * {@code jsonb} column, and H2 stores it as one JSON string holding the text.
+     */
+    default Object bindableJson(String json) {
+        return json;
+    }
+
+    /**
+     * The statements of a {@code guarded...} script, as plain JDBC has to run them: one batch everywhere except
+     * MySQL, whose guard is several statements that Connector/J refuses in one {@code execute}.
+     */
+    default java.util.List<String> statements(String guardedSql) {
+        return java.util.List.of(guardedSql);
+    }
+
+    /**
      * The inverse of {@link #bindableValue}: a value just read out of a {@code ResultSet}, restored
      * to the shape the rest of the platform expects.
      *

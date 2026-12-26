@@ -130,6 +130,9 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testRuntimeOnly 'com.h2database:h2'
+    // the storage proofs (ProofDatabase) also run against these servers in CI
+    testRuntimeOnly 'com.mysql:mysql-connector-j:9.1.0'
+    testRuntimeOnly 'com.microsoft.sqlserver:mssql-jdbc:12.8.1.jre11'
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -149,6 +152,8 @@ tasks.withType(JavaCompile).configureEach {
 tasks.named('test') {
     useJUnitPlatform()
     maxHeapSize = '1g'
+    // another database is another test run: never answer a server proof with an H2 result
+    inputs.property('npdevProofDatabase', providers.environmentVariable('NPDEV_PROOF_DB_URL').orElse(''))
 }
 
 tasks.register('verifyNpdevRuntimeHostLibs') {

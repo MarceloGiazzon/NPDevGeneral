@@ -37,6 +37,7 @@
   input.cell{width:100%;border-color:transparent;background:transparent}
   input.cell:focus{border-color:var(--np-accent);background:var(--np-surface)}
   input.cell:focus-visible{outline:2px solid var(--np-accent);outline-offset:-1px}
+  select.cell{width:100%;min-width:7em;font:12px var(--np-font);padding:1px 4px;border:1px solid var(--np-line);border-radius:3px;background:var(--np-surface);color:var(--np-ink)}
   table{border-collapse:collapse;width:100%;font-size:12px;background:var(--np-surface)}
   th{background:var(--np-grid-head);color:#fff;text-align:left;padding:3px 7px;font-weight:600;white-space:nowrap}
   td{border-bottom:1px solid var(--np-border);padding:1px 4px;white-space:nowrap}
@@ -190,6 +191,53 @@
     }
   }
 
+  // A new record of a concept with a lifecycle may name only its initial state unless the person is an administrator
+  // (the server refuses anything else), so a create offers that as a choice instead of free text. The states come from
+  // the generated manifest (initialState, enumOptions), the roles from GET /api/me. No manifest: free text as before.
+  var stateRules = {};          // lower-cased concept name -> {field, initial, values, options}
+  var mayStartAnywhere = false; // twin of the business UI's mayStartInAnyState()
+  function stateRulesOf(manifest) {
+    var rules = {};
+    ((manifest && manifest.concepts) || []).forEach(function (concept) {
+      (concept.fields || []).forEach(function (f) {
+        if (f.initialState) rules[String(concept.conceptName).toLowerCase()] = { field: f.name, initial: f.initialState, values: f.enumValues || [], options: f.enumOptions || [] };
+      });
+    });
+    return rules;
+  }
+  function stateRule(conceptName) {
+    var want = String(conceptName || "").toLowerCase();
+    if (!want) return null;
+    if (stateRules[want]) return stateRules[want];
+    var found = Object.keys(stateRules).filter(function (k) { return k.split("::").pop() === want.split("::").pop(); })[0];
+    return found ? stateRules[found] : null;
+  }
+  function loadStateRules(resp) {
+    var descriptor = resp.workbench || {};
+    var names = [resp.rootConcept || descriptor.root];
+    (descriptor.sections || []).forEach(function walk(region) { names.push(region.concept); (region.bands || []).forEach(walk); });
+    return fetch("/npdev-business-ui/generated-ui-manifest.json")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (manifest) {
+        stateRules = stateRulesOf(manifest);
+        if (!names.some(function (name) { return stateRule(name); })) return null;
+        return fetch("/api/me", { headers: authHeaders() })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .catch(function () { return null; })
+          .then(function (me) {
+            var roles = (me && me.roles) || [];
+            mayStartAnywhere = roles.indexOf("ADMIN") !== -1 || roles.indexOf("SUPERUSER") !== -1;
+          });
+      });
+  }
+  // What a row added here starts with: the initial state (an administrator keeps a state it already carries).
+  function seedState(row, conceptName) {
+    var rule = stateRule(conceptName);
+    if (rule && (!mayStartAnywhere || !row[rule.field])) row[rule.field] = rule.initial;
+    return row;
+  }
+
   function createStore(resp) {
     var descriptor = resp.workbench || {};
     // Move 11 W6: seed declared UI state BEFORE the first render, so a $ui.* predicate never
@@ -198,6 +246,9 @@
     seedUiState(descriptor);
     var draft = clone(resp.data || {});
     (descriptor.sections || []).forEach(function (s) { if (!Array.isArray(draft[s.collection])) draft[s.collection] = []; });
+    // Seeded before the baseline is taken, so it does not count as an unsaved change of the person's own.
+    var rootRule = stateRule(resp.rootConcept || descriptor.root);
+    if (rootRule && !draft.id && !draft[rootRule.field]) draft[rootRule.field] = rootRule.initial;
     // baseline = the last persisted (or freshly loaded) tree; per-region revert (C8) restores from it.
     var baseline = clone(draft);
     var dirty = { header: false, sections: {} };
@@ -236,16 +287,16 @@
       editHeader: function (f, v) { draft[f] = v; dirty.header = true; },
       editRow: function (c, id, f, v) { var r = findRow(c, id); if (r) { r[f] = v; dirty.sections[c] = true; } },
       editBandRow: function (c, id, b, bid, f, v) { var r = findRow(c, id); if (r) { var br = (r[b] || []).filter(function (x) { return String(x.id) === String(bid); })[0]; if (br) { br[f] = v; dirty.sections[c] = true; } } },
-      addRow: function (c) { var row = { id: genId() }; (sectionDef(c).bands || []).forEach(function (b) { row[b.collection] = []; }); (draft[c] = draft[c] || []).push(row); dirty.sections[c] = true; return row.id; },
+      addRow: function (c) { var row = seedState({ id: genId() }, sectionDef(c).concept); (sectionDef(c).bands || []).forEach(function (b) { row[b.collection] = []; }); (draft[c] = draft[c] || []).push(row); dirty.sections[c] = true; return row.id; },
       deleteRow: function (c, id) { draft[c] = (draft[c] || []).filter(function (r) { return String(r.id) !== String(id); }); dirty.sections[c] = true; },
-      addBandRow: function (c, id, b) { var r = findRow(c, id); if (!r) return null; var br = { id: genId() }; initSubBands(br, bandDef(c, b)); (r[b] = r[b] || []).push(br); dirty.sections[c] = true; return br.id; },
+      addBandRow: function (c, id, b) { var r = findRow(c, id); if (!r) return null; var br = seedState({ id: genId() }, (bandDef(c, b) || {}).concept); initSubBands(br, bandDef(c, b)); (r[b] = r[b] || []).push(br); dirty.sections[c] = true; return br.id; },
       // Add a band row seeded from a picked source row (C6): copy overlapping columns, assign a fresh id.
-      addBandRowFrom: function (c, id, b, values) { var r = findRow(c, id); if (!r) return null; var br = Object.assign({}, values || {}); br.id = genId(); initSubBands(br, bandDef(c, b)); (r[b] = r[b] || []).push(br); dirty.sections[c] = true; return br.id; },
+      addBandRowFrom: function (c, id, b, values) { var r = findRow(c, id); if (!r) return null; var br = Object.assign({}, values || {}); br.id = genId(); seedState(br, (bandDef(c, b) || {}).concept); initSubBands(br, bandDef(c, b)); (r[b] = r[b] || []).push(br); dirty.sections[c] = true; return br.id; },
       deleteBandRow: function (c, id, b, bid) { var r = findRow(c, id); if (!r) return; r[b] = (r[b] || []).filter(function (x) { return String(x.id) !== String(bid); }); dirty.sections[c] = true; },
       // F6-4 third level: rows of a sub-band, addressed section row -> band row -> sub-band row. Same dirty
       // scope as the section (one commit saves the whole aggregate tree), so Revert on the section covers them.
       editSubBandRow: function (c, id, b, bid, sb, sid, f, v) { var br = findBandRow(c, id, b, bid); if (br) { var sr = (br[sb] || []).filter(function (x) { return String(x.id) === String(sid); })[0]; if (sr) { sr[f] = v; dirty.sections[c] = true; } } },
-      addSubBandRow: function (c, id, b, bid, sb) { var br = findBandRow(c, id, b, bid); if (!br) return null; var sr = { id: genId() }; (br[sb] = br[sb] || []).push(sr); dirty.sections[c] = true; return sr.id; },
+      addSubBandRow: function (c, id, b, bid, sb) { var br = findBandRow(c, id, b, bid); if (!br) return null; var def = ((bandDef(c, b) || {}).bands || []).filter(function (x) { return x.collection === sb; })[0]; var sr = seedState({ id: genId() }, (def || {}).concept); (br[sb] = br[sb] || []).push(sr); dirty.sections[c] = true; return sr.id; },
       deleteSubBandRow: function (c, id, b, bid, sb, sid) { var br = findBandRow(c, id, b, bid); if (!br) return; br[sb] = (br[sb] || []).filter(function (x) { return String(x.id) !== String(sid); }); dirty.sections[c] = true; },
       // Per-region edit buffer (C8): true when the region has staged, uncommitted changes vs the baseline.
       regionDirty: function (scope, c) { return scope === "header" ? !!dirty.header : !!dirty.sections[c]; },
@@ -334,18 +385,18 @@
           },
           sections: (descriptor.sections || []).map(function (s) {
             return {
-              collection: s.collection, columns: s.columns || [], visibleWhen: s.visibleWhen || null,
+              collection: s.collection, concept: s.concept || null, columns: s.columns || [], visibleWhen: s.visibleWhen || null,
               address: s.address, render: s.render || null, component: s.component || null,
               cellGrid: s.cellGrid || null,
               readOnlyColumns: s.readOnlyColumns || null,
               computed: s.computed || [],
               bandDefs: (s.bands || []).map(function (b) {
                 return {
-                  collection: b.collection, columns: b.columns || [], picker: b.picker || null, visibleWhen: b.visibleWhen || null,
+                  collection: b.collection, concept: b.concept || null, columns: b.columns || [], picker: b.picker || null, visibleWhen: b.visibleWhen || null,
                   address: b.address, render: b.render || null, component: b.component || null,
                   readOnlyColumns: b.readOnlyColumns || null,
                   computed: b.computed || [],
-                  subBandDefs: (b.bands || []).map(function (sb) { return { collection: sb.collection, columns: sb.columns || [], readOnlyColumns: sb.readOnlyColumns || null, computed: sb.computed || [] }; })
+                  subBandDefs: (b.bands || []).map(function (sb) { return { collection: sb.collection, concept: sb.concept || null, columns: sb.columns || [], readOnlyColumns: sb.readOnlyColumns || null, computed: sb.computed || [] }; })
                 };
               }),
               rows: (draft[s.collection] || []).map(function (r) {
@@ -543,6 +594,34 @@
   };
   function isReadOnlyColumn(descriptor, columnName) {
     return !!(descriptor.readOnlyColumns && descriptor.readOnlyColumns.indexOf(columnName) !== -1);
+  }
+
+  // The status of a record being created: a choice of what this person may name (see stateRules).
+  function stateCell(rule, value, on, key) {
+    if (mayStartAnywhere && !rule.values.length) return cell(value, on, key);
+    var select = el('<select class="cell"></select>');
+    var current = value == null ? "" : String(value);
+    var choices = mayStartAnywhere ? rule.values.slice() : [rule.initial];
+    if (current && choices.indexOf(current) < 0) choices.push(current); // set by a hook or a proposal: show what is there
+    choices.forEach(function (state) {
+      var option = document.createElement("option");
+      var known = rule.options.filter(function (o) { return o && o.value === state; })[0];
+      option.value = state;
+      option.textContent = (known && known.label) || state;
+      select.append(option);
+    });
+    select.value = current || rule.initial;
+    select.setAttribute("aria-label", String(key).split(":").pop());
+    select.setAttribute("data-fkey", key);
+    select.addEventListener("focus", function () { activeFocusKey = key; });
+    select.onchange = function () { on(select.value); updateLiveComputed(); scheduleRecompute(); };
+    if (!EDITABLE) select.disabled = true;
+    return select;
+  }
+  // A grid cell: the state choice on a row not saved yet, a text cell everywhere else.
+  function rowCell(concept, rowId, column, value, on, key, readOnly) {
+    var rule = !readOnly && String(rowId).indexOf("new-") === 0 ? stateRule(concept) : null;
+    return rule && rule.field === column ? stateCell(rule, value, on, key) : cell(value, on, key, readOnly);
   }
 
   // Reactive recompute (P3/C7): debounce cell edits, invoke the declared recompute procedure over the
@@ -1252,7 +1331,7 @@
         var tr = el("<tr></tr>");
         sd.columns.forEach(function (c) {
           var td = el("<td></td>");
-          td.append(cell(sr.values[c], function (val) { store.editSubBandRow(sec.collection, selRow.id, bd.collection, bandRow.id, sd.collection, sr.id, c, val); },
+          td.append(rowCell(sd.concept, sr.id, c, sr.values[c], function (val) { store.editSubBandRow(sec.collection, selRow.id, bd.collection, bandRow.id, sd.collection, sr.id, c, val); },
             "sb:" + sec.collection + ":" + selRow.id + ":" + bd.collection + ":" + bandRow.id + ":" + sd.collection + ":" + sr.id + ":" + c, isReadOnlyColumn(sd, c)));
           tr.append(td);
         });
@@ -1314,11 +1393,13 @@
         })));
     } else {
       var f = el('<form class="grid2"></form>');
+      var createRule = store.headerValue("id") ? null : stateRule(store.rootConcept || store.descriptor.root);
       v.header.fields.forEach(function (fld) {
         f.append(el('<label>' + fld + ':</label>'));
         var d = el("<div></div>");
         var ftype = store.headerFieldTypes[fld];
-        if (ftype === "boolean") d.append(headerCheckbox(fld, v.header.values[fld]));
+        if (createRule && createRule.field === fld) d.append(stateCell(createRule, v.header.values[fld], function (val) { store.editHeader(fld, val); }, "h:" + fld));
+        else if (ftype === "boolean") d.append(headerCheckbox(fld, v.header.values[fld]));
         else if (ftype === "file") d.append(headerFile(fld, v.header.values[fld]));
         else d.append(cell(v.header.values[fld], function (val) { store.editHeader(fld, val); }, "h:" + fld));
         f.append(d);
@@ -1378,7 +1459,7 @@
         tbl.append(el("<tr>" + sec.columns.map(function (c) { return "<th>" + c + "</th>"; }).join("") + computedHeaderCells(sec.computed) + '<th><span class="sr-only">' + NPDevI18n.t("workbench.grid.actions", "Actions") + '</span></th></tr>'));
         sec.rows.forEach(function (r) {
           var tr = el('<tr class="master ' + (r.id === selected ? "sel" : "") + '"></tr>');
-          sec.columns.forEach(function (c) { var td = el("<td></td>"); td.append(cell(r.values[c], function (val) { store.editRow(sec.collection, r.id, c, val); }, "s:" + sec.collection + ":" + r.id + ":" + c, isReadOnlyColumn(sec, c))); tr.append(td); });
+          sec.columns.forEach(function (c) { var td = el("<td></td>"); td.append(rowCell(sec.concept, r.id, c, r.values[c], function (val) { store.editRow(sec.collection, r.id, c, val); }, "s:" + sec.collection + ":" + r.id + ":" + c, isReadOnlyColumn(sec, c))); tr.append(td); });
           appendComputedCells(tr, sec.computed, [sec.collection, r.id]);
           var del = el('<td></td>');
           // R7.9: a real <button>, not a <span onclick> -- was completely unreachable by keyboard.
@@ -1430,7 +1511,7 @@
               if (bd.subBandDefs.length) {
                 tr.onclick = function () { if (!selectedBand || selectedBand.collection !== bd.collection || selectedBand.id !== br.id) { selectedBand = { collection: bd.collection, id: br.id }; render(); } };
               }
-              bd.columns.forEach(function (c) { var td = el("<td></td>"); td.append(cell(br.values[c], function (val) { store.editBandRow(sec.collection, selRow.id, bd.collection, br.id, c, val); }, "b:" + sec.collection + ":" + selRow.id + ":" + bd.collection + ":" + br.id + ":" + c, isReadOnlyColumn(bd, c))); tr.append(td); });
+              bd.columns.forEach(function (c) { var td = el("<td></td>"); td.append(rowCell(bd.concept, br.id, c, br.values[c], function (val) { store.editBandRow(sec.collection, selRow.id, bd.collection, br.id, c, val); }, "b:" + sec.collection + ":" + selRow.id + ":" + bd.collection + ":" + br.id + ":" + c, isReadOnlyColumn(bd, c))); tr.append(td); });
               appendComputedCells(tr, bd.computed, [sec.collection, selRow.id, bd.collection, br.id]);
               var del = el('<td></td>');
               if (EDITABLE) { var bx = el('<button type="button" class="rowbtn" aria-label="' + NPDevI18n.t("workbench.grid.removeRow", "Remove row") + '">✕</button>'); bx.onclick = function () { store.deleteBandRow(sec.collection, selRow.id, bd.collection, br.id); render(); }; del.append(bx); }
@@ -1497,7 +1578,9 @@
     // Lifecycle transition actions available from the current state (e.g. "Confirm Exit"): set the
     // status field to the target state and commit; the persistence adapter enforces the legal transition.
     var lc = store.descriptor.lifecycle;
-    if (lc && lc.statusField && si.value) {
+    // A record not saved yet is created in its initial state: a plain user gets no button that would create it further on.
+    var createInitialOnly = !store.headerValue("id") && !mayStartAnywhere && stateRule(store.rootConcept || store.descriptor.root);
+    if (lc && lc.statusField && si.value && !createInitialOnly) {
       (lc.transitions || []).filter(function (t) { return t.from === si.value; }).forEach(function (t) {
         var b = el('<button class="btn" style="background:var(--np-ok);margin-left:6px">' + (t.label || ("→ " + t.to)) + '</button>');
         b.onclick = function () { store.editHeader(lc.statusField, t.to); commitDraft(t.label || ("→ " + t.to)); };
@@ -2013,11 +2096,39 @@
         return rows.filter(function (x) { return String(x[ref.anchorField]) === String(id); })[0] || null;
       });
   }
+  // An account (a built-in target): where /api/me/permissions says this role may not read it, neither its record nor
+  // its label would be answered, so nothing is asked and a readable stand-in is shown (the business UI's twin).
+  var permissionsAnswer = null;
+  function accountReadRefused(ref) {
+    if (!ref.builtinTarget) return Promise.resolve(false);
+    if (!permissionsAnswer) {
+      permissionsAnswer = fetch("/api/me/permissions", { headers: authHeaders() })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; });
+    }
+    return permissionsAnswer.then(function (p) {
+      var known = p && p.concepts && p.concepts[ref.targetConcept];
+      return !!(known && known.read === false);
+    });
+  }
+  function hiddenReferenceLabel(ref, id) {
+    id = String(id);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return id;
+    if (ref.targetConcept === "identity::User") {
+      return NPDevI18n.t("app.reference.hiddenAccount", "Account …{id} (name hidden)", { id: id.slice(-8) });
+    }
+    return NPDevI18n.t("app.reference.hidden", "{concept} …{id} (no access)",
+      { concept: String(ref.targetConcept).split("::").pop(), id: id.slice(-8) });
+  }
   function resolveReference(ref, id) {
     var key = ref.endpointBase + "|" + (isViaReference(ref) ? ref.anchorField : "") + "|" + id;
     if (!refLabelCache[key]) {
-      refLabelCache[key] = fetchReferenceRow(ref, id)
-        .then(function (row) { return row ? (referenceLabel(ref, row) || String(id)) : String(id); })
+      refLabelCache[key] = accountReadRefused(ref)
+        .then(function (refused) {
+          if (refused) return hiddenReferenceLabel(ref, id);
+          return fetchReferenceRow(ref, id)
+            .then(function (row) { return row ? (referenceLabel(ref, row) || String(id)) : String(id); });
+        })
         .catch(function () { return String(id); });
     }
     return refLabelCache[key];
@@ -2118,6 +2229,7 @@
     var url = "/api/runtime/metadata/ui/panels/" + encodeURIComponent(PANEL) + (wbId ? "?id=" + encodeURIComponent(wbId) : "");
     fetch(url, { headers: authHeaders() })
       .then(readJson)
+      .then(function (resp) { return loadStateRules(resp).then(function () { return resp; }); })
       .then(function (resp) {
         store = createStore(resp);
         // Move 6 Move D: load every app-owned web/regions/<name>.js this descriptor declares

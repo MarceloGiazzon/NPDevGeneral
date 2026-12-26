@@ -580,10 +580,11 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         root.put("theme", appThemeNode(settingResolver));
         // PROC-3: absent unless the model declares a human task, so manifests of apps without one stay
         // byte-identical. The shell shows "Work > My tasks" only when this flag is present.
-        // PROC-4: same map gains notifications:true when a binding's capability is "notify" -- the shell
-        // then loads collab/bell.js (topbar bell with the unread count).
+        // PROC-4: same map gains notifications:true when a binding's capability is "notify", or a concept takes
+        // comments (an @mention is stored for the bell whether or not anything binds "notify") -- the shell then
+        // loads collab/bell.js (topbar bell with the unread count).
         boolean humanTasks = declaresHumanTask(model);
-        boolean notifications = bindsNotifyCapability(model);
+        boolean notifications = bindsNotifyCapability(model) || declaresComments(model);
         if (humanTasks || notifications) {
             Map<String, Object> collaboration = new LinkedHashMap<>();
             if (humanTasks) {
@@ -1561,6 +1562,12 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                 .anyMatch(binding -> "notify".equalsIgnoreCase(binding.getCapability()));
     }
 
+    /** PROC-5: true when any concept takes record comments, so an {@code @mention} can reach somebody's bell. */
+    private static boolean declaresComments(CompiledModel model) {
+        return model != null && model.getConcepts().stream()
+                .anyMatch(concept -> concept.getCollaboration() != null && concept.getCollaboration().comments());
+    }
+
     private static boolean declaresHumanTask(CompiledModel model) {
         if (model == null) {
             return false;
@@ -1841,6 +1848,11 @@ public final class BusinessUiEmitter extends AbstractEmitter {
 
         Map<String, Object> reference = new LinkedHashMap<>();
         reference.put("targetConcept", target.getName());
+        // A built-in platform concept (an account): the label-only route never names it, so a person whose role may not
+        // read it is not sent to ask at all (app.js, hiddenReferenceLabel). Written only when true.
+        if (isAdminConcept(target)) {
+            reference.put("builtinTarget", true);
+        }
         reference.put("targetIdField", targetId.getName());
         reference.put("via", via);
         reference.put("onDelete", onDelete);

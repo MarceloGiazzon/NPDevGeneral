@@ -7,13 +7,13 @@ import com.finalexec.notify.InMemoryNotificationStore;
 import com.finalexec.notify.MentionNotificationNotifier;
 import com.finalexec.notify.NotificationStore;
 import com.finalexec.notify.NotifyCapabilityHandler;
+import com.finalexec.testsupport.ProofDatabase;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.kernel.CapabilityCall;
 import com.npdev.kernel.dbschema.InternalColumnDefinition;
 import com.npdev.kernel.dbschema.InternalIndexDefinition;
 import com.npdev.kernel.dbschema.InternalTableDefinition;
 import com.npdev.kernel.dbschema.NpdevPushSubscriptionTable;
-import com.npdev.kernel.storage.sql.H2Dialect;
 import com.npdev.kernel.storage.sql.SqlDialect;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -22,11 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.sql.DataSource;
-import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -38,6 +37,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,8 +51,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Web push end to end on a real H2 database, with a fake push service on loopback that records what arrives and a
- * {@link PushTestDevice} that decrypts it as a browser would.
+ * Web push end to end on a real database (H2, or through {@link ProofDatabase} the server engine CI points it at),
+ * with a fake push service on loopback that records what arrives and a {@link PushTestDevice} that decrypts it as a
+ * browser would.
  */
 class WebPushServiceH2Test {
 
@@ -66,6 +71,7 @@ class WebPushServiceH2Test {
     private final Map<String, List<Integer>> answers = new ConcurrentHashMap<>();
     private final AtomicLong clock = new AtomicLong(1_700_000_000_000L);
     private HttpServer pushService;
+    private ProofDatabase proof;
     private DataSource dataSource;
     private WebPushService push;
     private NotificationStore bell;
@@ -87,20 +93,16 @@ class WebPushServiceH2Test {
         });
         pushService.start();
 
-        String url = "jdbc:h2:mem:webpush" + System.nanoTime() + ";DB_CLOSE_DELAY=-1";
-        dataSource = (DataSource) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {DataSource.class},
-                (proxy, method, args) -> {
-                    if ("getConnection".equals(method.getName())) {
-                        return DriverManager.getConnection(url);
-                    }
-                    throw new UnsupportedOperationException(method.getName());
-                });
+        proof = ProofDatabase.open();
+        dataSource = proof.dataSource();
         create(NpdevPushSubscriptionTable.definition());
-        execute("CREATE TABLE app_users (username VARCHAR(120), tenant_id VARCHAR(120), active BOOLEAN, "
-                + "token_version INTEGER)");
-        execute("CREATE TABLE app_sessions (session_id VARCHAR(120), tenant_id VARCHAR(120), revoked_at TIMESTAMP)");
+        SqlDialect dialect = proof.dialect();
+        execute("CREATE TABLE app_users (username VARCHAR(120), tenant_id VARCHAR(120), active "
+                + dialect.portableColumnType("BOOLEAN") + ", token_version INTEGER)");
+        execute("CREATE TABLE app_sessions (session_id VARCHAR(120), tenant_id VARCHAR(120), revoked_at "
+                + dialect.portableColumnType("TIMESTAMP") + ")");
         for (String user : new String[] {"ana", "bob"}) {
-            execute("INSERT INTO app_users VALUES ('" + user + "', '" + TENANT + "', TRUE, 0)");
+            addUser(user);
         }
 
         IdentityPackTableNames tables = new IdentityPackTableNames("app_users", "r", "ur", "urp", "app_sessions");
@@ -116,7 +118,7 @@ class WebPushServiceH2Test {
     void tearDown() throws SQLException {
         push.close();
         pushService.stop(0);
-        execute("DROP ALL OBJECTS");
+        proof.close();
     }
 
     @Test
@@ -185,27 +187,61 @@ class WebPushServiceH2Test {
 
     @Test
     void aDeactivatedUserASignOutEverywhereAndARevokedSessionReceiveNothing() throws Exception {
-        for (String change : new String[] {
-                "UPDATE app_users SET active = FALSE WHERE username = 'ana'",
-                "UPDATE app_users SET token_version = 1 WHERE username = 'ana'",
-                "DELETE FROM app_users WHERE username = 'ana'",
-                "UPDATE app_sessions SET revoked_at = CURRENT_TIMESTAMP"}) {
+        for (Change change : new Change[] {
+                // the boolean is a parameter: SQL Server has no TRUE or FALSE literal
+                new Change("UPDATE app_users SET active = ? WHERE username = 'ana'", false),
+                new Change("UPDATE app_users SET token_version = 1 WHERE username = 'ana'"),
+                new Change("DELETE FROM app_users WHERE username = 'ana'"),
+                new Change("UPDATE app_sessions SET revoked_at = CURRENT_TIMESTAMP")}) {
             execute("DELETE FROM app_users WHERE username = 'ana'");
             execute("DELETE FROM app_sessions");
-            execute("INSERT INTO app_users VALUES ('ana', '" + TENANT + "', TRUE, 0)");
+            addUser("ana");
             execute("INSERT INTO app_sessions VALUES ('s-ana', '" + TENANT + "', NULL)");
             PushTestDevice device = new PushTestDevice();
             push.subscribe(TENANT, "ana", "s-ana", endpoint("gone"), device.p256dh(), device.auth(), "/x/customer/");
             notice("ana");
-            assertEquals(1, received.size(), "positive control before: " + change);
+            assertEquals(1, received.size(), "positive control before: " + change.sql());
             received.clear();
 
-            execute(change);
+            execute(change.sql(), change.values());
             notice("ana");
 
-            assertEquals(0, received.size(), change);
-            assertEquals(0, rows("ana"), change);
+            assertEquals(0, received.size(), change.sql());
+            assertEquals(0, rows("ana"), change.sql());
         }
+    }
+
+    @Test
+    void browsersSubscribingAtTheSameMomentAreAllKept() throws Exception {
+        JdbcPushSubscriptionStore store = new JdbcPushSubscriptionStore(dataSource);
+        int browsers = 8;
+        int rounds = 6;
+        ExecutorService together = Executors.newFixedThreadPool(browsers);
+        try {
+            for (int round = 0; round < rounds; round++) {
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<?>> saves = new ArrayList<>();
+                for (int browser = 0; browser < browsers; browser++) {
+                    String name = round + "-" + browser;
+                    // two of them are one browser asking twice
+                    String endpointHash = browser < 2 ? "twice-" + round : "new-" + name;
+                    saves.add(together.submit(() -> {
+                        start.await();
+                        store.save(new PushSubscription("id-" + name, TENANT, "ana", endpointHash,
+                                "https://push.example.test/" + name, "p", "a", 0, null, "k", "/", clock.get(),
+                                clock.get()));
+                        return null;
+                    }));
+                }
+                start.countDown();
+                for (Future<?> save : saves) {
+                    save.get(60, TimeUnit.SECONDS);
+                }
+            }
+        } finally {
+            together.shutdownNow();
+        }
+        assertEquals((long) rounds * (browsers - 1), rows("ana"));
     }
 
     @Test
@@ -327,7 +363,7 @@ class WebPushServiceH2Test {
 
     /** The table as the platform realizes it, unique endpoint included. */
     private void create(InternalTableDefinition table) throws SQLException {
-        SqlDialect dialect = H2Dialect.INSTANCE;
+        SqlDialect dialect = proof.dialect();
         Set<String> keyed = new LinkedHashSet<>(table.primaryKey().columns());
         for (InternalIndexDefinition index : table.indexes()) {
             keyed.addAll(index.columns());
@@ -348,9 +384,20 @@ class WebPushServiceH2Test {
         execute("CREATE TABLE " + table.name() + " (" + String.join(", ", columns) + ")");
     }
 
-    private void execute(String sql) throws SQLException {
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute(sql);
+    private record Change(String sql, Object... values) {
+    }
+
+    private void addUser(String user) throws SQLException {
+        execute("INSERT INTO app_users VALUES (?, ?, ?, 0)", user, TENANT, true);
+    }
+
+    private void execute(String sql, Object... values) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) {
+                statement.setObject(i + 1, values[i]);
+            }
+            statement.execute();
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.finalexec.privacy;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.collab.AttachmentRef;
 import com.finalexec.collab.JdbcRecordCommentStore;
@@ -10,6 +11,7 @@ import com.finalexec.config.ModelHolder;
 import com.finalexec.db.JdbcBusinessConceptStore;
 import com.finalexec.notify.JdbcNotificationStore;
 import com.finalexec.notify.NotificationStore;
+import com.finalexec.testsupport.ProofDatabase;
 import com.npdev.adapters.audit.jdbc.JdbcAuditLogStore;
 import com.npdev.adapters.filestore.inproc.FileSystemFileStoreAdapter;
 import com.npdev.adapters.webhook.http.WebhookDeliveryRecordStore;
@@ -31,14 +33,13 @@ import com.npdev.kernel.ports.AuditLogStore;
 import com.npdev.kernel.ports.ConceptStore;
 import com.npdev.kernel.ports.FileHandle;
 import com.npdev.kernel.ports.FileStoreContract;
-import com.npdev.kernel.storage.sql.H2Dialect;
 import com.npdev.kernel.storage.sql.SqlDialect;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import javax.sql.DataSource;
@@ -71,13 +72,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Anonymises one person on real JDBC stores and then reads every column of every table, the file store and the import
  * results looking for any of their values. A second person's rows must not move.
+ *
+ * <p>Runs on H2 by default and, through {@link ProofDatabase}, on the server engine CI points it at.</p>
  */
 class PrivacyServiceH2Test {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String TENANT = "dev";
+    /** Past the 64 KB a MySQL TEXT column holds, so a long stored document is rewritten whole or not at all. */
+    private static final int LONG_TEXT = 70_000;
 
-    private static final String NAME = "Marisol Canarywood";
+    // accented: a column or a driver that loses them would leave a half-name the sweep cannot see
+    private static final String NAME = "Marisól Canárywood";
     private static final String OLD_NAME = "Olympia Formerly";
     private static final String CPF = "529.982.247-25";
     private static final String EMAIL = "marisol.canary@example.test";
@@ -99,6 +105,7 @@ class PrivacyServiceH2Test {
     @TempDir
     Path temp;
 
+    private ProofDatabase proof;
     private DataSource dataSource;
     private CompiledModel model;
     private JdbcBusinessConceptStore store;
@@ -122,18 +129,25 @@ class PrivacyServiceH2Test {
     @BeforeEach
     void setUp() throws Exception {
         model = compile();
-        dataSource = new DriverManagerDataSource(
-                "jdbc:h2:mem:privacy-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        proof = ProofDatabase.open();
+        dataSource = proof.dataSource();
         createSchema();
         store = new JdbcBusinessConceptStore(dataSource, model);
         files = new FileSystemFileStoreAdapter(temp.resolve("files"));
         comments = new JdbcRecordCommentStore(dataSource);
         notifications = new JdbcNotificationStore(dataSource);
-        audit = new JdbcAuditLogStore(dataSource, JSON, H2Dialect.INSTANCE);
+        audit = new JdbcAuditLogStore(dataSource, JSON, proof.dialect());
         privacy = service();
         seedRecords();
         seedPlatform();
         seedImportRun();
+    }
+
+    @AfterEach
+    void tearDown() throws SQLException {
+        if (proof != null) {
+            proof.close();
+        }
     }
 
     private PrivacyService service() {
@@ -203,6 +217,12 @@ class PrivacyServiceH2Test {
         assertEquals(1, count("SELECT COUNT(*) FROM npdev_record_comment WHERE comment_id = 'm-3'"
                 + " AND author LIKE 'removed-%' AND body = 'Sent by post'"));
         assertTrue(Files.readString(temp.resolve("privacy/erasures.jsonl")).contains(person));
+        // the long document came back whole, and the JSON column still holds JSON of the same shape
+        assertTrue(one("SELECT payload_json FROM npdev_event_store WHERE event_id = 'e-1'").length() > LONG_TEXT);
+        JsonNode sent = JSON.readTree(one("SELECT payload FROM npdev_webhook_delivery WHERE id = 'w-1'"));
+        assertTrue(sent.isObject() && person.equals(sent.path("id").asText()), "w-1 is still the record's document");
+        JsonNode note = JSON.readTree(one("SELECT payload FROM npdev_webhook_delivery WHERE id = 'w-2'"));
+        assertTrue(note.isTextual() && note.asText().equals("Hello [removed]"), "w-2 is still a JSON string: " + note);
     }
 
     @Test
@@ -256,8 +276,8 @@ class PrivacyServiceH2Test {
 
     @Test
     void aFailureLeavesTheRecordsAsTheyWere() throws Exception {
-        // a platform table the cleaner cannot read: the run must fail after it has begun writing
-        execute("ALTER TABLE npdev_publication_audit DROP COLUMN audit_message");
+        // a column only the credential clean-up touches: the run fails after the records and logins were written
+        execute("ALTER TABLE npdev_api_credential DROP COLUMN status");
 
         assertThrows(RuntimeException.class, () -> privacy.anonymise(ADMIN, "Person", person, List.of(login)));
 
@@ -309,7 +329,7 @@ class PrivacyServiceH2Test {
             paths.filter(Files::isRegularFile).forEach(path -> {
                 try {
                     everything.append(path.getFileName()).append(' ')
-                            .append(Files.readString(path, StandardCharsets.ISO_8859_1)).append('\n');
+                            .append(new String(Files.readAllBytes(path), StandardCharsets.UTF_8)).append('\n');
                 } catch (IOException exception) {
                     throw new UncheckedIOException(exception);
                 }
@@ -321,19 +341,14 @@ class PrivacyServiceH2Test {
         return found;
     }
 
+    /** Every table's rows as text, under the table's name in upper case whatever the engine calls it. */
     private Map<String, List<String>> dump() throws SQLException {
         Map<String, List<String>> out = new LinkedHashMap<>();
+        List<String> tables = proof.tables();
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            List<String> tables = new ArrayList<>();
-            try (ResultSet rs = statement.executeQuery(
-                    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'PUBLIC' ORDER BY 1")) {
-                while (rs.next()) {
-                    tables.add(rs.getString(1));
-                }
-            }
             for (String table : tables) {
                 List<String> rows = new ArrayList<>();
-                try (ResultSet rs = statement.executeQuery("SELECT * FROM " + table)) {
+                try (ResultSet rs = statement.executeQuery("SELECT * FROM " + proof.dialect().identifier(table))) {
                     int columns = rs.getMetaData().getColumnCount();
                     while (rs.next()) {
                         StringBuilder row = new StringBuilder();
@@ -344,14 +359,24 @@ class PrivacyServiceH2Test {
                     }
                 }
                 rows.sort(String::compareTo);
-                out.put(table, rows);
+                out.put(table.toUpperCase(Locale.ROOT), rows);
             }
         }
         return out;
     }
 
     private static List<String> rowsHolding(Map<String, List<String>> dump, String id) {
-        return dump.values().stream().flatMap(List::stream).filter(row -> row.contains(id)).toList();
+        // SQL Server hands a uuid column back in upper case
+        return dump.values().stream().flatMap(List::stream)
+                .filter(row -> row.toLowerCase(Locale.ROOT).contains(id)).toList();
+    }
+
+    private String one(String sql) throws SQLException {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(sql)) {
+            assertTrue(rs.next(), sql);
+            return rs.getString(1);
+        }
     }
 
     private long count(String sql) throws SQLException {
@@ -434,11 +459,11 @@ class PrivacyServiceH2Test {
     }
 
     private void createSchema() throws SQLException, IOException {
-        SqlDialect dialect = H2Dialect.INSTANCE;
+        SqlDialect dialect = proof.dialect();
         for (CompiledConcept concept : model.getConcepts()) {
             List<String> columns = new ArrayList<>();
             for (CompiledField field : concept.getFields()) {
-                columns.add(column(field.getName()) + " "
+                columns.add(dialect.identifier(column(field.getName())) + " "
                         + dialect.portableColumnType(SqlTypeSupport.sqlType(field)));
                 if (field.getName().equals("cpf")) {
                     columns.add("UNIQUE (cpf)");
@@ -447,10 +472,11 @@ class PrivacyServiceH2Test {
             columns.add("tenant_id VARCHAR(120) NOT NULL");
             columns.add("row_version BIGINT DEFAULT 0");
             if (concept.isSoftDelete()) {
-                columns.add("deleted_at TIMESTAMP WITH TIME ZONE");
+                columns.add("deleted_at " + dialect.portableColumnType("TIMESTAMP WITH TIME ZONE"));
             }
             columns.add("PRIMARY KEY (id)");
-            execute("CREATE TABLE " + table(concept.getName()) + " (" + String.join(", ", columns) + ")");
+            execute("CREATE TABLE " + dialect.identifier(table(concept.getName()))
+                    + " (" + String.join(", ", columns) + ")");
         }
         for (InternalTableDefinition table : NpdevInternalTables.all()) {
             Set<String> keyed = new LinkedHashSet<>(table.primaryKey().columns());
@@ -530,7 +556,8 @@ class PrivacyServiceH2Test {
         audit.append(AuditRecord.create(TENANT, "boss.admin", Set.of("ADMIN"), "update", "PERSON", other, "SUCCESS",
                 null, Map.of(), Map.of("fieldDiff", "city: Olinda -> Natal")));
 
-        String recordJson = JSON.writeValueAsString(Map.of("id", person, "name", NAME, "birthDate", BIRTH));
+        String recordJson = JSON.writeValueAsString(Map.of("id", person, "name", NAME, "birthDate", BIRTH,
+                "attached", "x".repeat(LONG_TEXT)));
         insert("npdev_event_store", "event_id", "e-1", "event_name", "PersonSaved", "correlation_id", "corr-1",
                 "tenant_id", TENANT, "actor_id", USERNAME, "payload_json", recordJson,
                 "metadata_json", JSON.writeValueAsString(Map.of("note", "sent to " + EMAIL.toUpperCase(Locale.ROOT))));
@@ -567,8 +594,11 @@ class PrivacyServiceH2Test {
         notifications.insert(new NotificationStore.Notification("n-2", TENANT, "boss.admin", "New person",
                 NAME + " registered", null, "test", 2L, null));
         try (Connection connection = dataSource.getConnection()) {
-            new WebhookDeliveryRecordStore(H2Dialect.INSTANCE).insertQueued(connection, "w-1", TENANT,
-                    "hooks.example.test", "https://hooks.example.test/in", recordJson, "PersonSaved", Instant.now());
+            WebhookDeliveryRecordStore webhooks = new WebhookDeliveryRecordStore(proof.dialect());
+            webhooks.insertQueued(connection, "w-1", TENANT, "hooks.example.test",
+                    "https://hooks.example.test/in", recordJson, "PersonSaved", Instant.now());
+            webhooks.insertQueued(connection, "w-2", TENANT, "hooks.example.test",
+                    "https://hooks.example.test/in", JSON.writeValueAsString("Hello " + NAME), "Note", Instant.now());
         }
     }
 

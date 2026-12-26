@@ -1,5 +1,5 @@
 id: REG-398
-title: "Anonymise a person's data: the screen exists, not run on SQL Server or Postgres"
+title: "Anonymise a person's data: the screen exists, the server-engine proof has not run yet"
 type: FEATURE
 severity: LOW
 status: PARTIAL
@@ -12,5 +12,8 @@ detail: |
   Built: "Anonymise personal data" on a record's detail view and on the Users screen (preview, type to confirm,
   printable receipt, EN and PT), for ADMIN/SUPERUSER. Walked end to end in a real browser on a generated jwt app
   with H2: record view in English, Users screen and a pointed-at record in Portuguese.
-  Left: not run on SQL Server or Postgres; the Super User key step of an app without sign-in (auth.mode=none) has
-  no browser walk; the experience client (/x/) has no such action.
+  Server engines: engine-support.yml, job app-on-engine, step "Storage proof" runs PrivacyServiceH2Test on MySQL,
+  PostgreSQL and SQL Server (2026-12-26, with SQL defects found by reading fixed). NOT RUN on any of the three yet:
+  close that part when the step is green.
+  Left besides: the Super User key step of an app without sign-in (auth.mode=none) has no browser walk; the
+  experience client (/x/) has no such action.

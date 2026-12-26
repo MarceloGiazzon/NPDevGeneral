@@ -1,6 +1,7 @@
 package com.npdev.adapters.webhook.http;
 
 import com.npdev.kernel.storage.sql.SqlDialect;
+import com.npdev.kernel.storage.sql.TypedBindValue;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -69,19 +70,34 @@ public final class WebhookDeliveryRecordStore {
                 + ")";
         String createIndex = "CREATE INDEX ix_npdev_webhook_delivery_status ON " + TABLE + " (status)";
         try (java.sql.Statement statement = connection.createStatement()) {
-            statement.execute(dialect.guardedCreateTable(TABLE, createTable));
-            statement.execute(dialect.guardedCreateIndex("ix_npdev_webhook_delivery_status", TABLE, createIndex));
+            run(statement, dialect.guardedCreateTable(TABLE, createTable));
+            run(statement, dialect.guardedCreateIndex("ix_npdev_webhook_delivery_status", TABLE, createIndex));
             // INT-4: a table created by an earlier build lacks the outbox columns.
-            statement.execute(dialect.guardedAddColumn(TABLE, "event_name",
+            run(statement, dialect.guardedAddColumn(TABLE, "event_name",
                     ADD_COLUMN.replace("{COLUMN}", "event_name").replace("{TYPE}", dialect.keyableTextColumnType())));
-            statement.execute(dialect.guardedAddColumn(TABLE, "next_attempt_at",
+            run(statement, dialect.guardedAddColumn(TABLE, "next_attempt_at",
                     ADD_COLUMN.replace("{COLUMN}", "next_attempt_at").replace("{TYPE}", dialect.timestampColumnType())));
             // Rows queued before this column existed keep tenant_id NULL: no tenant's admin view sees them,
             // the platform-wide worker still delivers them.
-            statement.execute(dialect.guardedAddColumn(TABLE, "tenant_id",
+            run(statement, dialect.guardedAddColumn(TABLE, "tenant_id",
                     ADD_COLUMN.replace("{COLUMN}", "tenant_id").replace("{TYPE}", dialect.keyableTextColumnType())));
-            statement.execute(dialect.guardedCreateIndex("ix_npdev_webhook_delivery_due", TABLE,
+            run(statement, dialect.guardedCreateIndex("ix_npdev_webhook_delivery_due", TABLE,
                     "CREATE INDEX ix_npdev_webhook_delivery_due ON " + TABLE + " (status, next_attempt_at)"));
+        }
+    }
+
+    private void run(java.sql.Statement statement, String guardedSql) throws SQLException {
+        for (String sql : dialect.statements(guardedSql)) {
+            statement.execute(sql);
+        }
+    }
+
+    private void bindPayload(PreparedStatement statement, int index, String payloadJson) throws SQLException {
+        Object value = dialect.bindableJson(payloadJson);
+        if (value instanceof TypedBindValue typed) {
+            statement.setObject(index, typed.value(), typed.sqlType());
+        } else {
+            statement.setObject(index, value);
         }
     }
 
@@ -95,7 +111,7 @@ public final class WebhookDeliveryRecordStore {
             statement.setString(1, id);
             statement.setString(2, destinationHost);
             statement.setString(3, url);
-            statement.setString(4, payloadJson);
+            bindPayload(statement, 4, payloadJson);
             statement.setString(5, STATUS_PENDING);
             statement.setTimestamp(6, Timestamp.from(now));
             statement.setTimestamp(7, Timestamp.from(now));
@@ -175,7 +191,7 @@ public final class WebhookDeliveryRecordStore {
             statement.setString(1, id);
             statement.setString(2, destinationHost);
             statement.setString(3, url);
-            statement.setString(4, payloadJson);
+            bindPayload(statement, 4, payloadJson);
             statement.setString(5, STATUS_PENDING);
             statement.setString(6, eventName);
             statement.setTimestamp(7, Timestamp.from(now));
@@ -343,9 +359,8 @@ public final class WebhookDeliveryRecordStore {
     }
 
     /**
-     * The payload goes in through {@code setString} into the engine's JSON column; some engines (H2) keep it as
-     * a JSON STRING scalar, so reading it back yields the body wrapped in quotes and escaped. Undo exactly that
-     * one level so the worker sends the original bytes the signature was computed over.
+     * A row whose payload was bound as a plain String on H2 holds a JSON STRING scalar, so reading it back yields
+     * the body wrapped in quotes and escaped. Undo exactly that one level so the worker sends the original body.
      */
     private static String unwrapJsonText(String stored) {
         if (stored == null || stored.length() < 2 || stored.charAt(0) != '"' || stored.charAt(stored.length() - 1) != '"') {

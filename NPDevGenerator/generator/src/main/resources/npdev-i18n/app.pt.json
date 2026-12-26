@@ -147,6 +147,8 @@
   "app.sort.descending": "Decrescente",
   "app.sort.reverseHint": "Inverter a ordem",
   "app.reference.missing": "<ausente: {id}>",
+  "app.reference.hiddenAccount": "Conta …{id} (nome oculto)",
+  "app.reference.hidden": "{concept} …{id} (sem acesso)",
   "app.reference.lookupFailedShort": "Falha ao buscar o rótulo da referência.",
   "app.reference.lookupFailed": "Falha ao buscar o rótulo da referência de {field}: {reason}",
   "app.file.download": "Baixar",

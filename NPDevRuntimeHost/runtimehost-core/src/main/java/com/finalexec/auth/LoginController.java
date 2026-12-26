@@ -195,6 +195,9 @@ public class LoginController {
                         return unauthorized(tenantId, username, clientIp);
                     }
                     userId = rs.getString("id");
+                    // From here on the STORED spelling: MySQL and SQL Server find "Ana" for "ana", and every row
+                    // this sign-in leaves behind must name the person one way (anonymise looks for that name).
+                    username = rs.getString("username");
                     tokenVersion = rs.getInt("token_version");
                     if (rs.wasNull()) {
                         tokenVersion = 0;

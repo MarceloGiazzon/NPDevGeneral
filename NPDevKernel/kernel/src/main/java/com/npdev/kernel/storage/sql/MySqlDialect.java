@@ -246,7 +246,21 @@ public final class MySqlDialect implements SqlDialect {
         // No native UUID column type here -- portableColumnType("UUID") answers CHAR(36) -- so a
         // java.util.UUID must arrive as text. Handing the OBJECT to setObject makes the driver
         // Java-serialize it into the column (STOR-10).
-        return value instanceof java.util.UUID uuid ? uuid.toString() : value;
+        if (value instanceof java.util.UUID uuid) {
+            return uuid.toString();
+        }
+        // Bytes are always JSON text here (the stores serialize object/array/file fields that way); bound as
+        // bytes they reach a JSON column as CHARACTER SET binary, which MySQL refuses (error 3144).
+        return value instanceof byte[] json ? new String(json, java.nio.charset.StandardCharsets.UTF_8) : value;
+    }
+
+    /** {@link #preparedGuard}'s four statements one by one; its quoted DDL never holds a ";" at a line end. */
+    @Override
+    public java.util.List<String> statements(String guardedSql) {
+        if (!guardedSql.startsWith("SET @npdev_ddl")) {
+            return java.util.List.of(guardedSql);
+        }
+        return java.util.Arrays.stream(guardedSql.split(";\n")).filter(statement -> !statement.isBlank()).toList();
     }
 
     @Override

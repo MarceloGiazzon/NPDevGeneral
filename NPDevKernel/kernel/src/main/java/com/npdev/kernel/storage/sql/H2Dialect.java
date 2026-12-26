@@ -128,6 +128,12 @@ public final class H2Dialect implements SqlDialect {
                 : value;
     }
 
+    /** H2 reads bytes bound to a JSON column as the document; a bound String becomes one JSON string. */
+    @Override
+    public Object bindableJson(String json) {
+        return json == null ? null : json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     /** H2 indexes VARCHAR happily and has no key-length restriction; bounded anyway so every
      *  engine realizes the SAME column type and a later schema diff has nothing to explain. */
     @Override

@@ -62,12 +62,19 @@
     await ctx.helpers.setField(record, board.groupBy, target.to);
   }
 
+  function mayMove(ctx, record) {
+    return !ctx.helpers.mayUpdate || ctx.helpers.mayUpdate(record);
+  }
+
   function buildCard(ctx, record, from) {
     var board = ctx.concept.board;
+    // A card this person may not change (no update permission, or the server's row rule, see GET /api/concepts/_can)
+    // is neither draggable nor offered a "Move to": the move would only be refused.
+    var movable = mayMove(ctx, record);
     var card = document.createElement("article");
     card.className = "board-card";
     card.tabIndex = 0;
-    card.draggable = true;
+    card.draggable = movable;
     card.dataset.id = String(record[ctx.concept.idField]);
     var title = document.createElement("div");
     title.className = "board-card-title";
@@ -88,7 +95,7 @@
       });
 
     // Touch/keyboard path (HTML5 drag-and-drop does not fire on touch screens): a "Move to" select.
-    var targets = allowedTargets(board, from === NONE ? null : from);
+    var targets = movable ? allowedTargets(board, from === NONE ? null : from) : [];
     if (targets.length) {
       var select = document.createElement("select");
       select.className = "board-card-move";
@@ -113,6 +120,7 @@
     card.addEventListener("click", function () { ctx.helpers.openDetails(record); });
     card.addEventListener("keydown", function (e) { if (e.key === "Enter") { ctx.helpers.openDetails(record); } });
     card.addEventListener("dragstart", function (e) {
+      if (!movable) { e.preventDefault(); return; }
       e.dataTransfer.setData("text/plain", card.dataset.id);
       e.dataTransfer.effectAllowed = "move";
       card.classList.add("dragging");
@@ -158,7 +166,7 @@
       lane.addEventListener("drop", function (e) {
         e.preventDefault();
         var record = byId[e.dataTransfer.getData("text/plain")];
-        if (!record) { return; }
+        if (!record || !mayMove(ctx, record)) { return; }
         var from = valueKey(record[board.groupBy]);
         var target = allowedTargets(board, from === NONE ? null : from)
           .find(function (t) { return String(t.to) === lane.dataset.value; });

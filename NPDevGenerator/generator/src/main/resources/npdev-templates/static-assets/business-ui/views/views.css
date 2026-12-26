@@ -135,6 +135,11 @@
   box-shadow: var(--np-shadow);
 }
 
+/* A card this person may not change is not picked up (see views/board.js). */
+.board-card[draggable="false"] {
+  cursor: pointer;
+}
+
 .board-card.dragging {
   opacity: .5;
 }
@@ -471,6 +476,13 @@ textarea.declared-panel-edit-input {
   padding: 6px 10px;
   line-height: 1.4;
   overflow-y: auto;
+}
+
+/* The add-row form's state choice (a lifecycle's status field) sits level with the text boxes beside it. */
+select.declared-panel-edit-input {
+  width: auto;
+  min-width: 140px;
+  min-height: var(--np-control-h, 36px);
 }
 
 .declared-panel-action-inputs textarea.declared-panel-edit-input {

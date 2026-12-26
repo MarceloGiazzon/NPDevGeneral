@@ -40,18 +40,21 @@ final class JdbcPushSubscriptionStore implements PushSubscriptionStore {
                 tenantId, actorId);
     }
 
+    /** Tries of one save: two requests for the same browser at once end with the later one winning. */
+    private static final int ATTEMPTS = 5;
+
     @Override
     public void save(PushSubscription subscription) {
-        try {
-            replace(subscription);
-        } catch (SQLException first) {
-            if (first.getSQLState() == null || !first.getSQLState().startsWith("23")) {
-                throw failure("store", first);
-            }
+        for (int attempt = 1; ; attempt++) {
             try {
-                replace(subscription); // two requests for the same browser at once: the later one wins
-            } catch (SQLException second) {
-                throw failure("store", second);
+                replace(subscription);
+                return;
+            } catch (SQLException failed) {
+                // 23: the other request's row got there first; 40: the engine picked this one as a deadlock victim
+                String state = failed.getSQLState();
+                if (attempt == ATTEMPTS || state == null || !(state.startsWith("23") || state.startsWith("40"))) {
+                    throw failure("store", failed);
+                }
             }
         }
     }
@@ -70,6 +73,9 @@ final class JdbcPushSubscriptionStore implements PushSubscriptionStore {
     private void replace(PushSubscription s) throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             boolean autoCommit = connection.getAutoCommit();
+            int isolation = connection.getTransactionIsolation();
+            // MySQL's default level locks the gap where the DELETE finds nothing: two new browsers then deadlock.
+            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             connection.setAutoCommit(false);
             try {
                 try (PreparedStatement delete = connection.prepareStatement(
@@ -104,6 +110,7 @@ final class JdbcPushSubscriptionStore implements PushSubscriptionStore {
                 throw failed;
             } finally {
                 connection.setAutoCommit(autoCommit);
+                connection.setTransactionIsolation(isolation);
             }
         }
     }

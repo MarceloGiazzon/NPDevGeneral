@@ -1055,9 +1055,9 @@
     }).catch(function () { /* no ShellCompanyName query declared, or it failed -- show nothing */ });
   }
 
-  // PROC-4: the bell lives in a verbatim static file; the shell only loads it when the model binds the
-  // notify capability (manifest.collaboration.notifications). Idempotent, and never loads for a
-  // logged-out visitor.
+  // PROC-4: the bell lives in a verbatim static file; the shell only loads it when something can notify (the model
+  // binds the notify capability, or a concept takes comments: manifest.collaboration.notifications). Idempotent,
+  // and never loads for a logged-out visitor.
   var bellQueued = false;
   function loadCollabScript(manifest) {
     var collab = manifest && manifest.collaboration;

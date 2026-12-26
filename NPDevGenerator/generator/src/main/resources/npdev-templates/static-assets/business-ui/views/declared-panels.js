@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("declaredPanels", function (host) {
     const {
-      button, el, evaluateWhen, fetchJson, fileHandleUrl, formatDateValue, formatValue, headerRow, headers, isImageFileValue, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution
+      button, el, evaluateWhen, fetchJson, fileHandleUrl, formatDateValue, formatValue, headerRow, headers, isImageFileValue, mayStartInAnyState, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution
     } = host;
 
     // REG-349: a label the compiler baked from the platform catalogue (New/Save/Delete/...) carries its id as
@@ -240,6 +240,30 @@
     }
 
 
+    // The add-row form's status field of a lifecycle is a choice of what this person may create with -- the initial state
+    // for a plain user, any declared one for an administrator -- not free text the server then refuses (twin of the
+    // create form's rule). null: not such a field, or one this person may not write: the text box as before.
+    function createDeclaredPanelStateInput(fieldName, conceptName) {
+      const field = conceptFieldFor(conceptName, fieldName);
+      if (!field || !field.initialState || field.accessWriteScoped
+          || (field.permissionOverlay && field.permissionOverlay.editable === false)) { return null; }
+      const states = mayStartInAnyState() ? (field.enumValues || []) : [field.initialState];
+      if (!states.length) { return null; }
+      const select = document.createElement("select");
+      select.setAttribute("data-field", fieldName);
+      select.className = "declared-panel-edit-input";
+      states.forEach(function (value) {
+        const option = document.createElement("option");
+        const known = (field.enumOptions || []).find(function (candidate) { return candidate && candidate.value === value; });
+        option.value = value;
+        option.textContent = (known && known.label) || value;
+        select.appendChild(option);
+      });
+      select.value = field.initialState;
+      return select;
+    }
+
+
     // Header "+ add row" form for a dataSource with rowOps:[add]. Fields come from the declared
     // addFormFields (falling back to the declared table columns, if any) so authors get a usable
     // form even without hand-listing addFormFields for every add-able dataSource.
@@ -257,7 +281,7 @@
         // REG-92: same control, same reason, as the action mini-form below -- an add-row column whose
         // value is inherently multi-line was corrupted identically, and fixing only the twin REG-92
         // happens to name is precisely how REG-76's workbench fix failed to reach this side.
-        const input = createDeclaredPanelTextInput(field);
+        const input = createDeclaredPanelStateInput(field, dataSourceMeta.concept) || createDeclaredPanelTextInput(field);
         labelDeclaredPanelInput(input, field, dataSourceMeta.concept);
         const declaredColumn = (columns || []).find(function (column) { return column.sourceField === field && column.label; });
         if (declaredColumn) {

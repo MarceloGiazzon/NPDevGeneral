@@ -137,8 +137,8 @@ class BusinessUiEmitterDeleteHintTest {
         assertTrue(run.waitFor(30, TimeUnit.SECONDS), output);
         assertEquals("{\"asked\":[\"/api/concepts/_can\"],\"may\":[true,false,true],\"deletes\":{\"shipped\":false}}",
                 output.substring(output.lastIndexOf('\n') + 1), output);
-        // The grid, the record details, the history's restore and the cell editor all ask it.
-        assertEquals(2, app.split("conceptAllows\\(concept, \"update\"\\) && rowMayBeUpdated\\(concept, record\\)", -1).length - 1);
+        // The grid, the record details, the history's restore, the cell editor and the board all ask it.
+        assertEquals(3, app.split("conceptAllows\\(concept, \"update\"\\) && rowMayBeUpdated\\(concept, record\\)", -1).length - 1);
         assertTrue(app.contains("return rowMayBeUpdated(concept, record) && canRestoreField(concept, record, field);"));
         assertTrue(new TemplateEngine("npdev-templates/").raw("static-assets/business-ui/views/cell-edit.js")
                 .contains("panelState(concept).updateHints"), "no cell editor on a refused row");

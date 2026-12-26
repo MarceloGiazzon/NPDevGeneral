@@ -451,7 +451,7 @@ jobs:
           # SQL Server's does not -- run 31273275129 failed with "Cannot open database
           # npdev_engine_probe requested by the login". Creating it unconditionally means one code
           # path instead of a per-engine exception nobody would notice going stale.
-          for suffix in engine_probe p2 p3 p4; do
+          for suffix in engine_probe p2 p3 p4 proof; do
             if [ "$suffix" = "engine_probe" ]; then DB="npdev_engine_probe"; else DB="npdev_${suffix}_${{ matrix.engine }}"; fi
             case "${{ matrix.engine }}" in
               mysql)
@@ -559,6 +559,44 @@ jobs:
             --port 18330 \
             --db-host 127.0.0.1 $ARGS \
             --report Build/reports/tier-c-${{ matrix.engine }}.json
+
+      # "Anonymise a person's data" and the web push store are hand-written SQL over many tables, so the
+      # suites H2 runs run here too: no value of the person left in any column, counts and sums unchanged,
+      # another person's rows untouched, the webhook JSON column, concurrent subscriptions. They need only
+      # the engine, the staged jars and an empty database of their own (every table in it is dropped).
+      - name: Storage proof -- anonymise a person and web push on ${{ matrix.engine }}
+        if: ${{ !cancelled() && ((github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine) }}
+        timeout-minutes: 12
+        working-directory: NPDevRuntimeHost/runtimehost-core
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          DB="npdev_proof_$ENGINE"
+          case "$ENGINE" in
+            mysql)
+              export NPDEV_PROOF_DB_USER=npdev NPDEV_PROOF_DB_PASSWORD=npdev
+              export NPDEV_PROOF_DB_URL="jdbc:mysql://127.0.0.1:3306/$DB?characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=UTC"
+              PRODUCT='MySQL' ;;
+            postgres)
+              export NPDEV_PROOF_DB_USER=npdev NPDEV_PROOF_DB_PASSWORD=npdev
+              export NPDEV_PROOF_DB_URL="jdbc:postgresql://127.0.0.1:5432/$DB"
+              PRODUCT='PostgreSQL' ;;
+            sqlserver)
+              export NPDEV_PROOF_DB_USER=sa NPDEV_PROOF_DB_PASSWORD='Npdev!Probe123'
+              export NPDEV_PROOF_DB_URL="jdbc:sqlserver://127.0.0.1:1433;databaseName=$DB;encrypt=true;trustServerCertificate=true"
+              PRODUCT='Microsoft SQL Server' ;;
+          esac
+          ./gradlew --no-daemon --console=plain test \
+            --tests com.finalexec.privacy.PrivacyServiceH2Test \
+            --tests com.finalexec.notify.webpush.WebPushServiceH2Test
+          # Both suites print the engine that answered: a run that stayed on H2 is not a proof.
+          RESULTS="$NPDEV_BUILD_ROOT/gradle/runtimehost-core/root/test-results/test"
+          PROVEN=$( { grep -l "storage proof: $PRODUCT " "$RESULTS"/*.xml || true; } | wc -l )
+          if [ "$PROVEN" -ne 2 ]; then
+            echo "::error::$PROVEN of 2 suites ran on $PRODUCT"
+            exit 1
+          fi
 
       # ---------------------------------------------------------------------------------------
       # BKP-2 -- the SQL Server backup sidecar + restore drill against a REAL SQL Server.
@@ -915,6 +953,7 @@ jobs:
             Build/reports-doctor-${{ matrix.engine }}.json
             Build/engine-proof/${{ matrix.engine }}/boot.log
             Build/tier-c/${{ matrix.engine }}/**/boot.log
+            Build/gradle/runtimehost-core/root/test-results/test/*.xml
           if-no-files-found: warn
 
   # -------------------------------------------------------------------------------------------

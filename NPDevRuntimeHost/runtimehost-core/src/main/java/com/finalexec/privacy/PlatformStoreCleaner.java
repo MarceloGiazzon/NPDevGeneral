@@ -3,7 +3,10 @@ package com.finalexec.privacy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import com.finalexec.collab.AttachmentRef;
+import com.npdev.kernel.storage.sql.SqlDialects;
+import com.npdev.kernel.storage.sql.TypedBindValue;
 
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
@@ -241,7 +244,7 @@ final class PlatformStoreCleaner {
                 || table.texts().stream().anyMatch(column -> scrubber.mentions(row.get(column)));
     }
 
-    /** A JSON column bound as a Java string holds a JSON string: scrub what is inside it. */
+    /** A JSON column may hold one JSON string: scrub what is inside it and keep it a JSON string. */
     private String scrubWrapped(String stored) {
         if (stored.startsWith("\"")) {
             try {
@@ -249,8 +252,7 @@ final class PlatformStoreCleaner {
                 if (node.isTextual()) {
                     String inner = node.asText();
                     String scrubbed = scrubber.text(inner);
-                    // written back the same way the row was inserted, as a string
-                    return scrubbed.equals(inner) ? stored : scrubbed;
+                    return scrubbed.equals(inner) ? stored : scrubber.write(TextNode.valueOf(scrubbed));
                 }
             } catch (com.fasterxml.jackson.core.JsonProcessingException notJson) {
                 return scrubber.text(stored);
@@ -488,12 +490,26 @@ final class PlatformStoreCleaner {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             int at = 1;
             for (String column : columns) {
-                statement.setString(at++, changes.get(column));
+                // the one native JSON column among these tables; every other one is text
+                if (table.equals("npdev_webhook_delivery") && column.equals("payload")) {
+                    bindJson(statement, at++, changes.get(column));
+                } else {
+                    statement.setString(at++, changes.get(column));
+                }
             }
             for (String key : keys) {
                 statement.setString(at++, row.get(key));
             }
             statement.executeUpdate();
+        }
+    }
+
+    private void bindJson(PreparedStatement statement, int index, String json) throws SQLException {
+        Object value = SqlDialects.forConnection(connection).bindableJson(json);
+        if (value instanceof TypedBindValue typed) {
+            statement.setObject(index, typed.value(), typed.sqlType());
+        } else {
+            statement.setObject(index, value);
         }
     }
 

@@ -279,7 +279,12 @@ public final class SqlServerDialect implements SqlDialect {
         // java.util.UUID to it -- it wants the string form, and Java-serializes the object
         // otherwise, exactly as MySQL does (STOR-10). So the answer is the same for a
         // different reason, which is why this is per-dialect rather than one shared branch.
-        return value instanceof java.util.UUID uuid ? uuid.toString() : value;
+        if (value instanceof java.util.UUID uuid) {
+            return uuid.toString();
+        }
+        // Bytes are always JSON text here (the stores serialize object/array/file fields that way) and the column
+        // is NVARCHAR(MAX): bound as VARBINARY the bytes would be converted to, not decoded as, that text.
+        return value instanceof byte[] json ? new String(json, java.nio.charset.StandardCharsets.UTF_8) : value;
     }
 
     @Override

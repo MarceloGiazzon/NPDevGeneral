@@ -89,6 +89,11 @@ public final class PostgresDialect implements SqlDialect {
         return value;
     }
 
+    @Override
+    public Object bindableJson(String json) {
+        return json == null ? null : new TypedBindValue(json, java.sql.Types.OTHER);
+    }
+
     /**
      * The read-side twin of {@link #bindableValue}'s STOR-10-class fix, measured the same way
      * (canonical-demo's Patient.allergies, this time on {@code GET}): {@code ResultSet.getObject} for

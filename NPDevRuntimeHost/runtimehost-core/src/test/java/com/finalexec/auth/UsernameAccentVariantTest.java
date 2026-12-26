@@ -15,6 +15,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.Statement;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,6 +68,9 @@ class UsernameAccentVariantTest {
 
         assertEquals(401, accented.getStatusCode().value(), String.valueOf(accented.getBody()));
         assertEquals(200, upperCase.getStatusCode().value(), String.valueOf(upperCase.getBody()));
+        // What the sign-in goes on to write names the person as stored: anonymise looks for exactly that name.
+        String claims = ((String) upperCase.getBody().get("token")).split("\\.")[1];
+        assertEquals("admin", new ObjectMapper().readTree(Base64.getUrlDecoder().decode(claims)).path("sub").asText());
     }
 
     @Test

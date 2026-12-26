@@ -13,6 +13,10 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 - Generated apps no longer offer Edit on a row the write rule refuses (`GET /api/concepts/_can` answers `update` as well as `delete`), nor later lifecycle states in a plain user's create form. Regenerate to get both.
 - Refusals for records still in use are written in plain words.
+- Generated apps no longer offer later lifecycle states in a panel's add row or a workbench create, or let a board card the person may not update be dragged.
+- Record @mentions show in the bell also in an app with no `notify` binding.
+- A person who may not read accounts sees `Account …1a2b3c4d (name hidden)` on a list instead of a raw id.
+- SQL errors on MySQL, PostgreSQL and SQL Server in webhooks, file and object fields, anonymise and web push. Sign-in now records the stored user name, not the typed one.
 
 ## [beta1.22] - 2026-12-25
 
