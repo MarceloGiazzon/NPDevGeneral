@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-web-push",
+  "type": "recipe",
+  "title": "Notices on the phone or computer while the app is closed (web push)",
+  "body": "To tell a person on their phone that something waits for them, do NOT build a gateway, a mail loop or a service worker. Turn on web push in config.json: `{\"defaults\": {\"notify.webPush.enabled\": true, \"notify.webPush.contact\": \"mailto:<the owner's address>\"}}`. Ask the owner for the contact; never invent one.\n\nThe model needs a `notify` binding and logins (auth.mode jwt or apiKey), or generation stops. Then whatever reaches the bell reaches the person's devices too: a flow step calling `notify.send` (to, title, body, templateVars, link) and @mentions in record comments. Recipients are login names.\n\nEach person turns it on per device (the bell panel, or the Notifications button on an /x/ screen); it cannot be turned on for them. The notice shows the TITLE ONLY, so put what matters in the title and nothing private in it, and give a site-relative `link`. It needs https (http://localhost works for trying); on iPhone and iPad the app must be added to the Home Screen first. Off by default. It is separate from `npdev.notify.push.url` (a push gateway such as ntfy).",
+  "keywords": ["web push", "push notification", "notify", "phone", "mobile notification", "device notification", "aviso no celular", "service worker", "VAPID", "PWA"],
+  "appliesTo": ["model-authoring", "deployment"],
+  "sourceRefs": [
+    "docs/CONFIGURATION.md",
+    "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/notify/webpush/WebPushService.java",
+    "NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/WebPushAssetsEmitter.java"
+  ],
+  "status": "active"
+}

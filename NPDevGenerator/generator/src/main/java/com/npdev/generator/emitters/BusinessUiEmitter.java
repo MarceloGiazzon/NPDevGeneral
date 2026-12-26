@@ -591,6 +591,9 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             }
             if (notifications) {
                 collaboration.put("notifications", true);
+                if (WebPushAssetsEmitter.enabled(settingResolver)) {
+                    collaboration.put("webPush", true);
+                }
             }
             root.put("collaboration", collaboration);
         }
@@ -1550,7 +1553,7 @@ public final class BusinessUiEmitter extends AbstractEmitter {
      * (config defaults/overrides envelope) -- applied by shell.js before any per-GuidePage override. */
     /** PROC-3: true when any flow step (at any nesting depth) declares a human {@code task}. */
     /** PROC-4: true when any binding names the platform-served {@code notify} capability (case-insensitive). */
-    private static boolean bindsNotifyCapability(CompiledModel model) {
+    static boolean bindsNotifyCapability(CompiledModel model) {
         if (model == null) {
             return false;
         }

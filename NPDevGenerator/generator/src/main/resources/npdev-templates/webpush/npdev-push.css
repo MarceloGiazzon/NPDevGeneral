@@ -1,0 +1,12 @@
+/* Web push controls: inside the shell's bell panel, and behind a button in the /x/ top bar. Theme tokens only. */
+.np-push { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--np-border, #e3e6ec); }
+.np-push-status { margin: 0; flex-basis: 100%; font-size: 13px; color: var(--np-text-muted, #5f6673); }
+.np-push-status:empty { display: none; }
+.np-push button, .np-push-toggle { min-height: 44px; padding: 0 12px; cursor: pointer; font: inherit; font-size: 13px;
+  border: 1px solid var(--np-border, #d8dee7); border-radius: var(--np-radius, 6px); background: var(--np-surface, #fff); color: var(--np-text, #1c2333); }
+.np-push button:disabled { opacity: .6; cursor: default; }
+.np-push-panel { position: fixed; top: calc(56px + env(safe-area-inset-top)); right: 8px; z-index: 80; width: min(320px, calc(100vw - 16px));
+  background: var(--np-surface, #fff); color: var(--np-text, #1c2333); border: 1px solid var(--np-border, #d8dee7);
+  border-radius: var(--np-radius-md, 8px); box-shadow: var(--np-elev-lg, 0 12px 32px rgba(24, 32, 42, .22)); padding: 6px; }
+.np-push-panel .np-push { border-bottom: 0; }
+.np-push-panel:empty { display: none; }

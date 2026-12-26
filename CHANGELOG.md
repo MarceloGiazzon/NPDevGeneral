@@ -7,6 +7,7 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 ### Added
 
 - The generated app has a screen to anonymise a person (LGPD, GDPR): on a record and on the Users screen, with a preview, type to confirm and a printable receipt, in English and Portuguese. A record that others only point at through a personal reference can now be picked.
+- Web push (optional, off by default): with `notify.webPush.enabled` in `config.json`, bell notices and @mentions also reach each person's phone or computer while the app is closed, title only. Each person turns it on per device, in the business UI bell or on an `/x/` screen. Not yet tried against a real push service or phone.
 
 ### Fixed
 

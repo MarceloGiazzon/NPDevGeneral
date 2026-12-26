@@ -110,6 +110,8 @@ class DockerDeploymentEmitterTest {
                     "NPDEV_AUTH_INVITE_EXPIRY_HOURS: ${NPDEV_AUTH_INVITE_EXPIRY_HOURS:-168}",
                     "NPDEV_SIGNATURE_PASSWORD: ${NPDEV_SIGNATURE_PASSWORD:-}",
                     "NPDEV_SIGNATURE_PDF: ${NPDEV_SIGNATURE_PDF:-pades}",
+                    "NPDEV_NOTIFY_WEBPUSH_KEYFILE: ${NPDEV_NOTIFY_WEBPUSH_KEYFILE:-/app/data/webpush/vapid.properties}",
+                    "NPDEV_NOTIFY_WEBPUSH_VAPIDPRIVATEKEY: ${NPDEV_NOTIFY_WEBPUSH_VAPIDPRIVATEKEY:-}",
                     "NPDEV_MAIL_SMTP_STARTTLS: ${NPDEV_MAIL_SMTP_STARTTLS:-true}"}) {
                 assertTrue(compose.contains("\n" + entry + line + "\n"), engine + ": not under app.environment: " + line);
             }

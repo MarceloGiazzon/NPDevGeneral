@@ -167,6 +167,23 @@ public final class NpdevSettings {
             SettingKey.bool("checks.gpuArtifacts", false,
                     "Emit GPU data-rule check artifacts (npdev/gpu-checks/manifest.json + WGSL shaders) into the app.");
 
+    /**
+     * Web push: the bell's notices (notify.send and @mentions) also reach the person's phone or computer while the app
+     * is closed. Off by default. Needs a {@code notify} capability binding and an app that has logins; the generator
+     * refuses it otherwise. App scope only.
+     */
+    public static final SettingKey<Boolean> NOTIFY_WEBPUSH_ENABLED =
+            SettingKey.bool("notify.webPush.enabled", false,
+                    "Send the app's notifications to people's devices (web push). Needs a notify binding and logins.");
+
+    /**
+     * Who a push service may write to about this app's messages ({@code mailto:} or {@code https://}), sent inside the
+     * signed push request. There is deliberately no default: NPDev does not invent an address for the app's owner.
+     */
+    public static final SettingKey<String> NOTIFY_WEBPUSH_CONTACT =
+            SettingKey.string("notify.webPush.contact", "",
+                    "Contact (mailto: or https://) given to push services with each web push. No default.");
+
     private static final List<SettingKey<?>> ALL = List.of(
             UI_GENERATE_BUSINESS_UI,
             CRUD_KERNEL_CONTROLLED,
@@ -187,7 +204,9 @@ public final class NpdevSettings {
             UI_THEME_NAME,
             UI_THEME_CHOICES,
             UI_A11Y_MENU,
-            CHECKS_GPU_ARTIFACTS
+            CHECKS_GPU_ARTIFACTS,
+            NOTIFY_WEBPUSH_ENABLED,
+            NOTIFY_WEBPUSH_CONTACT
     );
 
     /** All registered settings, in declaration order. */

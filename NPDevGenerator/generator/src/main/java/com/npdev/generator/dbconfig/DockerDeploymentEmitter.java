@@ -76,6 +76,10 @@ public final class DockerDeploymentEmitter {
             NPDEV_SIGNATURE_REVOCATION: ${NPDEV_SIGNATURE_REVOCATION:-soft}
             NPDEV_SIGNATURE_TIMESTAMP_URL: ${NPDEV_SIGNATURE_TIMESTAMP_URL:-}
             NPDEV_SIGNATURE_PDF: ${NPDEV_SIGNATURE_PDF:-pades}
+            # Web push (an app with notify.webPush.enabled): blank keys = a pair made on first start, in the data volume.
+            NPDEV_NOTIFY_WEBPUSH_KEYFILE: ${NPDEV_NOTIFY_WEBPUSH_KEYFILE:-/app/data/webpush/vapid.properties}
+            NPDEV_NOTIFY_WEBPUSH_VAPIDPUBLICKEY: ${NPDEV_NOTIFY_WEBPUSH_VAPIDPUBLICKEY:-}
+            NPDEV_NOTIFY_WEBPUSH_VAPIDPRIVATEKEY: ${NPDEV_NOTIFY_WEBPUSH_VAPIDPRIVATEKEY:-}
             """;
 
     /** The app service's optional extra settings file. {@code .env.*} is already kept out of Git and of the image. */
@@ -255,6 +259,9 @@ public final class DockerDeploymentEmitter {
             # NPDEV_SIGNATURE_REVOCATION=soft
             # NPDEV_SIGNATURE_TIMESTAMP_URL=
             # NPDEV_SIGNATURE_PDF=pades
+            # Web push (only with notify.webPush.enabled): your own key pair instead of the one made on first start.
+            # NPDEV_NOTIFY_WEBPUSH_VAPIDPUBLICKEY=
+            # NPDEV_NOTIFY_WEBPUSH_VAPIDPRIVATEKEY=
             # Real mail servers: STARTTLS is used whenever the server offers it.
             # NPDEV_MAIL_SMTP_STARTTLS=true
 

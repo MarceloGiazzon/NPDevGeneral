@@ -3,7 +3,7 @@ server:
 
 spring:
   config:
-    import: "optional:classpath:application-npdev-db.properties,optional:classpath:application-npdev-auth.properties,optional:classpath:application-npdev-log.properties"
+    import: "optional:classpath:application-npdev-db.properties,optional:classpath:application-npdev-auth.properties,optional:classpath:application-npdev-log.properties,optional:classpath:application-npdev-notify.properties"
 
   # LIFT-UPLOAD-P3: Spring's own multipart defaults (1MB/10MB) silently reject anything bigger --
   # the platform's own limit is the field's declared file.maxSizeBytes (FileUploadController),

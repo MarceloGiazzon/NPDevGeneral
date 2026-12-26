@@ -403,6 +403,39 @@ in the background (3 attempts, 1 s / 2 s backoff, 5xx or IO errors only; a 4xx i
 | `npdev.notify.push.format` | `generic` (POST `{to, title, body, link, data}` as JSON) or `ntfy` (POST the body as text to `<url>/<prefix><to>`, title in the `Title` header; ntfy.sh is a free push service with a phone app). |
 | `npdev.notify.push.ntfy-topic-prefix` | Prefix for the ntfy topic. ntfy.sh topics are PUBLIC: anyone who knows a topic can read it, so use a long unguessable prefix. |
 
+## Web push: notices on people's devices (optional, off by default)
+
+Whatever reaches the bell (`notify.send`, an @mention) can also reach the person's phone or computer while the app is
+closed, straight from the app to the browser's own push service (no gateway and no third-party account). Turn it on in
+the app's `config.json`:
+
+```json
+{ "defaults": { "notify.webPush.enabled": true, "notify.webPush.contact": "mailto:you@your-domain" } }
+```
+
+It needs a `notify` binding in the model and logins (`auth.mode` `jwt` or `apiKey`); generation stops otherwise. Each
+person then presses **Notify me on this device** (in the bell, or in the **Notifications** button of an `/x/` screen).
+The browser asks for permission only then. Signing out turns it off for that device.
+
+- The notice shows **the title only**. A lock screen is not private, so the body stays in the app.
+- The page must be served over **https** (`http://localhost` also works for trying it).
+- **iPhone and iPad** (iOS 16.4 or later): the app must first be added to the Home Screen and opened from there.
+- The server POSTs only to the known push services (`fcm.googleapis.com`, `*.push.services.mozilla.com`,
+  `*.push.apple.com`, `*.notify.windows.com`), over https, without following redirects. A browser that uses another one
+  is refused until its host is added to `allowed-hosts`.
+- A device stops receiving when its user signs out on it, is deactivated, changes the password or signs out
+  everywhere, has that session revoked, or has not opened the app for 60 days. A user keeps at most 10 devices.
+- A sign-in that merely expired (no sign-out) keeps receiving titles until one of the above happens.
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `npdev.notify.web-push.enabled` | `NPDEV_NOTIFY_WEBPUSH_ENABLED` | `false` (generated from `config.json`) | The switch. |
+| `npdev.notify.web-push.contact` | `NPDEV_NOTIFY_WEBPUSH_CONTACT` | none | `mailto:` or `https://` address push services may use to reach you; some refuse messages without one. |
+| `npdev.notify.web-push.key-file` | `NPDEV_NOTIFY_WEBPUSH_KEYFILE` | `secrets/web-push-vapid.properties` (`/app/data/webpush/vapid.properties` in Docker) | The app's key pair, made on first start. Keep it: with a new pair every device has to subscribe again. |
+| `npdev.notify.web-push.vapid-public-key` | `NPDEV_NOTIFY_WEBPUSH_VAPIDPUBLICKEY` | unset | Your own pair (base64url), used instead of the file. Set both. For hosts that lose their disk. |
+| `npdev.notify.web-push.vapid-private-key` | `NPDEV_NOTIFY_WEBPUSH_VAPIDPRIVATEKEY` | unset | Secret. Never served or logged. |
+| `npdev.notify.web-push.allowed-hosts` | `NPDEV_NOTIFY_WEBPUSH_ALLOWEDHOSTS` | none | More push-service hosts, comma separated (`host` or `*.suffix`). |
+
 ## Document signing certificate (`signature-x509`)
 
 Used when a model binds `signature` to `signature-x509`; what goes in each file is in `DEPLOYMENT.md`, "The certificate of

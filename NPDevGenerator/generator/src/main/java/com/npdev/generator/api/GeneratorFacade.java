@@ -352,6 +352,7 @@ public final class GeneratorFacade {
         // rather than a warning, and why the check cannot live in SemanticValidator.
         UnenforceableAccessRuleCheck.verify(model, settingResolver);
         AgentAccessChannelCheck.verify(model, settingResolver);
+        com.npdev.generator.emitters.WebPushAssetsEmitter.verify(model, settingResolver);
 
         boolean kernelControlled = settingResolver.value(NpdevSettings.CRUD_KERNEL_CONTROLLED, SettingTarget.app());
         String superUserRole = settingResolver.value(NpdevSettings.SECURITY_SUPER_USER_ROLE, SettingTarget.app());
@@ -399,7 +400,8 @@ public final class GeneratorFacade {
         // like ModelSurfaceEmitter: it describes the model, not the business UI.
         new ModelMapEmitter(templates, writer).emit(model, modelSourcePath);
         // FORM P5-T2: the resolved experiences/screens (+ the client files) -- writes nothing for a model without them.
-        new com.npdev.generator.emitters.ExperienceEmitter(templates, writer).emit(model);
+        new com.npdev.generator.emitters.ExperienceEmitter(templates, writer)
+                .emit(model, com.npdev.generator.emitters.WebPushAssetsEmitter.enabled(settingResolver));
         // Wave 2.2: widget reference page, also unconditional -- it describes the widget SYSTEM
         // (FieldWidgetDefaults.catalogue()), not this app's own panels.
         new WidgetCatalogueEmitter(templates, writer).emit(model);
@@ -458,6 +460,10 @@ public final class GeneratorFacade {
             new BoxManifestEmitter().emit(model, writer, resolvedModelSource, modelSourcePath);
             new PackCatalogEmitter().emit(writer, internalTablesEnabled, installedPackAliases, platformPacksDir);
         }
+        // Web push (notify.webPush.enabled): the runtime switch always, the browser assets only when it is on. Outside
+        // the business-UI block because an app can serve only /x/ experiences. Writes nothing for every other app.
+        new com.npdev.generator.emitters.WebPushAssetsEmitter(templates, writer)
+                .emit(model, settingResolver, generateBusinessUi);
         Map<String, List<String>> untrustedExtensionGeneratedPaths =
                 new UntrustedExtensionEmitter(writer).emit(model, modelSourcePath);
         new MetadataManifestAssetEmitter(writer).emit(model, resolvedModelSource, modelSourcePath);

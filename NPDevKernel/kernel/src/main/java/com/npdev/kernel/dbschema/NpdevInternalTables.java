@@ -30,7 +30,8 @@ public final class NpdevInternalTables {
                 NpdevNotificationTable.definition(),
                 NpdevOAuthClientTable.definition(),
                 NpdevOAuthRefreshTokenTable.definition(),
-                NpdevAgentPendingActionTable.definition()
+                NpdevAgentPendingActionTable.definition(),
+                NpdevPushSubscriptionTable.definition()
         );
     }
 }

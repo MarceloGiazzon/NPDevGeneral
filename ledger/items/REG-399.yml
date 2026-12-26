@@ -1,0 +1,17 @@
+id: REG-399
+title: "Web push: never sent through a real push service or to a real device"
+type: FEATURE
+severity: LOW
+status: OPEN
+opened: 2026-12-25
+verification: NOT_VERIFIED
+source: web push work, 2026-12-25.
+surface: business-ui
+actor: owner
+detail: |
+  Built and off by default (`notify.webPush.enabled`). Proven with the RFC 8291 test vector, a fake push service
+  that decrypted the messages, and Chromium with the subscription stood in. Not proven: Google, Mozilla, Apple or
+  Microsoft accepting a message, a real phone, tapping a notice, PostgreSQL, SQL Server, a Docker deployment.
+  Needs one person with a phone (iPhone needs https and Add to Home Screen) and a running app.
+  Known limit: a sign-in that only expired keeps receiving titles, until sign-out, password change, deactivation
+  or 60 days without opening the app.

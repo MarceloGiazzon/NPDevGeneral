@@ -160,5 +160,18 @@
   "shell.display.cvdSafe": "Colour-blind safe",
   "shell.display.reset": "Reset",
   "shell.display.close": "Close",
-  "shell.users": "Users"
+  "shell.users": "Users",
+  "shell.push.title": "Notifications",
+  "shell.push.enable": "Notify me on this device",
+  "shell.push.disable": "Stop notifications on this device",
+  "shell.push.on": "This device receives notifications.",
+  "shell.push.test": "Send a test",
+  "shell.push.testTitle": "Test notification",
+  "shell.push.testSent": "Test sent. It should arrive in a moment.",
+  "shell.push.testFailed": "Could not send the test. Try again.",
+  "shell.push.failed": "Could not turn notifications on. Try again.",
+  "shell.push.blocked": "Notifications are blocked. Allow them in the browser's site settings.",
+  "shell.push.needsHttps": "Device notifications need a secure (https) address.",
+  "shell.push.iosHome": "On iPhone or iPad, add this app to the Home Screen and open it from there.",
+  "shell.push.unsupported": "This browser cannot receive notifications."
 }

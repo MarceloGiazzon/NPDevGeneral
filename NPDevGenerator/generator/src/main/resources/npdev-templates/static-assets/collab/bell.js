@@ -78,6 +78,11 @@
       });
       head.appendChild(all);
       panel.appendChild(head);
+      if (window.NPDevPush) {
+        var push = el("div", "");
+        panel.appendChild(push);
+        window.NPDevPush.mount(push).catch(function () { /* the bell works without it */ });
+      }
       if (!items.length) {
         panel.appendChild(el("div", "npdev-shell-bell-empty", NPDevI18n.t("shell.bell.empty", "No notifications.")));
         return;

@@ -18,6 +18,7 @@
     "ExecutionMonitorController",
     "HumanTaskController",
     "NotificationController",
+    "PushSubscriptionController",
     "RuntimeMetadataController",
     "RuntimeMetadataValidationController",
     "MetadataHotSwapController",

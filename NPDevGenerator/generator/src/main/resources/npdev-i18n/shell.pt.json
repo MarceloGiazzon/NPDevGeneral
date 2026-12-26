@@ -160,5 +160,18 @@
   "shell.display.cvdSafe": "Seguro para daltônicos",
   "shell.display.reset": "Redefinir",
   "shell.display.close": "Fechar",
-  "shell.users": "Usuários"
+  "shell.users": "Usuários",
+  "shell.push.title": "Notificações",
+  "shell.push.enable": "Avisar-me neste dispositivo",
+  "shell.push.disable": "Parar as notificações neste dispositivo",
+  "shell.push.on": "Este dispositivo recebe notificações.",
+  "shell.push.test": "Enviar um teste",
+  "shell.push.testTitle": "Notificação de teste",
+  "shell.push.testSent": "Teste enviado. Ele deve chegar em instantes.",
+  "shell.push.testFailed": "Não foi possível enviar o teste. Tente novamente.",
+  "shell.push.failed": "Não foi possível ativar as notificações. Tente novamente.",
+  "shell.push.blocked": "As notificações estão bloqueadas. Permita-as nas configurações do site no navegador.",
+  "shell.push.needsHttps": "As notificações no dispositivo precisam de um endereço seguro (https).",
+  "shell.push.iosHome": "No iPhone ou iPad, adicione este app à Tela de Início e abra-o por lá.",
+  "shell.push.unsupported": "Este navegador não recebe notificações."
 }

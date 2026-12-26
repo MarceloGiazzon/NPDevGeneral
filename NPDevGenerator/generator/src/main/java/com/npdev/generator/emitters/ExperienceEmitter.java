@@ -95,6 +95,15 @@ public final class ExperienceEmitter extends AbstractEmitter {
     }
 
     public void emit(CompiledModel model) {
+        emit(model, false);
+    }
+
+    /**
+     * {@code webPush}: the experience screens also offer "notify me on this device" -- index.html loads
+     * {@code /npdev-push.js} and the catalogue carries its texts. The client files themselves are unchanged, so an app
+     * without web push is byte-identical.
+     */
+    public void emit(CompiledModel model, boolean webPush) {
         if (model == null || (model.getExperiences().isEmpty() && clientScreens(model).isEmpty())) {
             writer.deleteRelativeIfExists(OUTPUT);
             return;
@@ -123,7 +132,7 @@ public final class ExperienceEmitter extends AbstractEmitter {
         } catch (IOException e) {
             throw new IllegalStateException("Failed serialising " + OUTPUT, e);
         }
-        copyClientFiles(model);
+        copyClientFiles(model, webPush);
     }
 
     // ------------------------------------------------------------------ resolution
@@ -444,11 +453,12 @@ public final class ExperienceEmitter extends AbstractEmitter {
      * applied, plus the app's default language) to {@code NPDevI18n.use}. A static file, so the client needs no extra
      * request and no sign-in to read it. ASCII only (non-ASCII characters are written as JSON unicode escapes).
      */
-    private void writeClientStrings(CompiledModel model) {
+    private void writeClientStrings(CompiledModel model, boolean webPush) {
         ObjectNode catalogue = MAPPER.createObjectNode();
-        catalogue.set("strings", MAPPER.valueToTree(onlyExperienceIds(UiStrings.appStrings(model))));
+        catalogue.set("strings", MAPPER.valueToTree(onlyExperienceIds(UiStrings.appStrings(model), webPush)));
         ObjectNode byLocale = catalogue.putObject("stringsByLocale");
-        UiStrings.byLocale(model).forEach((language, strings) -> byLocale.set(language, MAPPER.valueToTree(onlyExperienceIds(strings))));
+        UiStrings.byLocale(model).forEach(
+                (language, strings) -> byLocale.set(language, MAPPER.valueToTree(onlyExperienceIds(strings, webPush))));
         catalogue.put("defaultLanguage", UiStrings.appLanguage(model));
         String json = UiStrings.json(catalogue);
         StringBuilder ascii = new StringBuilder(json.length() + 64);
@@ -463,17 +473,28 @@ public final class ExperienceEmitter extends AbstractEmitter {
         writer.writeRelative(STATIC_PREFIX + "strings.js", "NPDevI18n.use(" + ascii + ");\n");
     }
 
-    private static Map<String, String> onlyExperienceIds(Map<String, String> all) {
+    private static Map<String, String> onlyExperienceIds(Map<String, String> all, boolean webPush) {
         Map<String, String> out = new LinkedHashMap<>();
         all.forEach((id, text) -> {
-            if (id.startsWith("experience.")) {
+            if (id.startsWith("experience.") || (webPush && id.startsWith("shell.push."))) {
                 out.put(id, text);
             }
         });
         return out;
     }
 
-    private void copyClientFiles(CompiledModel model) {
+    /** The push script goes in here, not into a client file: it loads only in an app that turned web push on. */
+    private static byte[] withPushScript(byte[] indexHtml) {
+        String html = new String(indexHtml, StandardCharsets.UTF_8);
+        int end = html.lastIndexOf("</body>");
+        if (end < 0) {
+            throw new IllegalStateException("The experience client's index.html has no </body>");
+        }
+        return (html.substring(0, end) + "<script src=\"/npdev-push.js\" defer></script>\n" + html.substring(end))
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void copyClientFiles(CompiledModel model, boolean webPush) {
         String manifest = readClasspath(clientBase + CLIENT_MANIFEST);
         if (manifest == null) {
             return;
@@ -500,9 +521,10 @@ public final class ExperienceEmitter extends AbstractEmitter {
                 throw new IllegalStateException("Experience client manifest lists '" + relative
                         + "' but " + clientBase + relative + " is not on the classpath");
             }
-            writer.writeRelativeBytes(STATIC_PREFIX + relative, bytes);
+            writer.writeRelativeBytes(STATIC_PREFIX + relative,
+                    webPush && relative.equals("index.html") ? withPushScript(bytes) : bytes);
         }
-        writeClientStrings(model);
+        writeClientStrings(model, webPush);
     }
 
     private static String readClasspath(String path) {

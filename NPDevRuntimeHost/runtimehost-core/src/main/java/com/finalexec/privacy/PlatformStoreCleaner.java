@@ -152,6 +152,19 @@ final class PlatformStoreCleaner {
         cleanComments();
         cleanNotifications();
         cleanCredentials();
+        cleanPushSubscriptions();
+    }
+
+    /** A removed login's devices are forgotten: the browser's address and keys are data about that person. */
+    private void cleanPushSubscriptions() throws SQLException {
+        if (aliases.isEmpty() || !exists("npdev_push_subscription")) {
+            return;
+        }
+        for (Map<String, String> row : read("npdev_push_subscription", List.of("subscription_id", "actor_id"), true)) {
+            if (row.get("actor_id") != null && aliases.containsKey(row.get("actor_id"))) {
+                delete("npdev_push_subscription", List.of("subscription_id"), row);
+            }
+        }
     }
 
     private void clean(Table table, Set<String> correlations) throws SQLException {

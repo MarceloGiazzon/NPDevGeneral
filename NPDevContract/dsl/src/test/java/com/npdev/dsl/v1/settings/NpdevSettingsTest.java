@@ -50,4 +50,14 @@ class NpdevSettingsTest {
                 .build();
         assertTrue(new SettingResolver(store).value(NpdevSettings.INTERNAL_TABLES, SettingTarget.app()));
     }
+
+    @Test
+    void webPushIsOffAndHasNoContactUnlessTheAppSaysSo() {
+        assertTrue(NpdevSettings.all().contains(NpdevSettings.NOTIFY_WEBPUSH_ENABLED));
+        assertTrue(NpdevSettings.all().contains(NpdevSettings.NOTIFY_WEBPUSH_CONTACT));
+
+        SettingResolver resolver = new SettingResolver(SettingStore.empty());
+        assertFalse(resolver.value(NpdevSettings.NOTIFY_WEBPUSH_ENABLED, SettingTarget.app()));
+        assertEquals("", resolver.value(NpdevSettings.NOTIFY_WEBPUSH_CONTACT, SettingTarget.app()));
+    }
 }

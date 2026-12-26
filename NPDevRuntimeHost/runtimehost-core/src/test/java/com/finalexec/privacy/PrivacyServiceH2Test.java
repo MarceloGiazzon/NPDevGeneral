@@ -196,6 +196,7 @@ class PrivacyServiceH2Test {
 
         assertEquals(0, count("SELECT COUNT(*) FROM " + table("identity::Credential")));
         assertEquals(0, count("SELECT COUNT(*) FROM npdev_oauth_refresh_token"));
+        assertEquals(0, count("SELECT COUNT(*) FROM npdev_push_subscription"));
         assertEquals(0, count("SELECT COUNT(*) FROM npdev_agent_pending_action"));
         assertEquals(1, count("SELECT COUNT(*) FROM npdev_api_credential WHERE status = 'REVOKED'"));
         // what the login wrote about other things stays, under the marker
@@ -548,6 +549,10 @@ class PrivacyServiceH2Test {
         insert("npdev_api_credential", "credential_id", "a-1", "tenant_id", TENANT, "actor_id", USERNAME,
                 "status", "ACTIVE");
         insert("npdev_oauth_refresh_token", "token_hash", "t-1", "tenant_id", TENANT, "username", USERNAME);
+        insert("npdev_push_subscription", "subscription_id", "p-1", "tenant_id", TENANT, "actor_id", USERNAME,
+                "endpoint_hash", "h-1", "endpoint", "https://fcm.googleapis.com/fcm/send/x", "p256dh", "k",
+                "auth", "a", "key_id", "k1", "created_at", java.sql.Timestamp.from(Instant.now()),
+                "last_seen_at", java.sql.Timestamp.from(Instant.now()));
 
         scan = upload(SCAN);
         comments.insert(new RecordComment("m-1", TENANT, "Person", person, "boss.admin", "Met " + NAME + " today",

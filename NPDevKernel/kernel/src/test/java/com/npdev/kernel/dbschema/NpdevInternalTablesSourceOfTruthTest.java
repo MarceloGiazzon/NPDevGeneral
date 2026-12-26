@@ -37,7 +37,8 @@ final class NpdevInternalTablesSourceOfTruthTest {
             "npdev_notification",
             "npdev_oauth_client",
             "npdev_oauth_refresh_token",
-            "npdev_agent_pending_action"
+            "npdev_agent_pending_action",
+            "npdev_push_subscription"
     );
 
     // npdev_tenant was previously future-scope; it is now in scope as the backbone of the runtime

@@ -947,7 +947,10 @@
       // SEC-2: the npdev_jwt cookie is HttpOnly, so only the server can expire it. Reload after
       // the call settles (success, failure or an apiKey app with no logout endpoint alike).
       var headers = authHeaders(findToken());
-      fetch("/api/auth/logout", { method: "POST", headers: headers })
+      // Web push: this device stops being this person's before the session that may say so is gone.
+      var pushOff = window.NPDevPush ? window.NPDevPush.signOut() : Promise.resolve();
+      pushOff
+        .then(function () { return fetch("/api/auth/logout", { method: "POST", headers: headers }); })
         .catch(function () {})
         .then(function () {
           TOKEN_STORAGE_KEYS.forEach(function (key) { localStorage.removeItem(key); });
@@ -1067,6 +1070,14 @@
     // bell.js reads its texts through NPDevI18n, so it waits for the helper (and hands it the manifest first).
     whenI18nReady(function () {
       if (window.NPDevI18n && state.manifest) { window.NPDevI18n.use(state.manifest); }
+      if (collab.webPush) {
+        // Before the bell, so the bell's panel can offer it.
+        var push = document.createElement("script");
+        push.src = "/npdev-push.js";
+        push.async = false;
+        s.async = false;
+        document.head.appendChild(push);
+      }
       document.head.appendChild(s);
     });
   }
