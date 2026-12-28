@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -58,12 +59,17 @@ class ControlPanelAdminUserControllerTest {
     }
 
     private ControlPanelAdminUserController controller(DataSource providedDataSource, CompiledModel model) {
+        return controller(providedDataSource, model, "ADMIN");
+    }
+
+    private ControlPanelAdminUserController controller(
+            DataSource providedDataSource, CompiledModel model, String superUserRole) {
         @SuppressWarnings("unchecked")
         ObjectProvider<DataSource> provider = Mockito.mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(providedDataSource);
         return new ControlPanelAdminUserController(
                 provider, runtimeContextService, new ModelHolder(model),
-                "usuarios", "user_id", "senha_hash"
+                "usuarios", "user_id", "senha_hash", superUserRole
         );
     }
 
@@ -223,6 +229,27 @@ class ControlPanelAdminUserControllerTest {
                                     + "list without waiting for TenantAutoRegistrationRunner's next boot sweep)");
                 }
             }
+        }
+    }
+
+    @Test
+    void theAppsOwnSuperUserRoleIsGivenToo() throws Exception {
+        createSchema();
+        authenticateAs("SUPERUSER");
+
+        var response = controller(dataSource, identityModel(), "OWNER").create(
+                new ControlPanelAdminUserController.CreateTenantAdminRequest(
+                        TENANT, "bob", "Bob", "s3cret!-horse", null),
+                null);
+
+        assertEquals(201, response.getStatusCode().value());
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
+                "SELECT r.name FROM identity_user_roles ur JOIN identity_roles r ON ur.role_id = r.id ORDER BY r.name")) {
+            assertTrue(rs.next());
+            assertEquals("ADMIN", rs.getString(1));
+            assertTrue(rs.next());
+            assertEquals("OWNER", rs.getString(1));
+            assertFalse(rs.next());
         }
     }
 

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -64,6 +65,20 @@ class RuntimeAuthPropertiesEmitterTest {
         assertTrue(properties.contains("npdev.auth.login.credential-table=identity_credentials"), properties);
         assertTrue(properties.contains("npdev.auth.login.credential-user-id-column=user_id"), properties);
         assertTrue(properties.contains("npdev.auth.login.credential-password-column=password_hash"), properties);
+    }
+
+    @Test
+    void aJwtAppsOwnSuperUserRoleReachesTheRuntime() throws Exception {
+        CompiledModel model = modelWith(identityCredential("identity::Credential", true));
+        for (String role : List.of("OWNER", "Direção", "back\\slash")) {
+            java.util.Properties read = new java.util.Properties();
+            read.load(new java.io.ByteArrayInputStream(RuntimeAuthPropertiesEmitter.properties("jwt", model, " " + role + " ")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            assertEquals(role, read.getProperty("npdev.security.super-user-role"));
+        }
+        for (String standard : new String[] {"ADMIN", " ", null}) {
+            assertFalse(RuntimeAuthPropertiesEmitter.properties("jwt", model, standard).contains("super-user-role"));
+        }
     }
 
     @Test

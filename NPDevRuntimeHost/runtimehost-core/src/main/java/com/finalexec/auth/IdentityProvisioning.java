@@ -45,19 +45,26 @@ public final class IdentityProvisioning {
     }
 
     /**
-     * A tenant administrator on the caller's transaction: the user, the {@link #ADMIN_ROLE_NAME} role (found or made)
-     * and the password. The user row goes first, so two writers of the same username meet at its unique key before
-     * either has written anything else.
+     * A tenant administrator on the caller's transaction: the user, the {@link #ADMIN_ROLE_NAME} role (found or made),
+     * the app's own {@code superUserRole} when it is another one, and the password. The platform's admin routes ask for
+     * ADMIN; the concepts a role restricts are granted to {@code security.superUserRole}. The user row goes first, so
+     * two writers of the same username meet at its unique key before either has written anything else.
      */
     public static UUID createAdministrator(
             Connection connection, IdentityPackTableNames tables, String credentialTable, String userIdColumn,
             String passwordColumn, String username, String displayName, String email, String password,
-            String tenantId, String roleDescription
+            String tenantId, String roleDescription, String superUserRole
     ) throws Exception {
         UUID userId = UUID.randomUUID();
         insertIdentityUser(connection, tables, userId, username, displayName, email, tenantId);
         UUID roleId = findOrCreateRole(connection, tables, tenantId, ADMIN_ROLE_NAME, roleDescription);
         insertUserRole(connection, tables, userId, roleId, tenantId);
+        String appRole = superUserRole == null ? "" : superUserRole.trim();
+        // SUPERUSER belongs to the platform key: a user's row of it grants nothing (IdentityRoleLookup)
+        if (!appRole.isEmpty() && !ADMIN_ROLE_NAME.equals(appRole) && !"SUPERUSER".equalsIgnoreCase(appRole)) {
+            UUID appRoleId = findOrCreateRole(connection, tables, tenantId, appRole, roleDescription);
+            insertUserRole(connection, tables, userId, appRoleId, tenantId);
+        }
         insertCredential(connection, credentialTable, userIdColumn, passwordColumn,
                 UUID.randomUUID(), userId, password, tenantId, null, null, null, null);
         return userId;

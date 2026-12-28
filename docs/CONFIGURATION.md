@@ -145,7 +145,8 @@ exists, startup fails.
 **The first administrator.** When nobody has an account yet, an app started with the `dev` or `trial` profile makes the
 user `admin` with a random password and writes both to `secrets/FIRST_ADMIN.txt`. It needs the identity pack, a private
 key and a database that outlives the run. Everywhere else, create the first administrator in `/control-panel.html` with
-the Super User key.
+the Super User key. Both ways give the role `ADMIN` and, when the setting `security.superUserRole` names another role,
+that role too.
 
 | Property | Default | Meaning |
 |---|---|---|

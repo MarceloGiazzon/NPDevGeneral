@@ -47,10 +47,11 @@ public final class RuntimeAuthPropertiesEmitter {
     /**
      * REG-211: full emission path that also inspects the compiled model for a credential-bearing
      * concept when {@code auth.mode=jwt}, emitting credential-table overrides when one is found
-     * and failing fast when none exists.
+     * and failing fast when none exists. {@code superUserRole} is the resolved
+     * {@code security.superUserRole}: the runtime gives it to the administrators it makes.
      */
-    public void emit(String authMode, CompiledModel model) {
-        writer.writeRelative(RELATIVE_PATH, properties(authMode, model));
+    public void emit(String authMode, CompiledModel model, String superUserRole) {
+        writer.writeRelative(RELATIVE_PATH, properties(authMode, model, superUserRole));
     }
 
     /** Maps the resolved {@code auth.mode} value to RuntimeHost Spring properties. */
@@ -60,6 +61,10 @@ public final class RuntimeAuthPropertiesEmitter {
 
     /** REG-211: credential-aware variant. */
     static String properties(String authMode, CompiledModel model) {
+        return properties(authMode, model, null);
+    }
+
+    static String properties(String authMode, CompiledModel model, String superUserRole) {
         String mode = authMode == null ? "" : authMode.trim();
         StringBuilder sb = new StringBuilder();
         sb.append("# Generated from the resolved NPDev auth.mode setting.\n");
@@ -84,6 +89,26 @@ public final class RuntimeAuthPropertiesEmitter {
             sb.append("npdev.auth.login.credential-table=").append(credential.table).append("\n");
             sb.append("npdev.auth.login.credential-user-id-column=").append(credential.userIdColumn).append("\n");
             sb.append("npdev.auth.login.credential-password-column=").append(credential.passwordColumn).append("\n");
+            String role = superUserRole == null ? "" : superUserRole.trim();
+            // ADMIN is the runtime's own default
+            if (!role.isEmpty() && !"ADMIN".equals(role)) {
+                sb.append("npdev.security.super-user-role=").append(escaped(role)).append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    /** A value as a {@code .properties} file reads it back: that format is Latin-1, and a backslash escapes. */
+    private static String escaped(String value) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : value.toCharArray()) {
+            if (c == '\\') {
+                sb.append("\\\\");
+            } else if (c < 0x20 || c > 0x7e) {
+                sb.append(String.format("\\u%04x", (int) c));
+            } else {
+                sb.append(c);
+            }
         }
         return sb.toString();
     }

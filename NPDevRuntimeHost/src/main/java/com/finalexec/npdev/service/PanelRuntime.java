@@ -749,16 +749,41 @@ public class PanelRuntime {
                 .map(action -> safe(action.name()))
                 .collect(java.util.stream.Collectors.toSet());
         actions.removeIf(action -> locked.contains(String.valueOf(action.get("name"))));
+        Set<String> copiesRow = panel.actions().stream()
+                .filter(action -> copiesRowIntoAnotherConcept(panel, action))
+                .map(action -> safe(action.name()))
+                .collect(java.util.stream.Collectors.toSet());
         actions.removeIf(action -> {
             if (!"conceptmutation".equals(normalize(String.valueOf(action.get("binding"))))) {
                 return false;
             }
             String concept = firstNonBlank(String.valueOf(action.get("concept")), primaryPanelConcept(panel));
-            String operation = "delete".equals(normalize(String.valueOf(action.get("operation")))) ? "DELETE"
-                    : "row".equalsIgnoreCase(String.valueOf(action.get("scope"))) ? "UPDATE" : "CREATE";
-            return hasText(concept) && !gate.permits(concept, operation);
+            if (!hasText(concept)) {
+                return false;
+            }
+            if ("delete".equals(normalize(String.valueOf(action.get("operation"))))) {
+                return !gate.permits(concept, "DELETE");
+            }
+            if (!"row".equalsIgnoreCase(String.valueOf(action.get("scope")))) {
+                return !gate.permits(concept, "CREATE");
+            }
+            // a row copied into another concept is new there the first time, and rewritten after that
+            boolean copied = copiesRow.contains(String.valueOf(action.get("name")));
+            return !gate.permits(concept, "UPDATE") && !(copied && gate.permits(concept, "CREATE"));
         });
         return actions;
+    }
+
+    /** The concept a row action takes its row from; blank for any other action. */
+    private String rowConcept(CompiledPanel panel, CompiledPanelAction action) {
+        CompiledPanelDataSource source =
+                "row".equalsIgnoreCase(action.scope()) ? findDataSource(panel, action.dataSource()) : null;
+        return source == null ? "" : resolveDataSourceConcept(source);
+    }
+
+    private boolean copiesRowIntoAnotherConcept(CompiledPanel panel, CompiledPanelAction action) {
+        String from = rowConcept(panel, action);
+        return hasText(from) && !from.equalsIgnoreCase(firstNonBlank(action.concept(), primaryPanelConcept(panel)));
     }
 
     private Map<String, Object> dataSourceSummary(
@@ -954,8 +979,7 @@ public class PanelRuntime {
         AggregateRuntime.RoleGate gate = roleGates.apply(context);
         boolean rowRead = "row".equalsIgnoreCase(action.scope())
                 && ("flow".equals(binding) || "procedure".equals(binding) || "conceptmutation".equals(binding));
-        CompiledPanelDataSource rowSource = rowRead ? findDataSource(panel, action.dataSource()) : null;
-        String rowConcept = rowSource == null ? "" : resolveDataSourceConcept(rowSource);
+        String rowConcept = rowRead ? rowConcept(panel, action) : "";
         String concept = "conceptquery".equals(binding) || "conceptmutation".equals(binding)
                 ? firstNonBlank(action.concept(), primaryPanelConcept(panel))
                 : "";
@@ -976,20 +1000,15 @@ public class PanelRuntime {
     }
 
     /**
-     * {@link #executeConceptMutation}'s save: no id is a new record. A named id already stored is rewritten; a named
-     * id the caller cannot see stored may be a new record, so it needs both (AggregateRuntime's rule).
+     * {@link #executeConceptMutation}'s save: a stored record is rewritten, any other is new. A row copied from
+     * another concept keeps its id, so a named id says nothing by itself. The record is looked for without its own
+     * read rule: the save would overwrite one this caller cannot see, and that needs UPDATE.
      */
     private void requireSaveRole(
             String concept, String id, ExecutionContext context, AggregateRuntime.RoleGate gate) {
-        if (id.isBlank()) {
-            gate.require(concept, "CREATE");
-            return;
-        }
-        gate.require(concept, "UPDATE");
-        if (conceptGateway != null
-                && conceptGateway.read(new ConceptReadRequest(concept, id, null), context).isEmpty()) {
-            gate.require(concept, "CREATE");
-        }
+        boolean stored = !id.isBlank() && conceptGateway != null
+                && conceptGateway.readForLabel(new ConceptReadRequest(concept, id, null), context).isPresent();
+        gate.require(concept, stored ? "UPDATE" : "CREATE");
     }
 
     /**

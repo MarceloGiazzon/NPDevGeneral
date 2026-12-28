@@ -102,6 +102,7 @@ class FirstAdministratorBootstrapperTest {
         String enabled = "";
         String[] profiles = {"dev", "trial"};
         CompiledModel model = identity;
+        String superUserRole = "ADMIN";
         Path secrets;
     }
 
@@ -227,7 +228,8 @@ class FirstAdministratorBootstrapperTest {
         environment.setActiveProfiles(start.profiles);
         return new FirstAdministratorBootstrapper(provider, new ModelHolder(start.model), environment,
                 start.authEnabled, start.mode, start.storage, start.throwawayDatabase, start.privateKeyPath,
-                start.enabled, start.secrets.toString(), HOME, table("Credential"), "user_id", "password_hash");
+                start.enabled, start.secrets.toString(), HOME, table("Credential"), "user_id", "password_hash",
+                start.superUserRole);
     }
 
     private void run(Consumer<Start> change) {
@@ -343,6 +345,32 @@ class FirstAdministratorBootstrapperTest {
         assertEquals(200, signedIn.getStatusCode().value(), String.valueOf(signedIn.getBody()));
         assertEquals("[ADMIN]", String.valueOf(signedIn.getBody().get("roles")));
         assertEquals(1, rows(table("UserSession")), "the session is saved on this engine too");
+    }
+
+    /** The concepts a role restricts are granted to the app's own super-user role, the admin routes ask for ADMIN. */
+    @Test
+    void anAppWithItsOwnSuperUserRoleGivesItToTheAdministratorToo() throws Exception {
+        run(start -> start.superUserRole = " OWNER ");
+        assertEquals(Set.of("ADMIN", "OWNER"), rolesAtSignIn());
+    }
+
+    /** SUPERUSER is the platform key's role: a user never gets it. */
+    @Test
+    void theAdministratorNeverGetsThePlatformRole() throws Exception {
+        run(start -> start.superUserRole = "SUPERUSER");
+        assertEquals(Set.of("ADMIN"), rolesAtSignIn());
+        assertEquals(1, rows(table("Role")));
+    }
+
+    private Set<String> rolesAtSignIn() throws Exception {
+        LoginController login = new LoginController(dataSource, new ObjectMapper(), new DefaultResourceLoader(),
+                identity, table("Credential"), "user_id", "password_hash",
+                "classpath:npdev/security/test-jwt-private.pem", "https://issuer.npdev.test", "npdev", 600L);
+        var signedIn = login.login(new LoginController.LoginRequest("admin", passwordInFile(), HOME), null);
+        assertEquals(200, signedIn.getStatusCode().value(), String.valueOf(signedIn.getBody()));
+        Set<String> roles = new LinkedHashSet<>();
+        ((Collection<?>) signedIn.getBody().get("roles")).forEach(role -> roles.add(String.valueOf(role)));
+        return roles;
     }
 
     @Test

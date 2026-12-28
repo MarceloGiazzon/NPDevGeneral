@@ -10575,6 +10575,27 @@ def _run_captured(command, **kwargs) -> subprocess.CompletedProcess:
     return completed
 
 
+def _run_captured_tree(command, *, cwd, timeout: float) -> subprocess.CompletedProcess:
+    """`_run_captured` whose timeout stops everything the command started. `subprocess.run` stops only the process it
+    made (`cmd.exe` for a `.bat`) and then waits for output pipes the Java under it still holds, so it never returns.
+    Raises `subprocess.TimeoutExpired`."""
+    import npdev_jobs
+
+    group = {} if os.name == "nt" else {"start_new_session": True}
+    process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except BaseException as interrupted:
+        npdev_jobs.kill_tree(process.pid)
+        try:
+            process.communicate(timeout=10)  # never wait longer on a pipe a survivor still holds
+        except subprocess.TimeoutExpired:
+            pass
+        raise interrupted
+    return subprocess.CompletedProcess(
+        command, process.returncode, _decode_child_output(stdout), _decode_child_output(stderr))
+
+
 def _run_git(args: list[str], cwd: Path, *, check: bool = True) -> subprocess.CompletedProcess:
     """Runs `git <args>` in `cwd` (a catalog repo, never THIS repo -- see this module's own R8.5
     doc). Captured, never inherited, so a caller can fold a failure into the same structured
@@ -11121,6 +11142,10 @@ def _add_merge_args(parser: argparse.ArgumentParser) -> None:
                          help="S5: write the synthesized merged manifest (mergeOutcome) here on a successful merge.")
 
 
+# The gate takes about 20 s; the first run on a machine also downloads Gradle and compiles the generator.
+AUTHORING_GATE_TIMEOUT_SECONDS = 900
+
+
 def _run_authoring_gate(args: argparse.Namespace, archive_dir: Path | None) -> dict:
     """Shared by `author diff-gate` and `author submit` (and, since R1.6, `impact`): invokes
     `:generator:authorDiffGate` (AuthoringDiffGate, AI_AUTHORING_CONTRACT-2026-07-31.md Part 9,
@@ -11199,7 +11224,12 @@ def _run_authoring_gate(args: argparse.Namespace, archive_dir: Path | None) -> d
     ]
     if os.name == "nt" and wrapper.suffix.lower() == ".bat":
         command = ["cmd.exe", "/c"] + command
-    completed = _run_captured(command, cwd=generator_root, check=False)
+    try:
+        completed = _run_captured_tree(command, cwd=generator_root, timeout=AUTHORING_GATE_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise CliError(
+            f"diff gate did not finish within {AUTHORING_GATE_TIMEOUT_SECONDS} s and was stopped. Another Gradle run may "
+            "hold its lock: let that one end, then run this again") from None
 
     if not decision_report.exists():
         detail = (completed.stderr or completed.stdout or "").strip()

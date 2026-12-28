@@ -64,6 +64,7 @@ public class FirstAdministratorBootstrapper {
     private final String credentialTable;
     private final String credentialUserIdColumn;
     private final String credentialPasswordColumn;
+    private final String superUserRole;
 
     public FirstAdministratorBootstrapper(
             ObjectProvider<DataSource> dataSourceProvider,
@@ -79,7 +80,8 @@ public class FirstAdministratorBootstrapper {
             @Value("${npdev.tenant.default-id:dev}") String homeTenant,
             @Value("${npdev.auth.login.credential-table:usuarios}") String credentialTable,
             @Value("${npdev.auth.login.credential-user-id-column:user_id}") String credentialUserIdColumn,
-            @Value("${npdev.auth.login.credential-password-column:senha_hash}") String credentialPasswordColumn
+            @Value("${npdev.auth.login.credential-password-column:senha_hash}") String credentialPasswordColumn,
+            @Value("${npdev.security.super-user-role:ADMIN}") String superUserRole
     ) {
         this.dataSourceProvider = dataSourceProvider;
         this.modelHolder = modelHolder;
@@ -95,6 +97,7 @@ public class FirstAdministratorBootstrapper {
         this.credentialTable = credentialTable;
         this.credentialUserIdColumn = credentialUserIdColumn;
         this.credentialPasswordColumn = credentialPasswordColumn;
+        this.superUserRole = superUserRole;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -150,7 +153,7 @@ public class FirstAdministratorBootstrapper {
             String password = newPassword();
             IdentityProvisioning.createAdministrator(connection, tables, credentialTable, credentialUserIdColumn,
                     credentialPasswordColumn, USERNAME, "Admin", null, password,
-                    DefaultTenant.orDefault(homeTenant), "Made on the first start");
+                    DefaultTenant.orDefault(homeTenant), "Made on the first start", superUserRole);
             SecretFiles.write(file, fileContent(password));
             written = true;
             connection.commit();

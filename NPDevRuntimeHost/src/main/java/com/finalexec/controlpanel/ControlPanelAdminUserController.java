@@ -55,6 +55,7 @@ public class ControlPanelAdminUserController {
     private final String credentialTable;
     private final String credentialUserIdColumn;
     private final String credentialPasswordColumn;
+    private final String superUserRole;
 
     public ControlPanelAdminUserController(
             ObjectProvider<DataSource> dataSourceProvider,
@@ -62,7 +63,8 @@ public class ControlPanelAdminUserController {
             ModelHolder modelHolder,
             @Value("${npdev.auth.login.credential-table:usuarios}") String credentialTable,
             @Value("${npdev.auth.login.credential-user-id-column:user_id}") String credentialUserIdColumn,
-            @Value("${npdev.auth.login.credential-password-column:senha_hash}") String credentialPasswordColumn
+            @Value("${npdev.auth.login.credential-password-column:senha_hash}") String credentialPasswordColumn,
+            @Value("${npdev.security.super-user-role:ADMIN}") String superUserRole
     ) {
         this.dataSourceProvider = dataSourceProvider;
         this.runtimeContextService = runtimeContextService;
@@ -72,6 +74,7 @@ public class ControlPanelAdminUserController {
         this.credentialTable = credentialTable;
         this.credentialUserIdColumn = credentialUserIdColumn;
         this.credentialPasswordColumn = credentialPasswordColumn;
+        this.superUserRole = superUserRole;
     }
 
     public record CreateTenantAdminRequest(String tenantId, String username, String displayName, String password, String email) {
@@ -124,7 +127,7 @@ public class ControlPanelAdminUserController {
                 UUID userId = IdentityProvisioning.createAdministrator(
                         connection, identityTables, credentialTable, credentialUserIdColumn, credentialPasswordColumn,
                         username, displayName, request.email(), password, tenantId,
-                        "Created via ControlPanel /api/admin/tenant-admins");
+                        "Created via ControlPanel /api/admin/tenant-admins", superUserRole);
 
                 connection.commit();
                 Map<String, Object> body = new LinkedHashMap<>();

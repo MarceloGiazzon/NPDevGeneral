@@ -53,13 +53,17 @@ class PanelRuntimeRoleGateTest {
             new InMemoryConceptStore(), PermissionEvaluator.allowAll(), TenantIsolationPolicy.STRICT_EQUALS,
             AuditLogStore.noop(), ConceptGatewaySemanticPolicy.noop(), ConceptGatewayTraceSink.noop());
 
-    /** Allows exactly {@code granted} ({@code OPERATION:Concept}). */
-    private PanelRuntime runtime(Set<String> granted) {
-        AggregateRuntime.RoleGate gate = (concept, operation) -> {
+    private static AggregateRuntime.RoleGate gate(Set<String> granted) {
+        return (concept, operation) -> {
             if (!granted.contains(operation + ":" + concept)) {
                 throw new ConceptGatewayAccessDeniedException("forbidden", operation + ":" + concept);
             }
         };
+    }
+
+    /** Allows exactly {@code granted} ({@code OPERATION:Concept}). */
+    private PanelRuntime runtime(Set<String> granted) {
+        AggregateRuntime.RoleGate gate = gate(granted);
         Function<ExecutionContext, AggregateRuntime.RoleGate> gates = context -> gate;
         return new PanelRuntime(metadataService, uiMetadata(), new ModelHolder(model()), gateway,
                 null, null, null, null, null, gates);
@@ -181,6 +185,67 @@ class PanelRuntimeRoleGateTest {
 
         runtime(updateOnly).executeAction("OrderPanel", "saveOrder", Map.of("id", "o-1", "sku", "Z"), CALLER);
         assertEquals("Z", orders().get(0).data().get("sku"));
+    }
+
+    /** The copy keeps the row's id: the first time it is a new record there, after that a stored one. */
+    @Test
+    void copyingARowIntoAnotherConceptNeedsCreateAndThenUpdate() {
+        storedOrder();
+        Set<String> createOnly = Set.of("LIST:Order", "READ:Order", "CREATE:Archive");
+        assertRefused("CREATE:Archive", () -> copying(Set.of("READ:Order", "UPDATE:Archive"), gateway)
+                .executeAction("OrderPanel", "archive", Map.of("id", "o-1"), CALLER));
+
+        copying(createOnly, gateway).executeAction("OrderPanel", "archive", Map.of("id", "o-1"), CALLER);
+        assertEquals("A", archived("o-1").data().get("sku"));
+
+        assertRefused("UPDATE:Archive", () -> copying(createOnly, gateway)
+                .executeAction("OrderPanel", "archive", Map.of("id", "o-1", "sku", "Z"), CALLER));
+        assertEquals("A", archived("o-1").data().get("sku"));
+        assertRefused("READ:Order", () -> copying(Set.of("CREATE:Archive"), gateway)
+                .executeAction("OrderPanel", "archive", Map.of("id", "o-1"), CALLER));
+    }
+
+    /** A record its read rule keeps from the caller is still there to be overwritten. */
+    @Test
+    void aStoredRecordTheCallerCannotSeeStillNeedsUpdate() {
+        InMemoryConceptStore store = new InMemoryConceptStore();
+        DefaultConceptGateway hiding = new DefaultConceptGateway(
+                store, PermissionEvaluator.allowAll(), TenantIsolationPolicy.STRICT_EQUALS, AuditLogStore.noop(),
+                new ConceptGatewaySemanticPolicy() {
+                    @Override
+                    public boolean isRowReadable(
+                            ConceptRecord record, com.npdev.kernel.concepts.ConceptGatewayRequestContext request) {
+                        return !"Archive".equals(record.conceptName());
+                    }
+                }, ConceptGatewayTraceSink.noop());
+        hiding.save(new ConceptWriteRequest("Order", "o-1", "dev", Map.of("id", "o-1", "sku", "A")), CALLER);
+        hiding.save(new ConceptWriteRequest("Archive", "o-1", "dev", Map.of("id", "o-1", "sku", "kept")), CALLER);
+
+        assertRefused("UPDATE:Archive", () -> copying(Set.of("READ:Order", "CREATE:Archive"), hiding)
+                .executeAction("OrderPanel", "archive", Map.of("id", "o-1"), CALLER));
+        assertEquals("kept", store.findById("dev", "Archive", "o-1").orElseThrow().data().get("sku"));
+    }
+
+    @Test
+    void aCopyIsOfferedToWhoMayCreateOrUpdateTheOther() {
+        storedOrder();
+        for (String granted : List.of("CREATE:Archive", "UPDATE:Archive")) {
+            assertEquals(List.of("archive"), offered(copying(Set.of("LIST:Order", granted), gateway)).get(1));
+        }
+        assertEquals(List.of(), offered(copying(Set.of("LIST:Order", "DELETE:Archive"), gateway)).get(1));
+    }
+
+    private ConceptRecord archived(String id) {
+        return gateway.read(new com.npdev.kernel.concepts.ConceptReadRequest("Archive", id, "dev"), CALLER).orElseThrow();
+    }
+
+    /** A panel whose one action saves the order's row as an Archive. */
+    private PanelRuntime copying(Set<String> granted, DefaultConceptGateway rows) {
+        CompiledPanelAction archive = new CompiledPanelAction("archive", "archive", "conceptMutation", "Archive", "save",
+                null, null, null, null, List.of(), Map.of(), Map.of(), "row", "orders", List.of(), null, null, null);
+        AggregateRuntime.RoleGate gate = gate(granted);
+        return new PanelRuntime(metadataService, uiMetadata(), new ModelHolder(model(List.of(archive))), rows,
+                null, null, null, null, null, context -> gate);
     }
 
     @Test
