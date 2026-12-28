@@ -500,7 +500,7 @@ class InProcessAcceptanceTest(unittest.TestCase):
             args = argparse.Namespace(**{"model": str(model), "scenarios": str(scenarios),
                                          "in_process": True, **(args_overrides or {})})
             with patch("npdev_cli._ai_build_root", return_value=tmp_path / "Build"), \
-                 patch("npdev_cli.subprocess.run", side_effect=fake_run), \
+                 patch("npdev_cli._run_captured_tree", side_effect=fake_run), \
                  patch("npdev_cli.run_app") as mock_run_app:
                 report = npdev_cli.run_acceptance(args)
             mock_run_app.assert_not_called()
@@ -564,11 +564,11 @@ class InProcessAcceptanceTest(unittest.TestCase):
     def test_a_child_that_writes_non_utf8_bytes_keeps_its_error_text(self):
         # Gradle on a Portuguese Windows writes its messages in the console code page; with text=True the reader thread
         # died on such a byte and the whole error text was lost. A real child process, so the decoding is real.
-        real_run = subprocess.run
+        real_run = npdev_cli._run_captured_tree
         child = "import sys; sys.stderr.buffer.write(b'Execu\\xe7\\xe3o \\x81 falhou'); sys.exit(1)"
 
         def run_child(command, **kwargs):
-            return real_run([sys.executable, "-c", child], **{**kwargs, "cwd": None})
+            return real_run([sys.executable, "-c", child], cwd=None, timeout=kwargs["timeout"])
 
         import argparse
         import tempfile
@@ -579,7 +579,7 @@ class InProcessAcceptanceTest(unittest.TestCase):
             model.write_text("{}", encoding="utf-8")
             args = argparse.Namespace(model=str(model), scenarios=tmp, in_process=True)
             with patch("npdev_cli._ai_build_root", return_value=tmp_path / "Build"), \
-                 patch("npdev_cli.subprocess.run", side_effect=run_child):
+                 patch("npdev_cli._run_captured_tree", side_effect=run_child):
                 report = npdev_cli.run_acceptance(args)
         self.assertFalse(report["ok"])
         self.assertIn("falhou", report["boot"]["error"])

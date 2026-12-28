@@ -1,4 +1,4 @@
-"""The authoring gate's Gradle has a limit, and reaching it stops what Gradle started too.
+"""A Gradle call of the CLI has a limit, and reaching it stops what Gradle started too.
 
 `subprocess.run(timeout=...)` stops only the process it made. For a `.bat` that is `cmd.exe`: the Java under it lives
 on, holds the output pipes, and the call never returns.
@@ -57,6 +57,37 @@ class AuthoringGateTest(unittest.TestCase):
                 npdev_cli._run_authoring_gate(args, archive_dir=None)
         self.assertEqual(npdev_cli.AUTHORING_GATE_TIMEOUT_SECONDS, run.call_args.kwargs["timeout"])
         self.assertIn("did not finish within 900 s", str(refused.exception))
+
+    def test_a_bounded_run_stops_the_grandchild_too(self):
+        with tempfile.TemporaryDirectory(prefix="npdev-bounded-") as temp:
+            pid_file = Path(temp) / "pid"
+            started = time.monotonic()
+            with self.assertRaises(npdev_cli._DeadlineExceeded):
+                npdev_cli._run_bounded(
+                    [sys.executable, "-c", PARENT, CHILD, str(pid_file)], temp, time.monotonic() + 6)
+            self.assertLess(time.monotonic() - started, 45)
+
+
+class GradleTaskLimitTest(unittest.TestCase):
+    def test_every_read_only_task_is_stopped_with_its_name(self):
+        with tempfile.TemporaryDirectory(prefix="npdev-limit-") as temp:
+            model = Path(temp) / "model.json"
+            model.write_text("{}", encoding="utf-8")
+            calls = {
+                "pack diff": lambda: npdev_cli._pack_diff_report(model, model, None),
+                "validation": lambda: npdev_cli.run_validate_semantic(model, None),
+                "pack packLint": lambda: npdev_cli._run_pack_gradle_task_raw("packLint", model),
+                "model-xref": lambda: npdev_cli.load_model_xref(model),
+            }
+            for what, call in calls.items():
+                with self.subTest(what), \
+                        mock.patch.object(npdev_cli, "_ai_tools_command", return_value=None), \
+                        mock.patch.object(npdev_cli, "_run_captured_tree",
+                                          side_effect=subprocess.TimeoutExpired("gradlew", 900)) as run, \
+                        self.assertRaises(npdev_cli.CliError) as refused:
+                    call()
+                self.assertEqual(npdev_cli.GRADLE_TASK_TIMEOUT_SECONDS, run.call_args.kwargs["timeout"])
+                self.assertIn(f"{what} did not finish within 900 s", str(refused.exception))
 
 
 if __name__ == "__main__":

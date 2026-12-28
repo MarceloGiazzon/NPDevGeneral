@@ -6,7 +6,8 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 - Fixed: in an app with accounts whose `security.superUserRole` is not `ADMIN`, the first administrator, and one created in the Control Panel, was refused on the concepts a role restricts. Both now get that role as well as `ADMIN`. Regenerate the app; an administrator it already has keeps the roles they had.
 - Fixed: a panel button that copies a row into another concept asked for `update` as well as `create`. It asks for `create` when the copy is new, and `update` when it overwrites a record.
-- Fixed: `npdev author diff-gate`, `author submit` and `impact` could wait forever for a stuck Gradle. The check is stopped after 15 minutes, with everything it started.
+- Fixed: the `npdev` commands that wait for Gradle without showing its output (`author diff-gate`, `author submit`, `impact`, `validate`, `pack diff`, `pack publish`, the pack checks, the model cross-reference) could wait forever for a stuck Gradle. They are stopped after 15 minutes, with everything they started; `acceptance run --in-process` after 30.
+- Fixed: on Windows, `run app --timeout` could not stop a build that had passed its limit: only `cmd.exe` was stopped, and the command waited for Java to end. Everything it started is now stopped.
 
 ## [beta1.22] - 2026-12-26
 

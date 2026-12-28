@@ -225,7 +225,7 @@ class UnsafePathTest(unittest.TestCase):
             model.parent.mkdir()
             model.write_text("{}", encoding="utf-8")
             with patch.object(npdev_cli, "_ai_tools_command", return_value=None), \
-                    patch.object(npdev_cli, "_run_captured", side_effect=captured), \
+                    patch.object(npdev_cli, "_run_captured_tree", side_effect=captured), \
                     patch.object(npdev_cli, "java_launcher", return_value="java"), \
                     self.assertRaises(npdev_cli.CliError):
                 npdev_cli.run_validate_semantic(model, None)

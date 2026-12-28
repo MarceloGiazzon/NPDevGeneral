@@ -3724,7 +3724,9 @@ def _run_bounded(command: list[str], cwd, deadline: float, **kwargs) -> subproce
     try:
         # _run_captured, not text=True: Gradle prints localized cp1252 lines, and one undecodable byte would
         # otherwise lose the whole output, leaving the person a UnicodeDecodeError instead of the real error.
-        return _run_captured(command, cwd=cwd, timeout=remaining, **kwargs)
+        # On Windows the limit must stop the whole tree: stopping cmd.exe alone leaves Java holding the pipes.
+        runner = _run_captured_tree if os.name == "nt" else _run_captured
+        return runner(command, cwd=cwd, timeout=remaining, **kwargs)
     except subprocess.TimeoutExpired as exc:
         raise _DeadlineExceeded() from exc
 
@@ -8838,7 +8840,7 @@ def _run_acceptance_in_process(args: argparse.Namespace) -> dict:
     ]
     if os.name == "nt" and wrapper.suffix.lower() == ".bat":
         command = ["cmd.exe", "/c"] + command
-    completed = _run_captured(command, cwd=core_root)  # never text=True: Gradle writes in the console code page
+    completed = _run_gradle_task(command, cwd=core_root, what="acceptance run", timeout=ACCEPTANCE_TIMEOUT_SECONDS)
     boot = {"ok": completed.returncode == 0 and out_file.is_file(), "skipped": "in-process",
             "observedFile": str(out_file)}
     if not boot["ok"]:
@@ -10391,7 +10393,7 @@ def _pack_diff_report(old_pack: Path, new_pack: Path, out: Path | None) -> dict:
         ]
         if os.name == "nt" and wrapper.suffix.lower() == ".bat":
             gradle_args = ["cmd.exe", "/c"] + gradle_args
-        completed = _run_captured(gradle_args, cwd=root, check=False)
+        completed = _run_gradle_task(gradle_args, cwd=root, what="pack diff", timeout=GRADLE_TASK_TIMEOUT_SECONDS)
         if not report_target.exists():
             detail = (completed.stderr or completed.stdout or "").strip()
             raise CliError(
@@ -10511,7 +10513,7 @@ def run_pack_publish(args: argparse.Namespace) -> int:
             gradle_args.append("-Pwrite")
         if os.name == "nt" and wrapper.suffix.lower() == ".bat":
             gradle_args = ["cmd.exe", "/c"] + gradle_args
-        completed = _run_captured(gradle_args, cwd=root, check=False)
+        completed = _run_gradle_task(gradle_args, cwd=root, what="pack publish", timeout=GRADLE_TASK_TIMEOUT_SECONDS)
         if not report_target.exists():
             detail = (completed.stderr or completed.stdout or "").strip()
             raise CliError(
@@ -10575,14 +10577,14 @@ def _run_captured(command, **kwargs) -> subprocess.CompletedProcess:
     return completed
 
 
-def _run_captured_tree(command, *, cwd, timeout: float) -> subprocess.CompletedProcess:
+def _run_captured_tree(command, *, cwd, timeout: float, env=None) -> subprocess.CompletedProcess:
     """`_run_captured` whose timeout stops everything the command started. `subprocess.run` stops only the process it
     made (`cmd.exe` for a `.bat`) and then waits for output pipes the Java under it still holds, so it never returns.
     Raises `subprocess.TimeoutExpired`."""
     import npdev_jobs
 
     group = {} if os.name == "nt" else {"start_new_session": True}
-    process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
+    process = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
     try:
         stdout, stderr = process.communicate(timeout=timeout)
     except BaseException as interrupted:
@@ -10594,6 +10596,21 @@ def _run_captured_tree(command, *, cwd, timeout: float) -> subprocess.CompletedP
         raise interrupted
     return subprocess.CompletedProcess(
         command, process.returncode, _decode_child_output(stdout), _decode_child_output(stderr))
+
+
+# A task that only reads files takes seconds; the first run on a machine also downloads Gradle and compiles.
+GRADLE_TASK_TIMEOUT_SECONDS = 900
+# The acceptance task also compiles the runtime core and runs every scenario.
+ACCEPTANCE_TIMEOUT_SECONDS = 1800
+
+
+def _run_gradle_task(command, *, cwd, what: str, timeout: float) -> subprocess.CompletedProcess:
+    """`_run_captured_tree` for a command that must end: past `timeout` it is stopped and the person is told."""
+    try:
+        return _run_captured_tree(command, cwd=cwd, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise CliError(f"{what} did not finish within {timeout} s and was stopped. Another Gradle run may "
+                       "hold its lock: let that one end, then run this again") from None
 
 
 def _run_git(args: list[str], cwd: Path, *, check: bool = True) -> subprocess.CompletedProcess:
@@ -11224,12 +11241,7 @@ def _run_authoring_gate(args: argparse.Namespace, archive_dir: Path | None) -> d
     ]
     if os.name == "nt" and wrapper.suffix.lower() == ".bat":
         command = ["cmd.exe", "/c"] + command
-    try:
-        completed = _run_captured_tree(command, cwd=generator_root, timeout=AUTHORING_GATE_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        raise CliError(
-            f"diff gate did not finish within {AUTHORING_GATE_TIMEOUT_SECONDS} s and was stopped. Another Gradle run may "
-            "hold its lock: let that one end, then run this again") from None
+    completed = _run_gradle_task(command, cwd=generator_root, what="diff gate", timeout=AUTHORING_GATE_TIMEOUT_SECONDS)
 
     if not decision_report.exists():
         detail = (completed.stderr or completed.stdout or "").strip()
@@ -11627,7 +11639,7 @@ def run_release_candidate(args: argparse.Namespace, root: Path) -> dict:
             "sha": manifest["sha"], "tag": manifest["tag"], "stepsRun": steps_run}
 
 
-def _canonicalize_model_for_sync(model_path: Path, timeout: float = 30.0) -> tuple[bool, str | None, str | None]:
+def _canonicalize_model_for_sync(model_path: Path, timeout: float = 300.0) -> tuple[bool, str | None, str | None]:
     """Wave 4 (2026-09-25): runs `:NPDevContract:dsl:canonicalizeModel` to resolve
     `model_path`'s packs/fragments into the same pack-composed JSON a generated app's own
     `npdev-generated/.../npdev/model.json` holds -- the candidate
@@ -11666,8 +11678,7 @@ def _canonicalize_model_for_sync(model_path: Path, timeout: float = 30.0) -> tup
         except CliError as unsafe:
             return False, None, str(unsafe)
         try:
-            completed = subprocess.run(
-                command, cwd=root, check=False, capture_output=True, text=True, errors="replace", timeout=timeout)
+            completed = _run_captured_tree(command, cwd=root, timeout=timeout)
         except subprocess.TimeoutExpired:
             return False, None, f"canonicalizeModel did not finish within {timeout}s"
         if not out_path.exists():
@@ -11798,7 +11809,7 @@ def run_validate_semantic(model_path: Path, report_out: Path | None, *, quiet: b
         # report FILE is the channel we read, and the CLI is the single stdout authority (printing
         # captured output too would emit two JSON docs). On failure, surface it in the error.
         started = time.perf_counter()
-        completed = _run_captured(command, cwd=root, check=False)
+        completed = _run_gradle_task(command, cwd=root, what="validation", timeout=GRADLE_TASK_TIMEOUT_SECONDS)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         if not report_target.exists():
             detail = (completed.stderr or completed.stdout or "").strip()
@@ -11872,7 +11883,7 @@ def _run_pack_gradle_task_raw(
         gradle_args.append(f"-P{key}={value}")
     if os.name == "nt" and wrapper.suffix.lower() == ".bat":
         gradle_args = ["cmd.exe", "/c"] + gradle_args
-    completed = _run_captured(gradle_args, cwd=root, check=False)
+    completed = _run_gradle_task(gradle_args, cwd=root, what=f"pack {task}", timeout=GRADLE_TASK_TIMEOUT_SECONDS)
     stdout = (completed.stdout or "").strip()
     if completed.returncode not in (0, 2):
         detail = (completed.stderr or "").strip()
@@ -14159,7 +14170,7 @@ def load_model_xref(model_path: Path) -> dict:
         ]
         if os.name == "nt" and wrapper.suffix.lower() == ".bat":
             gradle_args = ["cmd.exe", "/c"] + gradle_args
-        completed = _run_captured(gradle_args, cwd=root, check=False)
+        completed = _run_gradle_task(gradle_args, cwd=root, what="model-xref", timeout=GRADLE_TASK_TIMEOUT_SECONDS)
         if not report_target.exists():
             detail = (completed.stderr or completed.stdout or "").strip()
             raise CliError(
