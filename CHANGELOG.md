@@ -8,6 +8,11 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 - Fixed: a panel button that copies a row into another concept asked for `update` as well as `create`. It asks for `create` when the copy is new, and `update` when it overwrites a record.
 - Fixed: the `npdev` commands that wait for Gradle without showing its output (`author diff-gate`, `author submit`, `impact`, `validate`, `pack diff`, `pack publish`, the pack checks, the model cross-reference) could wait forever for a stuck Gradle. They are stopped after 15 minutes, with everything they started; `acceptance run --in-process` after 30.
 - Fixed: on Windows, `run app --timeout` could not stop a build that had passed its limit: only `cmd.exe` was stopped, and the command waited for Java to end. Everything it started is now stopped.
+- Added: "Anonymise personal data" on the detail screens of the app's own screens (`/x/`), for administrators. Regenerate the app.
+- Fixed: a record type added while the app was running was refused or left out by panels, documents, saved queries, search, live updates, the `/x/` screens and record comments until the app was regenerated. The running model's roles now answer for it everywhere. Regenerate the app.
+- Fixed: the invitation route ignored a role list sent as `roles` and invited the person as an ordinary user, and the Users screen's routes did the same with `roleNames`. Both now answer 400 naming the right field.
+- Fixed: under Git Bash on Windows, `_ops/status-app.sh` reported a running app as DOWN, and other `_ops` scripts that read the plan failed, when `python3` is the Microsoft Store placeholder. They use `python` then. Regenerate the app.
+- Fixed: after a change applied while the app ran (a record type or field added, or a label changed by Studio in the Manager or by `monitor hotswap`), the app could refuse to start again (`Strict execution signature mismatch`): the change rewrote one of the generated files the app checks. Added types and fields are now merged into the screens as they are served, and the CLI signs the files again when it edits one. After a restart without a rebuild, the screens of added types and fields are gone until you regenerate. Regenerate the app.
 
 ## [beta1.22] - 2026-12-26
 

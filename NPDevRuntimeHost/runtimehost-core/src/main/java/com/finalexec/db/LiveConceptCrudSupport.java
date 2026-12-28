@@ -5,6 +5,7 @@ import com.npdev.dsl.v1.compiled.CompiledConceptAccess;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledRole;
+import com.npdev.dsl.v1.compiled.ReferenceLabelSpec;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGateway;
@@ -125,12 +126,22 @@ public final class LiveConceptCrudSupport {
      * at generation time and has no grant for it, so the generator's own rule (RuntimeApiEmitter
      * .generatePermissionManifest) is applied to the live model: a concept some role names belongs to the roles
      * naming it for that operation; one no role names is open to every role when the model declares no roles or the
-     * concept has an access rule, else to the super-user. The super-user always may.
+     * concept has an access rule, else to the super-user. A built-in pack's concept is the super-user's. The
+     * super-user always may.
      */
     static boolean rolePermits(CompiledModel model, CompiledConcept concept, String operation,
                                ExecutionContext context, String superUserRole) {
-        if (context.hasRole(superUserRole)) {
+        return rolePermits(model, concept, operation, context::hasRole, superUserRole);
+    }
+
+    /** The same rule for a caller known only by its roles: {@code hasRole} answers for one role name, in any case. */
+    static boolean rolePermits(CompiledModel model, CompiledConcept concept, String operation,
+                               Predicate<String> hasRole, String superUserRole) {
+        if (hasRole.test(superUserRole)) {
             return true;
+        }
+        if (ReferenceLabelSpec.isBuiltinPackConcept(concept.getName())) {
+            return false;
         }
         String wanted = operation.toLowerCase(Locale.ROOT);
         boolean named = false;
@@ -140,7 +151,7 @@ public final class LiveConceptCrudSupport {
                     continue;
                 }
                 named = true;
-                if (context.hasRole(role.name()) && entry.getValue().stream().anyMatch(granted ->
+                if (hasRole.test(role.name()) && entry.getValue().stream().anyMatch(granted ->
                         granted.equalsIgnoreCase(wanted)
                                 || ("list".equals(wanted) && granted.equalsIgnoreCase("read")))) {
                     return true;
@@ -151,13 +162,13 @@ public final class LiveConceptCrudSupport {
             return false;
         }
         if (model.getRoles().isEmpty()) {
-            return context.hasRole("USER");
+            return hasRole.test("USER");
         }
         CompiledConceptAccess access = concept.getAccess();
         boolean ruled = access != null
                 && (hasText(access.getRead()) || hasText(access.getWrite()) || hasText(access.getDelete()));
-        return ruled && (context.hasRole("USER")
-                || model.getRoles().stream().anyMatch(role -> context.hasRole(role.name())));
+        return ruled && (hasRole.test("USER")
+                || model.getRoles().stream().anyMatch(role -> hasRole.test(role.name())));
     }
 
     private static boolean hasText(String value) {

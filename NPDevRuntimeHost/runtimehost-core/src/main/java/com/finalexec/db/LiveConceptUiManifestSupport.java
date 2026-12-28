@@ -16,6 +16,8 @@ import com.npdev.dsl.v1.compiled.FieldWidgetDefaults;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 import com.npdev.dsl.v1.settings.NpdevSettings;
 
+import org.springframework.stereotype.Component;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,9 +32,15 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * REG-244 Phase 4D: appends a manifest node for a brand-new, live-provisioned concept to the
- * already-on-disk {@code generated-ui-manifest.json}, so the generic business UI can render its
+ * REG-244 Phase 4D: adds a manifest node for a brand-new, live-provisioned concept to the served
+ * {@code generated-ui-manifest.json}, so the generic business UI can render its
  * list/create/display/update/delete screens with no regenerate/rebuild/restart.
+ *
+ * <p><b>The file itself is never written.</b> It is one of the signed generated files
+ * ({@code StrictExecutionValidator} hashes the whole tree at start-up), so rewriting it made the app
+ * refuse to start again; and a restart boots the old model, which knows nothing of the addition.
+ * The additions are kept in memory and merged into the file's content each time it is served
+ * ({@link #served}).
  *
  * <p>Deliberately a MIRROR of (not a shared call with, and not a full port of) {@code
  * BusinessUiEmitter.manifestJson}'s per-concept node loop -- that class lives in {@code
@@ -42,8 +50,7 @@ import java.util.function.Function;
  * pack {@code extensionFieldOrigins}, neither of which has a live equivalent anywhere in
  * RuntimeHost today -- doing so would silently drop cascade overrides/extension attribution for
  * every concept already in the manifest, not just the new one. So this class only ever builds and
- * appends ONE node per newly-provisioned concept, leaving every existing node byte-for-byte
- * untouched.
+ * appends ONE node per newly-provisioned concept, leaving every existing node untouched.
  *
  * <p>Only ever called with concept names that already appear in {@link
  * NewConceptSchemaProvisioner.Result#provisioned()} -- i.e. concepts that genuinely have a live
@@ -67,44 +74,114 @@ import java.util.function.Function;
  * declared {@code picker}/{@code referenceSemantics} on the live field) is real future work, not
  * silently claimed here.
  */
+@Component
 public final class LiveConceptUiManifestSupport {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
             .enable(SerializationFeature.INDENT_OUTPUT);
     private static final int MAX_SCHEMA_NESTING_DEPTH = 5;
 
-    private LiveConceptUiManifestSupport() {
-    }
+    private final Set<String> liveConcepts = new LinkedHashSet<>();
+    private final Set<LiveFieldDiff.AddedField> liveFields = new LinkedHashSet<>();
+    private CompiledModel model;
 
-    /** {@code failed} maps a concept name to why its manifest node was not written -- an
-     *  unreadable manifest file, a concept not found in {@code newModel}, or an I/O failure on
-     *  write. A concept already present in the manifest (a repeated reload) counts as {@code
-     *  refreshed}, not failed -- same idempotency posture as {@link NewConceptSchemaProvisioner}'s
-     *  own {@code IF NOT EXISTS} DDL: the postcondition ("this concept has a manifest node")
-     *  already holds, so calling it a failure would be misleading. */
+    /** {@code failed} maps a concept name to why it got no manifest node -- an unreadable manifest
+     *  file, or a concept not found in {@code newModel}. A concept already served (a repeated
+     *  reload) counts as {@code refreshed}, not failed -- same idempotency posture as {@link
+     *  NewConceptSchemaProvisioner}'s own {@code IF NOT EXISTS} DDL: the postcondition ("this
+     *  concept has a manifest node") already holds, so calling it a failure would be misleading. */
     public record Result(List<String> refreshed, Map<String, String> failed) {
     }
 
-    @SuppressWarnings("unchecked")
-    public static Result refresh(Path manifestFile, CompiledModel newModel, List<String> provisionedConceptNames) {
-        List<String> refreshed = new ArrayList<>();
-        Map<String, String> failed = new LinkedHashMap<>();
+    /** The model the app now runs: later additions, labels and widgets are built from it. */
+    public synchronized void modelReloaded(CompiledModel newModel) {
+        this.model = newModel;
+    }
+
+    public synchronized Result refresh(Path manifestFile, CompiledModel newModel, List<String> provisionedConceptNames) {
         if (provisionedConceptNames == null || provisionedConceptNames.isEmpty()) {
             return new Result(List.of(), Map.of());
         }
-
+        modelReloaded(newModel);
         Map<String, Object> root;
         try {
-            root = OBJECT_MAPPER.readValue(manifestFile.toFile(), new TypeReference<LinkedHashMap<String, Object>>() {
-            });
+            root = servedRoot(Files.readAllBytes(manifestFile));
         } catch (IOException failure) {
             String reason = "could not read existing manifest at " + manifestFile + ": " + failure.getMessage();
+            Map<String, String> failed = new LinkedHashMap<>();
             for (String name : provisionedConceptNames) {
                 failed.put(name, reason);
             }
             return new Result(List.of(), Map.copyOf(failed));
         }
+        Result result = mergeConcepts(root, newModel, provisionedConceptNames);
+        liveConcepts.addAll(result.refreshed());
+        return result;
+    }
 
+    /**
+     * LIVE-1: adds the manifest field node (and, when it shows by default, the list column) for
+     * each NEW field a reload added to a concept that ALREADY has a manifest node -- the existing-
+     * concept twin of {@link #refresh}. Same additive-only discipline: every existing field node and
+     * every other part of the node stays untouched (a full rebuild would drop the
+     * widget-cascade/extension attribution a live process cannot recompute, see the class javadoc),
+     * and a field already present counts as refreshed (a repeated reload is a no-op, not a failure).
+     * {@code failed} maps {@code Concept.field} to why it was not added (no manifest node for the
+     * concept, concept/field missing from the model, unreadable manifest).
+     */
+    public synchronized Result refreshFields(Path manifestFile, CompiledModel newModel, List<LiveFieldDiff.AddedField> added) {
+        if (added == null || added.isEmpty()) {
+            return new Result(List.of(), Map.of());
+        }
+        modelReloaded(newModel);
+        Map<String, Object> root;
+        try {
+            root = servedRoot(Files.readAllBytes(manifestFile));
+        } catch (IOException failure) {
+            String reason = "could not read existing manifest at " + manifestFile + ": " + failure.getMessage();
+            Map<String, String> failed = new LinkedHashMap<>();
+            for (LiveFieldDiff.AddedField field : added) {
+                failed.put(field.label(), reason);
+            }
+            return new Result(List.of(), Map.copyOf(failed));
+        }
+        Result result = mergeFields(root, newModel, added);
+        for (LiveFieldDiff.AddedField field : added) {
+            if (result.refreshed().contains(field.label())) {
+                liveFields.add(field);
+            }
+        }
+        return result;
+    }
+
+    /** The manifest file's bytes with what live reloads added; the same array when they added nothing
+     *  or the file cannot be read as a manifest. */
+    public synchronized byte[] served(byte[] onDisk) {
+        if (liveConcepts.isEmpty() && liveFields.isEmpty()) {
+            return onDisk;
+        }
+        try {
+            return OBJECT_MAPPER.writeValueAsBytes(servedRoot(onDisk));
+        } catch (IOException unreadable) {
+            return onDisk;
+        }
+    }
+
+    private Map<String, Object> servedRoot(byte[] onDisk) throws IOException {
+        Map<String, Object> root = OBJECT_MAPPER.readValue(onDisk, new TypeReference<LinkedHashMap<String, Object>>() {
+        });
+        mergeConcepts(root, model, List.copyOf(liveConcepts));
+        mergeFields(root, model, List.copyOf(liveFields));
+        return root;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Result mergeConcepts(Map<String, Object> root, CompiledModel newModel, List<String> names) {
+        List<String> refreshed = new ArrayList<>();
+        Map<String, String> failed = new LinkedHashMap<>();
+        if (names.isEmpty()) {
+            return new Result(List.of(), Map.of());
+        }
         Object conceptsRaw = root.get("concepts");
         List<Map<String, Object>> concepts = conceptsRaw instanceof List
                 ? (List<Map<String, Object>>) (List<?>) conceptsRaw
@@ -127,8 +204,7 @@ public final class LiveConceptUiManifestSupport {
         Object defaultGuidePageRaw = root.get("defaultGuidePage");
         String defaultGuidePage = defaultGuidePageRaw == null ? "" : String.valueOf(defaultGuidePageRaw);
         List<CompiledContext> contexts = newModel.getContexts();
-        List<String> newlyBuilt = new ArrayList<>();
-        for (String name : provisionedConceptNames) {
+        for (String name : names) {
             if (existingConceptNames.contains(name)) {
                 refreshed.add(name);
                 continue;
@@ -139,61 +215,22 @@ public final class LiveConceptUiManifestSupport {
                 continue;
             }
             concepts.add(conceptNode(concept, newModel, contexts, defaultGuidePage));
-            newlyBuilt.add(name);
+            refreshed.add(name);
         }
-
-        if (!newlyBuilt.isEmpty()) {
-            try {
-                Files.createDirectories(manifestFile.getParent());
-                Files.writeString(manifestFile, OBJECT_MAPPER.writeValueAsString(root) + System.lineSeparator());
-                refreshed.addAll(newlyBuilt);
-            } catch (IOException failure) {
-                // A write failure here is a single, whole-file problem, not per-concept -- every
-                // concept this call would have newly added is reported as failed, never as a
-                // partial, unwritten success.
-                String reason = "could not write manifest at " + manifestFile + ": " + failure.getMessage();
-                for (String name : newlyBuilt) {
-                    failed.put(name, reason);
-                }
-            }
-        }
-
         return new Result(List.copyOf(refreshed), Map.copyOf(failed));
     }
 
-    /**
-     * LIVE-1: appends the manifest field node (and, when it shows by default, the list column) for
-     * each NEW field a reload added to a concept that ALREADY has a manifest node -- the existing-
-     * concept twin of {@link #refresh}. Same additive-only discipline: every existing field node and
-     * every other part of the node stays byte-for-byte untouched (a full rebuild would drop the
-     * widget-cascade/extension attribution a live process cannot recompute, see the class javadoc),
-     * and a field already present counts as refreshed (a repeated reload is a no-op, not a failure).
-     * {@code failed} maps {@code Concept.field} to why it was not written (no manifest node for the
-     * concept, concept/field missing from the model, unreadable or unwritable manifest).
-     */
     @SuppressWarnings("unchecked")
-    public static Result refreshFields(Path manifestFile, CompiledModel newModel, List<LiveFieldDiff.AddedField> added) {
+    private static Result mergeFields(Map<String, Object> root, CompiledModel newModel, List<LiveFieldDiff.AddedField> added) {
         List<String> refreshed = new ArrayList<>();
         Map<String, String> failed = new LinkedHashMap<>();
-        if (added == null || added.isEmpty()) {
+        if (added.isEmpty()) {
             return new Result(List.of(), Map.of());
-        }
-        Map<String, Object> root;
-        try {
-            root = OBJECT_MAPPER.readValue(manifestFile.toFile(), new TypeReference<LinkedHashMap<String, Object>>() {
-            });
-        } catch (IOException failure) {
-            String reason = "could not read existing manifest at " + manifestFile + ": " + failure.getMessage();
-            for (LiveFieldDiff.AddedField field : added) {
-                failed.put(field.label(), reason);
-            }
-            return new Result(List.of(), Map.copyOf(failed));
         }
         Object conceptsRaw = root.get("concepts");
         List<Map<String, Object>> nodes = conceptsRaw instanceof List
                 ? (List<Map<String, Object>>) (List<?>) conceptsRaw : new ArrayList<>();
         List<CompiledContext> contexts = newModel.getContexts();
-        List<String> newlyBuilt = new ArrayList<>();
         for (LiveFieldDiff.AddedField addedField : added) {
             Map<String, Object> node = null;
             for (Map<String, Object> candidate : nodes) {
@@ -250,18 +287,7 @@ public final class LiveConceptUiManifestSupport {
                 }
                 list.put("columns", columns);
             }
-            newlyBuilt.add(addedField.label());
-        }
-        if (!newlyBuilt.isEmpty()) {
-            try {
-                Files.writeString(manifestFile, OBJECT_MAPPER.writeValueAsString(root) + System.lineSeparator());
-                refreshed.addAll(newlyBuilt);
-            } catch (IOException failure) {
-                String reason = "could not write manifest at " + manifestFile + ": " + failure.getMessage();
-                for (String label : newlyBuilt) {
-                    failed.put(label, reason);
-                }
-            }
+            refreshed.add(addedField.label());
         }
         return new Result(List.copyOf(refreshed), Map.copyOf(failed));
     }

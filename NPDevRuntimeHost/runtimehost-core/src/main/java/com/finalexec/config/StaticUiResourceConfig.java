@@ -1,17 +1,23 @@
 package com.finalexec.config;
 
+import com.finalexec.db.LiveConceptUiManifestSupport;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.resource.ResourceTransformerChain;
+import org.springframework.web.servlet.resource.TransformedResource;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -53,6 +59,9 @@ import java.util.List;
  * only to a resource it FOUND: an interceptor would also stamp {@code max-age} on the 404 of an unmapped {@code /api/..}
  * request, and a browser would then keep serving that 404. {@code cache-seconds=0} (the {@code dev} profile, where the
  * Manager's hot-swap and Studio preview rewrite files under the app) makes everything {@code no-cache}.
+ *
+ * <p>The one exception to "serve the file": {@code generated-ui-manifest.json} is served with what live model reloads
+ * added ({@link LiveConceptUiManifestSupport}), which is never written into the signed file.
  */
 @Configuration
 public class StaticUiResourceConfig implements WebMvcConfigurer {
@@ -83,13 +92,22 @@ public class StaticUiResourceConfig implements WebMvcConfigurer {
 
     private final String staticUiPath;
     private final int cacheSeconds;
+    private final LiveConceptUiManifestSupport liveManifest;
 
+    @Autowired
     public StaticUiResourceConfig(
             @Value("${npdev.static-ui.path:" + STATIC_UI_PATH_DEFAULT + "}") String staticUiPath,
-            @Value("${npdev.static-ui.cache-seconds:" + CACHE_SECONDS_DEFAULT + "}") int cacheSeconds
+            @Value("${npdev.static-ui.cache-seconds:" + CACHE_SECONDS_DEFAULT + "}") int cacheSeconds,
+            LiveConceptUiManifestSupport liveManifest
     ) {
         this.staticUiPath = staticUiPath;
         this.cacheSeconds = Math.max(0, cacheSeconds);
+        this.liveManifest = liveManifest;
+    }
+
+    /** With no live additions to serve. */
+    StaticUiResourceConfig(String staticUiPath, int cacheSeconds) {
+        this(staticUiPath, cacheSeconds, new LiveConceptUiManifestSupport());
     }
 
     @Override
@@ -105,7 +123,9 @@ public class StaticUiResourceConfig implements WebMvcConfigurer {
         registry.addResourceHandler(revalidatePatterns())
                 .addResourceLocations(resolved)
                 .setCacheControl(CacheControl.noCache())
-                .setEtagGenerator(StaticUiResourceConfig::etag);
+                .setEtagGenerator(StaticUiResourceConfig::etag)
+                .resourceChain(false)
+                .addTransformer(this::withLiveAdditions);
         registry.addResourceHandler("/**")
                 .addResourceLocations(resolved)
                 .setCacheControl(cacheSeconds == 0 ? CacheControl.noCache() : CacheControl.maxAge(Duration.ofSeconds(cacheSeconds)))
@@ -124,9 +144,25 @@ public class StaticUiResourceConfig implements WebMvcConfigurer {
         return patterns.toArray(new String[0]);
     }
 
+    private Resource withLiveAdditions(HttpServletRequest request, Resource resource, ResourceTransformerChain chain)
+            throws IOException {
+        Resource found = chain.transform(request, resource);
+        if (!request.getRequestURI().endsWith("/npdev-business-ui/generated-ui-manifest.json")) {
+            return found;
+        }
+        byte[] onDisk = found.getContentAsByteArray();
+        byte[] served = liveManifest.served(onDisk);
+        return served == onDisk ? found : new TransformedResource(found, served);
+    }
+
     private static String etag(Resource resource) {
         try {
             // Weak on purpose: Tomcat does not compress a response that carries a strong ETag.
+            if (resource instanceof TransformedResource merged) {
+                // The file's time does not change when only the live additions do.
+                return "W/\"m" + Integer.toHexString(Arrays.hashCode(merged.getByteArray())) + "-"
+                        + Long.toHexString(merged.contentLength()) + "\"";
+            }
             return "W/\"" + Long.toHexString(resource.lastModified()) + "-" + Long.toHexString(resource.contentLength()) + "\"";
         } catch (IOException unreadable) {
             return null; // no ETag; Last-Modified (when known) still answers conditional requests

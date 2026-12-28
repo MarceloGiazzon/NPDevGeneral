@@ -103,10 +103,18 @@ public class InvitationController {
         this.expiryHours = expiryHours > 0 ? expiryHours : 168;
     }
 
+    /**
+     * {@code roles} and {@code roleName} are not fields of this request: they are read only so that a caller who sends
+     * one is told, instead of the invitation silently being for the ordinary role.
+     */
     public record InviteRequest(
             String email, String username, String displayName, List<String> roleNames,
-            String primaryLinkId, String secondaryLinkId
+            String primaryLinkId, String secondaryLinkId, Object roles, Object roleName
     ) {
+        public InviteRequest(String email, String username, String displayName, List<String> roleNames,
+                             String primaryLinkId, String secondaryLinkId) {
+            this(email, username, displayName, roleNames, primaryLinkId, secondaryLinkId, null, null);
+        }
     }
 
     /**
@@ -134,6 +142,11 @@ public class InvitationController {
 
     public ResponseEntity<Map<String, Object>> invite(InviteRequest request, HttpServletRequest httpRequest) {
         String tenantId = requireAdmin(httpRequest).tenantId();
+        if (request != null && (request.roles() != null || request.roleName() != null)) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "unknown_field", "field", request.roles() != null ? "roles" : "roleName",
+                    "expected", "roleNames"));
+        }
         String email = trimToNull(request == null ? null : request.email());
         if (email == null || !email.contains("@")) {
             return ResponseEntity.badRequest().body(Map.of("error", "invalid_email"));

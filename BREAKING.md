@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-28 - live-added concepts follow the roles; a misnamed role list is refused
+
+A concept added by `/model-reload` is answered by the live model's roles on every route, as the CRUD routes already did (other routes refused it). `/api/auth/invite` answers 400 `unknown_field` to `roles` and `roleName`, and `/api/app-users` invitations and role changes to `roleNames` and `roleName`; all were ignored before.
+
 ## 2026-12-26 - apps without sign-in use the home tenant
 
 With `auth.mode` `none`, records, flows and schedules that name no tenant use `npdev.tenant.default-id` (default `dev`), not `default`. Rows an older build stored under `default` are no longer listed; there is no migration.

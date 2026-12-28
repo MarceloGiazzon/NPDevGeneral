@@ -49,5 +49,13 @@ class OperationalRunbookStatusAppTest {
         String shText = Files.readString(sh);
         assertTrue(shText.startsWith("#!/bin/sh"), shText);
         assertTrue(shText.contains("/actuator/health") && shText.contains("exit 1"), shText);
+        // On Windows "python3" can be the Microsoft Store placeholder, which fails: no script may call it directly.
+        try (var files = Files.list(opsRoot)) {
+            for (Path script : files.filter(file -> file.toString().endsWith(".sh")).toList()) {
+                String text = Files.readString(script);
+                assertTrue(!text.contains("python3 -c") && !text.contains("command -v python3"), script.toString());
+                assertTrue(!text.contains("\"$NPDEV_PY\"") || text.contains("NPDEV_PY=python\n"), script.toString());
+            }
+        }
     }
 }

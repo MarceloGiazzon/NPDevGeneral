@@ -37,6 +37,11 @@ class AnonymiseScreenTest {
     private static final String UI = "src/main/resources/static/npdev-business-ui/";
 
     private static CompiledModel model() throws Exception {
+        return model("");
+    }
+
+    /** {@code more}: further top-level members of the model, starting with a comma. */
+    private static CompiledModel model(String more) throws Exception {
         Path source = Files.createTempDirectory("npdev-anonymise-model-");
         Path pack = Path.of("..", "..", "NPDevContract", "packs", "identity", "pack.json").toAbsolutePath().normalize();
         Files.createDirectories(source.resolve("packs/identity"));
@@ -60,9 +65,9 @@ class AnonymiseScreenTest {
                         { "name": "id", "type": "uuid", "id": true, "required": true },
                         { "name": "patientId", "type": "reference", "reference": { "target": "Patient" } },
                         { "name": "amount", "type": "int" } ] }
-                  ]
+                  ]%s
                 }
-                """);
+                """.formatted(more));
         return new ModelCompiler().compile(
                 new JsonModelParser().parse(new ModelSourceResolver().resolve(source.resolve("model.json"))));
     }
@@ -100,6 +105,40 @@ class AnonymiseScreenTest {
         String users = Files.readString(out.resolve("src/main/resources/static/users.html"));
         assertTrue(users.contains("data-anonymise-concept=\"identity::User\""), "the Users screen offers it too");
         assertTrue(users.contains("<script src=\"/npdev-business-ui/privacy.js\"></script>"));
+    }
+
+    @Test
+    @DisplayName("the experience screens offer it too: on the detail screen of such a kind, and only there")
+    void theExperienceDetailScreenOffersItWhereTheRecordViewDoes() throws Exception {
+        Path out = experienceClient("""
+                , "experiences": [ { "name": "desk", "for": ["USER"], "home": "patient" } ],
+                  "screens": [
+                    { "name": "patient", "kind": "detail", "concept": "Patient", "fields": ["fullName"] },
+                    { "name": "invoice", "kind": "detail", "concept": "Invoice", "fields": ["amount"] },
+                    { "name": "patients", "kind": "list", "concept": "Patient", "columns": ["fullName"] } ]
+                """);
+        JsonNode screens = new ObjectMapper()
+                .readTree(Files.readString(out.resolve("src/main/resources/npdev/experiences.json"))).path("screens");
+        assertEquals("Patient", screens.path(0).path("anonymiseConcept").asText(), screens.toString());
+        assertFalse(screens.path(1).has("anonymiseConcept"), "nothing in an invoice is about its own person");
+        assertFalse(screens.path(2).has("anonymiseConcept"), "a list is not the record view");
+        String index = Files.readString(out.resolve("src/main/resources/static/x/index.html"));
+        assertTrue(index.contains("<script src=\"/npdev-business-ui/privacy.js\"></script>"), index);
+        assertTrue(Files.readString(out.resolve("src/main/resources/static/x/strings.js"))
+                .contains("privacy.action.open"), "its words, in the reader's language");
+
+        Path without = experienceClient("""
+                , "experiences": [ { "name": "desk", "for": ["USER"], "home": "invoice" } ],
+                  "screens": [ { "name": "invoice", "kind": "detail", "concept": "Invoice", "fields": ["amount"] } ]
+                """);
+        assertFalse(Files.readString(without.resolve("src/main/resources/static/x/index.html")).contains("privacy.js"));
+        assertFalse(Files.readString(without.resolve("src/main/resources/static/x/strings.js")).contains("privacy."));
+    }
+
+    private static Path experienceClient(String more) throws Exception {
+        Path out = Files.createTempDirectory("npdev-anonymise-x-");
+        new ExperienceEmitter(TEMPLATES, new GeneratedSourceWriter(out, new RegenerationPolicy())).emit(model(more));
+        return out;
     }
 
     @Test

@@ -73,6 +73,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -262,6 +263,29 @@ class AppUsersControllerTest {
         refused(400, "role_required", controller().changeRoles(
                 worker.toString(), new AppUsersController.RolesRequest(null), as("admin-one")));
 
+        assertEquals(List.of("USER"), rolesOf(worker));
+    }
+
+    /** {@code roleNames} is what /api/auth/* calls the list: here it is refused, never read as "no roles". */
+    @Test
+    void aRoleListUnderTheOtherRoutesNameIsRefused() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        for (String field : List.of("roleNames", "roleName")) {
+            AppUsersController.InvitationRequest invitationRequest = json.readValue(
+                    "{\"email\":\"someone@example.test\",\"" + field + "\":[\"ADMIN\"]}",
+                    AppUsersController.InvitationRequest.class);
+            AppUsersController.RolesRequest rolesRequest = json.readValue(
+                    "{\"" + field + "\":[\"manager\"]}", AppUsersController.RolesRequest.class);
+
+            for (ResponseEntity<Map<String, Object>> response : List.of(
+                    controller().invite(invitationRequest, as("admin-one")),
+                    controller().changeRoles(worker.toString(), rolesRequest, as("admin-one")))) {
+                refused(400, "unknown_field", response);
+                assertEquals(field, response.getBody().get("field"));
+                assertEquals("roles", response.getBody().get("expected"));
+            }
+        }
+        verifyNoInteractions(invitation);
         assertEquals(List.of("USER"), rolesOf(worker));
     }
 

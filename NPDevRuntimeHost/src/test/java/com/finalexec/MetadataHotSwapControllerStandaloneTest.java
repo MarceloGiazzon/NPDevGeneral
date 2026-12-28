@@ -2,6 +2,7 @@ package com.finalexec;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.api.MetadataHotSwapController;
+import com.finalexec.db.LiveConceptUiManifestSupport;
 import com.finalexec.npdev.service.RuntimeMetadataService;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
@@ -42,6 +43,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class MetadataHotSwapControllerStandaloneTest {
 
+    private final LiveConceptUiManifestSupport liveUiManifest = new LiveConceptUiManifestSupport();
+
     @TempDir
     Path appExternalRoot;
 
@@ -71,7 +74,7 @@ class MetadataHotSwapControllerStandaloneTest {
 
         MetadataHotSwapController controller = new MetadataHotSwapController(
                 runtimeMetadataService, runtimeContextService, new com.finalexec.config.ModelHolder(), false,
-                dataSourceProvider(null), false, staticUiPath());
+                dataSourceProvider(null), false, staticUiPath(), liveUiManifest);
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 
@@ -160,7 +163,7 @@ class MetadataHotSwapControllerStandaloneTest {
     void modelReloadStillRequiresSuperUserEvenWhenFlagIsEnabled() throws Exception {
         MetadataHotSwapController enabledController = new MetadataHotSwapController(
                 runtimeMetadataService, runtimeContextService, new com.finalexec.config.ModelHolder(), true,
-                dataSourceProvider(null), false, staticUiPath());
+                dataSourceProvider(null), false, staticUiPath(), liveUiManifest);
         MockMvc enabledMockMvc = MockMvcBuilders.standaloneSetup(enabledController).build();
         when(executionContext.hasRole("SUPERUSER")).thenReturn(false);
 
@@ -178,7 +181,7 @@ class MetadataHotSwapControllerStandaloneTest {
                 new com.finalexec.config.ModelHolder(compiledModel(minimalModelJson()));
         MetadataHotSwapController enabledController = new MetadataHotSwapController(
                 runtimeMetadataService, runtimeContextService, modelHolder, true,
-                dataSourceProvider(null), false, staticUiPath());
+                dataSourceProvider(null), false, staticUiPath(), liveUiManifest);
         MockMvc enabledMockMvc = MockMvcBuilders.standaloneSetup(enabledController).build();
         when(executionContext.hasRole("SUPERUSER")).thenReturn(true);
 
@@ -217,7 +220,7 @@ class MetadataHotSwapControllerStandaloneTest {
                 new com.finalexec.config.ModelHolder(compiledModel(twoConcepts));
         MetadataHotSwapController enabledController = new MetadataHotSwapController(
                 runtimeMetadataService, runtimeContextService, modelHolder, true,
-                dataSourceProvider(null), false, staticUiPath());
+                dataSourceProvider(null), false, staticUiPath(), liveUiManifest);
         MockMvc enabledMockMvc = MockMvcBuilders.standaloneSetup(enabledController).build();
         when(executionContext.hasRole("SUPERUSER")).thenReturn(true);
 
@@ -256,7 +259,7 @@ class MetadataHotSwapControllerStandaloneTest {
                 new com.finalexec.config.ModelHolder(compiledModel(minimalModelJson()));
         MetadataHotSwapController enabledController = new MetadataHotSwapController(
                 runtimeMetadataService, runtimeContextService, modelHolder, true,
-                dataSourceProvider(h2DataSource(url)), true, staticUiPath());
+                dataSourceProvider(h2DataSource(url)), true, staticUiPath(), liveUiManifest);
         MockMvc enabledMockMvc = MockMvcBuilders.standaloneSetup(enabledController).build();
         when(executionContext.hasRole("SUPERUSER")).thenReturn(true);
 
@@ -283,8 +286,11 @@ class MetadataHotSwapControllerStandaloneTest {
             org.junit.jupiter.api.Assertions.assertTrue(columns.contains("label"), "columns were " + columns);
         }
 
-        // The existing "Thing" node must be untouched, and the new "Widget" node must be well formed.
-        java.util.Map<?, ?> manifest = new ObjectMapper().readValue(manifestFile.toFile(), java.util.Map.class);
+        // The signed file on disk is not written; what is served has the untouched "Thing" node and a well-formed
+        // "Widget" node.
+        org.junit.jupiter.api.Assertions.assertFalse(Files.readString(manifestFile).contains("Widget"));
+        java.util.Map<?, ?> manifest = new ObjectMapper()
+                .readValue(liveUiManifest.served(Files.readAllBytes(manifestFile)), java.util.Map.class);
         java.util.List<?> concepts = (java.util.List<?>) manifest.get("concepts");
         org.junit.jupiter.api.Assertions.assertEquals(2, concepts.size(), "expected Thing (untouched) + Widget (new): " + concepts);
         java.util.Map<?, ?> widgetNode = concepts.stream()
@@ -311,7 +317,7 @@ class MetadataHotSwapControllerStandaloneTest {
     private MockMvc liveFieldMockMvc(com.finalexec.config.ModelHolder holder, DataSource dataSource) {
         MetadataHotSwapController controller = new MetadataHotSwapController(
                 runtimeMetadataService, runtimeContextService, holder, true,
-                dataSourceProvider(dataSource), true, staticUiPath());
+                dataSourceProvider(dataSource), true, staticUiPath(), liveUiManifest);
         when(executionContext.hasRole("SUPERUSER")).thenReturn(true);
         return MockMvcBuilders.standaloneSetup(controller).build();
     }
@@ -355,7 +361,8 @@ class MetadataHotSwapControllerStandaloneTest {
             }
             org.junit.jupiter.api.Assertions.assertTrue(columns.contains("nickname"), "columns were " + columns);
         }
-        java.util.Map<?, ?> manifest = new ObjectMapper().readValue(manifestFile.toFile(), java.util.Map.class);
+        java.util.Map<?, ?> manifest = new ObjectMapper()
+                .readValue(liveUiManifest.served(Files.readAllBytes(manifestFile)), java.util.Map.class);
         java.util.Map<?, ?> thing = (java.util.Map<?, ?>) ((java.util.List<?>) manifest.get("concepts")).get(0);
         org.junit.jupiter.api.Assertions.assertEquals(2, ((java.util.List<?>) thing.get("fields")).size());
         org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("id", "nickname"),

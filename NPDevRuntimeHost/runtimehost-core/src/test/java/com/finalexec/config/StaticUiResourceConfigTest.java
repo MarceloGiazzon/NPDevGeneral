@@ -1,5 +1,8 @@
 package com.finalexec.config;
 
+import com.finalexec.db.LiveConceptUiManifestSupport;
+import com.npdev.dsl.v1.compiler.ModelCompiler;
+import com.npdev.dsl.v1.parser.JsonModelParser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,6 +40,7 @@ class StaticUiResourceConfigTest {
     Path staticRoot;
 
     private AnnotationConfigWebApplicationContext context;
+    private final LiveConceptUiManifestSupport live = new LiveConceptUiManifestSupport();
 
     @Configuration
     @EnableWebMvc
@@ -43,10 +48,11 @@ class StaticUiResourceConfigTest {
         // Handed over before each context is built; the tests of this class run one at a time.
         static volatile String root;
         static volatile int seconds;
+        static volatile LiveConceptUiManifestSupport live;
 
         @Bean
         StaticUiResourceConfig staticUiResourceConfig() {
-            return new StaticUiResourceConfig(root, seconds);
+            return new StaticUiResourceConfig(root, seconds, live);
         }
     }
 
@@ -81,6 +87,7 @@ class StaticUiResourceConfigTest {
     private MockMvc mvc(int cacheSeconds) {
         Mvc.root = staticRoot.toString();
         Mvc.seconds = cacheSeconds;
+        Mvc.live = live;
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
         context.register(Mvc.class);
@@ -122,6 +129,28 @@ class StaticUiResourceConfigTest {
             assertEquals("no-cache", cacheControl(result), path);
             assertNotNull(result.getResponse().getHeader("ETag"), path);
         }
+    }
+
+    @Test
+    void theUiManifestIsServedWithWhatALiveReloadAddedAndTheFileIsLeftAlone() throws Exception {
+        MockMvc mvc = mvc(300);
+        String path = "/npdev-business-ui/generated-ui-manifest.json";
+        MvcResult before = mvc.perform(get(path)).andExpect(status().isOk()).andReturn();
+        assertEquals("{}", before.getResponse().getContentAsString());
+
+        Path model = staticRoot.resolve("model.json");
+        Files.writeString(model, "{\"dslVersion\":\"3.0.0\",\"namespace\":\"live.ui\",\"version\":\"1.0\",\"concepts\":["
+                + "{\"name\":\"Widget\",\"fields\":[{\"name\":\"id\",\"type\":\"uuid\",\"id\":true,\"required\":true}]}]}");
+        live.refresh(staticRoot.resolve("npdev-business-ui/generated-ui-manifest.json"),
+                new ModelCompiler().compile(new JsonModelParser().parse(model)), List.of("Widget"));
+
+        MvcResult after = mvc.perform(get(path).header("If-None-Match", before.getResponse().getHeader("ETag")))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(after.getResponse().getContentAsString().contains("Widget"), after.getResponse().getContentAsString());
+        assertEquals("no-cache", cacheControl(after));
+        mvc.perform(get(path).header("If-None-Match", after.getResponse().getHeader("ETag")))
+                .andExpect(status().isNotModified());
+        assertEquals("{}", Files.readString(staticRoot.resolve("npdev-business-ui/generated-ui-manifest.json")));
     }
 
     @Test

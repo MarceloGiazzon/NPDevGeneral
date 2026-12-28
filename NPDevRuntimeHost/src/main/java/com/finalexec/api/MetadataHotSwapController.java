@@ -123,13 +123,13 @@ import java.util.Map;
  * <p><b>Live UI manifest refresh</b> (REG-244 Phase 4D, same property as provisioning above --
  * gating "DDL/CRUD/manifest" together was the owner-approved design from REG-244's own safety
  * spike): immediately after a successful provisioning pass, every concept named in {@code
- * conceptsProvisioned} (never a concept whose table failed) gets a manifest node appended to the
- * on-disk {@code generated-ui-manifest.json} via {@link LiveConceptUiManifestSupport#refresh} --
- * additive-only, same as the DDL step: every EXISTING concept's node is left byte-for-byte
- * untouched (that class's own javadoc explains why a full manifest rebuild is unsafe without a live
- * {@code SettingResolver}). {@code StaticUiResourceConfig} already serves this file from an
- * external, non-jar-baked, non-cache-busted directory, so the rewritten file is picked up on the
- * very next request with zero serving-side change. Named in the response as {@code
+ * conceptsProvisioned} (never a concept whose table failed) gets a manifest node added to the
+ * served {@code generated-ui-manifest.json} via {@link LiveConceptUiManifestSupport#refresh} --
+ * additive-only, same as the DDL step: every EXISTING concept's node is left untouched (that
+ * class's own javadoc explains why a full manifest rebuild is unsafe without a live
+ * {@code SettingResolver}). The file on disk is signed and is not written: {@code
+ * StaticUiResourceConfig} merges the additions into it on each request, and a restart (which boots
+ * the old model) serves the old screens. Named in the response as {@code
  * uiManifestConceptsRefreshed}/{@code uiManifestRefreshFailed}, same "never hide a limit behind a
  * bare boolean" convention as {@code conceptsProvisioned} above.
  *
@@ -158,6 +158,7 @@ public class MetadataHotSwapController {
     private final ObjectProvider<DataSource> dataSourceProvider;
     private final boolean newConceptProvisioningEnabled;
     private final Path uiManifestFile;
+    private final LiveConceptUiManifestSupport liveUiManifest;
 
     public MetadataHotSwapController(
             RuntimeMetadataService runtimeMetadataService,
@@ -169,7 +170,8 @@ public class MetadataHotSwapController {
             // Same default literal StaticUiResourceConfig.STATIC_UI_PATH_DEFAULT uses -- duplicated,
             // not shared, per the same "two independent consumers of one convention, no shared
             // constant to hang it on" precedent build.gradle's resolveNpdevRuntimeLibsDir documents.
-            @Value("${npdev.static-ui.path:npdev-generated/src/main/resources/static}") String staticUiPath
+            @Value("${npdev.static-ui.path:npdev-generated/src/main/resources/static}") String staticUiPath,
+            LiveConceptUiManifestSupport liveUiManifest
     ) {
         this.runtimeMetadataService = runtimeMetadataService;
         this.runtimeContextService = runtimeContextService;
@@ -179,6 +181,7 @@ public class MetadataHotSwapController {
         this.newConceptProvisioningEnabled = newConceptProvisioningEnabled;
         this.uiManifestFile = Paths.get(staticUiPath).toAbsolutePath().normalize()
                 .resolve("npdev-business-ui").resolve("generated-ui-manifest.json");
+        this.liveUiManifest = liveUiManifest;
     }
 
     /**
@@ -379,6 +382,7 @@ public class MetadataHotSwapController {
             response.put("conceptsProvisioned", conceptsProvisioned);
             response.put("conceptsProvisioningFailed", conceptsProvisioningFailed);
 
+            liveUiManifest.modelReloaded(newModel);
             // REG-244 Phase 4D: only a concept that actually got a table (conceptsProvisioned, not
             // merely newModel.getConcepts()) is ever offered a UI manifest node -- a concept whose
             // DDL failed must never get a screen whose first list/create call would just 500.
@@ -386,7 +390,7 @@ public class MetadataHotSwapController {
             Map<String, String> uiManifestRefreshFailed = Map.of();
             if (newConceptProvisioningEnabled && !conceptsProvisioned.isEmpty()) {
                 LiveConceptUiManifestSupport.Result manifestResult =
-                        LiveConceptUiManifestSupport.refresh(uiManifestFile, newModel, conceptsProvisioned);
+                        liveUiManifest.refresh(uiManifestFile, newModel, conceptsProvisioned);
                 uiManifestConceptsRefreshed = manifestResult.refreshed();
                 uiManifestRefreshFailed = manifestResult.failed();
             }
@@ -394,7 +398,7 @@ public class MetadataHotSwapController {
             Map<String, String> uiManifestFieldsFailed = Map.of();
             if (newConceptProvisioningEnabled && !preflight.addedFields().isEmpty()) {
                 LiveConceptUiManifestSupport.Result fieldResult =
-                        LiveConceptUiManifestSupport.refreshFields(uiManifestFile, newModel, preflight.addedFields());
+                        liveUiManifest.refreshFields(uiManifestFile, newModel, preflight.addedFields());
                 uiManifestFieldsRefreshed = fieldResult.refreshed();
                 uiManifestFieldsFailed = fieldResult.failed();
             }

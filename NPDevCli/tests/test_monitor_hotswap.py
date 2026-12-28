@@ -24,6 +24,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import dev_loop
 import npdev_cli
 import npdev_monitor
 
@@ -482,7 +483,8 @@ class HotswapUiManifestPatchIntegration(unittest.TestCase):
                  "label": "Warehouse (RUN-24 proof)"},
             ]})
 
-            with running(app), mock.patch("urllib.request.urlopen", ok_urlopen()):
+            with running(app), mock.patch("urllib.request.urlopen", ok_urlopen()), \
+                    mock.patch.object(dev_loop, "_resign_generated", return_value="") as resign:
                 buffer = io.StringIO()
                 with redirect_stdout(buffer):
                     code = npdev_cli._run_monitor_hotswap(cli_args(app, source_root, json=True))
@@ -490,6 +492,8 @@ class HotswapUiManifestPatchIntegration(unittest.TestCase):
             self.assertEqual(code, 0)
             result = json.loads(buffer.getvalue())
             self.assertTrue(result["uiManifestPatch"]["patched"])
+            # The patched file is one the app hashes at start-up: signed again, or the app could not be started.
+            self.assertEqual(Path(resign.call_args.args[0]).resolve(), final_app_root.resolve())
             self.assertEqual(result["uiManifestPatch"]["fieldsChanged"],
                               ["WidgetShipmentEvent.warehouseId"])
             written = json.loads(manifest_path.read_text(encoding="utf-8"))

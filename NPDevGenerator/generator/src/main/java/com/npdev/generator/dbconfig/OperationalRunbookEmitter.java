@@ -541,9 +541,15 @@ function Test-NpdevServerReachable {
      */
     private static final String PLAN_JSON_HELPER_SH = """
 
+# The Python these scripts run. On Windows "python3" is often the Microsoft Store placeholder: it exists, only prints
+# a hint and fails, so fall back to "python".
+NPDEV_PY=python3
+"$NPDEV_PY" -c 'import json' >/dev/null 2>&1 || NPDEV_PY=python
+
 npdev_plan_get() {
-  python3 -c '
+  "$NPDEV_PY" -c '
 import json, sys
+sys.stdout.reconfigure(newline="\\n")  # Windows Python would end a line with CR LF, and "read" keeps the CR
 path, key = sys.argv[1], sys.argv[2]
 default = sys.argv[3] if len(sys.argv) > 3 else ""
 with open(path, encoding="utf-8") as f:
@@ -562,8 +568,9 @@ else:
 }
 
 npdev_plan_exec_args() {
-  python3 -c '
+  "$NPDEV_PY" -c '
 import json, sys
+sys.stdout.reconfigure(newline="\\n")
 path, key = sys.argv[1], sys.argv[2]
 with open(path, encoding="utf-8") as f:
     plan = json.load(f)
@@ -588,8 +595,9 @@ for item in (cur if isinstance(cur, list) else []):
 }
 
 npdev_plan_exec_env() {
-  python3 -c '
+  "$NPDEV_PY" -c '
 import json, sys
+sys.stdout.reconfigure(newline="\\n")
 path, key = sys.argv[1], sys.argv[2]
 with open(path, encoding="utf-8") as f:
     plan = json.load(f)
@@ -2593,7 +2601,7 @@ if [ "$STOPPED" = 0 ]; then
 fi
 if [ "$STOPPED" = 0 ]; then
   PLAN_PATH="$SCRIPT_DIR/resolved-db-plan.json"
-  if [ -f "$PLAN_PATH" ] && command -v python3 >/dev/null 2>&1 && command -v nc >/dev/null 2>&1; then
+  if [ -f "$PLAN_PATH" ] && "$NPDEV_PY" -c 'import json' >/dev/null 2>&1 && command -v nc >/dev/null 2>&1; then
     PORT=$(npdev_plan_get "$PLAN_PATH" serverPort 8080)
     if nc -z 127.0.0.1 "$PORT" 2>/dev/null; then
       echo "Port $PORT is held by a process that is not this app; left running." >&2
@@ -3088,7 +3096,7 @@ npdev_sign_in() {
     user=$(sed -n 's/^username=//p' "$source" | tr -d '\\r')
     pass=$(sed -n 's/^password=//p' "$source" | tr -d '\\r')
   fi
-  login_code=$(NPDEV_U="$user" NPDEV_P="$pass" python3 -c 'import json, os; print(json.dumps({"username": os.environ["NPDEV_U"], "password": os.environ["NPDEV_P"]}))' \\
+  login_code=$(NPDEV_U="$user" NPDEV_P="$pass" "$NPDEV_PY" -c 'import json, os; print(json.dumps({"username": os.environ["NPDEV_U"], "password": os.environ["NPDEV_P"]}))' \\
     | curl -s -o "$WORK_DIR/login.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary @- "$BASE_URL/api/auth/login" 2>/dev/null || echo 000)
   if [ "$login_code" = "401" ]; then
     ERROR_MSG="Sign-in refused for the account in $source. If its password was changed, set NPDEV_APP_USERNAME and NPDEV_APP_PASSWORD."
@@ -3098,7 +3106,7 @@ npdev_sign_in() {
     ERROR_MSG="POST /api/auth/login returned HTTP $login_code"
     return 1
   fi
-  token=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("token", ""))' "$WORK_DIR/login.json")
+  token=$("$NPDEV_PY" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("token", ""))' "$WORK_DIR/login.json")
   if [ -z "$token" ]; then
     ERROR_MSG="That account needs a second sign-in step, which this test cannot do. Use another account."
     return 1
@@ -3118,11 +3126,11 @@ if [ "$SUMMARY_CODE" = "200" ]; then
   STORAGE_PASSED=true
   if [ "$HAS_USER_CONCEPT" = "true" ]; then
     EMAIL="smoke-$(date +%s)-$$@example.test"
-    BODY=$(python3 -c 'import json, sys, uuid; print(json.dumps({"id": str(uuid.uuid4()), "name": "Smoke User", "email": sys.argv[1], "active": True}))' "$EMAIL")
+    BODY=$("$NPDEV_PY" -c 'import json, sys, uuid; print(json.dumps({"id": str(uuid.uuid4()), "name": "Smoke User", "email": sys.argv[1], "active": True}))' "$EMAIL")
     CREATE_CODE=$(curl -s -o "$WORK_DIR/created.json" -w '%{http_code}' -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' -d "$BODY" "$BASE_URL/api/users" 2>/dev/null || echo 000)
     LIST_CODE=$(curl -s -o "$WORK_DIR/users.json" -w '%{http_code}' -H "$AUTH_HEADER" "$BASE_URL/api/users" 2>/dev/null || echo 000)
     if [ "$CREATE_CODE" = "200" ] || [ "$CREATE_CODE" = "201" ]; then
-      if [ "$LIST_CODE" = "200" ] && python3 -c '
+      if [ "$LIST_CODE" = "200" ] && "$NPDEV_PY" -c '
 import json, sys
 with open(sys.argv[2], encoding="utf-8") as f:
     users = json.load(f)
@@ -3145,7 +3153,7 @@ elif [ "$SUMMARY_CODE" != "not-signed-in" ]; then
   ERROR_MSG="GET /api/admin/storage/summary returned HTTP $SUMMARY_CODE"
 fi
 
-python3 -c '
+"$NPDEV_PY" -c '
 import json, sys
 app_id, engine, base_url, storage_passed, sample_passed, status, error_msg, sample_skipped, \\
     summary_path, created_path, report_path = sys.argv[1:12]
@@ -3461,7 +3469,7 @@ the paths are relative to it and stay correct wherever you copy the app to.
 `pwsh`, never `pwsh.exe` off Windows). Every step below also has a POSIX shell twin (lowercase,
 hyphenated file names) for a machine with no PowerShell at all -- 3b's two sides are not the same
 mechanism, see that section. D2 (Cold Clone Audit): the environment scripts' POSIX twins (steps 1,
-3a's stop-half, 6, 7) shell out to `python3` to read `resolved-db-plan.json` (`sh` has no JSON
+3a's stop-half, 6, 7) shell out to `python3` (or `python`) to read `resolved-db-plan.json` (`sh` has no JSON
 parser, and this app's whole toolbox is generated by a Python CLI already) -- one gap is named
 honestly rather than silently attempted: `create-environment.sh`'s externally-provisioned branch
 checks TCP reachability only, not the deeper JDBC verification `Create-Environment.ps1` does; run

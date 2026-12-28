@@ -1538,6 +1538,37 @@ await test("a stored file reads as its name, and the detail screen links to it",
   assert.deepEqual([link.textContent, link.attrs.href], ["leak.jpg", shown.href]);
 });
 
+await test("anonymise: the detail screen offers it to an administrator, for the record shown", async () => {
+  const opened = [];
+  const hadWindow = "window" in globalThis;
+  const earlier = globalThis.window;
+  globalThis.window = { NPDevPrivacy: { open: (options) => opened.push(options) } };
+  try {
+    const screen = { name: "p", kind: "detail", idField: "id", fields: ["name"], fieldMeta: META, actions: [], anonymiseConcept: "Patient" };
+    const row = { id: "p-1", name: "Ana" };
+    let reloaded = 0;
+    const gets = [];
+    const api = { headers: () => ({ Authorization: "Bearer t" }), get: async (url) => { gets.push(url); return { mode: "JWT" }; } };
+    const buttons = (user, over) => byTag(detailMod.rowView({ screen: { ...screen, ...over }, user, api, reload: () => { reloaded++; } }, row), "button")
+      .filter((b) => b.textContent === "Anonymise personal data");
+    assert.equal(buttons(USER).length, 0, "not an administrator");
+    assert.equal(buttons({ id: "a", roles: ["ADMIN"] }, { anonymiseConcept: undefined }).length, 0, "nothing personal here");
+    for (const role of ["ADMIN", "SUPERUSER"]) assert.equal(buttons({ id: "a", roles: [role] }).length, 1, role);
+
+    await buttons({ id: "a", roles: ["ADMIN"] })[0].click();
+    const [options] = opened;
+    assert.deepEqual([options.concept, options.id, options.name], ["Patient", "p-1", "Ana"]);
+    assert.deepEqual(options.headers(), { Authorization: "Bearer t" });
+    assert.equal(await options.authMode(), "jwt");
+    await options.manifest();
+    assert.deepEqual(gets, ["/api/auth/mode", "/npdev-business-ui/generated-ui-manifest.json"]);
+    options.onDone();
+    assert.equal(reloaded, 1, "the screen shows the new values");
+  } finally {
+    if (hadWindow) globalThis.window = earlier; else delete globalThis.window;
+  }
+});
+
 console.log(failures.length ? failures.join("\n") : "");
 console.log(failures.length ? "FAILED: " + failures.length + " of " + (passed + failures.length) : "experience client: " + passed + " tests passed");
 process.exit(failures.length ? 1 : 0);

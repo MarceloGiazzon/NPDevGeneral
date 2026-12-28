@@ -15,7 +15,30 @@ export function rowView(ctx, row) {
   const actions = renderActions(ctx, ctx.screen.actions, { scope: () => ({ row }) });
   // a `map` on the screen (status/detail): the row's own position, one marker (Leaflet loads only now)
   const map = ctx.screen.map && ctx.screen.map.lat ? rowMap(ctx, ctx.screen.map, [row]) : null;
-  return h("section", { class: "panel" }, map, list, actions);
+  return h("section", { class: "panel" }, map, list, actions, anonymiseAction(ctx, row));
+}
+
+// LGPD/GDPR: "Anonymise personal data", the same screen the back office uses (/npdev-business-ui/privacy.js). The server
+// lets only an ADMIN or SUPERUSER of the workspace run it (PrivacyController), so only they are offered it.
+function anonymiseAction(ctx, row) {
+  const concept = ctx.screen.anonymiseConcept;
+  const privacy = typeof window === "undefined" ? null : window.NPDevPrivacy;
+  const roles = (ctx.user && ctx.user.roles) || [];
+  const id = row[ctx.screen.idField];
+  if (!concept || !privacy || id == null || !(roles.includes("ADMIN") || roles.includes("SUPERUSER"))) return null;
+  // what the administrator calls the record: its first name-like value (the dialog shows the id when there is none)
+  const name = ["displayName", "name", "title", "fullName", "code"].concat(ctx.screen.fields || [])
+    .map((key) => row[key]).find((value) => typeof value === "string" && value.trim());
+  return h("div", { class: "actions" }, h("button", {
+    type: "button", class: "btn danger", text: NPDevI18n.t("privacy.action.open", "Anonymise personal data"),
+    onclick: () => privacy.open({
+      concept, id: String(id), name,
+      headers: () => ctx.api.headers(false),
+      manifest: () => ctx.api.get("/npdev-business-ui/generated-ui-manifest.json").catch(() => null),
+      authMode: () => ctx.api.get("/api/auth/mode").then((body) => String((body && body.mode) || "").toLowerCase()).catch(() => ""),
+      onDone: () => ctx.reload(),
+    }),
+  }));
 }
 
 export async function render(ctx, defaultPick) {

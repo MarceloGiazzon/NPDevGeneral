@@ -69,6 +69,11 @@ public final class RuntimeAuthPropertiesEmitter {
         StringBuilder sb = new StringBuilder();
         sb.append("# Generated from the resolved NPDev auth.mode setting.\n");
         sb.append("# Loaded via spring.config.import in the RuntimeHost profiles.\n");
+        String role = superUserRole == null ? "" : superUserRole.trim();
+        // ADMIN is the runtime's own default. Every mode: a concept added after generation is judged by this role.
+        if (!role.isEmpty() && !"ADMIN".equals(role)) {
+            sb.append("npdev.security.super-user-role=").append(escaped(role)).append("\n");
+        }
         if ("none".equalsIgnoreCase(mode)) {
             sb.append("npdev.auth.enabled=false\n");
             return sb.toString();
@@ -89,11 +94,6 @@ public final class RuntimeAuthPropertiesEmitter {
             sb.append("npdev.auth.login.credential-table=").append(credential.table).append("\n");
             sb.append("npdev.auth.login.credential-user-id-column=").append(credential.userIdColumn).append("\n");
             sb.append("npdev.auth.login.credential-password-column=").append(credential.passwordColumn).append("\n");
-            String role = superUserRole == null ? "" : superUserRole.trim();
-            // ADMIN is the runtime's own default
-            if (!role.isEmpty() && !"ADMIN".equals(role)) {
-                sb.append("npdev.security.super-user-role=").append(escaped(role)).append("\n");
-            }
         }
         return sb.toString();
     }

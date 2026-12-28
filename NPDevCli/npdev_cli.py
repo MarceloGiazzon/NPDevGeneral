@@ -15084,6 +15084,11 @@ def _metadata_hotswap_apply(
         result["message"] = f"metadata hot swap applied, generation {result['metadataGeneration']}"
         # RUN-24 gap 2: the REST call above only refreshed RuntimeMetadataService's own catalogs.
         result["uiManifestPatch"] = _patch_generated_ui_manifest(app_root, metadata_source_root)
+        if result["uiManifestPatch"].get("patched"):
+            import dev_loop  # here, not at the top: dev_loop takes this module as its `cli`
+            unsigned = dev_loop._resign_generated(app_root, sys.modules[__name__])
+            if unsigned:
+                result["uiManifestPatch"]["unsigned"] = unsigned
     else:
         result["code"] = payload.get("code") or "UNKNOWN"
         result["message"] = payload.get("message")

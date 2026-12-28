@@ -124,15 +124,18 @@ public final class ExperienceEmitter extends AbstractEmitter {
             writeIcons(experience, colors[0]);
         }
         ArrayNode screens = root.putArray("screens");
+        boolean anonymise = false;
         for (JsonNode screen : clientScreens(model)) {
-            screens.add(resolveScreen(model, screen));
+            ObjectNode resolved = resolveScreen(model, screen);
+            anonymise |= resolved.has("anonymiseConcept");
+            screens.add(resolved);
         }
         try {
             writer.writeRelative(OUTPUT, MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n");
         } catch (IOException e) {
             throw new IllegalStateException("Failed serialising " + OUTPUT, e);
         }
-        copyClientFiles(model, webPush);
+        copyClientFiles(model, webPush, anonymise);
     }
 
     // ------------------------------------------------------------------ resolution
@@ -166,6 +169,12 @@ public final class ExperienceEmitter extends AbstractEmitter {
         }
         // The key a row is fetched by (dataUrl + "/" + row[idField]); "id" unless the concept names another id field.
         screen.put("idField", idFieldName(fieldSource));
+        // LGPD/GDPR: the detail screen offers "Anonymise personal data" (to an administrator) where the back office's
+        // record view does. Key present only when so.
+        if ("detail".equals(text(screen, "kind")) && fieldSource != null
+                && BusinessUiEmitter.isAnonymisable(fieldSource, model.getConcepts())) {
+            screen.put("anonymiseConcept", fieldSource.getName());
+        }
         ObjectNode fieldMeta = screen.putObject("fieldMeta");
         if (fieldSource != null) {
             addMeta(fieldMeta, model, fieldSource, screen.get("columns"));
@@ -453,12 +462,13 @@ public final class ExperienceEmitter extends AbstractEmitter {
      * applied, plus the app's default language) to {@code NPDevI18n.use}. A static file, so the client needs no extra
      * request and no sign-in to read it. ASCII only (non-ASCII characters are written as JSON unicode escapes).
      */
-    private void writeClientStrings(CompiledModel model, boolean webPush) {
+    private void writeClientStrings(CompiledModel model, boolean webPush, boolean anonymise) {
         ObjectNode catalogue = MAPPER.createObjectNode();
-        catalogue.set("strings", MAPPER.valueToTree(onlyExperienceIds(UiStrings.appStrings(model), webPush)));
+        catalogue.set("strings",
+                MAPPER.valueToTree(onlyExperienceIds(UiStrings.appStrings(model), webPush, anonymise)));
         ObjectNode byLocale = catalogue.putObject("stringsByLocale");
-        UiStrings.byLocale(model).forEach(
-                (language, strings) -> byLocale.set(language, MAPPER.valueToTree(onlyExperienceIds(strings, webPush))));
+        UiStrings.byLocale(model).forEach((language, strings) ->
+                byLocale.set(language, MAPPER.valueToTree(onlyExperienceIds(strings, webPush, anonymise))));
         catalogue.put("defaultLanguage", UiStrings.appLanguage(model));
         String json = UiStrings.json(catalogue);
         StringBuilder ascii = new StringBuilder(json.length() + 64);
@@ -473,28 +483,28 @@ public final class ExperienceEmitter extends AbstractEmitter {
         writer.writeRelative(STATIC_PREFIX + "strings.js", "NPDevI18n.use(" + ascii + ");\n");
     }
 
-    private static Map<String, String> onlyExperienceIds(Map<String, String> all, boolean webPush) {
+    private static Map<String, String> onlyExperienceIds(Map<String, String> all, boolean webPush, boolean anonymise) {
         Map<String, String> out = new LinkedHashMap<>();
         all.forEach((id, text) -> {
-            if (id.startsWith("experience.") || (webPush && id.startsWith("shell.push."))) {
+            if (id.startsWith("experience.") || (webPush && id.startsWith("shell.push."))
+                    || (anonymise && id.startsWith("privacy."))) {
                 out.put(id, text);
             }
         });
         return out;
     }
 
-    /** The push script goes in here, not into a client file: it loads only in an app that turned web push on. */
-    private static byte[] withPushScript(byte[] indexHtml) {
+    /** A platform script goes in here, not into a client file: it loads only in an app that uses it. */
+    private static byte[] withScript(byte[] indexHtml, String tag) {
         String html = new String(indexHtml, StandardCharsets.UTF_8);
         int end = html.lastIndexOf("</body>");
         if (end < 0) {
             throw new IllegalStateException("The experience client's index.html has no </body>");
         }
-        return (html.substring(0, end) + "<script src=\"/npdev-push.js\" defer></script>\n" + html.substring(end))
-                .getBytes(StandardCharsets.UTF_8);
+        return (html.substring(0, end) + tag + "\n" + html.substring(end)).getBytes(StandardCharsets.UTF_8);
     }
 
-    private void copyClientFiles(CompiledModel model, boolean webPush) {
+    private void copyClientFiles(CompiledModel model, boolean webPush, boolean anonymise) {
         String manifest = readClasspath(clientBase + CLIENT_MANIFEST);
         if (manifest == null) {
             return;
@@ -521,10 +531,17 @@ public final class ExperienceEmitter extends AbstractEmitter {
                 throw new IllegalStateException("Experience client manifest lists '" + relative
                         + "' but " + clientBase + relative + " is not on the classpath");
             }
-            writer.writeRelativeBytes(STATIC_PREFIX + relative,
-                    webPush && relative.equals("index.html") ? withPushScript(bytes) : bytes);
+            if (relative.equals("index.html")) {
+                if (webPush) {
+                    bytes = withScript(bytes, "<script src=\"/npdev-push.js\" defer></script>");
+                }
+                if (anonymise) {
+                    bytes = withScript(bytes, "<script src=\"/npdev-business-ui/privacy.js\"></script>");
+                }
+            }
+            writer.writeRelativeBytes(STATIC_PREFIX + relative, bytes);
         }
-        writeClientStrings(model, webPush);
+        writeClientStrings(model, webPush, anonymise);
     }
 
     private static String readClasspath(String path) {

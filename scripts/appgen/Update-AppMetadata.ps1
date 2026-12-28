@@ -220,6 +220,9 @@ if (Test-Path -LiteralPath $cliScript) {
         $hotswapApplied = $true
         Write-Host "HOT SWAP APPLIED (generation $($hotswapResult.metadataGeneration)) -- no restart needed." -ForegroundColor Green
         foreach ($cat in $hotswapResult.catalogsUpdated) { Write-Host "  updated: $cat" }
+        if ($hotswapResult.uiManifestPatch -and $hotswapResult.uiManifestPatch.unsigned) {
+            Write-Host "  WARNING: the patched screen file could not be signed again ($($hotswapResult.uiManifestPatch.unsigned)); rebuild before starting the app again." -ForegroundColor Yellow
+        }
     } elseif ($hotswapResult -and $hotswapResult.code) {
         Write-Host "Hot swap not applied ($($hotswapResult.code)): $($hotswapResult.message)" -ForegroundColor Yellow
         Write-Host "Falling back to restart." -ForegroundColor Yellow

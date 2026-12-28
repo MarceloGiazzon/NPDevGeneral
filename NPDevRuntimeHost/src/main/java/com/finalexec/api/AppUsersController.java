@@ -100,10 +100,21 @@ public class AppUsersController {
         this.authMode = authMode;
     }
 
-    public record RolesRequest(List<String> roles) {
+    /**
+     * {@code roleNames} and {@code roleName} are what {@code /api/auth/*} calls the same list; they are read only so that
+     * a caller who sends one here is told, instead of the roles silently being none.
+     */
+    public record RolesRequest(List<String> roles, Object roleNames, Object roleName) {
+        public RolesRequest(List<String> roles) {
+            this(roles, null, null);
+        }
     }
 
-    public record InvitationRequest(String email, String displayName, List<String> roles) {
+    public record InvitationRequest(
+            String email, String displayName, List<String> roles, Object roleNames, Object roleName) {
+        public InvitationRequest(String email, String displayName, List<String> roles) {
+            this(email, displayName, roles, null, null);
+        }
     }
 
     @GetMapping
@@ -151,6 +162,12 @@ public class AppUsersController {
     public ResponseEntity<Map<String, Object>> invite(
             @RequestBody InvitationRequest request, HttpServletRequest httpRequest) {
         Session session = session(httpRequest);
+        if (request != null) {
+            ResponseEntity<Map<String, Object>> misnamed = misnamedRoles(request.roleNames(), request.roleName());
+            if (misnamed != null) {
+                return misnamed;
+            }
+        }
         String email = request == null || request.email() == null ? "" : request.email().trim();
         List<String> requested = request == null ? null : request.roles();
         List<String> roles;
@@ -217,6 +234,12 @@ public class AppUsersController {
     @PutMapping("/{userId}/roles")
     public ResponseEntity<Map<String, Object>> changeRoles(
             @PathVariable String userId, @RequestBody RolesRequest request, HttpServletRequest httpRequest) {
+        if (request != null) {
+            ResponseEntity<Map<String, Object>> misnamed = misnamedRoles(request.roleNames(), request.roleName());
+            if (misnamed != null) {
+                return misnamed;
+            }
+        }
         return change(httpRequest, userId, "roles", (connection, session, me, target, outcome) -> {
             outcome.detail.put("requested", String.valueOf(request == null ? null : request.roles()));
             List<String> wanted = assignable(request == null ? null : request.roles());
@@ -467,5 +490,15 @@ public class AppUsersController {
 
     private static ResponseEntity<Map<String, Object>> error(HttpStatus status, String code) {
         return ResponseEntity.status(status).body(Map.of("error", code));
+    }
+
+    /** 400 for a role list sent under the name {@code /api/auth/*} uses; {@code null} when neither name was sent. */
+    private static ResponseEntity<Map<String, Object>> misnamedRoles(Object roleNames, Object roleName) {
+        if (roleNames == null && roleName == null) {
+            return null;
+        }
+        return ResponseEntity.badRequest().body(Map.of(
+                "error", "unknown_field", "field", roleNames != null ? "roleNames" : "roleName",
+                "expected", "roles"));
     }
 }

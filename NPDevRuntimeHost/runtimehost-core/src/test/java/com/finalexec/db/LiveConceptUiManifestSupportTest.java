@@ -18,15 +18,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * REG-244 Phase 4D: {@link LiveConceptUiManifestSupport} appends a manifest node for a brand-new,
- * already-provisioned concept to an on-disk {@code generated-ui-manifest.json} -- additive only,
- * idempotent, every failure named rather than dropped or thrown. No Spring/DB needed, unlike the
+ * REG-244 Phase 4D: {@link LiveConceptUiManifestSupport} adds a manifest node for a brand-new,
+ * already-provisioned concept to the served {@code generated-ui-manifest.json} -- additive only,
+ * idempotent, every failure named rather than dropped or thrown, and the signed file never written. No Spring/DB needed, unlike the
  * sibling 4B/4C tests, since this class only ever touches a CompiledModel and a JSON file.
  */
 class LiveConceptUiManifestSupportTest {
 
     @TempDir
     Path tempDir;
+
+    private final LiveConceptUiManifestSupport support = new LiveConceptUiManifestSupport();
 
     private static CompiledModel compile(String json) throws Exception {
         Path modelPath = Files.createTempFile("npdev-ui-manifest-support-", ".json");
@@ -46,9 +48,10 @@ class LiveConceptUiManifestSupportTest {
               "concepts": [ { "conceptName": "Thing", "route": "/things" } ] }
             """;
 
+    /** What the app serves: the file plus what was added live. */
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> readManifest(Path file) throws Exception {
-        return new ObjectMapper().readValue(file.toFile(), Map.class);
+    private Map<String, Object> readManifest(Path file) throws Exception {
+        return new ObjectMapper().readValue(support.served(Files.readAllBytes(file)), Map.class);
     }
 
     @Test
@@ -67,7 +70,7 @@ class LiveConceptUiManifestSupportTest {
                 """);
 
         LiveConceptUiManifestSupport.Result result =
-                LiveConceptUiManifestSupport.refresh(manifestFile, newModel, List.of("Widget"));
+                support.refresh(manifestFile, newModel, List.of("Widget"));
 
         assertEquals(List.of("Widget"), result.refreshed());
         assertTrue(result.failed().isEmpty(), "expected no failures, got " + result.failed());
@@ -77,8 +80,9 @@ class LiveConceptUiManifestSupportTest {
         assertEquals(2, concepts.size(), "expected Thing (untouched) + Widget (new): " + concepts);
 
         Map<String, Object> thing = concepts.get(0);
-        assertEquals("/things", thing.get("route"), "existing node must be byte-for-byte untouched");
+        assertEquals("/things", thing.get("route"), "existing node must be untouched");
         assertEquals(2, thing.size(), "existing node must gain no new keys");
+        assertEquals(EXISTING_MANIFEST, Files.readString(manifestFile), "the signed file must not be written");
 
         Map<String, Object> widget = concepts.stream().filter(c -> "Widget".equals(c.get("conceptName"))).findFirst().orElseThrow();
         assertEquals("/widgets", widget.get("route"));
@@ -105,9 +109,9 @@ class LiveConceptUiManifestSupportTest {
                 """);
 
         LiveConceptUiManifestSupport.Result first =
-                LiveConceptUiManifestSupport.refresh(manifestFile, newModel, List.of("Widget"));
+                support.refresh(manifestFile, newModel, List.of("Widget"));
         LiveConceptUiManifestSupport.Result second =
-                LiveConceptUiManifestSupport.refresh(manifestFile, newModel, List.of("Widget"));
+                support.refresh(manifestFile, newModel, List.of("Widget"));
 
         assertEquals(List.of("Widget"), first.refreshed());
         // Same idempotency posture as NewConceptSchemaProvisioner's own IF NOT EXISTS DDL: the
@@ -130,7 +134,7 @@ class LiveConceptUiManifestSupportTest {
                 """);
 
         LiveConceptUiManifestSupport.Result result =
-                LiveConceptUiManifestSupport.refresh(manifestFile, newModel, List.of("Widget"));
+                support.refresh(manifestFile, newModel, List.of("Widget"));
 
         assertTrue(result.refreshed().isEmpty());
         assertTrue(result.failed().containsKey("Widget"));
@@ -147,7 +151,7 @@ class LiveConceptUiManifestSupportTest {
                 """);
 
         LiveConceptUiManifestSupport.Result result =
-                LiveConceptUiManifestSupport.refresh(manifestFile, newModel, List.of("Ghost"));
+                support.refresh(manifestFile, newModel, List.of("Ghost"));
 
         assertTrue(result.refreshed().isEmpty());
         assertTrue(result.failed().get("Ghost").contains("not found"), "" + result.failed());
@@ -168,7 +172,7 @@ class LiveConceptUiManifestSupportTest {
                 """);
 
         LiveConceptUiManifestSupport.Result result =
-                LiveConceptUiManifestSupport.refresh(manifestFile, newModel, List.of("Order"));
+                support.refresh(manifestFile, newModel, List.of("Order"));
 
         assertTrue(result.failed().isEmpty(), "" + result.failed());
         Map<String, Object> manifest = readManifest(manifestFile);
@@ -202,7 +206,7 @@ class LiveConceptUiManifestSupportTest {
                 """);
 
         LiveConceptUiManifestSupport.Result result =
-                LiveConceptUiManifestSupport.refresh(manifestFile, newModel, List.of("Person"));
+                support.refresh(manifestFile, newModel, List.of("Person"));
 
         assertTrue(result.failed().isEmpty(), "" + result.failed());
         List<Map<String, Object>> concepts = (List<Map<String, Object>>) (List<?>) readManifest(manifestFile).get("concepts");
@@ -222,12 +226,38 @@ class LiveConceptUiManifestSupportTest {
                 """);
 
         LiveConceptUiManifestSupport.Result result =
-                LiveConceptUiManifestSupport.refresh(manifestFile, newModel, List.of());
+                support.refresh(manifestFile, newModel, List.of());
 
         assertTrue(result.refreshed().isEmpty());
         assertTrue(result.failed().isEmpty());
         Map<String, Object> manifest = readManifest(manifestFile);
         assertEquals(1, ((List<?>) manifest.get("concepts")).size(), "manifest must be unchanged");
+    }
+
+    @Test
+    void aLaterChangeOfTheFileIsServedWithTheLiveAdditionsAndTheNewModelsLabels() throws Exception {
+        Path manifestFile = writeManifest(EXISTING_MANIFEST);
+        String model = """
+                { "namespace": "reg244.phase4d", "dslVersion": "3.0.0", "version": "1.0", "concepts": [
+                  { "name": "Thing", "fields": [ { "name": "id", "type": "uuid", "id": true, "required": true } ] },
+                  { "name": "Widget", "ui": { "label": "%s" },
+                    "fields": [ { "name": "id", "type": "uuid", "id": true, "required": true } ] }
+                ] }
+                """;
+        support.refresh(manifestFile, compile(model.formatted("Widget")), List.of("Widget"));
+        // `npdev monitor hotswap` patches the file on disk; a later reload changes the live concept's label.
+        Files.writeString(manifestFile, EXISTING_MANIFEST.replace("/things", "/patched"));
+        support.modelReloaded(compile(model.formatted("Gadget")));
+
+        List<Map<String, Object>> concepts = (List<Map<String, Object>>) (List<?>) readManifest(manifestFile).get("concepts");
+        assertEquals("/patched", concepts.get(0).get("route"));
+        assertEquals("Gadget", concepts.get(1).get("displayName"));
+    }
+
+    @Test
+    void nothingAddedMeansTheFileAsItIs() throws Exception {
+        byte[] onDisk = EXISTING_MANIFEST.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(onDisk == support.served(onDisk));
     }
 
     // ---- LIVE-1: a new field on a concept that already has a manifest node -----------------------
@@ -257,7 +287,7 @@ class LiveConceptUiManifestSupportTest {
         List<LiveFieldDiff.AddedField> added = List.of(
                 new LiveFieldDiff.AddedField("Thing", "nickname", "things", "nickname", "VARCHAR(255)"));
 
-        LiveConceptUiManifestSupport.Result first = LiveConceptUiManifestSupport.refreshFields(manifestFile, model, added);
+        LiveConceptUiManifestSupport.Result first = support.refreshFields(manifestFile, model, added);
         assertEquals(List.of("Thing.nickname"), first.refreshed());
         assertTrue(first.failed().isEmpty(), String.valueOf(first.failed()));
 
@@ -269,8 +299,9 @@ class LiveConceptUiManifestSupportTest {
         assertEquals("Nick", fields.get(1).get("label"));
         assertEquals(List.of("id", "nickname"), ((Map<String, Object>) thing.get("list")).get("columns"));
         assertEquals(20, ((Map<String, Object>) thing.get("list")).get("pageSize"), "other list keys untouched");
+        assertEquals(MANIFEST_WITH_THING_FIELDS, Files.readString(manifestFile), "the signed file must not be written");
 
-        LiveConceptUiManifestSupport.Result second = LiveConceptUiManifestSupport.refreshFields(manifestFile, model, added);
+        LiveConceptUiManifestSupport.Result second = support.refreshFields(manifestFile, model, added);
         assertEquals(List.of("Thing.nickname"), second.refreshed());
         Map<String, Object> again = ((List<Map<String, Object>>) (List<?>) readManifest(manifestFile).get("concepts")).get(0);
         assertEquals(2, ((List<?>) again.get("fields")).size(), "a repeated reload must not duplicate the node");
@@ -281,7 +312,7 @@ class LiveConceptUiManifestSupportTest {
         Path manifestFile = writeManifest(EXISTING_MANIFEST);
         CompiledModel model = compile(THING_WITH_NICKNAME);
 
-        LiveConceptUiManifestSupport.Result result = LiveConceptUiManifestSupport.refreshFields(manifestFile, model,
+        LiveConceptUiManifestSupport.Result result = support.refreshFields(manifestFile, model,
                 List.of(new LiveFieldDiff.AddedField("Ghost", "x", "ghosts", "x", "VARCHAR(255)")));
 
         assertTrue(result.refreshed().isEmpty());

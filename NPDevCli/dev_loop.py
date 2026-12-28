@@ -626,10 +626,10 @@ class PreviousBuild:
 _SIGNER = "com.npdev.adapters.runtime.validation.GeneratedFolderSignatureMain"
 
 
-def _resign_generated(options: DevOptions, cli) -> str:
-    """A live apply rewrites files under `npdev-generated/`, which the app hashes at start-up: unsigned, the
+def _resign_generated(app_root: Path, cli) -> str:
+    """A live apply can rewrite files under `npdev-generated/`, which the app hashes at start-up: unsigned, the
     next start (a restore, `_ops/Start-App.ps1`) refuses them. `""` when signed or there is nothing to sign."""
-    generated = options.output / "npdev-generated"
+    generated = app_root / "npdev-generated"
     if not generated.is_dir():
         return ""
     jars = sorted(cli._jars_dir_in_use().glob("runtime-validation*.jar"))
@@ -916,7 +916,7 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
         out.classification(swapped, swap_detail)
         if swapped:
             out.result("ok")
-            unsigned = _resign_generated(options, cli)
+            unsigned = _resign_generated(options.output, cli)
             if unsigned:
                 out.note(unsigned)
             _save_baseline(options, cli)

@@ -81,6 +81,15 @@ class RuntimeAuthPropertiesEmitterTest {
         }
     }
 
+    /** The runtime judges a concept added after generation by this role, whatever the app's sign-in is. */
+    @Test
+    void theAppsOwnSuperUserRoleReachesTheRuntimeWithoutSignInToo() {
+        for (String mode : List.of("apiKey", "none")) {
+            String properties = RuntimeAuthPropertiesEmitter.properties(mode, null, "OWNER");
+            assertTrue(properties.contains("npdev.security.super-user-role=OWNER\n"), properties);
+        }
+    }
+
     @Test
     void jwtWorksWhateverAliasTheAppGivesTheIdentityPack() {
         // the concept key carries the app's local alias; the pack's real id is on the origin

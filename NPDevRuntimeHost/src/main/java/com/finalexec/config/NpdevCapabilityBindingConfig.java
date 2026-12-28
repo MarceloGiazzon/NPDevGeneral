@@ -49,8 +49,8 @@ import com.npdev.kernel.ports.RuntimeInvariantEngineFactory;
 import com.npdev.kernel.ports.SchemaValidator;
 import com.npdev.kernel.procedures.ProcedureExecutor;
 import com.npdev.kernel.security.PermissionGrant;
-import com.npdev.kernel.security.StaticPermissionEvaluator;
 import com.finalexec.ai.ExternalAiPromptRunner;
+import com.finalexec.db.LiveConceptPermissionEvaluator;
 import com.finalexec.filestore.FileStoreCapabilityHandler;
 import com.finalexec.npdev.service.ProcedureRunner;
 import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
@@ -344,9 +344,13 @@ public class NpdevCapabilityBindingConfig {
         return GeneratedPermissionManifestLoader.load(objectMapper);
     }
 
+    /** The generated grants, and the same rule over the live model for a concept added after generation. */
     @Bean
-    public PermissionEvaluator permissionEvaluator(List<PermissionGrant> permissionGrants) {
-        return new StaticPermissionEvaluator(permissionGrants);
+    public PermissionEvaluator permissionEvaluator(
+            List<PermissionGrant> permissionGrants,
+            ModelHolder modelHolder,
+            @Value("${npdev.security.super-user-role:ADMIN}") String superUserRole) {
+        return new LiveConceptPermissionEvaluator(permissionGrants, modelHolder::get, superUserRole);
     }
 
     /**

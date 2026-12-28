@@ -1,5 +1,6 @@
 package com.finalexec.auth;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.config.ModelHolder;
 import com.npdev.adapters.audit.inproc.InProcAuditLogStore;
 import com.npdev.adapters.mail.inproc.InProcMailCapabilityAdapter;
@@ -199,6 +200,24 @@ class InvitationControllerTest {
 
         authenticateAs("USER");
         assertThrows(ResponseStatusException.class, () -> controller(true).assignableRoles(null));
+    }
+
+    /** A caller who names the list {@code roles} is told, not invited someone as the ordinary role instead. */
+    @Test
+    void aRoleListUnderAnotherNameIsRefusedAndNobodyIsInvited() throws Exception {
+        for (String field : List.of("roles", "roleName")) {
+            InvitationController.InviteRequest request = new ObjectMapper().readValue(
+                    "{\"email\":\"wrong@example.test\",\"" + field + "\":[\"ADMIN\"]}",
+                    InvitationController.InviteRequest.class);
+
+            ResponseEntity<Map<String, Object>> response = controller(true).invite(request, null);
+
+            assertEquals(400, response.getStatusCode().value());
+            assertEquals(Map.of("error", "unknown_field", "field", field, "expected", "roleNames"),
+                    response.getBody());
+        }
+        assertTrue(mailAdapter.deliveries().isEmpty());
+        assertEquals(List.of(), rolesOf("wrong@example.test"));
     }
 
     @Test
