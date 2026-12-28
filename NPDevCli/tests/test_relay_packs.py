@@ -195,11 +195,12 @@ LOCALIZED_CHILD = ('import sys; sys.stdout.buffer.write(b\'{"status":"failed","e
 
 
 def gradle_that_prints_localized_bytes():
-    real_run = subprocess.run
+    """Replaces the runner of Gradle tasks: the real runner (and so the real decoding), with another child."""
+    real_run = npdev_cli._run_captured_tree
 
-    def run(args, **kwargs):
-        return real_run([sys.executable, "-c", LOCALIZED_CHILD], **kwargs)
-    return run
+    def run(command, *, cwd, timeout, env=None):
+        return real_run([sys.executable, "-c", LOCALIZED_CHILD], cwd=None, timeout=timeout)
+    return mock.patch.object(npdev_cli, "_run_captured_tree", side_effect=run)
 
 
 class ChildOutputDecodingTests(unittest.TestCase):
@@ -211,7 +212,7 @@ class ChildOutputDecodingTests(unittest.TestCase):
         self.model_path.write_text(json.dumps(self.model), encoding="utf-8")
 
     def test_a_failure_report_in_the_ansi_page_is_still_read_as_a_failure(self):
-        with mock.patch.object(subprocess, "run", side_effect=gradle_that_prints_localized_bytes()):
+        with gradle_that_prints_localized_bytes():
             code, report, raw = npdev_cli._run_pack_gradle_task_raw("packUpdate", self.model_path)
         self.assertEqual(code, 2, "an unreadable stream used to come back as exit code 0 (success)")
         self.assertEqual(report.get("status"), "failed")
@@ -219,7 +220,7 @@ class ChildOutputDecodingTests(unittest.TestCase):
         self.assertIn("pack.json", raw, "the raw stream is kept whole, whatever its encoding")
 
     def test_the_answer_is_told_which_pack_it_forgot_and_not_that_the_download_failed(self):
-        with mock.patch.object(subprocess, "run", side_effect=gradle_that_prints_localized_bytes()):
+        with gradle_that_prints_localized_bytes():
             with self.assertRaises(files_mod.PackError) as raised:
                 files_mod.resolve_packs(self.model_path, self.model)
         message = str(raised.exception)
