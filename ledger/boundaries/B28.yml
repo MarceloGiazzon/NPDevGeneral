@@ -266,6 +266,8 @@ codeLinkedNote: >-
   reference/JSON additions are REFUSED by the preflight (`RELOAD_UNSUPPORTED_FIELD_CHANGES`) and stay
   on the rebuild path. Named residue, not hidden: the typed per-concept `/api/<route>` controllers
   still bind baked DTOs and do not see the field until a rebuild; only the generic
-  `/api/concepts/<table>` endpoints (what the business UI uses) are live.
+  `/api/concepts/<table>` endpoints (what the business UI uses) are live. A reload is not saved: after a
+  restart the app loads the generated model again, so what was added live (screens and routes) is gone until
+  it is regenerated; its data stays in the database.
 ref: "docs/ACCEPTED_BOUNDARIES.md#B28"
 classification: LIFTED

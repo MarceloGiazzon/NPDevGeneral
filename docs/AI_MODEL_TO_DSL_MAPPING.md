@@ -19,7 +19,7 @@ Only `schemaVersion: "ai-model.v1"` is accepted. The normalizer rejects any othe
 | `app` | mapped | Official namespace/config naming metadata. |
 | `enums` | mapped | Named enum declarations. |
 | `entities` | mapped | `concepts`, concept fields, invariants, tenant id fields, and created events. |
-| `flows` | mapped | Official `flows` with persistence/event steps. |
+| `flows` | mapped | Official `flows` whose write step is `createConcept` or `updateConcept` (by `operation`), plus event steps. |
 | `panels` | mapped | Official `panels` and panel sidecar contract. |
 | `procedures` | mapped | Official `procedures` and procedure sidecar contract. |
 | `workflows` | mapped | Concept lifecycle metadata and workflow sidecar contract. |

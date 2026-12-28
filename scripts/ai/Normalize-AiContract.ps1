@@ -134,6 +134,11 @@ function Assert-AiContractSupported {
             }
         }
     }
+    foreach ($flow in @($Model.flows | Where-Object { $null -ne $_ })) {
+        if ([string]$flow.operation -notin @("create", "update")) {
+            $failures += New-NormalizerFailure "AI_FLOW_OPERATION_UNSUPPORTED" ("A Beta 0 flow creates or updates a record; flow " + [string]$flow.name + " asks for operation '" + [string]$flow.operation + "'.")
+        }
+    }
     return $failures
 }
 
@@ -314,12 +319,13 @@ function New-OfficialModel {
                 type = "invariantCheck"
                 scope = [string]$flow.entity
             },
+            # REG-393: a flow writes records through the concept steps, which apply the access rules; the model
+            # validator refuses a direct call of the persistence capability.
             [ordered]@{
                 name = "save-" + (Convert-ToSlug ([string]$flow.entity))
-                type = "capabilityCall"
-                capability = "persistence"
-                operation = "save"
-                args = @('$input')
+                type = if ([string]$flow.operation -eq "update") { "updateConcept" } else { "createConcept" }
+                scope = [string]$flow.entity
+                input = '$input'
                 output = '$saved'
             },
             [ordered]@{

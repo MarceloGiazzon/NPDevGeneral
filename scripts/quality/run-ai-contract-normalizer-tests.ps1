@@ -230,6 +230,10 @@ foreach ($scenarioId in $positiveScenarioIds) {
     $flowNames = @($aiModel.flows | ForEach-Object { [string]$_.name })
     $officialFlowNames = @($officialModel.flows | ForEach-Object { [string]$_.name })
     Assert-ContainsAll -Name "$scenarioId flows" -Actual $officialFlowNames -Expected $flowNames
+    $directWrites = @($officialModel.flows | ForEach-Object { @($_.steps) } | Where-Object { [string]$_.type -eq "capabilityCall" -and [string]$_.capability -eq "persistence" })
+    if ($directWrites.Count -gt 0) {
+        throw "$scenarioId normalized flows call persistence directly; the model validator refuses that (REG-393)."
+    }
     $panelCountMatched = $true
     $procedureCountMatched = $true
     if ([string]$aiModel.app.kind -eq "expanded-beta-application") {
