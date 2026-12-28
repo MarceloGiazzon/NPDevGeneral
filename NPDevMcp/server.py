@@ -1260,7 +1260,7 @@ def tool_test_model(arguments: dict[str, Any]) -> dict[str, Any]:
             passed += 1
         elif entry["outcome"] == "SKIPPED":
             skipped += 1
-            entry["why"] = "needs a running app (when.path): `npdev acceptance run --base-url <url> --api-key <key>`"
+            entry["why"] = "needs a running app (when.path): `npdev acceptance run --base-url <url> --app-dir <app folder>`"
         else:
             entry["failed"] = [{k: a.get(k) for k in ("path", "operator", "expected", "actual")}
                                for a in row.get("assertions") or [] if not a.get("passed")]
@@ -1939,7 +1939,7 @@ TOOLS: list[dict[str, Any]] = [
                 "port": {"type": "integer", "description": "Server port to boot on. Default 8080."},
                 "timeout": {"type": "integer", "description": "Overall wall-clock budget in seconds across the WHOLE chain (diffGate..acceptance). Default 420."},
                 "profile": {"type": "string", "description": "Spring profile to activate at boot. Default 'dev'."},
-                "api_key": {"type": "string", "description": "X-Api-Key header value used for every scenario's HTTP calls. Default 'dev-key'."},
+                "api_key": {"type": "string", "description": "X-Api-Key for the scenarios' calls. Leave out: an API-key app's own key is used, and an app with accounts (auth.mode jwt) is signed in to with its secrets/FIRST_ADMIN.txt."},
                 "require_db_definition": {"type": "boolean", "description": "Fail if db.definition.json is missing instead of defaulting to an InMemory database."},
                 "keep_running": {"type": "boolean", "description": "Skip the PORT_IN_USE pre-flight refusal (default: refused outright)."},
             },

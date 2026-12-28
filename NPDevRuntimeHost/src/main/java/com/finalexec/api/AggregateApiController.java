@@ -3,10 +3,12 @@ package com.finalexec.api;
 import com.finalexec.npdev.service.AggregateActionNotAllowedException;
 import com.finalexec.npdev.service.AggregateCommitVetoException;
 import com.finalexec.npdev.service.AggregateRuntime;
+import com.finalexec.npdev.service.CrudRoleGate;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGatewaySemanticException;
 import com.npdev.kernel.concepts.ConceptStoreUniqueViolationException;
+import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Arrays;
 import java.util.List;
@@ -33,18 +36,25 @@ public class AggregateApiController {
 
     private final RuntimeContextService runtimeContextService;
     private final AggregateRuntime aggregateRuntime;
+    // The gateway's own evaluator is allow-all: the role gate of the generated CRUD routes is applied here, or a role
+    // those routes refuse could read, create, change or delete the same rows through the aggregate.
+    private final GeneratedCrudRuntimeSupport crudSupport;
 
+    /** No aggregate runtime: every route answers 503. */
     public AggregateApiController(RuntimeContextService runtimeContextService) {
-        this(runtimeContextService, null);
+        this(runtimeContextService, null, null);
     }
 
+    /** No shorter constructor with a runtime on purpose: every caller states its role gate. */
     @Autowired
     public AggregateApiController(
             RuntimeContextService runtimeContextService,
-            AggregateRuntime aggregateRuntime
+            AggregateRuntime aggregateRuntime,
+            GeneratedCrudRuntimeSupport crudSupport
     ) {
         this.runtimeContextService = runtimeContextService;
         this.aggregateRuntime = aggregateRuntime;
+        this.crudSupport = crudSupport;
     }
 
     @GetMapping("/{aggregateName}/{rootId}")
@@ -54,7 +64,11 @@ public class AggregateApiController {
             @PathVariable String rootId
     ) {
         try {
-            return ResponseEntity.ok(requireAggregateRuntime().load(aggregateName, rootId, currentContext(request)));
+            ExecutionContext context = currentContext(request);
+            return ResponseEntity.ok(
+                    requireAggregateRuntime().load(aggregateName, rootId, context, roleGate()));
+        } catch (ResponseStatusException ex) {
+            return refused(ex);
         } catch (IllegalArgumentException ex) {
             return errorBody(HttpStatus.NOT_FOUND, ex.getMessage());
         } catch (IllegalStateException ex) {
@@ -69,7 +83,11 @@ public class AggregateApiController {
             @RequestBody(required = false) Map<String, Object> draft
     ) {
         try {
-            return ResponseEntity.ok(requireAggregateRuntime().commit(aggregateName, draft, currentContext(request)));
+            ExecutionContext context = currentContext(request);
+            return ResponseEntity.ok(
+                    requireAggregateRuntime().commit(aggregateName, draft, context, roleGate()));
+        } catch (ResponseStatusException ex) {
+            return refused(ex);
         } catch (IllegalArgumentException ex) {
             return errorBody(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (AggregateCommitVetoException ex) {
@@ -105,7 +123,11 @@ public class AggregateApiController {
             @RequestBody(required = false) Map<String, Object> draft
     ) {
         try {
-            return ResponseEntity.ok(requireAggregateRuntime().invoke(aggregateName, procedureName, draft, currentContext(request)));
+            ExecutionContext context = currentContext(request);
+            return ResponseEntity.ok(requireAggregateRuntime()
+                    .invoke(aggregateName, procedureName, draft, context, roleGate()));
+        } catch (ResponseStatusException ex) {
+            return refused(ex);
         } catch (IllegalArgumentException ex) {
             return errorBody(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (AggregateActionNotAllowedException ex) {
@@ -159,6 +181,16 @@ public class AggregateApiController {
 
     private ExecutionContext currentContext(HttpServletRequest request) {
         return runtimeContextService.currentContext(request);
+    }
+
+    /** {@link CrudRoleGate}: 403 and an audit row for a refusal. No gate bean is a refusal too (503). */
+    private AggregateRuntime.RoleGate roleGate() {
+        return (concept, operation) -> CrudRoleGate.require(crudSupport, concept, operation);
+    }
+
+    private ResponseEntity<Map<String, Object>> refused(ResponseStatusException ex) {
+        String reason = ex.getReason() == null ? "" : ex.getReason();
+        return ResponseEntity.status(ex.getStatusCode()).body(Map.of("code", "forbidden", "message", reason));
     }
 
     private AggregateRuntime requireAggregateRuntime() {

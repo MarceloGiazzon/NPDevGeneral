@@ -51,6 +51,14 @@ class NamedQueryPermissionsTest {
         assertEquals(Optional.empty(), NamedQueryPermissions.denial(both, caller("admin"), EVALUATOR));
     }
 
+    /** A pack's role('curator') reaches here as the app's role name, which the manifest grants to nobody else. */
+    @Test
+    void aRequirementNamingARoleIsHeldByWhoHasThatRole() {
+        CompiledQuery curated = query(List.of("LabelCurator"));
+        assertEquals(Optional.empty(), NamedQueryPermissions.denial(curated, caller("labelcurator"), EVALUATOR));
+        assertTrue(NamedQueryPermissions.denial(curated, caller("clerk"), EVALUATOR).isPresent());
+    }
+
     @Test
     void declaredRequirementsWithNoEvaluatorFailClosed() {
         assertTrue(NamedQueryPermissions.denial(query(List.of("report.finance")), caller("admin"), null).isPresent());

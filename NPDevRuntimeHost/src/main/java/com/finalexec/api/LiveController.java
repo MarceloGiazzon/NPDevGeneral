@@ -3,11 +3,13 @@ package com.finalexec.api;
 import com.finalexec.live.LiveChange;
 import com.finalexec.live.LiveChangeHub;
 import com.finalexec.live.LiveStreamService;
+import com.finalexec.npdev.service.CrudRoleGate;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptQuery;
 import com.npdev.kernel.concepts.ConceptQueryRequest;
+import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,12 +47,15 @@ public class LiveController {
     private final LiveStreamService streams;
     private final RuntimeContextService runtimeContextService;
     private final ConceptGateway conceptGateway;
+    private final GeneratedCrudRuntimeSupport crudSupport;
 
     @Autowired
-    public LiveController(LiveChangeHub hub, RuntimeContextService runtimeContextService, ConceptGateway conceptGateway) {
+    public LiveController(LiveChangeHub hub, RuntimeContextService runtimeContextService, ConceptGateway conceptGateway,
+                          GeneratedCrudRuntimeSupport crudSupport) {
         this.streams = new LiveStreamService(hub);
         this.runtimeContextService = runtimeContextService;
         this.conceptGateway = conceptGateway;
+        this.crudSupport = crudSupport;
     }
 
     // No `produces`: a refusal (400/403/429) then stays a plain status even though the client asks for text/event-stream.
@@ -99,8 +104,14 @@ public class LiveController {
         return emitter;
     }
 
-    /** The gate the REST list applies (permission + row/field rules), probed with a one-row page that is thrown away. */
+    /**
+     * The gates the REST list applies: the role check (the gateway asks none), then row/field rules and tenant,
+     * probed with a one-row page that is thrown away.
+     */
     private boolean mayList(String concept, ExecutionContext context) {
+        if (!CrudRoleGate.permits(crudSupport, concept, "LIST")) {
+            return false;
+        }
         try {
             conceptGateway.query(new ConceptQueryRequest(concept, context.tenantId(),
                     new ConceptQuery(List.of(), List.of(), 0, 1)), context);

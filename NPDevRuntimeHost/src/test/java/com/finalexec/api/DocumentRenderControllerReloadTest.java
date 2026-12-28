@@ -48,6 +48,34 @@ class DocumentRenderControllerReloadTest {
         return new CompiledDocument("Invoice", "Invoice", "Invoice", "A4", 20.0, Map.of());
     }
 
+    /** A document prints rows of its concept, so it needs what listing them needs; nothing is read for a refusal. */
+    @Test
+    void aRoleThatMayNotListTheConceptGetsNoDocumentAndNoRowIsRead() {
+        ConceptGateway conceptGateway = Mockito.mock(ConceptGateway.class);
+        DocumentRenderContract documentRenderer = Mockito.mock(DocumentRenderContract.class);
+        com.npdev.runtime.support.GeneratedCrudRuntimeSupport crud =
+                Mockito.mock(com.npdev.runtime.support.GeneratedCrudRuntimeSupport.class);
+        Mockito.doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "forbidden"))
+                .when(crud).checkCrudPermission(Mockito.eq("Invoice"), Mockito.eq("LIST"), any());
+
+        DocumentRenderController controller = new DocumentRenderController(
+                new ModelHolder(modelWithDocuments(invoiceDocument())),
+                Mockito.mock(RuntimeContextService.class),
+                conceptGateway,
+                documentRenderer,
+                Mockito.mock(AggregateRuntime.class),
+                Mockito.mock(FileStoreContract.class),
+                PermissionEvaluator.allowAll(),
+                crud
+        );
+
+        ResponseStatusException refused = assertThrows(ResponseStatusException.class, () -> controller.renderPdf(
+                new MockHttpServletRequest("GET", "/api/documents/Invoice/render.pdf"),
+                new MockHttpServletResponse(), "Invoice"));
+        assertEquals(403, refused.getStatusCode().value());
+        Mockito.verifyNoInteractions(conceptGateway, documentRenderer);
+    }
+
     @Test
     void aDocumentAddedByAReloadIsResolvableWithoutReconstructingTheController() throws Exception {
         ModelHolder modelHolder = new ModelHolder(modelWithDocuments());
@@ -69,7 +97,8 @@ class DocumentRenderControllerReloadTest {
                 documentRenderer,
                 Mockito.mock(AggregateRuntime.class),
                 Mockito.mock(FileStoreContract.class),
-                PermissionEvaluator.allowAll()
+                PermissionEvaluator.allowAll(),
+                Mockito.mock(com.npdev.runtime.support.GeneratedCrudRuntimeSupport.class)
         );
 
         MockHttpServletRequest requestBeforeReload =

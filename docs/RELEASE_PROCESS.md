@@ -15,11 +15,11 @@ existing gate seed) and the beta0 tag-immutability rules already written into
    under a "Behavior changes" sub-heading, so an upgrader auditing what changed between versions
    has a single place to look.
 3. **Check the release-hygiene items by hand**: `LICENSE` is present, `CHANGELOG.md` has an entry
-   for `<version>`, and (after step 4) `HEAD` is tagged `v<version>`. These are the mechanical
+   for `<version>`, and (after step 4) `HEAD` is tagged `<version>`. These are the mechanical
    items LNCH-23 asks for, not code quality (the other gates already own that). A script used to
    check them, but it was retired on 2026-08-13 as an orphan gate that nothing ever invoked
    (commit 1965ab55) -- so today this is a manual step, and nothing enforces it.
-4. **Tag.** `git tag -a v<version> -m "<one-line summary>"`, then push the tag. Per the beta0
+4. **Tag.** `git tag -a <version> -m "<one-line summary>"` (the name has no `v`: `beta1.22`), then push the tag. Per the beta0
    tag-immutability precedent: once pushed, a release tag is never force-moved or deleted — a
    mistake gets a new patch tag, not a rewritten one. `scripts/release/create-beta0-tag.ps1` is the guarded
    tag step that was written for Beta 0 (it accepts only `-Version beta0`).

@@ -76,6 +76,10 @@ class LoginPageEmitterTest {
         assertTrue(html.contains("cfg.signupEnabled"), "the form is gated on the config probe, hidden by default");
         assertTrue(html.contains("id=\"signupForm\" class=\"hidden\""));
         assertTrue(html.contains("oauth_signup_disabled"));
+        // With neither email signup nor a provider there is nothing to create an account with: no tab.
+        assertTrue(html.contains("<div class=\"tabs hidden\""), "the Create account tab starts hidden");
+        assertTrue(html.contains("signupAvailable && !mfaActive"), "and is shown only when an account can be created");
+        assertTrue(html.contains("id=\"signupProviderNote\" class=\"note hidden\""), "no provider, no provider note");
     }
 
     @Test

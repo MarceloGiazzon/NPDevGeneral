@@ -31,7 +31,7 @@
 <main class="card">
   <h1>{{appName}}</h1>
 
-  <div class="tabs" role="tablist">
+  <div class="tabs hidden" role="tablist">
     <button id="tabSignin" class="tab active" type="button" role="tab" aria-selected="true" data-i18n="pages.login.signIn">Sign in</button>
     <button id="tabSignup" class="tab" type="button" role="tab" aria-selected="false" data-i18n="pages.login.createAccount">Create account</button>
   </div>
@@ -69,7 +69,7 @@
       <button class="primary" type="submit" data-i18n="pages.login.sendLink">Send link</button>
     </form>
     <p id="signupSent" class="banner ok hidden"></p>
-    <p class="note" data-i18n="pages.login.signupProviderNote">Or continue with an external identity provider below — its verified email becomes your username.</p>
+    <p id="signupProviderNote" class="note hidden" data-i18n="pages.login.signupProviderNote">Or continue with an external identity provider below — its verified email becomes your username.</p>
   </section>
 
   <div class="divider hidden" id="divider"><span data-i18n="pages.login.or">or</span></div>
@@ -169,6 +169,9 @@
   var signupPane = document.getElementById("signupPane");
   var signupForm = document.getElementById("signupForm");
   var signupSent = document.getElementById("signupSent");
+  // "Create account" is offered only when there is a way to create one (email self-signup or a provider).
+  var tabBar = document.querySelector(".tabs");
+  var signupAvailable = false;
 
   // Provider-neutral: an error code arrives with no indication of which provider triggered it
   // (the callback's own redirect only ever carries ?error=<code>), so these messages never name a
@@ -239,7 +242,7 @@
     mfaChallenge = challenge;
     mfaNext = next || null;
     mfaActive = true;
-    document.querySelector(".tabs").classList.add("hidden");
+    tabBar.classList.add("hidden");
     signinPane.classList.add("hidden");
     signupPane.classList.add("hidden");
     divider.classList.add("hidden");
@@ -252,7 +255,7 @@
     mfaChallenge = null;
     mfaActive = false;
     mfaForm.classList.add("hidden");
-    document.querySelector(".tabs").classList.remove("hidden");
+    if (signupAvailable) { tabBar.classList.remove("hidden"); }
     oauthButtons.classList.remove("hidden");
     if (oauthButtons.children.length > 0) { divider.classList.remove("hidden"); }
     setTabs("signin");
@@ -323,7 +326,10 @@
     // SEC-14: self-signup by email is opt-in; the form only exists when the server says it is on.
     if (cfg && cfg.signupEnabled) { signupForm.classList.remove("hidden"); }
     var providers = (cfg && cfg.providers) || [];
+    signupAvailable = !!(cfg && cfg.signupEnabled) || providers.length > 0;
+    if (signupAvailable && !mfaActive) { tabBar.classList.remove("hidden"); }
     if (providers.length === 0) { return; }
+    document.getElementById("signupProviderNote").classList.remove("hidden");
     if (!mfaActive) { divider.classList.remove("hidden"); }
     providers.forEach(function (p) {
       var button = document.createElement("button");

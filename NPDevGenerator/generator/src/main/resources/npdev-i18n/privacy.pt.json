@@ -70,5 +70,6 @@
   "privacy.key.note": "Este app não tem tela de entrada, por isso anonimizar precisa da chave de Super User. Ela está no arquivo secrets/SUPER_USER_KEY.txt na pasta do app.",
   "privacy.key.label": "Chave de Super User",
   "privacy.key.wrong": "Essa chave não foi aceita.",
-  "privacy.key.continue": "Continuar"
+  "privacy.key.continue": "Continuar",
+  "privacy.key.empty": "Digite primeiro a chave de Super User."
 }

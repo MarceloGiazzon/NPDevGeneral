@@ -35,7 +35,9 @@ change.
 
 If your app is close to a job tracker, a booking diary or a small shop, start from one of the
 `starter-*` samples instead (`npdev init --list`, then `--from starter-shop`). This walkthrough
-uses the default seed.
+uses the default seed, which signs you in with an API key. A `starter-*` app has accounts instead: sign
+in as `admin` with the password in `FIRST_ADMIN.txt`, a file the app writes into its `secrets` folder the
+first time it starts.
 
 ## 2. Make it yours
 

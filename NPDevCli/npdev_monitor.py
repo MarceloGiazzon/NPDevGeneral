@@ -553,6 +553,20 @@ def _docker_state(container: str) -> dict | None:
 # probe -- one app
 # ---------------------------------------------------------------------------------------------
 
+def _booted_port(ops_dir: Path, snapshot: "MachineSnapshot") -> int:
+    """The port `npdev dev` / `npdev run app` booted this app on (`_ops/app.port`), while the process
+    `_ops/app.pid` names still holds it; else 0. Their `--port` (8080 by default) need not be the plan's
+    serverPort, and an app looked for on the wrong port reads as stopped."""
+    try:
+        port = int((ops_dir / "app.port").read_text(encoding="utf-8").strip())
+        pid = int((ops_dir / "app.pid").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return 0
+    if snapshot.enumerated:
+        return port if pid in snapshot.listeners_on(port) else 0
+    return port if _tcp_open("127.0.0.1", port) else 0
+
+
 def probe_app(app_dir: Path, *, include_info: bool = False, origin: str = "explicit",
               health_timeout: float = 1.0, snapshot: "MachineSnapshot | None" = None) -> dict:
     snapshot = snapshot or MachineSnapshot()
@@ -609,7 +623,7 @@ def probe_app(app_dir: Path, *, include_info: bool = False, origin: str = "expli
 
     # --- portable facts from the plan -------------------------------------------------------
     engine = plan.get("engine")
-    port = int(plan.get("serverPort") or 0)
+    port = _booted_port(ops_dir, snapshot) or int(plan.get("serverPort") or 0)
     record["engine"] = engine
     record["storageMode"] = plan.get("storageMode")
     record["port"] = port or None
@@ -671,6 +685,15 @@ def probe_app(app_dir: Path, *, include_info: bool = False, origin: str = "expli
     # unknown, not a guess (the same X0 rule REG-131/REG-136 apply).
     record["authHeader"] = "X-Api-Key"
     record["apiKey"] = _read_live_api_key(final_app_root) or plan.get("apiKey") or None
+    # An app with accounts has no API key (the plan's value is one it refuses): callers sign in instead,
+    # through npdev_app_auth. Records of the other sign-in modes are unchanged.
+    import npdev_app_auth  # local import: this module is also loaded on its own
+    if npdev_app_auth.uses_accounts(final_app_root):
+        record["authMode"] = "jwt"
+        record["authHeader"] = "Authorization"
+        record["apiKey"] = None
+        admin_file = npdev_app_auth.first_admin_file(final_app_root)
+        record["signInFile"] = str(admin_file) if admin_file.is_file() else None
 
     # --- PROBED facts: exactly the rows info.json deliberately does NOT carry (D2-a) ----------
     data_root = _resolve_app_relative(app_root, plan.get("resolvedDataRoot"))

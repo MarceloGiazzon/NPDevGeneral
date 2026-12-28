@@ -136,6 +136,7 @@ Exact shapes (verified); copy them, do not invent keys.
   break it is refused). The validator refuses an unknown function or field in a rule.
 - **To try a role** on a local app: `secrets/api-key.env` holds
   `NPDEV_AUTH_API_KEYS=k1=dev:ana:Manager;k2=dev:bob:Employee` (key=tenant:user:ROLE); restart, send `X-Api-Key`.
+  An app with accounts (`auth.mode` `jwt`, the starters) has no key: invite a person with that role on its Users screen.
 
 ## Use a published pack
 

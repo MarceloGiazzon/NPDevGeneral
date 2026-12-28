@@ -102,6 +102,15 @@
           }
         },
         {
+          "name": "a space after the name does not open it (the kernel trims the name)",
+          "method": "POST",
+          "path": "/api/flows/OneFlowInternalHelper%20/execute",
+          "body": {},
+          "expect": {
+            "status": 404
+          }
+        },
+        {
           "name": "a ui-only flow has no public route either",
           "method": "POST",
           "path": "/api/flows/OneFlowUiOnly/execute",

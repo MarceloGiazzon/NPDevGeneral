@@ -131,6 +131,17 @@
     return NPDevI18n.t("privacy.error.generic", "Something went wrong ({code}). Running it again is safe.", { code: code || answer.status });
   }
 
+  // This browser keeps copies of what it read (offline lists, Home's "records you opened") with the old values.
+  // Queued offline writes stay: they are unsent work. The keys are shell.js's; the Users page has no shell, so the
+  // clean-up is here, for both callers.
+  function forgetSavedReads() {
+    try {
+      Object.keys(window.localStorage)
+        .filter(function (key) { return /^npdev\.offline\.v1:(e|i|recentRecords):/.test(key); })
+        .forEach(function (key) { window.localStorage.removeItem(key); });
+    } catch (ignored) { /* storage off: nothing was kept */ }
+  }
+
   // What no run can clear, said in plain words. The codes come from PrivacyService.
   function cannotReachText(code) {
     switch (code) {
@@ -310,11 +321,17 @@
       label.appendChild(input);
       body.appendChild(label);
       if (wrong) { status.textContent = NPDevI18n.t("privacy.key.wrong", "That key was not accepted."); }
-      actions.appendChild(button(NPDevI18n.t("privacy.dialog.cancel", "Cancel"), null, close));
-      actions.appendChild(button(NPDevI18n.t("privacy.key.continue", "Continue"), "npdev-privacy-primary", function () {
+      function submit() {
         superKey = input.value.trim();
-        if (superKey) { loadPreview(); }
-      }));
+        if (superKey) { loadPreview(); return; }
+        status.textContent = NPDevI18n.t("privacy.key.empty", "Type the Super User key first.");
+        input.focus();
+      }
+      input.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") { event.preventDefault(); submit(); }
+      });
+      actions.appendChild(button(NPDevI18n.t("privacy.dialog.cancel", "Cancel"), null, close));
+      actions.appendChild(button(NPDevI18n.t("privacy.key.continue", "Continue"), "npdev-privacy-primary", submit));
       input.focus();
     }
 
@@ -446,6 +463,7 @@
         call("anonymise", { concept: options.concept, id: options.id, logins: chosen, confirm: true }).then(function (answer) {
           running = false;
           if (answer.status === 200 && answer.body) {
+            forgetSavedReads();
             showReceipt(answer.body);
             return;
           }

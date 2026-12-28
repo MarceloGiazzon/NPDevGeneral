@@ -70,5 +70,6 @@
   "privacy.key.note": "This app has no sign-in, so anonymising needs the Super User key. It is in the file secrets/SUPER_USER_KEY.txt in the app's folder.",
   "privacy.key.label": "Super User key",
   "privacy.key.wrong": "That key was not accepted.",
-  "privacy.key.continue": "Continue"
+  "privacy.key.continue": "Continue",
+  "privacy.key.empty": "Type the Super User key first."
 }

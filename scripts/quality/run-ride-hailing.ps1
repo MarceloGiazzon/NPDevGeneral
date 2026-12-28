@@ -154,6 +154,8 @@ $savedEnv = @{}
 $superUserKey = "npk_" + [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
 $envToSet = @{
     "NPDEV_SUPERUSER_BOOTSTRAPKEYRAW"  = $superUserKey
+    # That creation is part of what the drive proves, so the app must not make its own "admin" first.
+    "NPDEV_AUTH_FIRST_ADMIN_ENABLED"   = "false"
     "NPDEV_AUTH_MODE"                  = "jwt"
     "NPDEV_AUTH_JWT_ISSUER"            = "ride-hailing"
     "NPDEV_AUTH_JWT_AUDIENCE"          = "ride-hailing-api"

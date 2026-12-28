@@ -1,14 +1,14 @@
 {
   "scenarioName": "shell-cell-edit-starter-shop-scenario",
-  "targetPath": "/npdev-business-ui/",
+  "targetPath": "/login.html?next=%2Fnpdev-business-ui%2F",
   "options": { "headless": true, "screenshots": "always", "collectDomOnFailure": true, "viewport": { "width": 1400, "height": 900 } },
   "steps": [
     { "action": "goto", "url": "$targetUrl" },
-    { "action": "waitForSelector", "selector": "#apiKey", "state": "visible" },
-    { "action": "fill", "selector": "#apiKey", "valueFromCredential": "apiKey" },
-    { "action": "reload" },
+    { "action": "fill", "selector": "#username", "valueFromCredential": "username" },
+    { "action": "fill", "selector": "#password", "valueFromCredential": "password" },
+    { "action": "click", "selector": "#signinForm button[type=\"submit\"]", "label": "Sign in as the first administrator (secrets/FIRST_ADMIN.txt)" },
     { "action": "waitForTimeout", "timeoutMs": 2000 },
-    { "action": "evaluate", "name": "prepare", "script": "return (async () => { const headers = {'Content-Type': 'application/json', 'X-NPDev-Request': '1'}; const manifest = await (await fetch('./generated-ui-manifest.json')).json(); headers[manifest.auth && manifest.auth.headerName || 'X-Api-Key'] = localStorage.getItem('npdev.businessUi.apiKey'); const base = manifest.concepts.find(c => c.conceptName === 'Product').endpointBase; const page = await (await fetch(base + '?size=100', {headers})).json(); const have = (page.content || []).length; for (let i = have; i < 2; i++) { const r = await fetch(base, {method: 'POST', headers, body: JSON.stringify({name: 'Cell edit product ' + i + ' ' + Date.now(), category: 'Tea', price: '5'})}); if (!r.ok) { throw new Error('create failed ' + r.status); } } return have; })()", "label": "At least two products exist" },
+    { "action": "evaluate", "name": "prepare", "script": "return (async () => { const headers = {'Content-Type': 'application/json', 'X-NPDev-Request': '1'}; const manifest = await (await fetch('./generated-ui-manifest.json')).json(); headers[manifest.auth.headerName] = manifest.auth.scheme + ' ' + localStorage.getItem('npdev.businessUi.apiKey'); const base = manifest.concepts.find(c => c.conceptName === 'Product').endpointBase; const page = await (await fetch(base + '?size=100', {headers})).json(); const have = (page.content || []).length; for (let i = have; i < 2; i++) { const r = await fetch(base, {method: 'POST', headers, body: JSON.stringify({name: 'Cell edit product ' + i + ' ' + Date.now(), category: 'Tea', price: '5'})}); if (!r.ok) { throw new Error('create failed ' + r.status); } } return have; })()", "label": "At least two products exist" },
     { "action": "reload" },
     { "action": "waitForTimeout", "timeoutMs": 2000 },
     { "action": "evaluate", "name": "toProducts", "script": "(function(){location.hash = 'concept-Product'; return true;})()", "label": "Open the Product list" },
@@ -40,7 +40,7 @@
 
     { "action": "click", "selector": "#concept-Product tbody tr:first-child td[data-cell-field=\"price\"] .cell-edit-btn" },
     { "action": "fill", "selector": "#concept-Product .cell-editor [name=\"price\"]", "value": "13.45" },
-    { "action": "evaluate", "name": "someoneElse", "script": "return (async () => { const headers = {'Content-Type': 'application/json', 'X-NPDev-Request': '1'}; const manifest = await (await fetch('./generated-ui-manifest.json')).json(); headers[manifest.auth && manifest.auth.headerName || 'X-Api-Key'] = localStorage.getItem('npdev.businessUi.apiKey'); const base = manifest.concepts.find(c => c.conceptName === 'Product').endpointBase; const id = document.querySelector('#concept-Product .cell-editor').closest('td').dataset.cellRecord; const r = await fetch(base + '/' + id, {method: 'PUT', headers, body: JSON.stringify({price: '14.75'})}); if (!r.ok) { throw new Error('the other write failed ' + r.status); } return true; })()", "label": "Someone else changes the same record" },
+    { "action": "evaluate", "name": "someoneElse", "script": "return (async () => { const headers = {'Content-Type': 'application/json', 'X-NPDev-Request': '1'}; const manifest = await (await fetch('./generated-ui-manifest.json')).json(); headers[manifest.auth.headerName] = manifest.auth.scheme + ' ' + localStorage.getItem('npdev.businessUi.apiKey'); const base = manifest.concepts.find(c => c.conceptName === 'Product').endpointBase; const id = document.querySelector('#concept-Product .cell-editor').closest('td').dataset.cellRecord; const r = await fetch(base + '/' + id, {method: 'PUT', headers, body: JSON.stringify({price: '14.75'})}); if (!r.ok) { throw new Error('the other write failed ' + r.status); } return true; })()", "label": "Someone else changes the same record" },
     { "action": "press", "selector": "#concept-Product .cell-editor [name=\"price\"]", "key": "Enter" },
     { "action": "waitForSelector", "selector": "#concept-Product .cell-error", "state": "visible" },
     { "action": "assertTextContains", "selector": "#concept-Product .cell-error", "text": "Someone else changed this record" },

@@ -2,7 +2,8 @@
 
 Give a partner system (an ERP, a reporting tool, Zapier) its own API key, scoped by a model role,
 labelled, optionally time-boxed, and revocable. Keys are random per app and per issue: there is no
-fixed development key. The first admin key of an app lives in its `secrets/api-key.env`.
+fixed development key. The first admin key of an API-key app lives in its `secrets/api-key.env`; an
+app with accounts (`auth.mode` `jwt`) has none.
 
 ## Scope = a model role
 

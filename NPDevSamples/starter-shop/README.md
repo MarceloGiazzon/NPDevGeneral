@@ -1,7 +1,9 @@
 # Small-shop starter
 
 Orders and stock for a coffee and tea shop: products, customers, orders with their lines, and the stock
-movements that add up to what is in stock. Two roles besides the administrator: Manager and Clerk.
+movements that add up to what is in stock. Two roles besides the administrator: Manager and Clerk. A Clerk
+takes orders, keeps customers and records stock movements, but cannot delete anything or change a product or
+its price.
 
 ```sh
 npdev init my-shop --from starter-shop
@@ -9,7 +11,15 @@ cd my-shop
 npdev dev --model model.json
 ```
 
-Open http://localhost:8080 and paste the API key the first boot prints.
+Open http://localhost:8080 and sign in as `admin` with the password in `my-shop-app/secrets/FIRST_ADMIN.txt`
+(the app writes that file the first time it starts). Change the password from the menu when you can.
+
+## Add a second person
+
+In the menu under your name open **Users**, then **Invite a person**: type their e-mail address, pick a role
+(Manager or Clerk) and press **Send invitation**. With no mail server set up, no e-mail is sent: the screen
+shows a link that works once, so pass it on yourself. They choose a password and sign in with their e-mail
+address.
 
 ## What to try first
 

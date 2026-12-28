@@ -675,8 +675,14 @@ else {
 $OpsDir = Join-Path $GeneratedAppRoot '_ops'
 $LegacyOpsDir = Join-Path $OutRoot '_ops'
 New-Item -ItemType Directory -Force -Path $OpsDir | Out-Null
+# How this app signs people in, as generation resolved it: a jwt app has accounts, so the scripts below sign in and
+# make no API key. A generator-runtime older than that field leaves config.json's own value.
+$EmittedPlanPath = Join-Path $OpsDir 'resolved-db-plan.json'
+$AuthMode = if (Test-Path -LiteralPath $EmittedPlanPath) { "$((Read-JsonFile $EmittedPlanPath).authMode)" } else { '' }
+if (-not $AuthMode) { $AuthMode = "$($cfg.defaults.'auth.mode')".Trim().ToLowerInvariant() }
 $Plan = [ordered]@{
   appId = $AppId; appName = $AppId; outRoot = $OutRoot; appRoot = $GeneratedAppRoot
+  authMode = $AuthMode
   serverPort = $ServerPort; apiKey = $ApiKey; springProfiles = $SpringProfiles
   baseUrl = "http://localhost:$ServerPort"; runtimeHostLibsDir = $RuntimeHostLibsDir
   # R-G1 (docs/REMEDIATION_PLAN.md): Check-Provenance.ps1 needs the app's SOURCE web/ directory
@@ -867,6 +873,44 @@ function Ensure-NpdevApiKey {
 
 '@
 
+# The twin of Get-NpdevSignInToken in OperationalRunbookEmitter's Smoke-Test.ps1, without its parameters: a password
+# given as one would be on a command line.
+$SignIn = @'
+# This app runs on this machine: never hand a password or key to a proxy (PowerShell 7 sends even localhost to HTTP_PROXY).
+if ($PSVersionTable.PSVersion.Major -ge 6) { $PSDefaultParameterValues['Invoke-RestMethod:NoProxy'] = $true }
+# A jwt app has accounts, not an API key: sign in once, with NPDEV_APP_USERNAME / NPDEV_APP_PASSWORD or else the first
+# administrator's file. Never retries -- the app throttles repeated wrong passwords. The password goes in the request
+# body only.
+function Get-NpdevSignInToken {
+  param([string]$BaseUrl, [string]$AppRoot)
+  $username = $env:NPDEV_APP_USERNAME
+  $secret = $env:NPDEV_APP_PASSWORD
+  $source = 'NPDEV_APP_USERNAME and NPDEV_APP_PASSWORD'
+  if (-not $username -or -not $secret) {
+    $adminFile = Join-Path (Join-Path $AppRoot 'secrets') 'FIRST_ADMIN.txt'
+    if (-not (Test-Path -LiteralPath $adminFile)) {
+      throw 'No account to sign in with: set NPDEV_APP_USERNAME and NPDEV_APP_PASSWORD.'
+    }
+    foreach ($line in (Get-Content -LiteralPath $adminFile -Encoding UTF8)) {
+      if ($line.StartsWith('username=')) { $username = $line.Substring(9) }
+      elseif ($line.StartsWith('password=')) { $secret = $line.Substring(9) }
+    }
+    $source = $adminFile
+  }
+  try {
+    $answer = Invoke-RestMethod -Method POST -Uri "$BaseUrl/api/auth/login" -ContentType 'application/json' -Body (@{ username = $username; password = $secret } | ConvertTo-Json) -TimeoutSec 15
+  } catch {
+    if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) {
+      throw "Sign-in refused for the account in $source. If its password was changed, set NPDEV_APP_USERNAME and NPDEV_APP_PASSWORD."
+    }
+    throw
+  }
+  if (-not $answer.token) { throw 'That account needs a second sign-in step, which this script cannot do. Use another account.' }
+  return $answer.token
+}
+
+'@
+
 # OPS-2: Start-App.ps1/Stop-App.ps1 are the Java-emitted guarded scripts that already live in this
 # folder (App\_ops). Never write a shim here: it would overwrite them with a script that calls itself.
 
@@ -953,7 +997,7 @@ $logFile = Join-Path $PSScriptRoot 'app.out.log'
 $keyFile = Join-Path $plan.appRoot 'secrets\SUPER_USER_KEY.txt'
 Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue
 Write-Host 'Starting the app once with npdev.superuser.force-reissue=true...'
-Ensure-NpdevApiKey -AppRoot $plan.appRoot
+if ($plan.authMode -ne 'jwt') { Ensure-NpdevApiKey -AppRoot $plan.appRoot }
 $args = @('-jar', ('"' + $jar.FullName + '"'), "--server.port=$($plan.serverPort)", "--spring.profiles.active=$($plan.springProfiles)", '--npdev.superuser.force-reissue=true')
 $proc = Start-Process -FilePath 'java' -ArgumentList $args -WorkingDirectory $plan.appRoot -PassThru -RedirectStandardOutput $logFile -RedirectStandardError (Join-Path $PSScriptRoot 'app.err.log') -WindowStyle Hidden
 $proc.Id | Set-Content -LiteralPath $pidFile -Encoding ascii
@@ -980,18 +1024,25 @@ Set-Content -LiteralPath (Join-Path $OpsDir 'Reissue-SuperUserKey.ps1') -Value $
 # Status-App.ps1 is emitted by OperationalRunbookEmitter into this same folder (OPS-2); it exits 1 when DOWN.
 
 # Data-driven smoke test: reads ..\Input\smoke-plan.json if present.
-$TestApp = $ApiKeyProvisioner + @'
+$TestApp = $ApiKeyProvisioner + $SignIn + @'
 $ErrorActionPreference = 'Stop'
 $plan = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'app-plan.json') | ConvertFrom-Json
 $inputRoot = Join-Path $plan.outRoot 'Input'
 $inputDir = Join-Path $inputRoot 'input'
 $base = $plan.baseUrl
-Ensure-NpdevApiKey -AppRoot $plan.appRoot
-$headers = @{ 'X-Api-Key' = $env:NPDEV_AUTH_API_KEYS.Split('=', 2)[0] }
+$headers = $null
+if ($plan.authMode -ne 'jwt') {
+  Ensure-NpdevApiKey -AppRoot $plan.appRoot
+  $headers = @{ 'X-Api-Key' = $env:NPDEV_AUTH_API_KEYS.Split('=', 2)[0] }
+}
 $report = [ordered]@{ appId = $plan.appId; baseUrl = $base; steps = @(); status = 'FAIL' }
 $smokePlanPath = Join-Path $inputRoot 'smoke-plan.json'
 $smoke = if (Test-Path -LiteralPath $smokePlanPath) { Get-Content -Raw -LiteralPath $smokePlanPath | ConvertFrom-Json } else { $null }
 try {
+  if (-not $headers) {
+    try { $headers = @{ Authorization = "Bearer $(Get-NpdevSignInToken -BaseUrl $base -AppRoot $plan.appRoot)" } }
+    catch { Write-Host $_.Exception.Message -ForegroundColor Red; throw }
+  }
   $checks = if ($smoke -and $smoke.checks) { @($smoke.checks) } else { @('/api/flows') }
   foreach ($c in $checks) {
     try { $r = Invoke-RestMethod -Method GET -Uri "$base$c" -Headers $headers -TimeoutSec 10; $report.steps += @{ step = "GET $c"; ok = $true } }
@@ -1029,7 +1080,7 @@ Set-Content -LiteralPath (Join-Path $OpsDir 'Test-App.ps1') -Value $TestApp -Enc
 # credentials, fetches the live UI-contract bundle, and runs the gate against THIS app's own web/
 # source directory (where *.panel.json manifests are authored). A field rename followed by the
 # normal rebuild-and-restart now fails here, without anyone remembering to run anything separately.
-$CheckProvenance = $ApiKeyProvisioner + @'
+$CheckProvenance = $ApiKeyProvisioner + $SignIn + @'
 $ErrorActionPreference = 'Stop'
 $plan = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'app-plan.json') | ConvertFrom-Json
 
@@ -1046,26 +1097,31 @@ if ($manifestCount -eq 0) {
 $base = $plan.baseUrl
 $bundleUri = "$base/api/v1/runtime/metadata/ui/bundle"
 $bundle = $null
-Ensure-NpdevApiKey -AppRoot $plan.appRoot
-$apiKey = $env:NPDEV_AUTH_API_KEYS.Split('=', 2)[0]
+$with = 'X-Api-Key'
+$apiKey = $null
+if ($plan.authMode -ne 'jwt') {
+  Ensure-NpdevApiKey -AppRoot $plan.appRoot
+  $apiKey = $env:NPDEV_AUTH_API_KEYS.Split('=', 2)[0]
+} else { $with = 'sign-in' }
 try {
-  $bundle = Invoke-RestMethod -Method GET -Uri $bundleUri -Headers @{ 'X-Api-Key' = $apiKey } -TimeoutSec 15
+  $headers = if ($apiKey) { @{ 'X-Api-Key' = $apiKey } }
+             else { @{ Authorization = "Bearer $(Get-NpdevSignInToken -BaseUrl $base -AppRoot $plan.appRoot)" } }
+  $bundle = Invoke-RestMethod -Method GET -Uri $bundleUri -Headers $headers -TimeoutSec 15
 } catch {
-  # X-Api-Key doesn't authenticate a JWT-mode app (e.g. WmsOffice) -- fall back to a bearer token
-  # an operator drops at _ops\jwt-token.txt after logging in once. No attempt to automate that
-  # login here across every app's auth setup: an honest, documented fallback beats a guessed one.
+  # A bearer token an operator saves at _ops\jwt-token.txt still works, for an account this script cannot sign in
+  # (a second sign-in step, an external identity provider).
   $tokenFile = Join-Path $PSScriptRoot 'jwt-token.txt'
   if (Test-Path -LiteralPath $tokenFile) {
     $token = (Get-Content -Raw -LiteralPath $tokenFile).Trim()
     try {
       $bundle = Invoke-RestMethod -Method GET -Uri $bundleUri -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 15
     } catch {
-      Write-Host "Bundle fetch failed with both X-Api-Key and the bearer token in jwt-token.txt: $($_.Exception.Message)" -ForegroundColor Red
+      Write-Host "Bundle fetch failed with both $with and the bearer token in jwt-token.txt: $($_.Exception.Message)" -ForegroundColor Red
       exit 2
     }
   } else {
-    Write-Host "Bundle fetch failed with X-Api-Key: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "If this app uses JWT auth, log in once and save the token to: $tokenFile" -ForegroundColor Yellow
+    Write-Host "Bundle fetch failed with ${with}: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "If you already have a token for this app, save it to: $tokenFile" -ForegroundColor Yellow
     exit 2
   }
 }
@@ -1084,7 +1140,7 @@ exit $LASTEXITCODE
 '@
 Set-Content -LiteralPath (Join-Path $OpsDir 'Check-Provenance.ps1') -Value $CheckProvenance -Encoding UTF8
 
-$OpsReadme = "# $AppId - operations toolbox`n`nThis is the ONE toolbox (App\_ops); the sibling _ops folder only forwards old names here. All scripts read app-plan.json / resolved-db-plan.json and run with no arguments. Port $ServerPort, base http://localhost:$ServerPort.`n`n| Script | Purpose |`n| --- | --- |`n| Build-App.ps1 | gradle clean build -> FinalExec jar |`n| Start-App.ps1 | start in background, wait for /api/flows |`n| Stop-App.ps1 | stop background app |`n| Status-App.ps1 | report up/down |`n| Test-App.ps1 | data-driven smoke (reads Input\smoke-plan.json) |`n| Check-Provenance.ps1 | panel-provenance impact gate against the live bundle (docs/REMEDIATION_PLAN.md R-G1); needs the app running (Start-App.ps1 first) |`n`n``````powershell`n.\Build-App.ps1; .\Start-App.ps1; .\Test-App.ps1; .\Check-Provenance.ps1; .\Stop-App.ps1`n```````n`nREG-111: while a step above is running, `App\npdev-run-app-progress.json` (schemaVersion npdev-run-app-progress.v1: phase/updatedAt/pid) advances GENERATE -> BUILD -> BOOT -> READY -- the same shape and file 'npdev run app' writes, so one 'tail -f' works regardless of which entry point is driving the run. Best-effort only; a stalled file that stops updating for longer than the step normally takes is the 'stuck, not just slow' signal.`n"
+$OpsReadme = "# $AppId - operations toolbox`n`nThis is the ONE toolbox (App\_ops); the sibling _ops folder only forwards old names here. All scripts read app-plan.json / resolved-db-plan.json and run with no arguments. Port $ServerPort, base http://localhost:$ServerPort.`n`n| Script | Purpose |`n| --- | --- |`n| Build-App.ps1 | gradle clean build -> FinalExec jar |`n| Start-App.ps1 | start in background, wait for /api/flows |`n| Stop-App.ps1 | stop background app |`n| Status-App.ps1 | report up/down |`n| Test-App.ps1 | data-driven smoke (reads Input\smoke-plan.json); an app with accounts signs in with secrets\FIRST_ADMIN.txt or NPDEV_APP_USERNAME / NPDEV_APP_PASSWORD, as Check-Provenance.ps1 does |`n| Check-Provenance.ps1 | panel-provenance impact gate against the live bundle (docs/REMEDIATION_PLAN.md R-G1); needs the app running (Start-App.ps1 first) |`n`n``````powershell`n.\Build-App.ps1; .\Start-App.ps1; .\Test-App.ps1; .\Check-Provenance.ps1; .\Stop-App.ps1`n```````n`nREG-111: while a step above is running, `App\npdev-run-app-progress.json` (schemaVersion npdev-run-app-progress.v1: phase/updatedAt/pid) advances GENERATE -> BUILD -> BOOT -> READY -- the same shape and file 'npdev run app' writes, so one 'tail -f' works regardless of which entry point is driving the run. Best-effort only; a stalled file that stops updating for longer than the step normally takes is the 'stuck, not just slow' signal.`n"
 Set-Content -LiteralPath (Join-Path $OpsDir 'README.md') -Value $OpsReadme -Encoding UTF8
 
 # OPS-2: the wrapper folder ($OutRoot\_ops) is forwarding-only. Removing its two JSON files is what stops

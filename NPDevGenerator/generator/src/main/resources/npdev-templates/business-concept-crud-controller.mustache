@@ -43,6 +43,7 @@ public class GeneratedConceptCrudController {
     private final ModelHolder modelHolder;
     private final ConceptGateway conceptGateway;
     private final RuntimeContextService runtimeContextService;
+    private final org.springframework.beans.factory.ObjectProvider<com.npdev.runtime.support.GeneratedCrudRuntimeSupport> crudSupport;
 
     // SCALE-2. This constructor used to take one `{{className}}Service` parameter per concept, with
     // the ApplicationContext tacked on unused at the end. That is a hard ceiling, not a slow path:
@@ -71,6 +72,7 @@ public class GeneratedConceptCrudController {
         this.modelHolder = modelHolder;
         this.conceptGateway = conceptGateway;
         this.runtimeContextService = runtimeContextService;
+        this.crudSupport = context.getBeanProvider(com.npdev.runtime.support.GeneratedCrudRuntimeSupport.class);
     }
 
     /**
@@ -89,9 +91,22 @@ public class GeneratedConceptCrudController {
             return withLiveFields(baked);
         }
         com.npdev.kernel.ExecutionContext context = runtimeContextService.currentContext(request);
-        return com.finalexec.db.LiveConceptCrudSupport.resolve(modelHolder.get(), conceptName, conceptGateway, context)
+        // a live concept has no grant in the permission manifest: its roles are asked against the live model, about
+        // the caller the other CRUD routes decide for (with auth off the screen's context is a developer with ADMIN)
+        com.npdev.runtime.support.GeneratedCrudRuntimeSupport crud =
+                crudSupport == null ? null : crudSupport.getIfAvailable();
+        com.npdev.kernel.ExecutionContext caller =
+                crud == null ? com.npdev.kernel.ExecutionContext.anonymous() : crud.resolveCurrentCrudContext();
+        return com.finalexec.db.LiveConceptCrudSupport.resolve(modelHolder.get(), conceptName, conceptGateway, context,
+                        caller, "{{superUserRole}}", (concept, operation) -> auditRefusal(concept, operation, caller))
                 .map(this::toConceptBinding)
                 .orElse(null);
+    }
+
+    private void auditRefusal(String concept, String operation, com.npdev.kernel.ExecutionContext context) {
+        if (crudSupport != null) {
+            crudSupport.ifAvailable(support -> support.auditCrudMutation(concept, operation, null, "DENY", context));
+        }
     }
 
     /**

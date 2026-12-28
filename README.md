@@ -126,7 +126,8 @@ to track. Every command above runs from the clone, so nothing depends on what yo
 To sign in by hand, use the API key saved in `../my-app-app/secrets/api-key.env` (the text between
 `NPDEV_AUTH_API_KEYS=` and the next `=`). `my-app-app` is the generated app, a sibling of the model
 folder. `SUPER_USER_KEY.txt`, written into its `secrets` folder on the first start, is a different key: it
-signs in only to `/control-panel.html`.
+signs in only to `/control-panel.html`. An app made from a `starter-*` sample has accounts instead of an
+API key: sign in as `admin` with the password in `FIRST_ADMIN.txt`, in the same `secrets` folder.
 
 **Four commands.** You now have list and edit screens, a REST API behind them, a database, and
 authentication.
@@ -478,7 +479,7 @@ platform's. Separately, a model may declare `"dslVersion": "3.0.0"` (optional; o
 format* version, unrelated to any of the above; it has never changed, including across the
 "DSL 2.0" flowStep-vocabulary change (`BREAKING.md`).
 
-The latest tag as of this writing is `beta1.22` (cut 2026-12-25); `main` moves continuously between
+The latest tag as of this writing is `beta1.22` (cut 2026-12-26); `main` moves continuously between
 tags, so a tag is a point-in-time cut, not a live mirror of `HEAD` — check
 `git tag --sort=-creatordate` for the current one rather than trusting a number written into this
 file. (`beta1.5` and `beta1.6` each accumulated drift against `main` before being superseded; the

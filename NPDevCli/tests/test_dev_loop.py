@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import dev_loop
 import npdev_cli
+import npdev_monitor
 
 
 class FakeAppProcess:
@@ -72,6 +73,7 @@ def make_cli(**overrides) -> mock.MagicMock:
     cli.repo_root.return_value = Path("/repo")
     cli.run_validate_semantic.return_value = 0
     cli.ensure_environment.return_value = None
+    cli._is_port_in_use.return_value = False
     cli._cli_command_for_next_steps.return_value = "npdev"
     for key, value in overrides.items():
         setattr(cli, key, value)
@@ -128,6 +130,28 @@ class HotSwapFastPath(unittest.TestCase):
             self.assertIn("served UI manifest patched", buf.getvalue())
             # The baseline advances exactly as on a normal successful cycle.
             self.assertEqual(options.baseline.read_bytes(), options.model.read_bytes())
+
+    def test_a_live_apply_signs_the_rewritten_files_again(self):
+        """The app hashes npdev-generated/ at start-up; without this a hot-swapped app could not be started again."""
+        with TemporaryDirectory() as tmp:
+            options = make_options(Path(tmp))
+            (options.output / "npdev-generated").mkdir()
+            libs = Path(tmp) / "libs"
+            libs.mkdir()
+            (libs / "runtime-validation-0.1.0.jar").write_bytes(b"jar")
+            cli = make_cli(_live_apply=mock.MagicMock(return_value=APPLIED_LIVE),
+                           _jars_dir_in_use=mock.MagicMock(return_value=libs),
+                           java_launcher=mock.MagicMock(return_value="java"))
+            with mock.patch.object(dev_loop, "_super_user_key", return_value="a-key"), \
+                    mock.patch.object(dev_loop.subprocess, "run",
+                                      return_value=mock.MagicMock(returncode=0)) as run, \
+                    redirect_stderr(io.StringIO()):
+                result, _ = dev_loop.run_cycle(options, FakeAppProcess(), silent_output(), cli)
+
+            self.assertTrue(result.ok)
+            command = run.call_args.args[0]
+            self.assertIn("com.npdev.adapters.runtime.validation.GeneratedFolderSignatureMain", command)
+            self.assertEqual(command[-1], str(options.output / "npdev-generated"))
 
     def test_new_concept_change_is_applied_live(self):
         """A brand-new concept (all-ADD_TABLE diff) comes back from the shared router as a live
@@ -313,7 +337,29 @@ class OpsToolboxCanStopTheApp(unittest.TestCase):
                     mock.patch.object(dev_loop, "_health_ok", return_value=True):
                 app = dev_loop.boot(options, Path("app.jar"), cli)
             app._log.close()
-            cli.record_app_pid.assert_called_once_with(options.output, 4242)
+            cli.record_app_pid.assert_called_once_with(options.output, 4242, options.port)
+
+    def test_probe_looks_for_the_app_on_the_port_it_was_booted_on(self):
+        """`npdev dev` boots on --port (8080), not the plan's serverPort: without the recorded port every
+        `--app-dir` command said "stopped" about a running app."""
+        with TemporaryDirectory() as tmp:
+            app_root = Path(tmp)
+            (app_root / "_ops").mkdir()
+            (app_root / "_ops" / "resolved-db-plan.json").write_text('{"serverPort": 8433}', encoding="utf-8")
+            (app_root / ".npdev-root").write_text("", encoding="utf-8")
+            npdev_cli.record_app_pid(app_root, 4242, 8080)
+            snapshot = mock.MagicMock()
+            snapshot.enumerated = True
+            snapshot.command_line.return_value = None
+            snapshot.listeners_on.side_effect = lambda port: [4242] if port == 8080 else []
+            with mock.patch.object(npdev_monitor, "_http_json", return_value=(200, {"status": "UP"})):
+                record = npdev_monitor.probe_app(app_root, snapshot=snapshot)
+            self.assertEqual(8080, record["port"])
+            self.assertTrue(record["listening"])
+            # Someone else's process on that port, or nothing: back to the plan's serverPort.
+            snapshot.listeners_on.side_effect = lambda port: [9] if port == 8080 else []
+            with mock.patch.object(npdev_monitor, "_http_json", return_value=(None, "no")):
+                self.assertEqual(8433, npdev_monitor.probe_app(app_root, snapshot=snapshot)["port"])
 
     def test_record_app_pid_writes_the_file_stop_app_reads(self):
         with TemporaryDirectory() as tmp:
@@ -722,6 +768,40 @@ REBUILT_BYTES = b"jar the rebuild just wrote"
 JAR_NAME = "FinalExec-0.1.0.jar"
 
 
+class ABusyPortIsNotReady(unittest.TestCase):
+    def test_boot_refuses_a_port_another_program_holds(self):
+        """The health check cannot tell whose app answered: "ready" used to name the OTHER app."""
+        with TemporaryDirectory() as tmp:
+            options = make_options(Path(tmp))
+            cli = make_cli()
+            cli._is_port_in_use.return_value = True
+            with mock.patch.object(dev_loop, "_health_ok", return_value=True), \
+                    mock.patch.object(dev_loop.subprocess, "Popen") as popen:
+                app = dev_loop.boot(options, Path(tmp) / "app.jar", cli)
+
+            self.assertIsNone(app)
+            popen.assert_not_called()
+            self.assertIn("already in use", options.app_log.read_text(encoding="utf-8"))
+
+
+class TheBaselineKeepsTheFilesItRefersTo(unittest.TestCase):
+    def test_a_pack_ref_resolves_from_the_saved_baseline(self):
+        """The classifier compiles the baseline copy. A lone model.json there could not find its packs, so every
+        model with one lost the live hot swap and the destructive-edit guard."""
+        with TemporaryDirectory() as tmp:
+            options = make_options(Path(tmp))
+            pack = Path(tmp) / "packs" / "identity" / "pack.json"
+            pack.parent.mkdir(parents=True)
+            pack.write_text('{"pack": "identity", "concepts": []}', encoding="utf-8")
+            options.model.write_text('{"packs": [{"$ref": "packs/identity/pack.json"}]}', encoding="utf-8")
+
+            dev_loop._save_baseline(options, npdev_cli)
+
+            sources: set[Path] = set()
+            npdev_cli.resolve_split_model(options.baseline, collect_sources=sources)  # raises on a missing ref
+            self.assertEqual(len(sources), 2)
+
+
 class BootCase:
     """One full cycle that reaches the swap, shaped like the real thing: the app serving the previous model
     runs from `build/libs/FinalExec-0.1.0.jar` and the BUILD writes the new jar to that SAME path. `boot()` is
@@ -900,6 +980,27 @@ class RefusedBootIsReported(unittest.TestCase):
             self.assertFalse(case.copy_path.exists())
             self.assertIn("no app was serving when the rebuild started", case.text)
             self.assertIn("the app is DOWN", case.text)
+
+    def test_a_failed_rebuild_puts_back_the_screens_the_old_jar_was_serving(self):
+        """The app reads its screens and metadata from disk, and GENERATE rewrites them: without this the
+        "restored" (or still running) app showed the new model's screens over the old server."""
+        for stopped_first in (True, False):
+            with self.subTest(stopped_first=stopped_first), TemporaryDirectory() as tmp:
+                case = BootCase(Path(tmp), boots=[("started\n", FakeAppProcess())], build_ok=False,
+                                stops_before_build=stopped_first)
+                served = case.options.output / "npdev-generated" / "src" / "main" / "resources" / "static" / "s.js"
+                served.parent.mkdir(parents=True)
+                served.write_text("old screens", encoding="utf-8")
+
+                def generate(*args, **kwargs):  # noqa: ARG001
+                    served.write_text("new screens", encoding="utf-8")
+                    return True, ""
+
+                case.cli._generate_phase_captured.side_effect = generate
+                case.run()
+
+                self.assertFalse(case.result.ok)
+                self.assertEqual(served.read_text(encoding="utf-8"), "old screens")
 
     def test_a_boot_that_works_changes_nothing_about_the_happy_path(self):
         fresh = FakeAppProcess()

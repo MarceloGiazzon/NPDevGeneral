@@ -1427,6 +1427,19 @@ fn open_app_signed_in(app: tauri::AppHandle, base_url: String, app_dir: Option<S
     open_url(app, signed_in_url(&base_url, path.as_deref().unwrap_or(""), key.as_deref()))
 }
 
+/// Where an app with username and password sign-in wrote its first administrator (`secrets/FIRST_ADMIN.txt`), or
+/// `None`. Only the path goes to the page: the password stays in the file, which the person opens.
+#[tauri::command]
+fn first_admin_file(app_dir: String) -> Option<String> {
+    let dir = app_dir.trim_end_matches(['\\', '/']);
+    // The Run screen may hold the MODEL folder: its app is the sibling `<name>-app`.
+    [dir.to_string(), format!("{dir}-app")]
+        .iter()
+        .map(|d| std::path::Path::new(d).join("secrets").join("FIRST_ADMIN.txt"))
+        .find(|file| file.is_file())
+        .map(|file| file.to_string_lossy().into_owned())
+}
+
 // -------------------------------------------------------------------------------------------
 // M6: Run
 // -------------------------------------------------------------------------------------------
@@ -2560,7 +2573,7 @@ fn manager_version_description() -> String {
 }
 
 const VERSION_DESCRIPTION: &str =
-    "0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
+    "0.13.70: When a running app asks for a username and password, Start & stop says so and opens the file with the first ones. Before that, 0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
      rebuilding an app no longer deletes. Before that, 0.13.68: When a change could lose data, Start & stop now says so and where to read how to keep it (it used to \
      stay on Starting, or say nothing while the app ran). Before that, 0.13.67: New app can start from a ready-made app (Appointments, Field service, Small shop) and shows what to \
      try first, and it already proposes the folder to create it in. Adding a ready-made part says who does its work \
@@ -2574,7 +2587,7 @@ const VERSION_DESCRIPTION: &str =
 /// alongside `manager_version_description` on every bump. The timestamp half is NOT hand-maintained
 /// here: `build.rs` stamps `NPDEV_MANAGER_BUILD_TIMESTAMP` at compile time, so a rebuild without a
 /// version bump is still visible at a glance instead of looking identical to the last one.
-const CURRENT_VERSION_TITLE: &str = "A refused change no longer leaves Start & stop waiting";
+const CURRENT_VERSION_TITLE: &str = "Start & stop shows where the first password is";
 
 #[tauri::command]
 fn manager_build_stamp() -> String {
@@ -5041,6 +5054,7 @@ the blast radius needs a baseline to diff against"
             read_json_file,
             open_url,
             open_app_signed_in,
+            first_admin_file,
             start_dev,
             stop_dev,
             list_installed_versions,
@@ -5204,7 +5218,22 @@ mod super_user_key_tests {
 
 #[cfg(test)]
 mod open_app_signed_in_tests {
-    use super::{app_api_key, signed_in_url};
+    use super::{app_api_key, first_admin_file, signed_in_url};
+
+    #[test]
+    fn the_first_administrator_file_is_found_from_the_app_or_its_model_folder() {
+        let model = std::env::temp_dir().join(format!("npdev-first-admin-{}", std::process::id()));
+        let model_dir = model.to_str().unwrap().to_string();
+        let app_dir = format!("{model_dir}-app");
+        let secrets = std::path::Path::new(&app_dir).join("secrets");
+        std::fs::create_dir_all(&secrets).unwrap();
+        assert_eq!(first_admin_file(app_dir.clone()), None);
+        let file = secrets.join("FIRST_ADMIN.txt");
+        std::fs::write(&file, "username=admin\npassword=x\n").unwrap();
+        assert_eq!(first_admin_file(app_dir.clone()).as_deref(), file.to_str());
+        assert_eq!(first_admin_file(format!("{model_dir}/")).as_deref().map(std::path::Path::new), Some(file.as_path()));
+        let _ = std::fs::remove_dir_all(&app_dir);
+    }
 
     #[test]
     fn the_first_key_of_api_key_env_opens_the_app_signed_in() {

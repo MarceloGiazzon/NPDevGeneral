@@ -6,6 +6,9 @@ existing coarse-grained CRUD permission check (`concept.read`/`concept.write`/..
 on ContactMessage at all"; row-level access answers "can this actor read *this* ContactMessage
 row" — e.g. "only the row's own owner may see it."
 
+The role check covers the CRUD routes and every other route that reaches rows: a record with its lines, panels, documents,
+search and live updates. A flow or procedure started from a panel answers to its own rules instead.
+
 ## Declaring an access rule
 
 ```json
@@ -173,7 +176,7 @@ Guarantees:
 - **Public read only narrows.** Reads go through the concept gateway as the principal
   `public:anonymous`, so the concept's own `access.read` still applies.
 - **One tenant.** Public data is read from `npdev.public-read.tenant-id`. It defaults to `npdev.tenant.default-id` (itself `dev`), the same tenant a login, OAuth sign-in,
-  seeder or menu seeder without a tenant uses, so setting that one property moves them all. If that
+  seeder or menu seeder without a tenant uses, and the only tenant of an app without sign-in, so setting that one property moves them all. If that
   tenant is disabled, nothing is served.
 - **Rate-limited.** `npdev.public-read.rate-limit-per-minute` (default 240) per client address.
   Over the limit returns 429 with `Retry-After`. The address is the one every other throttle uses: the right-most

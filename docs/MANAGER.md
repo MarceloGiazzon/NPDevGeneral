@@ -319,7 +319,10 @@ minute when it changes the database.
 
 ### Signing in
 
-Open the link. The page asks for an **API Key**: the first successful start prints it once in the log,
+An app made from a ready-made app (Appointments, Field service, Small shop) asks for a username and password. The
+first ones are in the app's `secrets/FIRST_ADMIN.txt`; **Show me the file**, on Start & stop, opens it.
+
+Any other new app asks for an **API Key**: open the link. The first successful start prints it once in the log,
 right after the `ready in …` line, as `X-Api-Key: <key>`, and keeps it in the app's
 `secrets/api-key.env` (the line `NPDEV_AUTH_API_KEYS=<key>=dev:developer:admin`). Paste it into the
 **API Key** field, then **Open business screens**. `SUPER_USER_KEY.txt` is a different key, for the

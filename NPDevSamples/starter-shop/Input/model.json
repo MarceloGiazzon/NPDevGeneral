@@ -6,13 +6,15 @@
   "metadata": {
     "purpose": "Small shop: products, customers, orders and stock. Shipping an order takes the items out of stock."
   },
+  "packs": [{ "$ref": "packs/identity/pack.json", "as": "identity" }],
   "concepts": [
     {
       "name": "Product",
+      "ui": { "label": "Product" },
       "fields": [
-        { "name": "name", "type": "string", "required": true, "unique": true },
-        { "name": "category", "type": "enum", "required": true, "enumValues": ["Coffee", "Tea", "Equipment"] },
-        { "name": "price", "type": "decimal", "required": true, "precision": 8, "scale": 2, "min": 0 },
+        { "name": "name", "type": "string", "required": true, "unique": true, "ui": { "label": "Name" } },
+        { "name": "category", "type": "enum", "required": true, "enumValues": ["Coffee", "Tea", "Equipment"], "ui": { "label": "Category" } },
+        { "name": "price", "type": "decimal", "required": true, "precision": 8, "scale": 2, "min": 0, "ui": { "label": "Price" } },
         { "name": "stockOnHand", "type": "integer", "default": 0, "ui": { "label": "In stock" } }
       ],
       "rollups": [{ "field": "stockOnHand", "from": "StockMovement", "via": "product", "fn": "sum", "of": "quantity" }]
@@ -21,28 +23,30 @@
       "name": "StockMovement",
       "ui": { "label": "Stock movement" },
       "fields": [
-        { "name": "product", "type": "reference", "required": true, "reference": { "target": "Product", "displayField": "name", "previewFields": ["name"], "onDelete": "cascade" } },
+        { "name": "product", "type": "reference", "required": true, "ui": { "label": "Product" }, "reference": { "target": "Product", "displayField": "name", "previewFields": ["name"], "onDelete": "cascade" } },
         { "name": "quantity", "type": "integer", "required": true, "ui": { "label": "Change" } },
-        { "name": "reason", "type": "enum", "required": true, "enumValues": ["Delivery", "Sale", "Correction"] }
+        { "name": "reason", "type": "enum", "required": true, "enumValues": ["Delivery", "Sale", "Correction"], "ui": { "label": "Reason" } }
       ]
     },
     {
       "name": "Customer",
+      "ui": { "label": "Customer" },
       "fields": [
-        { "name": "name", "type": "string", "required": true, "unique": true },
-        { "name": "phone", "type": "string" },
-        { "name": "city", "type": "string" }
+        { "name": "name", "type": "string", "required": true, "unique": true, "ui": { "label": "Name" } },
+        { "name": "phone", "type": "string", "ui": { "label": "Phone" } },
+        { "name": "city", "type": "string", "ui": { "label": "City" } }
       ]
     },
     {
       "name": "SalesOrder",
       "ui": { "label": "Order" },
       "fields": [
-        { "name": "reference", "type": "string", "required": true, "unique": true },
-        { "name": "customer", "type": "reference", "required": true, "reference": { "target": "Customer", "displayField": "name", "previewFields": ["name"] } },
-        { "name": "orderedOn", "type": "date", "required": true },
+        { "name": "reference", "type": "string", "required": true, "unique": true, "ui": { "label": "Reference" } },
+        { "name": "customer", "type": "reference", "required": true, "ui": { "label": "Customer" }, "reference": { "target": "Customer", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "orderedOn", "type": "date", "required": true, "ui": { "label": "Ordered on" } },
         {
           "name": "status",
+          "ui": { "label": "Status" },
           "type": "enum",
           "required": true,
           "enumValues": [
@@ -52,7 +56,7 @@
             { "value": "CANCELLED", "label": "Cancelled" }
           ]
         },
-        { "name": "total", "type": "decimal", "precision": 10, "scale": 2, "default": 0 }
+        { "name": "total", "type": "decimal", "precision": 10, "scale": 2, "default": 0, "ui": { "label": "Total" } }
       ],
       "lifecycle": {
         "statusField": "status",
@@ -79,10 +83,10 @@
       "ui": { "label": "Order line" },
       "fields": [
         { "name": "salesOrder", "type": "reference", "required": true, "ui": { "label": "Order" }, "reference": { "target": "SalesOrder", "displayField": "reference", "previewFields": ["reference"], "onDelete": "cascade" } },
-        { "name": "product", "type": "reference", "required": true, "reference": { "target": "Product", "displayField": "name", "previewFields": ["name"] } },
-        { "name": "quantity", "type": "integer", "required": true, "default": 1, "min": 1 },
-        { "name": "unitPrice", "type": "decimal", "required": true, "precision": 8, "scale": 2, "min": 0 },
-        { "name": "lineTotal", "type": "decimal", "precision": 10, "scale": 2, "derivedExpression": "quantity * unitPrice" }
+        { "name": "product", "type": "reference", "required": true, "ui": { "label": "Product" }, "reference": { "target": "Product", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "quantity", "type": "integer", "required": true, "default": 1, "min": 1, "ui": { "label": "Quantity" } },
+        { "name": "unitPrice", "type": "decimal", "required": true, "precision": 8, "scale": 2, "min": 0, "ui": { "label": "Unit price" } },
+        { "name": "lineTotal", "type": "decimal", "precision": 10, "scale": 2, "derivedExpression": "quantity * unitPrice", "ui": { "label": "Line total" } }
       ]
     }
   ],
@@ -100,11 +104,11 @@
     {
       "name": "Clerk",
       "concepts": {
-        "Product": ["read", "update"],
+        "Product": ["read"],
         "StockMovement": ["read", "create"],
         "Customer": ["read", "create", "update"],
         "SalesOrder": ["read", "create", "update"],
-        "OrderLine": ["read", "create", "update", "delete"]
+        "OrderLine": ["read", "create", "update"]
       }
     }
   ],

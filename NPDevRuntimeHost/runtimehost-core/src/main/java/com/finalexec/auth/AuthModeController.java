@@ -40,7 +40,7 @@ public class AuthModeController {
     }
 
     String resolve() {
-        if (!Boolean.parseBoolean(environment.getProperty("npdev.auth.enabled", "true").trim())) {
+        if (!environment.getProperty("npdev.auth.enabled", Boolean.class, true)) {
             return "none";
         }
         String mode = environment.getProperty("npdev.auth.mode", "apikey").trim().toLowerCase(java.util.Locale.ROOT);

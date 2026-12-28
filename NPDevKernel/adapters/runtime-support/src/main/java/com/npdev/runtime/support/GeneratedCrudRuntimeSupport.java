@@ -2315,7 +2315,10 @@ public final class GeneratedCrudRuntimeSupport {
             signedIn = true;
 
             Map<String, Object> claims = mapWithStringKeys(rawMap);
-            String tenantId = asNonBlankString(claims.get("tenant_id"));
+            // An app without sign-in has one tenant: claims (the Super User key's, tenant "__system__") keep
+            // their actor and roles but never move a read or a write out of it.
+            String onlyTenant = ExecutionContext.noSignInTenant();
+            String tenantId = onlyTenant != null ? onlyTenant : asNonBlankString(claims.get("tenant_id"));
             // REG-227: RuntimeApiKeyAuthFilter's own claims carry "actor_id", but JwtBearerAuthFilter
             // stashes the RAW JWT payload -- whose actor claim is the standard "sub", never
             // "actor_id" (confirmed by decoding a real minted token: {sub, tenant_id, roles, tv, ...},

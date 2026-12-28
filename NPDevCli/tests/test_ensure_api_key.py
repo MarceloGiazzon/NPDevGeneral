@@ -125,6 +125,9 @@ class DevLoopBootProvisionsKeyTest(unittest.TestCase):
         def ensure_environment(self, app_root: Path) -> None:
             return None
 
+        def _is_port_in_use(self, port: int) -> bool:
+            return False
+
     def test_boot_calls_ensure_api_key_before_spawning_java(self):
         with tempfile.TemporaryDirectory(prefix="npdev-devloop-") as temp:
             root = Path(temp)

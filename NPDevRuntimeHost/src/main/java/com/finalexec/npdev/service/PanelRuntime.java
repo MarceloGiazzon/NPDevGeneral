@@ -33,9 +33,12 @@ import com.npdev.kernel.concepts.ConceptWriteRequest;
 import com.npdev.kernel.ports.CapabilityDispatcher;
 import com.npdev.kernel.ports.EventBus;
 import com.npdev.kernel.procedures.ProcedureExecutionResult;
+import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -45,7 +48,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 @Service
 public class PanelRuntime {
@@ -72,6 +77,13 @@ public class PanelRuntime {
     // exactly as GET /api/queries/{name} is. Null outside production wiring -- which only matters
     // for a query that declares requirements, and then fails closed.
     private final PermissionEvaluator permissionEvaluator;
+    // A panel gives no more than the role has: every row it reads or writes by itself passes the check the CRUD
+    // routes apply (the gateway's own permission evaluator is allow-all). Flows and procedures keep flow rules.
+    private final Function<ExecutionContext, AggregateRuntime.RoleGate> roleGates;
+
+    /** For callers built without a signed-in person (tests): no role is asked. Production never gets this. */
+    private static final Function<ExecutionContext, AggregateRuntime.RoleGate> UNGATED =
+            context -> (concept, operation) -> { };
 
     public PanelRuntime(
             RuntimeMetadataService runtimeMetadataService,
@@ -98,7 +110,8 @@ public class PanelRuntime {
             ObjectProvider<EventBus> eventBus,
             ObjectProvider<AggregateRuntime> aggregateRuntime,
             ObjectProvider<KernelFacade> kernelFacade,
-            ObjectProvider<PermissionEvaluator> permissionEvaluator
+            ObjectProvider<PermissionEvaluator> permissionEvaluator,
+            ObjectProvider<GeneratedCrudRuntimeSupport> crudSupport
     ) {
         this(
                 runtimeMetadataService,
@@ -109,8 +122,33 @@ public class PanelRuntime {
                 eventBus == null ? null : eventBus.getIfAvailable(),
                 aggregateRuntime == null ? null : aggregateRuntime.getIfAvailable(),
                 kernelFacade == null ? null : kernelFacade.getIfAvailable(),
-                permissionEvaluator == null ? null : permissionEvaluator.getIfAvailable()
+                permissionEvaluator == null ? null : permissionEvaluator.getIfAvailable(),
+                crudGates(crudSupport == null ? null : crudSupport.getIfAvailable())
         );
+    }
+
+    /** {@link CrudRoleGate}: the CRUD routes' decision for the CRUD routes' caller. */
+    private static Function<ExecutionContext, AggregateRuntime.RoleGate> crudGates(
+            GeneratedCrudRuntimeSupport crudSupport) {
+        return context -> new AggregateRuntime.RoleGate() {
+            @Override
+            public void require(String concept, String operation) {
+                try {
+                    CrudRoleGate.require(crudSupport, concept, operation);
+                } catch (ResponseStatusException refused) {
+                    if (refused.getStatusCode().value() != HttpStatus.FORBIDDEN.value()) {
+                        throw refused;
+                    }
+                    // the shape ConceptAccessDeniedAdvice answers with, so the person reads why
+                    throw new ConceptGatewayAccessDeniedException("forbidden", refused.getReason());
+                }
+            }
+
+            @Override
+            public boolean permits(String concept, String operation) {
+                return CrudRoleGate.permits(crudSupport, concept, operation);
+            }
+        };
     }
 
     public PanelRuntime(
@@ -149,6 +187,7 @@ public class PanelRuntime {
         this.procedureRunner = procedureRunner;
         this.kernelFacade = null;
         this.permissionEvaluator = null;
+        this.roleGates = UNGATED;
     }
 
     public PanelRuntime(
@@ -206,6 +245,24 @@ public class PanelRuntime {
             KernelFacade kernelFacade,
             PermissionEvaluator permissionEvaluator
     ) {
+        this(runtimeMetadataService, permissionAwareUiMetadataService, modelHolder, conceptGateway,
+                capabilityDispatcher, eventBus, aggregateRuntime, kernelFacade, permissionEvaluator, UNGATED);
+    }
+
+    /** Production wiring's shape: {@code roleGates} answers the role check of one caller. */
+    public PanelRuntime(
+            RuntimeMetadataService runtimeMetadataService,
+            PermissionAwareUiMetadataService permissionAwareUiMetadataService,
+            ModelHolder modelHolder,
+            ConceptGateway conceptGateway,
+            CapabilityDispatcher capabilityDispatcher,
+            EventBus eventBus,
+            AggregateRuntime aggregateRuntime,
+            KernelFacade kernelFacade,
+            PermissionEvaluator permissionEvaluator,
+            Function<ExecutionContext, AggregateRuntime.RoleGate> roleGates
+    ) {
+        this.roleGates = Objects.requireNonNull(roleGates, "roleGates");
         this.runtimeMetadataService = runtimeMetadataService;
         this.permissionAwareUiMetadataService = permissionAwareUiMetadataService;
         this.modelHolder = modelHolder;
@@ -267,6 +324,8 @@ public class PanelRuntime {
             return loadWorkbench(panel, safeInput, effectiveContext);
         }
 
+        requireListRoles(panel, effectiveContext);
+
         int traceStart = traceStartIndex();
         Map<String, Object> data = new LinkedHashMap<>();
         List<Map<String, Object>> dataSourceSummaries = new ArrayList<>();
@@ -278,7 +337,7 @@ public class PanelRuntime {
             }
             Object value = loadDataSource(dataSource, safeInput, effectiveContext, null, null);
             data.put(dataSource.name(), value);
-            dataSourceSummaries.add(dataSourceSummary(dataSource, value));
+            dataSourceSummaries.add(dataSourceSummary(dataSource, value, effectiveContext));
         }
 
         // Pass 2: each declared child dataSource is loaded once per already-loaded parent row, filtered by
@@ -316,7 +375,7 @@ public class PanelRuntime {
                 }
             }
             data.put(dataSource.name(), flatChildren);
-            dataSourceSummaries.add(dataSourceSummary(dataSource, flatChildren));
+            dataSourceSummaries.add(dataSourceSummary(dataSource, flatChildren, effectiveContext));
         }
 
         // Tier-A computed columns: evaluate each declared expression per row and fold the value into
@@ -338,7 +397,7 @@ public class PanelRuntime {
         response.put("data", data);
         response.put("fields", panelFields(panel));
         response.put("fieldBindings", panelFieldBindings(panel, effectiveContext));
-        response.put("actions", panelActions(panel, effectiveContext, modelHolder.get()));
+        response.put("actions", offeredActions(panel, effectiveContext));
         // AW-P2: echo the compiled panel's own metadata (e.g. a selectors[]-expanded panel's
         // multiSelect/returnMapping/filters) so a caller referencing this panel as a bandPicker
         // source can consume the selector's declared pick contract instead of guessing from columns.
@@ -422,6 +481,11 @@ public class PanelRuntime {
         // too (found live authoring G4's Cancelar/Confirmar actions): the real row button only ever
         // sends `{id}`, and conceptmutation's own save path treats a "data"-less body as the WHOLE
         // record to save -- without this merge, that would blank every other required field to null.
+        // both before anything is read or written
+        NamedQueryPermissions.denial(action, effectiveContext, permissionEvaluator).ifPresent(denied -> {
+            throw new ConceptGatewayAccessDeniedException("PERMISSION_DENIED", denied);
+        });
+        requireActionRoles(panel, action, binding, safeInput, effectiveContext);
         Map<String, Object> effectiveInput =
                 "flow".equals(binding) || "procedure".equals(binding) || "conceptmutation".equals(binding)
                         ? resolveRowScopedInput(panel, action, safeInput, effectiveContext)
@@ -676,7 +740,29 @@ public class PanelRuntime {
         return enrichedRows;
     }
 
-    private Map<String, Object> dataSourceSummary(CompiledPanelDataSource dataSource, Object value) {
+    /** {@link #panelActions} without what the caller would be refused: the screen offers none. */
+    private List<Map<String, Object>> offeredActions(CompiledPanel panel, ExecutionContext context) {
+        AggregateRuntime.RoleGate gate = roleGates.apply(context);
+        List<Map<String, Object>> actions = new ArrayList<>(panelActions(panel, context, modelHolder.get()));
+        Set<String> locked = panel.actions().stream()
+                .filter(action -> NamedQueryPermissions.denial(action, context, permissionEvaluator).isPresent())
+                .map(action -> safe(action.name()))
+                .collect(java.util.stream.Collectors.toSet());
+        actions.removeIf(action -> locked.contains(String.valueOf(action.get("name"))));
+        actions.removeIf(action -> {
+            if (!"conceptmutation".equals(normalize(String.valueOf(action.get("binding"))))) {
+                return false;
+            }
+            String concept = firstNonBlank(String.valueOf(action.get("concept")), primaryPanelConcept(panel));
+            String operation = "delete".equals(normalize(String.valueOf(action.get("operation")))) ? "DELETE"
+                    : "row".equalsIgnoreCase(String.valueOf(action.get("scope"))) ? "UPDATE" : "CREATE";
+            return hasText(concept) && !gate.permits(concept, operation);
+        });
+        return actions;
+    }
+
+    private Map<String, Object> dataSourceSummary(
+            CompiledPanelDataSource dataSource, Object value, ExecutionContext context) {
         boolean fallback = isFallbackDataSource(value);
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("name", safe(dataSource.name()));
@@ -686,8 +772,14 @@ public class PanelRuntime {
         summary.put("parentDataSource", safe(dataSource.parentDataSource()));
         summary.put("childField", safe(dataSource.childField()));
         // LIFT-ROWOPS-P2: the client add/delete-row UI is gated entirely off this declared list --
-        // no rowOps means no add/delete control is rendered for this dataSource.
-        summary.put("rowOps", dataSource.rowOps());
+        // no rowOps means no add/delete control is rendered for this dataSource. An operation the role is refused
+        // is left out of it.
+        String rowConcept = resolveDataSourceConcept(dataSource);
+        AggregateRuntime.RoleGate gate = roleGates.apply(context);
+        summary.put("rowOps", dataSource.rowOps().stream()
+                .filter(op -> !hasText(rowConcept)
+                        || gate.permits(rowConcept, "delete".equalsIgnoreCase(op) ? "DELETE" : "CREATE"))
+                .toList());
         summary.put("addFormFields", dataSource.addFormFields());
         // WMS-16: gates the client-side sum-and-render footer in renderDeclaredColumnsTable --
         // absent means no footer, same declared-or-nothing convention as rowOps/addFormFields above.
@@ -837,6 +929,69 @@ public class PanelRuntime {
         return toRecordMap(saved);
     }
 
+    /** LIST on every concept the panel reads by itself (a procedure data source answers to flow rules). */
+    private void requireListRoles(CompiledPanel panel, ExecutionContext context) {
+        AggregateRuntime.RoleGate gate = roleGates.apply(context);
+        for (CompiledPanelDataSource dataSource : panel.dataSources()) {
+            String concept = hasText(dataSource.procedure()) ? "" : resolveDataSourceConcept(dataSource);
+            if (hasText(concept)) {
+                gate.require(concept, "LIST");
+            }
+        }
+    }
+
+    /**
+     * What an action reads or writes itself, asked as the CRUD routes would ask it. A flow or procedure answers to
+     * flow rules; what the panel reads to hand it a row does not.
+     */
+    private void requireActionRoles(
+            CompiledPanel panel,
+            CompiledPanelAction action,
+            String binding,
+            Map<String, Object> input,
+            ExecutionContext context
+    ) {
+        AggregateRuntime.RoleGate gate = roleGates.apply(context);
+        boolean rowRead = "row".equalsIgnoreCase(action.scope())
+                && ("flow".equals(binding) || "procedure".equals(binding) || "conceptmutation".equals(binding));
+        CompiledPanelDataSource rowSource = rowRead ? findDataSource(panel, action.dataSource()) : null;
+        String rowConcept = rowSource == null ? "" : resolveDataSourceConcept(rowSource);
+        String concept = "conceptquery".equals(binding) || "conceptmutation".equals(binding)
+                ? firstNonBlank(action.concept(), primaryPanelConcept(panel))
+                : "";
+        // a row copied from one concept into another, or handed to a flow, is read
+        if (hasText(rowConcept) && !rowConcept.equalsIgnoreCase(concept)) {
+            gate.require(rowConcept, "READ");
+        }
+        if (!hasText(concept)) {
+            return;
+        }
+        if ("conceptquery".equals(binding)) {
+            gate.require(concept, "LIST");
+        } else if ("delete".equals(normalize(firstNonBlank(action.operation(), "save")))) {
+            gate.require(concept, "DELETE");
+        } else {
+            requireSaveRole(concept, stringValue(input.get("id")), context, gate);
+        }
+    }
+
+    /**
+     * {@link #executeConceptMutation}'s save: no id is a new record. A named id already stored is rewritten; a named
+     * id the caller cannot see stored may be a new record, so it needs both (AggregateRuntime's rule).
+     */
+    private void requireSaveRole(
+            String concept, String id, ExecutionContext context, AggregateRuntime.RoleGate gate) {
+        if (id.isBlank()) {
+            gate.require(concept, "CREATE");
+            return;
+        }
+        gate.require(concept, "UPDATE");
+        if (conceptGateway != null
+                && conceptGateway.read(new ConceptReadRequest(concept, id, null), context).isEmpty()) {
+            gate.require(concept, "CREATE");
+        }
+    }
+
     /**
      * LIFT-ROWOPS-P3: creates a row in a declared Panel dataSource that opted into
      * {@code rowOps: [add]}. For a nested (child) dataSource, {@code input.parentId} is required
@@ -864,6 +1019,7 @@ public class PanelRuntime {
                     "Panel " + panel.name() + " dataSource " + dataSource.name() + " has no concept to create against");
         }
         ExecutionContext effectiveContext = interactiveContext(context);
+        roleGates.apply(effectiveContext).require(conceptName, "CREATE");
         Map<String, Object> safeInput = safeInput(input);
 
         Map<String, Object> data = castMap(safeInput.get("data"));
@@ -926,6 +1082,7 @@ public class PanelRuntime {
         }
         String rowId = id.trim();
         ExecutionContext effectiveContext = interactiveContext(context);
+        roleGates.apply(effectiveContext).require(conceptName, "DELETE");
         ConceptGateway gateway = requireConceptGateway();
         // Confirm the row is visible in the caller's own tenant before deleting. Without this, a
         // delete for a row owned by another tenant scopes to the caller's (empty) tenant, deletes
@@ -1022,6 +1179,10 @@ public class PanelRuntime {
         String rootConcept = rootConceptOf(aggregate);
         response.put("rootConcept", rootConcept);
         response.put("headerFieldTypes", headerFieldTypes(rootConcept));
+        if (!rootConcept.isBlank()
+                && !roleGates.apply(context).permits(rootConcept, rootId.isBlank() ? "CREATE" : "UPDATE")) {
+            response.put("mayWrite", false); // the workbench opens read-only: Save would be refused
+        }
 
         if (rootId.isBlank()) {
             response.put("data", Map.of());
@@ -1030,7 +1191,7 @@ public class PanelRuntime {
             response.put("dataError", "Aggregate runtime is not configured.");
         } else {
             try {
-                response.put("data", aggregateRuntime.load(aggregate, rootId, context));
+                response.put("data", aggregateRuntime.load(aggregate, rootId, context, roleGates.apply(context)));
             } catch (IllegalArgumentException ex) {
                 response.put("data", Map.of());
                 response.put("dataError", ex.getMessage());

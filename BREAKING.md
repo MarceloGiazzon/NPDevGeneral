@@ -6,6 +6,23 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-26 - apps without sign-in use the home tenant
+
+With `auth.mode` `none`, records, flows and schedules that name no tenant use `npdev.tenant.default-id` (default `dev`), not `default`. Rows an older build stored under `default` are no longer listed; there is no migration.
+
+## 2026-12-26 - every route to concept rows checks role permissions
+
+Panels, documents, `/api/queries`, `/api/search`, `/api/live`, `/api/x/eval`, record comments, live-added concepts and aggregates (lookup queries too) refuse or omit what the CRUD routes refuse. A panel action's `permissionRequirements` are enforced; one may name a role. A `runAs: "system"` flow cannot be started by name, even with a trigger, nor an `expose: internal` flow through an aggregate. Restage jars before regenerating.
+
+## 2026-12-26 - aggregate routes check role permissions
+
+`/api/v1/runtime/aggregate/*` answers 403 where the CRUD routes would: `read` and `list` to load, `create`, `update` or `delete` for each changed row to save.
+
+## 2026-12-26 - the starter apps have accounts
+
+An app made from a `starter-*` sample refuses `X-Api-Key`: sign in with `secrets/FIRST_ADMIN.txt` and send the bearer token. To keep a key, set `defaults.auth.mode` to `apiKey` in `config.json`.
+In any `jwt` app the `_ops` launchers no longer make `secrets/api-key.env`; outside the `prod` profile, an app with no `npdev.auth.jwt.*` settings starts with local defaults instead of refusing.
+
 ## 2026-12-25 - gateway wrappers forward the row hints
 
 A `ConceptGateway` that wraps another should forward `canUpdate` and `rowRights`. Restage jars before regenerating: the host calls `rowRights`.

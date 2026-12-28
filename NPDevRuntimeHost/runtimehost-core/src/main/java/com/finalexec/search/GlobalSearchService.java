@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -47,10 +48,18 @@ public final class GlobalSearchService {
 
     private final Supplier<CompiledModel> model;
     private final Supplier<ConceptGateway> gateway;
+    private final Predicate<String> mayList;
 
     public GlobalSearchService(Supplier<CompiledModel> model, Supplier<ConceptGateway> gateway) {
+        this(model, gateway, concept -> true);
+    }
+
+    /** {@code mayList}: whether the caller's role may list the concept -- the gateway itself asks no role. */
+    public GlobalSearchService(Supplier<CompiledModel> model, Supplier<ConceptGateway> gateway,
+                               Predicate<String> mayList) {
         this.model = model;
         this.gateway = gateway;
+        this.mayList = mayList;
     }
 
     /**
@@ -78,8 +87,8 @@ public final class GlobalSearchService {
                 continue; // FORM P0: platform-owned concepts are never searchable
             }
             List<String> fields = searchableFields(concept);
-            if (fields.isEmpty()) {
-                continue;
+            if (fields.isEmpty() || !mayList.test(concept.getName())) {
+                continue;   // a concept the role may not list is left out, as in the grid
             }
             // A caller search, never a plain filter: a plain filter can match a value this person cannot read.
             ConceptQuery conceptQuery = new ConceptQuery(List.of(), List.of(), 0, perConcept)

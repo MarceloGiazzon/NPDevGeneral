@@ -4,10 +4,12 @@ import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
 
@@ -137,6 +139,37 @@ class IdentityProvisioningTest {
             rs.next();
             assertEquals(1, rs.getInt(1), "calling ensureTenantRegistered repeatedly must not duplicate the row");
         }
+    }
+
+    /** Somebody else registers the tenant between the look and the insert, on a database that behaves as PostgreSQL. */
+    @Test
+    void aLostTenantRaceLeavesTheTransactionUsable() throws Exception {
+        connection.setAutoCommit(false);
+        boolean[] aborted = {false};
+        Connection postgresLike = (Connection) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("rollback") && args != null) {
+                        aborted[0] = false;
+                    } else if (method.getName().equals("prepareStatement")) {
+                        if (aborted[0]) {
+                            throw new SQLException("current transaction is aborted", "25P02");
+                        }
+                        if (String.valueOf(args[0]).startsWith("INSERT INTO npdev_tenant")) {
+                            try (Connection winner = DriverManager.getConnection(connection.getMetaData().getURL())) {
+                                IdentityProvisioning.ensureTenantRegistered(winner, TENANT);
+                            }
+                            aborted[0] = true; // the insert below is refused
+                        }
+                    }
+                    return method.invoke(connection, args);
+                });
+
+        IdentityProvisioning.insertIdentityUser(postgresLike, tables, UUID.randomUUID(), "ada", "Ada", TENANT);
+        IdentityProvisioning.findOrCreateRole(postgresLike, tables, TENANT, "ADMIN", "d");
+        connection.commit();
+
+        assertTrue(IdentityProvisioning.usernameTaken(connection, tables, TENANT, "ada"),
+                "the user written before the lost race must still be saved");
     }
 
     @Test

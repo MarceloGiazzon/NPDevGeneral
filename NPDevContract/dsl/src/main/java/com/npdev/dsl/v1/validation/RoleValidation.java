@@ -64,7 +64,7 @@ final class RoleValidation {
     }
 
     /** Built-in platform packs whose concepts are super-user only by construction (mirror of BuiltinPackComposer.BUILTIN_PACK_ALIASES). */
-    private static final Set<String> BUILTIN_PACK_IDS = Set.of("identity", "workspace", "tracing");
+    static final Set<String> BUILTIN_PACK_IDS = Set.of("identity", "workspace", "tracing");
 
     /**
      * FORM P0 (REG-339), default deny. A model that declares {@code roles[]} must say who may touch every

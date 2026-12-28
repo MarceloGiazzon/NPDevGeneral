@@ -105,7 +105,9 @@ final class UntrustedExtensionManifest {
             return flows;
         }
         for (CompiledFlow flow : model.getFlows()) {
-            if (flow != null && flow.isStartEndpoint()) {
+            // The same rule as the runtime's FlowStartRule.startableFromScreen: this route starts a flow by name.
+            if (flow != null && flow.isStartEndpoint()
+                    && !"internal".equals(flow.getExpose()) && !"system".equals(flow.getRunAs())) {
                 flows.add(new TrustedFlow(
                         flow.getName(),
                         firstGeneratedActionName(flow)

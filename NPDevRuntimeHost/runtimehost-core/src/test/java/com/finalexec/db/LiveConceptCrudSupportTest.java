@@ -173,6 +173,57 @@ class LiveConceptCrudSupportTest {
         assertEquals("Order", ops.get().conceptName());
     }
 
+    private static final String MODEL_WITH_ROLES = """
+            { "namespace": "reg244.phase4c", "dslVersion": "3.0.0", "version": "1.0", "concepts": [
+              { "name": "Placeholder", "fields": [
+                { "name": "id", "type": "uuid", "id": true, "required": true }
+              ] },
+              { "name": "Widget", "fields": [
+                { "name": "id", "type": "uuid", "id": true, "required": true },
+                { "name": "label", "type": "string", "required": true }
+              ] }
+            ],
+              "roles": [ { "name": "clerk", "concepts": { "Widget": [ "read", "create" ] } } ] }
+            """;
+
+    /**
+     * A live concept has no grant in the permission manifest, so its roles are asked against the live model -- about
+     * the caller, not the context that carries the rows (with auth off that one is a developer with ADMIN).
+     */
+    @Test
+    void aLiveConceptAsksTheModelsRolesAboutTheCaller() throws Exception {
+        CompiledModel model = compile(MODEL_WITH_ROLES);
+        NewConceptSchemaProvisioner.provision(dataSource, compile(EMPTY_MODEL), model);
+        ConceptGateway gateway = new DefaultConceptGateway(new JdbcBusinessConceptStore(dataSource, model));
+        ExecutionContext rows = CONTEXT.withRoles(java.util.Set.of("USER", "ADMIN"));
+        java.util.List<String> refusals = new java.util.ArrayList<>();
+
+        LiveConceptCrudSupport.LiveConceptOps clerk = LiveConceptCrudSupport.resolve(model, "widgets", gateway, rows,
+                CONTEXT.withRoles(java.util.Set.of("CLERK")), "ADMIN", (c, o) -> refusals.add(o + ":" + c))
+                .orElseThrow();
+        UUID id = UUID.fromString(clerk.create().apply(Map.of("label", "Mine")).id());
+        assertEquals(1, clerk.list().get().records().size());
+        assertForbidden(() -> clerk.delete().test(id));
+        assertForbidden(() -> clerk.update().apply(id, Map.of("label", "Theirs")));
+
+        LiveConceptCrudSupport.LiveConceptOps anonymous = LiveConceptCrudSupport.resolve(model, "widgets", gateway,
+                rows, ExecutionContext.anonymous(), "ADMIN", (c, o) -> refusals.add(o + ":" + c)).orElseThrow();
+        assertForbidden(() -> anonymous.create().apply(Map.of("label", "No")));
+        assertForbidden(() -> anonymous.list().get());
+        assertForbidden(() -> anonymous.getById().apply(id));
+        assertForbidden(() -> anonymous.page().apply(ConceptQuery.firstPage()));
+
+        assertEquals(java.util.List.of("DELETE:Widget", "UPDATE:Widget", "CREATE:Widget", "LIST:Widget",
+                "READ:Widget", "LIST:Widget"), refusals);
+        assertEquals("Mine", clerk.getById().apply(id).orElseThrow().data().get("label"), "nothing was changed");
+    }
+
+    private static void assertForbidden(org.junit.jupiter.api.function.Executable action) {
+        org.springframework.web.server.ResponseStatusException refused = org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.web.server.ResponseStatusException.class, action);
+        assertEquals(403, refused.getStatusCode().value());
+    }
+
     @Test
     void newlyProvisionedConceptIsFullyCrudReachableThroughLiveOps() throws Exception {
         CompiledModel oldModel = compile(EMPTY_MODEL);

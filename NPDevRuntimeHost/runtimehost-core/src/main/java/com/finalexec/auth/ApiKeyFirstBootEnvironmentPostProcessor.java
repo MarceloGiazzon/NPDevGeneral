@@ -46,7 +46,7 @@ public class ApiKeyFirstBootEnvironmentPostProcessor implements EnvironmentPostP
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
-        if (!Boolean.parseBoolean(environment.getProperty("npdev.auth.enabled", "true"))) {
+        if (!environment.getProperty("npdev.auth.enabled", Boolean.class, true)) {
             return;
         }
         String mode = environment.getProperty("npdev.auth.mode", "apikey").trim();

@@ -129,6 +129,12 @@
     }
 
 
+    // The boot-time manifest is the same for everyone; the loaded panel leaves out what the server would refuse this
+    // person. Before it has loaded nothing is known, so nothing is hidden.
+    function notOffered(entry, actionName) {
+      return !!entry.loaded && !(entry.actions || []).some(function (offered) { return offered.name === actionName; });
+    }
+
     async function executeDeclaredPanelAction(panelMeta, actionName, body) {
       const entry = declaredPanelState(panelMeta);
       try {
@@ -693,6 +699,7 @@
         // G2: scope="row" actions render per row inside renderDeclaredColumnsTable instead -- skip here. needsRecord:
         // a concept save/delete that only a row's own button can send (from here it posts an empty body).
         if (action.scope === "row" || action.needsRecord) { return; }
+        if (notOffered(headerEntry, action.name)) { return; }
         if (!evaluateWhen(action.visibleWhen, panelContext)) { return; }
         // REG-216: an aggregate root's Selection "New" button can never satisfy a blank
         // conceptMutation create once the root has a required field beyond id -- when the panel

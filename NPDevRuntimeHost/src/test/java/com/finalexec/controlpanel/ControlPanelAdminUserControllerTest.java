@@ -226,6 +226,40 @@ class ControlPanelAdminUserControllerTest {
         }
     }
 
+    /** The caller only ever sees a fixed code, so the reason has to be in the log, and never the password. */
+    @Test
+    void aFailedCreateSaysWhyInTheLog() throws Exception {
+        createSchema();
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("DROP TABLE usuarios");
+        }
+        authenticateAs("SUPERUSER");
+        java.util.List<java.util.logging.LogRecord> records = new java.util.ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override public void publish(java.util.logging.LogRecord record) { records.add(record); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        Logger logger = Logger.getLogger(ControlPanelAdminUserController.class.getName());
+        logger.addHandler(handler);
+        try {
+            var response = controller(dataSource, identityModel()).create(
+                    new ControlPanelAdminUserController.CreateTenantAdminRequest(
+                            TENANT, "bob", "Bob", "s3cret!-horse", null),
+                    null);
+
+            assertEquals(500, response.getStatusCode().value());
+            assertEquals("create_tenant_admin_failed", response.getBody().get("error"));
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertEquals(1, records.size());
+        assertNotNull(records.get(0).getThrown(), "the cause is logged");
+        assertTrue(records.get(0).getMessage().contains(TENANT));
+        assertTrue(!(records.get(0).getMessage() + records.get(0).getThrown()).contains("s3cret!-horse"));
+    }
+
     @Test
     void noWorkspaceNamedMeansTheHomeWorkspace() throws Exception {
         createSchema();

@@ -2031,14 +2031,14 @@ A button of a panel. It runs a query, a concept mutation, a procedure or a flow.
 |---|---|---|---|
 | `name` | `string` (min length 1) | required | The action's name, unique within the panel. |
 | `label` | [`localizableLabel`](#localizablelabel) | optional | Caption of the button. |
-| `binding` | one of `conceptQuery`, `conceptMutation`, `procedure`, `flow` | required | What the button does: run a `conceptQuery`, a `conceptMutation`, a `procedure` or a `flow`. |
+| `binding` | one of `conceptQuery`, `conceptMutation`, `procedure`, `flow` | required | What the button does: run a `conceptQuery`, a `conceptMutation`, a `procedure` or a `flow`. A `conceptMutation` button is hidden from a person whose role may not do it. |
 | `concept` | `string` (min length 1) | optional | For a concept binding: the concept. |
 | `operation` | one of `query`, `create`, `update`, `delete` | optional | For `conceptQuery` / `conceptMutation`: `query`, `create`, `update` or `delete`. |
 | `procedure` | `string` (min length 1) | optional | For a `procedure` binding: the procedure (or flow of that name) to run. |
 | `flow` | `string` (min length 1) | optional | For a `flow` binding: the flow to start. |
 | `visibleWhen` | `string` (min length 1) | optional | Expression; the button is shown only while it is true. |
 | `enabledWhen` | `string` (min length 1) | optional | Expression; the button is clickable only while it is true. |
-| `permissionRequirements` | array of `string` | optional | Permissions the user must hold to see and run the action. |
+| `permissionRequirements` | array of `string` | optional | Permissions the user must hold to see and run the action. An entry may also be the name of a role. |
 | `explainability` | object | optional | Free-form object describing why the action exists, for AI and audit tools. |
 | `metadata` | object | optional | Free-form notes carried into the compiled model unchanged. |
 | `scope` | one of `panel`, `row` (default `"panel"`) | optional | Panel: rendered once, no row context. row: rendered per row of dataSource, invoked with that row's id. |

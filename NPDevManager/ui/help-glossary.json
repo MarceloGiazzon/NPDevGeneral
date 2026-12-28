@@ -246,12 +246,12 @@
       "en": {
         "short": "The key that opens your new app, created the first time it starts.",
         "why": "A new app has no users yet, so someone has to be able to get in. The run log prints it once, as 'X-Api-Key: …', and keeps it in the app's secrets/api-key.env file.",
-        "ifMissing": "Lost the log? Open secrets/api-key.env in the app's folder. The line reads NPDEV_AUTH_API_KEYS=<key>=dev:developer:admin; the key is the part between the two '=' signs."
+        "ifMissing": "Lost the log? Open secrets/api-key.env in the app's folder. The line reads NPDEV_AUTH_API_KEYS=<key>=dev:developer:admin; the key is the part between the two '=' signs. An app that asks for a username and password has no such key: its first ones are in secrets/FIRST_ADMIN.txt."
       },
       "pt": {
         "short": "A chave que abre o seu app novo, criada na primeira vez que ele inicia.",
         "why": "Um app novo ainda não tem usuários, então alguém precisa conseguir entrar. O log de execução a mostra uma vez, como 'X-Api-Key: …', e ela fica guardada no arquivo secrets/api-key.env do app.",
-        "ifMissing": "Perdeu o log? Abra secrets/api-key.env na pasta do app. A linha diz NPDEV_AUTH_API_KEYS=<chave>=dev:developer:admin; a chave é o trecho entre os dois sinais '='."
+        "ifMissing": "Perdeu o log? Abra secrets/api-key.env na pasta do app. A linha diz NPDEV_AUTH_API_KEYS=<chave>=dev:developer:admin; a chave é o trecho entre os dois sinais '='. Um app que pede usuário e senha não tem essa chave: os primeiros estão em secrets/FIRST_ADMIN.txt."
       }
     },
     {

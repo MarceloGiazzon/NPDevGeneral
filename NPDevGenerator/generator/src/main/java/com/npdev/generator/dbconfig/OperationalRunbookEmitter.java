@@ -706,9 +706,13 @@ npdev_resolve_app_relative() {
         }
         boolean hasUserConcept = hasConcept(model, "User");
         Path runtimeHostLibs = resolveRuntimeHostLibs(normalizedFinalAppRoot);
+        // How this app signs people in: a jwt app has accounts, so its launchers make no API key and name the file
+        // with the first administrator instead.
+        String authMode = AppAuthMode.of(config);
 
         Map<String, Object> resolvedPlan = resolvedPlan(model, normalizedFinalAppRoot, opsRoot, runtimeHostLibs,
                 plan, serverPort, apiKey, hasUserConcept, springProfile);
+        resolvedPlan.put("authMode", authMode);
         writeJson(opsRoot.resolve("resolved-db-plan.json"), resolvedPlan);
         write(opsRoot.resolve("Create-Environment.ps1"), createEnvironmentScript());
         writeExecutable(opsRoot.resolve("create-environment.sh"), createEnvironmentScriptPosix());
@@ -723,12 +727,14 @@ npdev_resolve_app_relative() {
         write(opsRoot.resolve("Build-FinalApp.ps1"), buildFinalAppScript());
         writeExecutable(opsRoot.resolve("build-final-app.sh"), buildFinalAppScriptPosix());
         write(opsRoot.resolve("Run-FinalApp.ps1"), runFinalAppScript(serverPort));
-        writeExecutable(opsRoot.resolve("run-final-app.sh"), runFinalAppScriptPosix(serverPort, plan.physicalDatabase()));
+        writeExecutable(opsRoot.resolve("run-final-app.sh"),
+                runFinalAppScriptPosix(serverPort, plan.physicalDatabase(), authMode));
         // R9.4: guarded background Start/Stop, promoted here from the AppGen PowerShell layer so
         // every generation path gets the duplicate-PID guard, the port-conflict guard and
         // restart-safe log handling -- not only apps built through Build-NpdevApp.ps1.
         write(opsRoot.resolve("Start-App.ps1"), startAppScript());
-        writeExecutable(opsRoot.resolve("start-app.sh"), startAppScriptPosix(serverPort, springProfile, plan.physicalDatabase()));
+        writeExecutable(opsRoot.resolve("start-app.sh"),
+                startAppScriptPosix(serverPort, springProfile, plan.physicalDatabase(), authMode));
         write(opsRoot.resolve("Stop-App.ps1"), stopAppScript());
         writeExecutable(opsRoot.resolve("stop-app.sh"), stopAppScriptPosix());
         // R9.6: install/uninstall a supervisor around the launchers above, so a crash or a reboot is
@@ -749,7 +755,7 @@ npdev_resolve_app_relative() {
         writeExecutable(opsRoot.resolve("print-db-connection-info.sh"), printDbConnectionInfoScriptPosix());
         write(opsRoot.resolve("Reset-Environment.ps1"), resetEnvironmentScript());
         writeExecutable(opsRoot.resolve("reset-environment.sh"), resetEnvironmentScriptPosix());
-        write(opsRoot.resolve("README_RUNBOOK.md"), readme());
+        write(opsRoot.resolve("README_RUNBOOK.md"), readme(authMode));
         writeSecretsEnvExample(normalizedFinalAppRoot);
         return opsRoot;
     }
@@ -2144,8 +2150,11 @@ Get-ChildItem -LiteralPath $logDir -Filter 'app-*.log' -File -ErrorAction Silent
 $logFile = Join-Path $logDir ('app-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') + '.log')
 Write-Host "Logging this run to $logFile"
 """ + API_KEY_PROVISIONER + """
-Ensure-NpdevApiKey -AppRoot $appRoot
+if ($plan.authMode -ne 'jwt') { Ensure-NpdevApiKey -AppRoot $appRoot }
 """ + OAUTH_SECRET_ENV_LOADER + OAUTH_GITHUB_SECRET_ENV_LOADER + SECRETS_ENV_LOADER + OPS_DIR_ENV_SETTER + """
+if ($plan.authMode -eq 'jwt') {
+  Write-Host "Sign-in: the first username and password are in $(Join-Path $appRoot 'secrets\\FIRST_ADMIN.txt') (made on the first start, dev or trial profile)."
+}
 
 # 2>&1 merges the JVM's stderr into the same stream, because a stack trace on stderr is exactly what
 # the person reading this file is looking for. Tee keeps the console live -- a run that only writes
@@ -2175,7 +2184,7 @@ exit $LASTEXITCODE
      * parses it, which is what the plan's local verification checks; the real Linux boot is the
      * existing Linux CI job's job, not this machine's.
      */
-    private static String runFinalAppScriptPosix(int serverPort, boolean physicalDatabase) {
+    private static String runFinalAppScriptPosix(int serverPort, boolean physicalDatabase, String authMode) {
         String script = """
 #!/bin/sh
 # NPDev generated FinalApp launcher -- POSIX twin of Run-FinalApp.ps1. Usage: ./run-final-app.sh [profile]
@@ -2204,7 +2213,7 @@ done
 LOG_FILE="$LOG_DIR/app-$(date -u +%Y%m%dT%H%M%SZ).log"
 echo "Logging this run to $LOG_FILE"
 """ + API_KEY_PROVISIONER_SH + """
-ensure_npdev_api_key "$APP_ROOT"
+if [ "__NPDEV_AUTH_MODE__" != "jwt" ]; then ensure_npdev_api_key "$APP_ROOT"; fi
 """ + OAUTH_SECRET_ENV_LOADER_SH + OAUTH_GITHUB_SECRET_ENV_LOADER_SH + SECRETS_ENV_LOADER_SH + OPS_DIR_ENV_SETTER_SH + """
 load_npdev_oauth_google_env
 load_npdev_oauth_github_env
@@ -2215,9 +2224,13 @@ load_npdev_agent_proxy_env "$APP_ROOT"
 echo "Active Spring profile: $PROFILE"
 """ + IN_MEMORY_NOTICE_SH + """
 npdev_in_memory_notice "$PROFILE" __NPDEV_PHYSICAL_DATABASE__
+if [ "__NPDEV_AUTH_MODE__" = "jwt" ]; then
+  echo "Sign-in: the first username and password are in $APP_ROOT/secrets/FIRST_ADMIN.txt (made on the first start, dev or trial profile)."
+fi
 java -jar "$APP_ROOT/build/libs/FinalExec-0.1.0.jar" --server.port=__NPDEV_SERVER_PORT__ "--spring.profiles.active=$PROFILE" 2>&1 | tee "$LOG_FILE"
 """;
         return script.replace("__NPDEV_SERVER_PORT__", Integer.toString(serverPort))
+                .replace("__NPDEV_AUTH_MODE__", authMode)
                 .replace("__NPDEV_PHYSICAL_DATABASE__", Boolean.toString(physicalDatabase));
     }
 
@@ -2289,7 +2302,7 @@ $logFile = Join-Path $logDir ('app-' + (Get-Date).ToUniversalTime().ToString('yy
 $errFile = Join-Path $PSScriptRoot 'app.stderr.log'
 
 """ + API_KEY_PROVISIONER + """
-Ensure-NpdevApiKey -AppRoot $appRoot
+if ($plan.authMode -ne 'jwt') { Ensure-NpdevApiKey -AppRoot $appRoot }
 """ + OAUTH_SECRET_ENV_LOADER + OAUTH_GITHUB_SECRET_ENV_LOADER + SECRETS_ENV_LOADER + OPS_DIR_ENV_SETTER + """
 
 $jar = Get-ChildItem -LiteralPath $appRoot -Recurse -Filter 'FinalExec-*.jar' -ErrorAction SilentlyContinue |
@@ -2325,6 +2338,20 @@ if ($ok) {
   Write-Host 'App did not report healthy in time; check logs.' -ForegroundColor Yellow
 }
 
+# A jwt app has accounts: the first one's username and password are in a file, written just after the app is up.
+if ($plan.authMode -eq 'jwt') {
+  $adminFile = Join-Path $appRoot 'secrets\\FIRST_ADMIN.txt'
+  for ($waited = 0; $ok -and $waited -lt 5 -and -not (Test-Path -LiteralPath $adminFile); $waited++) { Start-Sleep -Seconds 1 }
+  Write-Host ''
+  if (Test-Path -LiteralPath $adminFile) {
+    Write-Host "Sign in at http://localhost:$($plan.serverPort)/ with the username and password in $adminFile" -ForegroundColor Green
+    Write-Host 'If that password was changed since, use the new one.'
+  } else {
+    Write-Host "Sign in at http://localhost:$($plan.serverPort)/ with your account. If nobody has one yet, add a login"
+    Write-Host "in http://localhost:$($plan.serverPort)/control-panel.html with the Super User key."
+  }
+}
+
 # SuperUserBootstrapper writes the Super User key to secrets/SUPER_USER_KEY.txt on first boot. It stays
 # there: a rebuild keeps secrets/ and wipes _ops/, and the database holds only the key's hash.
 $keyFile = Join-Path $appRoot 'secrets\\SUPER_USER_KEY.txt'
@@ -2350,7 +2377,8 @@ exit 0
      * bakes its port. The port-conflict guard is best-effort: it uses {@code nc} when present and
      * says so plainly when it is not, rather than silently skipping the check or guessing.
      */
-    private static String startAppScriptPosix(int serverPort, String defaultSpringProfiles, boolean physicalDatabase) {
+    private static String startAppScriptPosix(
+            int serverPort, String defaultSpringProfiles, boolean physicalDatabase, String authMode) {
         String script = """
 #!/bin/sh
 # NPDev generated FinalApp guarded background launcher -- POSIX twin of Start-App.ps1.
@@ -2394,11 +2422,14 @@ LOG_FILE="$LOG_DIR/app-$(date -u +%Y%m%dT%H%M%SZ).log"
 ERR_FILE="$SCRIPT_DIR/app.stderr.log"
 
 """ + API_KEY_PROVISIONER_SH + """
-ensure_npdev_api_key "$APP_ROOT"
+if [ "__NPDEV_AUTH_MODE__" != "jwt" ]; then ensure_npdev_api_key "$APP_ROOT"; fi
 """ + OAUTH_SECRET_ENV_LOADER_SH + OAUTH_GITHUB_SECRET_ENV_LOADER_SH + SECRETS_ENV_LOADER_SH + OPS_DIR_ENV_SETTER_SH + """
 load_npdev_oauth_google_env
 load_npdev_oauth_github_env
 load_npdev_agent_proxy_env "$APP_ROOT"
+
+# The app looks for secrets/ (keys, the first password) in the folder it starts in: always the app's own.
+cd "$APP_ROOT"
 
 JAR=$(find "$APP_ROOT" -path '*/build/libs/*' -name 'FinalExec-*.jar' ! -name '*-plain.jar' 2>/dev/null | head -n 1)
 if [ -z "$JAR" ]; then
@@ -2431,6 +2462,24 @@ else
   echo "App did not report healthy in time; check logs."
 fi
 
+# A jwt app has accounts: the first one's username and password are in a file, written just after the app is up.
+if [ "__NPDEV_AUTH_MODE__" = "jwt" ]; then
+  ADMIN_FILE="$APP_ROOT/secrets/FIRST_ADMIN.txt"
+  waited=0
+  while [ "$ok" = "1" ] && [ ! -f "$ADMIN_FILE" ] && [ "$waited" -lt 5 ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  echo ""
+  if [ -f "$ADMIN_FILE" ]; then
+    echo "Sign in at http://localhost:$SERVER_PORT/ with the username and password in $ADMIN_FILE"
+    echo "If that password was changed since, use the new one."
+  else
+    echo "Sign in at http://localhost:$SERVER_PORT/ with your account. If nobody has one yet, add a login"
+    echo "in http://localhost:$SERVER_PORT/control-panel.html with the Super User key."
+  fi
+fi
+
 KEY_FILE="$APP_ROOT/secrets/SUPER_USER_KEY.txt"
 if [ -f "$KEY_FILE" ]; then
   echo ""
@@ -2441,6 +2490,7 @@ exit 0
 """;
         return script.replace("__NPDEV_SERVER_PORT__", Integer.toString(serverPort))
                 .replace("__NPDEV_DEFAULT_PROFILE__", defaultSpringProfiles)
+                .replace("__NPDEV_AUTH_MODE__", authMode)
                 .replace("__NPDEV_PHYSICAL_DATABASE__", Boolean.toString(physicalDatabase));
     }
 
@@ -2899,14 +2949,42 @@ exit 0
 
     private static String smokeTestScript() {
         return """
+param([string]$Username = $env:NPDEV_APP_USERNAME, [string]$Password = $env:NPDEV_APP_PASSWORD)
 $ErrorActionPreference = 'Stop'
 $plan = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'resolved-db-plan.json') | ConvertFrom-Json
 """ + DATA_ROOT_HELPER + API_KEY_PROVISIONER + """
+# This app runs on this machine: never hand a password or key to a proxy (PowerShell 7 sends even localhost to HTTP_PROXY).
+if ($PSVersionTable.PSVersion.Major -ge 6) { $PSDefaultParameterValues['Invoke-RestMethod:NoProxy'] = $true }
+# A jwt app has no API key: sign in once, with the account given or the first administrator's file. Never retries --
+# the app throttles repeated wrong passwords.
+function Get-NpdevSignInToken {
+  param([string]$BaseUrl, [string]$AppRoot, [string]$Username, [string]$Password)
+  $source = 'the -Username and -Password given'
+  if (-not $Username -or -not $Password) {
+    $adminFile = Join-Path $AppRoot 'secrets\\FIRST_ADMIN.txt'
+    if (-not (Test-Path -LiteralPath $adminFile)) {
+      throw 'No account to sign in with: pass -Username and -Password, or set NPDEV_APP_USERNAME and NPDEV_APP_PASSWORD.'
+    }
+    foreach ($line in (Get-Content -LiteralPath $adminFile -Encoding UTF8)) {
+      if ($line.StartsWith('username=')) { $Username = $line.Substring(9) }
+      elseif ($line.StartsWith('password=')) { $Password = $line.Substring(9) }
+    }
+    $source = $adminFile
+  }
+  try {
+    $answer = Invoke-RestMethod -Method POST -Uri "$BaseUrl/api/auth/login" -ContentType 'application/json' -Body (@{ username = $Username; password = $Password } | ConvertTo-Json)
+  } catch {
+    if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) {
+      throw "Sign-in refused for the account in $source. If its password was changed, pass -Username and -Password (or set NPDEV_APP_USERNAME and NPDEV_APP_PASSWORD)."
+    }
+    throw
+  }
+  if (-not $answer.token) { throw 'That account needs a second sign-in step, which this test cannot do. Use another account.' }
+  return $answer.token
+}
+
 $appRoot = Get-NpdevAppRoot -Plan $plan
-Ensure-NpdevApiKey -AppRoot $appRoot
 $baseUrl = "http://localhost:$($plan.serverPort)"
-$apiKey = $env:NPDEV_AUTH_API_KEYS.Split('=', 2)[0]
-$headers = @{ 'X-Api-Key' = $apiKey }
 $report = [ordered]@{
   appId = $plan.appId
   engine = $plan.engine
@@ -2917,6 +2995,13 @@ $report = [ordered]@{
   errors = @()
 }
 try {
+  if ($plan.authMode -eq 'jwt') {
+    $token = Get-NpdevSignInToken -BaseUrl $baseUrl -AppRoot $appRoot -Username $Username -Password $Password
+    $headers = @{ Authorization = "Bearer $token" }
+  } else {
+    Ensure-NpdevApiKey -AppRoot $appRoot
+    $headers = @{ 'X-Api-Key' = $env:NPDEV_AUTH_API_KEYS.Split('=', 2)[0] }
+  }
   $summary = Invoke-RestMethod -Method GET -Uri "$baseUrl/api/admin/storage/summary" -Headers $headers
   $report.storageSummary = $summary
   $report.storageSummaryPassed = $true
@@ -2967,10 +3052,12 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 APP_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 PLAN_PATH="$SCRIPT_DIR/resolved-db-plan.json"
 """ + PLAN_JSON_HELPER_SH + API_KEY_PROVISIONER_SH + """
-ensure_npdev_api_key "$APP_ROOT"
 SERVER_PORT=$(npdev_plan_get "$PLAN_PATH" serverPort)
+# This app runs on this machine: never hand a password or key to a proxy (curl sends even localhost to http_proxy).
+no_proxy="localhost${no_proxy:+,$no_proxy}"
+export no_proxy
 BASE_URL="http://localhost:$SERVER_PORT"
-API_KEY="${NPDEV_AUTH_API_KEYS%%=*}"
+AUTH_MODE=$(npdev_plan_get "$PLAN_PATH" authMode apikey)
 REPORT_PATH="$SCRIPT_DIR/smoke-test-report.json"
 HAS_USER_CONCEPT=$(npdev_plan_get "$PLAN_PATH" smoke.hasUserConcept false)
 APP_ID=$(npdev_plan_get "$PLAN_PATH" appId)
@@ -2986,14 +3073,54 @@ SAMPLE_PASSED=false
 SAMPLE_SKIPPED=""
 ERROR_MSG=""
 
-SUMMARY_CODE=$(curl -s -o "$WORK_DIR/summary.json" -w '%{http_code}' -H "X-Api-Key: $API_KEY" "$BASE_URL/api/admin/storage/summary" 2>/dev/null || echo 000)
+# A jwt app has no API key: sign in once, with NPDEV_APP_USERNAME/NPDEV_APP_PASSWORD or the first administrator's file. The
+# password travels in the environment and on stdin, never on a command line. Never retries: the app throttles.
+npdev_sign_in() {
+  user="$NPDEV_APP_USERNAME"
+  pass="$NPDEV_APP_PASSWORD"
+  source="NPDEV_APP_USERNAME and NPDEV_APP_PASSWORD"
+  if [ -z "$user" ] || [ -z "$pass" ]; then
+    source="$APP_ROOT/secrets/FIRST_ADMIN.txt"
+    if [ ! -f "$source" ]; then
+      ERROR_MSG="No account to sign in with: set NPDEV_APP_USERNAME and NPDEV_APP_PASSWORD."
+      return 1
+    fi
+    user=$(sed -n 's/^username=//p' "$source" | tr -d '\\r')
+    pass=$(sed -n 's/^password=//p' "$source" | tr -d '\\r')
+  fi
+  login_code=$(NPDEV_U="$user" NPDEV_P="$pass" python3 -c 'import json, os; print(json.dumps({"username": os.environ["NPDEV_U"], "password": os.environ["NPDEV_P"]}))' \\
+    | curl -s -o "$WORK_DIR/login.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary @- "$BASE_URL/api/auth/login" 2>/dev/null || echo 000)
+  if [ "$login_code" = "401" ]; then
+    ERROR_MSG="Sign-in refused for the account in $source. If its password was changed, set NPDEV_APP_USERNAME and NPDEV_APP_PASSWORD."
+    return 1
+  fi
+  if [ "$login_code" != "200" ]; then
+    ERROR_MSG="POST /api/auth/login returned HTTP $login_code"
+    return 1
+  fi
+  token=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("token", ""))' "$WORK_DIR/login.json")
+  if [ -z "$token" ]; then
+    ERROR_MSG="That account needs a second sign-in step, which this test cannot do. Use another account."
+    return 1
+  fi
+  AUTH_HEADER="Authorization: Bearer $token"
+}
+
+SUMMARY_CODE=not-signed-in
+if [ "$AUTH_MODE" != "jwt" ]; then
+  ensure_npdev_api_key "$APP_ROOT"
+  AUTH_HEADER="X-Api-Key: ${NPDEV_AUTH_API_KEYS%%=*}"
+fi
+if [ "$AUTH_MODE" != "jwt" ] || npdev_sign_in; then
+  SUMMARY_CODE=$(curl -s -o "$WORK_DIR/summary.json" -w '%{http_code}' -H "$AUTH_HEADER" "$BASE_URL/api/admin/storage/summary" 2>/dev/null || echo 000)
+fi
 if [ "$SUMMARY_CODE" = "200" ]; then
   STORAGE_PASSED=true
   if [ "$HAS_USER_CONCEPT" = "true" ]; then
     EMAIL="smoke-$(date +%s)-$$@example.test"
     BODY=$(python3 -c 'import json, sys, uuid; print(json.dumps({"id": str(uuid.uuid4()), "name": "Smoke User", "email": sys.argv[1], "active": True}))' "$EMAIL")
-    CREATE_CODE=$(curl -s -o "$WORK_DIR/created.json" -w '%{http_code}' -X POST -H "X-Api-Key: $API_KEY" -H 'Content-Type: application/json' -d "$BODY" "$BASE_URL/api/users" 2>/dev/null || echo 000)
-    LIST_CODE=$(curl -s -o "$WORK_DIR/users.json" -w '%{http_code}' -H "X-Api-Key: $API_KEY" "$BASE_URL/api/users" 2>/dev/null || echo 000)
+    CREATE_CODE=$(curl -s -o "$WORK_DIR/created.json" -w '%{http_code}' -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' -d "$BODY" "$BASE_URL/api/users" 2>/dev/null || echo 000)
+    LIST_CODE=$(curl -s -o "$WORK_DIR/users.json" -w '%{http_code}' -H "$AUTH_HEADER" "$BASE_URL/api/users" 2>/dev/null || echo 000)
     if [ "$CREATE_CODE" = "200" ] || [ "$CREATE_CODE" = "201" ]; then
       if [ "$LIST_CODE" = "200" ] && python3 -c '
 import json, sys
@@ -3014,7 +3141,7 @@ sys.exit(0 if any(u.get("email") == sys.argv[1] for u in users) else 1)
     SAMPLE_SKIPPED="No User concept exists in this app."
   fi
   if [ "$SAMPLE_PASSED" = "true" ]; then STATUS=PASS; fi
-else
+elif [ "$SUMMARY_CODE" != "not-signed-in" ]; then
   ERROR_MSG="GET /api/admin/storage/summary returned HTTP $SUMMARY_CODE"
 fi
 
@@ -3323,7 +3450,7 @@ echo "Environment reset for $(npdev_plan_get "$PLAN_PATH" appId)."
      * the instructions in the copy operated the app you were not looking at. Relative now, anchored
      * by a sentence saying what they are relative to.
      */
-    private static String readme() {
+    private static String readme(String authMode) {
         return """
 # NPDev Generated FinalApp Runbook
 
@@ -3395,8 +3522,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File ./Run-FinalApp.ps1 -Profile prod
 ./run-final-app.sh prod
 ```
 
-`prod` seeds no admin API key of its own; either launcher provisions/reuses the same
-`secrets/api-key.env` key regardless of profile (see `X-Api-Key` in the console output on first run).
+__NPDEV_SIGN_IN__
 
 3a. Start/Stop FinalApp (background, guarded)
 
@@ -3461,6 +3587,9 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File ./Smoke-Test.ps1
 ./smoke-test.sh
 ```
 
+In an app with accounts (`auth.mode` jwt) the test signs in with `secrets/FIRST_ADMIN.txt`. After that password
+is changed, pass another account: `-Username` and `-Password`, or `NPDEV_APP_USERNAME` and `NPDEV_APP_PASSWORD`.
+
 5. Open DBeaver
 
 ```powershell
@@ -3504,8 +3633,20 @@ $env:NPDEV_RUNTIMEHOST_LIBS = '<your runtimehost-libs directory>'
 ```sh
 export NPDEV_RUNTIMEHOST_LIBS='<your runtimehost-libs directory>'
 ```
-""";
+""".replace("__NPDEV_SIGN_IN__", AppAuthMode.JWT.equals(authMode) ? README_SIGN_IN_ACCOUNTS : README_SIGN_IN_API_KEY);
     }
+
+    /** The runbook's paragraph on signing in, after step 3. */
+    private static final String README_SIGN_IN_API_KEY = """
+`prod` seeds no admin API key of its own; either launcher provisions/reuses the same
+`secrets/api-key.env` key regardless of profile (see `X-Api-Key` in the console output on first run).""";
+
+    private static final String README_SIGN_IN_ACCOUNTS = """
+This app signs people in with accounts (`auth.mode` jwt); no API key is made. On a start with the `dev` or `trial`
+profile, when nobody has an account yet, it makes the user `admin` and writes the username and password to
+`secrets/FIRST_ADMIN.txt`. Change the password after the first sign-in (the file does not follow the change). The
+token signing pair is made in `secrets/jwt/`. With `prod` neither is done: give the app its `npdev.auth.jwt.*`
+settings, sign in to `/control-panel.html` with the Super User key and add a login.""";
 
     /**
      * The {@code .npdev-root} marker, written BESIDE {@code _ops} and by the same emitter, so the

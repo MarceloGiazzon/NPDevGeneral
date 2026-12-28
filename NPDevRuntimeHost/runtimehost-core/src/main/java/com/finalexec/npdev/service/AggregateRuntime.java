@@ -172,7 +172,35 @@ public class AggregateRuntime {
      * @throws IllegalStateException    if no ConceptGateway is available
      */
     public Map<String, Object> load(String aggregateName, String rootId, ExecutionContext context) {
+        return load(aggregateName, rootId, context, NO_ROLE_GATE);
+    }
+
+    /**
+     * A caller's role check for one operation ({@code READ}, {@code LIST}, {@code CREATE}, {@code UPDATE},
+     * {@code DELETE}) on one concept; it throws to refuse. The gateway's own permission evaluator is allow-all, so a
+     * route that serves a signed-in person passes the same gate the generated CRUD routes apply.
+     */
+    @FunctionalInterface
+    public interface RoleGate {
+        void require(String concept, String operation);
+
+        /** The same decision as {@link #require}, for a screen deciding what to offer: no refusal, no audit row. */
+        default boolean permits(String concept, String operation) {
+            try {
+                require(concept, operation);
+                return true;
+            } catch (RuntimeException refused) {
+                return false;
+            }
+        }
+    }
+
+    private static final RoleGate NO_ROLE_GATE = (concept, operation) -> { };
+
+    /** {@link #load} behind {@code gate}: READ on the root and LIST on every collection, asked before anything is read. */
+    public Map<String, Object> load(String aggregateName, String rootId, ExecutionContext context, RoleGate gate) {
         CompiledAggregate aggregate = findAggregate(aggregateName);
+        requireReadRoles(aggregate, gate);
         ExecutionContext effectiveContext = context == null ? ExecutionContext.anonymous() : context;
         ConceptGateway gateway = requireConceptGateway();
 
@@ -217,24 +245,40 @@ public class AggregateRuntime {
      * @throws IllegalStateException    if no ConceptGateway is available
      */
     public Map<String, Object> commit(String aggregateName, Map<String, Object> draft, ExecutionContext context) {
+        return commit(aggregateName, draft, context, NO_ROLE_GATE);
+    }
+
+    /**
+     * {@link #commit} behind {@code gate}: every row the commit would create, rewrite or delete needs that operation
+     * on its concept, and the tree it answers with needs the {@link #load} reads. All of it is asked before the first
+     * write.
+     */
+    public Map<String, Object> commit(
+            String aggregateName, Map<String, Object> draft, ExecutionContext context, RoleGate gate) {
         if (transactionTemplate != null) {
-            return transactionTemplate.execute(status -> commitInternal(aggregateName, draft, context));
+            return transactionTemplate.execute(status -> commitInternal(aggregateName, draft, context, gate));
         }
         // REG-267: with no transaction manager (the in-process store has no database) the gateway's
         // store-level undo journal gives the same all-or-nothing guarantee, so a failing onCommit
         // procedure still takes the root and every child write of this commit with it.
         ConceptGateway gateway = conceptGateway;
         if (gateway == null) {
-            return commitInternal(aggregateName, draft, context);
+            return commitInternal(aggregateName, draft, context, gate);
         }
-        return gateway.runAtomically(() -> commitInternal(aggregateName, draft, context));
+        return gateway.runAtomically(() -> commitInternal(aggregateName, draft, context, gate));
     }
 
-    private Map<String, Object> commitInternal(String aggregateName, Map<String, Object> draft, ExecutionContext context) {
+    private Map<String, Object> commitInternal(
+            String aggregateName, Map<String, Object> draft, ExecutionContext context, RoleGate gate) {
         CompiledAggregate aggregate = findAggregate(aggregateName);
         ExecutionContext ctx = context == null ? ExecutionContext.anonymous() : context;
         ConceptGateway gateway = requireConceptGateway();
         Map<String, Object> rootDraft = draft == null ? Map.of() : draft;
+
+        // Who may write comes before what is written: no rule below runs, and nothing is told, for a refused caller.
+        if (gate != NO_ROLE_GATE) {
+            requireWriteRoles(aggregate, rootDraft, gateway, ctx, gate);
+        }
 
         // Move 5 (docs/MOVE5_CLOSE_ALL_OPEN_PLAN.md, Wave 3B / Gap 8): a declared onValidate
         // procedure runs here, BEFORE the root upsert (and every recursive child upsert) -- a
@@ -285,7 +329,7 @@ public class AggregateRuntime {
         gateway.save(new ConceptWriteRequest(aggregate.root(), rootId, ctx.tenantId(), rootFields), ctx);
 
         commitCollections(aggregate.collections(), rootDraft, rootId, gateway, ctx);
-        Map<String, Object> reloaded = load(aggregate.name(), rootId, ctx);
+        Map<String, Object> reloaded = load(aggregate.name(), rootId, ctx); // the reads were gated up front
 
         // Move 4 (docs/MOVE4_CROSS_RECORD_WRITE_PLAN.md): a declared onCommit procedure runs here,
         // AFTER the tree is written but still INSIDE this method's caller's transaction (commit()
@@ -322,7 +366,26 @@ public class AggregateRuntime {
      */
     public Map<String, Object> invoke(
             String aggregateName, String procedureName, Map<String, Object> draft, ExecutionContext context) {
+        return run(findAggregate(aggregateName), procedureName, draft, context);
+    }
+
+    /**
+     * {@link #invoke} as a person reaches it: the reads {@link #load} needs are asked before anything runs or is read,
+     * and an internal or {@code runAs: system} flow is not there (see {@link FlowStartRule}).
+     */
+    public Map<String, Object> invoke(
+            String aggregateName, String procedureName, Map<String, Object> draft, ExecutionContext context,
+            RoleGate gate) {
         CompiledAggregate aggregate = findAggregate(aggregateName); // validate before touching the procedure
+        requireReadRoles(aggregate, gate);
+        if (isFlowNoScreenMayStart(procedureName)) {
+            throw new IllegalArgumentException("Procedure not found: " + procedureName);
+        }
+        return run(aggregate, procedureName, draft, context);
+    }
+
+    private Map<String, Object> run(
+            CompiledAggregate aggregate, String procedureName, Map<String, Object> draft, ExecutionContext context) {
         ExecutionContext ctx = context == null ? ExecutionContext.anonymous() : context;
         if (procedureRunner == null) {
             throw new IllegalStateException("No ProcedureRunner is available to invoke procedures over aggregates.");
@@ -516,6 +579,97 @@ public class AggregateRuntime {
             }
             collectLookupQueryNames(collection.collections(), out);
         }
+    }
+
+    /** What one load reads: the root, its collections and the concept behind each lookupFields[] query. */
+    private void requireReadRoles(CompiledAggregate aggregate, RoleGate gate) {
+        gate.require(aggregate.root(), "READ");
+        requireListRoles(aggregate.collections(), gate);
+        Set<String> queryNames = new LinkedHashSet<>();
+        collectLookupQueryNames(aggregate.collections(), queryNames);
+        CompiledModel model = queryNames.isEmpty() ? null : modelHolder.get();
+        if (model != null) {
+            model.getQueries().stream()
+                    .filter(query -> query.name() != null && queryNames.contains(normalize(query.name())))
+                    .forEach(query -> gate.require(query.concept(), "LIST"));
+        }
+    }
+
+    private static void requireListRoles(List<CompiledAggregateCollection> collections, RoleGate gate) {
+        for (CompiledAggregateCollection collection : collections) {
+            gate.require(collection.concept(), "LIST");
+            requireListRoles(collection.collections(), gate);
+        }
+    }
+
+    /** The write roles of one commit, read the way {@link #commitCollections} will write it. */
+    private void requireWriteRoles(
+            CompiledAggregate aggregate,
+            Map<String, Object> rootDraft,
+            ConceptGateway gateway,
+            ExecutionContext ctx,
+            RoleGate gate
+    ) {
+        requireReadRoles(aggregate, gate);
+        String rootId = namedId(rootDraft.get("id"));
+        boolean stored = rootId != null
+                && gateway.read(new ConceptReadRequest(aggregate.root(), rootId, null), ctx).isPresent();
+        requireSaveRole(aggregate.root(), rootId, stored, gate);
+        requireCollectionRoles(aggregate.collections(), rootDraft, rootId, gateway, ctx, gate);
+    }
+
+    /**
+     * {@code parentId} is the id the draft names, whether or not this tree holds that row: the commit reconciles the
+     * rows stored under it either way. Null only for a new row, which has none.
+     */
+    private void requireCollectionRoles(
+            List<CompiledAggregateCollection> collections,
+            Map<String, Object> parentDraft,
+            String parentId,
+            ConceptGateway gateway,
+            ExecutionContext ctx,
+            RoleGate gate
+    ) {
+        for (CompiledAggregateCollection collection : collections) {
+            Set<String> stored = new LinkedHashSet<>();
+            if (parentId != null) {
+                for (ConceptRecord existing : gateway.list(new ConceptListRequest(
+                        collection.concept(), null, collection.childField(), parentId), ctx)) {
+                    stored.add(existing.id());
+                }
+            }
+            Set<String> kept = new LinkedHashSet<>();
+            for (Map<String, Object> row : asRowList(parentDraft.get(collection.name()))) {
+                String id = namedId(row.get("id"));
+                boolean isStored = id != null && stored.contains(id);
+                requireSaveRole(collection.concept(), id, isStored, gate);
+                if (isStored) {
+                    kept.add(id);
+                }
+                requireCollectionRoles(collection.collections(), row, id, gateway, ctx, gate);
+            }
+            if (!kept.containsAll(stored)) {
+                gate.require(collection.concept(), "DELETE");
+            }
+        }
+    }
+
+    /**
+     * A row without an id is new. A named row already stored is rewritten. A named row this tree does not hold may be
+     * new, or may belong to another parent (or be hidden from this caller), so it needs both.
+     */
+    private static void requireSaveRole(String concept, String id, boolean stored, RoleGate gate) {
+        if (!stored) {
+            gate.require(concept, "CREATE");
+        }
+        if (id != null) {
+            gate.require(concept, "UPDATE");
+        }
+    }
+
+    private static String namedId(Object value) {
+        String id = value == null ? null : String.valueOf(value);
+        return id == null || id.isBlank() ? null : id;
     }
 
     private void commitCollections(
@@ -839,6 +993,13 @@ public class AggregateRuntime {
             }
         }
         return null;
+    }
+
+    /** {@code expose: internal} (docs/FLOWS.md): started by callFlow only, so no request may start it by name. */
+    private boolean isFlowNoScreenMayStart(String name) {
+        CompiledModel model = modelHolder.get();
+        return model != null && FlowStartRule.find(model.getFlows(), name)
+                .filter(flow -> !FlowStartRule.startableFromScreen(flow)).isPresent();
     }
 
     private CompiledAggregate findAggregate(String aggregateName) {

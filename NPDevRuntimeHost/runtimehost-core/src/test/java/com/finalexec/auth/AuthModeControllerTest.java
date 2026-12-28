@@ -47,4 +47,13 @@ class AuthModeControllerTest {
         env.setProperty("npdev.auth.mode", "apikey");
         assertEquals("none", new AuthModeController(env).mode().getBody().get("mode"));
     }
+
+    @Test
+    void theOtherSpellingsSpringReadsAsOnDoNotReportNone() {
+        for (String on : new String[] {"1", "yes", "on"}) {
+            MockEnvironment env = new MockEnvironment().withProperty("npdev.auth.enabled", on)
+                    .withProperty("npdev.auth.mode", "jwt");
+            assertEquals("jwt", new AuthModeController(env).mode().getBody().get("mode"), on);
+        }
+    }
 }

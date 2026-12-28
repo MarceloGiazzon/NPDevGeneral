@@ -6,14 +6,16 @@
   "metadata": {
     "purpose": "Salon bookings: clients, services, stylists and appointments, with a diary dashboard. Also fits a small clinic."
   },
+  "packs": [{ "$ref": "packs/identity/pack.json", "as": "identity" }],
   "concepts": [
     {
       "name": "Client",
+      "ui": { "label": "Client" },
       "fields": [
-        { "name": "name", "type": "string", "required": true, "unique": true },
-        { "name": "phone", "type": "string" },
-        { "name": "notes", "type": "string", "maxLength": 500 },
-        { "name": "bookings", "type": "integer", "default": 0 }
+        { "name": "name", "type": "string", "required": true, "unique": true, "ui": { "label": "Name" } },
+        { "name": "phone", "type": "string", "ui": { "label": "Phone" } },
+        { "name": "notes", "type": "string", "maxLength": 500, "ui": { "label": "Notes" } },
+        { "name": "bookings", "type": "integer", "default": 0, "ui": { "label": "Bookings" } }
       ],
       "rollups": [{ "field": "bookings", "from": "Appointment", "via": "client", "fn": "count" }]
     },
@@ -21,31 +23,33 @@
       "name": "StaffMember",
       "ui": { "label": "Stylist" },
       "fields": [
-        { "name": "name", "type": "string", "required": true },
-        { "name": "speciality", "type": "enum", "required": true, "enumValues": ["Hair", "Nails", "Skin", "Massage"] },
-        { "name": "active", "type": "boolean", "default": true }
+        { "name": "name", "type": "string", "required": true, "ui": { "label": "Name" } },
+        { "name": "speciality", "type": "enum", "required": true, "enumValues": ["Hair", "Nails", "Skin", "Massage"], "ui": { "label": "Speciality" } },
+        { "name": "active", "type": "boolean", "default": true, "ui": { "label": "Active" } }
       ]
     },
     {
       "name": "Treatment",
       "ui": { "label": "Service" },
       "fields": [
-        { "name": "name", "type": "string", "required": true, "unique": true },
-        { "name": "category", "type": "enum", "required": true, "enumValues": ["Hair", "Nails", "Skin", "Massage"] },
+        { "name": "name", "type": "string", "required": true, "unique": true, "ui": { "label": "Name" } },
+        { "name": "category", "type": "enum", "required": true, "enumValues": ["Hair", "Nails", "Skin", "Massage"], "ui": { "label": "Category" } },
         { "name": "durationMinutes", "type": "integer", "required": true, "default": 30, "min": 5, "ui": { "label": "Minutes" } },
-        { "name": "price", "type": "decimal", "required": true, "precision": 8, "scale": 2, "min": 0 }
+        { "name": "price", "type": "decimal", "required": true, "precision": 8, "scale": 2, "min": 0, "ui": { "label": "Price" } }
       ]
     },
     {
       "name": "Appointment",
+      "ui": { "label": "Appointment" },
       "fields": [
-        { "name": "client", "type": "reference", "required": true, "reference": { "target": "Client", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "client", "type": "reference", "required": true, "ui": { "label": "Client" }, "reference": { "target": "Client", "displayField": "name", "previewFields": ["name"] } },
         { "name": "treatment", "type": "reference", "required": true, "ui": { "label": "Service" }, "reference": { "target": "Treatment", "displayField": "name", "previewFields": ["name"] } },
         { "name": "staffMember", "type": "reference", "required": true, "ui": { "label": "Stylist" }, "reference": { "target": "StaffMember", "displayField": "name", "previewFields": ["name"] } },
-        { "name": "startsAt", "type": "datetime", "required": true },
+        { "name": "startsAt", "type": "datetime", "required": true, "ui": { "label": "Starts at" } },
         { "name": "channel", "type": "enum", "required": true, "default": "Phone", "enumValues": ["Phone", "Online", "WalkIn"], "ui": { "label": "Booked by" } },
         {
           "name": "status",
+          "ui": { "label": "Status" },
           "type": "enum",
           "required": true,
           "enumValues": [
@@ -57,7 +61,7 @@
           ]
         },
         { "name": "price", "type": "decimal", "precision": 8, "scale": 2, "min": 0, "ui": { "label": "Price charged" } },
-        { "name": "notes", "type": "string", "maxLength": 500 }
+        { "name": "notes", "type": "string", "maxLength": 500, "ui": { "label": "Notes" } }
       ],
       "invariants": [
         { "name": "CompletedVisitNeedsPrice", "expr": "status != 'COMPLETED' || price != null" },

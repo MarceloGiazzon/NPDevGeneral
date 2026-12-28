@@ -9,21 +9,21 @@
       "name": "starter-appointments",
       "description": "Salon bookings: clients, services, stylists and appointments, with a diary dashboard.",
       "hasConfig": true,
-      "hasPacks": false,
+      "hasPacks": true,
       "default": false
     },
     {
       "name": "starter-field-service",
       "description": "Field service: customers, technicians, work orders and parts, with a job dashboard.",
       "hasConfig": true,
-      "hasPacks": false,
+      "hasPacks": true,
       "default": false
     },
     {
       "name": "starter-shop",
       "description": "Small shop: products, customers, orders and stock.",
       "hasConfig": true,
-      "hasPacks": false,
+      "hasPacks": true,
       "default": false
     },
     {

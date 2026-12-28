@@ -4183,7 +4183,17 @@
         // Records of several kinds now hold other values: the open details, every cached name and every list are stale.
         closeModal();
         state.referenceLabels = {};
-        visibleConcepts().forEach(function (other) { loadPanel(other); });
+        // The row that had the keyboard is redrawn: move it to the list on screen instead of leaving it on <body>.
+        // Each read rebuilds the page, so this waits for the last one, and leaves a person who moved on where they are.
+        Promise.all(visibleConcepts().map(function (other) { return loadPanel(other); })).then(function () {
+          if (document.activeElement && document.activeElement !== document.body) {
+            return;
+          }
+          const section = document.getElementById(sectionId(concept));
+          const target = section && section.style.display !== "none" ? section : el.app;
+          target.tabIndex = -1;
+          target.focus();
+        });
       }
     });
   }

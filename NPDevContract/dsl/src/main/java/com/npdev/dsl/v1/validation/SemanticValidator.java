@@ -180,7 +180,7 @@ public final class SemanticValidator {
             diagnostics.add(ValidationDiagnosticNormalizer.semanticDiagnostic(warning, ValidationSeverity.WARNING));
         }
         List<ValidationDiagnostic> uxDiagnostics = UxMetadataValidation.escalateSilentNoOps(
-                UxMetadataValidation.validatePresentationMetadata(effectiveModel, entitiesByLower));
+                UxMetadataValidation.validatePresentationMetadata(effectiveModel, entitiesByLower, modelAst));
         diagnostics.addAll(uxDiagnostics);
         List<String> uxErrors = new ArrayList<>();
         for (ValidationDiagnostic diagnostic : uxDiagnostics) {

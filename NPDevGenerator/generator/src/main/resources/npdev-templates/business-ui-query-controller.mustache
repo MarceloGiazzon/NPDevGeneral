@@ -48,9 +48,10 @@ import java.util.Map;
  * {@code /api/concepts/{conceptName}} surface, so a hand-written screen (and Move 10 B2's
  * chart/KPI gadgets) can use a declared query directly instead of re-deriving its filter/grouping
  * client-side. Routes through {@link ConceptGateway#query}/{@link ConceptGateway#aggregate}, which
- * enforce tenant isolation and permissions exactly as every other concept read does. The one
- * check of its own is the query's declared {@code permissionRequirements[]} (REG-301), applied
- * before any row is read via {@link NamedQueryPermissions}.
+ * enforce tenant isolation and row and field rules; their permission evaluator is allow-all, so the
+ * role check is asked here: LIST on the queried concept and on every looked-up one, the check the
+ * CRUD routes apply. The query's declared {@code permissionRequirements[]} (REG-301) restrict
+ * further, via {@link NamedQueryPermissions}. Both come before any row is read.
  */
 @RestController
 public class GeneratedQueryController {
@@ -59,14 +60,17 @@ public class GeneratedQueryController {
     private final ConceptGateway conceptGateway;
     private final RuntimeContextService runtimeContextService;
     private final PermissionEvaluator permissionEvaluator;
+    private final com.npdev.runtime.support.GeneratedCrudRuntimeSupport crudSupport;
 
     public GeneratedQueryController(
             ModelHolder modelHolder, ConceptGateway conceptGateway, RuntimeContextService runtimeContextService,
-            PermissionEvaluator permissionEvaluator) {
+            PermissionEvaluator permissionEvaluator,
+            com.npdev.runtime.support.GeneratedCrudRuntimeSupport crudSupport) {
         this.modelHolder = modelHolder;
         this.conceptGateway = conceptGateway;
         this.runtimeContextService = runtimeContextService;
         this.permissionEvaluator = permissionEvaluator;
+        this.crudSupport = crudSupport;
     }
 
     @GetMapping("/api/queries/{queryName}")
@@ -76,6 +80,10 @@ public class GeneratedQueryController {
         NamedQueryPermissions.denial(query, context, permissionEvaluator).ifPresent(message -> {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, message);
         });
+        com.finalexec.npdev.service.CrudRoleGate.require(crudSupport, query.concept(), "LIST");
+        for (CompiledQueryLookup lookup : query.lookups()) {
+            com.finalexec.npdev.service.CrudRoleGate.require(crudSupport, lookup.concept(), "LIST");
+        }
         try {
             Map<String, Object> bound = bindParameters(request, query.parameters());
             return query.isAggregate()
@@ -210,8 +218,10 @@ public class GeneratedQueryController {
         List<ConceptAggregateReferenceLabels.Spec> labelSpecs = new ArrayList<>();
         for (CompiledGroupByField field : query.groupBy()) {
             if (field.bucket() == null || field.bucket().isBlank()) {
-                CompiledReferenceDisplay.of(modelHolder.get(), query.concept(), field.field()).ifPresent(target ->
-                        labelSpecs.add(new ConceptAggregateReferenceLabels.Spec(
+                CompiledReferenceDisplay.of(modelHolder.get(), query.concept(), field.field())
+                        // Labels of a built-in concept are never disclosed (the /api/concepts/_labels rule).
+                        .filter(target -> !com.npdev.dsl.v1.compiled.ReferenceLabelSpec.isBuiltinPackConcept(target.conceptName()))
+                        .ifPresent(target -> labelSpecs.add(new ConceptAggregateReferenceLabels.Spec(
                                 field.field(), target.conceptName(), target.displayField())));
             }
         }

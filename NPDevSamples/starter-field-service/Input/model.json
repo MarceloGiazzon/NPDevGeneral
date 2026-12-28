@@ -6,37 +6,41 @@
   "metadata": {
     "purpose": "Field service: customers, technicians, work orders and parts, with a job dashboard. Start here if you send people out to fix things."
   },
+  "packs": [{ "$ref": "packs/identity/pack.json", "as": "identity" }],
   "concepts": [
     {
       "name": "Customer",
+      "ui": { "label": "Customer" },
       "fields": [
-        { "name": "name", "type": "string", "required": true, "unique": true },
-        { "name": "phone", "type": "string" },
-        { "name": "address", "type": "string" },
-        { "name": "city", "type": "string" },
+        { "name": "name", "type": "string", "required": true, "unique": true, "ui": { "label": "Name" } },
+        { "name": "phone", "type": "string", "ui": { "label": "Phone" } },
+        { "name": "address", "type": "string", "ui": { "label": "Address" } },
+        { "name": "city", "type": "string", "ui": { "label": "City" } },
         { "name": "jobCount", "type": "integer", "default": 0, "ui": { "label": "Jobs" } }
       ],
       "rollups": [{ "field": "jobCount", "from": "WorkOrder", "via": "customer", "fn": "count" }]
     },
     {
       "name": "Technician",
+      "ui": { "label": "Technician" },
       "fields": [
-        { "name": "name", "type": "string", "required": true },
-        { "name": "phone", "type": "string" },
-        { "name": "trade", "type": "enum", "required": true, "enumValues": ["Electrical", "Plumbing", "Heating", "Handyman"] },
-        { "name": "active", "type": "boolean", "default": true }
+        { "name": "name", "type": "string", "required": true, "ui": { "label": "Name" } },
+        { "name": "phone", "type": "string", "ui": { "label": "Phone" } },
+        { "name": "trade", "type": "enum", "required": true, "enumValues": ["Electrical", "Plumbing", "Heating", "Handyman"], "ui": { "label": "Trade" } },
+        { "name": "active", "type": "boolean", "default": true, "ui": { "label": "Active" } }
       ]
     },
     {
       "name": "WorkOrder",
       "ui": { "label": "Job" },
       "fields": [
-        { "name": "title", "type": "string", "required": true },
-        { "name": "customer", "type": "reference", "required": true, "reference": { "target": "Customer", "displayField": "name", "previewFields": ["name"] } },
-        { "name": "technician", "type": "reference", "reference": { "target": "Technician", "displayField": "name", "previewFields": ["name"] } },
-        { "name": "priority", "type": "enum", "required": true, "default": "Normal", "enumValues": ["Low", "Normal", "Urgent"] },
+        { "name": "title", "type": "string", "required": true, "ui": { "label": "Title" } },
+        { "name": "customer", "type": "reference", "required": true, "ui": { "label": "Customer" }, "reference": { "target": "Customer", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "technician", "type": "reference", "ui": { "label": "Technician" }, "reference": { "target": "Technician", "displayField": "name", "previewFields": ["name"] } },
+        { "name": "priority", "type": "enum", "required": true, "default": "Normal", "enumValues": ["Low", "Normal", "Urgent"], "ui": { "label": "Priority" } },
         {
           "name": "status",
+          "ui": { "label": "Status" },
           "type": "enum",
           "required": true,
           "enumValues": [
@@ -47,10 +51,10 @@
             { "value": "CANCELLED", "label": "Cancelled" }
           ]
         },
-        { "name": "scheduledFor", "type": "datetime" },
+        { "name": "scheduledFor", "type": "datetime", "ui": { "label": "Scheduled for" } },
         { "name": "problem", "type": "string", "maxLength": 500, "ui": { "label": "What is wrong" } },
         { "name": "outcome", "type": "string", "maxLength": 500, "ui": { "label": "What was done" } },
-        { "name": "partsTotal", "type": "decimal", "precision": 10, "scale": 2, "default": 0 }
+        { "name": "partsTotal", "type": "decimal", "precision": 10, "scale": 2, "default": 0, "ui": { "label": "Parts total" } }
       ],
       "invariants": [
         {
@@ -85,10 +89,10 @@
       "ui": { "label": "Part used" },
       "fields": [
         { "name": "workOrder", "type": "reference", "required": true, "ui": { "label": "Job" }, "reference": { "target": "WorkOrder", "displayField": "title", "previewFields": ["title"], "onDelete": "cascade" } },
-        { "name": "description", "type": "string", "required": true },
-        { "name": "quantity", "type": "integer", "required": true, "default": 1, "min": 1 },
-        { "name": "unitPrice", "type": "decimal", "required": true, "precision": 10, "scale": 2, "min": 0 },
-        { "name": "lineTotal", "type": "decimal", "precision": 10, "scale": 2, "derivedExpression": "quantity * unitPrice" }
+        { "name": "description", "type": "string", "required": true, "ui": { "label": "Description" } },
+        { "name": "quantity", "type": "integer", "required": true, "default": 1, "min": 1, "ui": { "label": "Quantity" } },
+        { "name": "unitPrice", "type": "decimal", "required": true, "precision": 10, "scale": 2, "min": 0, "ui": { "label": "Unit price" } },
+        { "name": "lineTotal", "type": "decimal", "precision": 10, "scale": 2, "derivedExpression": "quantity * unitPrice", "ui": { "label": "Line total" } }
       ]
     }
   ],
@@ -108,7 +112,7 @@
         "Customer": ["read"],
         "Technician": ["read"],
         "WorkOrder": ["read", "update"],
-        "PartUsed": ["read", "create", "update", "delete"]
+        "PartUsed": ["read", "create", "update"]
       }
     }
   ],

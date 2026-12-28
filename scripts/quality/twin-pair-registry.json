@@ -1412,6 +1412,60 @@
         "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/TimeBoundedPluginExecutionEngine.java",
         "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/auth/SystemConceptCapabilityGuard.java"
       ]
+    },
+    {
+      "id": "ops-scripts-sign-in-two-pipelines",
+      "citedBy": "2026-12-26, starter apps with accounts",
+      "description": "The generator's _ops toolbox and the AppGen toolbox each write their own test script. Both must sign in to an app with accounts the same way: the first administrator's file, or the account the person names.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "Get-NpdevSignInToken",
+        "NPDEV_APP_USERNAME",
+        "NPDEV_APP_PASSWORD",
+        "FIRST_ADMIN.txt",
+        "Invoke-RestMethod:NoProxy"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/OperationalRunbookEmitter.java",
+        "scripts/appgen/Build-NpdevApp.ps1"
+      ]
+    },
+    {
+      "id": "row-routes-ask-the-role",
+      "citedBy": "2026-12-26, panels and documents that skipped role permissions",
+      "description": "The Concept Gateway's own permission evaluator allows everything, so every route that reaches rows must ask the CRUD role check itself. Add a new such route here.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "CrudRoleGate"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevRuntimeHost/src/main/java/com/finalexec/api/AggregateApiController.java",
+        "NPDevRuntimeHost/src/main/java/com/finalexec/api/DocumentRenderController.java",
+        "NPDevRuntimeHost/src/main/java/com/finalexec/api/ExperienceEvalController.java",
+        "NPDevRuntimeHost/src/main/java/com/finalexec/api/GlobalSearchController.java",
+        "NPDevRuntimeHost/src/main/java/com/finalexec/api/LiveController.java",
+        "NPDevRuntimeHost/src/main/java/com/finalexec/npdev/service/PanelRuntime.java",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/config/NpdevCollaborationConfig.java",
+        "NPDevGenerator/generator/src/main/resources/npdev-templates/business-ui-query-controller.mustache"
+      ]
+    },
+    {
+      "id": "flow-start-by-name-two-doors",
+      "citedBy": "2026-12-26, a system flow with a trigger started by name",
+      "description": "A flow that runs as the system, or is internal, must not be startable by name through any door.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "FlowStartRule"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevRuntimeHost/src/main/java/com/finalexec/execution/DirectExecutionGateway.java",
+        "NPDevGenerator/generator/src/main/resources/npdev-templates/npdev-runtime-kernel-facade.mustache",
+        "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/AggregateRuntime.java",
+        "NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/UntrustedExtensionManifest.java"
+      ]
     }
   ]
 }

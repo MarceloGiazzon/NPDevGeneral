@@ -3,9 +3,11 @@ package com.finalexec.api;
 import com.finalexec.experience.ExperienceCatalog;
 import com.finalexec.experience.ExperienceEvaluator;
 import com.finalexec.experience.GatewayConceptReads;
+import com.finalexec.npdev.service.CrudRoleGate;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGateway;
+import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -36,22 +38,27 @@ public class ExperienceEvalController {
     private final ConceptGateway conceptGateway;
     private final RuntimeContextService runtimeContextService;
     private final ExperienceEvaluator evaluator;
+    private final GeneratedCrudRuntimeSupport crudSupport;
 
     @Autowired
-    public ExperienceEvalController(ConceptGateway conceptGateway, RuntimeContextService runtimeContextService) {
-        this(ExperienceCatalog.fromClasspath(), conceptGateway, runtimeContextService, new ExperienceEvaluator());
+    public ExperienceEvalController(ConceptGateway conceptGateway, RuntimeContextService runtimeContextService,
+                                    GeneratedCrudRuntimeSupport crudSupport) {
+        this(ExperienceCatalog.fromClasspath(), conceptGateway, runtimeContextService, new ExperienceEvaluator(),
+                crudSupport);
     }
 
     ExperienceEvalController(
             ExperienceCatalog catalog,
             ConceptGateway conceptGateway,
             RuntimeContextService runtimeContextService,
-            ExperienceEvaluator evaluator
+            ExperienceEvaluator evaluator,
+            GeneratedCrudRuntimeSupport crudSupport
     ) {
         this.catalog = catalog;
         this.conceptGateway = conceptGateway;
         this.runtimeContextService = runtimeContextService;
         this.evaluator = evaluator;
+        this.crudSupport = crudSupport;
     }
 
     @PostMapping("/api/x/eval")
@@ -64,7 +71,9 @@ public class ExperienceEvalController {
         Set<String> allowed = ExperienceEvaluator.allowedExpressions(catalog.me(context.roles(), context.actorId()));
         ExperienceEvaluator.Caller caller = new ExperienceEvaluator.Caller(
                 context.actorId(), context.tenantId(), context.roles(), ExecutionContext.isSystem(context));
-        Map<String, Object> values = evaluator.evaluate(asked, allowed, caller, new GatewayConceptReads(conceptGateway, context));
+        // a count or sum over a concept the CRUD list route refuses answers null, like any other refusal
+        Map<String, Object> values = evaluator.evaluate(asked, allowed, caller, new GatewayConceptReads(
+                conceptGateway, context, concept -> CrudRoleGate.permits(crudSupport, concept, "LIST")));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("values", values);
         return response;

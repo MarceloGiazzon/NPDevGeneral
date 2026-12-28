@@ -81,6 +81,27 @@ class RecordCommentServiceTest {
         return assertThrows(CommentException.class, action::run).failure();
     }
 
+    /** A role without READ on the concept gets the route's refusal, before the record is read or a comment stored. */
+    @Test
+    void aRoleThatMayNotReadTheConceptReachesNeitherTheThreadNorTheRecord() throws Exception {
+        ConceptGateway untouched = org.mockito.Mockito.mock(ConceptGateway.class);
+        CompiledModel model = new ModelCompiler().compile(new JsonModelParser().parse(new ObjectMapper().readTree(MODEL)));
+        RecordCommentService gated = new RecordCommentService(() -> model, () -> untouched, store, mentions::add,
+                clock::incrementAndGet, () -> null, RecordCommentService.DEFAULT_MAX_ATTACHMENT_BYTES,
+                RecordCommentService.DEFAULT_ATTACHMENT_TYPES, concept -> {
+                    throw new SecurityException("READ:" + concept);
+                });
+
+        SecurityException list = assertThrows(SecurityException.class,
+                () -> gated.list("mosaic", "m-pub", user("tito")));
+        assertEquals("READ:Mosaic", list.getMessage());
+        assertThrows(SecurityException.class, () -> gated.add("Mosaic", "m-pub", "@tavo hi", user("tito")));
+
+        org.mockito.Mockito.verifyNoInteractions(untouched);
+        assertEquals(List.of(), store.list("default", "Mosaic", "m-pub", 10));
+        assertEquals(List.of(), mentions);
+    }
+
     @Test
     void anUnreadableRecordIsNotFoundForListAndAddAndNothingIsStored() {
         assertEquals(Failure.NOT_FOUND, failureOf(() -> service.list("Mosaic", "m-draft", user("tito"))));

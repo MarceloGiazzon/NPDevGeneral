@@ -16,6 +16,7 @@ import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptPage;
 import com.npdev.kernel.concepts.ConceptQueryRequest;
+import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,7 +53,16 @@ class LiveControllerTest {
         });
         RuntimeContextService context = Mockito.mock(RuntimeContextService.class);
         when(context.currentContext(any())).thenReturn(ExecutionContext.of("default", "alice"));
-        mvc = MockMvcBuilders.standaloneSetup(new LiveController(hub, context, gateway)).build();
+        // the role check the CRUD list route applies: every concept but Payroll
+        GeneratedCrudRuntimeSupport crud = Mockito.mock(GeneratedCrudRuntimeSupport.class);
+        when(crud.isCrudPermitted(any(), any(), any())).thenAnswer(call -> !"Payroll".equals(call.getArgument(0)));
+        mvc = MockMvcBuilders.standaloneSetup(new LiveController(hub, context, gateway, crud)).build();
+    }
+
+    @Test
+    void aConceptTheRoleMayNotListIsNotStreamed_evenThoughTheGatewayWouldAnswer() throws Exception {
+        mvc.perform(get("/api/live").param("concepts", "Payroll")).andExpect(status().isForbidden());
+        assertEquals(0, hub.subscriberCount());
     }
 
     @Test

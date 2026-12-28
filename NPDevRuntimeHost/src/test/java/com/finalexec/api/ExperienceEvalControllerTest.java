@@ -44,14 +44,28 @@ class ExperienceEvalControllerTest {
 
     private ConceptGateway gateway;
     private RuntimeContextService context;
+    private com.npdev.runtime.support.GeneratedCrudRuntimeSupport crud;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         gateway = mock(ConceptGateway.class);
         context = mock(RuntimeContextService.class);
+        crud = mock(com.npdev.runtime.support.GeneratedCrudRuntimeSupport.class);
+        when(crud.isCrudPermitted(any(), any(), any())).thenReturn(true);
         mvc = MockMvcBuilders.standaloneSetup(new ExperienceEvalController(
-                ExperienceCatalog.fromJson(EXPERIENCES), gateway, context, new ExperienceEvaluator())).build();
+                ExperienceCatalog.fromJson(EXPERIENCES), gateway, context, new ExperienceEvaluator(), crud)).build();
+    }
+
+    @Test
+    void aConceptTheRoleMayNotListIsNullAndNeverReachesTheGateway() throws Exception {
+        caller("WAREHOUSEMANAGER");
+        when(crud.isCrudPermitted(any(), any(), any())).thenReturn(false);
+        mvc.perform(post("/api/x/eval").contentType(MediaType.APPLICATION_JSON)
+                        .content(body("{\"badge\": \"" + BADGE + "\"}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.values.badge").isEmpty());
+        verify(gateway, never()).query(any(), any());
     }
 
     private ExecutionContext caller(String... roles) {

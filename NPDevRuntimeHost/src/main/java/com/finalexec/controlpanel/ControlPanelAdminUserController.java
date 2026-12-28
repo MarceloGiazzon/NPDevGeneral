@@ -23,6 +23,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * ControlPanel action: create an Admin User for ANY tenant (new or existing), at any time -- not
@@ -37,7 +39,7 @@ import java.util.UUID;
 @RequestMapping("/api/admin/tenant-admins")
 public class ControlPanelAdminUserController {
 
-    private static final String ADMIN_ROLE_NAME = "ADMIN";
+    private static final Logger LOG = Logger.getLogger(ControlPanelAdminUserController.class.getName());
 
     private final ObjectProvider<DataSource> dataSourceProvider;
     private final RuntimeContextService runtimeContextService;
@@ -119,33 +121,30 @@ public class ControlPanelAdminUserController {
                     return ResponseEntity.status(409).body(Map.of("error", "username_taken"));
                 }
 
-                UUID userId = UUID.randomUUID();
-                IdentityProvisioning.insertIdentityUser(
-                        connection, identityTables, userId, username, displayName, request.email(), tenantId);
-
-                UUID roleId = IdentityProvisioning.findOrCreateRole(
-                        connection, identityTables, tenantId, ADMIN_ROLE_NAME,
+                UUID userId = IdentityProvisioning.createAdministrator(
+                        connection, identityTables, credentialTable, credentialUserIdColumn, credentialPasswordColumn,
+                        username, displayName, request.email(), password, tenantId,
                         "Created via ControlPanel /api/admin/tenant-admins");
-                IdentityProvisioning.insertUserRole(connection, identityTables, userId, roleId, tenantId);
-
-                IdentityProvisioning.insertCredential(
-                        connection, credentialTable, credentialUserIdColumn, credentialPasswordColumn,
-                        UUID.randomUUID(), userId, password, tenantId,
-                        null, null, null, null);
 
                 connection.commit();
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("userId", userId.toString());
                 body.put("username", username);
                 body.put("tenantId", tenantId);
-                body.put("roleName", ADMIN_ROLE_NAME);
+                body.put("roleName", IdentityProvisioning.ADMIN_ROLE_NAME);
                 return ResponseEntity.status(201).body(body);
             } catch (Exception exception) {
                 connection.rollback();
-                return ResponseEntity.status(500).body(Map.of("error", "create_tenant_admin_failed"));
+                return creationFailed(tenantId, exception);
             }
         } catch (Exception exception) {
-            return ResponseEntity.status(500).body(Map.of("error", "create_tenant_admin_failed"));
+            return creationFailed(tenantId, exception);
         }
+    }
+
+    /** The caller gets a fixed code; why it failed goes to the log (never the password, which no SQL carries). */
+    private static ResponseEntity<Map<String, Object>> creationFailed(String tenantId, Exception cause) {
+        LOG.log(Level.WARNING, "create_tenant_admin_failed for tenant '" + tenantId + "'", cause);
+        return ResponseEntity.status(500).body(Map.of("error", "create_tenant_admin_failed"));
     }
 }

@@ -172,7 +172,8 @@ public class ExperienceController {
 
     private Optional<ExperienceCatalog.FlowFacts> flowFacts(String name) {
         for (CompiledFlow flow : modelHolder.get().getFlows()) {
-            if (name.equalsIgnoreCase(flow.getName())) {
+            // A runAs system flow does not run as the caller, which is what this doorway rests on (ExperienceCatalog).
+            if (name.equalsIgnoreCase(flow.getName()) && !"system".equals(flow.getRunAs())) {
                 return Optional.of(new ExperienceCatalog.FlowFacts(flow.getName(), flow.getExpose()));
             }
         }

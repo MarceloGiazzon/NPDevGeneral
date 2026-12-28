@@ -219,7 +219,8 @@ the saved record back to whoever called the flow.*
 
 - The response body wraps your `return` value inside `.output` — expect
   `{ "output": { "id": "...", "name": "...", ... } }`, not the bare record.
-- Every call needs the `X-Api-Key` header. Its value is generated per app at first launch and
+- Every call needs the `X-Api-Key` header (an app with accounts takes `Authorization: Bearer <token>`
+  from `POST /api/auth/login` instead). Its value is generated per app at first launch and
   printed once to the console (also saved to `secrets\api-key.env` inside the generated app) --
   `config.json`'s `trialDefaults.apiKey` is only a pre-generation placeholder, not a working
   credential once the app has actually been launched.

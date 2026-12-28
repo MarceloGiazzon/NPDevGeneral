@@ -18,6 +18,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
+import npdev_app_auth
 import npdev_host
 import npdev_host_cloud as cloud
 import npdev_host_cloud_deploy as flow
@@ -125,13 +126,18 @@ def app_env(app_dir: Path, plan: dict, keys: dict[str, str]) -> dict[str, str]:
     MFA encryption key (Render keeps the service's variables across redeploys, so this key is sent when the service is created)."""
     required = plan.get("requiredEnv") or npdev_host.required_env(plan)
     env = {name: info["value"] for name, info in required.items() if info.get("source") == "npdev" and info.get("value") is not None}
-    env["NPDEV_AUTH_APIKEYS"] = f"{keys['login']}=dev:developer:admin"
+    if not _signs_people_in(app_dir, plan):   # an app with accounts takes no API key, so none is sent
+        env["NPDEV_AUTH_APIKEYS"] = f"{keys['login']}=dev:developer:admin"
     env["NPDEV_SUPERUSER_BOOTSTRAPKEYHASH"] = hashlib.sha256(keys["superuser"].encode("utf-8")).hexdigest()
     env[npdev_vps.MFA_ENV] = keys["mfa"]
     unknown = sorted(n for n, info in required.items() if info.get("source") == "you" and n not in env and n not in DATABASE_VARS)
     if unknown:
         raise flow.Refusal("NEEDS_ENV", f"the app needs variables NPDev cannot fill in by itself: {', '.join(unknown)}", names=unknown)
     return env
+
+
+def _signs_people_in(app_dir: Path, plan: dict) -> bool:
+    return plan.get("authMode") == "jwt" or npdev_app_auth.uses_accounts(app_dir)
 
 
 # ---- the command ------------------------------------------------------------------------------------------------------
@@ -241,8 +247,11 @@ def _deploy(args: Any, app_dir: Path, health: Callable, remote_checks: Callable,
 
     if getattr(args, "dry_run", False):                   # no network, nothing written
         required = plan.get("requiredEnv") or npdev_host.required_env(plan)
+        sent = {*required, "NPDEV_SUPERUSER_BOOTSTRAPKEYHASH", npdev_vps.MFA_ENV}
+        if not _signs_people_in(app_dir, plan):
+            sent.add("NPDEV_AUTH_APIKEYS")
         return {"dryRun": True, **flow.plan(app_dir, app_id, code, owner_id=owner), "export": str(out_dir),
-                "env": sorted({*required, "NPDEV_AUTH_APIKEYS", "NPDEV_SUPERUSER_BOOTSTRAPKEYHASH", npdev_vps.MFA_ENV})}
+                "env": sorted(sent)}
 
     render, neon = _render(), _neon()
     github = _github(needed=code.path == "B")
@@ -260,7 +269,12 @@ def _deploy(args: Any, app_dir: Path, health: Callable, remote_checks: Callable,
         findings = remote_checks(result["url"])
         result["checks"] = {"counts": _counts(findings), "toFix": [f for f in findings if f.get("status") == "fix"]}
     result["keysFile"] = keys["file"]
-    result["loginHint"] = f"your login key is in {keys['file']} (NPDEV_CLOUD_LOGIN_KEY)"
+    if _signs_people_in(app_dir, plan):
+        result["loginHint"] = (f"this app signs people in with accounts, and the cloud copy starts with none: open "
+                               f"{result.get('url', 'the app')}/control-panel.html with the key in {keys['file']} "
+                               f"(NPDEV_CLOUD_SUPERUSER_KEY) and create the first one under \"Add a login\"")
+    else:
+        result["loginHint"] = f"your login key is in {keys['file']} (NPDEV_CLOUD_LOGIN_KEY)"
     sent = ((flow.read_state(app_dir) or {}).get("render") or {}).get("envKeys") or []
     if npdev_vps.MFA_ENV in sent:
         result["mfaKeyHint"] = (f"the key that encrypts two-step sign-in secrets is in the same file ({MFA_KEY_NAME}); keep it, "

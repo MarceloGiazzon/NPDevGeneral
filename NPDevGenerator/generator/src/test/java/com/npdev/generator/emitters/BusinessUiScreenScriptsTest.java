@@ -33,6 +33,18 @@ class BusinessUiScreenScriptsTest {
         runNodeTest(Path.of("src/test/js/history-restore.test.cjs"));
     }
 
+    /** After anonymising, the keyboard stays on the list on screen instead of falling to the page body. */
+    @Test
+    void anonymisingLeavesTheKeyboardOnTheList() throws Exception {
+        runNodeTest(Path.of("src/test/js/anonymise-done.test.cjs"));
+    }
+
+    /** A panel's header leaves out a button the server would refuse this person. */
+    @Test
+    void aPanelHeaderShowsOnlyWhatTheServerOffers() throws Exception {
+        runNodeTest(Path.of("src/test/js/panel-actions-offered.test.cjs"));
+    }
+
     private static void runNodeTest(Path nodeTest) throws Exception {
         Assumptions.assumeTrue(nodeAvailable(), "node not on PATH");
         assertTrue(Files.exists(nodeTest), "the node test is part of the repo: " + nodeTest.toAbsolutePath());

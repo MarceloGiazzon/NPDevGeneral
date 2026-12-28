@@ -61,6 +61,11 @@ To start from a working app instead of the small default one, add `--from starte
 every sample). Each has demo data, roles, a status lifecycle and a dashboard, and `init` leaves a
 short "what to try first" guide in the new folder.
 
+A starter app signs people in with accounts: with `npdev dev`, open the address it prints and sign in
+as `admin` with the password in `FIRST_ADMIN.txt`, a file the app writes into its `secrets` folder
+(`my-app-app` is the app's folder) the first time it starts. Add more people on the **Users** screen.
+There is no API key to paste.
+
 On first boot the app writes `SUPER_USER_KEY.txt` into its own `secrets` folder — log in to
 `/control-panel.html` with that key. The H2Local database keeps your data across restarts, so
 step 3 below actually demonstrates schema evolution instead of rebuilding an empty database.

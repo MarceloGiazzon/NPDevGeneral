@@ -1494,7 +1494,28 @@ function setRunState(state) {
   el.dataset.state = state;
   open.hidden = state !== "running";
   document.getElementById("run-map-btn").hidden = state !== "running";
+  showFirstAdmin(state === "running");
 }
+
+// An app with username and password sign-in writes its first administrator to a file: say so while it runs.
+let firstAdminFile = null;
+async function showFirstAdmin(running) {
+  const line = document.getElementById("run-first-admin");
+  const appDir = document.getElementById("run-app-dir").value.trim();
+  line.hidden = true;
+  firstAdminFile = null;
+  if (!running || !appDir) return;
+  const file = await invoke("first_admin_file", { appDir }).catch(() => null);
+  // The person may have stopped the app or picked another one meanwhile.
+  if (!file || document.getElementById("run-state").dataset.state !== "running"
+      || document.getElementById("run-app-dir").value.trim() !== appDir) return;
+  firstAdminFile = file;
+  line.hidden = false;
+}
+
+document.getElementById("run-first-admin-btn").addEventListener("click", () => {
+  if (firstAdminFile) invoke("open_folder", { path: firstAdminFile }).catch((err) => alert(String(err)));
+});
 
 document.getElementById("run-open-btn").addEventListener("click", () => {
   const href = document.getElementById("run-link").href;

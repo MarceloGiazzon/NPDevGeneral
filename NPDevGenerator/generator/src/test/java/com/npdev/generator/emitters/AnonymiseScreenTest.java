@@ -183,6 +183,62 @@ class AnonymiseScreenTest {
         assertFalse(seen.path("refused").asText().contains("noPersonalData"), seen.toString());
     }
 
+    @Test
+    @DisplayName("the key step: Enter submits it, and an empty key is said instead of ignored")
+    void theKeyStepAnswersEnterAndSaysWhenTheKeyIsEmpty() throws Exception {
+        JsonNode seen = drive("""
+                reply = () => ({ status: 403, body: null });
+                window.NPDevPrivacy.open({ concept: "Patient", id: "p-1", name: "Ana", headers: () => ({}),
+                  authMode: () => Promise.resolve("none") });
+                await settle();
+                const key = () => all("input").find(n => n.type === "password");
+                fire(buttonNamed("Continuar"), "click");
+                const emptyClick = document.body.textContent;
+                const afterEmpty = requests.length;
+                key().value = "  k-1  "; press(key(), "a");
+                const otherKey = requests.length;
+                press(key(), "Enter");
+                await settle();
+                return { emptyClick, afterEmpty, otherKey, sent: requests[1], text: document.body.textContent };
+                """);
+
+        assertTrue(seen.path("emptyClick").asText().contains("Digite primeiro a chave de Super User."), seen.toString());
+        assertEquals(1, seen.path("afterEmpty").asInt(), "nothing is sent for an empty key");
+        assertEquals(1, seen.path("otherKey").asInt(), "typing is not submitting");
+        assertEquals("k-1", seen.path("sent").path("headers").path("X-Super-User-Key").asText(), seen.toString());
+        assertTrue(seen.path("text").asText().contains("Essa chave não foi aceita."), seen.toString());
+    }
+
+    @Test
+    @DisplayName("a finished run drops this browser's saved reads, and only those")
+    void aFinishedRunForgetsTheSavedReads() throws Exception {
+        JsonNode seen = drive("""
+                const saved = ["npdev.offline.v1:e:dev|developer:/api/concepts/patients",
+                  "npdev.offline.v1:i:dev|developer", "npdev.offline.v1:recentRecords:dev|developer",
+                  "npdev.offline.v1:e:dev|other:/api/concepts/patients"];
+                const kept = ["npdev.offline.v1:q:dev|developer", "npdev.offline.v1:principal", "npdev.shell.token"];
+                saved.concat(kept).forEach(k => { localStorage[k] = "Ana"; });
+                const held = () => saved.concat(kept).filter(k => k in localStorage);
+                reply = (path) => path.endsWith("preview")
+                  ? { status: 200, body: { concept: "Patient", id: "p-1", records: [], logins: [], unmarkedText: [],
+                      failingInvariants: [], files: 0, waitingFlows: 0 } }
+                  : { status: 200, body: { date: "2026-12-25T12:00:00Z", concept: "Patient", id: "p-1", records: [],
+                      cannotReach: [] } };
+                window.NPDevPrivacy.open({ concept: "Patient", id: "p-1", name: "Ana", headers: () => ({}) });
+                await settle();
+                const beforeRun = held().length;
+                const box = all("input").find(n => n.type === "text");
+                box.value = "anonimizar"; fire(box, "input");
+                fire(buttonNamed("Anonimizar"), "click");
+                await settle();
+                return { beforeRun, after: held(), kept };
+                """);
+
+        assertEquals(7, seen.path("beforeRun").asInt(), "a preview forgets nothing");
+        assertEquals(seen.path("kept").toString(), seen.path("after").toString(),
+                "lists and opened records go, whoever saved them; unsent writes and the sign-in stay");
+    }
+
     private static JsonNode drive(String scenario) throws Exception {
         Assumptions.assumeTrue(nodeAvailable(), "node not on PATH");
         Path out = emit();
@@ -234,6 +290,7 @@ class AnonymiseScreenTest {
               close() { this.open = false; fire(this, "close"); }
             }
             const fire = (node, type) => (node.listeners[type] || []).forEach(fn => fn({ preventDefault() {} }));
+            const press = (node, key) => (node.listeners.keydown || []).forEach(fn => fn({ key, preventDefault() {} }));
             const head = new Node("head"), body = new Node("body");
             const walk = (node, out) => { out.push(node); node.childNodes.forEach(n => walk(n, out)); return out; };
             const all = tag => walk(body, []).filter(n => n.tagName === tag);
@@ -245,7 +302,10 @@ class AnonymiseScreenTest {
             window.addEventListener = () => {};
             window.removeEventListener = () => {};
             window.print = () => { printed++; };
-            globalThis.localStorage = { getItem: k => (k === "npdev.ui.locale" ? "pt-BR" : null), setItem() {} };
+            // Object.keys(localStorage) lists the stored keys in a browser, so the methods must not be listed here.
+            globalThis.localStorage = Object.defineProperties({}, {
+              getItem: { value: k => (k === "npdev.ui.locale" ? "pt-BR" : null) }, setItem: { value() {} },
+              removeItem: { value(k) { delete this[k]; } } });
             globalThis.document = { head, body, createElement: tag => new Node(tag),
               getElementById: id => walk(head, []).find(n => n.id === id) || null, documentElement: new Node("html"),
               addEventListener() {}, querySelectorAll: () => [] };

@@ -560,11 +560,13 @@ jobs:
             --db-host 127.0.0.1 $ARGS \
             --report Build/reports/tier-c-${{ matrix.engine }}.json
 
-      # "Anonymise a person's data" and the web push store are hand-written SQL over many tables, so the
-      # suites H2 runs run here too: no value of the person left in any column, counts and sums unchanged,
-      # another person's rows untouched, the webhook JSON column, concurrent subscriptions. They need only
-      # the engine, the staged jars and an empty database of their own (every table in it is dropped).
-      - name: Storage proof -- anonymise a person and web push on ${{ matrix.engine }}
+      # "Anonymise a person's data", the web push store and the first administrator of a jwt app are
+      # hand-written SQL over many tables, so the suites H2 runs run here too: no value of the person left
+      # in any column, counts and sums unchanged, another person's rows untouched, the webhook JSON column,
+      # concurrent subscriptions; account, role, link and credential saved in one transaction, one admin
+      # from two starts at once, and that admin signs in. They need only the engine, the staged jars and
+      # an empty database of their own (every table in it is dropped).
+      - name: Storage proof -- anonymise a person, web push and the first administrator on ${{ matrix.engine }}
         if: ${{ !cancelled() && ((github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine) }}
         timeout-minutes: 12
         working-directory: NPDevRuntimeHost/runtimehost-core
@@ -589,12 +591,13 @@ jobs:
           esac
           ./gradlew --no-daemon --console=plain test \
             --tests com.finalexec.privacy.PrivacyServiceH2Test \
-            --tests com.finalexec.notify.webpush.WebPushServiceH2Test
-          # Both suites print the engine that answered: a run that stayed on H2 is not a proof.
+            --tests com.finalexec.notify.webpush.WebPushServiceH2Test \
+            --tests com.finalexec.auth.FirstAdministratorBootstrapperTest
+          # Each suite prints the engine that answered: a run that stayed on H2 is not a proof.
           RESULTS="$NPDEV_BUILD_ROOT/gradle/runtimehost-core/root/test-results/test"
           PROVEN=$( { grep -l "storage proof: $PRODUCT " "$RESULTS"/*.xml || true; } | wc -l )
-          if [ "$PROVEN" -ne 2 ]; then
-            echo "::error::$PROVEN of 2 suites ran on $PRODUCT"
+          if [ "$PROVEN" -ne 3 ]; then
+            echo "::error::$PROVEN of 3 suites ran on $PRODUCT"
             exit 1
           fi
 

@@ -248,7 +248,7 @@ details}` under that state key (the step succeeds, its output is removed; a late
 unique-constraint conflict, or an `id` that already exists (a soft-deleted record included), into a skipped step
 (output `null`); it never changes the existing record. Any other failure still fails. A flow's `concept` is
 optional (a concept step then names its own `scope`) and `description` says what it is for. A `runAs: system` flow must be
-`expose: internal` unless an event, schedule or webhook trigger starts it. A concept record read by one step is a plain
+`expose: internal` unless an event, schedule or webhook trigger starts it; nobody can start it by name. A concept record read by one step is a plain
 map `{conceptName, id, tenantId, data, rowVersion}` in the next; a ref such as `$ride.status` reads the record's
 FIELDS first, as on a procedure's record, and `$ride.data.status` works too. Flow state may hold `null` values.
 

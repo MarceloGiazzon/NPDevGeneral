@@ -1,5 +1,6 @@
 package com.finalexec.db;
 
+import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.dbschema.NpdevTenantTable;
 import com.npdev.kernel.ports.ConceptStore;
 import org.springframework.beans.factory.ObjectProvider;
@@ -21,8 +22,8 @@ import java.util.logging.Logger;
  * predate a {@code rollups[]} declaration (or its freshly added column) show their real value
  * instead of NULL until a child write happens to touch them.
  *
- * <p>Tenants: the implicit "default" plus every {@code npdev_tenant} row (no physical database --
- * InMemory mode -- means "default" only). Fail-open like {@code TenantAutoRegistrationRunner}: a
+ * <p>Tenants: the implicit "default", the tenant of an app without sign-in, and every {@code npdev_tenant}
+ * row (no physical database -- InMemory mode -- means no rows). Fail-open like {@code TenantAutoRegistrationRunner}: a
  * failure is logged, never thrown -- a rollup that stays NULL must not block startup.</p>
  */
 @Component
@@ -58,6 +59,8 @@ public class RollupBackfillRunner implements ApplicationRunner {
     private Set<String> tenants() {
         Set<String> tenants = new LinkedHashSet<>();
         tenants.add(DEFAULT_TENANT_ID);
+        // The one tenant of an app without sign-in is not in the registry (registration follows identity users).
+        tenants.add(ExecutionContext.anonymous().tenantId());
         DataSource source = dataSource.getIfAvailable();
         if (source == null) {
             return tenants;

@@ -5,6 +5,7 @@ import com.npdev.kernel.concepts.ConceptAggregateQuery;
 import com.npdev.kernel.concepts.ConceptAggregateRequest;
 import com.npdev.kernel.concepts.ConceptAggregateResult;
 import com.npdev.kernel.concepts.ConceptGateway;
+import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptPage;
 import com.npdev.kernel.concepts.ConceptQuery;
 import com.npdev.kernel.concepts.ConceptQueryPredicateCompiler;
@@ -14,6 +15,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 /**
  * FORM P5-T4: {@link ExperienceEvaluator.ConceptReads} over the caller's own {@link ConceptGateway} context -- the same
@@ -36,20 +38,35 @@ public final class GatewayConceptReads implements ExperienceEvaluator.ConceptRea
 
     private final ConceptGateway gateway;
     private final ExecutionContext context;
+    private final Predicate<String> mayList;
 
     public GatewayConceptReads(ConceptGateway gateway, ExecutionContext context) {
+        this(gateway, context, concept -> true);
+    }
+
+    /** {@code mayList}: whether the caller's role may list the concept -- the gateway itself asks no role. */
+    public GatewayConceptReads(ConceptGateway gateway, ExecutionContext context, Predicate<String> mayList) {
         this.gateway = Objects.requireNonNull(gateway, "gateway");
         this.context = Objects.requireNonNull(context, "context");
+        this.mayList = Objects.requireNonNull(mayList, "mayList");
+    }
+
+    private void requireList(String concept) {
+        if (!mayList.test(concept)) {
+            throw new ConceptGatewayAccessDeniedException("forbidden", "forbidden: " + concept + ".LIST");
+        }
     }
 
     @Override
     public long count(String concept, String where) {
+        requireList(concept);
         ConceptQuery query = new ConceptQuery(filters(where), List.of(), 0, 1);
         return gateway.query(new ConceptQueryRequest(concept, context.tenantId(), query), context).total();
     }
 
     @Override
     public BigDecimal aggregate(String concept, String function, String field, String where) {
+        requireList(concept);
         ConceptAggregateQuery query = new ConceptAggregateQuery(
                 filters(where),
                 List.of(),

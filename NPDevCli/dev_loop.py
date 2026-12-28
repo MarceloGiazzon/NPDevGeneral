@@ -59,6 +59,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+import npdev_app_auth
+
 DEBOUNCE_SECONDS = 0.4
 POLL_SECONDS = 0.25
 BOOT_READY_TIMEOUT = 180
@@ -265,6 +267,7 @@ def _forget_ops_pid(options: DevOptions) -> None:
         if ops_pid.read_text(encoding="utf-8").strip() == \
                 (options.state_dir / "app.pid").read_text(encoding="utf-8").strip():
             ops_pid.unlink(missing_ok=True)
+            ops_pid.with_name("app.port").unlink(missing_ok=True)
     except OSError:
         pass
 
@@ -292,6 +295,12 @@ def boot(options: DevOptions, jar: Path, cli) -> AppProcess | None:
     # supplied externally. Same injected-`cli` reasoning as `java_launcher()` two lines above: one
     # implementation in npdev_cli.py, called from both of this platform's raw-`java -jar` boot sites.
     cli.ensure_api_key(options.output)
+    # Another program on the port would answer the health check below, and "ready" would point at ITS app.
+    if cli._is_port_in_use(options.port):
+        with open(options.app_log, "w", encoding="utf-8") as failed_log:
+            failed_log.write(f"npdev dev: port {options.port} is already in use by another program, so the app was "
+                             "not started. Stop that program, or run `npdev dev --port <another>`.\n")
+        return None
     # The database first, as Start-App.ps1 does: an H2Server or Docker app otherwise dies on
     # "Connection refused" after a full build. Failure goes into the log "boot failed" points at.
     environment_error = cli.ensure_environment(options.output)
@@ -313,7 +322,7 @@ def boot(options: DevOptions, jar: Path, cli) -> AppProcess | None:
     )
     app = AppProcess(proc, jar, log)
     (options.state_dir / "app.pid").write_text(str(proc.pid), encoding="utf-8")
-    cli.record_app_pid(options.output, proc.pid)  # so the app's own _ops/Stop-App.ps1 can stop it
+    cli.record_app_pid(options.output, proc.pid, options.port)  # for _ops/Stop-App.ps1 and monitor probe
     deadline = time.monotonic() + BOOT_READY_TIMEOUT
     while time.monotonic() < deadline:
         if not app.alive():
@@ -614,8 +623,73 @@ class PreviousBuild:
                         "restart")
 
 
+_SIGNER = "com.npdev.adapters.runtime.validation.GeneratedFolderSignatureMain"
+
+
+def _resign_generated(options: DevOptions, cli) -> str:
+    """A live apply rewrites files under `npdev-generated/`, which the app hashes at start-up: unsigned, the
+    next start (a restore, `_ops/Start-App.ps1`) refuses them. `""` when signed or there is nothing to sign."""
+    generated = options.output / "npdev-generated"
+    if not generated.is_dir():
+        return ""
+    jars = sorted(cli._jars_dir_in_use().glob("runtime-validation*.jar"))
+    java = cli.java_launcher()
+    problem = "no Java or no staged runtime-validation jar"
+    if jars and java is not None:
+        try:
+            done = subprocess.run([java, "-cp", str(jars[-1]), _SIGNER, "--generatedRoot", str(generated)],
+                                  capture_output=True, text=True, errors="replace", timeout=60)
+            problem = "" if done.returncode == 0 else (done.stderr or done.stdout).strip()[-400:]
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            problem = str(exc)
+    if not problem:
+        return ""
+    return (f"the change is live, but the app's files could not be signed again ({problem}); save the model once "
+            "more or rebuild before starting the app by itself")
+
+
+def _save_baseline(options: DevOptions, cli) -> None:
+    """Remember the model that last ran, with every file it $refs (packs, fragments) at the same relative
+    place: the classifier COMPILES this copy, and `packs/identity/pack.json` must resolve from it."""
+    options.state_dir.mkdir(parents=True, exist_ok=True)
+    options.baseline.write_bytes(options.model.read_bytes())
+    sources: set[Path] = set()
+    try:
+        cli.resolve_split_model(options.model, collect_sources=sources)
+    except Exception:  # noqa: BLE001 -- it just ran, so this is not expected; the root copy is still kept
+        return
+    root = options.model.resolve().parent
+    for source in sources:
+        if source == options.model.resolve() or not source.is_relative_to(root):
+            continue
+        target = options.state_dir / source.relative_to(root)
+        if target == options.baseline:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+
 def _clear_previous_build(options: DevOptions) -> None:
     shutil.rmtree(options.previous_build_dir, ignore_errors=True)
+
+
+# The screens and metadata the running app reads from DISK, not from its jar. GENERATE rewrites them, so a
+# restored jar would show the new model's screens over the old server unless they are put back with it.
+_SERVED_FROM_DISK = Path("npdev-generated") / "src" / "main" / "resources"
+
+
+def _put_back_served_files(options: DevOptions) -> str:
+    """Copy the stashed screens/metadata back into the app. `""` when done (or nothing was stashed)."""
+    stash = options.previous_build_dir / "resources"
+    if not stash.is_dir():
+        return ""
+    served = options.output / _SERVED_FROM_DISK
+    try:
+        shutil.rmtree(served, ignore_errors=True)
+        shutil.copytree(stash, served, dirs_exist_ok=True)
+    except OSError as exc:
+        return f"the previous screens could not be put back ({exc})"
+    return ""
 
 
 def _stash_previous_build(options: DevOptions, current: AppProcess | None) -> PreviousBuild:
@@ -646,6 +720,9 @@ def _stash_previous_build(options: DevOptions, current: AppProcess | None) -> Pr
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / source.name
         shutil.copy2(source, target)
+        served = options.output / _SERVED_FROM_DISK
+        if served.is_dir():
+            shutil.copytree(served, directory / "resources")
     except OSError as exc:
         _clear_previous_build(options)
         return PreviousBuild(None, f"the serving build could not be copied aside before the rebuild ({exc})")
@@ -671,6 +748,9 @@ def _restore_previous_build(options: DevOptions, out: "Output", cli, previous: P
     if not previous.jar.is_file():
         return None, f"the copy of the previous build ({previous.jar}) is gone"
     out.note("restoring the previous build (the copy made before the rebuild)")
+    problem = _put_back_served_files(options)
+    if problem:
+        out.note(problem)
     app = boot(options, previous.jar, cli)
     if app is None:
         return None, f"the previous build did not start either -- its log is {options.app_log}"
@@ -713,6 +793,9 @@ def _report_app_state_after_failure(out: "Output", options: DevOptions, cli, cur
     the previous build from its copy (no boot has run, so there is no residue to worry about) and say
     DOWN if that does not bring it back; never started -> say that."""
     if current is not None:
+        problem = _put_back_served_files(options)
+        if problem:
+            out.note(problem)
         out.note("app left running on the previous build.")
         return current
     if stopped_for_rebuild:
@@ -746,7 +829,28 @@ class CycleResult:
     build_seconds: float = 0.0
 
 
-def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cli) -> tuple[CycleResult, AppProcess | None]:
+def generator_failure(output: str) -> list[str]:
+    """What the generator itself said when it stopped (`Exception in thread ...` up to Gradle's `FAILURE:`), without
+    the stack frames. `npdev generate app` prints the whole Gradle output, so the reason is on screen there; this
+    loop prints only the last lines, which are Gradle's own advice. `[]` when the output has no such block."""
+    lines = (output or "").splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith('Exception in thread "')), None)
+    if start is None:
+        return []
+    found: list[str] = []
+    for line in lines[start:]:
+        if line.startswith("FAILURE:") or len(found) >= REFUSAL_BLOCK_MAX_LINES:
+            break
+        if not re.match(r"\s+(at |\.\.\. \d+ more)", line):
+            found.append(line)
+    while found and not found[-1].strip():
+        found.pop()
+    return found
+
+
+def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cli,
+              changed: list[Path] | None = None) -> tuple[CycleResult, AppProcess | None]:
+    """`changed` is what the person saved (None on the first cycle)."""
     started = time.monotonic()
     root = cli.repo_root()
     deadline = time.monotonic() + options.timeout
@@ -785,8 +889,22 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
     # S-1: ... EXCEPT a destructive verdict (MANUAL_REVIEW). That one stops the cycle HERE, before
     # the Windows stop-first branch, GENERATE, BUILD or any database work: the app keeps serving the
     # previous model, and the person is told what was detected and how to declare a rename.
+    # The swap carries the model only. A saved config.json or db.definition.json needs the generator, which is
+    # also the only thing that can say what is wrong with that file, so such a save always takes the full path.
+    settings_changed = bool({options.config, options.config.parent / "db.definition.json"}.intersection(changed or []))
     fast = False
-    if current is not None and current.alive() and options.baseline.exists():
+    if settings_changed and current is not None and current.alive() and options.baseline.exists() \
+            and options.baseline.read_bytes() != options.model.read_bytes():
+        # The model was saved with the settings: the same refusal as below, before anything is stopped.
+        out.phase("data-check")
+        verdict = _destructive_verdict(options, current, {}, cli, deadline)
+        if verdict is not None:
+            out.result("REFUSED")
+            out.destructive_refusal(options, describe_destructive_edit(
+                options, verdict, cli._cli_command_for_next_steps()))
+            return CycleResult(False, "REFUSED", fast, time.monotonic() - started), current
+        out.result("ok")
+    if current is not None and current.alive() and options.baseline.exists() and not settings_changed:
         out.phase("hotswap")
         swapped, swap_detail, live = _try_hot_swap(options, current, out, cli, deadline)
         verdict = None if swapped else _destructive_verdict(options, current, live, cli, deadline)
@@ -798,8 +916,10 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
         out.classification(swapped, swap_detail)
         if swapped:
             out.result("ok")
-            options.state_dir.mkdir(parents=True, exist_ok=True)
-            options.baseline.write_bytes(options.model.read_bytes())
+            unsigned = _resign_generated(options, cli)
+            if unsigned:
+                out.note(unsigned)
+            _save_baseline(options, cli)
             return CycleResult(True, "READY", True, time.monotonic() - started), current
         out.result("skipped")
         out.note("falling back to a full regenerate + build + restart")
@@ -853,7 +973,11 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
         gen_ok, gen_output = False, str(exc)
     if not gen_ok:
         out.result("FAILED")
-        out.detail(cli._log_excerpt(gen_output) if hasattr(cli, "_log_excerpt") else gen_output[-800:])
+        reason = generator_failure(gen_output)
+        if reason:
+            out.block(reason)
+        else:
+            out.detail(cli._log_excerpt(gen_output) if hasattr(cli, "_log_excerpt") else gen_output[-800:])
         current = _report_app_state_after_failure(out, options, cli, current, stopped_for_rebuild, previous)
         return CycleResult(False, "GENERATE", fast, time.monotonic() - started), current
     out.result("ok")
@@ -898,8 +1022,7 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
     # The new build is serving: the copy of the old one has no use left (and would only go stale).
     _clear_previous_build(options)
 
-    options.state_dir.mkdir(parents=True, exist_ok=True)
-    options.baseline.write_bytes(options.model.read_bytes())
+    _save_baseline(options, cli)
     return CycleResult(True, "READY", fast, time.monotonic() - started, build_seconds), app
 
 
@@ -1112,6 +1235,9 @@ class Output:
         """Printed once, when the app is first up: the key, the address that signs the business UI in with it, and
         a REAL API route. The key goes to this console only -- never into a JSON event (the `firstRun` event
         carries the address WITHOUT the fragment) and never into a log file."""
+        if npdev_app_auth.uses_accounts(o.output):
+            self._first_run_with_accounts(o, routes)
+            return
         if key:
             # Same once-only "X-Api-Key: <key>" courtesy every other launcher on this platform gives
             # (OperationalRunbookEmitter's Ensure-NpdevApiKey); the REST API takes the key in that header.
@@ -1125,6 +1251,21 @@ class Output:
             self.note(f"API  GET http://localhost:{o.port}{routes[0]}   (one route per concept{also}; "
                       "send the key as the X-Api-Key header)")
         self.event(kind="firstRun", url=f"http://localhost:{o.port}", apiRoutes=routes, keyFile=str(key_file))
+
+    def _first_run_with_accounts(self, o: DevOptions, routes: list[str]) -> None:
+        """An app with accounts has no key and no key link: say where the first administrator's username and
+        password are (the path only, never what is in the file)."""
+        admin_file = npdev_app_auth.first_admin_file(o.output)
+        self.note(f"Open http://localhost:{o.port}   ({npdev_app_auth.sign_in_hint(o.output)})")
+        if not admin_file.is_file():
+            self.note("that file is written on the app's first start, when nobody exists yet; if this database "
+                      "already had people, sign in as one of them")
+        if routes:
+            also = f"; also {', '.join(routes[1:3])}" if len(routes) > 1 else ""
+            self.note(f"API  GET http://localhost:{o.port}{routes[0]}   (one route per concept{also}; "
+                      f"POST {npdev_app_auth.LOGIN_PATH} first, then send Authorization: Bearer <token>)")
+        self.event(kind="firstRun", url=f"http://localhost:{o.port}", apiRoutes=routes,
+                   signInFile=str(admin_file))
 
     # Continuation lines of a multi-line message line up under the text after the time stamp.
     _INDENT = " " * 12
@@ -1188,9 +1329,12 @@ class Output:
         self.event(kind="down", reason=why,
                    failedBootLog=str(failed_boot_log) if failed_boot_log is not None else None)
 
-    def ready(self, r: CycleResult, port: int, key_file: Path | None = None) -> None:
+    def ready(self, r: CycleResult, port: int, key_file: Path | None = None,
+              sign_in_file: Path | None = None) -> None:
         # OPS-1: say where to log in -- the key file's PATH, never the key itself.
         key_hint = f"   (API key: {key_file})" if key_file else ""
+        if sign_in_file:
+            key_hint = f"   (sign in: {sign_in_file})"
         self.note(f"ready in {r.elapsed:.1f}s   http://localhost:{port}{key_hint}")
         self.event(kind="ready", seconds=round(r.elapsed, 1), metadataOnly=r.fast)
 
@@ -1344,7 +1488,10 @@ def dev(args: argparse.Namespace, cli) -> int:
             previous_build_seconds = result.build_seconds
         if not result.ok:
             return
-        out.ready(result, options.port, key_file)
+        if npdev_app_auth.uses_accounts(options.output):
+            out.ready(result, options.port, sign_in_file=npdev_app_auth.first_admin_file(options.output))
+        else:
+            out.ready(result, options.port, key_file)
         if not first_run_shown:
             # Once, at the FIRST cycle that brings the app up (not only a first cycle that succeeds): the key,
             # the address that signs in, a real API route. Every later cycle reuses the same
@@ -1362,7 +1509,7 @@ def dev(args: argparse.Namespace, cli) -> int:
             if stop.requested or not changed:
                 break
             out.changed(changed)
-            result, app = run_cycle(options, app, out, cli)
+            result, app = run_cycle(options, app, out, cli, changed)
             settle(result, app)
         return 0
     except KeyboardInterrupt:

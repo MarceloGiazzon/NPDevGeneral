@@ -21,4 +21,4 @@ python "${CLAUDE_PLUGIN_ROOT}/scripts/npdev_plugin.py" npdev --root '${user_conf
 6. **Test the rules** when the app has a flow with a rule or a role in it: one allowed and one refused case each, as files in `<folder>/acceptance`. MCP `npdev_search_examples` "model tests" shows the format; run them with `npdev_test_model`. No app is needed.
 7. **Run it** with the `npdev:run-app` skill. First time on a machine, `NP doctor` says what is missing and `NP setup` builds NPDev's own jars once.
 
-Finish with: the address to open, where the login key is, what the app does, and what you assumed.
+Finish with: the address to open, where the login key or first administrator file is, what the app does, and what you assumed.

@@ -92,10 +92,24 @@ public final class ProofDatabase implements AutoCloseable {
     }
 
     private void dropTables() throws SQLException {
-        List<String> tables = tables();
+        List<String> left = tables();
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            for (String table : tables) {
-                statement.execute("DROP TABLE " + dialect.identifier(table));
+            // an engine refuses to drop a table a foreign key still points at: it goes in a later pass
+            while (!left.isEmpty()) {
+                List<String> refused = new ArrayList<>();
+                SQLException why = null;
+                for (String table : left) {
+                    try {
+                        statement.execute("DROP TABLE " + dialect.identifier(table));
+                    } catch (SQLException stillReferenced) {
+                        refused.add(table);
+                        why = stillReferenced;
+                    }
+                }
+                if (refused.size() == left.size()) {
+                    throw why;
+                }
+                left = refused;
             }
         }
     }

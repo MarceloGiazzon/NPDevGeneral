@@ -1,5 +1,5 @@
 id: REG-398
-title: "Anonymise a person's data: the screen exists, the server-engine proof has not run yet"
+title: "Anonymise a person's data: no action in the /x/ client; limits without sign-in"
 type: FEATURE
 severity: LOW
 status: PARTIAL
@@ -9,11 +9,9 @@ source: LGPD work, 2026-12-25.
 surface: business-ui
 actor: agent
 detail: |
-  Built: "Anonymise personal data" on a record's detail view and on the Users screen (preview, type to confirm,
-  printable receipt, EN and PT), for ADMIN/SUPERUSER. Walked end to end in a real browser on a generated jwt app
-  with H2: record view in English, Users screen and a pointed-at record in Portuguese.
-  Server engines: engine-support.yml, job app-on-engine, step "Storage proof" runs PrivacyServiceH2Test on MySQL,
-  PostgreSQL and SQL Server (2026-12-26, with SQL defects found by reading fixed). NOT RUN on any of the three yet:
-  close that part when the step is green.
-  Left besides: the Super User key step of an app without sign-in (auth.mode=none) has no browser walk; the
-  experience client (/x/) has no such action.
+  Built: "Anonymise personal data" on a record's detail view and on the Users screen (EN and PT), for
+  ADMIN/SUPERUSER; walked on generated jwt and no-sign-in apps with H2 (2026-12-26). Without sign-in it asks for
+  the Super User key. PrivacyServiceH2Test is green on MySQL, PostgreSQL and SQL Server at 2af2b8411.
+  Left: the experience client (/x/) has no such action; an in-memory app without sign-in issues no Super User
+  key, so it cannot anonymise (read from code); offline writes still queued in a browser are kept and may hold
+  old values; an app without sign-in was not walked on a server engine.

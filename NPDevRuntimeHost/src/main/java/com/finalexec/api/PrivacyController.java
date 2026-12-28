@@ -36,13 +36,15 @@ public class PrivacyController {
 
     private final PrivacyService privacy;
     private final RuntimeContextService runtimeContextService;
-    private final String authMode;
+    private final boolean noSignIn;
 
     public PrivacyController(PrivacyService privacy, RuntimeContextService runtimeContextService,
+                             @Value("${npdev.auth.enabled:true}") boolean authEnabled,
                              @Value("${npdev.auth.mode:apikey}") String authMode) {
         this.privacy = privacy;
         this.runtimeContextService = runtimeContextService;
-        this.authMode = authMode;
+        // For auth.mode=none the generator writes only npdev.auth.enabled=false, no mode line.
+        this.noSignIn = !authEnabled || "none".equalsIgnoreCase(authMode.trim());
     }
 
     @PostMapping("/preview")
@@ -61,7 +63,7 @@ public class PrivacyController {
     }
 
     private ExecutionContext requireAdmin(HttpServletRequest request) {
-        if ("none".equalsIgnoreCase(authMode.trim()) && !Boolean.TRUE.equals(
+        if (noSignIn && !Boolean.TRUE.equals(
                 request.getAttribute(SuperUserCredentialAuthFilter.SUPER_USER_AUTHENTICATED_ATTRIBUTE))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "anonymising data needs the Super User key");
         }

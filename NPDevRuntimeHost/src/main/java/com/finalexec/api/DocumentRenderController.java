@@ -2,6 +2,7 @@ package com.finalexec.api;
 
 import com.finalexec.config.ModelHolder;
 import com.finalexec.npdev.service.AggregateRuntime;
+import com.finalexec.npdev.service.CrudRoleGate;
 import com.npdev.dsl.v1.compiled.CompiledDocument;
 import com.npdev.dsl.v1.compiled.CompiledDocumentBand;
 import com.npdev.dsl.v1.compiled.CompiledDocumentLogo;
@@ -24,6 +25,7 @@ import com.npdev.kernel.ports.DocumentRenderContract;
 import com.npdev.kernel.ports.FileHandle;
 import com.npdev.kernel.ports.FileStoreContract;
 import com.npdev.kernel.ports.PermissionEvaluator;
+import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -91,6 +93,8 @@ public class DocumentRenderController {
     private final AggregateRuntime aggregateRuntime;
     private final FileStoreContract fileStore;
     private final PermissionEvaluator permissionEvaluator;
+    // A document prints no more than the role may list: the gateway's own evaluator is allow-all.
+    private final GeneratedCrudRuntimeSupport crudSupport;
 
     public DocumentRenderController(
             ModelHolder modelHolder,
@@ -99,7 +103,8 @@ public class DocumentRenderController {
             DocumentRenderContract documentRenderer,
             AggregateRuntime aggregateRuntime,
             FileStoreContract fileStore,
-            PermissionEvaluator permissionEvaluator
+            PermissionEvaluator permissionEvaluator,
+            GeneratedCrudRuntimeSupport crudSupport
     ) {
         this.modelHolder = modelHolder;
         this.runtimeContextService = runtimeContextService;
@@ -108,6 +113,7 @@ public class DocumentRenderController {
         this.aggregateRuntime = aggregateRuntime;
         this.fileStore = fileStore;
         this.permissionEvaluator = permissionEvaluator;
+        this.crudSupport = crudSupport;
     }
 
     @GetMapping("/{document}/render.pdf")
@@ -123,6 +129,7 @@ public class DocumentRenderController {
 
         ConceptQuery baseQuery = ConceptQueryController.parseConceptQuery(request.getParameterMap());
         ExecutionContext context = runtimeContextService.currentContext(request);
+        CrudRoleGate.require(crudSupport, document.concept(), "LIST");
 
         String html;
         if (document.listReport()) {
@@ -174,6 +181,7 @@ public class DocumentRenderController {
                             + "reports have a CSV form; use GET /{document}/render.pdf instead.");
         }
         ExecutionContext context = runtimeContextService.currentContext(request);
+        CrudRoleGate.require(crudSupport, document.concept(), "LIST");
         ListReport report = buildListReport(document, request, context);
         byte[] csv = report.toCsv().getBytes(java.nio.charset.StandardCharsets.UTF_8);
 
@@ -330,7 +338,8 @@ public class DocumentRenderController {
         ExecutionContext context = runtimeContextService.currentContext(request);
         Map<String, Object> tree;
         try {
-            tree = aggregateRuntime.load(document.aggregate(), rootId, context);
+            tree = aggregateRuntime.load(document.aggregate(), rootId, context,
+                    (concept, operation) -> CrudRoleGate.require(crudSupport, concept, operation));
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage());
         } catch (IllegalStateException ex) {

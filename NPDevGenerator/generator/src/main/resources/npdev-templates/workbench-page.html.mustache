@@ -276,6 +276,7 @@
       title: resp.title,
       // P5: root concept + widget-relevant header field types (boolean/file) from loadWorkbench.
       rootConcept: resp.rootConcept || "",
+      mayWrite: resp.mayWrite !== false, // false: this role may not save here (PanelRuntime.loadWorkbench)
       headerFieldTypes: resp.headerFieldTypes || {},
       descriptor: descriptor,
       isDirty: function () { var d = dirty.header; Object.keys(dirty.sections).forEach(function (k) { d = d || dirty.sections[k]; }); return d; },
@@ -1370,7 +1371,7 @@
   function render() {
     var v = store.view();
     var si = store.stateInfo();
-    EDITABLE = si.editable;
+    EDITABLE = si.editable && store.mayWrite;
     if (selected == null && v.sections[0] && v.sections[0].rows[0]) selected = v.sections[0].rows[0].id;
     var app = document.getElementById("app"); app.innerHTML = "";
     var stateChip = si.label ? ' <span class="chip">' + si.label + '</span>' : '';

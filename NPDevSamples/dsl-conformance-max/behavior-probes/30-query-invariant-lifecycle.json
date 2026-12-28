@@ -2545,6 +2545,49 @@
       ]
     },
     {
+      "id": "panel-action-permission-requirements-refuse-a-caller-lacking-them",
+      "keywords": [
+        "query.permissionRequirements"
+      ],
+      "description": "The labeling pack's panel button 'approve' declares permissionRequirements (the rule a query follows) naming role('curator'), bound here to WidgetLabelCurator. A plain USER (${key_alice}) who may list labels (200) is refused the button by the server with 403, whatever the screen shows, while the super-user runs it (200).",
+      "steps": [
+        {
+          "name": "user may list labels",
+          "apiKey": "${key_alice}",
+          "method": "GET",
+          "path": "/api/labeling_labels?limit=1",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "name": "user without the curator role is refused the button",
+          "apiKey": "${key_alice}",
+          "method": "POST",
+          "path": "/api/runtime/metadata/ui/panels/labeling%3A%3ALabelCuratorPanel/actions/approve",
+          "body": {},
+          "expect": {
+            "status": 403,
+            "text": [
+              "WidgetLabelCurator"
+            ]
+          }
+        },
+        {
+          "name": "super-user holds the requirement",
+          "method": "POST",
+          "path": "/api/runtime/metadata/ui/panels/labeling%3A%3ALabelCuratorPanel/actions/approve",
+          "body": {},
+          "expect": {
+            "status": 200,
+            "json": {
+              "$.actionName": "approve"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "qil-aggregate-reference-group-key-gets-a-display-column",
       "keywords": [
         "query.groupBy"

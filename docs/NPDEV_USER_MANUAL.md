@@ -238,6 +238,9 @@ database lives in `db.definition.json`):
 }
 ```
 
+(An app with accounts, `auth.mode` `jwt`, has no key: `POST /api/auth/login` with a username and
+password, then send `Authorization: Bearer <token>`. The rest of this section is about API-key apps.)
+
 Every REST call you make against the running app needs the `X-Api-Key` header. Its value is
 **not** `trialDefaults.apiKey` above -- that field is only a pre-generation placeholder. The
 real key is a random value generated once per app, the first time you launch it (via any of

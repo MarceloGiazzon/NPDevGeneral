@@ -69,6 +69,86 @@ class GeneratedQueryControllerLookupTest {
         return row;
     }
 
+    /**
+     * A named query reads its concept and its lookups, so it needs LIST on each -- asked about the caller of the CRUD
+     * routes, not the screen's context (with auth off that one is a developer with ADMIN).
+     */
+    @Test
+    void aRoleThatMayNotListALookupConceptGetsNoRows() throws Exception {
+        Path modelPath = Files.createTempFile("npdev-query-lookup-", ".json");
+        Files.writeString(modelPath, MODEL);
+        CompiledModel model = new ModelCompiler().compile(new JsonModelParser().parse(modelPath));
+        ConceptGateway gateway = Mockito.mock(ConceptGateway.class);
+        RuntimeContextService contexts = Mockito.mock(RuntimeContextService.class);
+        when(contexts.currentContext(any())).thenReturn(
+                ExecutionContext.of("tenant-a", "developer").withRoles(java.util.Set.of("USER", "ADMIN")));
+        com.npdev.runtime.support.GeneratedCrudRuntimeSupport crud =
+                Mockito.mock(com.npdev.runtime.support.GeneratedCrudRuntimeSupport.class);
+        ExecutionContext crudCaller = ExecutionContext.anonymous();
+        when(crud.resolveCurrentCrudContext()).thenReturn(crudCaller);
+        Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.FORBIDDEN, "forbidden: Owned.LIST"))
+                .when(crud).checkCrudPermission("Owned", "LIST", crudCaller);
+
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new GeneratedQueryController(
+                new ModelHolder(model), gateway, contexts, PermissionEvaluator.allowAll(), crud)).build();
+        mvc.perform(get("/api/queries/ToDrink")).andExpect(status().isForbidden());
+
+        Mockito.verifyNoInteractions(gateway);
+    }
+
+    /** A group key that points at a built-in concept gets no name, as {@code /api/concepts/_labels} gives none. */
+    @Test
+    void aGroupKeyOfABuiltInConceptIsNotNamed() throws Exception {
+        CompiledModel model = Mockito.mock(CompiledModel.class);
+        when(model.getQueries()).thenReturn(List.of(new com.npdev.dsl.v1.compiled.CompiledQuery("ByPerson", "Task", null,
+                List.of(), null, List.of(), List.of(), Map.of(),
+                List.of(new com.npdev.dsl.v1.compiled.CompiledGroupByField("assignee", null),
+                        new com.npdev.dsl.v1.compiled.CompiledGroupByField("project", null)),
+                List.of(new com.npdev.dsl.v1.compiled.CompiledAggregateFunction("tasks", "count", null)), null)));
+        com.npdev.dsl.v1.compiled.CompiledConcept task = Mockito.mock(com.npdev.dsl.v1.compiled.CompiledConcept.class);
+        List<com.npdev.dsl.v1.compiled.CompiledField> fields =
+                List.of(reference("assignee", "identity::User"), reference("project", "Project"));
+        when(task.getFields()).thenReturn(fields);
+        when(model.findConcept("Task")).thenReturn(java.util.Optional.of(task));
+        for (String target : List.of("identity::User", "Project")) {
+            com.npdev.dsl.v1.compiled.CompiledConcept concept =
+                    Mockito.mock(com.npdev.dsl.v1.compiled.CompiledConcept.class);
+            when(concept.getName()).thenReturn(target);
+            when(model.findConcept(target)).thenReturn(java.util.Optional.of(concept));
+        }
+        ConceptGateway gateway = Mockito.mock(ConceptGateway.class);
+        when(gateway.aggregate(any(), any())).thenReturn(
+                new ConceptAggregateResult(List.of(row("assignee", "u1", "project", "p1", "tasks", 2L))));
+        when(gateway.read(any(), any())).thenAnswer(invocation -> {
+            com.npdev.kernel.concepts.ConceptReadRequest read = invocation.getArgument(0);
+            return java.util.Optional.of(new com.npdev.kernel.concepts.ConceptRecord(
+                    read.conceptName(), read.id(), "tenant-a", Map.of("displayName", "Named " + read.id())));
+        });
+        RuntimeContextService contexts = Mockito.mock(RuntimeContextService.class);
+        when(contexts.currentContext(any())).thenReturn(ExecutionContext.of("tenant-a", "tito"));
+
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(
+                new GeneratedQueryController(new ModelHolder(model), gateway, contexts, PermissionEvaluator.allowAll(),
+                        Mockito.mock(com.npdev.runtime.support.GeneratedCrudRuntimeSupport.class))).build();
+
+        mvc.perform(get("/api/queries/ByPerson"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows[0].projectDisplay").value("Named p1"))
+                .andExpect(jsonPath("$.rows[0].assigneeDisplay").doesNotExist());
+    }
+
+    private static com.npdev.dsl.v1.compiled.CompiledField reference(String name, String target) {
+        com.npdev.dsl.v1.compiled.CompiledReferenceSemantics semantics =
+                Mockito.mock(com.npdev.dsl.v1.compiled.CompiledReferenceSemantics.class);
+        when(semantics.getDisplayField()).thenReturn("displayName");
+        com.npdev.dsl.v1.compiled.CompiledField field = Mockito.mock(com.npdev.dsl.v1.compiled.CompiledField.class);
+        when(field.getName()).thenReturn(name);
+        when(field.getReferenceTarget()).thenReturn(target);
+        when(field.getReferenceSemantics()).thenReturn(semantics);
+        return field;
+    }
+
     @Test
     void lookupAndComputedColumnsReachTheResponseAndHavingSeesThem() throws Exception {
         Path modelPath = Files.createTempFile("npdev-query-lookup-", ".json");
@@ -92,7 +172,8 @@ class GeneratedQueryControllerLookupTest {
         when(contexts.currentContext(any())).thenReturn(ExecutionContext.of("tenant-a", "tito"));
 
         MockMvc mvc = MockMvcBuilders.standaloneSetup(
-                new GeneratedQueryController(new ModelHolder(model), gateway, contexts, PermissionEvaluator.allowAll())).build();
+                new GeneratedQueryController(new ModelHolder(model), gateway, contexts, PermissionEvaluator.allowAll(),
+                        org.mockito.Mockito.mock(com.npdev.runtime.support.GeneratedCrudRuntimeSupport.class))).build();
         mvc.perform(get("/api/queries/ToDrink"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rows.length()").value(2))

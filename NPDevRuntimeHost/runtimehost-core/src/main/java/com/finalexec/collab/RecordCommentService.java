@@ -21,6 +21,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
@@ -100,6 +101,7 @@ public final class RecordCommentService {
     private final Supplier<FileStoreContract> fileStore;
     private final long maxAttachmentBytes;
     private final Set<String> attachmentTypes;
+    private final Consumer<String> requireRead;
 
     /** Comments only: attachments are unavailable (no file store). */
     public RecordCommentService(Supplier<CompiledModel> model, Supplier<ConceptGateway> gateway,
@@ -111,6 +113,18 @@ public final class RecordCommentService {
                                 RecordCommentStore store, MentionNotifier notifier, LongSupplier clock,
                                 Supplier<FileStoreContract> fileStore, long maxAttachmentBytes,
                                 Set<String> attachmentTypes) {
+        this(model, gateway, store, notifier, clock, fileStore, maxAttachmentBytes, attachmentTypes, concept -> { });
+    }
+
+    /**
+     * {@code requireRead}: the caller's role check on the concept (it throws to refuse) -- the gateway itself asks
+     * none, so without it a role the CRUD read route refuses would open any record's thread.
+     */
+    public RecordCommentService(Supplier<CompiledModel> model, Supplier<ConceptGateway> gateway,
+                                RecordCommentStore store, MentionNotifier notifier, LongSupplier clock,
+                                Supplier<FileStoreContract> fileStore, long maxAttachmentBytes,
+                                Set<String> attachmentTypes, Consumer<String> requireRead) {
+        this.requireRead = requireRead;
         this.model = model;
         this.gateway = gateway;
         this.store = store;
@@ -258,6 +272,7 @@ public final class RecordCommentService {
                 || !(attachments ? concept.getCollaboration().attachments() : concept.getCollaboration().comments())) {
             throw notFound();
         }
+        requireRead.accept(concept.getName());
         ConceptGateway g = gateway.get();
         if (g == null) {
             throw notFound();

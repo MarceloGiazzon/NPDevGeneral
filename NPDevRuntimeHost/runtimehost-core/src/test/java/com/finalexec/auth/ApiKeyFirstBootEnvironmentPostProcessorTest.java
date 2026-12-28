@@ -102,6 +102,18 @@ class ApiKeyFirstBootEnvironmentPostProcessorTest {
     }
 
     @Test
+    @DisplayName("sign-in switched on as 1 (Spring reads it as true): the key is still provisioned")
+    void anySpellingOfOnProvisionsTheKey(@TempDir Path tempDir) {
+        Path keyFile = tempDir.resolve("secrets").resolve("api-key.env");
+        MockEnvironment environment = environmentWithKeyFile(keyFile);
+        environment.setProperty("npdev.auth.enabled", "1");
+
+        processor.postProcessEnvironment(environment, new SpringApplication());
+
+        assertTrue(Files.isRegularFile(keyFile));
+    }
+
+    @Test
     @DisplayName("jwt mode never provisions an API key")
     void jwtModeIsANoOp(@TempDir Path tempDir) {
         Path keyFile = tempDir.resolve("secrets").resolve("api-key.env");

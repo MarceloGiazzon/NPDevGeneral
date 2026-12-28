@@ -7,6 +7,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
@@ -28,7 +29,38 @@ import java.util.UUID;
  */
 public final class IdentityProvisioning {
 
+    /** The role of a tenant's administrator: the one the ControlPanel and the first boot give. */
+    public static final String ADMIN_ROLE_NAME = "ADMIN";
+
     private IdentityProvisioning() {
+    }
+
+    /** Is there any user at all, of any tenant, active or not? */
+    public static boolean anyUser(Connection connection, IdentityPackTableNames tables) throws Exception {
+        try (PreparedStatement ps = connection.prepareStatement("SELECT COUNT(*) FROM " + tables.usersTable());
+                ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getInt(1) > 0;
+        }
+    }
+
+    /**
+     * A tenant administrator on the caller's transaction: the user, the {@link #ADMIN_ROLE_NAME} role (found or made)
+     * and the password. The user row goes first, so two writers of the same username meet at its unique key before
+     * either has written anything else.
+     */
+    public static UUID createAdministrator(
+            Connection connection, IdentityPackTableNames tables, String credentialTable, String userIdColumn,
+            String passwordColumn, String username, String displayName, String email, String password,
+            String tenantId, String roleDescription
+    ) throws Exception {
+        UUID userId = UUID.randomUUID();
+        insertIdentityUser(connection, tables, userId, username, displayName, email, tenantId);
+        UUID roleId = findOrCreateRole(connection, tables, tenantId, ADMIN_ROLE_NAME, roleDescription);
+        insertUserRole(connection, tables, userId, roleId, tenantId);
+        insertCredential(connection, credentialTable, userIdColumn, passwordColumn,
+                UUID.randomUUID(), userId, password, tenantId, null, null, null, null);
+        return userId;
     }
 
     public static boolean usernameTaken(Connection connection, IdentityPackTableNames tables, String tenantId,
@@ -98,6 +130,8 @@ public final class IdentityProvisioning {
                 }
             }
         }
+        // PostgreSQL aborts the whole transaction on a refused statement: a lost race goes back to here and carries on.
+        Savepoint beforeTenant = connection.getAutoCommit() ? null : connection.setSavepoint();
         try (PreparedStatement ps = connection.prepareStatement(
                 "INSERT INTO npdev_tenant (tenant_id, display_name, status, created_at_ms) "
                         + "VALUES (?, ?, 'ACTIVE', ?)")) {
@@ -108,6 +142,9 @@ public final class IdentityProvisioning {
         } catch (SQLException raceLost) {
             if (raceLost.getSQLState() == null || !raceLost.getSQLState().startsWith("23")) {
                 throw raceLost;
+            }
+            if (beforeTenant != null) {
+                connection.rollback(beforeTenant); // never released: SQL Server cannot
             }
         }
     }

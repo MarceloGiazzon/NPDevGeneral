@@ -114,6 +114,14 @@ test("nothing is offered for the value the record already holds, a refused chang
   assert.equal((await open([same, denied, created])).buttons.size, 0);
 });
 
+test("a value that anonymising replaced is not offered back", async () => {
+  const anonymised = row("CRUD_UPDATE", "ALLOW", [
+    change("name", "[removed]", "Old name"),
+    change("note", "Call about [removed]", "other")
+  ]);
+  assert.equal((await open([anonymised])).buttons.size, 0);
+});
+
 test("a required field is not offered an empty value", async () => {
   const emptied = row("CRUD_UPDATE", "ALLOW", [change("name", "null", "New name")]);
   assert.equal((await open([emptied])).buttons.size, 0);

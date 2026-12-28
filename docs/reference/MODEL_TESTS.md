@@ -74,8 +74,10 @@ An `emitEvent` step fails in this mode (`$.status` is `EVENT_PERSIST_FAILED`), b
 
 A save with no flow (a form, or the REST API) needs the running application. Write the same kind of file with a
 request instead of a flow, start the application, and run
-`npdev acceptance run --base-url http://localhost:8080 --api-key <key> --scenarios acceptance` (the key is in the
-`secrets/api-key.env` of the generated application):
+`npdev acceptance run --base-url http://localhost:8080 --app-dir <generated application> --scenarios acceptance`.
+`--app-dir` supplies the credential: the key in the application's `secrets/api-key.env`, or, when it has accounts
+(`auth.mode` = `jwt`), a sign-in with its `secrets/FIRST_ADMIN.txt`. If that password was changed, set
+`NPDEV_APP_USERNAME` and `NPDEV_APP_PASSWORD`. `--api-key <key>` still works for an API-key application.
 
 ```json
 {

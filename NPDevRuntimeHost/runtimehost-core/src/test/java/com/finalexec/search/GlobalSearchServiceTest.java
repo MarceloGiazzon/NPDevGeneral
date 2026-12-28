@@ -136,6 +136,20 @@ class GlobalSearchServiceTest {
     }
 
     @Test
+    void aConceptTheRoleMayNotListIsNeverAsked() throws Exception {
+        FakeGateway gateway = new FakeGateway(Map.of(
+                "Customer", List.of(record("Customer", "c1", Map.of("name", "Acme Corp"))),
+                "Invoice", List.of(record("Invoice", "i1", Map.of("memo", "for Acme")))));
+        GlobalSearchService service =
+                new GlobalSearchService(() -> safeModel(), () -> gateway, concept -> "Customer".equals(concept));
+
+        List<Map<String, Object>> found = results(service.search("acme", 5, CONTEXT));
+
+        assertEquals(List.of("Customer"), found.stream().map(hit -> hit.get("concept")).toList());
+        assertEquals(List.of("Customer"), gateway.asked.stream().map(ConceptQueryRequest::conceptName).toList());
+    }
+
+    @Test
     void theQueryIsACallerSearchOverSearchableFieldsWithoutIdOrSensitiveFields() throws Exception {
         FakeGateway gateway = new FakeGateway(Map.of());
         GlobalSearchService service = new GlobalSearchService(() -> safeModel(), () -> gateway);

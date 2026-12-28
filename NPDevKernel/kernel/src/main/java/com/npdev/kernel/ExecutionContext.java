@@ -24,7 +24,25 @@ public record ExecutionContext(
     }
 
     public static ExecutionContext anonymous() {
-        return new ExecutionContext(DEFAULT_TENANT_ID, DEFAULT_ACTOR_ID, Map.of(), Set.of(DEFAULT_ROLE));
+        return new ExecutionContext(null, DEFAULT_ACTOR_ID, Map.of(), Set.of(DEFAULT_ROLE));
+    }
+
+    private static volatile String noSignInTenant;
+
+    /**
+     * An app without sign-in has one tenant. With it set, a caller that names none ({@link #anonymous()}, a null or
+     * blank tenant) belongs to it, in and outside a request, so writes and reads agree. Only the tenant changes:
+     * actor and roles stay the anonymous ones. Null (the default) keeps the "default" sentinel, which an app with
+     * accounts or API keys must have: its data is never an unnamed caller's. The RuntimeHost sets this at boot.
+     */
+    public static void useNoSignInTenant(String tenantId) {
+        String normalized = normalize(tenantId);
+        noSignInTenant = normalized == null ? null : normalized.toLowerCase(Locale.ROOT);
+    }
+
+    /** The tenant set by {@link #useNoSignInTenant}; null when the app has sign-in. */
+    public static String noSignInTenant() {
+        return noSignInTenant;
     }
 
     /** False for {@link #anonymous()} (and any context built with no actor): there is no real user. */
@@ -199,7 +217,11 @@ public record ExecutionContext(
      */
     private static String normalizeTenantId(String tenantId) {
         String normalized = normalize(tenantId);
-        return normalized == null ? DEFAULT_TENANT_ID : normalized.toLowerCase(Locale.ROOT);
+        if (normalized != null) {
+            return normalized.toLowerCase(Locale.ROOT);
+        }
+        String unnamed = noSignInTenant;
+        return unnamed == null ? DEFAULT_TENANT_ID : unnamed;
     }
 
     private static Map<String, String> normalizeTags(Map<String, String> tags) {

@@ -1,8 +1,10 @@
 package com.finalexec.db;
 
 import com.npdev.dsl.v1.compiled.CompiledConcept;
+import com.npdev.dsl.v1.compiled.CompiledConceptAccess;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
+import com.npdev.dsl.v1.compiled.CompiledRole;
 import com.npdev.dsl.v1.compiled.SqlIdentifierSupport;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGateway;
@@ -15,13 +17,19 @@ import com.npdev.kernel.concepts.ConceptReadRequest;
 import com.npdev.kernel.concepts.ConceptRecord;
 import com.npdev.kernel.concepts.ConceptWriteRequest;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -82,19 +90,83 @@ public final class LiveConceptCrudSupport {
     public static Optional<LiveConceptOps> resolve(
             CompiledModel liveModel, String requestedRoute, ConceptGateway gateway, ExecutionContext context
     ) {
+        return resolve(liveModel, requestedRoute, gateway, context, context, "ADMIN", (concept, operation) -> { });
+    }
+
+    /**
+     * Every operation of the answer first asks {@link #rolePermits} about {@code caller}: a refused one answers 403,
+     * after telling {@code refusalAudit} (concept, operation). {@code caller} is the one the CRUD routes decide for
+     * ({@code resolveCurrentCrudContext}); {@code context} only carries the rows. With auth off they differ.
+     */
+    public static Optional<LiveConceptOps> resolve(
+            CompiledModel liveModel, String requestedRoute, ConceptGateway gateway, ExecutionContext context,
+            ExecutionContext caller, String superUserRole, BiConsumer<String, String> refusalAudit
+    ) {
         for (CompiledConcept concept : liveModel.getConcepts()) {
             String route = SqlIdentifierSupport.restCollectionName(concept, liveModel.getContexts());
             if (route.equals(requestedRoute)
                     && !concept.isSystem()
                     && NewConceptSchemaProvisioner.outOfScopeReason(concept, liveModel) == null) {
-                return Optional.of(buildOps(concept, route, gateway, context));
+                Consumer<String> require = operation -> {
+                    if (!rolePermits(liveModel, concept, operation, caller, superUserRole)) {
+                        refusalAudit.accept(concept.getName(), operation);
+                        throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                                "forbidden: " + concept.getName() + "." + operation);
+                    }
+                };
+                return Optional.of(buildOps(concept, route, gateway, context, require));
             }
         }
         return Optional.empty();
     }
 
+    /**
+     * Whether {@code context} may do {@code operation} on a live-added concept. The permission manifest was written
+     * at generation time and has no grant for it, so the generator's own rule (RuntimeApiEmitter
+     * .generatePermissionManifest) is applied to the live model: a concept some role names belongs to the roles
+     * naming it for that operation; one no role names is open to every role when the model declares no roles or the
+     * concept has an access rule, else to the super-user. The super-user always may.
+     */
+    static boolean rolePermits(CompiledModel model, CompiledConcept concept, String operation,
+                               ExecutionContext context, String superUserRole) {
+        if (context.hasRole(superUserRole)) {
+            return true;
+        }
+        String wanted = operation.toLowerCase(Locale.ROOT);
+        boolean named = false;
+        for (CompiledRole role : model.getRoles()) {
+            for (Map.Entry<String, List<String>> entry : role.concepts().entrySet()) {
+                if (!entry.getKey().equalsIgnoreCase(concept.getName())) {
+                    continue;
+                }
+                named = true;
+                if (context.hasRole(role.name()) && entry.getValue().stream().anyMatch(granted ->
+                        granted.equalsIgnoreCase(wanted)
+                                || ("list".equals(wanted) && granted.equalsIgnoreCase("read")))) {
+                    return true;
+                }
+            }
+        }
+        if (named) {
+            return false;
+        }
+        if (model.getRoles().isEmpty()) {
+            return context.hasRole("USER");
+        }
+        CompiledConceptAccess access = concept.getAccess();
+        boolean ruled = access != null
+                && (hasText(access.getRead()) || hasText(access.getWrite()) || hasText(access.getDelete()));
+        return ruled && (context.hasRole("USER")
+                || model.getRoles().stream().anyMatch(role -> context.hasRole(role.name())));
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
     private static LiveConceptOps buildOps(
-            CompiledConcept concept, String route, ConceptGateway gateway, ExecutionContext context
+            CompiledConcept concept, String route, ConceptGateway gateway, ExecutionContext context,
+            Consumer<String> require
     ) {
         String name = concept.getName();
         List<FieldInfo> fields = new ArrayList<>();
@@ -110,9 +182,16 @@ public final class LiveConceptCrudSupport {
 
         return new LiveConceptOps(
                 name, route, SqlIdentifierSupport.tableName(concept), resolvedIdField, List.copyOf(fields),
-                () -> gateway.listCapped(new ConceptListRequest(name, null), context, ConceptQuery.MAX_LIMIT),
-                id -> gateway.read(new ConceptReadRequest(name, id.toString(), null), context),
+                () -> {
+                    require.accept("LIST");
+                    return gateway.listCapped(new ConceptListRequest(name, null), context, ConceptQuery.MAX_LIMIT);
+                },
+                id -> {
+                    require.accept("READ");
+                    return gateway.read(new ConceptReadRequest(name, id.toString(), null), context);
+                },
                 data -> {
+                    require.accept("CREATE");
                     String newId = UUID.randomUUID().toString();
                     // The store's save() echoes back whatever data map it was given (no re-SELECT) --
                     // unlike an update (whose merge starts from a freshly-read record that already has
@@ -124,6 +203,7 @@ public final class LiveConceptCrudSupport {
                     return gateway.save(new ConceptWriteRequest(name, newId, null, withId), context);
                 },
                 (id, partial) -> {
+                    require.accept("UPDATE");
                     Optional<ConceptRecord> existing = gateway.read(
                             new ConceptReadRequest(name, id.toString(), null), context);
                     if (existing.isEmpty()) {
@@ -138,6 +218,7 @@ public final class LiveConceptCrudSupport {
                             new ConceptWriteRequest(name, id.toString(), null, merged), context));
                 },
                 id -> {
+                    require.accept("DELETE");
                     ConceptReadRequest readRequest = new ConceptReadRequest(name, id.toString(), null);
                     boolean found = gateway.read(readRequest, context).isPresent();
                     if (found) {
@@ -145,7 +226,10 @@ public final class LiveConceptCrudSupport {
                     }
                     return found;
                 },
-                query -> gateway.query(new ConceptQueryRequest(name, null, query), context)
+                query -> {
+                    require.accept("LIST");
+                    return gateway.query(new ConceptQueryRequest(name, null, query), context);
+                }
         );
     }
 }

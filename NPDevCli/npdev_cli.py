@@ -35,6 +35,8 @@ import npdev_engines
 # parser-construction time. Stdlib-only inside (R9), so this import cannot fail on a machine that
 # has the CLI zip and nothing else.
 import npdev_monitor
+# Signing in to an app with accounts (username and password). Stdlib-only inside.
+import npdev_app_auth
 # `inspect bonds --diagram` renders the SAME bonds/concepts inspect_bonds() already computed as a
 # self-contained SVG/HTML page. Stdlib-only inside, same rule as the two imports above.
 import npdev_config_defaults
@@ -2679,9 +2681,7 @@ def run_init(args: argparse.Namespace) -> int:
         f"(`npdev dev` generates the app into a sibling `{target.name}-app` folder, boots it and "
         f"regenerates when you save `model.json`. `{command} run app` is the one-shot equivalent and "
         f"needs PowerShell 7.)\n\n"
-        f"Open http://localhost:8080 and paste the API key printed on first boot (it is saved in "
-        f"`{target.name}-app/secrets/api-key.env`). secrets/SUPER_USER_KEY.txt holds a different key, for "
-        f"/control-panel.html only.\n\n"
+        f"{_init_sign_in_text(target)}"
         f"## Next\n\n"
         f"{starter_note}"
         f"Edit `model.json` -- add a field, add a concept -- and `npdev dev` regenerates the SAME "
@@ -2798,9 +2798,36 @@ def run_init(args: argparse.Namespace) -> int:
     grow = _cli_command_for_next_steps(target)
     print("\nNext:\n" + "".join(f"  {step}\n" for step in next_steps)
           + ("  (In Command Prompt, leave out the leading &.)\n" if grow.startswith("& ") else "")
+          + (f"\nSign in with the username and password in {target.name}-app/secrets/"
+             f"{npdev_app_auth.FIRST_ADMIN_NAME} (written when the app first starts).\n"
+             if _config_asks_for_accounts(target / "config.json") else "")
           + f"\nThen grow it, for example:\n  {grow} add concept Product\n"
           + "\nWalkthrough: docs/YOUR_FIRST_APP.md")
     return 0
+
+
+def _config_asks_for_accounts(config: Path) -> bool:
+    """Does this config.json say ``defaults.auth.mode`` = ``jwt``? False when it cannot be read."""
+    try:
+        return json.loads(config.read_text(encoding="utf-8-sig"))["defaults"]["auth.mode"] == "jwt"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _init_sign_in_text(target: Path) -> str:
+    """The sign-in paragraph of the README `npdev init` writes, by the copied config's sign-in mode."""
+    if _config_asks_for_accounts(target / "config.json"):
+        return (
+            f"Open http://localhost:8080 and sign in with the username and password in "
+            f"`{target.name}-app/secrets/{npdev_app_auth.FIRST_ADMIN_NAME}` (written when the app first starts). "
+            f"Add more people on the Users screen. secrets/SUPER_USER_KEY.txt holds a separate key, for "
+            f"/control-panel.html only.\n\n"
+        )
+    return (
+        f"Open http://localhost:8080 and paste the API key printed on first boot (it is saved in "
+        f"`{target.name}-app/secrets/api-key.env`). secrets/SUPER_USER_KEY.txt holds a different key, for "
+        f"/control-panel.html only.\n\n"
+    )
 
 
 class GitScaffold(NamedTuple):
@@ -3218,6 +3245,23 @@ def run_generate(args: argparse.Namespace) -> None:
         f"\n"
         f"  1. Build:   cd {final_app_out} && ./gradlew bootJar\n"
         f"  2. Run:     java -jar build/libs/{jar_name} --spring.profiles.active=dev   (or: npdev run app)\n"
+        + _generated_app_sign_in_steps(final_app_out)
+    )
+
+
+def _generated_app_sign_in_steps(final_app_out: Path) -> str:
+    """Steps 3 on of the closing block of `npdev generate app`: how to sign in, by the app's sign-in mode."""
+    if npdev_app_auth.uses_accounts(final_app_out):
+        return (
+            f"  3. Open:    http://localhost:8080  -- {npdev_app_auth.sign_in_hint(final_app_out)}\n"
+            f"              (written on the first start with no users; add more people on the Users screen)\n"
+            f"  4. Admin:   /control-panel.html takes a separate key, secrets/SUPER_USER_KEY.txt\n"
+            f"\n"
+            f"  Docker instead? cp .env.example .env, fill in what it leaves empty, then docker compose up\n"
+            f"              (no first administrator there: create one in /control-panel.html, under "
+            f"\"Add a login\")\n"
+        )
+    return (
         f"  3. Open:    http://localhost:8080  -- paste the API key printed on first boot "
         f"(saved in secrets/api-key.env)\n"
         f"  4. Admin:   /control-panel.html takes a different key, secrets/SUPER_USER_KEY.txt\n"
@@ -3598,7 +3642,7 @@ def run_app(args: argparse.Namespace) -> dict:
                 cwd=str(final_app_out), stdout=log_file, stderr=subprocess.STDOUT,
             )
         _RUN_APP_CHILD_PROCESS = boot_proc
-        record_app_pid(final_app_out, boot_proc.pid)
+        record_app_pid(final_app_out, boot_proc.pid, args.port)
 
         healthy = False
         while time.monotonic() < deadline:
@@ -3637,7 +3681,11 @@ def run_app(args: argparse.Namespace) -> dict:
         # below, which is exactly a clear-text log sink. A caller that needs to authenticate reads
         # the file this names -- the same file every other launcher on this platform already
         # provisions into, so nothing new is exposed that `secrets/api-key.env` didn't already hold.
-        result["apiKeyFile"] = str(final_app_out / "secrets" / "api-key.env")
+        if npdev_app_auth.uses_accounts(final_app_out):
+            # An app with accounts takes no key: where its first administrator is written.
+            result["signInFile"] = str(npdev_app_auth.first_admin_file(final_app_out))
+        else:
+            result["apiKeyFile"] = str(final_app_out / "secrets" / "api-key.env")
         result["openUrl"] = base_url + "/"
         _write_run_app_progress(final_app_out, result["phase"])
         _RUN_APP_CHILD_PROCESS = None  # READY: intentionally leave it running, not this run's to kill
@@ -4403,22 +4451,30 @@ def ensure_environment(app_root: Path) -> str | None:
     return f"{command[-1]} exited {completed.returncode}: {output[-1500:] or '(no output)'}"
 
 
-def record_app_pid(app_root: Path, pid: int) -> None:
+def record_app_pid(app_root: Path, pid: int, port: int | None = None) -> None:
     """Write `<app_root>/_ops/app.pid` for an app this CLI booted with a raw `java -jar` (RUN-38).
 
     `_ops/Stop-App.ps1` reads exactly that file, and only `Start-App.ps1` used to write it -- an app
     started by `npdev run app` or `npdev dev` got "No app.pid; nothing to stop." from its own
     toolbox while it still held the port. A missing `_ops` (a pre-toolbox app) is left alone.
+
+    `port` goes to `_ops/app.port`: the port this boot used need not be the plan's serverPort, and
+    `npdev monitor probe` (so every `--app-dir` command) looks for the app there.
     """
     ops_root = app_root / "_ops"
     if ops_root.is_dir():
         (ops_root / "app.pid").write_text(str(pid), encoding="utf-8")
+        if port:
+            (ops_root / "app.port").write_text(str(port), encoding="utf-8")
 
 
-def ensure_api_key(app_root: Path) -> str:
+def ensure_api_key(app_root: Path) -> str | None:
     """Provision (or reuse) `<app_root>/secrets/api-key.env` and export it into this process's
     environment, before the BOOT phase below (and `dev_loop.boot`, injected with this module the
     same way it is with `java_launcher`) spawns `java -jar`.
+
+    An app with accounts (auth.mode jwt) takes no API key: nothing is written or exported, and None
+    comes back.
 
     T1/C2 (application-dev.yml): the `dev` profile no longer seeds a known admin key --
     StartupValidator refuses to boot until one is supplied externally via
@@ -4437,6 +4493,8 @@ def ensure_api_key(app_root: Path) -> str:
     Returns the bare credential (the part before the mapping's own `=`) for a caller that wants to
     make an authenticated request against the app it just started.
     """
+    if npdev_app_auth.uses_accounts(app_root):
+        return None
     secrets_dir = app_root / "secrets"
     key_file = secrets_dir / "api-key.env"
     needs_generation = True
@@ -8523,7 +8581,9 @@ def _eval_assertion(root: object, assertion: dict) -> dict:
 _EMPTY_THEN_ERROR = "'then' is empty: nothing would be checked, so this scenario cannot pass"
 
 
-def _run_one_scenario(base_url: str, scenario: dict, filename: str, api_key: str = "") -> dict:
+def _run_one_scenario(base_url: str, scenario: dict, filename: str, api_key: str = "",
+                      auth_headers: dict | None = None) -> dict:
+    """`auth_headers` (a bearer token) replaces the X-Api-Key header for an app with accounts."""
     import urllib.error
     import urllib.request
 
@@ -8531,7 +8591,8 @@ def _run_one_scenario(base_url: str, scenario: dict, filename: str, api_key: str
     approved = bool(scenario.get("approved", False))
     result: dict = {"name": name, "file": filename, "approved": approved, "outcome": "ERROR",
                      "assertions": [], "error": None}
-    auth_headers = {"X-Api-Key": api_key} if api_key else {}
+    if auth_headers is None:
+        auth_headers = {"X-Api-Key": api_key} if api_key else {}
 
     # AI-8: a procedure/flow-form scenario (when.procedure / when.flow, no when.path) has no HTTP
     # shape -- it only runs under `acceptance run --in-process`. Reported, never a KeyError.
@@ -8614,11 +8675,38 @@ def _resolve_acceptance_api_key(explicit: str | None, key_file: str | None) -> s
     return None
 
 
+def _acceptance_credential(base_url: str, app_dir: str | None) -> tuple[str | None, dict | None]:
+    """`acceptance run --base-url` without --api-key: (an API key, or ready-made sign-in headers)."""
+    root = Path(app_dir).expanduser().resolve() if app_dir else None
+    by_account = (npdev_app_auth.uses_accounts(root) if root is not None else
+                  bool(os.environ.get(npdev_app_auth.USERNAME_ENV) or os.environ.get(npdev_app_auth.PASSWORD_ENV)))
+    if by_account:
+        return None, _acceptance_sign_in(root, base_url)
+    if root is not None:
+        key = _resolve_acceptance_api_key(None, str(root / "secrets" / "api-key.env"))
+        if key is not None:
+            return key, None
+    raise CliError(
+        "acceptance run --base-url needs a credential: --api-key (an API-key app's X-Api-Key, in "
+        "<app>/secrets/api-key.env), or --app-dir <app> (reads that file, or signs in to an app with accounts "
+        f"with secrets/{npdev_app_auth.FIRST_ADMIN_NAME}), or {npdev_app_auth.USERNAME_ENV} and "
+        f"{npdev_app_auth.PASSWORD_ENV}.")
+
+
+def _acceptance_sign_in(app_root: Path | None, base_url: str, *, wait: float = 0.0) -> dict:
+    try:
+        return npdev_app_auth.bearer_headers(app_root, base_url, wait=wait)
+    except npdev_app_auth.AppSignInError as exc:
+        raise CliError(f"acceptance run: {exc}") from None
+
+
 def _run_app_human_hint(result: dict) -> str | None:
     """OPS-1: the one human line `npdev run app` prints (to stderr) after its JSON -- where to log
     in. None unless the app is READY. Never contains the key itself, only the file that holds it."""
     if not result.get("ok") or not result.get("openUrl"):
         return None
+    if result.get("signInFile"):
+        return f"Open {result['openUrl']} -- sign in with the username and password in {result['signInFile']}"
     return f"Open {result['openUrl']} -- paste the X-Api-Key from {result.get('apiKeyFile')}"
 
 
@@ -8643,13 +8731,12 @@ def run_acceptance(args: argparse.Namespace) -> dict:
     if not scenarios_dir.is_dir():
         raise CliError(f"acceptance run: scenarios directory not found: {scenarios_dir}")
     base_url = getattr(args, "base_url", None)
+    auth_headers: dict | None = None
     if base_url:
         boot_result = {"ok": True, "baseUrl": base_url, "skipped": "boot skipped -- --base-url was supplied"}
         api_key = getattr(args, "api_key", None)
         if api_key is None:
-            raise CliError(
-                "acceptance run --base-url needs --api-key (the app's X-Api-Key; it is in "
-                "<app>/secrets/api-key.env)")
+            api_key, auth_headers = _acceptance_credential(base_url, getattr(args, "app_dir", None))
     else:
         if not (args.model and args.config and args.output):
             raise CliError("acceptance run: --model/--config/--output are required unless --base-url is given.")
@@ -8677,9 +8764,14 @@ def run_acceptance(args: argparse.Namespace) -> dict:
         # An explicit --api-key wins; otherwise read that SAME file (OPS-4: the old static
         # "dev-key" default could not be told apart from an explicit value, so it overrode it).
         api_key = _resolve_acceptance_api_key(getattr(args, "api_key", None), boot_result.get("apiKeyFile"))
+        if api_key is None and boot_result.get("signInFile"):
+            # An app with accounts has no key: sign in as its first administrator, who is written a moment
+            # after the app first answers.
+            auth_headers = _acceptance_sign_in(Path(args.output).expanduser().resolve(), base_url, wait=30.0)
     scenario_files = sorted(scenarios_dir.glob("*.scenario.json"))
+    signed_in = {} if auth_headers is None else {"auth_headers": auth_headers}
     results = [
-        _run_one_scenario(base_url, json.loads(sf.read_text(encoding="utf-8")), sf.name, api_key)
+        _run_one_scenario(base_url, json.loads(sf.read_text(encoding="utf-8")), sf.name, api_key, **signed_in)
         for sf in scenario_files
     ]
     return {
@@ -9215,9 +9307,11 @@ def _rest_smoke_layer(app_record: dict, timeout: float = 15.0) -> dict:
                      detail="the app publishes no concepts, so there is no endpoint to GET.")
         return layer
 
-    headers = {}
-    if app_record.get("apiKey"):
-        headers[app_record.get("authHeader") or "X-Api-Key"] = app_record["apiKey"]
+    try:
+        headers = npdev_app_auth.headers_for_record(app_record)
+    except npdev_app_auth.AppSignInError as exc:
+        layer.update(status="refused", green=False, detail=str(exc))
+        return layer
 
     for concept in concepts:
         path = "/api/" + concept["route"]
@@ -9292,16 +9386,23 @@ def _acceptance_layer(app_record: dict) -> dict:
         return layer
 
     layer["scenariosDir"] = str(chosen)
+    by_account = app_record.get("authMode") == "jwt"
     api_key = app_record.get("apiKey")
-    if api_key is None:
+    if api_key is None and not by_account:
         layer.update(status="empty", green=None, detail=(
             "no API key known for this app yet -- start it once so secrets/api-key.env exists"))
         return layer
-    report = run_acceptance(argparse.Namespace(
-        base_url=app_record["probeBaseUrl"], scenarios=str(chosen),
-        api_key=api_key,
-        model=None, config=None, output=None, port=None, timeout=None,
-    ))
+    try:
+        report = run_acceptance(argparse.Namespace(
+            base_url=app_record["probeBaseUrl"], scenarios=str(chosen),
+            api_key=api_key, app_dir=app_record.get("finalAppRoot"),
+            model=None, config=None, output=None, port=None, timeout=None,
+        ))
+    except CliError as exc:
+        if not by_account:
+            raise
+        layer.update(status="refused", green=False, detail=str(exc))
+        return layer
     summary = report.get("summary") or {}
     if summary.get("total") and summary.get("total") == summary.get("skipped"):
         layer.update(status="empty", green=None, detail=(
@@ -9521,9 +9622,10 @@ def run_seed(args: argparse.Namespace) -> dict:
             f"endpoints -- start it first ({npdev_monitor.ops_script_hint('Start-App.ps1')}, or the Monitor's Start).")
 
     base_url = app_record.get("probeBaseUrl")
-    headers = {}
-    if app_record.get("apiKey"):
-        headers[app_record.get("authHeader") or "X-Api-Key"] = app_record["apiKey"]
+    try:
+        headers = npdev_app_auth.headers_for_record(app_record)
+    except npdev_app_auth.AppSignInError as exc:
+        raise CliError(f"npdev seed: {exc}") from None
 
     if args.seed_command == "list":
         seeds = _fetch_json(base_url + "/api/admin/seeds", headers)
@@ -9833,9 +9935,10 @@ def run_bench(args: argparse.Namespace) -> dict:
                        "the app publishes no concepts and declares no panels."))
 
     base_url = app_record.get("probeBaseUrl")
-    headers = {}
-    if app_record.get("apiKey"):
-        headers[app_record.get("authHeader") or "X-Api-Key"] = app_record["apiKey"]
+    try:
+        headers = npdev_app_auth.headers_for_record(app_record)
+    except npdev_app_auth.AppSignInError as exc:
+        raise CliError(f"npdev bench: {exc}") from None
 
     baseline_path = _bench_baseline_path(app_dir, args.baseline_path)
     baseline = _load_bench_baseline(baseline_path)
@@ -15511,7 +15614,8 @@ PACKAGE_SPARED_DIR_NAMES = npdev_monitor._CLONE_SPARED_DIR_NAMES
 # resolved-db-plan.json is handled separately (always redacted, see run_package's own comment); the
 # rest are things only a RUNNING install should ever have (a tracked PID, a stderr scratch file, a
 # one-time bootstrap secret, and any rolled log file).
-_PACKAGE_OPS_STATE_EXCLUDES = {"resolved-db-plan.json", "app.pid", "app.stderr.log", "SUPER_USER_KEY.txt"}
+_PACKAGE_OPS_STATE_EXCLUDES = {"resolved-db-plan.json", "app.pid", "app.port", "app.stderr.log",
+                              "SUPER_USER_KEY.txt"}
 
 
 def _ops_tree_files(ops_src: Path) -> list[tuple[Path, Path]]:
@@ -16148,6 +16252,17 @@ def run_host_keys(args: argparse.Namespace) -> int:
         if as_json:
             print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "host keys",
                                "ok": False, "detail": message}, indent=2))
+        else:
+            print(message)
+        return 1
+
+    if npdev_app_auth.uses_accounts(final_app_root):
+        message = (f"This app signs people in with accounts, so it has no API keys -- "
+                   f"{npdev_app_auth.sign_in_hint(final_app_root)}, and add people on its Users screen.")
+        if as_json:
+            print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "host keys", "ok": False,
+                              "detail": message,
+                              "signInFile": str(npdev_app_auth.first_admin_file(final_app_root))}, indent=2))
         else:
             print(message)
         return 1
@@ -19138,7 +19253,13 @@ def build_parser() -> argparse.ArgumentParser:
     acceptance_run.add_argument(
         "--api-key", default=None,
         help="X-Api-Key for every seed/when call. Default: the key in <output>/secrets/api-key.env "
-             "written by the boot phase. Required with --base-url. Empty string sends no header.",
+             "written by the boot phase; an app with accounts has no key and is signed in to with "
+             "<output>/secrets/FIRST_ADMIN.txt. Empty string sends no header.",
+    )
+    acceptance_run.add_argument(
+        "--app-dir",
+        help="With --base-url and no --api-key: the running app's folder, to read its secrets/api-key.env or "
+             "to sign in with its secrets/FIRST_ADMIN.txt (NPDEV_APP_USERNAME / NPDEV_APP_PASSWORD win).",
     )
     acceptance_run.add_argument("--baseline-model")
     acceptance_run.add_argument("--keep-running", action="store_true")

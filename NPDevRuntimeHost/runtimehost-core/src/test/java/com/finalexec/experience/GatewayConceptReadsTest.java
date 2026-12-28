@@ -130,6 +130,16 @@ class GatewayConceptReadsTest {
     }
 
     @Test
+    void aConceptTheRoleMayNotListNeverReachesTheGateway() {
+        RecordingGateway gateway = new RecordingGateway();
+        GatewayConceptReads reads = new GatewayConceptReads(gateway, CALLER, concept -> false);
+        assertThrows(RuntimeException.class, () -> reads.count("WidgetOrder", null));
+        assertThrows(RuntimeException.class, () -> reads.aggregate("WidgetOrder", "sum", "qty", null));
+        assertNull(gateway.query);
+        assertNull(gateway.aggregate);
+    }
+
+    @Test
     void theEvaluatorTurnsAGatewayDenialIntoNull() {
         ConceptGateway denying = new RecordingGateway() {
             @Override

@@ -97,6 +97,8 @@
   function restoreButton(ctx, row, change, field) {
     if (row.action !== "CRUD_UPDATE" || (row.outcome && row.outcome !== "ALLOW")) { return null; }
     if (!ctx.helpers.canRestore || !field || !ctx.helpers.canRestore(field)) { return null; }
+    // Anonymising wrote "[removed]" over the old value: restoring it would save that text in the record.
+    if (String(change.before).indexOf("[removed]") >= 0) { return null; }
     var past = pastValue(field, change.before);
     if (past === undefined || holdsAlready(field, ctx.record[field.name], past)) { return null; }
     var button = document.createElement("button");

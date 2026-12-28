@@ -63,7 +63,11 @@ import java.util.logging.Logger;
 public class NpdevCronSchedulerService {
 
     private static final Logger LOG = Logger.getLogger(NpdevCronSchedulerService.class.getName());
-    private static final String DEFAULT_TENANT_ID = "default";
+
+    /** A schedule with no tenantScope runs as a caller that names no tenant does (the home tenant without sign-in). */
+    private static String unnamedTenant() {
+        return ExecutionContext.anonymous().tenantId();
+    }
 
     /** One per JVM, mirroring {@code ResumeCoordinator.RESUMER_ID} exactly. */
     private static final String CLAIMANT_ID = UUID.randomUUID().toString();
@@ -229,7 +233,7 @@ public class NpdevCronSchedulerService {
         for (CompiledFlow flow : scheduledFlows) {
             CompiledFlowSchedule schedule = flow.getSchedule();
             List<String> tenants = schedule.getTenantScope().isEmpty()
-                    ? List.of(DEFAULT_TENANT_ID)
+                    ? List.of(unnamedTenant())
                     : schedule.getTenantScope();
             String cron = CronSchedules.normalize(schedule.getCron());
             CronTrigger trigger;
@@ -241,7 +245,7 @@ public class NpdevCronSchedulerService {
                 LOG.log(Level.SEVERE, "Flow " + flow.getName() + " has an invalid schedule.cron '"
                         + cron + "' -- not registered", malformedCron);
                 for (String tenantId : tenants) {
-                    String failedTenant = tenantId == null || tenantId.isBlank() ? DEFAULT_TENANT_ID : tenantId.trim();
+                    String failedTenant = tenantId == null || tenantId.isBlank() ? unnamedTenant() : tenantId.trim();
                     tracker.registerPending(flow.getName(), failedTenant, cron);
                     tracker.recordFailure(flow.getName(), failedTenant,
                             "invalid schedule.cron '" + cron + "': " + malformedCron.getMessage());
@@ -249,7 +253,7 @@ public class NpdevCronSchedulerService {
                 continue;
             }
             for (String tenantId : tenants) {
-                String normalizedTenant = tenantId == null || tenantId.isBlank() ? DEFAULT_TENANT_ID : tenantId.trim();
+                String normalizedTenant = tenantId == null || tenantId.isBlank() ? unnamedTenant() : tenantId.trim();
                 String key = scheduleKey(flow.getName(), normalizedTenant);
                 cronExpressionsByKey.put(key, cronExpression);
                 fireAnchorByKey.put(key, new AtomicReference<>(Instant.now()));

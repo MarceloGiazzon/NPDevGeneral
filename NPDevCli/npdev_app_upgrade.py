@@ -718,7 +718,7 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
 
     # ---- IMPACT --------------------------------------------------------------------------------
     result["phase"] = "IMPACT"
-    cli.ensure_api_key(app_root)  # StartupValidator needs a key even in REPORT_ONLY
+    cli.ensure_api_key(app_root)  # StartupValidator needs a key even in REPORT_ONLY (no-op for an app with accounts)
     try:
         code, impact_text = impact_run(java, new_jar, app_root, getattr(args, "profile", "dev") or "dev",
                                        timeout=remaining())
@@ -787,7 +787,7 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
         return fail_and_rollback("UPGRADE_BOOT_FAILED", "the new version did not become healthy; rolling back.",
                                  None, "BOOT", booted)
     result.update(phase="READY", ok=True, outcome=UPGRADED, baseUrl=booted.get("baseUrl"))
-    for key in ("openUrl", "apiKeyFile"):
+    for key in ("openUrl", "apiKeyFile", "signInFile"):
         if booted.get(key):
             result[key] = booted[key]
     return result

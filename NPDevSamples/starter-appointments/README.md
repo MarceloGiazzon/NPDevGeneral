@@ -2,7 +2,8 @@
 
 Bookings for a hair and beauty salon: clients, services, stylists and appointments. A small clinic can
 rename Stylist to Practitioner and Service to Procedure. Three roles besides the administrator:
-Manager, Receptionist and Stylist.
+Manager, Receptionist and Stylist. A Receptionist books and changes visits and keeps the client list, but
+cannot delete anything or change the services and their prices; a Stylist only reads, and updates visits.
 
 ```sh
 npdev init my-salon --from starter-appointments
@@ -10,7 +11,16 @@ cd my-salon
 npdev dev --model model.json
 ```
 
-Open http://localhost:8080 and paste the API key the first boot prints.
+Open http://localhost:8080 and sign in as `admin` with the password in
+`my-salon-app/secrets/FIRST_ADMIN.txt` (the app writes that file the first time it starts). Change the
+password from the menu when you can.
+
+## Add a second person
+
+In the menu under your name open **Users**, then **Invite a person**: type their e-mail address, pick a role
+(Manager, Receptionist or Stylist) and press **Send invitation**. With no mail server set up, no e-mail is
+sent: the screen shows a link that works once, so pass it on yourself. They choose a password and sign in
+with their e-mail address.
 
 ## What to try first
 

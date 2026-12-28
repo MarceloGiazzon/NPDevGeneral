@@ -78,7 +78,8 @@ not something you set directly.
 
 Only checked when `npdev.auth.enabled` (default `true`).
 
-- **`npdev.auth.mode`** (`apikey` | `jwt`, default `apikey`).
+- **`npdev.auth.mode`** (`apikey` | `jwt`, default `apikey`). `defaults.auth.mode: none` in the app's config is written as
+  `npdev.auth.enabled=false`: no sign-in and one tenant (`npdev.tenant.default-id`).
 
 ### `apikey` mode
 
@@ -134,6 +135,21 @@ Only checked when `npdev.auth.enabled` (default `true`).
 | `npdev.auth.jwt.private-key-path` | token *signing* (`LoginController`) | **Optional** — blank = verify-only. If set, the file **must be readable** or startup fails fast with a `#authentication`-linked message. (Before REG-9 a set-but-missing path crashed the whole context with a raw Spring placeholder / `NoSuchFileException` at bean creation; a blank path *also* crashed, making verify-only impossible.) |
 | `npdev.auth.jwt.expiry-seconds` | token signing | No (defaults to `28800`, i.e. 8 hours) |
 | `npdev.auth.jwt.reject-tokens-without-tv-after` | token revocation (both claim→context paths) | **Optional (default off).** An ISO-8601 instant (e.g. `2026-08-01T00:00:00Z`); once reached, legacy JWTs carrying **no `tv` (token-version) claim** are rejected. Set it to `≥ max token lifetime` after the `tv` feature shipped, so no legitimate tv-less token can still exist. Unset/blank = today's lenient behavior. A malformed value fails startup fast. (REG-23) |
+
+**Local defaults.** Outside the `prod` profile an app with none of these set still starts and signs its own tokens:
+issuer `npdev-app`, audience `npdev-runtime`, and the key pair `secrets/jwt/jwt-public.pem` and
+`secrets/jwt/jwt-private-pkcs8.pem` in the app's folder. Any value you set wins, and a private key path set blank stays
+verify-only. When both paths are set and neither file exists, the app makes the pair, on every profile; when only one
+exists, startup fails.
+
+**The first administrator.** When nobody has an account yet, an app started with the `dev` or `trial` profile makes the
+user `admin` with a random password and writes both to `secrets/FIRST_ADMIN.txt`. It needs the identity pack, a private
+key and a database that outlives the run. Everywhere else, create the first administrator in `/control-panel.html` with
+the Super User key.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `npdev.auth.first-admin.enabled` | unset: on with `dev` or `trial`, off when `prod` is active | `true` turns it on for any profile (the other conditions still apply); any other value turns it off. |
 
 `StartupValidator` also rejects obviously-placeholder values for `issuer`/`audience`/
 `public-key-path` — anything containing `example.com`, `your-auth-provider`, `changeme`,

@@ -80,14 +80,24 @@ final class UxMetadataValidation {
     private UxMetadataValidation() {
     }
 
+    /**
+     * @param modelAst      the resolved model ({@code specializes} merged), which is what gets checked
+     * @param authoredModel the same model before resolution, which still says who declared each concept and field
+     */
     static List<ValidationDiagnostic> validatePresentationMetadata(
             ModelAst modelAst,
-            Map<String, ConceptAst> entitiesByLower
+            Map<String, ConceptAst> entitiesByLower,
+            ModelAst authoredModel
     ) {
+        Map<String, ConceptAst> authoredByName = new HashMap<>();
+        for (ConceptAst concept : authoredModel.getConcepts()) {
+            authoredByName.putIfAbsent(normalize(concept.getName()), concept);
+        }
         List<ValidationDiagnostic> diagnostics = new ArrayList<>();
         for (ConceptAst entity : modelAst.getConcepts()) {
             PresentationMetadataAst conceptUi = entity.getUi();
-            if (conceptUi == null || normalize(conceptUi.getLabel()).isBlank()) {
+            ConceptAst authored = authoredByName.get(normalize(entity.getName()));
+            if ((conceptUi == null || normalize(conceptUi.getLabel()).isBlank()) && !fromPlatformPack(authored)) {
                 diagnostics.add(uxDiagnostic(
                         "missing_concept_label",
                         "Concept " + entity.getName() + ": presentation metadata should declare a user-visible label",
@@ -113,7 +123,8 @@ final class UxMetadataValidation {
                 }
                 PresentationMetadataAst fieldUi = field.getUi();
                 String fieldLabel = fieldUi == null ? null : fieldUi.getLabel();
-                if (normalize(fieldLabel).isBlank()) {
+                if (normalize(fieldLabel).isBlank()
+                        && !declaredByPlatformPack(authored, field.getName(), authoredByName)) {
                     diagnostics.add(uxDiagnostic(
                             "missing_field_label",
                             "Entity " + entity.getName() + " field " + field.getName()
@@ -200,6 +211,29 @@ final class UxMetadataValidation {
             }
         }
         return List.copyOf(diagnostics);
+    }
+
+    /**
+     * A concept a built-in platform pack declares: an app composes it and cannot label it, so its missing labels are not
+     * the app author's to fix (screens derive a name from the identifier). Only the two missing-label warnings depend on
+     * this; every other finding about such a concept is reported. Ask it of the AUTHORED concept: after resolution, a
+     * concept the app writes with {@code specializes} carries its base's origin and would lose its own warnings.
+     */
+    private static boolean fromPlatformPack(ConceptAst authored) {
+        return authored != null && authored.getOrigin() != null
+                && RoleValidation.BUILTIN_PACK_IDS.contains(authored.getOrigin().packId());
+    }
+
+    /** The declaring concept is the first one up the {@code specializes} chain that lists the field (no overrides). */
+    private static boolean declaredByPlatformPack(
+            ConceptAst concept, String fieldName, Map<String, ConceptAst> authoredByName) {
+        for (ConceptAst current = concept; current != null;
+                current = authoredByName.get(normalize(current.getSpecializesName()))) {
+            if (current.getFields().stream().anyMatch(f -> normalize(f.getName()).equals(normalize(fieldName)))) {
+                return fromPlatformPack(current);
+            }
+        }
+        return false;
     }
 
     private static void validateConceptLayoutMetadata(

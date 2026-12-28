@@ -186,9 +186,8 @@ person who adds the connector signs in to the app, and Claude then acts as that 
 `auth.mode: jwt` and the identity pack.
 
 The app must really *run* in JWT mode: `"defaults": { "auth.mode": "jwt" }` in `config.json` does it on
-every Spring profile, and the app also needs the JWT key paths (`NPDEV_AUTH_JWT_PUBLIC_KEY_PATH` and
-`NPDEV_AUTH_JWT_PRIVATE_KEY_PATH`, or a profile that sets them; the Pigmentampas and WmsOffice
-profiles are the ready examples). Before 2026-12-21 the `dev` and `prod` profiles pinned `apikey` and
+every Spring profile. On your computer nothing else is needed; with the `prod` profile the app also needs the
+issuer, the audience and the JWT key paths (see `docs/CONFIGURATION.md`). Before 2026-12-21 the `dev` and `prod` profiles pinned `apikey` and
 won over the config (gap V-8), so an app built earlier needs a regeneration. In API-key mode `/api/mcp`
 answers `401 missing_api_key` and never sends the OAuth challenge.
 

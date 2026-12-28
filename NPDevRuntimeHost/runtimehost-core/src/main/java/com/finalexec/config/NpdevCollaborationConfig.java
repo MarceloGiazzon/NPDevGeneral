@@ -4,6 +4,8 @@ import com.finalexec.collab.InMemoryRecordCommentStore;
 import com.finalexec.collab.JdbcRecordCommentStore;
 import com.finalexec.collab.RecordCommentService;
 import com.finalexec.collab.RecordCommentStore;
+import com.finalexec.npdev.service.CrudRoleGate;
+import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.ports.FileStoreContract;
 import org.springframework.beans.factory.ObjectProvider;
@@ -47,12 +49,14 @@ public class NpdevCollaborationConfig {
             RecordCommentStore store,
             ObjectProvider<RecordCommentService.MentionNotifier> notifier,
             ObjectProvider<FileStoreContract> fileStore,
+            ObjectProvider<GeneratedCrudRuntimeSupport> crudSupport,
             @Value("${npdev.collab.attachments.max-bytes:10485760}") long maxAttachmentBytes,
             @Value("${npdev.collab.attachments.content-types:image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv}")
             String attachmentTypes) {
         Set<String> types = new LinkedHashSet<>(Arrays.asList(attachmentTypes.split(",")));
         return new RecordCommentService(modelHolder::get, conceptGateway::getIfAvailable, store,
                 notifier.getIfAvailable(() -> RecordCommentService.MentionNotifier.NONE), System::currentTimeMillis,
-                fileStore::getIfAvailable, maxAttachmentBytes, types);
+                fileStore::getIfAvailable, maxAttachmentBytes, types,
+                concept -> CrudRoleGate.require(crudSupport.getIfAvailable(), concept, "READ"));
     }
 }

@@ -49,7 +49,8 @@ class ExperienceControllerTest {
                 { "name": "CloseTicket", "expose": "ui", "steps": [ { "name": "done", "type": "return", "value": "'ok'" } ] },
                 { "name": "Referenced", "expose": "api", "steps": [ { "name": "done", "type": "return", "value": "'ok'" } ] },
                 { "name": "Unreferenced", "expose": "api", "steps": [ { "name": "done", "type": "return", "value": "'ok'" } ] },
-                { "name": "Hidden", "expose": "internal", "steps": [ { "name": "done", "type": "return", "value": "'ok'" } ] }
+                { "name": "Hidden", "expose": "internal", "steps": [ { "name": "done", "type": "return", "value": "'ok'" } ] },
+                { "name": "Sweep", "runAs": "system", "steps": [ { "name": "done", "type": "return", "value": "'ok'" } ] }
               ] }
             """;
 
@@ -58,7 +59,8 @@ class ExperienceControllerTest {
               "screens": [ { "name": "tickets", "kind": "list", "dataUrl": "/api/concepts/tickets",
                 "actions": [ { "label": "Close", "flow": "CloseTicket" },
                              { "label": "Ref", "flow": "Referenced" },
-                             { "label": "Hid", "flow": "Hidden" } ] } ] }
+                             { "label": "Hid", "flow": "Hidden" },
+                             { "label": "Sweep", "flow": "Sweep" } ] } ] }
             """;
 
     private KernelFacade kernelFacade;
@@ -138,6 +140,15 @@ class ExperienceControllerTest {
             mvc.perform(post("/api/x/flows/" + flow + "/execute").contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isNotFound());
         }
+        verify(kernelFacade, never()).executeFlow(any(), any(), any());
+    }
+
+    /** A system flow does not run as the caller, so no screen starts it, not even one that names it. */
+    @Test
+    void aRunAsSystemFlowIs404EvenWhenAScreenNamesIt() throws Exception {
+        caller("AGENT");
+        mvc.perform(post("/api/x/flows/Sweep/execute").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNotFound());
         verify(kernelFacade, never()).executeFlow(any(), any(), any());
     }
 

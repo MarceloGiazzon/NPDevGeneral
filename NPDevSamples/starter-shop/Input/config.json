@@ -19,11 +19,13 @@
   "finalExec": { "root": "..\\Output\\App", "deleteBeforeMount": true },
   "database": { "provider": "h2-local", "database": "npdev_starter_shop", "resetMode": "reset" },
   "runtime": { "springProfile": "dev,trial", "serverPort": 8433, "javaArgs": [], "gradleTask": "bootRun" },
+  "defaults": {
+    "auth.mode": "jwt"
+  },
   "trialDefaults": {
-    "apiKey": "dev-key",
     "recommendedProfiles": "dev,trial",
     "runtimeUrl": "http://localhost:8433/",
     "databaseMode": "h2-local",
-    "notes": ["Starter app: scaffolded with npdev init --from starter-shop."]
+    "notes": ["Starter app: scaffolded with npdev init --from starter-shop.", "People sign in with a username and password; the first administrator is written to secrets/FIRST_ADMIN.txt on the first start."]
   }
 }

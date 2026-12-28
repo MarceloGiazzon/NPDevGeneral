@@ -61,10 +61,12 @@ public class ControlPanelSchedulesController {
             if (schedule == null) {
                 continue;
             }
+            // the same fallback NpdevCronSchedulerService keys its outcomes by
+            String unnamed = ExecutionContext.anonymous().tenantId();
             List<String> tenants = schedule.getTenantScope().isEmpty()
-                    ? List.of("default") : schedule.getTenantScope();
+                    ? List.of(unnamed) : schedule.getTenantScope();
             for (String tenantId : tenants) {
-                String normalizedTenant = tenantId == null || tenantId.isBlank() ? "default" : tenantId.trim();
+                String normalizedTenant = tenantId == null || tenantId.isBlank() ? unnamed : tenantId.trim();
                 ScheduleOutcome outcome = outcomesByKey.get(ScheduleOutcomeTracker.key(flow.getName(), normalizedTenant));
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("flowName", flow.getName());

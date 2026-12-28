@@ -1,10 +1,12 @@
 package com.finalexec.api;
 
 import com.finalexec.config.ModelHolder;
+import com.finalexec.npdev.service.CrudRoleGate;
 import com.finalexec.search.GlobalSearchService;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGateway;
+import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
@@ -31,10 +33,13 @@ public class GlobalSearchController {
     public GlobalSearchController(
             RuntimeContextService runtimeContextService,
             ModelHolder modelHolder,
-            ObjectProvider<ConceptGateway> conceptGateway
+            ObjectProvider<ConceptGateway> conceptGateway,
+            ObjectProvider<GeneratedCrudRuntimeSupport> crudSupport
     ) {
         this.runtimeContextService = runtimeContextService;
-        this.service = new GlobalSearchService(modelHolder::get, conceptGateway::getIfAvailable);
+        // the gateway asks no role: a concept the CRUD list route would refuse is not searched (nor is any, unwired)
+        this.service = new GlobalSearchService(modelHolder::get, conceptGateway::getIfAvailable,
+                concept -> CrudRoleGate.permits(crudSupport.getIfAvailable(), concept, "LIST"));
     }
 
     @GetMapping
