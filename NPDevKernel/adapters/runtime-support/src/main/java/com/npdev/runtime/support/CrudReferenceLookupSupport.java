@@ -262,6 +262,8 @@ final class CrudReferenceLookupSupport {
                             + "WHERE LOWER(" + SqlNamingSupport.asText(resourceColumn) + ") = :resourceId "
                             + "  AND tenant_id = :tenantId "
                             + "  AND (:excludeId = '' OR LOWER(" + SqlNamingSupport.asText(idColumn) + ") <> :excludeId)"
+                            // REG-400: a deleted booking no longer holds its slot.
+                            + (entity.isSoftDelete() ? " AND deleted_at IS NULL" : "")
             );
             query.setParameter("resourceId", resourceId.toLowerCase(java.util.Locale.ROOT));
             query.setParameter("tenantId", callerTenant());

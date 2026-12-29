@@ -196,49 +196,64 @@ final class CapabilityCallStep {
         // REG-397: a createConcept / updateConcept step must satisfy the concept's invariants exactly as the REST create
         // and update do -- the persistence adapter fills defaults and refuses bad values, it never evaluates an
         // invariant. A failure is the INVARIANT_FAILED outcome an invariantCheck step produces.
-        CapabilityResult refusal = null;
+        // REG-400: the check and the write it allows are one step for a concept with a conflicts() rule.
         String tenantId = KernelRunner.normalizeTenantOrDefault(effectiveContext.tenantId());
-        if (conceptWrite != null && !runner.answersFromCache(step, idempotencyKey, tenantId)) {
-            FlowWriteRules.Verdict verdict = FlowWriteRules.judge(runner, flow, step, args, state, effectiveContext,
-                    traceStepIndex, Objects.toString(state.get("correlationId"), defaultCorrelationId));
-            if (!verdict.violations().isEmpty()) {
-                runner.traceFailedStep(
-                        traceMeta,
-                        step,
-                        traceStepIndex,
-                        stepStartedAt,
-                        stateBefore,
-                        state,
-                        stepInfo,
-                        verdict.violations(),
-                        null,
-                        stepTraces
-                );
-                return KernelRunner.StepExecutionOutcome.failed(ExecutionResult.invariantFailed(
-                        flow.getName(),
-                        verdict.violations(),
-                        emittedEvents,
-                        "Invariant check failed at step: " + step.getName(),
-                        executionId,
-                        Objects.toString(state.get("correlationId"), defaultCorrelationId),
-                        executionId
-                ));
+        List<Object> resolvedArgs = args;
+        java.util.function.Supplier<Attempt> write = () -> {
+            List<Object> dispatched = resolvedArgs;
+            if (conceptWrite != null && !runner.answersFromCache(step, idempotencyKey, tenantId)) {
+                FlowWriteRules.Verdict verdict = FlowWriteRules.judge(runner, flow, step, dispatched, state,
+                        effectiveContext, traceStepIndex,
+                        Objects.toString(state.get("correlationId"), defaultCorrelationId));
+                if (!verdict.violations().isEmpty()) {
+                    return new Attempt(verdict.violations(), null);
+                }
+                if (verdict.refusal() != null) {
+                    return new Attempt(List.of(), verdict.refusal());
+                }
+                dispatched = verdict.args();
             }
-            args = verdict.args();
-            refusal = verdict.refusal();
+            return new Attempt(List.of(), runner.invokeCapabilityWithPolicy(
+                    step,
+                    dispatched,
+                    state,
+                    correlationId,
+                    idempotencyKey,
+                    policy,
+                    effectivePolicy,
+                    stepInfo,
+                    tenantId
+            ));
+        };
+        com.npdev.kernel.concepts.ConceptGateway gateway = runner.conceptGateway();
+        String written = conceptWrite == null ? null : KernelRunner.resolveInvariantConceptName(step, flow);
+        Attempt attempt = gateway == null || written == null || written.isBlank()
+                ? write.get()
+                : gateway.runSerialized(written, CapabilityInvoker.flowStateTenantId(state), write);
+        if (!attempt.violations().isEmpty()) {
+            runner.traceFailedStep(
+                    traceMeta,
+                    step,
+                    traceStepIndex,
+                    stepStartedAt,
+                    stateBefore,
+                    state,
+                    stepInfo,
+                    attempt.violations(),
+                    null,
+                    stepTraces
+            );
+            return KernelRunner.StepExecutionOutcome.failed(ExecutionResult.invariantFailed(
+                    flow.getName(),
+                    attempt.violations(),
+                    emittedEvents,
+                    "Invariant check failed at step: " + step.getName(),
+                    executionId,
+                    Objects.toString(state.get("correlationId"), defaultCorrelationId),
+                    executionId
+            ));
         }
-
-        CapabilityResult capabilityResult = refusal != null ? refusal : runner.invokeCapabilityWithPolicy(
-                step,
-                args,
-                state,
-                correlationId,
-                idempotencyKey,
-                policy,
-                effectivePolicy,
-                stepInfo,
-                tenantId
-        );
+        CapabilityResult capabilityResult = attempt.result();
         if (!capabilityResult.ok()) {
             CapabilityError capabilityError = capabilityResult.error();
             if (capabilityError == null) {
@@ -422,5 +437,9 @@ final class CapabilityCallStep {
                     )
             );
         }
+    }
+
+    /** What the check-and-write of one step came to: the invariants it broke, else the capability's answer. */
+    private record Attempt(List<com.npdev.kernel.ports.InvariantEngine.Violation> violations, CapabilityResult result) {
     }
 }

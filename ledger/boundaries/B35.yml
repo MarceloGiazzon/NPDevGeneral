@@ -6,7 +6,9 @@ codeLinkedNote: >-
   Writes to a concept with a conflict rule are serialized per tenant (the single-field form had no lock
   before).
 
-  Still true: a flow's own concept writes outside a REST create or update are checked but not locked. One
-  row may name the same resource twice. Renaming a field does not rewrite the rule. Proven on H2 only.
+  Flow concept writes take the same lock (REG-400, 2026-12-29), and hold a second database connection while they run.
+
+  Still true: one row may name the same resource twice. Renaming a field does not rewrite the rule. Proven on H2
+  only.
 ref: "docs/ACCEPTED_BOUNDARIES.md#B35"
 classification: LIFTED

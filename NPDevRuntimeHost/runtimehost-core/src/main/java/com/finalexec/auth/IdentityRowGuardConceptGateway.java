@@ -198,6 +198,11 @@ public final class IdentityRowGuardConceptGateway implements ConceptGateway {
     }
 
     @Override
+    public <T> T runSerialized(String conceptName, String tenantId, Supplier<T> work) {
+        return delegate.runSerialized(conceptName, tenantId, work);
+    }
+
+    @Override
     public List<ConceptGatewayTraceRecord> explain() {
         return delegate.explain();
     }

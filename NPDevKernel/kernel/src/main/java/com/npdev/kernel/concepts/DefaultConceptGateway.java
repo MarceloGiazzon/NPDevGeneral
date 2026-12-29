@@ -578,15 +578,60 @@ public final class DefaultConceptGateway implements ConceptGateway {
     }
 
     /**
-     * REG-267: with a real transaction manager wired in, the host's transaction is the unit of work;
-     * with none (an in-process store has no database to roll back) the store's own undo journal is.
+     * REG-267: with a real transaction manager wired in, the host's transaction is the unit of work. The store's own
+     * undo journal runs inside it too (REG-400): an in-process store beside a DataSource has nothing that transaction can
+     * roll back. A database store's journal is a no-op.
      */
     @Override
     public <T> T runAtomically(java.util.function.Supplier<T> work) {
         if (transactionRunner.isTransactional()) {
-            return transactionRunner.runInTransaction(work);
+            return transactionRunner.runInTransaction(() -> store.runAtomically(work));
         }
         return store.runAtomically(work);
+    }
+
+    /**
+     * REG-400: a flow checks a write and then hands it to the persistence capability, outside {@link #save}. For a concept
+     * with a {@code conflicts()} rule both happen under the same hold the gateway's own writes take. The in-process lock is
+     * asked for first, briefly, so flows wait here and not while holding a database connection each; correctness does
+     * not depend on getting it, so a caller that already holds the database row cannot deadlock on it.
+     */
+    @Override
+    public <T> T runSerialized(String conceptName, String tenantId, java.util.function.Supplier<T> work) {
+        if (!semanticPolicy.writesAreSerial(conceptName)) {
+            return work.get();
+        }
+        java.util.concurrent.locks.Lock queue = overlapLock(conceptName, tenantId);
+        boolean queued = tryLock(queue);
+        try {
+            return transactionRunner.runInTransaction(() -> {
+                Runnable release = serializeOverlapChecks(conceptName, tenantId);
+                try {
+                    return work.get();
+                } finally {
+                    release.run();
+                }
+            });
+        } finally {
+            if (queued) {
+                queue.unlock();
+            }
+        }
+    }
+
+    private static boolean tryLock(java.util.concurrent.locks.Lock lock) {
+        try {
+            return lock.tryLock(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private java.util.concurrent.locks.Lock overlapLock(String conceptName, String tenantId) {
+        return overlapLocks.computeIfAbsent(
+                tenantId + "|" + conceptName.toLowerCase(java.util.Locale.ROOT),
+                key -> new java.util.concurrent.locks.ReentrantLock());
     }
 
     @Override
@@ -706,9 +751,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         if (!semanticPolicy.writesAreSerial(conceptName) || semanticPolicy.holdWritesUntilCommit(conceptName, tenantId)) {
             return () -> { };
         }
-        java.util.concurrent.locks.Lock lock = overlapLocks.computeIfAbsent(
-                tenantId + "|" + conceptName.toLowerCase(java.util.Locale.ROOT),
-                key -> new java.util.concurrent.locks.ReentrantLock());
+        java.util.concurrent.locks.Lock lock = overlapLock(conceptName, tenantId);
         lock.lock();
         return lock::unlock;
     }
@@ -840,7 +883,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
      * a caller without it learns nothing about deleted rows), then the delete rule -- {@code access.delete}, else
      * {@code access.write} -- on the STORED, deleted row, then the store clears the deletion. {@code false} when there is
      * nothing to restore (live, missing, other tenant, not a soft-delete concept): the same quiet answer the store gave
-     * before this gate existed. Seeding bypasses the row rule, as it does for a delete.
+     * before this gate existed, and the one a row outside the caller's {@code access.read} gets (REG-400: restoring it
+     * would show it to nobody who could check what came back). Seeding bypasses the row rules, as it does for a delete.
      */
     @Override
     public boolean restore(ConceptReadRequest request, ExecutionContext context) {
@@ -852,7 +896,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
     private boolean restoreWithinTransaction(ConceptReadRequest request, ExecutionContext effectiveContext, String tenantId) {
         enforcePermission(effectiveContext, "concept.delete", request.conceptName(), "CONCEPT_RESTORE", request.id());
         Optional<ConceptRecord> deleted = store.findDeletedById(tenantId, request.conceptName(), request.id());
-        if (deleted.isEmpty()) {
+        if (deleted.isEmpty() || (!ExecutionContext.isSystem(effectiveContext) && !readableByHint(
+                deleted.get(), request.conceptName(), request.id(), tenantId, effectiveContext, parentReads()))) {
             return false;
         }
         ConceptGatewayRequestContext requestContext = requestContext(
@@ -1071,6 +1116,13 @@ public final class DefaultConceptGateway implements ConceptGateway {
         @Override
         public Optional<ConceptRecord> find(String tenant, String concept, String id) {
             return seen.computeIfAbsent(key(tenant, concept, id), key -> store.findById(tenant, concept, id));
+        }
+
+        @Override
+        public List<ConceptRecord> findByValue(String tenant, String concept, String field, String value) {
+            return store.findAll(tenant, concept).stream()
+                    .filter(row -> matchesExact(row, field, value))
+                    .toList();
         }
 
         @Override

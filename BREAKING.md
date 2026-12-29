@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-29 - references and restore follow access.read on every write path
+
+A flow, procedure or panel write that newly points at a record the person cannot read is refused (`linkWithoutRead` opts a field out), as the REST create already was. Restoring a deleted record needs read access to it.
+
 ## 2026-12-28 - the app's public address is never taken from the Host header
 
 Without `NPDEV_PUBLIC_BASE_URL` or the hosting provider's own variable, only a loopback request gets an address: otherwise OAuth and discovery answer 503, social sign-in refuses, and a browser MCP client is accepted only from loopback or the public address. Set `NPDEV_PUBLIC_BASE_URL` for a custom domain, a tunnel, an IP address or your own proxy.

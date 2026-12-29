@@ -84,6 +84,14 @@ public interface ConceptGateway {
     }
 
     /**
+     * REG-400: runs a check-and-write of {@code conceptName} made outside {@link #save} (a flow's concept step) one at a
+     * time when the concept has a {@code conflicts()} rule, so two of them cannot both take the same person or room.
+     */
+    default <T> T runSerialized(String conceptName, String tenantId, java.util.function.Supplier<T> work) {
+        return work.get();
+    }
+
+    /**
      * REG-16-resid Round 3 (R3-F2): answer "may this actor write this record?" WITHOUT writing it.
      *
      * <p>Runs exactly the two gates {@link #save} runs — {@code concept.write} permission and the

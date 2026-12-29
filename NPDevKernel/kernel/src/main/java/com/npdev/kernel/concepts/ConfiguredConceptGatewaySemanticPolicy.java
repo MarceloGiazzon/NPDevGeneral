@@ -174,7 +174,8 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 field.isSensitive() && (field.getAccess() == null || !hasText(field.getAccess().getRead())),
                 field.getReferenceTarget(),
                 fieldAccessRulesOf(field.getAccess()),
-                field.getReferenceSemantics() != null && field.getReferenceSemantics().isLinkWithoutRead()
+                field.getReferenceSemantics() != null && field.getReferenceSemantics().isLinkWithoutRead(),
+                field.getReferenceSemantics() == null ? null : field.getReferenceSemantics().getVia()
         );
     }
 
@@ -744,6 +745,41 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                                     "operation", request.operation().name()));
                 }
             }
+        }
+        return refuseUnreadableTargets(concept, request, stored, parents);
+    }
+
+    /** REG-400: the second half of {@link #refuseUnreadableReferences}, for a reference no invariant reads through. */
+    private ConceptSemanticDecision refuseUnreadableTargets(
+            ConceptDefinition concept, ConceptGatewayRequestContext request, Map<String, Object> stored,
+            ParentRecordLookup parents) {
+        for (FieldDefinition field : concept.fields().values()) {
+            String target = field.referenceTarget();
+            // A built-in pack target (identity::User) is never labelled, so pointing at one discloses nothing.
+            if (target == null || field.linkWithoutRead() || !hasRowReadScope(target)
+                    || ReferenceLabelSpec.isBuiltinPackConcept(target)) {
+                continue;
+            }
+            Object value = request.data().get(field.name());
+            if (isBlankValue(value) || String.valueOf(value).equals(String.valueOf(stored.get(field.name())))) {
+                continue;
+            }
+            List<ConceptRecord> named = field.via() == null || field.via().isBlank() || "id".equalsIgnoreCase(field.via())
+                    ? parents.find(request.tenantId(), target, String.valueOf(value)).stream().toList()
+                    : parents.findByValue(request.tenantId(), target, field.via(), String.valueOf(value));
+            // No row by that value is the store's to refuse, or not: nothing hidden would be named.
+            if (named.isEmpty() || (parents.rolePermitsRead(target, request.executionContext())
+                    && named.stream().anyMatch(row -> isRowReadable(row, new ConceptGatewayRequestContext(
+                            ConceptGatewayOperation.READ, target, row.id(), request.tenantId(), Map.of(),
+                            request.executionContext(), Optional.empty()), parents)))) {
+                continue;
+            }
+            CompiledConcept compiled = compiledConceptsByName.get(normalizeKey(request.conceptName()));
+            return ConceptSemanticDecision.deny(
+                    "CONCEPT_INVARIANT_REJECTED",
+                    RuleRefusalText.refused(settings, compiled, List.of(field.name()), request.executionContext().locale()),
+                    Map.of("concept", request.conceptName(), "invariant", "bond_target_not_found",
+                            "operation", request.operation().name()));
         }
         return ConceptSemanticDecision.allow(request.data());
     }
@@ -1516,7 +1552,9 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
              *  {@code concept.access} uses -- field scope is one rung down the SAME ladder. */
             AccessRules access,
             /** REG-372: {@code reference.linkWithoutRead} -- the writer may point at a row it cannot read. */
-            boolean linkWithoutRead
+            boolean linkWithoutRead,
+            /** The target field a reference by business key holds, or null when it holds the target's id. */
+            String via
     ) {
         public FieldDefinition(
                 String name,
@@ -1530,7 +1568,7 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 AccessRules access
         ) {
             this(name, required, enumValues, defaultValue, defaultExpression, derivedExpression, hidden,
-                    referenceTarget, access, false);
+                    referenceTarget, access, false, null);
         }
 
         public FieldDefinition(

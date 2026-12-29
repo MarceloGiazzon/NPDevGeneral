@@ -77,7 +77,9 @@ public interface ConceptGatewaySemanticPolicy {
 
     /**
      * B33: a write that newly points a reference an invariant reads through at a record the writer may not read is
-     * refused as if the rule had failed, so the outcome says nothing about a hidden record. A reference the write leaves
+     * refused as if the rule had failed, so the outcome says nothing about a hidden record. REG-400: the same for any
+     * reference to a concept with {@code access.read}, as the REST create and update do, so flows, procedures and panel
+     * actions cannot point at a record and read its label back. {@code linkWithoutRead}, a reference the write leaves
      * unchanged, seeding and the platform's own writes are not asked.
      */
     default ConceptSemanticDecision refuseUnreadableReferences(
@@ -212,6 +214,11 @@ public interface ConceptGatewaySemanticPolicy {
         ParentRecordLookup NONE = (tenantId, conceptName, id) -> Optional.empty();
 
         Optional<ConceptRecord> find(String tenantId, String conceptName, String id);
+
+        /** The live rows whose {@code field} holds {@code value}: what a reference by business key ({@code via}) names. */
+        default List<ConceptRecord> findByValue(String tenantId, String conceptName, String field, String value) {
+            return List.of();
+        }
 
         /** Who a value COPIED into a row is read as: the writer, unless whoever runs the policy knows better. */
         default com.npdev.kernel.ExecutionContext copyReader(com.npdev.kernel.ExecutionContext writer) {
