@@ -43,7 +43,7 @@
     <label><span data-i18n="pages.login.password">Password</span>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
     </label>
-    <button class="primary" type="submit" data-i18n="pages.login.signIn">Sign in</button>
+    <button class="primary" type="submit" disabled data-i18n="pages.login.signIn">Sign in</button>
     <p class="note" style="margin-top:.9rem"><a href="/reset-password.html" data-i18n="pages.login.forgotPassword">Forgot password?</a></p>
     <p class="note"><a href="/control-panel.html" data-i18n="pages.login.firstAccount">New app with no accounts yet? Its owner creates the first one in the Control Panel.</a></p>
   </form>
@@ -53,7 +53,7 @@
     <label><span id="mfaLabel" data-i18n="pages.login.mfaLabel">Authentication code</span>
       <input id="mfaCode" name="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
     </label>
-    <button class="primary" type="submit" data-i18n="pages.login.verify">Verify</button>
+    <button class="primary" type="submit" disabled data-i18n="pages.login.verify">Verify</button>
     <p class="note" style="margin-top:.9rem"><a href="#" id="mfaToggle" data-i18n="pages.login.useRecoveryCode">Use a recovery code</a></p>
   </form>
 
@@ -66,7 +66,7 @@
       <label><span data-i18n="pages.login.nameOptional">Name (optional)</span>
         <input id="signupName" name="name" autocomplete="name" maxlength="120">
       </label>
-      <button class="primary" type="submit" data-i18n="pages.login.sendLink">Send link</button>
+      <button class="primary" type="submit" disabled data-i18n="pages.login.sendLink">Send link</button>
     </form>
     <p id="signupSent" class="banner ok hidden"></p>
     <p id="signupProviderNote" class="note hidden" data-i18n="pages.login.signupProviderNote">Or continue with an external identity provider below — its verified email becomes your username.</p>
@@ -405,6 +405,10 @@
       if (!redirecting) { setBusy(signinBtn, false); }
     });
   });
+
+  // The submit buttons are served disabled and enabled only here, after the listeners are bound: an earlier
+  // click or Enter would send the form natively and put the typed values in the URL.
+  Array.prototype.forEach.call(document.querySelectorAll('button[type="submit"]'), function (b) { b.disabled = false; });
 })();
 </script>
 </body>

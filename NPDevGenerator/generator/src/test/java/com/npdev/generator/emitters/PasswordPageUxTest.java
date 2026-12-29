@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -48,10 +50,24 @@ class PasswordPageUxTest {
         assertFalse(html.contains("{{{") || html.contains("{{ "), page + ": no stray mustache in script");
     }
 
+    /** A submit before the script binds its listener is a native GET with the typed values in the URL. */
+    private static void assertNoEarlySubmit(String html, String page, String enableStatement) {
+        Matcher button = Pattern.compile("<button[^>]*type=\"submit\"[^>]*>").matcher(html);
+        int buttons = 0;
+        while (button.find()) {
+            buttons++;
+            assertTrue(button.group().contains(" disabled "), page + ": served disabled: " + button.group());
+        }
+        assertTrue(buttons > 0, page + ": has a submit button");
+        assertTrue(html.indexOf(enableStatement) > html.lastIndexOf("addEventListener(\"submit\""),
+                page + ": enabled only after the last submit listener is bound");
+    }
+
     @Test
     void loginPage() throws Exception {
         String html = Files.readString(out().resolve(LOGIN));
         assertCommonUx(html, "login");
+        assertNoEarlySubmit(html, "login", "b.disabled = false;");
         assertTrue(html.contains("\"Signing in"));
         assertTrue(html.contains("autocomplete=\"current-password\""), "autocomplete is kept");
         assertTrue(html.contains("params.get(\"next\")") && html.contains("value.charAt(0) !== \"/\"")
@@ -64,6 +80,7 @@ class PasswordPageUxTest {
     void resetPage() throws Exception {
         String html = Files.readString(out().resolve(RESET));
         assertCommonUx(html, "reset");
+        assertNoEarlySubmit(html, "reset", "b.disabled = false;");
         assertTrue(html.contains("\"Saving"));
         assertTrue(html.contains("autocomplete=\"new-password\""));
     }
@@ -72,6 +89,7 @@ class PasswordPageUxTest {
     void changePage() throws Exception {
         String html = Files.readString(out().resolve(CHANGE));
         assertCommonUx(html, "change");
+        assertNoEarlySubmit(html, "change", "submitBtn.disabled = !token;");
         assertTrue(html.contains("\"Saving"));
         assertTrue(html.contains("autocomplete=\"current-password\""));
     }
