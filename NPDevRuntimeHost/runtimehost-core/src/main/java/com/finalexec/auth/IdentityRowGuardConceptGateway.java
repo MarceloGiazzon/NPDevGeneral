@@ -117,6 +117,12 @@ public final class IdentityRowGuardConceptGateway implements ConceptGateway {
     }
 
     @Override
+    public boolean canRead(ConceptReadRequest request, ExecutionContext context) {
+        refuseRead(request.conceptName(), context);
+        return delegate.canRead(request, context);
+    }
+
+    @Override
     public boolean canUpdate(ConceptReadRequest request, ExecutionContext context) {
         refuseRead(request.conceptName(), context);
         return !changedElsewhere(concept(request.conceptName()), context) && delegate.canUpdate(request, context);

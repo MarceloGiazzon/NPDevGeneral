@@ -40,6 +40,7 @@
   "pages.login.errInvalidMfaCode": "That code is not valid. Try again.",
   "pages.login.errMfaChallengeExpired": "Sign-in timed out. Start again.",
   "pages.login.errOauthLoginFailed": "The provider sign-in could not be completed. Try again.",
+  "pages.login.errOauthNoPublicAddress": "This sign-in is not ready: whoever runs this app has to set NPDEV_PUBLIC_BASE_URL to the app's address.",
   "pages.login.errSignInFailed": "Sign-in failed ({code}).",
   "pages.login.mfaNoteRecovery": "Enter one of your recovery codes. Each code works once.",
   "pages.login.recoveryCode": "Recovery code",

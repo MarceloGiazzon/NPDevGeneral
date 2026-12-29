@@ -111,6 +111,26 @@ public final class ValueExpressionEvaluator {
         }
     }
 
+    /**
+     * B33: a {@code defaultExpression} that names {@code parentField(...)}, with {@code parents} reading the
+     * referenced record; {@code $user} values are bound as in {@link #evaluate(String, Map, ExecutionContext)}.
+     *
+     * @throws ComputedExpression.ExpressionException when there is no such record, or the expression cannot be read
+     */
+    public static Object evaluateWithParents(
+            String expression, Map<String, Object> data, ExecutionContext context,
+            UserScopedExpressions.ParentFields parents) {
+        ExecutionContext actor = context == null ? ExecutionContext.anonymous() : context;
+        Map<String, Object> scope = new LinkedHashMap<>(data == null ? Map.of() : data);
+        scope.put("$user.id", actor.hasActor() ? actor.actorId() : null);
+        scope.put("$user.actorId", actor.hasActor() ? actor.actorId() : null);
+        scope.put("$user.tenantId", actor.tenantId());
+        ComputedExpression.ExprFunction parentField = UserScopedExpressions.parentFieldFunction(parents);
+        ComputedExpression.FunctionRegistry base = ValueExpressionFunctions.base();
+        return ComputedExpression.evaluate(expression.trim(), scope,
+                name -> "parentField".equals(name) ? parentField : base.lookup(name));
+    }
+
     /** The {@code $user} values a {@code defaultExpression} may name (FieldValueValidation mirrors it). */
     public static final java.util.Set<String> USER_VALUE_REFERENCES =
             java.util.Set.of("$user.id", "$user.actorId", "$user.tenantId");

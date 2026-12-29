@@ -50,7 +50,10 @@ final class RuleExpressionValidation {
         if (usage == null) {
             return false;
         }
-        calls(here, usage, RuleFunctions.INVARIANT, "an invariant", expression, errors);
+        Set<String> offered = new java.util.HashSet<>(RuleFunctions.INVARIANT);
+        offered.add(RuleFunctions.PARENT_FIELD); // ParentFieldValidation checks its arguments
+        calls(here, usage, offered, "an invariant", expression, errors);
+        conflictArguments(here, ComputedExpression.toPortableTree(expression), expression, errors);
         for (String reference : usage.references()) {
             if (reference.startsWith("$")) {
                 errors.add(here + "uses '" + reference + "', which an invariant never has: it sees only the row being"
@@ -105,8 +108,8 @@ final class RuleExpressionValidation {
     }
 
     /**
-     * An access rule's calls (its names are checked by {@code ConceptValidation}); {@code access.write} may also
-     * read its parent.
+     * An access rule's calls (its names are checked by {@code ConceptValidation}); it may also read a referenced
+     * record.
      */
     static void accessCalls(String here, ComputedExpression.Usage usage, String expression, List<String> errors) {
         Set<String> allowed = new java.util.HashSet<>(RuleFunctions.ACTING_USER);
@@ -202,6 +205,40 @@ final class RuleExpressionValidation {
             errors.add(here + "'matches' has a regular expression that cannot be read (" + broken.getDescription()
                     + ") in '" + expression + "' -- suggestedFix: fix the pattern");
         }
+    }
+
+    /**
+     * {@code conflicts()} looks fields up by name on other rows, so every argument is a field name written without
+     * quotes; the first one may also be a list of them, {@code [nurseId, pharmacistId]}. Anything else would refuse
+     * every write at runtime. {@code node} is {@link ComputedExpression#toPortableTree}'s view.
+     */
+    private static void conflictArguments(String here, Object node, String expression, List<String> errors) {
+        if (node instanceof List<?> items) {
+            items.forEach(item -> conflictArguments(here, item, expression, errors));
+            return;
+        }
+        if (!(node instanceof Map<?, ?> map)) {
+            return;
+        }
+        if ("call".equals(map.get("k")) && ("conflicts".equals(map.get("name"))
+                || "overlapsProvider".equals(map.get("name")))) {
+            List<?> args = (List<?>) map.get("args");
+            for (int i = 0; i < args.size(); i++) {
+                Map<?, ?> arg = (Map<?, ?>) args.get(i);
+                List<?> names = i == 0 && "list".equals(arg.get("k")) ? (List<?>) arg.get("items") : List.of(arg);
+                Set<Object> seen = new java.util.HashSet<>();
+                boolean fieldsOnly = !names.isEmpty() && names.stream()
+                        .allMatch(name -> "var".equals(((Map<?, ?>) name).get("k")));
+                if (!fieldsOnly || !names.stream().allMatch(name -> seen.add(((Map<?, ?>) name).get("name")))) {
+                    errors.add(here + "'" + map.get("name") + "' takes field names, each once and without quotes, in '"
+                            + expression + "' -- suggestedFix: write " + map.get("name") + "(resourceId, startsAt,"
+                            + " durationMinutes, id), or " + map.get("name") + "([nurseId, pharmacistId], startsAt,"
+                            + " durationMinutes, id) to hold one person across both fields" + WRITE_A_RULE);
+                    return;
+                }
+            }
+        }
+        map.values().forEach(value -> conflictArguments(here, value, expression, errors));
     }
 
     private static String instead(String name, Set<String> allowed) {

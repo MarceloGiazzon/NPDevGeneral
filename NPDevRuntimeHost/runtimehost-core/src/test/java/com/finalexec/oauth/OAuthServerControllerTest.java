@@ -119,6 +119,31 @@ class OAuthServerControllerTest {
         return mapper.readTree(result.getResponse().getContentAsString());
     }
 
+    // ------------------------------------------------------------------ B38: no address to publish
+
+    @Test
+    void withoutATrustedAddressASpoofedHostGetsARefusalThatNamesTheVariable() throws Exception {
+        MockMvc unaddressed = MockMvcBuilders.standaloneSetup(
+                new OAuthServerController(settings, store, ephemeral, minter, audit,
+                        new PublicBaseUrl("", name -> null)),
+                new OAuthMetadataController(settings, new PublicBaseUrl("", name -> null))).build();
+
+        for (MockHttpServletRequestBuilder call : List.of(
+                get("http://evil.example/.well-known/oauth-authorization-server"),
+                get("http://evil.example/.well-known/oauth-protected-resource/api/mcp"),
+                get("http://evil.example/oauth/authorize").param("client_id", "x"),
+                post("http://evil.example/oauth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"redirect_uris\":[\"" + CLAUDE + "\"]}"))) {
+            MvcResult refused = unaddressed.perform(call).andReturn();
+            String body = refused.getResponse().getContentAsString();
+            assertEquals(503, refused.getResponse().getStatus(), body);
+            assertTrue(body.contains("NPDEV_PUBLIC_BASE_URL"), body);
+            assertFalse(body.contains("evil.example"), body);
+        }
+        unaddressed.perform(get("http://localhost:8080/.well-known/oauth-authorization-server"))
+                .andExpect(status().isOk());
+    }
+
     // ------------------------------------------------------------------ registration
 
     @Test

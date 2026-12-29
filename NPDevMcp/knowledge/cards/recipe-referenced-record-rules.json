@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-referenced-record-rules",
+  "type": "recipe",
+  "title": "A rule that reads the referenced record: who may be assigned, who sees the child rows",
+  "body": "`parentField('<reference field of this concept>', '<field of the concept it targets>')` reads one field of the referenced record (one hop).\n\nOnly someone with the right job can be assigned:\n```json\n{\"name\": \"NurseOnly\", \"expr\": \"assigneeId == null || parentField('assigneeId','jobRole') == 'nurse'\"}\n```\nThis visit type needs a pharmacist:\n```json\n{\"name\": \"PharmacistWhenNeeded\", \"expr\": \"parentField('visitTypeId','needsPharmacist') == false || pharmacistId != null\"}\n```\nSee only the items of your own orders:\n```json\n\"access\": {\"read\": \"parentField('orderId','ownerUsername') == $user.id\"}\n```\nIt also works in `access.write`, `access.delete` and `defaultExpression` (copies the value once, at create, and only if the writer may read it: role on the target, its `access.read`, the field's rule; else it stays empty).\n\nA missing, deleted or other-tenant record refuses, so an optional reference needs `ref == null || ...`. An invariant is checked when this row is written, not when the referenced record later changes. Not in a `derivedExpression`, a field rule, a lifecycle guard or an aggregate invariant. With a read rule like this a `groupBy` may not join through a reference.\n\nAccept or refuse is visible to the writer and tells one fact about the referenced record, even if they may not read it: do not compare a secret (salary, balance) in a rule such a writer can trigger.",
+  "keywords": [
+    "parentField",
+    "referenced record",
+    "parent scope",
+    "only someone with the right role",
+    "only my own child rows",
+    "row level security",
+    "access.read",
+    "invariant",
+    "look up the related record"
+  ],
+  "appliesTo": [
+    "model-authoring",
+    "invariant"
+  ],
+  "sourceRefs": [
+    "docs/EXPRESSIONS.md",
+    "docs/reference/ROW_LEVEL_AUTHORIZATION.md",
+    "NPDevSamples/dsl-conformance-max/Input/model.json",
+    "NPDevKernel/kernel/src/main/java/com/npdev/kernel/concepts/UserScopedExpressions.java"
+  ],
+  "status": "active"
+}

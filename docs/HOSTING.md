@@ -172,6 +172,13 @@ default in the generated `docker-compose.yml` and `.env.example`, and it decides
   `"app-has-no-sign-in"` is in the `acknowledged` list of `host.definition.json`, and Compose refuses to start until
   `.env` says `NPDEV_OPEN_APP=yes` (`npdev host deploy --ssh` writes that line when the acknowledgement is there).
 
+**The app's public address.** OAuth sign-in by AI clients and social sign-in need it. Render, Railway, Fly.io,
+Koyeb and Azure name it in their own environment variable, which the app reads by itself; the generated Compose file
+uses `https://NPDEV_PUBLIC_HOST`. Set `NPDEV_PUBLIC_BASE_URL` for a custom domain, a tunnel, a server reached by an
+IP address, or your own reverse proxy. Without any of these, only a request to `localhost` gets those features: the
+`Host` header of a request is never published (the order of trust: `docs/reference/AGENT_ACCESS.md`). API keys and
+password sign-in work regardless.
+
 **How many proxies are in front.** The login, signup and password-reset throttles take the client address from
 `X-Forwarded-For`. The default trusts one proxy (the shipped Caddy setup) and reads the right-most entry. If your
 host puts two or more proxies in front, everybody shares one address and a few dozen failed logins lock out all

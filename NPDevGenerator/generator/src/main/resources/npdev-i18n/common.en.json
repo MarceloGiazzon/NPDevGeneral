@@ -26,6 +26,7 @@
   "common.server.notUuid": "Entity {entity}: field '{field}' must be a UUID",
   "common.server.checksum": "Entity {entity}: field '{field}' has wrong check digits (checksum {checksum})",
   "common.server.rule": "A rule does not allow these values.",
+  "common.server.ruleReserved": "Already booked at this time. Check: {fields}.",
   "common.server.ruleFields": "A rule does not allow these values. Check: {fields}.",
   "common.server.ruleChange": "A rule does not allow the change from {from} to {to}.",
   "common.server.ruleChangeFields": "A rule does not allow the change from {from} to {to}. Check: {fields}.",

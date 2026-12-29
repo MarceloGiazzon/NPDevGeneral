@@ -428,7 +428,10 @@ final class PackValidation {
         // 2026-10-07: an access.read inside AccessReadPredicate's subset is pushed down into the
         // aggregate's own WHERE per caller (DefaultConceptGateway#aggregate), so the totals only
         // ever cover rows that caller may read. Anything outside the subset keeps the hard stop.
-        if (concept.getAccess() != null && hasText(concept.getAccess().getRead())
+        // B34: a rule that reads a referenced record is judged row by row by the runtime, unless a groupBy joins.
+        boolean judgedPerRow = concept.getAccess() != null && ParentFieldValidation.calls(concept.getAccess().getRead())
+                && query.groupBy().stream().noneMatch(field -> joins(field.field()));
+        if (!judgedPerRow && concept.getAccess() != null && hasText(concept.getAccess().getRead())
                 && !AccessReadPredicate.isTranslatable(concept.getAccess().getRead(), "")) {
             errors.add(here + ": groupBy/aggregates are not supported on concept " + concept.getName()
                     + ", whose access.read is outside the SQL-translatable subset -- a pushed-down GROUP BY "
@@ -482,6 +485,11 @@ final class PackValidation {
         validateLookupsAndComputed(query, entitiesByLower, errors);
     }
 
+    /** A dot is a join hop ({@link GroupByJoinGrammar}); {@code validateGroupByField} reports a malformed path. */
+    private static boolean joins(String groupByPath) {
+        return groupByPath != null && groupByPath.indexOf('.') >= 0;
+    }
+
     /**
      * Friction #5: {@code lookups[]} and {@code computed[]} add output columns to each grouped row.
      * Every output name is unique across groupBy fields, aggregates, lookups and computed columns;
@@ -514,6 +522,7 @@ final class PackValidation {
                 continue;
             }
             if (lookupConcept.getAccess() != null && hasText(lookupConcept.getAccess().getRead())
+                    && !ParentFieldValidation.calls(lookupConcept.getAccess().getRead())
                     && !AccessReadPredicate.isTranslatable(lookupConcept.getAccess().getRead(), "")) {
                 errors.add(where + ": concept " + lookupConcept.getName() + " has an access.read outside the "
                         + "SQL-translatable subset, so it cannot be aggregated per caller -- suggestedFix: write its access.read as "

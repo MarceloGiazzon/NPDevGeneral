@@ -9,9 +9,11 @@ import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.expr.ComputedExpression;
 import com.npdev.kernel.concepts.ConceptPage;
 import com.npdev.kernel.concepts.ConceptQuery;
+import com.npdev.kernel.concepts.UserScopedExpressions;
 import com.npdev.kernel.i18n.RuleRefusalText;
 import com.npdev.kernel.ports.ConceptStore;
 import com.npdev.kernel.ports.InvariantEngine;
+import com.npdev.kernel.ports.RuntimeInvariantEngineFactory;
 import com.npdev.runtime.support.crud.valuecoercion.ValueCoercionSupport;
 
 import java.lang.reflect.Field;
@@ -27,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,6 +45,7 @@ import java.util.regex.Pattern;
  * This remains "CEL adapter" namespace-wise, but provides practical runtime behavior.
  */
 public final class CelInvariantEngine implements InvariantEngine {
+    private static final String ALREADY_RESERVED = "Resource is already reserved during this time";
     private static final String PATH_TOKEN =
             "([A-Za-z_][A-Za-z0-9_]*(?:\\[\\*\\])?(?:\\.[A-Za-z_][A-Za-z0-9_]*(?:\\[\\*\\])?)*)";
     private static final Pattern PATH_EXACT_PATTERN =
@@ -117,8 +121,19 @@ public final class CelInvariantEngine implements InvariantEngine {
             UniqueValueChecker unique,
             CompoundUniqueValueChecker compoundUnique,
             ConflictChecker conflict,
-            ScopeChecker scope
+            ScopeChecker scope,
+            RuntimeInvariantEngineFactory.ReferencedRowLookup referenced
     ) {
+        /** No referenced record can be read, so a {@code parentField} rule is uncheckable. */
+        public Lookups(
+                UniqueValueChecker unique,
+                CompoundUniqueValueChecker compoundUnique,
+                ConflictChecker conflict,
+                ScopeChecker scope
+        ) {
+            this(unique, compoundUnique, conflict, scope, null);
+        }
+
         /**
          * The lookups a flow's invariant check gets (RuntimeHost's invariantEngine bean, the CLI
          * runtime): unique, compound unique and scope.exists all ask {@link ConceptStore#existsUnique}
@@ -138,7 +153,9 @@ public final class CelInvariantEngine implements InvariantEngine {
                         throw new LookupUnavailableException("conflict", "flow invariant checks have no conflict lookup");
                     },
                     (conceptName, fieldPath, expectedValue, state, payload) -> expectedValue != null
-                            && conceptStore.existsUnique(tenantId, conceptName, List.of(fieldPath), List.of(expectedValue), null)
+                            && conceptStore.existsUnique(tenantId, conceptName, List.of(fieldPath), List.of(expectedValue), null),
+                    (conceptName, id) -> conceptStore.findById(tenantId, conceptName, id)
+                            .map(com.npdev.kernel.concepts.ConceptRecord::data)
             );
         }
 
@@ -176,7 +193,7 @@ public final class CelInvariantEngine implements InvariantEngine {
                     }
                 }
             };
-            return new Lookups(lookups.unique(), lookups.compoundUnique(), conflict, lookups.scope());
+            return new Lookups(lookups.unique(), lookups.compoundUnique(), conflict, lookups.scope(), lookups.referenced());
         }
 
         /** The row being checked, so an update does not collide with itself; null for a create. */
@@ -199,6 +216,9 @@ public final class CelInvariantEngine implements InvariantEngine {
                     },
                     (conceptName, fieldPath, expectedValue, state, payload) -> {
                         throw new LookupUnavailableException("scope", reason);
+                    },
+                    (conceptName, id) -> {
+                        throw new LookupUnavailableException("referencedRecord", reason);
                     }
             );
         }
@@ -221,6 +241,8 @@ public final class CelInvariantEngine implements InvariantEngine {
     private final ScopeChecker scopeChecker;
     /** Set by {@link #fromCompiledModel}: the fields' labels, to word a refusal for a person. */
     private CompiledModel wordingModel;
+    /** Set by {@link #withLookups}/{@link #withReferencedRows}; null = a {@code parentField} rule is uncheckable. */
+    private RuntimeInvariantEngineFactory.ReferencedRowLookup referencedRows;
 
     public CelInvariantEngine() {
         this(Collections.emptyMap(), NO_UNIQUE_CHECKER, NO_CONFLICT_CHECKER);
@@ -329,7 +351,52 @@ public final class CelInvariantEngine implements InvariantEngine {
         CelInvariantEngine bound = new CelInvariantEngine(
                 rulesByEntity, lookups.unique(), lookups.conflict(), lookups.scope(), lookups.compoundUnique());
         bound.wordingModel = wordingModel;
+        bound.referencedRows = lookups.referenced();
         return bound;
+    }
+
+    /** B33: the same engine, reading the record a reference field names for {@code parentField} with {@code rows}. */
+    public CelInvariantEngine withReferencedRows(RuntimeInvariantEngineFactory.ReferencedRowLookup rows) {
+        CelInvariantEngine bound = new CelInvariantEngine(
+                rulesByEntity, uniqueValueChecker, conflictChecker, scopeChecker, compoundUniqueValueChecker);
+        bound.wordingModel = wordingModel;
+        bound.referencedRows = rows;
+        return bound;
+    }
+
+    private UserScopedExpressions.ParentFields referencedFields(String entityName) {
+        return UserScopedExpressions.referencedFields(
+                entityName,
+                referenceField -> referenceTarget(entityName, referenceField),
+                (target, id) -> {
+                    if (referencedRows == null) {
+                        throw new LookupUnavailableException(
+                                "referencedRecord", "no lookup of referenced records is wired into this invariant engine");
+                    }
+                    return referencedRows.find(target, id);
+                });
+    }
+
+    private Optional<String> referenceTarget(String entityName, String referenceField) {
+        CompiledModel model = wordingModel;
+        if (model == null) {
+            throw new LookupUnavailableException(
+                    "referencedRecord", "this invariant engine has no model to resolve references with");
+        }
+        for (CompiledConcept concept : model.getConcepts()) {
+            if (!normalize(concept.getName()).equals(normalize(entityName))) {
+                continue;
+            }
+            for (CompiledField field : concept.getFields()) {
+                if (field.getName().equalsIgnoreCase(referenceField)) {
+                    var semantics = field.getReferenceSemantics();
+                    String target = semantics != null && semantics.getTarget() != null && !semantics.getTarget().isBlank()
+                            ? semantics.getTarget() : field.getReferenceTarget();
+                    return Optional.ofNullable(target).filter(name -> !name.isBlank());
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     @Override
@@ -867,7 +934,7 @@ public final class CelInvariantEngine implements InvariantEngine {
             String expression,
             Map<String, Object> state
     ) {
-        ExpressionResult expressionResult = evaluateExpression(payload, expression, state);
+        ExpressionResult expressionResult = evaluateExpression(entityName, payload, expression, state);
         if (expressionResult.ok()) {
             return RuleEvaluationResult.success();
         }
@@ -875,8 +942,8 @@ public final class CelInvariantEngine implements InvariantEngine {
         String details = expressionResult.details();
         ScopeExistsInvocation scopeInvocation = parseScopeExistsInvocation(expression);
         String message;
-        if ("Resource is already reserved during this time".equals(details)) {
-            message = details;
+        if (ALREADY_RESERVED.equals(details)) {
+            message = reservedSentence(entityName, expressionResult.fieldPath());
         } else {
             message = plainSentence(entityName, expression, scopeInvocation);
             if (message == null) {
@@ -907,6 +974,20 @@ public final class CelInvariantEngine implements InvariantEngine {
         }
 
         return RuleEvaluationResult.fail("INVARIANT_FAIL", message, detailMap);
+    }
+
+    /** The {@code conflicts()} refusal in the person's words; English without a model or a field to name. */
+    private String reservedSentence(String entityName, String fieldPath) {
+        CompiledModel model = wordingModel;
+        if (model != null && fieldPath != null) {
+            for (CompiledConcept concept : model.getConcepts()) {
+                if (normalize(concept.getName()).equals(normalize(entityName))) {
+                    return RuleRefusalText.alreadyReserved(model.getSettings(), concept, List.of(fieldPath),
+                            RequestLocale.chosen(model.getSettings()));
+                }
+            }
+        }
+        return ALREADY_RESERVED;
     }
 
     /** The refusal in the person's words; null when this engine has no model to take the labels from. */
@@ -1223,21 +1304,36 @@ public final class CelInvariantEngine implements InvariantEngine {
         });
 
         ComputedExpression.ExprFunction conflictsFn = (args, vars) -> {
-            String resourceFieldPath = args.get(0).describeFieldPath();
-            Object subjectId = args.get(0).eval(vars);
+            // One resource field, or several ([nurseId, pharmacistId]): a value this row has in any of them must not
+            // appear in any of them on an overlapping row, so each (field, value) pair is asked. Empty values ask nothing.
+            List<ComputedExpression.Node> resources = args.get(0).listItems() == null
+                    ? List.of(args.get(0))
+                    : args.get(0).listItems();
+            Map<String, Map.Entry<String, Object>> held = new LinkedHashMap<>();
+            for (ComputedExpression.Node resource : resources) {
+                Object value = resource.eval(vars);
+                if (!isMissing(value)) {
+                    held.putIfAbsent(String.valueOf(value).toLowerCase(Locale.ROOT),
+                            Map.entry(String.valueOf(resource.describeFieldPath()), value));
+                }
+            }
             Object scheduledAt = args.get(1).eval(vars);
             Object durationMinutes = args.get(2).eval(vars);
             Object excludeId = args.size() > 3 ? args.get(3).eval(vars) : null;
-            boolean hasConflict = conflictChecker.conflicts(
-                    resourceFieldPath, subjectId,
-                    args.get(1).describeFieldPath(), scheduledAt,
-                    args.get(2).describeFieldPath(), durationMinutes,
-                    excludeId, payload
-            );
-            if (hasConflict) {
-                hintRef.set(new FailureHint("Resource is already reserved during this time", resourceFieldPath));
+            for (Map.Entry<String, Object> mine : held.values()) {
+                for (ComputedExpression.Node theirs : resources) {
+                    if (conflictChecker.conflicts(
+                            theirs.describeFieldPath(), mine.getValue(),
+                            args.get(1).describeFieldPath(), scheduledAt,
+                            args.get(2).describeFieldPath(), durationMinutes,
+                            excludeId, payload)) {
+                        // The field of THIS row holding the taken value is the one the person has to change.
+                        hintRef.set(new FailureHint(ALREADY_RESERVED, mine.getKey()));
+                        return true;
+                    }
+                }
             }
-            return hasConflict;
+            return false;
         };
         functions.put("conflicts", conflictsFn);
         functions.put("overlapsProvider", conflictsFn);
@@ -1323,6 +1419,12 @@ public final class CelInvariantEngine implements InvariantEngine {
     }
 
     private ExpressionResult evaluateExpression(Object payload, String expression, Map<String, Object> state) {
+        return evaluateExpression(null, payload, expression, state);
+    }
+
+    /** {@code entityName} = the concept whose row {@code payload} is; null (an aggregate draft) offers no parentField. */
+    private ExpressionResult evaluateExpression(
+            String entityName, Object payload, String expression, Map<String, Object> state) {
         if (expression == null || expression.isBlank()) {
             return ExpressionResult.failure("blank expression");
         }
@@ -1332,9 +1434,16 @@ public final class CelInvariantEngine implements InvariantEngine {
         // unrecognized syntax falls through to the legacy matcher below, which stays in place as
         // a defensive safety net rather than being deleted outright.
         java.util.concurrent.atomic.AtomicReference<FailureHint> hintRef = new java.util.concurrent.atomic.AtomicReference<>();
+        boolean readsReferenced = entityName != null && UserScopedExpressions.namesParentField(expression);
         try {
-            boolean ok = ComputedExpression.evaluateBoolean(
-                    expression, new FieldPathScope(payload), buildFunctionRegistry(payload, state, hintRef));
+            ComputedExpression.FunctionRegistry functions = buildFunctionRegistry(payload, state, hintRef);
+            if (readsReferenced) {
+                ComputedExpression.FunctionRegistry base = functions;
+                ComputedExpression.ExprFunction parentField =
+                        UserScopedExpressions.parentFieldFunction(referencedFields(entityName));
+                functions = name -> "parentField".equals(name) ? parentField : base.lookup(name);
+            }
+            boolean ok = ComputedExpression.evaluateBoolean(expression, new FieldPathScope(payload), functions);
             if (ok) {
                 return ExpressionResult.success();
             }
@@ -1350,7 +1459,10 @@ public final class CelInvariantEngine implements InvariantEngine {
             String fieldPath = simpleComparison.matches() ? simpleComparison.group(1) : null;
             return ExpressionResult.failure("expression evaluated to false", fieldPath);
         } catch (ComputedExpression.ExpressionException legacySyntax) {
-            return ExpressionResult.failure("unsupported expression format");
+            // A referenced record that is not there fails the rule like any other false condition: the refusal does not
+            // tell the two apart.
+            return ExpressionResult.failure(
+                    readsReferenced ? "expression evaluated to false" : "unsupported expression format");
         }
     }
 

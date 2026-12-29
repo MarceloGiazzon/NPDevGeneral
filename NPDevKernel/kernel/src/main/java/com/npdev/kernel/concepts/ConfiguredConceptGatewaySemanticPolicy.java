@@ -173,7 +173,8 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 // `access.read` on the field is the explicit grant that brings it back for whoever passes the rule.
                 field.isSensitive() && (field.getAccess() == null || !hasText(field.getAccess().getRead())),
                 field.getReferenceTarget(),
-                fieldAccessRulesOf(field.getAccess())
+                fieldAccessRulesOf(field.getAccess()),
+                field.getReferenceSemantics() != null && field.getReferenceSemantics().isLinkWithoutRead()
         );
     }
 
@@ -339,6 +340,12 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
 
     @Override
     public ConceptSemanticDecision applyDefaultsAndDerivedValues(ConceptGatewayRequestContext request) {
+        return applyDefaultsAndDerivedValues(request, ParentRecordLookup.NONE);
+    }
+
+    @Override
+    public ConceptSemanticDecision applyDefaultsAndDerivedValues(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
         ConceptDefinition concept = concept(request);
         if (concept == null) {
             return ConceptSemanticDecision.allow(request.data());
@@ -348,6 +355,9 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         List<String> defaults = new ArrayList<>();
         List<String> derived = new ArrayList<>();
         Map<String, Object> previousData = request.previousRecord().map(ConceptRecord::data).orElse(Map.of());
+        // B33: a parentField default reads a record the row already names, so it is filled before anything derives
+        // from it.
+        fillParentDefaults(concept, data, previousData, request, parents, defaults);
         for (FieldDefinition field : concept.fields().values()) {
             // REG-279: a defaultExpression fills a field when its row is CREATED. On an update the
             // stored value is kept and the expression is not evaluated, so a nextNumber() identifier
@@ -358,7 +368,8 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 data.put(field.name(), previousData.get(field.name()));
             } else if (isBlankValue(data.get(field.name()))) {
                 Object defaultValue = field.defaultValue();
-                if (defaultValue == null && hasText(field.defaultExpression())) {
+                if (defaultValue == null && hasText(field.defaultExpression())
+                        && !UserScopedExpressions.namesParentField(field.defaultExpression())) {
                     defaultValue = UserScopedExpressions.referencesUser(field.defaultExpression())
                             ? ValueExpressionEvaluator.evaluate(field.defaultExpression(), data, request.executionContext())
                             : evaluateFieldDefault(field.defaultExpression(), data, request.tenantId());
@@ -376,6 +387,29 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 }
             }
         }
+        // A reference the loop itself filled (from $user, say) is read now, and what derives from the value follows.
+        if (fillParentDefaults(concept, data, previousData, request, parents, defaults)) {
+            for (FieldDefinition field : concept.fields().values()) {
+                Object derivedValue = hasText(field.derivedExpression())
+                        ? evaluateValueExpression(field.derivedExpression(), data) : null;
+                if (derivedValue != null) {
+                    data.put(field.name(), derivedValue);
+                }
+            }
+        }
+        // A required field passed the earlier check because it has a default; a parentField default that found no
+        // record left it empty, so a create is refused here instead of storing it blank.
+        if (request.previousRecord().isEmpty()) {
+            for (FieldDefinition field : concept.fields().values()) {
+                if (field.required() && field.defaultValue() == null && isBlankValue(data.get(field.name()))
+                        && UserScopedExpressions.namesParentField(field.defaultExpression())) {
+                    return ConceptSemanticDecision.deny(
+                            "CONCEPT_FIELD_REQUIRED",
+                            "Required concept field is missing: " + request.conceptName() + "." + field.name(),
+                            Map.of("concept", request.conceptName(), "field", field.name()));
+                }
+            }
+        }
         return new ConceptSemanticDecision(
                 true,
                 "allowed",
@@ -387,6 +421,65 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 null,
                 Map.of()
         );
+    }
+
+    /** True when at least one {@code parentField} default found a value. Same create/keep rules as the other defaults. */
+    private boolean fillParentDefaults(
+            ConceptDefinition concept,
+            Map<String, Object> data,
+            Map<String, Object> previousData,
+            ConceptGatewayRequestContext request,
+            ParentRecordLookup parents,
+            List<String> defaults) {
+        boolean filled = false;
+        for (FieldDefinition field : concept.fields().values()) {
+            if (field.defaultValue() != null || !UserScopedExpressions.namesParentField(field.defaultExpression())
+                    || !isBlankValue(data.get(field.name())) || !isBlankValue(previousData.get(field.name()))) {
+                continue;
+            }
+            Object value = evaluateParentDefault(concept.name(), field.defaultExpression(), data, request.tenantId(),
+                    request.executionContext(), parents);
+            if (value != null) {
+                data.put(field.name(), value);
+                defaults.add(field.name());
+                filled = true;
+            }
+        }
+        return filled;
+    }
+
+    @Override
+    public Object evaluateParentDefault(
+            String conceptName,
+            String expression,
+            Map<String, Object> data,
+            String tenantId,
+            ExecutionContext context,
+            ParentRecordLookup parents) {
+        ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
+        if (concept == null || parents == null) {
+            return null;
+        }
+        // A default copies a value into a row the caller gets to see, so it is read as they would read it: their roles
+        // must permit the concept (the platform's own principal keeps its authority), its access.read the record, and
+        // a field they may not see is not there.
+        ExecutionContext reader = parents.copyReader(context);
+        ParentRecordLookup readable = (tenant, target, id) -> {
+            if (!ExecutionContext.isSystem(reader) && !parents.rolePermitsRead(target, reader)) {
+                return Optional.empty();
+            }
+            ConceptGatewayRequestContext read = new ConceptGatewayRequestContext(
+                    ConceptGatewayOperation.READ, target, id, tenant, Map.of(), reader, Optional.empty());
+            return parents.find(tenant, target, id)
+                    .filter(parent -> isRowReadable(parent, read, parents))
+                    .map(parent -> filterVisibleFields(parent, read));
+        };
+        try {
+            return ValueExpressionEvaluator.evaluateWithParents(
+                    expression, data, context, parentFieldsOf(concept, tenantId, readable));
+        } catch (ComputedExpression.ExpressionException noValue) {
+            return null;
+        }
     }
 
     @Override
@@ -545,6 +638,15 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             ConceptGatewayRequestContext request,
             List<ConceptRuleProfile> ruleProfiles
     ) {
+        return evaluateRuleProfiles(request, ruleProfiles, ParentRecordLookup.NONE);
+    }
+
+    @Override
+    public ConceptSemanticDecision evaluateRuleProfiles(
+            ConceptGatewayRequestContext request,
+            List<ConceptRuleProfile> ruleProfiles,
+            ParentRecordLookup parents
+    ) {
         ConceptDefinition concept = concept(request);
         if (concept == null || concept.invariants().isEmpty()) {
             return allowWithSemanticDetails(request, ruleProfiles, List.of(), "noRulesConfigured");
@@ -564,12 +666,26 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         List<Map<String, Object>> rulesEvaluated = new ArrayList<>();
         for (InvariantDefinition invariant : concept.invariants()) {
             String expression = invariant.expression();
+            // B33: a delete writes nothing, and a referenced record that changed since must not pin the row.
+            if (request.operation() == ConceptGatewayOperation.DELETE
+                    && UserScopedExpressions.namesParentField(expression)) {
+                rulesEvaluated.add(ruleDetail(invariant, "notAppliedToDelete", true));
+                continue;
+            }
             // ENG-7: the same ComputedExpression grammar the CRUD path's kernel CEL engine uses. Only
             // a store-dependent function (conflicts/overlapsProvider, scope.exists, ...) or a
             // non-boolean/unparseable expression yields no verdict; those stay enforced by the kernel
             // CEL engine (see GeneratedCrudRuntimeSupport.enforceWithKernel), so we skip rather than
             // deny instead of double-rejecting on something this gateway cannot evaluate.
-            Boolean verdict = evaluateInvariant(expression, facts);
+            boolean readsReferenced = UserScopedExpressions.namesParentField(expression);
+            // B33: a write may carry only what it changes, so the reference is looked for in the row as it will be.
+            Map<String, Object> subject = facts;
+            if (readsReferenced && request.previousRecord().isPresent()) {
+                subject = new LinkedHashMap<>(request.previousRecord().get().data());
+                subject.putAll(facts);
+            }
+            Boolean verdict = evaluateInvariant(expression, subject,
+                    readsReferenced ? parentFieldsOf(concept, request.tenantId(), parents) : null);
             if (verdict == null) {
                 rulesEvaluated.add(ruleDetail(invariant, "skippedUnsupportedExpression", true));
                 continue;
@@ -593,6 +709,43 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             }
         }
         return allowWithSemanticDetails(request, ruleProfiles, rulesEvaluated, "allowed");
+    }
+
+    @Override
+    public ConceptSemanticDecision refuseUnreadableReferences(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        ConceptDefinition concept = concept(request);
+        if (concept == null || ExecutionContext.isSeeding(request.executionContext())
+                || ExecutionContext.isSystem(request.executionContext())) {
+            return ConceptSemanticDecision.allow(request.data());
+        }
+        Map<String, Object> stored = request.previousRecord().map(ConceptRecord::data).orElse(Map.of());
+        for (InvariantDefinition invariant : concept.invariants()) {
+            for (String referenceField : UserScopedExpressions.parentReferences(invariant.expression())) {
+                FieldDefinition field = concept.fields().get(referenceField);
+                Object id = request.data().get(referenceField);
+                // linkWithoutRead: the model lets the writer point at a row it cannot read, here as on REST.
+                if (field == null || field.referenceTarget() == null || field.linkWithoutRead() || isBlankValue(id)
+                        || String.valueOf(id).equals(String.valueOf(stored.get(referenceField)))) {
+                    continue;
+                }
+                Optional<ConceptRecord> target =
+                        parents.find(request.tenantId(), field.referenceTarget(), String.valueOf(id));
+                if (target.isPresent() && !isRowReadable(target.get(), new ConceptGatewayRequestContext(
+                        ConceptGatewayOperation.READ, field.referenceTarget(), target.get().id(), request.tenantId(),
+                        Map.of(), request.executionContext(), Optional.empty()), parents)) {
+                    CompiledConcept compiled = compiledConceptsByName.get(normalizeKey(request.conceptName()));
+                    return ConceptSemanticDecision.deny(
+                            "CONCEPT_INVARIANT_REJECTED",
+                            RuleRefusalText.refused(settings, compiled,
+                                    RuleRefusalText.fieldsNamedBy(compiled, invariant.expression()),
+                                    request.executionContext().locale()),
+                            Map.of("concept", request.conceptName(), "invariant", invariant.name(),
+                                    "operation", request.operation().name()));
+                }
+            }
+        }
+        return ConceptSemanticDecision.allow(request.data());
     }
 
     @Override
@@ -642,6 +795,12 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
 
     @Override
     public boolean isRowReadable(ConceptRecord record, ConceptGatewayRequestContext request) {
+        return isRowReadable(record, request, ParentRecordLookup.NONE);
+    }
+
+    @Override
+    public boolean isRowReadable(
+            ConceptRecord record, ConceptGatewayRequestContext request, ParentRecordLookup parents) {
         ConceptDefinition concept = concept(request);
         // Symmetric with isRowWritable: the seeder writes rows owned by real users, so its
         // insert-if-empty probe (ModelSeedRunner) must see them too -- under an owner-scoped read
@@ -653,13 +812,35 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         if (concept == null || concept.access() == null || !hasText(concept.access().read())) {
             return true;
         }
-        return evaluateAccessRule(concept.access().read(), record.data(), request.executionContext());
+        String rule = concept.access().read();
+        if (!UserScopedExpressions.namesParentField(rule)) {
+            return evaluateAccessRule(rule, record.data(), request.executionContext());
+        }
+        return UserScopedExpressions.evaluate(rule, record.data(), request.executionContext(),
+                parentFieldsOf(concept, request.tenantId(), parents));
     }
 
     @Override
     public boolean hasRowReadScope(String conceptName) {
         ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
         return concept != null && concept.access() != null && hasText(concept.access().read());
+    }
+
+    @Override
+    public Map<String, String> rowRuleReferences(String conceptName) {
+        ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
+        if (concept == null || concept.access() == null) {
+            return Map.of();
+        }
+        Map<String, String> references = new LinkedHashMap<>();
+        for (String rule : java.util.Arrays.asList(
+                concept.access().read(), concept.access().write(), concept.access().delete())) {
+            for (String referenceField : UserScopedExpressions.parentReferences(rule)) {
+                resolveReferenceTarget(concept.name(), referenceField)
+                        .ifPresent(target -> references.put(referenceField, target));
+            }
+        }
+        return references;
     }
 
     @Override
@@ -779,7 +960,8 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 return refused;
             }
         }
-        ConceptSemanticDecision invariants = evaluateRuleProfiles(request, List.of());
+        ConceptSemanticDecision invariants = evaluateRuleProfiles(
+                request, List.of(), (tenant, conceptName, id) -> lookup.liveRow(conceptName, id));
         if (invariants.allowed()) {
             return ConceptSemanticDecision.allow(request.data());
         }
@@ -860,6 +1042,31 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     public List<String> invariantRefs(String conceptName) {
         CompiledConcept concept = compiledConceptsByName.get(normalizeKey(conceptName));
         return concept == null ? List.of() : ConceptRowRules.invariantRefs(concept);
+    }
+
+    @Override
+    public boolean writesAreSerial(String conceptName) {
+        CompiledConcept concept = compiledConceptsByName.get(normalizeKey(conceptName));
+        return concept != null && concept.getInvariants().stream()
+                .anyMatch(invariant -> invariant != null && readsOtherRowsForOverlap(invariant.getExpression()));
+    }
+
+    @Override
+    public boolean holdWritesUntilCommit(String conceptName, String tenantId) {
+        return sequenceAllocator.holdUntilCommit(
+                "npdev-rule-lock|" + tenantId + "|" + normalizeKey(conceptName));
+    }
+
+    private static boolean readsOtherRowsForOverlap(String expression) {
+        if (expression == null || (!expression.contains("conflicts") && !expression.contains("overlapsProvider"))) {
+            return false;
+        }
+        try {
+            Set<String> calls = ComputedExpression.functionCalls(expression);
+            return calls.contains("conflicts") || calls.contains("overlapsProvider");
+        } catch (ComputedExpression.ExpressionException unreadable) {
+            return false;
+        }
     }
 
     @Override
@@ -966,19 +1173,10 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
      */
     private UserScopedExpressions.ParentFields parentFieldsOf(
             ConceptDefinition concept, String tenantId, ConceptGatewaySemanticPolicy.ParentRecordLookup lookup) {
-        return (row, referenceField, targetField) -> {
-            String target = resolveReferenceTarget(concept.name(), referenceField)
-                    .orElseThrow(() -> new ComputedExpression.ExpressionException(
-                            referenceField + " is not a reference field of " + concept.name()));
-            Object id = row.get(referenceField);
-            if (id == null || String.valueOf(id).isBlank()) {
-                throw new ComputedExpression.ExpressionException(referenceField + " is not set");
-            }
-            ConceptRecord parent = lookup.find(tenantId, target, String.valueOf(id))
-                    .orElseThrow(() -> new ComputedExpression.ExpressionException(
-                            "no " + target + " " + id + " in this tenant"));
-            return parent.data().get(targetField);
-        };
+        return UserScopedExpressions.referencedFields(
+                concept.name(),
+                referenceField -> resolveReferenceTarget(concept.name(), referenceField),
+                (target, id) -> lookup.find(tenantId, target, id).map(ConceptRecord::data));
     }
 
     @Override
@@ -1152,20 +1350,36 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
 
     /** TRUE/FALSE verdict, or null when the expression has no verdict here (unknown/store-dependent
      *  function, unparseable, or a non-boolean result). A blank expression passes. */
-    private static Boolean evaluateInvariant(String expression, Map<String, Object> facts) {
+    private static Boolean evaluateInvariant(
+            String expression, Map<String, Object> facts, UserScopedExpressions.ParentFields parents) {
         String text = expression == null ? "" : expression.trim();
         if (text.isEmpty()) {
             return Boolean.TRUE;
         }
+        // A referenced record that cannot be read is a verdict (no), not an unsupported expression.
+        java.util.concurrent.atomic.AtomicBoolean unreadable = new java.util.concurrent.atomic.AtomicBoolean();
+        ComputedExpression.FunctionRegistry functions = INVARIANT_FUNCTIONS;
+        if (parents != null) {
+            ComputedExpression.ExprFunction parentField = UserScopedExpressions.parentFieldFunction(
+                    (row, referenceField, targetField) -> {
+                        try {
+                            return parents.read(row, referenceField, targetField);
+                        } catch (ComputedExpression.ExpressionException missing) {
+                            unreadable.set(true);
+                            throw missing;
+                        }
+                    });
+            functions = name -> "parentField".equals(name) ? parentField : INVARIANT_FUNCTIONS.lookup(name);
+        }
         Boolean verdict = null;
         try {
-            Object result = ComputedExpression.evaluate(text, facts, INVARIANT_FUNCTIONS);
+            Object result = ComputedExpression.evaluate(text, facts, functions);
             verdict = result instanceof Boolean evaluated ? evaluated : null;
         } catch (ComputedExpression.ExpressionException unsupported) {
             // Not a security verdict: "no verdict here". The caller records the rule as
             // skippedUnsupportedExpression (visible in rulesEvaluated) and the kernel CEL engine still
             // enforces it, so `verdict` stays null rather than becoming an allow or a deny.
-            verdict = null;
+            verdict = unreadable.get() ? Boolean.FALSE : null;
         }
         return verdict;
     }
@@ -1300,8 +1514,25 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             /** R5.5: this field's own declared {read, write} authorization rule, or null if this
              *  field declares no field-level rule. Reuses {@link AccessRules}, the same shape
              *  {@code concept.access} uses -- field scope is one rung down the SAME ladder. */
-            AccessRules access
+            AccessRules access,
+            /** REG-372: {@code reference.linkWithoutRead} -- the writer may point at a row it cannot read. */
+            boolean linkWithoutRead
     ) {
+        public FieldDefinition(
+                String name,
+                boolean required,
+                List<String> enumValues,
+                Object defaultValue,
+                String defaultExpression,
+                String derivedExpression,
+                boolean hidden,
+                String referenceTarget,
+                AccessRules access
+        ) {
+            this(name, required, enumValues, defaultValue, defaultExpression, derivedExpression, hidden,
+                    referenceTarget, access, false);
+        }
+
         public FieldDefinition(
                 String name,
                 boolean required,

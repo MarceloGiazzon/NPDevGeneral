@@ -357,9 +357,9 @@ final class ConceptValidation {
                 TypedExpressionValidation.validateAccessRule(
                         e.getName(), "delete", e.getAccess().getDelete(), effective.fields(), errors);
             }
-            // SEC-16: parentField('ref', 'field') in access.write -- the reference and the target field must exist.
+            // SEC-16/B33/B34: parentField('ref', 'field') -- the reference and the target field must exist.
             ParentFieldValidation.validate(
-                    e.getName(), e.getAccess(), effective.fields(),
+                    e.getName(), e.getAccess(), effective.invariants(), effective.fields(),
                     targetKey -> {
                         ConceptAst targetConcept = entitiesByLower.get(targetKey);
                         return targetConcept == null ? null : resolveEffective(

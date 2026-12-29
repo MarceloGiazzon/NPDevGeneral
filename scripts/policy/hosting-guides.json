@@ -394,13 +394,13 @@
           "id": "start",
           "title": { "en": "Start the app and run the tunnel", "pt": "Iniciar o app e rodar o túnel" },
           "body": {
-            "en": "Start the app the way you always do, then run the tunnel and leave that window open. To keep it running without a window, Cloudflare explains how to install it as a service.",
-            "pt": "Inicie o app como sempre e depois rode o túnel e deixe essa janela aberta. Para mantê-lo rodando sem janela, a Cloudflare explica como instalar como serviço."
+            "en": "Tell the app its public address (needed for signing in with an AI client such as Claude, or with Google or GitHub), start it the way you always do, then run the tunnel and leave that window open. To keep it running without a window, Cloudflare explains how to install it as a service.",
+            "pt": "Diga ao app qual é o endereço público dele (necessário para entrar com um cliente de IA como o Claude, ou com Google ou GitHub), inicie como sempre e depois rode o túnel e deixe essa janela aberta. Para mantê-lo rodando sem janela, a Cloudflare explica como instalar como serviço."
           },
           "links": [
             { "label": { "en": "Run as a service on Windows", "pt": "Rodar como serviço no Windows" }, "url": "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/as-a-service/windows/" }
           ],
-          "commands": ["& \"{app}\\_ops\\Start-App.ps1\"", "cloudflared tunnel run npdev-app"]
+          "commands": ["$env:NPDEV_PUBLIC_BASE_URL = \"https://app.your-domain.com\"", "& \"{app}\\_ops\\Start-App.ps1\"", "cloudflared tunnel run npdev-app"]
         },
         {
           "id": "check",

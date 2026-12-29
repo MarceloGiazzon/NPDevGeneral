@@ -5,6 +5,7 @@ import com.finalexec.auth.mfa.MfaChallengeStore;
 import com.finalexec.auth.mfa.MfaStore;
 import com.finalexec.auth.mfa.MfaTables;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.oauth.PublicBaseUrl;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.adapters.idp.github.GitHubIdentityProvider;
 import com.npdev.adapters.idp.google.GoogleIdentityProvider;
@@ -102,6 +103,11 @@ public class OAuthGoogleController {
     private final ModelHolder modelHolder;
     /** SEC-14: reported to the login page so it can render the e-mail signup form; false in the test-only constructors. */
     private final boolean signupEnabled;
+    /** B38: the one place that knows the app's public address. */
+    private final PublicBaseUrl publicBaseUrl;
+
+    /** {@code ?error=} code the login page words: the app has no address a provider could send the person back to. */
+    static final String NO_PUBLIC_ADDRESS = "oauth_public_address_unknown";
 
     @Autowired
     public OAuthGoogleController(
@@ -126,8 +132,10 @@ public class OAuthGoogleController {
             @Value("${npdev.auth.oauth.state-ttl-seconds:600}") long stateTtlSeconds,
             @Value("${npdev.auth.signup.enabled:false}") boolean signupEnabled,
             @Value("${npdev.auth.oauth.signup-enabled:true}") boolean oauthSignupEnabled,
-            Environment environment
+            Environment environment,
+            PublicBaseUrl publicBaseUrl
     ) throws Exception {
+        this.publicBaseUrl = publicBaseUrl;
         this.signupEnabled = signupEnabled;
         this.expirySeconds = expirySeconds;
         this.dataSource = dataSource;
@@ -219,6 +227,7 @@ public class OAuthGoogleController {
         this.dataSource = dataSource;
         this.modelHolder = modelHolder;
         this.signupEnabled = false;
+        this.publicBaseUrl = new PublicBaseUrl("");
     }
 
     /** Every provider this app currently offers a "Continue with ..." button for. */
@@ -249,10 +258,14 @@ public class OAuthGoogleController {
         if (identityProvider == null) {
             return ResponseEntity.status(503).build();
         }
+        String callback = callbackUrl(request, provider);
+        if (callback == null) {
+            return redirectWithError("/login.html", NO_PUBLIC_ADDRESS);
+        }
         String state = stateStore.create("link".equals(purpose) ? "link" : "login", sanitizeNext(next));
         String authorizationUrl;
         try {
-            authorizationUrl = identityProvider.authorizationUrl(state, callbackUrl(request, provider));
+            authorizationUrl = identityProvider.authorizationUrl(state, callback);
         } catch (IllegalStateException discoveryFailed) {
             // e.g. OIDC discovery against an unreachable issuer: a 503, not a 500 stack trace.
             return ResponseEntity.status(503).build();
@@ -295,11 +308,15 @@ public class OAuthGoogleController {
         }
         String target = sanitizeNext(pending.next());
 
+        String callback = callbackUrl(request, provider);
+        if (callback == null) {
+            return redirectWithError("/login.html", NO_PUBLIC_ADDRESS);
+        }
         if ("link".equals(pending.purpose())) {
-            return handleLinkCallback(authService, code, target, request, provider);
+            return handleLinkCallback(authService, code, target, request, callback);
         }
         OAuthGoogleAuthService.SessionTicket ticket =
-                authService.resolveAndSignIn(code, callbackUrl(request, provider), DefaultTenant.id());
+                authService.resolveAndSignIn(code, callback, DefaultTenant.id());
         if (ticket.token() == null) {
             return redirectWithError(target, ticket.errorCode());
         }
@@ -355,7 +372,7 @@ public class OAuthGoogleController {
     }
 
     private ResponseEntity<Void> handleLinkCallback(
-            OAuthGoogleAuthService authService, String code, String target, HttpServletRequest request, String provider
+            OAuthGoogleAuthService authService, String code, String target, HttpServletRequest request, String callback
     ) {
         @SuppressWarnings("unchecked")
         Map<String, Object> claims = (Map<String, Object>) request.getAttribute(CLAIMS_ATTRIBUTE);
@@ -371,7 +388,7 @@ public class OAuthGoogleController {
             tenant = DefaultTenant.id();
         }
         OAuthGoogleAuthService.SessionTicket ticket =
-                authService.linkToAuthenticatedUser(code, callbackUrl(request, provider), tenant, actor);
+                authService.linkToAuthenticatedUser(code, callback, tenant, actor);
         if (ticket.outcome() == OAuthGoogleAuthService.Outcome.LINKED) {
             return redirectWithError(target, null);
         }
@@ -441,19 +458,13 @@ public class OAuthGoogleController {
     }
 
     /**
-     * The absolute callback URL this app serves for the given provider to redirect back to.
-     * Derived from the inbound request so the value matches what the browser will actually land
-     * on -- the provider keys the authorization by this exact value. No X-Forwarded handling: the
-     * generated Caddy/compose proxy is out of scope for the callback URI (documented in SEC-11).
+     * The absolute callback URL this app serves for the given provider to redirect back to; the provider keys
+     * the authorization by this exact value. Built on {@link PublicBaseUrl} (B38), so sign-in starts from the
+     * app's public address (or a loopback one). Null when there is no such address.
      */
-    private static String callbackUrl(HttpServletRequest request, String provider) {
-        StringBuilder url = new StringBuilder();
-        url.append(request.getScheme()).append("://").append(request.getServerName());
-        if ((request.getScheme().equals("http") && request.getServerPort() != 80)
-                || (request.getScheme().equals("https") && request.getServerPort() != 443)) {
-            url.append(':').append(request.getServerPort());
-        }
-        return url.append("/api/auth/oauth/").append(provider).append("/callback").toString();
+    private String callbackUrl(HttpServletRequest request, String provider) {
+        String base = publicBaseUrl.of(request);
+        return base == null ? null : base + "/api/auth/oauth/" + provider + "/callback";
     }
 
     private static String claimAsString(Map<String, Object> claims, String key) {

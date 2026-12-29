@@ -57,6 +57,13 @@ public final class RuleRefusalText {
                 : text(language, "server.rule.refusedFields").replace("{fields}", labels(concept, fields, language));
     }
 
+    /** {@code conflicts()} refused: what {@code fields} hold is taken by an overlapping record. */
+    public static String alreadyReserved(CompiledSettings settings, CompiledConcept concept, Collection<String> fields,
+                                         String locale) {
+        String language = language(settings, locale);
+        return text(language, "server.rule.reserved").replace("{fields}", labels(concept, fields, language));
+    }
+
     /** A rule of the record a child feeds (through a rollup) refused the child's change. */
     public static String parentRefused(CompiledSettings settings, CompiledConcept parent, Collection<String> fields,
                                        String locale) {

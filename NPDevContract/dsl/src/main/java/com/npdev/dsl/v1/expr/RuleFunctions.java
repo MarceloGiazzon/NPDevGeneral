@@ -30,7 +30,10 @@ public final class RuleFunctions {
     /** What an invariant may call. */
     public static final Set<String> INVARIANT = union(STDLIB, INVARIANT_FORMS.keySet());
 
-    /** What a lifecycle guard or an access rule may call ({@code access.write} also has {@link #PARENT_FIELD}). */
+    /**
+     * What a lifecycle guard or an access rule may call. Access rules, invariants and field defaults also have
+     * {@link #PARENT_FIELD}; a guard does not.
+     */
     public static final Set<String> ACTING_USER = STDLIB;
 
     public static final String PARENT_FIELD = "parentField";
@@ -45,9 +48,14 @@ public final class RuleFunctions {
         forms.put("all", new Form(2, 2, true, "list.all(x => condition)"));
         forms.put("exists", new Form(2, 2, true, "list.exists(x => condition)"));
         forms.put("sum", new Form(2, 2, false, "list.sum(itemField)"));
-        forms.put("conflicts", new Form(3, 4, false, "conflicts(resourceField, startsAtField, durationField[, idField])"));
-        forms.put("overlapsProvider",
-                new Form(3, 4, false, "overlapsProvider(resourceField, startsAtField, durationField[, idField])"));
+        // resourceField may be a list, [nurseId, pharmacistId]: a value in any of them may not appear in any of them
+        // on an overlapping row.
+        forms.put("conflicts", new Form(3, 4, false,
+                "conflicts(resourceField, startsAtField, durationField[, idField]), where resourceField may be a list"
+                        + " of fields [fieldA, fieldB]"));
+        forms.put("overlapsProvider", new Form(3, 4, false,
+                "overlapsProvider(resourceField, startsAtField, durationField[, idField]), where resourceField may be a"
+                        + " list of fields [fieldA, fieldB]"));
         forms.put("scope.exists", new Form(3, 3, false, "scope.exists('Concept', 'field', valueField)"));
         return java.util.Collections.unmodifiableMap(forms);
     }

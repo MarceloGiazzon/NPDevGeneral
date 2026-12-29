@@ -16,13 +16,16 @@ import com.npdev.kernel.security.PermissionRequirement;
 import com.npdev.kernel.security.PermissionSubject;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 public final class DefaultConceptGateway implements ConceptGateway {
     private static final String RESOURCE_TYPE = "CONCEPT";
@@ -36,6 +39,11 @@ public final class DefaultConceptGateway implements ConceptGateway {
     private final TransactionRunner transactionRunner;
     /** Judges the concept's invariants in {@link #save}; null when the host wired none. */
     private final InvariantEngine invariantEngine;
+    /** The role permission to read a concept, asked before a {@code parentField} default copies from it. */
+    private final PermissionEvaluator roleReadPermission;
+    /** {@link #serializeOverlapChecks}, for a store no database serializes; one per tenant and concept. */
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.Lock> overlapLocks =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     public DefaultConceptGateway(ConceptStore store) {
         this(store, PermissionEvaluator.allowAll(), TenantIsolationPolicy.STRICT_EQUALS, AuditLogStore.noop());
@@ -131,9 +139,12 @@ public final class DefaultConceptGateway implements ConceptGateway {
         this.traceSink = Objects.requireNonNull(traceSink, "traceSink");
         this.transactionRunner = Objects.requireNonNull(transactionRunner, "transactionRunner");
         this.invariantEngine = null;
+        this.roleReadPermission = PermissionEvaluator.allowAll();
     }
 
-    private DefaultConceptGateway(DefaultConceptGateway from, InvariantEngine invariantEngine) {
+    private DefaultConceptGateway(
+            DefaultConceptGateway from, InvariantEngine invariantEngine, PermissionEvaluator roleReadPermission) {
+        this.roleReadPermission = roleReadPermission;
         this.store = from.store;
         this.permissionEvaluator = from.permissionEvaluator;
         this.tenantIsolationPolicy = from.tenantIsolationPolicy;
@@ -150,7 +161,15 @@ public final class DefaultConceptGateway implements ConceptGateway {
      * this gateway's store.
      */
     public DefaultConceptGateway withInvariantEngine(InvariantEngine engine) {
-        return new DefaultConceptGateway(this, Objects.requireNonNull(engine, "engine"));
+        return new DefaultConceptGateway(this, Objects.requireNonNull(engine, "engine"), roleReadPermission);
+    }
+
+    /**
+     * B33: this gateway, copying a value of a referenced record into a row (a {@code parentField} default) only for a
+     * caller whose roles may read that concept, asked as {@code read:<concept>} the way the generated routes ask it.
+     */
+    public DefaultConceptGateway withRoleReadPermission(PermissionEvaluator roles) {
+        return new DefaultConceptGateway(this, invariantEngine, Objects.requireNonNull(roles, "roles"));
     }
 
     @Override
@@ -188,7 +207,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         // itself) -- a denied row is treated identically to "not found" (see isRowReadable's
         // javadoc: never confirms a row exists outside the caller's scope).
         Optional<ConceptRecord> record = store.findById(tenantId, request.conceptName(), request.id())
-                .filter(item -> !applyRowReadRule || semanticPolicy.isRowReadable(item, requestContext))
+                .filter(item -> !applyRowReadRule || semanticPolicy.isRowReadable(item, requestContext, parentReads()))
                 .map(item -> semanticPolicy.filterVisibleFields(item, requestContext));
         audit(effectiveContext, applyRowReadRule ? "CONCEPT_READ" : "CONCEPT_READ_LABEL", request.conceptName(), request.id(),
                 record.isPresent() ? "SUCCESS" : "NOT_FOUND", record.isPresent() ? "allowed" : "not_found", tenantId);
@@ -217,8 +236,11 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 ruleProfilesForRead(effectiveContext)
         );
 
-        List<ConceptRecord> records = store.findAll(tenantId, request.conceptName()).stream()
-                .filter(item -> semanticPolicy.isRowReadable(item, requestContext))
+        ConceptGatewaySemanticPolicy.ParentRecordLookup parents = parentReads();
+        List<ConceptRecord> all = store.findAll(tenantId, request.conceptName());
+        parents.prefetch(tenantId, request.conceptName(), all);
+        List<ConceptRecord> records = all.stream()
+                .filter(item -> semanticPolicy.isRowReadable(item, requestContext, parents))
                 .map(item -> semanticPolicy.filterVisibleFields(item, requestContext))
                 .filter(item -> matchesExact(item, request.filterField(), request.filterValue()))
                 .toList();
@@ -258,8 +280,10 @@ public final class DefaultConceptGateway implements ConceptGateway {
         );
 
         ConceptListSlice<ConceptRecord> slice = store.findAllCapped(tenantId, request.conceptName(), maxRows);
+        ConceptGatewaySemanticPolicy.ParentRecordLookup parents = parentReads();
+        parents.prefetch(tenantId, request.conceptName(), slice.records());
         List<ConceptRecord> records = slice.records().stream()
-                .filter(item -> semanticPolicy.isRowReadable(item, requestContext))
+                .filter(item -> semanticPolicy.isRowReadable(item, requestContext, parents))
                 .map(item -> semanticPolicy.filterVisibleFields(item, requestContext))
                 .filter(item -> matchesExact(item, request.filterField(), request.filterValue()))
                 .toList();
@@ -290,7 +314,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
 
         // A person's own list request (the generated grid, its export, /page): see CallerQueryExecutor.
         if (request.query().callerSearch() != null) {
-            ConceptPage result = new CallerQueryExecutor(store, semanticPolicy)
+            ConceptPage result = new CallerQueryExecutor(store, semanticPolicy, parentReads())
                     .run(tenantId, request.conceptName(), request.query(), requestContext);
             audit(effectiveContext, "CONCEPT_LIST", request.conceptName(), "*", "SUCCESS", "allowed", tenantId);
             trace(requestContext, "SUCCESS", "allowed", decision);
@@ -300,12 +324,14 @@ public final class DefaultConceptGateway implements ConceptGateway {
         // Push the filter/sort/page window down to the store (SQL LIMIT/OFFSET on JDBC), then apply
         // per-record field visibility to the returned page only -- never materialize the whole table.
         ConceptPage page = store.query(tenantId, request.conceptName(), request.query());
+        ConceptGatewaySemanticPolicy.ParentRecordLookup parents = parentReads();
+        parents.prefetch(tenantId, request.conceptName(), page.items());
         List<ConceptRecord> visible = new ArrayList<>(page.items().size());
         for (ConceptRecord item : page.items()) {
             // LNCH-13: row-level scoping applied to the already-paginated page, not pushed into
             // the SQL WHERE clause -- a deliberate v1 boundary (see docs/EXPRESSIONS.md /
             // LAUNCH_READINESS_GAPS.md).
-            if (semanticPolicy.isRowReadable(item, requestContext)) {
+            if (semanticPolicy.isRowReadable(item, requestContext, parents)) {
                 visible.add(semanticPolicy.filterVisibleFields(item, requestContext));
             }
         }
@@ -323,8 +349,9 @@ public final class DefaultConceptGateway implements ConceptGateway {
             ConceptQuery unpaged = new ConceptQuery(
                     request.query().filters(), request.query().sorts(), 0, ConceptQuery.MAX_LIMIT);
             ConceptPage unpagedResult = store.query(tenantId, request.conceptName(), unpaged);
+            parents.prefetch(tenantId, request.conceptName(), unpagedResult.items());
             long readableTotal = unpagedResult.items().stream()
-                    .filter(item -> semanticPolicy.isRowReadable(item, requestContext))
+                    .filter(item -> semanticPolicy.isRowReadable(item, requestContext, parents))
                     .count();
             total = readableTotal;
             hasMore = (long) request.query().offset() + visible.size() < readableTotal;
@@ -374,6 +401,17 @@ public final class DefaultConceptGateway implements ConceptGateway {
         String tenantId = enforceTenant(
                 request.tenantId(), effectiveContext, "CONCEPT_AGGREGATE", request.conceptName(), "*");
         enforcePermission(effectiveContext, "concept.list", request.conceptName(), "CONCEPT_AGGREGATE", "*");
+
+        // B34: an access.read that reads a referenced record cannot be pushed into SQL. Without a groupBy join the rows
+        // are read, judged one by one and aggregated here; with a join it stays refused below.
+        if (semanticPolicy.rowReadRule(request.conceptName())
+                .map(UserScopedExpressions::namesParentField)
+                .orElse(false)
+                && request.query().groupBy().stream().noneMatch(field ->
+                        com.npdev.dsl.v1.query.GroupByJoinGrammar.parse(field.field())
+                                instanceof com.npdev.dsl.v1.query.GroupByJoinGrammar.Target.Join)) {
+            return aggregateReadableRows(request, tenantId, effectiveContext);
+        }
 
         // 2026-10-07: a row scope inside AccessReadPredicate's subset is pushed down INTO the
         // aggregate's WHERE for this caller (base concept and every groupBy join hop), so totals
@@ -427,6 +465,45 @@ public final class DefaultConceptGateway implements ConceptGateway {
         audit(effectiveContext, "CONCEPT_AGGREGATE", request.conceptName(), "*", "SUCCESS", "allowed", tenantId);
         trace(requestContext, "SUCCESS", "allowed", decision);
         return result;
+    }
+
+    /**
+     * The aggregate of the rows the caller may read, each judged by the same rule a read uses. Bounded like a person's
+     * list request: past {@link ConceptQuery#MAX_CALLER_SCAN_ROWS} rows it refuses, because a total over part of the
+     * rows would be a wrong number.
+     */
+    private ConceptAggregateResult aggregateReadableRows(
+            ConceptAggregateRequest request, String tenantId, ExecutionContext context) {
+        ConceptGatewayRequestContext requestContext = requestContext(
+                ConceptGatewayOperation.LIST, request.conceptName(), "*", tenantId, Map.of(), context,
+                Optional.empty());
+        ConceptSemanticDecision decision = evaluateRuleProfiles(requestContext, ruleProfilesForRead(context));
+        ConceptGatewaySemanticPolicy.ParentRecordLookup parents = parentReads();
+        ConceptAggregateQuery query = request.query();
+        List<ConceptRecord> readable = new ArrayList<>();
+        for (int offset = 0; ; offset += ConceptQuery.MAX_LIMIT) {
+            ConceptPage page = store.query(tenantId, request.conceptName(),
+                    new ConceptQuery(query.filters(), List.of(), offset, ConceptQuery.MAX_LIMIT));
+            parents.prefetch(tenantId, request.conceptName(), page.items());
+            for (ConceptRecord item : page.items()) {
+                if (semanticPolicy.isRowReadable(item, requestContext, parents)) {
+                    readable.add(item);
+                }
+            }
+            if (!page.hasMore() || page.items().isEmpty()) {
+                break;
+            }
+            if (offset + ConceptQuery.MAX_LIMIT >= ConceptQuery.MAX_CALLER_SCAN_ROWS) {
+                throw new ConceptGatewayAccessDeniedException(
+                        "AGGREGATE_ACCESS_READ_UNSUPPORTED",
+                        "Concept " + request.conceptName() + " has too many rows to total through its access.read; "
+                                + "narrow the query");
+            }
+        }
+        audit(context, "CONCEPT_AGGREGATE", request.conceptName(), "*", "SUCCESS", "allowed", tenantId);
+        trace(requestContext, "SUCCESS", "allowed", decision);
+        return ConceptAggregateEngine.apply(readable, new ConceptAggregateQuery(
+                List.of(), query.groupBy(), query.aggregates(), query.having(), query.sorts(), query.limit()));
     }
 
     /**
@@ -592,18 +669,26 @@ public final class DefaultConceptGateway implements ConceptGateway {
             // REG-210: degraded mode has no lock to take, so compare against the version we just read.
             rowVersion = previous.get().rowVersion();
         }
-        enforceStoredRowRules(requestContext, decision.data());
-        ConceptRecord record = new ConceptRecord(request.conceptName(), request.id(), tenantId, decision.data(), rowVersion);
+        Runnable release = serializeOverlapChecks(request.conceptName(), tenantId);
         ConceptRecord saved;
         try {
-            saved = store.save(record);
+            enforceStoredRowRules(requestContext, decision.data());
+            saved = store.save(
+                    new ConceptRecord(request.conceptName(), request.id(), tenantId, decision.data(), rowVersion));
         } catch (ConceptStoreOptimisticLockException exception) {
             audit(effectiveContext, "CONCEPT_WRITE", request.conceptName(), request.id(), "CONFLICT", "optimistic_lock", tenantId);
             throw new ConceptGatewayOptimisticLockException(
                     exception.conceptName(), exception.id(), exception.tenantId(), exception.currentRecord());
+        } finally {
+            release.run();
         }
+        // B33: a database answers with the columns that were written, so a rule that reads the referenced record is
+        // shown the row as it now stands.
+        Map<String, Object> afterWrite = new LinkedHashMap<>(previous.map(ConceptRecord::data).orElse(Map.of()));
+        afterWrite.putAll(saved.data());
         ConceptSemanticDecision afterCommit = evaluateRuleProfiles(
-                requestContext.withData(saved.data()).withPreviousRecord(Optional.of(saved)),
+                requestContext.withData(saved.data()).withPreviousRecord(Optional.of(new ConceptRecord(
+                        saved.conceptName(), saved.id(), saved.tenantId(), afterWrite, saved.rowVersion()))),
                 ruleProfilesForAfterCommit(effectiveContext)
         );
         decision = decision.merge(afterCommit);
@@ -613,9 +698,25 @@ public final class DefaultConceptGateway implements ConceptGateway {
     }
 
     /**
+     * For a concept whose rule looks for overlapping rows ({@code conflicts()}): one check-and-write at a time per
+     * tenant, so two writes cannot both take the same person or room. The database holds it until commit where there is
+     * one; otherwise this process does, around the check and the write. Returns what releases it.
+     */
+    private Runnable serializeOverlapChecks(String conceptName, String tenantId) {
+        if (!semanticPolicy.writesAreSerial(conceptName) || semanticPolicy.holdWritesUntilCommit(conceptName, tenantId)) {
+            return () -> { };
+        }
+        java.util.concurrent.locks.Lock lock = overlapLocks.computeIfAbsent(
+                tenantId + "|" + conceptName.toLowerCase(java.util.Locale.ROOT),
+                key -> new java.util.concurrent.locks.ReentrantLock());
+        lock.lock();
+        return lock::unlock;
+    }
+
+    /**
      * REG-397: the rules that read other rows -- unique values and the concept's invariants -- on the row as it will be
      * stored: {@code written} laid over the stored row. A REST write was judged by them already and is judged again.
-     * A check, then a write, with no lock between them, as REST does it.
+     * A check, then a write; {@link #serializeOverlapChecks} is the only lock between them.
      */
     private void enforceStoredRowRules(ConceptGatewayRequestContext request, Map<String, Object> written) {
         Map<String, Object> write = new LinkedHashMap<>(written);
@@ -802,6 +903,11 @@ public final class DefaultConceptGateway implements ConceptGateway {
             public boolean liveValuesExist(String conceptName, List<String> fields, List<Object> values, String excludeId) {
                 return store.existsUnique(tenantId, conceptName, fields, values, excludeId);
             }
+
+            @Override
+            public Optional<ConceptRecord> liveRow(String conceptName, String id) {
+                return store.findById(tenantId, conceptName, id);
+            }
         });
         if (decision.allowed()) {
             return;
@@ -827,17 +933,33 @@ public final class DefaultConceptGateway implements ConceptGateway {
         ConceptSemanticDecision decision = evaluateRuleProfiles(requestContext, ruleProfilesForRead(effectiveContext));
 
         ConceptListSlice<ConceptRecord> slice = store.findDeletedCapped(tenantId, request.conceptName(), maxRows);
+        ConceptGatewaySemanticPolicy.ParentRecordLookup parents = parentReads();
+        parents.prefetch(tenantId, request.conceptName(), slice.records());
         List<ConceptRecord> records = slice.records().stream()
-                .filter(item -> semanticPolicy.isRowReadable(item, requestContext))
+                .filter(item -> semanticPolicy.isRowReadable(item, requestContext, parents))
                 .filter(item -> semanticPolicy.isRowDeletable(requestContext(
                         ConceptGatewayOperation.DELETE, request.conceptName(), item.id(), tenantId, item.data(),
-                        effectiveContext, Optional.of(item)), store::findById))
+                        effectiveContext, Optional.of(item)), parents))
                 .map(item -> semanticPolicy.filterVisibleFields(item, requestContext))
                 .filter(item -> matchesExact(item, request.filterField(), request.filterValue()))
                 .toList();
         audit(effectiveContext, "CONCEPT_LIST_DELETED", request.conceptName(), "*", "SUCCESS", "allowed", tenantId);
         trace(requestContext, "SUCCESS", "allowed", decision);
         return new ConceptListSlice<>(records, slice.truncated());
+    }
+
+    @Override
+    public boolean canRead(ConceptReadRequest request, ExecutionContext context) {
+        ExecutionContext effectiveContext = normalizeContext(context);
+        String tenantId = normalizeTenant(request.tenantId(), effectiveContext.tenantId());
+        if (!tenantIsolationPolicy.sameTenant(effectiveContext.tenantId(), tenantId)
+                || !isPermitted(effectiveContext, "concept.read", request.conceptName())) {
+            return false;
+        }
+        return store.findById(tenantId, request.conceptName(), request.id())
+                .filter(row -> readableByHint(
+                        row, request.conceptName(), request.id(), tenantId, effectiveContext, parentReads()))
+                .isPresent();
     }
 
     /**
@@ -857,7 +979,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
             return false;
         }
         Optional<ConceptRecord> stored = store.findById(tenantId, request.conceptName(), request.id());
-        if (stored.isEmpty() || !readableByHint(stored.get(), request.conceptName(), request.id(), tenantId, effectiveContext)) {
+        if (stored.isEmpty() || !readableByHint(stored.get(), request.conceptName(), request.id(), tenantId,
+                effectiveContext, parentReads())) {
             return false;
         }
         return rowAdmitsDelete(stored.get(), request.conceptName(), request.id(), tenantId, effectiveContext, store::findById);
@@ -878,7 +1001,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
             return false;
         }
         Optional<ConceptRecord> stored = store.findById(tenantId, request.conceptName(), request.id());
-        if (stored.isEmpty() || !readableByHint(stored.get(), request.conceptName(), request.id(), tenantId, effectiveContext)) {
+        if (stored.isEmpty() || !readableByHint(stored.get(), request.conceptName(), request.id(), tenantId,
+                effectiveContext, parentReads())) {
             return false;
         }
         return rowAdmitsUpdate(stored.get(), request.conceptName(), request.id(), tenantId, effectiveContext, store::findById);
@@ -900,16 +1024,15 @@ public final class DefaultConceptGateway implements ConceptGateway {
         Map<String, ConceptRecord> rows = mayWrite || mayDelete
                 ? store.findByIds(tenantId, conceptName, ids) : Map.of();
 
-        Map<String, Optional<ConceptRecord>> parents = new HashMap<>();
-        ConceptGatewaySemanticPolicy.ParentRecordLookup lookup = (tenant, concept, id) -> parents.computeIfAbsent(
-                tenant + '\n' + concept + '\n' + id, key -> store.findById(tenant, concept, id));
+        ConceptGatewaySemanticPolicy.ParentRecordLookup lookup = parentReads();
+        lookup.prefetch(tenantId, conceptName, rows.values());
 
         Map<String, RowRights> answers = new LinkedHashMap<>();
         for (String id : ids) {
             ConceptRecord row = rows.get(id);
             try {
                 // A missing row and a row outside the caller's read scope get the same answer.
-                boolean visible = row != null && readableByHint(row, conceptName, id, tenantId, effectiveContext);
+                boolean visible = row != null && readableByHint(row, conceptName, id, tenantId, effectiveContext, lookup);
                 answers.put(id, new RowRights(
                         visible && mayWrite && rowAdmitsUpdate(row, conceptName, id, tenantId, effectiveContext, lookup),
                         visible && mayDelete && rowAdmitsDelete(row, conceptName, id, tenantId, effectiveContext, lookup)));
@@ -921,9 +1044,68 @@ public final class DefaultConceptGateway implements ConceptGateway {
     }
 
     private boolean readableByHint(
-            ConceptRecord row, String conceptName, String id, String tenantId, ExecutionContext context) {
+            ConceptRecord row, String conceptName, String id, String tenantId, ExecutionContext context,
+            ConceptGatewaySemanticPolicy.ParentRecordLookup parents) {
         return semanticPolicy.isRowReadable(row, requestContext(
-                ConceptGatewayOperation.READ, conceptName, id, tenantId, Map.of(), context, Optional.empty()));
+                ConceptGatewayOperation.READ, conceptName, id, tenantId, Map.of(), context, Optional.empty()), parents);
+    }
+
+    private ConceptGatewaySemanticPolicy.ParentRecordLookup parentReads() {
+        return new ParentReads(null);
+    }
+
+    /**
+     * B33/B34: the tenant-scoped reads of live rows that a rule's {@code parentField(...)} needs, each row read once
+     * for one operation and a page's worth at a time. No row scope and no field masking here: a rule only learns
+     * whether it holds. A default that copies a value adds both ({@code evaluateParentDefault}).
+     */
+    private final class ParentReads implements ConceptGatewaySemanticPolicy.ParentRecordLookup {
+        private final Map<String, Optional<ConceptRecord>> seen = new HashMap<>();
+        /** Who a copied value is read as, when that is not the writer the policy names (a flow write). */
+        private final ExecutionContext copyAs;
+
+        private ParentReads(ExecutionContext copyAs) {
+            this.copyAs = copyAs;
+        }
+
+        @Override
+        public Optional<ConceptRecord> find(String tenant, String concept, String id) {
+            return seen.computeIfAbsent(key(tenant, concept, id), key -> store.findById(tenant, concept, id));
+        }
+
+        @Override
+        public ExecutionContext copyReader(ExecutionContext writer) {
+            return copyAs == null ? writer : copyAs;
+        }
+
+        @Override
+        public boolean rolePermitsRead(String concept, ExecutionContext reader) {
+            return isPermitted(reader, "concept.read", concept) && roleReadPermission.evaluate(
+                    subject(reader),
+                    new PermissionRequirement("read:" + concept.toLowerCase(Locale.ROOT), concept, concept)).allowed();
+        }
+
+        @Override
+        public void prefetch(String tenant, String concept, Collection<ConceptRecord> rows) {
+            semanticPolicy.rowRuleReferences(concept).forEach((referenceField, target) -> {
+                Set<String> wanted = new LinkedHashSet<>();
+                for (ConceptRecord row : rows) {
+                    Object id = row.data().get(referenceField);
+                    if (id != null && !String.valueOf(id).isBlank()
+                            && !seen.containsKey(key(tenant, target, String.valueOf(id)))) {
+                        wanted.add(String.valueOf(id));
+                    }
+                }
+                if (!wanted.isEmpty()) {
+                    Map<String, ConceptRecord> found = store.findByIds(tenant, target, wanted);
+                    wanted.forEach(id -> seen.put(key(tenant, target, id), Optional.ofNullable(found.get(id))));
+                }
+            });
+        }
+
+        private String key(String tenant, String concept, String id) {
+            return tenant + '\n' + concept + '\n' + id;
+        }
     }
 
     /** What {@link #saveWithinTransaction} asks first: the row rule on the stored row, under its declared field names. */
@@ -963,7 +1145,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
         decision = decision.merge(enforceSemanticDecision(request, semanticPolicy.normalizeAndValidate(request)));
         request = request.withData(decision.data());
 
-        decision = decision.merge(enforceSemanticDecision(request, semanticPolicy.applyDefaultsAndDerivedValues(request)));
+        decision = decision.merge(enforceSemanticDecision(
+                request, semanticPolicy.applyDefaultsAndDerivedValues(request, parentReads())));
         request = request.withData(decision.data());
 
         decision = decision.merge(enforceSemanticDecision(request, semanticPolicy.validateLifecycleTransition(request)));
@@ -973,6 +1156,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         decision = decision.merge(enforceSemanticDecision(request, semanticPolicy.validateFieldRules(request)));
         request = request.withData(decision.data());
 
+        enforceSemanticDecision(request, semanticPolicy.refuseUnreadableReferences(request, parentReads()));
         decision = decision.merge(evaluateRuleProfiles(request, ruleProfiles));
         return decision;
     }
@@ -981,7 +1165,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
             ConceptGatewayRequestContext request,
             List<ConceptRuleProfile> profiles
     ) {
-        ConceptSemanticDecision decision = semanticPolicy.evaluateRuleProfiles(request, profiles);
+        ConceptSemanticDecision decision = semanticPolicy.evaluateRuleProfiles(request, profiles, parentReads());
         ConceptSemanticDecision safeDecision = decision == null
                 ? ConceptSemanticDecision.allow(request.data())
                 : decision;
@@ -1223,7 +1407,9 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 ConceptGatewayOperation.SAVE, conceptName, rowId, tenantId, written, actor, previous);
         Map<String, Object> row;
         if (previous.isEmpty()) {
-            ConceptSemanticDecision defaults = semanticPolicy.applyDefaultsAndDerivedValues(context);
+            // What a default copies is read as the person the flow runs for (guardActor carries their roles).
+            ConceptSemanticDecision defaults = semanticPolicy.applyDefaultsAndDerivedValues(
+                    context, new ParentReads(guardActor));
             if (defaults.allowed()) {
                 written = new LinkedHashMap<>(defaults.data());
                 ConceptSemanticDecision initial = semanticPolicy.validateLifecycleTransition(context.withData(written));
@@ -1260,8 +1446,14 @@ public final class DefaultConceptGateway implements ConceptGateway {
         ConceptSemanticDecision transition = previous.isEmpty() ? null
                 : semanticPolicy.validateLifecycleTransition(new ConceptGatewayRequestContext(
                         ConceptGatewayOperation.SAVE, conceptName, rowId, tenantId, row, guardActor, previous));
+        if (transition == null || transition.allowed()) {
+            // B33: the same refusal the gateway's own writes give for a new reference to a record this person can't read.
+            transition = semanticPolicy.refuseUnreadableReferences(new ConceptGatewayRequestContext(
+                    ConceptGatewayOperation.SAVE, conceptName, rowId, tenantId, row, guardActor, previous),
+                    parentReads());
+        }
         return Optional.of(new FlowWritePreview(row, written, previous.isPresent(), takenUnique,
-                transition == null || transition.allowed() ? null : transition));
+                transition.allowed() ? null : transition));
     }
 
     private void judgeFlowWrite(

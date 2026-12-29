@@ -76,6 +76,18 @@ class OAuthGoogleControllerTest {
         return request;
     }
 
+    /** B38: the Host header is the sender's to write, so it never becomes the provider's redirect_uri. */
+    @Test
+    void aSpoofedHostNeverBecomesTheCallbackAddress() {
+        MockHttpServletRequest spoofed = request();
+        spoofed.setServerName("evil.example");
+
+        ResponseEntity<Void> authorize = controller.authorize("google", "login", "/", spoofed);
+
+        assertEquals(HttpStatus.FOUND, authorize.getStatusCode());
+        assertEquals("/login.html?error=oauth_public_address_unknown", authorize.getHeaders().getLocation().toString());
+    }
+
     @Test
     void authorizeRedirectsToProviderWithStateAndCallbackRoundTripsASession() throws Exception {
         provider.stub("sub-new", "new@example.com", true, "New", null);

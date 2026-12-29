@@ -40,6 +40,7 @@
   "pages.login.errInvalidMfaCode": "Esse código não é válido. Tente novamente.",
   "pages.login.errMfaChallengeExpired": "O login expirou. Comece novamente.",
   "pages.login.errOauthLoginFailed": "Não foi possível concluir o login com o provedor. Tente novamente.",
+  "pages.login.errOauthNoPublicAddress": "Este login ainda não está pronto: quem administra o aplicativo precisa definir NPDEV_PUBLIC_BASE_URL com o endereço do aplicativo.",
   "pages.login.errSignInFailed": "Falha no login ({code}).",
   "pages.login.mfaNoteRecovery": "Digite um dos seus códigos de recuperação. Cada código funciona uma vez.",
   "pages.login.recoveryCode": "Código de recuperação",

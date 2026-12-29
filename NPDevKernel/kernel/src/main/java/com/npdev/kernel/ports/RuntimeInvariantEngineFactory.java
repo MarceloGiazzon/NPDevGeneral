@@ -35,6 +35,20 @@ public interface RuntimeInvariantEngineFactory {
         return create(uniqueValueLookup, conflictLookup, invariantScopeProvider);
     }
 
+    /**
+     * B33: {@code engine} able to read the record a reference field names, for {@code parentField(...)} in an invariant.
+     * A factory that does not override this leaves such a rule uncheckable, which refuses the write.
+     */
+    default InvariantEngine withReferencedRows(InvariantEngine engine, ReferencedRowLookup rows) {
+        return engine;
+    }
+
+    /** B33: the data of one live record of the caller's tenant, or empty. */
+    @FunctionalInterface
+    interface ReferencedRowLookup {
+        java.util.Optional<java.util.Map<String, Object>> find(String conceptName, String id);
+    }
+
     @FunctionalInterface
     interface UniqueValueLookup {
         boolean exists(

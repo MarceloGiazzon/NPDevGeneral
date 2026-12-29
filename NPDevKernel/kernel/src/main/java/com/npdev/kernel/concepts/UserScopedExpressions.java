@@ -5,11 +5,18 @@ import com.npdev.dsl.v1.expr.StdlibFunctions;
 import com.npdev.dsl.v1.expr.UserReferences;
 import com.npdev.kernel.ExecutionContext;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The ONE evaluator for a model expression that may name the acting user -- {@code $user.id},
@@ -67,7 +74,32 @@ public final class UserScopedExpressions {
         if (parents == null) {
             return ALL;
         }
-        ComputedExpression.ExprFunction parentField = (args, vars) -> {
+        ComputedExpression.ExprFunction parentField = parentFieldFunction(parents);
+        return name -> "parentField".equals(name) ? parentField : ALL.lookup(name);
+    }
+
+    private static final Pattern PARENT_FIELD_CALL = Pattern.compile("\\bparentField\\s*\\(");
+
+    /** True when {@code expression} calls {@code parentField(...)}, i.e. needs to read a referenced row. */
+    public static boolean namesParentField(String expression) {
+        return expression != null && PARENT_FIELD_CALL.matcher(expression).find();
+    }
+
+    private static final Pattern PARENT_REFERENCE = Pattern.compile("\\bparentField\\s*\\(\\s*'([^']+)'");
+
+    /** The reference fields {@code expression} reads through, in the order it names them. */
+    static List<String> parentReferences(String expression) {
+        List<String> names = new ArrayList<>();
+        Matcher matcher = PARENT_REFERENCE.matcher(expression == null ? "" : expression);
+        while (matcher.find()) {
+            names.add(matcher.group(1));
+        }
+        return names;
+    }
+
+    /** The {@code parentField(referenceField, targetField)} function, for every evaluator that offers it. */
+    public static ComputedExpression.ExprFunction parentFieldFunction(ParentFields parents) {
+        return (args, vars) -> {
             if (args.size() != 2) {
                 throw new ComputedExpression.ExpressionException("parentField takes (referenceField, targetField)");
             }
@@ -78,7 +110,39 @@ public final class UserScopedExpressions {
             }
             return parents.read(vars, reference, target);
         };
-        return name -> "parentField".equals(name) ? parentField : ALL.lookup(name);
+    }
+
+    /**
+     * The one definition of what {@code parentField} reads for a row of {@code conceptName}: the row's
+     * {@code referenceField} holds the id of a record of {@code targetOf.apply(referenceField)}, and {@code rows}
+     * returns that record's data (the caller binds it to one tenant and to live rows). A field that is not a
+     * reference, an unset reference or a record that is not there throws, which every caller turns into a refusal.
+     */
+    public static ParentFields referencedFields(
+            String conceptName,
+            Function<String, Optional<String>> targetOf,
+            BiFunction<String, String, Optional<Map<String, Object>>> rows) {
+        return (row, referenceField, targetField) -> {
+            String target = targetOf.apply(referenceField)
+                    .orElseThrow(() -> new ComputedExpression.ExpressionException(
+                            referenceField + " is not a reference field of " + conceptName));
+            Object id = row.get(referenceField);
+            if (id == null || String.valueOf(id).isBlank()) {
+                throw new ComputedExpression.ExpressionException(referenceField + " is not set");
+            }
+            Map<String, Object> parent = rows.apply(target, String.valueOf(id))
+                    .orElseThrow(() -> new ComputedExpression.ExpressionException(
+                            "the record named by " + referenceField + " is not there"));
+            if (parent.containsKey(targetField)) {
+                return parent.get(targetField);
+            }
+            for (Map.Entry<String, Object> entry : parent.entrySet()) {
+                if (entry.getKey().equalsIgnoreCase(targetField)) {
+                    return entry.getValue();
+                }
+            }
+            return null;
+        };
     }
 
     /** True when {@code expression} names the acting user, i.e. needs this evaluator's scope. */
@@ -87,9 +151,9 @@ public final class UserScopedExpressions {
     }
 
     /**
-     * SEC-16: backs {@code parentField('<referenceField>', '<targetField>')} in an {@code access.write} rule --
-     * the value of {@code targetField} on the row that {@code referenceField} of the row under evaluation
-     * points at. Throws {@link ComputedExpression.ExpressionException} when there is no such parent, which
+     * SEC-16: backs {@code parentField('<referenceField>', '<targetField>')} in access rules, concept invariants and
+     * default expressions -- the value of {@code targetField} on the row that {@code referenceField} of the row under
+     * evaluation points at. Throws {@link ComputedExpression.ExpressionException} when there is no such parent, which
      * {@link #evaluate} turns into a denial (fail closed).
      */
     @FunctionalInterface

@@ -60,7 +60,7 @@ class CrudReferenceLookupSupportTenantScopeTest {
         dataSource = h2;
         execute("CREATE TABLE categories (id UUID PRIMARY KEY, code VARCHAR(64), tenant_id VARCHAR(64) NOT NULL)");
         execute("CREATE TABLE bookings (id UUID PRIMARY KEY, room_id UUID, starts_at TIMESTAMP WITH TIME ZONE, "
-                + "duration_minutes INT, tenant_id VARCHAR(64) NOT NULL)");
+                + "duration_minutes INT, tenant_id VARCHAR(64) NOT NULL, room_code VARCHAR(64))");
 
         EntityManager entityManager = jdbcEntityManager(dataSource);
         GeneratedCrudRuntimeSupport support = new GeneratedCrudRuntimeSupport(
@@ -86,12 +86,24 @@ class CrudReferenceLookupSupportTenantScopeTest {
     @Test
     void anotherTenantsBookingDoesNotBlockTheSlot() throws SQLException {
         execute("INSERT INTO bookings VALUES ('" + UUID.randomUUID() + "', '" + ROOM + "', TIMESTAMP WITH TIME ZONE '"
-                + "2026-10-23 10:15:00+00', 30, 'tenant-b')");
+                + "2026-10-23 10:15:00+00', 30, 'tenant-b', NULL)");
         assertFalse(conflicts());
 
         execute("INSERT INTO bookings VALUES ('" + UUID.randomUUID() + "', '" + ROOM + "', TIMESTAMP WITH TIME ZONE '"
-                + "2026-10-23 10:15:00+00', 30, 'tenant-a')");
+                + "2026-10-23 10:15:00+00', 30, 'tenant-a', NULL)");
         assertTrue(conflicts());
+    }
+
+    /** B35: a room code is a resource too, and its capitals do not make it another room. */
+    @Test
+    void theSqlSearchComparesATextResourceIgnoringCase() throws SQLException {
+        execute("INSERT INTO bookings (id, starts_at, duration_minutes, tenant_id, room_code) VALUES ('"
+                + UUID.randomUUID() + "', TIMESTAMP WITH TIME ZONE '2026-10-23 10:15:00+00', 30, 'tenant-a', 'Lab-A')");
+
+        assertTrue(lookups.resourceHasConflict(
+                "Booking", "roomCode", "LAB-a", "startsAt", SLOT, "durationMinutes", 60, null, Map.of()));
+        assertFalse(lookups.resourceHasConflict(
+                "Booking", "roomCode", "Lab-B", "startsAt", SLOT, "durationMinutes", 60, null, Map.of()));
     }
 
     @Test
@@ -135,7 +147,8 @@ class CrudReferenceLookupSupportTenantScopeTest {
                 new CompiledField("id", "uuid", "java.util.UUID", true, true, false),
                 new CompiledField("roomId", "uuid", "java.util.UUID", false, false, false),
                 new CompiledField("startsAt", "datetime", "java.time.OffsetDateTime", false, false, false),
-                new CompiledField("durationMinutes", "integer", "Integer", false, false, false)));
+                new CompiledField("durationMinutes", "integer", "Integer", false, false, false),
+                new CompiledField("roomCode", "string", "String", false, false, false)));
         Map<String, CompiledConcept> concepts = new LinkedHashMap<>();
         concepts.put(category.getName(), category);
         concepts.put(booking.getName(), booking);

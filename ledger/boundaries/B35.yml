@@ -1,10 +1,12 @@
 id: B35
-title: "conflicts() checks one resource per rule -- no double-booking check across several resources (REG-317)"
+title: "~~conflicts() checks one resource per rule~~ LIFTED: conflicts([a, b], ...) checks several resource fields against each other (REG-317)"
 codeLinked: false
 codeLinkedNote: >-
-  2026-10-30 (REG-317, owner decision: build parent-scope only, record the rest). POSTURAL -- a real
-  limit with nothing to hit: no input reaches a diagnostic, the capability is simply absent.
+  2026-12-28 LIFTED (owner asked for B35 support). !conflicts([nurseId, pharmacistId], startsAt, minutes, id).
+  Writes to a concept with a conflict rule are serialized per tenant (the single-field form had no lock
+  before).
 
-  conflicts(resourceField, startsAtField, durationField[, excludeIdField]) is one scheduling constraint on one resource field. Staff double-booking across slots (a visit needs a nurse AND a room AND a pharmacist) is several resources with different roles; folding them into one operator would need a set-valued resource argument the constraint index does not model.
-ref: "docs/ACCEPTED_BOUNDARIES.md#B35 -- ledger/items/REG-317.yml"
-classification: POSTURAL
+  Still true: a flow's own concept writes outside a REST create or update are checked but not locked. One
+  row may name the same resource twice. Renaming a field does not rewrite the rule. Proven on H2 only.
+ref: "docs/ACCEPTED_BOUNDARIES.md#B35"
+classification: LIFTED

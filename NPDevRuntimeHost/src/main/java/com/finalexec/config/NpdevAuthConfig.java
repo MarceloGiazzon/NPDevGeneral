@@ -226,8 +226,9 @@ public class NpdevAuthConfig {
         return new JwtBearerAuthFilter(objectMapper, resourceLoader, issuer, audience, publicKeyPath, request -> {
             OAuthServerController.Settings settings = oauthSettings.getIfAvailable();
             PublicBaseUrl base = publicBaseUrl.getIfAvailable();
-            return settings != null && base != null && settings.enabled()
-                    ? PublicBaseUrl.resourceMetadataUrl(base.of(request)) : null;
+            // B38: no trusted address = a plain 401; the request's own Host header is never published.
+            String address = settings != null && base != null && settings.enabled() ? base.of(request) : null;
+            return address == null ? null : PublicBaseUrl.resourceMetadataUrl(address);
         });
     }
 

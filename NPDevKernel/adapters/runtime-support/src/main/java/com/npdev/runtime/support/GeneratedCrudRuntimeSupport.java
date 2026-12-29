@@ -312,6 +312,31 @@ public final class GeneratedCrudRuntimeSupport {
         return this;
     }
 
+    /** B33: the tenant-scoped read of live rows that {@code parentField} needs; null = such a rule refuses. */
+    private com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy.ParentRecordLookup referencedRows;
+
+    public GeneratedCrudRuntimeSupport withReferencedRows(
+            com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy.ParentRecordLookup referencedRows) {
+        this.referencedRows = referencedRows;
+        return this;
+    }
+
+    /**
+     * B35: every live row of a tenant, for a rule that judges other rows (conflicts(), scope.exists) when rows live in
+     * the store and not in SQL. The gateway's list applies the caller's access.read, so a hidden booking could be
+     * booked twice. Null (no host wired it) = the gateway list.
+     */
+    private com.npdev.kernel.ports.ConceptStore ruleRows;
+
+    public GeneratedCrudRuntimeSupport withRuleRows(com.npdev.kernel.ports.ConceptStore ruleRows) {
+        this.ruleRows = ruleRows;
+        return this;
+    }
+
+    com.npdev.kernel.ports.ConceptStore ruleRows() {
+        return ruleRows;
+    }
+
     public GeneratedCrudRuntimeSupport withConceptGateway(ConceptGateway conceptGateway) {
         this.conceptGateway = conceptGateway;
         referenceLookupSupport.setConceptGateway(conceptGateway);
@@ -1502,6 +1527,13 @@ public final class GeneratedCrudRuntimeSupport {
         }
         lifecycleSupport.validateLifecycleTransitions(entityName, entity, normalizedPayload, violations);
 
+        // A conflicts() rule reads other rows: held by the database until the request's transaction ends, so this check
+        // and every write of the request (a create flow's too) are one step against another request's.
+        if (fieldDefaults != null && fieldDefaults.writesAreSerial(entity.getName())) {
+            fieldDefaults.holdWritesUntilCommit(entity.getName(),
+                    normalizeTenantForBondCheck(resolveCurrentCrudContext().tenantId()));
+        }
+
         InvariantEngine engine = runtimeInvariantEngineFactory.create(
                 (requestedEntity, fieldName, value, rawPayload) -> uniqueValueLookup != null
                         && uniqueValueLookup.exists(
@@ -1557,6 +1589,11 @@ public final class GeneratedCrudRuntimeSupport {
                         toPayloadMap(rawPayload, normalizedPayload)
                 )
         );
+        if (referencedRows != null) {
+            String tenant = normalizeTenantForBondCheck(resolveCurrentCrudContext().tenantId());
+            engine = runtimeInvariantEngineFactory.withReferencedRows(engine, (conceptName, id) ->
+                    referencedRows.find(tenant, conceptName, id).map(com.npdev.kernel.concepts.ConceptRecord::data));
+        }
         List<String> refs = entity.getInvariants().stream()
                 .filter(invariant -> invariant != null && invariant.getRef() != null && !invariant.getRef().isBlank())
                 .map(invariant -> invariant.getRef().trim())
@@ -2612,6 +2649,33 @@ public final class GeneratedCrudRuntimeSupport {
         return !"string".equals(type) && !"text".equals(type) && lifecycleInitialState(entity, field.getName()) == null;
     }
 
+    /** B33: a {@code parentField} default, read in the caller's tenant and only from a record they may read. */
+    private Object parentDefault(CompiledConcept entity, String expression, Map<String, Object> values) {
+        if (fieldDefaults == null || referencedRows == null) {
+            return null;
+        }
+        return fieldDefaults.evaluateParentDefault(
+                entity.getName(), expression, values,
+                normalizeTenantForBondCheck(resolveCurrentCrudContext().tenantId()),
+                resolveCurrentExecutionContext(), copyableRows(referencedRows));
+    }
+
+    /** The rows a default may copy from: only of a concept this caller's roles let them read, as GET decides it. */
+    private com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy.ParentRecordLookup copyableRows(
+            com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy.ParentRecordLookup rows) {
+        return new com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy.ParentRecordLookup() {
+            @Override
+            public Optional<com.npdev.kernel.concepts.ConceptRecord> find(String tenantId, String concept, String id) {
+                return rows.find(tenantId, concept, id);
+            }
+
+            @Override
+            public boolean rolePermitsRead(String concept, ExecutionContext reader) {
+                return isCrudPermitted(concept, "READ", reader);
+            }
+        };
+    }
+
     /** The row's own tenantId when the payload carries one, else the caller's (sequence scope: tenant). */
     private String tenantForDefaults(Map<String, Object> values) {
         Object rowTenant = readMapValue(values, "tenantId");
@@ -2692,8 +2756,12 @@ public final class GeneratedCrudRuntimeSupport {
                     if (sequenceDefault && !allocateSequences) {
                         continue;
                     }
-                    boolean userDefault = UserScopedExpressions.referencesUser(schema.getDefaultExpression());
-                    Object evaluated = userDefault
+                    boolean referenced = UserScopedExpressions.namesParentField(schema.getDefaultExpression());
+                    boolean userDefault = !referenced
+                            && UserScopedExpressions.referencesUser(schema.getDefaultExpression());
+                    Object evaluated = referenced
+                            ? parentDefault(entity, schema.getDefaultExpression(), values)
+                            : userDefault
                             ? com.npdev.kernel.concepts.ValueExpressionEvaluator.evaluate(
                                     schema.getDefaultExpression(), values, resolveCurrentExecutionContext())
                             // REG-284: with no semantic policy wired this used to be null, so a now()/uuid()/
@@ -2701,7 +2769,7 @@ public final class GeneratedCrudRuntimeSupport {
                             : fieldDefaults == null
                                     ? com.npdev.kernel.concepts.ValueExpressionEvaluator.evaluate(schema.getDefaultExpression(), values)
                                     : fieldDefaults.evaluateFieldDefault(schema.getDefaultExpression(), values, tenantForDefaults(values));
-                    if (evaluated == null && !userDefault) {
+                    if (evaluated == null && !userDefault && !referenced) {
                         evaluated = evaluateSchemaExpression(schema.getDefaultExpression(), values);
                     }
                     if (evaluated != null) {

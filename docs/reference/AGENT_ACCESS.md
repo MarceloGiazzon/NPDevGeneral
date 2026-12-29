@@ -216,9 +216,25 @@ renew its access, so it stops working when the current access token runs out (at
 other devices" on the Security page), changing or resetting their password, or deactivating them cuts Claude
 off for that user at once; they connect again by pressing **Allow**.
 
-Set `NPDEV_PUBLIC_BASE_URL=https://<your-app>` on any app that is reachable from the internet, and
-always behind a proxy. The discovery documents carry that address; without it the app builds the
-address from the `Host` header of the request.
+**The app's public address.** The discovery documents, the sign-in pages, social sign-in callbacks and the Connect
+page need it. The app takes it, in this order:
+
+1. `NPDEV_PUBLIC_BASE_URL` (for example `https://app.example.com`), when it is a valid `http(s)` URL.
+2. The variable the hosting provider sets by itself: `RENDER_EXTERNAL_URL` (Render), `RAILWAY_PUBLIC_DOMAIN`
+   (Railway), `FLY_APP_NAME` (Fly.io, `<name>.fly.dev`), `KOYEB_PUBLIC_DOMAIN` (Koyeb), `WEBSITE_HOSTNAME` (Azure
+   App Service), `CONTAINER_APP_NAME` + `CONTAINER_APP_ENV_DNS_SUFFIX` (Azure Container Apps).
+3. The request's own address, only when it is a loopback one (`localhost`, `127.x.x.x`, `[::1]`).
+4. Otherwise there is none: the discovery documents, `/oauth/register` and `/oauth/authorize` answer 503 naming
+   `NPDEV_PUBLIC_BASE_URL`, social sign-in says the same, and the `401` of `/api/mcp` carries no challenge. API keys,
+   password sign-in and bearer tokens keep working. The `Host` header of a request is never published.
+
+A web page may call `/api/mcp` (the request carries an `Origin` header) only from that address or from a loopback
+one; anything else gets 403. MCP clients that are not browser pages send no `Origin` and are not affected.
+
+Set `NPDEV_PUBLIC_BASE_URL` for a custom domain (a provider variable names the provider's own domain), for a tunnel
+(`cloudflared`, `ngrok`: its address, then restart the app), for a server reached by an IP or a network name, and
+behind your own reverse proxy. The generated `docker-compose.yml` already uses `https://NPDEV_PUBLIC_HOST` when only
+that is set.
 
 What the app serves when OAuth is on (every route answers 404 when it is off):
 

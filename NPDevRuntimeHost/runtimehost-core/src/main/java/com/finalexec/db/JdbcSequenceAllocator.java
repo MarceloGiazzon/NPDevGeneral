@@ -60,6 +60,7 @@ import java.util.Objects;
 public final class JdbcSequenceAllocator implements SequenceAllocator {
     private final DataSource dataSource;
     private final SqlDialect dialect;
+    private final java.util.Set<String> seeded = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public JdbcSequenceAllocator(DataSource dataSource) {
         this(dataSource, SqlDialects.active());
@@ -69,6 +70,40 @@ public final class JdbcSequenceAllocator implements SequenceAllocator {
     public JdbcSequenceAllocator(DataSource dataSource, SqlDialect dialect) {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
         this.dialect = Objects.requireNonNull(dialect, "dialect");
+    }
+
+    /**
+     * The row lock an {@code UPDATE} takes on the ambient connection, held by the database until that transaction
+     * ends. The row is seeded once per process on its own connection, never again while a transaction may be holding
+     * it: a second connection asking about a row this transaction locked would wait on itself.
+     */
+    @Override
+    public boolean holdUntilCommit(String scopeKey) {
+        Objects.requireNonNull(scopeKey, "scopeKey");
+        if (!seeded.contains(scopeKey)) {
+            ensureRowExists(scopeKey);
+            seeded.add(scopeKey);
+        }
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        try {
+            if (connection.getAutoCommit()) {
+                return false;
+            }
+            try (PreparedStatement update = connection.prepareStatement(
+                    "UPDATE npdev_sequence_counter SET current_value = current_value + 1 WHERE scope_key = ?")) {
+                update.setString(1, scopeKey);
+                if (update.executeUpdate() == 1) {
+                    return true;
+                }
+            }
+            seeded.remove(scopeKey);
+            throw new IllegalStateException("Lock row vanished for scope " + scopeKey + "; send the request again");
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Failed holding scope " + scopeKey
+                    + " (another write of the same records may be taking too long)", failure);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
     }
 
     @Override

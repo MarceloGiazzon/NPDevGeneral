@@ -50,7 +50,7 @@ the row being saved, and runs for seeds, imports and flows too; say *who* with a
 | `collection.uniqueBy(keyField)` | no two items share the same `keyField` value; `keyField` is a bare per-item field name, not a value lookup |
 | `collection.all(x => predicate)` | every item satisfies `predicate` (vacuously true for an empty/missing collection) |
 | `collection.exists(x => predicate)` | at least one item satisfies `predicate` (requires a non-empty collection) |
-| `conflicts(resourceField, startsAtField, durationField[, excludeIdField])` (alias: `overlapsProvider`) | true if a scheduling conflict exists — almost always used negated: `!conflicts(...)`. Arguments are **field names of the row being saved**, not values: `resourceField` is the field naming the thing being booked (a provider, a room), `startsAtField` its start (an ISO date-time), `durationField` its length in **whole minutes** (a number), and the optional `excludeIdField` the row's own id so an update does not conflict with itself. |
+| `conflicts(resourceField, startsAtField, durationField[, excludeIdField])` (alias: `overlapsProvider`) | true if a scheduling conflict exists — almost always used negated: `!conflicts(...)`. Arguments are **field names of the row being saved**, not values (no quotes): `resourceField` is the field naming the thing being booked (a provider, a room), `startsAtField` its start (an ISO date-time), `durationField` its length in **whole minutes** (a number), and the optional `excludeIdField` the row's own id so an update does not conflict with itself. `resourceField` may be a list, `[nurseId, pharmacistId]`: the value of any of them may not be in any of them on an overlapping row (one person is never booked twice, whichever column names them). An empty value is not a resource. Writes to a concept with this rule are done one at a time per tenant, so two concurrent writes cannot both pass. |
 | `scope.exists("ConceptName", "fieldPath", valueOrPath)` | true if a matching record exists elsewhere in the tenant's data |
 
 **Value functions — the standard library** (default/derived expressions, invariants, guards, access rules, and
@@ -104,12 +104,35 @@ is "can't tell", never an error:
 In a **pushable** context (lowered to SQL: `access.read`, `queries[].where`) only `sql: true` stdlib functions and no
 lambdas are allowed; wiring those contexts to the checker lands with P3-T4.
 
-### Parent lookup: `parentField('refField', 'targetField')` (SEC-16)
+### Referenced record: `parentField('refField', 'targetField')` (SEC-16)
 
-Available **only in a concept's `access.write` rule**: the value of `targetField` on the row that the
-reference field `refField` of this row points at, e.g. `parentField('shelfLayoutId', 'keeperEmail') == $user.id`.
-No such parent (unset reference, or no such row in the tenant) denies the write. Refused in `access.read` and in
-field-level rules; see [Row-level authorization](reference/ROW_LEVEL_AUTHORIZATION.md).
+The value of `targetField` on the record that the reference field `refField` of this row points at. Available in a
+concept's `access.read`, `access.write`, `access.delete`, in `"expr"` invariants and in a `defaultExpression`:
+
+```
+parentField('assigneeId', 'jobRole') == 'nurse'                                   // invariant
+parentField('visitTypeId', 'needsPharmacist') == false || pharmacistId != null    // invariant
+parentField('orderId', 'ownerUsername') == $user.id                               // access.read
+```
+
+- **Fails closed.** An unset reference, a missing or deleted record, or another tenant's record refuses the rule. Where
+  the reference is optional and the rule should not apply without it, say so: `assigneeId == null || parentField(...)`.
+- **One hop**, on a single-valued reference that stores the target's id. No chains.
+- **An invariant is checked when this row is written.** A later change to the referenced record does not re-check the
+  rows that point at it, and a delete is never refused by such a rule.
+- **A new reference to a hidden record is refused.** Setting a new reference to a record the writer's `access.read`
+  hides is refused with the same words as a reference to nothing. A reference declared `linkWithoutRead` is not refused
+  that way: the model lets the writer point at it, and the rule still judges that record.
+- **The rule's answer is visible to the writer** (accepted limit, B33). Accept or refuse tells one fact about the
+  referenced record, even to a writer who may not read it (no role read, `linkWithoutRead`, or an update that keeps the
+  reference), so a hidden number can be found by repeated writes. Do not compare a secret (a salary, a balance) in a
+  rule such a writer can trigger.
+- **A default hands the value over**, so it copies only what the writer may read: their role on the target concept, the
+  target's `access.read` and the field's own `access.read`. Otherwise the field stays empty. Seed writes are exempt; a
+  `runAs` system write needs no role.
+- **Not** in a `derivedExpression`, a field-level rule, a lifecycle guard or an aggregate invariant.
+
+See [Row-level authorization](reference/ROW_LEVEL_AUTHORIZATION.md) for what a read rule covers.
 
 ### Date functions (REG-313)
 

@@ -137,6 +137,14 @@ sections:
       may name that state or none. `ADMIN`, seeds, imports, flows and procedures may create in any declared state.
     - **Child rows frozen after submission:** on the child concept
       `"access":{"write":"parentField('request','status') == 'Draft'"}` (add, change and delete are refused).
+    - **Read the referenced record** with `parentField('<reference field>','<field of its target>')` (one hop):
+      only a nurse may be assigned `"expr":"assigneeId == null || parentField('assigneeId','jobRole') == 'nurse'"`;
+      a visit type needing a pharmacist
+      `"expr":"parentField('visitTypeId','needsPharmacist') == false || pharmacistId != null"`; see only the items of
+      your own orders `"access":{"read":"parentField('orderId','ownerUsername') == $user.id"}`. Also a
+      `defaultExpression` (copies the value at create, only if the writer may read that record); never a `derivedExpression`, guard or field rule. A missing
+      record refuses, so allow an optional reference with `ref == null ||`. Invariants run when this row is written,
+      not when the referenced record changes.
     - **At most one OPEN row** (a tool already out; a cancelled booking frees its slot): there is no conditional
       `unique`, so add a key that is equal on open rows only:
       `{"name":"openKey","type":"string","derivedExpression":"coalesce(closedAt, 'open')"}` with
@@ -144,6 +152,12 @@ sections:
     - **An invariant sees only the row being saved:** no `$user` (say who with a `guard` or `access.write`), no
       `count()` (count or total child rows in `rollups[]` and write the rule on that field: a child that would
       break it is refused). The validator refuses an unknown function or field in a rule.
+    - **No double booking** (the one rule that also reads other rows):
+      `"expr":"!conflicts(roomId, startsAt, minutes, id)"` refuses a row whose room is taken at that time. A list
+      covers several columns holding the same kind of thing: `!conflicts([nurseId, pharmacistId], startsAt, minutes,
+      id)` = one person is never in two overlapping rows, in either column. Field names, unquoted; the start is a
+      datetime, the duration whole minutes, the last one the row's own id; an empty column is skipped. Different
+      kinds (a person and a room): one invariant each.
     - **To try a role** on a local app: `secrets/api-key.env` holds
       `NPDEV_AUTH_API_KEYS=k1=dev:ana:Manager;k2=dev:bob:Employee` (key=tenant:user:ROLE); restart, send `X-Api-Key`.
       An app with accounts (`auth.mode` `jwt`, the starters) has no key: invite a person with that role on its Users screen.

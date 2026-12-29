@@ -26,6 +26,7 @@
   "common.server.notUuid": "{entity}: o campo '{field}' deve ser um UUID",
   "common.server.checksum": "{entity}: o campo '{field}' tem dígitos verificadores incorretos (regra {checksum})",
   "common.server.rule": "Uma regra não permite estes valores.",
+  "common.server.ruleReserved": "Já existe uma reserva neste horário. Confira: {fields}.",
   "common.server.ruleFields": "Uma regra não permite estes valores. Verifique: {fields}.",
   "common.server.ruleChange": "Uma regra não permite a mudança de {from} para {to}.",
   "common.server.ruleChangeFields": "Uma regra não permite a mudança de {from} para {to}. Verifique: {fields}.",

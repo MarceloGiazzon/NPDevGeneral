@@ -32,11 +32,19 @@ public final class ValueBehaviorFunctions {
      * Throws {@link ComputedExpression.ExpressionException} if the expression does not parse.
      */
     public static String firstUnavailable(String expression, boolean defaultExpression) {
+        return firstUnavailable(expression, defaultExpression, Set.of());
+    }
+
+    /** As above, for a position that also offers functions of its own (a field default has {@code parentField}). */
+    public static String firstUnavailable(String expression, boolean defaultExpression, Set<String> alsoOffered) {
         String trimmed = expression == null ? "" : expression.trim();
         if (defaultExpression && WHOLE_DEFAULT_FORM.matcher(trimmed).matches()) {
             return null;
         }
         for (String function : ComputedExpression.functionCalls(trimmed)) {
+            if (alsoOffered.contains(function)) {
+                continue;
+            }
             if (!NAMES.contains(function)) {
                 return function;
             }

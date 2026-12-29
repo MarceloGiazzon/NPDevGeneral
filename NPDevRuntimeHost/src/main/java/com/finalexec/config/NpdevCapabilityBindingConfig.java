@@ -156,6 +156,7 @@ public class NpdevCapabilityBindingConfig {
             AuditLogStore auditLogStore,
             ObjectProvider<org.springframework.transaction.PlatformTransactionManager> transactionManager,
             InvariantEngine invariantEngine,
+            PermissionEvaluator rolePermissions,
             @Value("${npdev.auth.mode:apikey}") String authMode
     ) {
         // B18 (Move 9 A2, docs/ACCEPTED_BOUNDARIES.md): a real transaction manager (present against
@@ -185,7 +186,8 @@ public class NpdevCapabilityBindingConfig {
                 new InMemoryConceptGatewayTraceSink(),
                 transactionRunner
         // REG-397: a gateway save refuses what the concept's invariants refuse on REST, the store-reading ones too.
-        ).withInvariantEngine(invariantEngine);
+        // B33: the routes check roles; the gateway asks only before a default copies another concept's value.
+        ).withInvariantEngine(invariantEngine).withRoleReadPermission(rolePermissions);
         // Secrets (system concepts) are never on the record surface; REG-389: with sign-in on, identity rows
         // are changed where the identity rules live, not here.
         return new com.finalexec.auth.IdentityRowGuardConceptGateway(
@@ -280,6 +282,13 @@ public class NpdevCapabilityBindingConfig {
                         (requestedEntity, fieldNames, values, rawPayload) -> compoundUniqueValueLookup != null
                                 && compoundUniqueValueLookup.exists(requestedEntity, fieldNames, values, rawPayload)
                 );
+            }
+
+            // B33: without this override the port's default returns the engine unchanged, and every parentField
+            // invariant on the REST path is uncheckable (refused).
+            @Override
+            public InvariantEngine withReferencedRows(InvariantEngine engine, ReferencedRowLookup rows) {
+                return engine instanceof CelInvariantEngine cel ? cel.withReferencedRows(rows) : engine;
             }
         };
     }
@@ -752,6 +761,7 @@ public class NpdevCapabilityBindingConfig {
             IdempotencyStore idempotencyStore,
             ConceptGateway conceptGateway,
             LiveConceptGatewaySemanticPolicy conceptGatewaySemanticPolicy,
+            ConceptStore conceptStore,
             // The same property that selects the in-memory ConceptStore (NpdevRuntimeModeConfig) and defaults the
             // same way. An EntityManager can exist while every business row lives in that store -- the step0/trial
             // sandbox boots JPA over an empty H2 for an InMemory-engine model -- so "no EntityManager" alone cannot
@@ -771,6 +781,8 @@ public class NpdevCapabilityBindingConfig {
                 permissionEvaluator,
                 idempotencyStore
         ).withConceptGateway(conceptGateway).withFieldDefaults(conceptGatewaySemanticPolicy)
+                .withReferencedRows(conceptStore::findById)
+                .withRuleRows(conceptStore)
                 .withInMemoryStorage(storageMode != null && "in-memory".equalsIgnoreCase(storageMode.trim()));
         return support;
     }

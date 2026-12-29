@@ -88,7 +88,7 @@ public class OAuthServerController {
     }
 
     public interface BaseUrl {
-        /** {@code NPDEV_PUBLIC_BASE_URL} or scheme://host[:port] of the request. */
+        /** The address to publish ({@link PublicBaseUrl}), or null when the app has none it can trust (B38). */
         String of(HttpServletRequest request);
     }
 
@@ -128,6 +128,9 @@ public class OAuthServerController {
         }
         if (!allow("register:" + ClientAddress.of(request), REGISTRATIONS_PER_IP_PER_MINUTE)) {
             return oauthError(HttpStatus.TOO_MANY_REQUESTS, "slow_down", "too many registrations");
+        }
+        if (baseUrl.of(request) == null) {
+            return oauthError(HttpStatus.SERVICE_UNAVAILABLE, "temporarily_unavailable", PublicBaseUrl.UNKNOWN_MESSAGE);
         }
         Object method = body.get("token_endpoint_auth_method");
         if (method != null && !"none".equals(method)) {
@@ -197,6 +200,10 @@ public class OAuthServerController {
         if (!settings.enabled()) {
             return ResponseEntity.notFound().build();
         }
+        String base = baseUrl.of(request);
+        if (base == null) {
+            return noAddressPage(request);
+        }
         String clientId = q.get("client_id");
         String redirectUri = q.get("redirect_uri");
         Optional<OAuthStore.OAuthClient> client = clientId == null || clientId.length() > 191
@@ -207,7 +214,6 @@ public class OAuthServerController {
             return errorPage(request);
         }
         String state = q.get("state");
-        String base = baseUrl.of(request);
         // Step 2: errors go back to the client.
         if (!"code".equals(q.get("response_type"))) {
             return redirect(withParams(redirectUri, Map.of("error", "unsupported_response_type"), state));
@@ -218,7 +224,8 @@ public class OAuthServerController {
         }
         String resource = q.get("resource");
         if (resource != null && !resource.equals(base + "/api/mcp")) {
-            return redirect(withParams(redirectUri, Map.of("error", "invalid_target"), state));
+            return redirect(withParams(redirectUri, Map.of("error", "invalid_target",
+                    "error_description", wrongResource(base)), state));
         }
         // Step 3: park and send the browser to the generated consent page. A relative Location keeps
         // the browser on the host it is already on (no dependence on the Host header or a proxy).
@@ -286,8 +293,12 @@ public class OAuthServerController {
             return oauthError(HttpStatus.BAD_REQUEST, "invalid_grant", "code does not match");
         }
         String resource = form.getFirst("resource");
-        if (resource != null && !resource.equals(baseUrl.of(request) + "/api/mcp")) {
-            return oauthError(HttpStatus.BAD_REQUEST, "invalid_target", null);
+        if (resource != null) {
+            String base = baseUrl.of(request);
+            if (base == null || !resource.equals(base + "/api/mcp")) {
+                return oauthError(HttpStatus.BAD_REQUEST, "invalid_target",
+                        base == null ? PublicBaseUrl.UNKNOWN_MESSAGE : wrongResource(base));
+            }
         }
         Instant now = ephemeral.now();
         Optional<String> access = minter.mint(code.tenantId(), code.username(), code.tokenVersion(),
@@ -407,17 +418,35 @@ public class OAuthServerController {
         return ResponseEntity.status(HttpStatus.FOUND).cacheControl(CacheControl.noStore()).location(URI.create(location)).build();
     }
 
-    /** Static text only (never echo a request parameter into HTML); English or Portuguese by Accept-Language. */
+    private static String wrongResource(String base) {
+        return "resource is not " + base + "/api/mcp, this app's address (" + PublicBaseUrl.VARIABLE + " sets it)";
+    }
+
     private static ResponseEntity<String> errorPage(HttpServletRequest request) {
+        return page(request, HttpStatus.BAD_REQUEST,
+                "This connection request is not valid (unknown client or redirect address).",
+                "Este pedido de conex&atilde;o n&atilde;o &eacute; v&aacute;lido (cliente ou endere&ccedil;o de retorno desconhecido).");
+    }
+
+    /** B38: no address to publish, so no connection can be set up; says which variable fixes it. */
+    private static ResponseEntity<String> noAddressPage(HttpServletRequest request) {
+        return page(request, HttpStatus.SERVICE_UNAVAILABLE,
+                "This app does not know its public address. Whoever runs it has to set NPDEV_PUBLIC_BASE_URL "
+                        + "(for example https://app.example.com) and restart it.",
+                "Este aplicativo n&atilde;o sabe o pr&oacute;prio endere&ccedil;o p&uacute;blico. Quem o administra "
+                        + "precisa definir NPDEV_PUBLIC_BASE_URL (por exemplo https://app.example.com) e reinici&aacute;-lo.");
+    }
+
+    /** Static text only (never echo a request parameter into HTML); English or Portuguese by Accept-Language. */
+    private static ResponseEntity<String> page(HttpServletRequest request, HttpStatus status, String english,
+                                               String inPortuguese) {
         String language = request.getHeader(HttpHeaders.ACCEPT_LANGUAGE);
         boolean portuguese = language != null && language.trim().toLowerCase(Locale.ROOT).startsWith("pt");
         String title = portuguese ? "Erro de conex&atilde;o" : "Connection error";
-        String message = portuguese
-                ? "Este pedido de conex&atilde;o n&atilde;o &eacute; v&aacute;lido (cliente ou endere&ccedil;o de retorno desconhecido)."
-                : "This connection request is not valid (unknown client or redirect address).";
         String html = "<!DOCTYPE html><html lang=\"" + (portuguese ? "pt" : "en") + "\"><head><meta charset=\"utf-8\">"
-                + "<title>" + title + "</title></head><body><h1>" + title + "</h1><p>" + message + "</p></body></html>";
-        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_HTML).body(html);
+                + "<title>" + title + "</title></head><body><h1>" + title + "</h1><p>"
+                + (portuguese ? inPortuguese : english) + "</p></body></html>";
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_HTML).body(html);
     }
 
     private static ResponseEntity<Map<String, Object>> oauthError(HttpStatus status, String error, String description) {

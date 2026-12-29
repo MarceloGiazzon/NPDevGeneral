@@ -168,6 +168,36 @@ class AggregateQueryValidationTest {
             """.formatted(warehouseAccessJson == null ? "" : ", \"access\": " + warehouseAccessJson, queryJson);
     }
 
+    /** B34: a rule reading a referenced record is judged row by row, so only a join keeps it refused. */
+    @Test
+    void anAccessReadThatReadsAReferencedRecordMayBeTotalledWithoutAJoin() throws Exception {
+        String model = """
+            {
+              "dslVersion": "3.0.0", "namespace": "wms.aggregate.parent", "version": "1.0",
+              "concepts": [
+                { "name": "Warehouse", "fields": [
+                  { "name": "id", "type": "uuid", "id": true, "required": true },
+                  { "name": "region", "type": "string" },
+                  { "name": "owner", "type": "string" } ] },
+                { "name": "ShipmentEvent", "fields": [
+                  { "name": "id", "type": "uuid", "id": true, "required": true },
+                  { "name": "kind", "type": "string" },
+                  { "name": "warehouse", "type": "reference", "reference": { "target": "Warehouse" } },
+                  { "name": "unitsShipped", "type": "integer" } ],
+                  "access": { "read": "parentField('warehouse', 'owner') == $user.id" } }
+              ],
+              "queries": [ { "name": "Units", "concept": "ShipmentEvent", "groupBy": [ "%s" ],
+                             "aggregates": [ { "name": "total", "fn": "sum", "field": "unitsShipped" } ] } ]
+            }
+            """;
+
+        List<String> plain = validate(model.formatted("kind"));
+        List<String> joined = validate(model.formatted("warehouse.region"));
+
+        assertTrue(plain.stream().noneMatch(e -> e.contains("access.read")), plain.toString());
+        assertTrue(joined.stream().anyMatch(e -> e.contains("groupBy/aggregates are not supported")), joined.toString());
+    }
+
     @Test
     void groupByJoinThroughAReferenceFieldResolves() throws Exception {
         List<String> errors = validate(modelWithJoinAndQuery(null, """

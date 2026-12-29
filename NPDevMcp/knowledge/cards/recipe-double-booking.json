@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "knowledge-card.v1",
+  "id": "recipe-double-booking",
+  "type": "recipe",
+  "title": "No double booking: one person or thing is never in two overlapping rows",
+  "body": "An invariant with `conflicts(resourceField, startsAtField, durationField, excludeIdField)`, used negated:\n```json\n{\"name\": \"RoomFree\", \"expr\": \"!conflicts(roomId, startsAt, minutes, id)\"}\n```\nThe arguments are field names of the row being saved, without quotes: the field naming what is booked, its start (datetime), its length in whole minutes, and the row's own id (so an update does not collide with itself). Rows that only touch (one ends when the next starts) do not overlap. The search stays inside the tenant.\n\nSeveral columns holding the same kind of thing go in a list:\n```json\n{\"name\": \"NobodyTwice\", \"expr\": \"!conflicts([nurseId, pharmacistId], startsAt, minutes, id)\"}\n```\nA value in any listed column may not be in any listed column of an overlapping row: a nurse in one visit cannot be the pharmacist of another at that time. An empty column is skipped. The list does not stop the same value in two columns of ONE row; add `nurseId == null || nurseId != pharmacistId` for that. Different kinds (a person and a room) get one invariant each.\n\nWrites to a concept with this rule are serialized per tenant, so two requests at once cannot both pass. A flow that saves outside a web request is checked but not serialized.",
+  "keywords": [
+    "double booking",
+    "overlap",
+    "schedule",
+    "conflicts",
+    "overlapsProvider",
+    "resource",
+    "appointment",
+    "reservation",
+    "same time"
+  ],
+  "appliesTo": [
+    "model-authoring",
+    "invariant"
+  ],
+  "sourceRefs": [
+    "docs/EXPRESSIONS.md",
+    "NPDevSamples/dsl-conformance-max/Input/model.json",
+    "NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/CelInvariantEngine.java"
+  ],
+  "status": "active"
+}

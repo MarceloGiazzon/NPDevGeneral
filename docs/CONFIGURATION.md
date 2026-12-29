@@ -230,8 +230,13 @@ verify-only instance offers no provider) and that provider has its settings belo
 the identity pack (`identity::ExternalIdentity`). These settings never go in `model.json`.
 
 Register this redirect URI at the provider: `<app address>/api/auth/oauth/<id>/callback`, where `<id>` is `google`,
-`github` or your OpenID Connect id. The app builds it from the incoming request; the `prod` profile honours
-`X-Forwarded-*`, so behind the generated Caddy proxy it is the public `https` address.
+`github` or your OpenID Connect id.
+
+`<app address>` is the app's public address, never the `Host` header of the request: `NPDEV_PUBLIC_BASE_URL`, else
+the variable the hosting provider sets (Render, Railway, Fly.io, Koyeb, Azure), else the request's own address when
+it is `localhost`; the generated Compose file passes `https://NPDEV_PUBLIC_HOST`. Start the sign-in from that
+address. With none of these, a provider button answers "not ready" and names `NPDEV_PUBLIC_BASE_URL`
+(`docs/reference/AGENT_ACCESS.md`).
 
 An unknown verified e-mail creates an account (see `npdev.auth.oauth.signup-enabled` above). An e-mail that belongs to an
 existing account not yet linked to the provider is refused (`email_exists_requires_link`): sign in with the password,

@@ -49,6 +49,7 @@ public final class PlatformStrings {
         d.put("shell.navData", "Data");
         d.put("shell.navPanels", "Panels");
         // The sentences a person reads when a rule refuses a write (kernel RuleRefusalText).
+        d.put("server.rule.reserved", "Already booked at this time. Check: {fields}.");
         d.put("server.rule.refused", "A rule does not allow these values.");
         d.put("server.rule.refusedFields", "A rule does not allow these values. Check: {fields}.");
         d.put("server.rule.change", "A rule does not allow the change from {from} to {to}.");
@@ -99,6 +100,7 @@ public final class PlatformStrings {
         pt.put("shell.security", "Segurança");
         pt.put("shell.navData", "Dados");
         pt.put("shell.navPanels", "Painéis");
+        pt.put("server.rule.reserved", "Já existe uma reserva neste horário. Confira: {fields}.");
         pt.put("server.rule.refused", "Uma regra não permite estes valores.");
         pt.put("server.rule.refusedFields", "Uma regra não permite estes valores. Confira: {fields}.");
         pt.put("server.rule.change", "Uma regra não permite a mudança de {from} para {to}.");

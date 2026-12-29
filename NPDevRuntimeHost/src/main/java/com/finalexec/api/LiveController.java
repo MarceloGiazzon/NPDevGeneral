@@ -7,8 +7,11 @@ import com.finalexec.npdev.service.CrudRoleGate;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGateway;
+import com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy;
 import com.npdev.kernel.concepts.ConceptQuery;
 import com.npdev.kernel.concepts.ConceptQueryRequest;
+import com.npdev.kernel.concepts.ConceptReadRequest;
+import com.npdev.kernel.concepts.UserScopedExpressions;
 import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -38,6 +41,8 @@ import java.util.List;
  *
  * <p>Row-level scoping ({@code access.read}) is NOT applied to the notice itself: a caller who may list the concept learns
  * that some row of it in their tenant changed, with its id and version, and reads it only if the REST read lets them.
+ * The exception is a rule that reads a referenced record ({@code parentField(...)}): a subscriber who may not read the
+ * row is told only that the concept changed, with an empty id and no version, so their screen still refetches.
  */
 @RestController
 public class LiveController {
@@ -48,6 +53,13 @@ public class LiveController {
     private final RuntimeContextService runtimeContextService;
     private final ConceptGateway conceptGateway;
     private final GeneratedCrudRuntimeSupport crudSupport;
+    /** Null = no model known (a hand-built controller, as in tests): no notice is narrowed. */
+    private ConceptGatewaySemanticPolicy semanticPolicy;
+
+    @Autowired(required = false)
+    void setSemanticPolicy(ConceptGatewaySemanticPolicy semanticPolicy) {
+        this.semanticPolicy = semanticPolicy;
+    }
 
     @Autowired
     public LiveController(LiveChangeHub hub, RuntimeContextService runtimeContextService, ConceptGateway conceptGateway,
@@ -73,7 +85,7 @@ public class LiveController {
         LiveChangeHub.Sink sink = new LiveChangeHub.Sink() {
             @Override
             public void changed(LiveChange change) throws IOException {
-                emitter.send(SseEmitter.event().name("changed").data(change.toJson()));
+                emitter.send(SseEmitter.event().name("changed").data(shownTo(context, change).toJson()));
             }
 
             @Override
@@ -102,6 +114,22 @@ public class LiveController {
             throw failed;
         }
         return emitter;
+    }
+
+    /** B34: under a rule that reads a referenced record, a notice names its row only to who may read it. */
+    private LiveChange shownTo(ExecutionContext context, LiveChange change) {
+        if (semanticPolicy == null || !semanticPolicy.rowReadRule(change.concept())
+                .map(UserScopedExpressions::namesParentField).orElse(false)) {
+            return change;
+        }
+        boolean readable;
+        try {
+            readable = conceptGateway.canRead(
+                    new ConceptReadRequest(change.concept(), change.id(), context.tenantId()), context);
+        } catch (RuntimeException cannotJudge) {
+            readable = false;
+        }
+        return readable ? change : new LiveChange(change.concept(), "", null);
     }
 
     /**

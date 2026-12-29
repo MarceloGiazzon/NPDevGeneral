@@ -6,6 +6,7 @@ import com.finalexec.agent.AgentApiExecutor;
 import com.finalexec.agent.AgentToolCatalog;
 import com.finalexec.agent.McpUiResources;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.oauth.PublicBaseUrl;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,9 +48,11 @@ public class AgentMcpController {
     private final AgentApiExecutor executor;
     private final ObjectMapper mapper;
     private final McpUiResources uiResources;
+    private final PublicBaseUrl publicBaseUrl;
 
     public AgentMcpController(RuntimeContextService runtimeContextService, ModelHolder modelHolder,
-            AgentApiExecutor executor, ObjectMapper mapper, McpUiResources uiResources) {
+            AgentApiExecutor executor, ObjectMapper mapper, McpUiResources uiResources, PublicBaseUrl publicBaseUrl) {
+        this.publicBaseUrl = publicBaseUrl;
         this.runtimeContextService = runtimeContextService;
         this.modelHolder = modelHolder;
         this.executor = executor;
@@ -260,16 +263,20 @@ public class AgentMcpController {
                 && access.getChannels().getMcp().getMcpOptions().hasApps();
     }
 
-    /** MCP spec: validate Origin to stop DNS-rebinding attacks from a browser page. */
-    private static boolean originAllowed(HttpServletRequest request) {
+    /**
+     * MCP spec: validate Origin to stop DNS-rebinding attacks from a browser page. B38: judged against the app's
+     * public address or loopback, never the request's Host header -- a rebound name sends both alike.
+     */
+    private boolean originAllowed(HttpServletRequest request) {
         String origin = request.getHeader("Origin");
         if (origin == null || origin.isBlank()) {
             return true;
         }
         try {
             String host = URI.create(origin).getHost();
-            return host != null && (host.equalsIgnoreCase(request.getServerName())
-                    || host.equals("localhost") || host.equals("127.0.0.1"));
+            return host != null && (PublicBaseUrl.isLoopback(host) || publicBaseUrl.fixed()
+                    .map(address -> host.equalsIgnoreCase(URI.create(address).getHost()))
+                    .orElse(false));
         } catch (IllegalArgumentException bad) {
             return false;
         }

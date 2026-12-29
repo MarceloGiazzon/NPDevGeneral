@@ -23,10 +23,14 @@ final class CallerQueryExecutor {
 
     private final ConceptStore store;
     private final ConceptGatewaySemanticPolicy policy;
+    private final ConceptGatewaySemanticPolicy.ParentRecordLookup parents;
 
-    CallerQueryExecutor(ConceptStore store, ConceptGatewaySemanticPolicy policy) {
+    CallerQueryExecutor(
+            ConceptStore store, ConceptGatewaySemanticPolicy policy,
+            ConceptGatewaySemanticPolicy.ParentRecordLookup parents) {
         this.store = store;
         this.policy = policy;
+        this.parents = parents;
     }
 
     /** @throws IllegalArgumentException for an OR predicate or a related record's field among the filters */
@@ -69,9 +73,10 @@ final class CallerQueryExecutor {
         if (!judgeValues && !policy.hasRowReadScope(conceptName)) {
             ConceptPage page = store.query(tenantId, conceptName,
                     new ConceptQuery(stored, sorts, query.offset(), query.limit()));
+            parents.prefetch(tenantId, conceptName, page.items());
             List<ConceptRecord> visible = new ArrayList<>(page.items().size());
             for (ConceptRecord item : page.items()) {
-                if (policy.isRowReadable(item, context)) {
+                if (policy.isRowReadable(item, context, parents)) {
                     visible.add(policy.filterVisibleFields(item, context));
                 }
             }
@@ -84,8 +89,9 @@ final class CallerQueryExecutor {
         for (int offset = 0; ; offset += ConceptQuery.MAX_LIMIT) {
             ConceptPage page = store.query(tenantId, conceptName,
                     new ConceptQuery(stored, sorts, offset, ConceptQuery.MAX_LIMIT));
+            parents.prefetch(tenantId, conceptName, page.items());
             for (ConceptRecord item : page.items()) {
-                if (!policy.isRowReadable(item, context)) {
+                if (!policy.isRowReadable(item, context, parents)) {
                     continue;
                 }
                 ConceptRecord seen = policy.filterVisibleFields(item, context);

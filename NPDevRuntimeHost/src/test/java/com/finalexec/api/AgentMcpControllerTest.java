@@ -6,6 +6,7 @@ import com.finalexec.agent.AgentApiExecutor;
 import com.finalexec.agent.AgentToolCatalog;
 import com.finalexec.agent.McpUiResources;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.oauth.PublicBaseUrl;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiler.ModelCompiler;
 import com.npdev.dsl.v1.parser.JsonModelParser;
@@ -82,7 +83,7 @@ class AgentMcpControllerTest {
         when(runtimeContextService.currentContext(any()))
                 .thenReturn(ExecutionContext.of("acme", "ann").withRoles(Set.of(roles)));
         return new AgentMcpController(runtimeContextService, new ModelHolder(compile(modelJson)), executor, mapper,
-                new McpUiResources());
+                new McpUiResources(), new PublicBaseUrl("https://shop.example"));
     }
 
     private JsonNode post(AgentMcpController controller, MockHttpServletRequest request, String body) {
@@ -265,6 +266,11 @@ class AgentMcpControllerTest {
         MockHttpServletRequest foreign = request();
         foreign.addHeader("Origin", "https://evil.example");
         assertEquals(403, controller.handle(foreign, "{}").getStatusCode().value(), "DNS-rebinding guard");
+        // B38: a rebound name sends itself as Host too, so the Host header never vouches for an Origin.
+        MockHttpServletRequest rebound = request();
+        rebound.setServerName("evil.example");
+        rebound.addHeader("Origin", "https://evil.example");
+        assertEquals(403, controller.handle(rebound, "{}").getStatusCode().value());
         MockHttpServletRequest garbage = request();
         garbage.addHeader("Origin", "http://bad host");
         assertEquals(403, controller.handle(garbage, "{}").getStatusCode().value());

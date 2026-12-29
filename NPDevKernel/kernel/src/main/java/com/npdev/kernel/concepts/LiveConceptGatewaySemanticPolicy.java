@@ -101,6 +101,44 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public boolean isRowReadable(
+            ConceptRecord record, ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return current().isRowReadable(record, request, parents);
+    }
+
+    @Override
+    public ConceptSemanticDecision applyDefaultsAndDerivedValues(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return current().applyDefaultsAndDerivedValues(request, parents);
+    }
+
+    @Override
+    public ConceptSemanticDecision refuseUnreadableReferences(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return current().refuseUnreadableReferences(request, parents);
+    }
+
+    @Override
+    public ConceptSemanticDecision evaluateRuleProfiles(
+            ConceptGatewayRequestContext request,
+            List<ConceptRuleProfile> ruleProfiles,
+            ParentRecordLookup parents
+    ) {
+        return current().evaluateRuleProfiles(request, ruleProfiles, parents);
+    }
+
+    @Override
+    public Object evaluateParentDefault(
+            String conceptName,
+            String expression,
+            java.util.Map<String, Object> data,
+            String tenantId,
+            com.npdev.kernel.ExecutionContext context,
+            ParentRecordLookup parents) {
+        return current().evaluateParentDefault(conceptName, expression, data, tenantId, context, parents);
+    }
+
+    @Override
     public boolean isRowWritable(ConceptGatewayRequestContext request) {
         return current().isRowWritable(request);
     }
@@ -131,6 +169,16 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public boolean writesAreSerial(String conceptName) {
+        return current().writesAreSerial(conceptName);
+    }
+
+    @Override
+    public boolean holdWritesUntilCommit(String conceptName, String tenantId) {
+        return current().holdWritesUntilCommit(conceptName, tenantId);
+    }
+
+    @Override
     public java.util.Set<String> platformKeptFields(String conceptName) {
         return current().platformKeptFields(conceptName);
     }
@@ -143,6 +191,11 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     @Override
     public boolean hasRowReadScope(String conceptName) {
         return current().hasRowReadScope(conceptName);
+    }
+
+    @Override
+    public java.util.Map<String, String> rowRuleReferences(String conceptName) {
+        return current().rowRuleReferences(conceptName);
     }
 
     @Override

@@ -2,6 +2,7 @@ package com.finalexec.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,6 +36,9 @@ public class OAuthMetadataController {
             return ResponseEntity.notFound().build();
         }
         String base = baseUrl.of(request);
+        if (base == null) {
+            return noAddress();
+        }
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("resource", base + "/api/mcp");
         doc.put("authorization_servers", List.of(base));
@@ -50,6 +54,9 @@ public class OAuthMetadataController {
             return ResponseEntity.notFound().build();
         }
         String base = baseUrl.of(request);
+        if (base == null) {
+            return noAddress();
+        }
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("issuer", base);
         doc.put("authorization_endpoint", base + "/oauth/authorize");
@@ -65,5 +72,13 @@ public class OAuthMetadataController {
             doc.put("client_id_metadata_document_supported", true);
         }
         return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofSeconds(300))).header("Vary", "Host").body(doc);
+    }
+
+    /** B38: a document that would have to name the request's own Host header is not served at all. */
+    private static ResponseEntity<Map<String, Object>> noAddress() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", "temporarily_unavailable");
+        body.put("error_description", PublicBaseUrl.UNKNOWN_MESSAGE);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore()).body(body);
     }
 }

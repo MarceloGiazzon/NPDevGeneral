@@ -4,6 +4,10 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- Added: a rule can read the referenced record with `parentField` in invariants, default values and `access.read` (before, only `access.write`). It reads one record, one step away; it is not checked again when that record later changes, nor on delete.
+- Added: `conflicts([a, b], ...)` checks several resource fields against each other, so one person cannot be booked twice under two different columns (writes made by a flow are checked but not locked).
+- Fixed: two simultaneous writes could both pass `conflicts()`; a resource held as a name or code was not checked on a database through REST; an app without a database ignored bookings the caller could not read.
+- Changed (security): the request's `Host` header is no longer published as the app's address. The app takes `NPDEV_PUBLIC_BASE_URL` or the hosting provider's variable, and the request's own address only on this computer. See `BREAKING.md`.
 - Fixed: in an app with accounts whose `security.superUserRole` is not `ADMIN`, the first administrator, and one created in the Control Panel, was refused on the concepts a role restricts. Both now get that role as well as `ADMIN`. Regenerate the app; an administrator it already has keeps the roles they had.
 - Fixed: a panel button that copies a row into another concept asked for `update` as well as `create`. It asks for `create` when the copy is new, and `update` when it overwrites a record.
 - Fixed: the `npdev` commands that wait for Gradle without showing its output (`author diff-gate`, `author submit`, `impact`, `validate`, `pack diff`, `pack publish`, the pack checks, the model cross-reference) could wait forever for a stuck Gradle. They are stopped after 15 minutes, with everything they started; `acceptance run --in-process` after 30.

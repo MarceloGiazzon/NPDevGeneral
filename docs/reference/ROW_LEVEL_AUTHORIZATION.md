@@ -47,9 +47,9 @@ the row's own field values plus a set of `$`-prefixed pseudo-variables describin
   hand a row they own to someone else. A rule over a field the write itself changes, such as
   `status == 'DRAFT'`, therefore has to hold for the new value too, so it cannot be used to guard
   "closing" a row; use a lifecycle guard for that.
-- The rule reads **one row**. It cannot name the row's parent: a child created under another
-  coordinator's parent passes if the child's own fields pass (tracked as REG-317, cross-concept
-  rules).
+- A rule reads the row itself. To judge it by the record it points at (a child under its parent),
+  use `parentField` (below); without it, a child created under another coordinator's parent passes
+  if the child's own fields pass.
 
 ## Semantics: fail closed, worded like "not found"
 
@@ -224,11 +224,29 @@ is stored.
 - **Validated at model time.** Both arguments must be quoted names; the first must be a reference field of
   this concept and the second a field of the concept it targets. A malformed call, an unknown field or a
   non-reference first argument is a validation error, not a runtime lockout.
-- **Write rules only.** In `access.read` it is refused: a read rule has to stay inside the SQL-translatable
-  subset so it can scope every query and aggregate per caller. Keep the parent's owner on the child if the
-  child must be *read*-scoped by it. One level only; it does not chain through grandparents.
+- **Also in `access.read`** (see below), in `access.delete`, in invariants and in defaults. One level only; it does
+  not chain through grandparents.
 - Corpus example and live probe: `NPDevSamples/dsl-conformance-max` (`ShelfLayoutNote`,
   `cf-concept-access-write-parent-scope-denies-child-under-another-owners-parent`).
+
+### A read rule through the parent
+
+```json
+{ "name": "Item",
+  "fields": [ { "name": "orderId", "type": "reference", "reference": { "target": "Order" } }, ... ],
+  "access": { "read": "parentField('orderId', 'ownerUsername') == $user.id" } }
+```
+
+A person sees only the items of their own orders: in the list, a single record, search, export, totals, documents,
+attachments, comments, live updates and MCP. An item whose order is unset, deleted or in another tenant is seen by
+nobody.
+
+- **Judged row by row, not in SQL.** The referenced record is read per row, so a large list costs one lookup per
+  distinct record. A search or a total refuses past the platform's scan limit rather than answer from part of the rows.
+- **Totals:** a `groupBy` on a plain field works; a `groupBy` that joins through a reference is refused when the model is
+  validated (keep the value on the row if you need it).
+- **Not covered:** a stored roll-up on the parent counts every child, and the label shown for a referenced record
+  is read without its `access.read` -- both exactly as with any other row rule.
 
 ## A delete may have its own rule: `access.delete` (REG-364)
 

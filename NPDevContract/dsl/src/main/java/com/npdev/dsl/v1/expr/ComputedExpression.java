@@ -91,6 +91,14 @@ public final class ComputedExpression {
             return null;
         }
 
+        /**
+         * The items of a {@code [a, b]} literal, or null for any other node. Lets a function take several field names
+         * in one argument ({@code conflicts([nurseId, pharmacistId], ...)}).
+         */
+        default List<Node> listItems() {
+            return null;
+        }
+
         /** FORM P3-T2: this node as expression text, for error messages that name a sub-expression. */
         default String render() {
             return "?";
@@ -538,6 +546,10 @@ public final class ComputedExpression {
 
     /** FORM P3-T2: {@code ['A', 'B']}. Evaluates to a fresh {@link java.util.ArrayList}. */
     private record ListLiteral(List<Node> items) implements Node {
+        public List<Node> listItems() {
+            return items;
+        }
+
         public String render() {
             return "[" + items.stream().map(Node::render).collect(java.util.stream.Collectors.joining(", ")) + "]";
         }

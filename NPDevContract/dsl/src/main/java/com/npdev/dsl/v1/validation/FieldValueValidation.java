@@ -26,6 +26,7 @@ import com.npdev.dsl.v1.ast.GuidePageAst;
 import com.npdev.dsl.v1.expr.ComputedExpression;
 import com.npdev.dsl.v1.expr.ValueBehaviorFunctions;
 import com.npdev.dsl.v1.ast.GuidePageGadgetAst;
+import com.npdev.dsl.v1.expr.RuleFunctions;
 import com.npdev.dsl.v1.compiled.BrazilianIdChecksums;
 import com.npdev.dsl.v1.compiled.FieldWidgetDefaults;
 import com.npdev.dsl.v1.compiled.GuidePageDefaults;
@@ -375,7 +376,10 @@ final class FieldValueValidation {
         // REG-284: any call syntax parses, but only the registered functions evaluate -- anything else
         // used to be saved as the expression's own text (defaults) or as null (derived, erasing the field).
         boolean isDefault = "defaultExpression".equals(kind);
-        String unavailable = ValueBehaviorFunctions.firstUnavailable(expression, isDefault);
+        // B33: a default may copy a value of a referenced record; ParentFieldValidation checks the arguments, and
+        // refuses the call in a derivedExpression with its own message.
+        String unavailable = ValueBehaviorFunctions.firstUnavailable(
+                expression, isDefault, Set.of(RuleFunctions.PARENT_FIELD));
         if (unavailable != null && !(!isDefault && "nextNumber".equals(unavailable))) {
             errors.add("Entity " + entityName + " field " + fieldName + ": " + kind + " calls " + unavailable
                     + "(), which the runtime does not provide here (available: " + ValueBehaviorFunctions.NAMES_SORTED

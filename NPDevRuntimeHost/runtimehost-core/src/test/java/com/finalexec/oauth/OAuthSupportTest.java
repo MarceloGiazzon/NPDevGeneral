@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,14 +46,63 @@ class OAuthSupportTest {
                 .of(request("http", "10.0.0.5", 8080)));
     }
 
+    /** An app with these environment variables and nothing else. */
+    private static PublicBaseUrl hosted(String configured, Map<String, String> environment) {
+        return new PublicBaseUrl(configured, environment::get);
+    }
+
     @Test
-    void withoutAConfiguredUrlTheRequestsOwnOriginIsUsedAndDefaultPortsAreOmitted() {
-        PublicBaseUrl base = new PublicBaseUrl("");
+    void withoutAConfiguredUrlOnlyALoopbackRequestNamesTheAddressAndDefaultPortsAreOmitted() {
+        PublicBaseUrl base = hosted("", Map.of());
         assertEquals("http://localhost:8080", base.of(request("http", "localhost", 8080)));
-        assertEquals("https://rides.example.com", base.of(request("https", "rides.example.com", 443)));
-        assertEquals("http://rides.example.com", base.of(request("http", "rides.example.com", 80)));
-        assertEquals("https://rides.example.com:80", base.of(request("https", "rides.example.com", 80)));
-        assertEquals("http://rides.example.com", base.of(request("http", "rides.example.com", 0)));
+        assertEquals("http://127.0.0.1:9000", base.of(request("http", "127.0.0.1", 9000)));
+        assertEquals("http://[::1]:8080", base.of(request("http", "[::1]", 8080)));
+        assertEquals("https://localhost", base.of(request("https", "localhost", 443)));
+        assertEquals("http://localhost", base.of(request("http", "localhost", 80)));
+        assertEquals("https://localhost:80", base.of(request("https", "localhost", 80)));
+        assertTrue(base.fixed().isEmpty());
+    }
+
+    @Test
+    void aHostHeaderThatIsNotLoopbackIsNeverPublished() {
+        PublicBaseUrl base = hosted("", Map.of());
+        for (String spoofed : new String[] {"evil.example", "localhost.evil.example", "127.0.0.1.evil.example",
+                "10.0.0.5", "192.168.1.10", "0.0.0.0", "rides.example.com"}) {
+            assertNull(base.of(request("https", spoofed, 443)), spoofed);
+        }
+    }
+
+    @Test
+    void theHostingProvidersOwnVariableNamesTheAddressWhateverTheHostHeaderSays() {
+        Map<Map<String, String>, String> providers = new LinkedHashMap<>();
+        providers.put(Map.of("RENDER_EXTERNAL_URL", "https://rides.onrender.com"), "https://rides.onrender.com");
+        providers.put(Map.of("RAILWAY_PUBLIC_DOMAIN", "rides.up.railway.app"), "https://rides.up.railway.app");
+        providers.put(Map.of("FLY_APP_NAME", "rides"), "https://rides.fly.dev");
+        providers.put(Map.of("KOYEB_PUBLIC_DOMAIN", "rides-org-1a2b.koyeb.app"), "https://rides-org-1a2b.koyeb.app");
+        providers.put(Map.of("WEBSITE_HOSTNAME", "rides.azurewebsites.net"), "https://rides.azurewebsites.net");
+        providers.put(Map.of("CONTAINER_APP_NAME", "rides",
+                "CONTAINER_APP_ENV_DNS_SUFFIX", "calm-1a2b.westeurope.azurecontainerapps.io"),
+                "https://rides.calm-1a2b.westeurope.azurecontainerapps.io");
+        providers.forEach((environment, expected) -> {
+            assertEquals(expected, hosted("", environment).of(request("http", "evil.example", 8080)), expected);
+            assertEquals(expected, hosted("", environment).fixed().orElse(null), expected);
+            assertEquals("https://own.example.com",
+                    hosted("https://own.example.com", environment).of(request("http", "evil.example", 8080)),
+                    "the person's own setting wins");
+        });
+    }
+
+    @Test
+    void aProviderVariableThatIsNotAPlainNameIsNotAnAddress() {
+        for (Map<String, String> environment : List.of(
+                Map.of("RENDER_EXTERNAL_URL", "not a url"),
+                Map.of("RAILWAY_PUBLIC_DOMAIN", "evil.example/path"),
+                Map.of("WEBSITE_HOSTNAME", "evil.example?x=1"),
+                Map.of("FLY_APP_NAME", "evil.example"),
+                Map.of("CONTAINER_APP_NAME", "rides"),
+                Map.of("KOYEB_PUBLIC_DOMAIN", "   "))) {
+            assertNull(hosted("", environment).of(request("http", "evil.example", 8080)), environment.toString());
+        }
     }
 
     @Test
@@ -60,7 +110,8 @@ class OAuthSupportTest {
         for (String bad : new String[]{null, "", "   ", "rides.example.com", "ftp://rides.example.com",
                 "javascript:alert(1)", "https://", "https://rides.example.com/?x=1", "https://rides.example.com/#f",
                 "https://user:pw@rides.example.com", "https://exa mple.com"}) {
-            assertEquals("http://app.local:9000", new PublicBaseUrl(bad).of(request("http", "app.local", 9000)), bad);
+            assertNull(new PublicBaseUrl(bad).of(request("http", "app.local", 9000)), bad);
+            assertEquals("http://localhost:9000", new PublicBaseUrl(bad).of(request("http", "localhost", 9000)), bad);
         }
     }
 
@@ -73,22 +124,26 @@ class OAuthSupportTest {
         events.start();
         logger.addAppender(events);
         try {
-            new PublicBaseUrl(null);
+            new PublicBaseUrl((String) null);
             new PublicBaseUrl("");
             new PublicBaseUrl("   ");
             new PublicBaseUrl("https://rides.example.com");
-            assertEquals(0, events.list.size(), "blank or valid values must not warn");
+            assertEquals(List.of(), warnings(events.list), "blank or valid values must not warn");
 
             new PublicBaseUrl("https://user:secretpw@rides.example.com");
-            assertEquals(1, events.list.size());
-            String message = events.list.get(0).getFormattedMessage();
-            assertEquals(ch.qos.logback.classic.Level.WARN, events.list.get(0).getLevel());
+            assertEquals(1, warnings(events.list).size());
+            String message = warnings(events.list).get(0);
             assertTrue(message.contains("NPDEV_PUBLIC_BASE_URL") && message.contains("B38"), message);
             assertFalse(message.contains("secretpw") || message.contains("rides.example.com"),
                     "the rejected value must not be logged: " + message);
         } finally {
             logger.detachAppender(events);
         }
+    }
+
+    private static List<String> warnings(List<ch.qos.logback.classic.spi.ILoggingEvent> events) {
+        return events.stream().filter(event -> event.getLevel() == ch.qos.logback.classic.Level.WARN)
+                .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).toList();
     }
 
     @Test

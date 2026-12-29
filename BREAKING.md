@@ -6,6 +6,14 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-28 - the app's public address is never taken from the Host header
+
+Without `NPDEV_PUBLIC_BASE_URL` or the hosting provider's own variable, only a loopback request gets an address: otherwise OAuth and discovery answer 503, social sign-in refuses, and a browser MCP client is accepted only from loopback or the public address. Set `NPDEV_PUBLIC_BASE_URL` for a custom domain, a tunnel, an IP address or your own proxy.
+
+## 2026-12-28 - rules read the referenced record; `conflicts()` takes several fields
+
+`parentField` is valid in `access.read`, invariants and `defaultExpression`. A default may not copy a sensitive or read-restricted field, and copies only what the caller may read; a required `parentField` default that finds nothing refuses the create. A new reference to a record the writer cannot read is refused like a missing one. Writes to a concept with a `conflicts()` rule are done one at a time per tenant.
+
 ## 2026-12-28 - live-added concepts follow the roles; a misnamed role list is refused
 
 A concept added by `/model-reload` is answered by the live model's roles on every route, as the CRUD routes already did (other routes refused it). `/api/auth/invite` answers 400 `unknown_field` to `roles` and `roleName`, and `/api/app-users` invitations and role changes to `roleNames` and `roleName`; all were ignored before.

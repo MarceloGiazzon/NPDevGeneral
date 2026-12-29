@@ -856,7 +856,8 @@ NPDEV_EXTERNALAI_GEMINI_API_KEY=replace-me
 NPDEV_TELEGRAM_BOT_TOKEN=123456789:replace-me
 # The bot's own @username (from @BotFather) -- used to build the Connect-page deep link.
 NPDEV_TELEGRAM_BOT_USERNAME=replace_me_bot
-# Optional: the address people use to reach this app (shown by the bot to users who are not linked yet).
+# The address people use to reach this app. Needed for OAuth sign-in by AI clients and social sign-in unless the
+# hosting provider names the address itself or you use it on localhost; the bot also shows it.
 # NPDEV_PUBLIC_BASE_URL=https://your-app.example.com
 
 # --- 3. WhatsApp (optional, needs a public HTTPS address -- the NPDev Manager's tunnel gives one in dev) ---

@@ -323,8 +323,13 @@
       authedFetch("/api/agent/mcp-token", { method: "POST" }).then(function (res) {
         if (res.status !== 200) { showError("mcpError", NPDevI18n.t("pages.agentLink.tokenFailed", "Could not create a token.")); return; }
         document.getElementById("mcpToken").textContent = res.body.token;
-        document.getElementById("mcpCommand").textContent = res.body.claudeCodeCommand;
-        document.getElementById("mcpDesktopConfig").textContent = res.body.claudeDesktopConfig || "";
+        // B38: when the app has no public address of its own to publish, the commands come with a placeholder;
+        // the address this browser is on fills it.
+        var addressed = function (text) {
+          return res.body.addressPlaceholder ? text.split(res.body.addressPlaceholder).join(window.location.origin) : text;
+        };
+        document.getElementById("mcpCommand").textContent = addressed(res.body.claudeCodeCommand);
+        document.getElementById("mcpDesktopConfig").textContent = addressed(res.body.claudeDesktopConfig || "");
         document.getElementById("mcpResult").classList.remove("hidden");
       });
     });

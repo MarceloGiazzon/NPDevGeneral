@@ -1,10 +1,19 @@
 id: B33
-title: "Rules cannot read another concept's data beyond one parent field in access.write (REG-317)"
+title: "~~Rules cannot read another concept's data beyond one parent field in access.write~~ LIFTED: parentField works in invariants, defaults and access.read too (REG-317)"
 codeLinked: false
 codeLinkedNote: >-
-  2026-10-30 (REG-317, owner decision: build parent-scope only, record the rest). POSTURAL -- a real
-  limit with nothing to hit: no input reaches a diagnostic, the capability is simply absent.
+  2026-12-28 LIFTED (owner asked for B33 support). parentField('ref','field') is valid in access.write,
+  access.delete, access.read, "expr" invariants and defaultExpression; a missing, deleted or other-tenant
+  record denies.
 
-  Delivered: parentField('ref','field') in access.write (SEC-16). Not delivered: any cross-concept read in an invariant, a default, or access.read -- so 'the assigned person has the right staff role' and 'this visit type needs a pharmacist' cannot be enforced declaratively. A rule that reads another concept would have to be pushed into every per-caller SQL scope (read) or cost a lookup per row (invariants), and would make a row's validity depend on rows that can change without it being re-checked.
-ref: "docs/ACCEPTED_BOUNDARIES.md#B33 -- ledger/items/REG-317.yml"
-classification: POSTURAL
+  Still true: one record, one step away. An invariant is checked when the row is written, not when the
+  referenced record later changes, nor on delete. Not in derivedExpression, field rules, lifecycle guards
+  or aggregate invariants. A default is filled once, never copies a sensitive or read-restricted field,
+  and copies only what the caller may read.
+
+  Accepted limit (owner, 2026-12-29): the outcome of an invariant tells a writer one fact about the referenced
+  record even when the writer may not read it (no role read, linkWithoutRead, or an update that keeps the
+  reference), so a hidden number can be guessed by repeated writes. Refusing those writes would break rules
+  such as "only assign someone with the right job"; whoever writes the model decides what a rule consults.
+ref: "docs/ACCEPTED_BOUNDARIES.md#B33"
+classification: LIFTED

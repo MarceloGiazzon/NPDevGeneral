@@ -262,6 +262,14 @@ public interface ConceptGateway {
         return true;
     }
 
+    /**
+     * Whether {@code context} may read this record, asked without it being a read: nothing is returned or audited. For a
+     * live change notice, which must not name a row its subscriber cannot read. The default reads.
+     */
+    default boolean canRead(ConceptReadRequest request, ExecutionContext context) {
+        return read(request, context).isPresent();
+    }
+
     /** What {@link #rowRights} answers for one row. */
     record RowRights(boolean update, boolean delete) {
     }

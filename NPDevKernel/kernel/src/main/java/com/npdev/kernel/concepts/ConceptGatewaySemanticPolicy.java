@@ -60,6 +60,41 @@ public interface ConceptGatewaySemanticPolicy {
     }
 
     /**
+     * B34: {@link #isRowReadable(ConceptRecord, ConceptGatewayRequestContext)} for a caller that can read the records
+     * the row refers to, so {@code access.read} may use {@code parentField('<referenceField>', '<targetField>')}. The
+     * two-argument form of a policy that has such a rule must deny it. The default ignores the lookup.
+     */
+    default boolean isRowReadable(
+            ConceptRecord record, ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return isRowReadable(record, request);
+    }
+
+    /** B33: {@link #applyDefaultsAndDerivedValues} able to read referenced records for {@code parentField}. */
+    default ConceptSemanticDecision applyDefaultsAndDerivedValues(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return applyDefaultsAndDerivedValues(request);
+    }
+
+    /**
+     * B33: a write that newly points a reference an invariant reads through at a record the writer may not read is
+     * refused as if the rule had failed, so the outcome says nothing about a hidden record. A reference the write leaves
+     * unchanged, seeding and the platform's own writes are not asked.
+     */
+    default ConceptSemanticDecision refuseUnreadableReferences(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return ConceptSemanticDecision.allow(request.data());
+    }
+
+    /** B33: {@link #evaluateRuleProfiles} able to read referenced records, for invariants with {@code parentField}. */
+    default ConceptSemanticDecision evaluateRuleProfiles(
+            ConceptGatewayRequestContext request,
+            List<ConceptRuleProfile> ruleProfiles,
+            ParentRecordLookup parents
+    ) {
+        return evaluateRuleProfiles(request, ruleProfiles);
+    }
+
+    /**
      * LNCH-13: row-level (data-scoped) write authorization -- does the caller's declared
      * {@code access.write} rule (if any) allow this save/delete to proceed? Evaluated against
      * the record being affected -- for an update/delete the previous record (so a caller can't
@@ -120,6 +155,19 @@ public interface ConceptGatewaySemanticPolicy {
         return List.of();
     }
 
+    /**
+     * Whether two writes of this concept must not be checked side by side: a rule of it reads other rows
+     * ({@code conflicts()}), so two writes that each pass alone may break it together.
+     */
+    default boolean writesAreSerial(String conceptName) {
+        return false;
+    }
+
+    /** Makes this tenant's other writers of the concept wait until the ambient transaction ends; false if it cannot. */
+    default boolean holdWritesUntilCommit(String conceptName, String tenantId) {
+        return false;
+    }
+
     /** The fields the platform computes and keeps itself (rollup targets): a writer's value for one is not the value. */
     default java.util.Set<String> platformKeptFields(String conceptName) {
         return java.util.Set.of();
@@ -147,10 +195,15 @@ public interface ConceptGatewaySemanticPolicy {
 
         /** True when a live row other than {@code excludeId} has all of these values. */
         boolean liveValuesExist(String conceptName, List<String> fields, List<Object> values, String excludeId);
+
+        /** A live row of the tenant, for a {@code parentField} in an invariant; empty = the rule refuses. */
+        default Optional<ConceptRecord> liveRow(String conceptName, String id) {
+            return Optional.empty();
+        }
     }
 
     /**
-     * Reads one row of another concept for a write rule's {@code parentField(...)}: tenant-scoped,
+     * Reads one row of another concept for a rule's {@code parentField(...)}: tenant-scoped,
      * no row scope of its own (the rule only learns whether it holds, never the parent's data).
      */
     @FunctionalInterface
@@ -159,6 +212,28 @@ public interface ConceptGatewaySemanticPolicy {
         ParentRecordLookup NONE = (tenantId, conceptName, id) -> Optional.empty();
 
         Optional<ConceptRecord> find(String tenantId, String conceptName, String id);
+
+        /** Who a value COPIED into a row is read as: the writer, unless whoever runs the policy knows better. */
+        default com.npdev.kernel.ExecutionContext copyReader(com.npdev.kernel.ExecutionContext writer) {
+            return writer;
+        }
+
+        /** Whether the roles of {@code reader} may read {@code conceptName} at all, as its read route decides. */
+        default boolean rolePermitsRead(String conceptName, com.npdev.kernel.ExecutionContext reader) {
+            return true;
+        }
+
+        /** The rows about to be judged, so what their rules reference can be read in one go. */
+        default void prefetch(String tenantId, String conceptName, java.util.Collection<ConceptRecord> rows) {
+        }
+    }
+
+    /**
+     * B34: the reference fields this concept's row rules read through {@code parentField}, each with the concept it
+     * points at.
+     */
+    default java.util.Map<String, String> rowRuleReferences(String conceptName) {
+        return java.util.Map.of();
     }
 
     /**
@@ -203,6 +278,21 @@ public interface ConceptGatewaySemanticPolicy {
      * {@code null} = no value (the default policy knows no sequences).
      */
     default Object evaluateFieldDefault(String expression, java.util.Map<String, Object> data, String tenantId) {
+        return null;
+    }
+
+    /**
+     * B33: a {@code defaultExpression} of {@code conceptName} that names {@code parentField}. A value is copied only
+     * from a referenced record {@code context} may read; otherwise there is no value. {@code null} = no value (the
+     * default policy has no model to resolve the reference with).
+     */
+    default Object evaluateParentDefault(
+            String conceptName,
+            String expression,
+            java.util.Map<String, Object> data,
+            String tenantId,
+            com.npdev.kernel.ExecutionContext context,
+            ParentRecordLookup parents) {
         return null;
     }
 

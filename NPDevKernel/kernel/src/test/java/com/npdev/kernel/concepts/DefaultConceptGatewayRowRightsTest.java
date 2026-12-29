@@ -195,8 +195,8 @@ class DefaultConceptGatewayRowRightsTest {
 
         assertTrue(rights.get("l0").update(), "a line of the DRAFT entry");
         assertFalse(rights.get("l1").update(), "a line of the POSTED entry");
-        assertEquals(1, store.batchReads, "the rows are read together");
-        assertEquals(2, store.singleReads, "each of the two parents is read once, no line is read on its own");
+        assertEquals(2, store.batchReads, "the rows are read together, then their two parents together");
+        assertEquals(0, store.singleReads, "no line and no parent is read on its own");
     }
 
     private static ConceptReadRequest row(String concept, String id) {

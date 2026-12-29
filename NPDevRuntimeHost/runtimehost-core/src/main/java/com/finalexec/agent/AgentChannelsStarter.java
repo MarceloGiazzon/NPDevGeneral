@@ -2,6 +2,7 @@ package com.finalexec.agent;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.oauth.PublicBaseUrl;
 import com.npdev.dsl.v1.compiled.CompiledAgentAccessAssistant;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.kernel.ports.ExternalAiCapabilityContract;
@@ -63,7 +64,7 @@ public final class AgentChannelsStarter {
             // P8: a self-hosted Bot API server (telegram-bot-api, no 20 MB download cap) or a test fake;
             // blank = api.telegram.org. Shape: "<base>/bot" -- files are then served from "<base>/file/bot".
             @Value("${NPDEV_TELEGRAM_API_BASE:}") String telegramApiBase,
-            @Value("${NPDEV_PUBLIC_BASE_URL:}") String publicBaseUrl,
+            PublicBaseUrl publicAddress,
             @Value("${NPDEV_AGENT_VENDOR:}") String agentVendor,
             @Value("${NPDEV_AGENT_MODEL:}") String agentModel,
             @Value("${NPDEV_WHATSAPP_PHONE_NUMBER_ID:}") String whatsappPhoneNumberId,
@@ -81,7 +82,8 @@ public final class AgentChannelsStarter {
         this.dataSourceProvider = dataSourceProvider;
         this.telegramBotToken = telegramBotToken;
         this.telegramApiBase = telegramApiBase;
-        this.publicBaseUrl = publicBaseUrl;
+        // B38: configured or the hosting provider's address; no request is involved, so nothing else can be trusted.
+        this.publicBaseUrl = publicAddress.fixed().orElse("");
         this.agentVendor = agentVendor == null || agentVendor.isBlank() ? null : agentVendor;
         this.agentModel = agentModel == null || agentModel.isBlank() ? null : agentModel;
         this.whatsappPhoneNumberId = whatsappPhoneNumberId;

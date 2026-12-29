@@ -215,15 +215,29 @@ final class CrudReferenceLookupSupport {
         requireLookupField(CONFLICT_LOOKUP, entity, durationMinutesFieldPath);
 
         Object effectiveExcludeId = resolveConflictExcludeId(excludeIdValue, payload);
-        UUID resourceId = toUuid(resourceIdValue);
+        // Whatever the field holds: a reference id, or a text such as a room code (which used to be "no conflict" here).
+        UUID resourceUuid = toUuid(resourceIdValue);
+        String resourceId = resourceUuid != null ? resourceUuid.toString()
+                : resourceIdValue == null ? "" : String.valueOf(resourceIdValue).trim();
         OffsetDateTime start = toOffsetDateTime(scheduledAtValue);
         Integer durationMinutes = toInteger(durationMinutesValue);
         UUID excludeId = toUuid(effectiveExcludeId);
-        if (resourceId == null || start == null || durationMinutes == null || durationMinutes <= 0) {
+        if (resourceId.isEmpty() || start == null || durationMinutes == null || durationMinutes <= 0) {
             return false;
         }
         OffsetDateTime newEnd = start.plusMinutes(durationMinutes);
         if (owner.usesGatewayStore()) {
+            // B35: every row of the tenant, not the ones the caller may read -- a hidden booking is still a booking.
+            com.npdev.kernel.ports.ConceptStore rows = owner.ruleRows();
+            if (rows != null) {
+                try {
+                    return CelInvariantEngine.Lookups.fromConceptStore(rows, callerTenant(), entity.getName()).conflict()
+                            .conflicts(resourceFieldPath, resourceId, startsAtFieldPath, start, durationMinutesFieldPath,
+                                    durationMinutes, excludeId == null ? null : excludeId.toString(), payload);
+                } catch (RuntimeException failure) {
+                    throw unavailable(CONFLICT_LOOKUP, "searching " + entity.getName() + " failed: " + failure.getMessage());
+                }
+            }
             return resourceHasConflictViaConceptGateway(
                     entity, resourceFieldPath, resourceId, startsAtFieldPath, start, durationMinutesFieldPath, newEnd, excludeId);
         }
@@ -240,14 +254,16 @@ final class CrudReferenceLookupSupport {
 
         List<?> rows;
         try {
+            // Case ignored, as the store search and referenceValuesEqual do: an id or a code written in capitals is
+            // the same resource.
             Query query = entityManager.createNativeQuery(
                     "SELECT " + idColumn + ", " + startsAtColumn + ", " + durationColumn + " "
                             + "FROM " + table + " "
-                            + "WHERE " + SqlNamingSupport.asText(resourceColumn) + " = :resourceId "
+                            + "WHERE LOWER(" + SqlNamingSupport.asText(resourceColumn) + ") = :resourceId "
                             + "  AND tenant_id = :tenantId "
-                            + "  AND (:excludeId = '' OR " + SqlNamingSupport.asText(idColumn) + " <> :excludeId)"
+                            + "  AND (:excludeId = '' OR LOWER(" + SqlNamingSupport.asText(idColumn) + ") <> :excludeId)"
             );
-            query.setParameter("resourceId", resourceId.toString());
+            query.setParameter("resourceId", resourceId.toLowerCase(java.util.Locale.ROOT));
             query.setParameter("tenantId", callerTenant());
             query.setParameter("excludeId", excludeId == null ? "" : excludeId.toString());
             rows = query.getResultList();
@@ -273,7 +289,7 @@ final class CrudReferenceLookupSupport {
     private boolean resourceHasConflictViaConceptGateway(
             CompiledConcept entity,
             String resourceFieldPath,
-            UUID resourceId,
+            String resourceId,
             String startsAtFieldPath,
             OffsetDateTime start,
             String durationMinutesFieldPath,
@@ -282,7 +298,7 @@ final class CrudReferenceLookupSupport {
     ) {
         return listViaConceptGateway(CONFLICT_LOOKUP, entity).stream().anyMatch(record -> {
             Map<String, Object> data = record.data();
-            if (!referenceValuesEqual(data.get(resourceFieldPath), resourceId.toString())) {
+            if (!referenceValuesEqual(data.get(resourceFieldPath), resourceId)) {
                 return false;
             }
             UUID rowId = toUuid(data.get("id"));
@@ -319,6 +335,14 @@ final class CrudReferenceLookupSupport {
             return false;
         }
         if (owner.usesGatewayStore()) {
+            com.npdev.kernel.ports.ConceptStore rows = owner.ruleRows();
+            if (rows != null) {
+                try {
+                    return rows.existsUnique(callerTenant(), entity.getName(), List.of(field), List.of(expectedText), null);
+                } catch (RuntimeException failure) {
+                    throw unavailable(SCOPE_LOOKUP, "searching " + entity.getName() + " failed: " + failure.getMessage());
+                }
+            }
             return listViaConceptGateway(SCOPE_LOOKUP, entity).stream()
                     .anyMatch(record -> referenceValuesEqual(record.data().get(field), expectedText));
         }

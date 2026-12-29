@@ -6,6 +6,7 @@ import com.finalexec.agent.AgentLinkService;
 import com.finalexec.agent.TelegramChannel;
 import com.finalexec.agent.WhatsAppChannel;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.oauth.PublicBaseUrl;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
@@ -54,6 +55,8 @@ import java.util.Set;
 public class AgentLinkController {
 
     private static final long DEFAULT_MCP_TOKEN_DAYS = 30;
+    /** Stands for the app's address in the ready-made commands when the app has none to publish (B38). */
+    private static final String ADDRESS_PLACEHOLDER = "https://YOUR-APP-ADDRESS";
 
     private final RuntimeContextService runtimeContextService;
     private final ModelHolder modelHolder;
@@ -65,6 +68,7 @@ public class AgentLinkController {
     private final long mcpTokenExpirySeconds;
     private final String telegramBotUsername;
     private final String whatsappPhoneDisplay;
+    private final PublicBaseUrl publicBaseUrl;
 
     public AgentLinkController(
             RuntimeContextService runtimeContextService,
@@ -74,6 +78,7 @@ public class AgentLinkController {
             AgentChannelsStarter channelsStarter,
             ObjectProvider<ExternalAiCapabilityContract> aiProvider,
             ObjectMapper objectMapper,
+            PublicBaseUrl publicBaseUrl,
             @Value("${npdev.auth.jwt.private-key-path:}") String privateKeyPath,
             @Value("${npdev.auth.jwt.issuer:}") String issuer,
             @Value("${npdev.auth.jwt.audience:}") String audience,
@@ -81,6 +86,7 @@ public class AgentLinkController {
             @Value("${NPDEV_TELEGRAM_BOT_USERNAME:}") String telegramBotUsername,
             @Value("${NPDEV_WHATSAPP_PHONE_DISPLAY:}") String whatsappPhoneDisplay
     ) throws Exception {
+        this.publicBaseUrl = publicBaseUrl;
         this.runtimeContextService = runtimeContextService;
         this.modelHolder = modelHolder;
         this.dataSource = dataSource;
@@ -186,13 +192,19 @@ public class AgentLinkController {
                 .orElse(0);
 
         String token = mcpTokenSigner.sign(context.tenantId(), context.actorId(), roles, tokenVersion);
-        String baseUrl = baseUrl(request);
-        String mcpUrl = baseUrl + "/api/mcp";
+        String base = publicBaseUrl.of(request);
+        String mcpUrl = (base == null ? ADDRESS_PLACEHOLDER : base) + "/api/mcp";
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("token", token);
         body.put("expiresAt", DateTimeFormatter.ISO_INSTANT.format(Instant.now().plusSeconds(mcpTokenExpirySeconds)));
-        body.put("mcpUrl", mcpUrl);
+        // B38: the token works either way; only the address is unknown, and the commands then carry a
+        // placeholder the page fills with the address the person's own browser is on.
+        body.put("mcpUrl", base == null ? null : mcpUrl);
+        if (base == null) {
+            body.put("mcpUrlProblem", PublicBaseUrl.UNKNOWN_MESSAGE);
+            body.put("addressPlaceholder", ADDRESS_PLACEHOLDER);
+        }
         body.put("claudeCodeCommand", "claude mcp add --transport http " + namespaceSlug()
                 + " " + mcpUrl + " --header \"Authorization: Bearer " + token + "\"");
         body.put("claudeDesktopConfig", claudeDesktopConfig(mcpUrl, token));
@@ -269,7 +281,11 @@ public class AgentLinkController {
         body.put("whatsapp", whatsapp);
         body.put("ai", aiStatus);
         body.put("linkedAccounts", linkedAccounts);
-        body.put("mcpUrl", baseUrl(request) + "/api/mcp");
+        String base = publicBaseUrl.of(request);
+        body.put("mcpUrl", base == null ? null : base + "/api/mcp");
+        if (base == null) {
+            body.put("mcpUrlProblem", PublicBaseUrl.UNKNOWN_MESSAGE);
+        }
         return ResponseEntity.ok(body);
     }
 
@@ -286,15 +302,5 @@ public class AgentLinkController {
             return "npdev-app";
         }
         return namespace.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_-]", "-");
-    }
-
-    private static String baseUrl(HttpServletRequest request) {
-        StringBuilder url = new StringBuilder();
-        url.append(request.getScheme()).append("://").append(request.getServerName());
-        if ((request.getScheme().equals("http") && request.getServerPort() != 80)
-                || (request.getScheme().equals("https") && request.getServerPort() != 443)) {
-            url.append(':').append(request.getServerPort());
-        }
-        return url.toString();
     }
 }

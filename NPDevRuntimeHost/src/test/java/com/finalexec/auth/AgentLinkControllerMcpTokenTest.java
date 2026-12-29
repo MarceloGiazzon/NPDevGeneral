@@ -3,6 +3,7 @@ package com.finalexec.auth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.config.ModelHolder;
+import com.finalexec.oauth.PublicBaseUrl;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiler.ModelCompiler;
 import com.npdev.dsl.v1.parser.JsonModelParser;
@@ -20,6 +21,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,15 +54,31 @@ class AgentLinkControllerMcpTokenTest {
                 .thenReturn(ExecutionContext.of("acme", "ann").withRoles(Set.of("Staff")));
         CompiledModel model = new ModelCompiler().compile(new JsonModelParser().parse(mapper.readTree(MODEL)));
         return new AgentLinkController(runtimeContextService, new ModelHolder(model), null, null, null,
-                Mockito.mock(ObjectProvider.class), mapper, privateKeyPath, "npdev-test", "npdev-test",
-                7, "", "");
+                Mockito.mock(ObjectProvider.class), mapper, new PublicBaseUrl(""), privateKeyPath, "npdev-test",
+                "npdev-test", 7, "", "");
     }
 
     private static MockHttpServletRequest request() {
+        return request("localhost");
+    }
+
+    private static MockHttpServletRequest request(String host) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/agent/mcp-token");
-        request.setServerName("shop.local");
+        request.setServerName(host);
         request.setServerPort(8080);
         return request;
+    }
+
+    /** B38: the token still comes, but the Host header is never written into an address. */
+    @Test
+    void aSpoofedHostIsNeverPublishedAndTheCommandsCarryAPlaceholder() throws Exception {
+        Map<String, Object> body = controller("classpath:npdev/security/test-jwt-private.pem")
+                .mintMcpToken(request("evil.example")).getBody();
+
+        assertNull(body.get("mcpUrl"));
+        assertTrue(body.get("mcpUrlProblem").toString().contains("NPDEV_PUBLIC_BASE_URL"));
+        assertTrue(body.get("claudeCodeCommand").toString().contains(" https://YOUR-APP-ADDRESS/api/mcp "));
+        assertFalse(body.toString().contains("evil.example"));
     }
 
     @Test
@@ -71,9 +89,9 @@ class AgentLinkControllerMcpTokenTest {
         Map<String, Object> body = response.getBody();
         String token = (String) body.get("token");
         assertEquals(3, token.split("\\.").length, "a compact JWT");
-        assertEquals("http://shop.local:8080/api/mcp", body.get("mcpUrl"));
+        assertEquals("http://localhost:8080/api/mcp", body.get("mcpUrl"));
         assertTrue(body.get("expiresAt").toString().endsWith("Z"));
-        assertEquals("claude mcp add --transport http pigment-shop http://shop.local:8080/api/mcp"
+        assertEquals("claude mcp add --transport http pigment-shop http://localhost:8080/api/mcp"
                 + " --header \"Authorization: Bearer " + token + "\"", body.get("claudeCodeCommand"));
 
         JsonNode server = mapper.readTree((String) body.get("claudeDesktopConfig")).path("mcpServers").path("pigment-shop");

@@ -14,6 +14,7 @@ import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.audit.AuditRecord;
 import com.npdev.kernel.concepts.ConceptGatewayOperation;
 import com.npdev.kernel.concepts.ConceptGatewayRequestContext;
+import com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy;
 import com.npdev.kernel.concepts.ConceptRecord;
 import com.npdev.kernel.concepts.ConceptSemanticDecision;
 import com.npdev.kernel.concepts.ConfiguredConceptGatewaySemanticPolicy;
@@ -388,8 +389,10 @@ public class PrivacyService {
                             ConfiguredConceptGatewaySemanticPolicy policy, Map<String, Object> values) {
         Map<String, Object> next = new LinkedHashMap<>(row.record().data());
         next.putAll(values);
-        ConceptSemanticDecision before = evaluate(policy, context, row, row.record().data());
-        ConceptSemanticDecision after = evaluate(policy, context, row, next);
+        // B33: an invariant may read a referenced record; without this it fails before and after, hiding a real break.
+        ConceptGatewaySemanticPolicy.ParentRecordLookup parents = store()::findById;
+        ConceptSemanticDecision before = evaluate(policy, parents, context, row, row.record().data());
+        ConceptSemanticDecision after = evaluate(policy, parents, context, row, next);
         if (before.allowed() && !after.allowed()) {
             job.failingInvariants.add(Map.of("concept", row.concept().getName(), "id", row.record().id(),
                     "invariant", String.valueOf(after.details().get("invariant"))));
@@ -397,11 +400,12 @@ public class PrivacyService {
     }
 
     private static ConceptSemanticDecision evaluate(ConfiguredConceptGatewaySemanticPolicy policy,
+                                                    ConceptGatewaySemanticPolicy.ParentRecordLookup parents,
                                                     ExecutionContext context, PrivacyPlanner.Reached row,
                                                     Map<String, Object> data) {
         return policy.evaluateRuleProfiles(new ConceptGatewayRequestContext(ConceptGatewayOperation.SAVE,
                 row.concept().getName(), row.record().id(), context.tenantId(), data, context,
-                Optional.of(row.record())), List.of());
+                Optional.of(row.record())), List.of(), parents);
     }
 
     static String replacement(PrivacyModel model, CompiledConcept concept, CompiledField field, String id) {

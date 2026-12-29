@@ -1027,6 +1027,101 @@
       }
     },
     {
+      "name": "ShelfHelper",
+      "truthLevel": "T2",
+      "ui": {
+        "label": "Shelf helper"
+      },
+      "access": {
+        "read": "true",
+        "write": "true"
+      },
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "ui": {
+            "label": "Name"
+          }
+        },
+        {
+          "name": "job",
+          "type": "string",
+          "ui": {
+            "label": "Job"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ShelfTask",
+      "truthLevel": "T2",
+      "ui": {
+        "label": "Shelf task"
+      },
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "id": true,
+          "required": true
+        },
+        {
+          "name": "shelfLayoutId",
+          "type": "reference",
+          "required": true,
+          "ui": {
+            "label": "Shelf layout"
+          },
+          "reference": {
+            "target": "ShelfLayout"
+          }
+        },
+        {
+          "name": "helperId",
+          "type": "reference",
+          "ui": {
+            "label": "Helper"
+          },
+          "reference": {
+            "target": "ShelfHelper"
+          }
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "ui": {
+            "label": "Task"
+          }
+        },
+        {
+          "name": "layoutName",
+          "type": "string",
+          "defaultExpression": "parentField('shelfLayoutId', 'name')",
+          "ui": {
+            "label": "Layout name"
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "name": "OnlyRestockersHelp",
+          "expr": "helperId == null || parentField('helperId', 'job') == 'restocker'"
+        }
+      ],
+      "access": {
+        "read": "$user.roles.contains('ADMIN') || parentField('shelfLayoutId', 'keeperEmail') == $user.id"
+      }
+    },
+    {
       "name": "WidgetOrderLine",
       "access": {
         "read": "true",
@@ -2765,6 +2860,30 @@
           "ui": {
             "label": "Parent"
           }
+        }
+      ]
+    },
+    {
+      "name": "WidgetHouseCall",
+      "truthLevel": "T2",
+      "access": {
+        "read": "true",
+        "write": "true"
+      },
+      "ui": {
+        "label": "Widget house call"
+      },
+      "fields": [
+        { "name": "id", "type": "uuid", "id": true, "required": true },
+        { "name": "technicianName", "type": "string", "maxLength": 80, "ui": { "label": "Technician" } },
+        { "name": "assistantName", "type": "string", "maxLength": 80, "ui": { "label": "Assistant" } },
+        { "name": "startsAt", "type": "datetime", "required": true, "ui": { "label": "Starts at" } },
+        { "name": "durationMinutes", "type": "integer", "required": true, "ui": { "label": "Minutes" } }
+      ],
+      "invariants": [
+        {
+          "name": "NobodyInTwoPlaces",
+          "expr": "!conflicts([technicianName, assistantName], startsAt, durationMinutes, id)"
         }
       ]
     },

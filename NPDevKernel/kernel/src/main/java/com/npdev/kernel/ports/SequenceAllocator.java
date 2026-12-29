@@ -29,6 +29,17 @@ public interface SequenceAllocator {
 
     long allocateNext(String scopeKey);
 
+    /**
+     * Holds {@code scopeKey}'s counter row until the caller's transaction ends, so another transaction asking for the
+     * same key waits: a rule that reads other rows ({@code conflicts()}) and the write it allows become one step, on
+     * every instance that shares the database.
+     *
+     * @return false when nothing is held past this call (no database, or no transaction): the caller serializes itself
+     */
+    default boolean holdUntilCommit(String scopeKey) {
+        return false;
+    }
+
     static SequenceAllocator inMemory() {
         ConcurrentHashMap<String, AtomicLong> counters = new ConcurrentHashMap<>();
         return scopeKey -> counters.computeIfAbsent(scopeKey, key -> new AtomicLong(0)).incrementAndGet();
