@@ -4,6 +4,21 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+## [beta1.24] - 2026-12-29
+
+A fix release for data integrity and load: on SQL Server and on MySQL, two bookings could take the same slot under a `conflicts()` rule, and on every database ten simultaneous creates could stall the app. Update NPDev, then regenerate, rebuild and redeploy every application.
+
+### Behavior changes
+
+Upgrading from beta1.23: (1) stop the app, back up its `data` folder and keep a copy of `SUPER_USER_KEY.txt`; (2) in the NPDev folder `git pull`, then `./npdev setup`; (3) `./npdev upgrade --app <app> --model <model.json> --config <config.json> --port <port>`. From beta1.22 or earlier, also do step 4 of the beta1.23 section below.
+
+- On MySQL and MariaDB the app runs its transactions at `READ COMMITTED`. A server with `binlog_format=STATEMENT` refuses writes at that level: use `ROW`, the default.
+- On SQL Server, an app that ran outside UTC keeps the shifted date-times it already stored; only new writes are correct.
+
+Listed in `BREAKING.md`.
+
+### Fixed
+
 - Fixed: on SQL Server, an app running outside UTC stored date-times shifted by the server's offset, so `conflicts()` missed overlapping bookings and filters by date-time missed records. Rows already stored keep the shifted value. Regenerate the app.
 - Fixed: on SQL Server, restoring a deleted booking over a newer one was accepted. Regenerate the app.
 - Fixed: on MySQL, two simultaneous bookings could both pass `conflicts()`, and some simultaneous writes answered 500. The app now runs at `READ COMMITTED` there. See `BREAKING.md`. Regenerate the app.
