@@ -131,9 +131,12 @@ public class NpdevCapabilityBindingConfig {
     public LiveConceptGatewaySemanticPolicy conceptGatewaySemanticPolicy(
             ModelHolder modelHolder,
             ObjectProvider<DataSource> dataSourceProvider,
+            ObjectProvider<com.finalexec.db.SideChannelPool> sideChannelProvider,
             @Value("${npdev.storage.mode:in-memory}") String storageMode) {
-        return new LiveConceptGatewaySemanticPolicy(
-                modelHolder::get, sequenceAllocatorFor(dataSourceProvider.getIfAvailable(), storageMode));
+        com.finalexec.db.SideChannelPool sideChannel = sideChannelProvider.getIfAvailable();
+        return new LiveConceptGatewaySemanticPolicy(modelHolder::get, sequenceAllocatorFor(
+                dataSourceProvider.getIfAvailable(), sideChannel == null ? null : sideChannel.dataSource(),
+                storageMode));
     }
 
     /**
@@ -142,10 +145,18 @@ public class NpdevCapabilityBindingConfig {
      * same property, same default, same comparison.
      */
     static com.npdev.kernel.ports.SequenceAllocator sequenceAllocatorFor(DataSource dataSource, String storageMode) {
+        return sequenceAllocatorFor(dataSource, null, storageMode);
+    }
+
+    /** As above; {@code sideDataSource}, when there is one, is where the allocator seeds its rows. */
+    static com.npdev.kernel.ports.SequenceAllocator sequenceAllocatorFor(
+            DataSource dataSource, DataSource sideDataSource, String storageMode) {
         boolean inMemoryStorage = storageMode != null && "in-memory".equalsIgnoreCase(storageMode.trim());
         return dataSource == null || inMemoryStorage
                 ? com.npdev.kernel.ports.SequenceAllocator.inMemory()
-                : new com.finalexec.db.JdbcSequenceAllocator(dataSource);
+                : new com.finalexec.db.JdbcSequenceAllocator(dataSource,
+                        sideDataSource == null ? dataSource : sideDataSource,
+                        com.npdev.kernel.storage.sql.SqlDialects.active());
     }
 
     @Bean

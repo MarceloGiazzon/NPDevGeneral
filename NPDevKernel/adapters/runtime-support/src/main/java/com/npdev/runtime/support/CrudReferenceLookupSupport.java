@@ -8,6 +8,7 @@ import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptListRequest;
 import com.npdev.kernel.concepts.ConceptReadRequest;
 import com.npdev.kernel.concepts.ConceptRecord;
+import com.npdev.kernel.storage.sql.SqlDialects;
 import com.npdev.runtime.support.crud.sqlnaming.SqlNamingSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -279,7 +280,14 @@ final class CrudReferenceLookupSupport {
             if (!(row instanceof Object[] values) || values.length < 3) {
                 continue;
             }
-            if (overlaps(start, newEnd, values[1], values[2])) {
+            // A native query answers in the driver's own types: SQL Server's datetime is one no JDK code reads, and
+            // taken as "no start" it let a restore bring a booking back over a newer one.
+            Object existingStart = SqlDialects.active().readValue(values[1]);
+            if (existingStart != null && toOffsetDateTime(existingStart) == null) {
+                throw unavailable(CONFLICT_LOOKUP, "the " + startsAtColumn + " of a row in " + table
+                        + " is a " + existingStart.getClass().getName() + ", not a date and time");
+            }
+            if (overlaps(start, newEnd, existingStart, values[2])) {
                 return true;
             }
         }

@@ -4,6 +4,11 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- Fixed: on SQL Server, an app running outside UTC stored date-times shifted by the server's offset, so `conflicts()` missed overlapping bookings and filters by date-time missed records. Rows already stored keep the shifted value. Regenerate the app.
+- Fixed: on SQL Server, restoring a deleted booking over a newer one was accepted. Regenerate the app.
+- Fixed: on MySQL, two simultaneous bookings could both pass `conflicts()`, and some simultaneous writes answered 500. The app now runs at `READ COMMITTED` there. See `BREAKING.md`. Regenerate the app.
+- Fixed: ten or more simultaneous creates (the size of the database connection pool) could stall for 30 seconds and answer 401, 403, 500 or 503, also in beta1.22 and earlier. A write now uses one connection. Regenerate the app.
+- Fixed: with an automatic number and a `conflicts()` rule on the same record type, a booking made by a flow while another was made on the screen could fail with a database deadlock, since beta1.23. Regenerate the app.
 - Fixed: the checksum files of the Manager installer and AppImage named a path on the build machine, and the name with a space, so `sha256sum -c` did not find the downloaded file. From the next release they name the published file.
 
 ## [beta1.23] - 2026-12-29

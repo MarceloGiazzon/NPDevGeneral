@@ -63,6 +63,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.Savepoint;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -544,7 +545,20 @@ public final class GeneratedCrudRuntimeSupport {
         // The ONE allocation of a nextNumber() default for this create: the gateway write receives
         // it in this payload (and so allocates nothing itself), and the JPA entity gets it via
         // applyCreateFields(name, source, payload, target) -- one number per row, no gaps.
+        // The conflicts() lock first: the number holds its counter row, and a flow takes the two in this order.
+        holdOverlapLock(entity);
         return new LinkedHashMap<>(materializeEntityValues(entity, dto, null, false, true));
+    }
+
+    /**
+     * A conflicts() rule reads other rows: held by the database until the request's transaction ends, so the check
+     * and every write of the request (a create flow's too) are one step against another request's.
+     */
+    private void holdOverlapLock(CompiledConcept entity) {
+        if (fieldDefaults != null && fieldDefaults.writesAreSerial(entity.getName())) {
+            fieldDefaults.holdWritesUntilCommit(entity.getName(),
+                    normalizeTenantForBondCheck(resolveCurrentCrudContext().tenantId()));
+        }
     }
 
     public Map<String, Object> buildUpdateInvariantPayload(
@@ -1000,8 +1014,8 @@ public final class GeneratedCrudRuntimeSupport {
         requireBondTargetsInCallerTenant(shape, Collections.singletonList(targetAnchorValue), context);
         String sql = "INSERT INTO " + shape.junctionTable()
                 + " (" + shape.sourceColumn() + ", " + shape.targetColumn() + ") VALUES (?, ?)";
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (BorrowedConnection borrowed = BorrowedConnection.from(dataSource);
+             PreparedStatement statement = borrowed.connection().prepareStatement(sql)) {
             statement.setObject(1, bindable(normalizeByDslType(shape.sourceIdField().getDslType(), sourceId)));
             statement.setObject(2, bindable(normalizeByDslType(shape.targetAnchorField().getDslType(), targetAnchorValue)));
             statement.executeUpdate();
@@ -1027,8 +1041,8 @@ public final class GeneratedCrudRuntimeSupport {
         String sql = "DELETE FROM " + shape.junctionTable()
                 + " WHERE " + SqlNamingSupport.asText(shape.sourceColumn()) + " = ?"
                 + " AND " + SqlNamingSupport.asText(shape.targetColumn()) + " = ?";
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (BorrowedConnection borrowed = BorrowedConnection.from(dataSource);
+             PreparedStatement statement = borrowed.connection().prepareStatement(sql)) {
             statement.setString(1, String.valueOf(normalizeByDslType(shape.sourceIdField().getDslType(), sourceId)));
             statement.setString(2, String.valueOf(normalizeByDslType(shape.targetAnchorField().getDslType(), targetAnchorValue)));
             statement.executeUpdate();
@@ -1068,9 +1082,14 @@ public final class GeneratedCrudRuntimeSupport {
         String insertSql = "INSERT INTO " + shape.junctionTable()
                 + " (" + shape.sourceColumn() + ", " + shape.targetColumn() + ") VALUES (?, ?)";
         Object normalizedSourceId = normalizeByDslType(shape.sourceIdField().getDslType(), sourceId);
-        try (Connection connection = dataSource.getConnection()) {
+        try (BorrowedConnection borrowed = BorrowedConnection.from(dataSource)) {
+            Connection connection = borrowed.connection();
+            // Inside the caller's transaction the delete and the inserts commit with it; outside one, here.
             boolean previousAutoCommit = connection.getAutoCommit();
-            connection.setAutoCommit(false);
+            boolean ownTransaction = previousAutoCommit || !borrowed.inTransaction();
+            if (ownTransaction) {
+                connection.setAutoCommit(false);
+            }
             try (PreparedStatement delete = connection.prepareStatement(deleteSql)) {
                 delete.setString(1, String.valueOf(normalizedSourceId));
                 delete.executeUpdate();
@@ -1083,8 +1102,10 @@ public final class GeneratedCrudRuntimeSupport {
                 }
                 insert.executeBatch();
             }
-            connection.commit();
-            connection.setAutoCommit(previousAutoCommit);
+            if (ownTransaction) {
+                connection.commit();
+                connection.setAutoCommit(previousAutoCommit);
+            }
         } catch (SQLException exception) {
             throw mapDataIntegrityViolation(sourceConceptName, fieldName, exception)
                     .orElseThrow(() -> new IllegalStateException("Failed replacing bond members for "
@@ -1527,12 +1548,7 @@ public final class GeneratedCrudRuntimeSupport {
         }
         lifecycleSupport.validateLifecycleTransitions(entityName, entity, normalizedPayload, violations);
 
-        // A conflicts() rule reads other rows: held by the database until the request's transaction ends, so this check
-        // and every write of the request (a create flow's too) are one step against another request's.
-        if (fieldDefaults != null && fieldDefaults.writesAreSerial(entity.getName())) {
-            fieldDefaults.holdWritesUntilCommit(entity.getName(),
-                    normalizeTenantForBondCheck(resolveCurrentCrudContext().tenantId()));
-        }
+        holdOverlapLock(entity);
 
         InvariantEngine engine = runtimeInvariantEngineFactory.create(
                 (requestedEntity, fieldName, value, rawPayload) -> uniqueValueLookup != null
@@ -2313,8 +2329,39 @@ public final class GeneratedCrudRuntimeSupport {
             throw new SQLException("scheduler datasource unavailable");
         }
         String sql = ScheduledEventSql.insert();
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (BorrowedConnection borrowed = BorrowedConnection.from(dataSource)) {
+            Connection connection = borrowed.connection();
+            // A duplicate key is an expected answer here; without the savepoint PostgreSQL would then refuse every
+            // later statement of the caller's transaction.
+            Savepoint before = borrowed.inTransaction() && !connection.getAutoCommit() ? connection.setSavepoint() : null;
+            try {
+                insertScheduledRow(connection, sql, id, scheduleKey, orchestrationName, actionIndex, sourceEventName,
+                        sourceEventId, correlationId, tenantId, eventName, dueAt, payloadJson);
+            } catch (SQLException failure) {
+                if (before != null) {
+                    connection.rollback(before);
+                }
+                throw failure;
+            }
+        }
+    }
+
+    private void insertScheduledRow(
+            Connection connection,
+            String sql,
+            UUID id,
+            String scheduleKey,
+            String orchestrationName,
+            int actionIndex,
+            String sourceEventName,
+            String sourceEventId,
+            String correlationId,
+            String tenantId,
+            String eventName,
+            OffsetDateTime dueAt,
+            String payloadJson
+    ) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             Timestamp now = toTimestamp(runtimeClock.nowUtc());
             statement.setString(1, id.toString());
             statement.setString(2, scheduleKey);

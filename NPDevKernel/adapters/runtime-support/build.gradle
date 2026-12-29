@@ -12,4 +12,6 @@ dependencies {
     testImplementation 'org.springframework:spring-jdbc:6.1.12'
     testImplementation 'jakarta.servlet:jakarta.servlet-api:6.0.0'
     testImplementation 'com.h2database:h2:2.4.240'
+    // For microsoft.sql.DateTimeOffset, the type a SQL Server datetime comes back as.
+    testImplementation 'com.microsoft.sqlserver:mssql-jdbc:12.8.1.jre11'
 }

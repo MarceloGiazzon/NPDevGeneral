@@ -651,6 +651,17 @@ public final class DefaultConceptGateway implements ConceptGateway {
      * commits or rolls back -- closing the race window a plain {@code findById} left open.
      */
     private ConceptRecord saveWithinTransaction(ConceptWriteRequest request, ExecutionContext effectiveContext, String tenantId) {
+        // The conflicts() lock before anything that holds a row (the row itself, a nextNumber() counter): every save
+        // takes them in this order, or two of them wait on each other and the database ends one with a deadlock.
+        Runnable release = serializeOverlapChecks(request.conceptName(), tenantId);
+        try {
+            return saveSerialized(request, effectiveContext, tenantId);
+        } finally {
+            release.run();
+        }
+    }
+
+    private ConceptRecord saveSerialized(ConceptWriteRequest request, ExecutionContext effectiveContext, String tenantId) {
         Optional<ConceptRecord> stored = store.findByIdForUpdate(tenantId, request.conceptName(), request.id());
         Optional<ConceptRecord> previous = stored.map(this::withDeclaredFieldNames);
         ConceptGatewayRequestContext requestContext = requestContext(
@@ -714,7 +725,6 @@ public final class DefaultConceptGateway implements ConceptGateway {
             // REG-210: degraded mode has no lock to take, so compare against the version we just read.
             rowVersion = previous.get().rowVersion();
         }
-        Runnable release = serializeOverlapChecks(request.conceptName(), tenantId);
         ConceptRecord saved;
         try {
             enforceStoredRowRules(requestContext, decision.data());
@@ -724,8 +734,6 @@ public final class DefaultConceptGateway implements ConceptGateway {
             audit(effectiveContext, "CONCEPT_WRITE", request.conceptName(), request.id(), "CONFLICT", "optimistic_lock", tenantId);
             throw new ConceptGatewayOptimisticLockException(
                     exception.conceptName(), exception.id(), exception.tenantId(), exception.currentRecord());
-        } finally {
-            release.run();
         }
         // B33: a database answers with the columns that were written, so a rule that reads the referenced record is
         // shown the row as it now stands.

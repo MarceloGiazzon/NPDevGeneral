@@ -6,6 +6,8 @@ import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.kernel.KernelRunner;
 import com.npdev.kernel.ports.EventBus;
 import com.npdev.kernel.ports.InvariantEngine;
+import com.npdev.kernel.storage.sql.SqlDialects;
+import com.npdev.kernel.storage.sql.SqlServerDialect;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import jakarta.servlet.http.HttpServletRequest;
@@ -104,6 +106,40 @@ class CrudReferenceLookupSupportTenantScopeTest {
                 "Booking", "roomCode", "LAB-a", "startsAt", SLOT, "durationMinutes", 60, null, Map.of()));
         assertFalse(lookups.resourceHasConflict(
                 "Booking", "roomCode", "Lab-B", "startsAt", SLOT, "durationMinutes", 60, null, Map.of()));
+    }
+
+    /** SQL Server answers a native query in its own date type, once read as "no start", so as "no conflict". */
+    @Test
+    void aSqlServerStartTimeStillCollides() {
+        Object starts = microsoft.sql.DateTimeOffset.valueOf(
+                java.sql.Timestamp.from(java.time.Instant.parse("2026-10-23T10:15:00Z")), 0);
+        SqlDialects.setActive(SqlServerDialect.INSTANCE);
+        try {
+            assertTrue(conflictsWithStoredStart(starts));
+            assertUnavailable("conflict", () -> conflictsWithStoredStart(new Object()));
+        } finally {
+            SqlDialects.resetActiveForTesting();
+        }
+    }
+
+    /** One stored booking whose start comes back from the driver as {@code starts}. */
+    private boolean conflictsWithStoredStart(Object starts) {
+        Query query = (Query) Proxy.newProxyInstance(
+                Query.class.getClassLoader(),
+                new Class<?>[]{Query.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "setParameter" -> proxy;
+                    case "getResultList" -> java.util.Collections.singletonList(new Object[]{UUID.randomUUID(), starts, 30});
+                    default -> null;
+                });
+        EntityManager entityManager = (EntityManager) Proxy.newProxyInstance(
+                EntityManager.class.getClassLoader(),
+                new Class<?>[]{EntityManager.class},
+                (proxy, method, args) -> "createNativeQuery".equals(method.getName()) ? query : null);
+        GeneratedCrudRuntimeSupport support = new GeneratedCrudRuntimeSupport(
+                CrudReferenceLookupSupportTenantScopeTest::model, kernelRunner(), entityManager);
+        return new CrudReferenceLookupSupport(support, entityManager).resourceHasConflict(
+                "Booking", "roomId", ROOM, "startsAt", SLOT, "durationMinutes", 60, null, Map.of());
     }
 
     @Test

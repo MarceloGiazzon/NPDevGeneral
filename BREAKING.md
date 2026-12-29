@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-29 - MySQL runs at READ COMMITTED; SQL Server stores the instant it was sent
+
+An app on MySQL or MariaDB now runs its transactions at `READ COMMITTED` (before, the server's `REPEATABLE READ`, where two simultaneous bookings could both pass `conflicts()`). A server that logs with `binlog_format=STATEMENT` refuses writes at that level: use `ROW`, the default, or set `spring.datasource.hikari.transaction-isolation=TRANSACTION_REPEATABLE_READ` and lose that protection. An app on SQL Server that ran outside UTC stored date-times shifted by the server's offset; new writes are correct, rows already stored stay as they were.
+
 ## 2026-12-29 - references and restore follow access.read on every write path
 
 A flow, procedure or panel write that newly points at a record the person cannot read is refused (`linkWithoutRead` opts a field out), as the REST create already was. Restoring a deleted record needs read access to it.

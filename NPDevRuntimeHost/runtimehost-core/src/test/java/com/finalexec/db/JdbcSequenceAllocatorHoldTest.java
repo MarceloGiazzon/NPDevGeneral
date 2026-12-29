@@ -7,11 +7,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -24,13 +29,14 @@ class JdbcSequenceAllocatorHoldTest {
 
     private static final String KEY = "npdev-rule-lock|tenant-a|visit";
 
+    private DriverManagerDataSource dataSource;
     private JdbcTemplate jdbc;
     private JdbcSequenceAllocator allocator;
     private TransactionRunner transactions;
 
     @BeforeEach
     void setUp() {
-        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+        dataSource = new DriverManagerDataSource(
                 "jdbc:h2:mem:holduntilcommit" + System.nanoTime() + ";DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000");
         jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("CREATE TABLE npdev_sequence_counter (scope_key VARCHAR(255) PRIMARY KEY, "
@@ -66,6 +72,33 @@ class JdbcSequenceAllocatorHoldTest {
     @Test
     void nothingIsHeldOutsideATransaction() {
         assertFalse(allocator.holdUntilCommit(KEY), "autocommit releases the row lock at once");
+    }
+
+    /**
+     * A write seeds while it holds a main-pool connection, so the seed comes from the side data source; and a
+     * transaction that allocates twice must not seed again, on a second connection, the row it has locked.
+     */
+    @Test
+    void theRowIsSeededFromTheSideDataSourceAndOnce() {
+        AtomicInteger seeds = new AtomicInteger();
+        DataSource side = new DelegatingDataSource(dataSource) {
+            @Override
+            public Connection getConnection() throws SQLException {
+                seeds.incrementAndGet();
+                return super.getConnection();
+            }
+        };
+        JdbcSequenceAllocator numbered = new JdbcSequenceAllocator(dataSource, side, H2Dialect.INSTANCE);
+
+        transactions.runInTransaction(() -> {
+            assertEquals(1L, numbered.allocateNext("orders"));
+            assertEquals(2L, numbered.allocateNext("orders"));
+            return null;
+        });
+        assertEquals(1, seeds.get());
+
+        jdbc.execute("DELETE FROM npdev_sequence_counter");
+        assertEquals(1L, numbered.allocateNext("orders"), "an emptied table is seeded again");
     }
 
     private static void sleep(long millis) {

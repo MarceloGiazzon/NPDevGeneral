@@ -96,8 +96,8 @@ public final class IdentityRoleLookup {
         }
         String tenant = tenantKey(tenantId);
         String query = TOKEN_VERSION_QUERY_TEMPLATE.formatted(tables.usersTable());
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(query)) {
+        try (BorrowedConnection borrowed = BorrowedConnection.from(dataSource);
+             PreparedStatement statement = borrowed.connection().prepareStatement(query)) {
             statement.setString(1, actorId);
             statement.setString(2, tenant);
             statement.setBoolean(3, true);
@@ -243,7 +243,8 @@ public final class IdentityRoleLookup {
             return cached.revoked();
         }
         boolean revoked = false;
-        try (Connection connection = dataSource.getConnection()) {
+        try (BorrowedConnection borrowed = BorrowedConnection.from(dataSource)) {
+            Connection connection = borrowed.connection();
             java.sql.Timestamp revokedAt = null;
             java.sql.Timestamp lastSeen = null;
             boolean found = false;
@@ -261,7 +262,9 @@ public final class IdentityRoleLookup {
                 }
             }
             revoked = found && revokedAt != null;
-            if (found && !revoked && (lastSeen == null || now - lastSeen.getTime() >= SESSION_TOUCH_MILLIS)) {
+            // Never inside the caller's transaction: the stamp would keep the session row locked until that commits.
+            if (found && !revoked && !borrowed.inTransaction()
+                    && (lastSeen == null || now - lastSeen.getTime() >= SESSION_TOUCH_MILLIS)) {
                 touchSession(connection, tables, tenant, sid, now);
             }
         } catch (SQLException unavailable) {
@@ -331,8 +334,8 @@ public final class IdentityRoleLookup {
         }
         String tenant = tenantKey(tenantId);
         String query = ROLE_QUERY_TEMPLATE.formatted(tables.usersTable(), tables.userRolesTable(), tables.rolesTable());
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(query)) {
+        try (BorrowedConnection borrowed = BorrowedConnection.from(dataSource);
+             PreparedStatement statement = borrowed.connection().prepareStatement(query)) {
             statement.setString(1, tenant);
             statement.setString(2, tenant);
             statement.setString(3, actorId);

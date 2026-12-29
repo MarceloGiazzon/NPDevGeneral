@@ -282,6 +282,13 @@ public final class SqlServerDialect implements SqlDialect {
         if (value instanceof java.util.UUID uuid) {
             return uuid.toString();
         }
+        // A java.sql.Timestamp carries no offset, and mssql-jdbc writes one into DATETIMEOFFSET as the JVM's local
+        // wall clock marked +00:00: every instant moved by the server's offset, so overlap checks and filters
+        // missed. An OffsetDateTime says which instant it is. Every column a concept value reaches through here is
+        // DATETIMEOFFSET; the platform's own DATETIME2 tables use setTimestamp and do not come this way.
+        if (value instanceof java.sql.Timestamp timestamp) {
+            return timestamp.toInstant().atOffset(java.time.ZoneOffset.UTC);
+        }
         // Bytes are always JSON text here (the stores serialize object/array/file fields that way) and the column
         // is NVARCHAR(MAX): bound as VARBINARY the bytes would be converted to, not decoded as, that text.
         return value instanceof byte[] json ? new String(json, java.nio.charset.StandardCharsets.UTF_8) : value;

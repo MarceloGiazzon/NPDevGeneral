@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
@@ -26,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -123,6 +126,28 @@ class IdentityRoleLookupStoredRolesTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, refused.getStatusCode());
     }
 
+    /**
+     * A create asks who the caller is while it holds a connection. Taking a second one there let as many
+     * simultaneous creates as the pool is large wait on one another until the pool timeout.
+     */
+    @Test
+    void lookupsInsideATransactionUseItsConnection() {
+        AtomicInteger opened = new AtomicInteger();
+        DataSource counted = dataSource(() -> {
+            opened.incrementAndGet();
+            return dataSource.getConnection();
+        });
+
+        new TransactionTemplate(new DataSourceTransactionManager(counted)).executeWithoutResult(status -> {
+            assertEquals(Set.of("ADMIN"), IdentityRoleLookup.rolesFor(counted, TABLES, "acme", "ana"));
+            assertEquals(0, IdentityRoleLookup.tokenVersion(counted, TABLES, "acme", "ana"));
+        });
+        assertEquals(1, opened.get(), "only the transaction's own connection");
+
+        assertEquals(Set.of("ADMIN"), IdentityRoleLookup.rolesFor(counted, TABLES, "acme", "ana"));
+        assertEquals(2, opened.get(), "outside a transaction it opens its own");
+    }
+
     private Set<String> rolesFor(String tenant, String actor) {
         return IdentityRoleLookup.rolesFor(dataSource, TABLES, tenant, actor);
     }
@@ -173,6 +198,12 @@ class IdentityRoleLookupStoredRolesTest {
     private static DataSource dataSource(Connections connections) {
         return (DataSource) Proxy.newProxyInstance(
                 IdentityRoleLookupStoredRolesTest.class.getClassLoader(), new Class<?>[]{DataSource.class},
-                (proxy, method, args) -> "getConnection".equals(method.getName()) ? connections.open() : null);
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getConnection" -> connections.open();
+                    // a transaction keeps its connection in a map keyed by the data source
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    default -> null;
+                });
     }
 }

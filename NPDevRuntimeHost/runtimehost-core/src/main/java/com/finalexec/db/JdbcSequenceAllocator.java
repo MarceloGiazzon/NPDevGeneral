@@ -13,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Objects;
+import java.util.OptionalLong;
 
 /**
  * R5.3: the JDBC-backed {@link SequenceAllocator} -- persists each counter in {@code
@@ -59,6 +60,7 @@ import java.util.Objects;
  */
 public final class JdbcSequenceAllocator implements SequenceAllocator {
     private final DataSource dataSource;
+    private final DataSource seedingDataSource;
     private final SqlDialect dialect;
     private final java.util.Set<String> seeded = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -68,6 +70,16 @@ public final class JdbcSequenceAllocator implements SequenceAllocator {
 
     /** Explicit dialect, for tests that pin an engine rather than reading the active one. */
     public JdbcSequenceAllocator(DataSource dataSource, SqlDialect dialect) {
+        this(dataSource, dataSource, dialect);
+    }
+
+    /**
+     * {@code seedingDataSource} is where the one-row seed insert takes its own connection. A write seeds while it
+     * holds a connection of the main pool, so the host passes its side pool: taken from the main pool, a few
+     * simultaneous writes (as many as the pool) waited on one another until the pool timeout.
+     */
+    public JdbcSequenceAllocator(DataSource dataSource, DataSource seedingDataSource, SqlDialect dialect) {
+        this.seedingDataSource = Objects.requireNonNull(seedingDataSource, "seedingDataSource");
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
         this.dialect = Objects.requireNonNull(dialect, "dialect");
     }
@@ -80,10 +92,7 @@ public final class JdbcSequenceAllocator implements SequenceAllocator {
     @Override
     public boolean holdUntilCommit(String scopeKey) {
         Objects.requireNonNull(scopeKey, "scopeKey");
-        if (!seeded.contains(scopeKey)) {
-            ensureRowExists(scopeKey);
-            seeded.add(scopeKey);
-        }
+        seedOnce(scopeKey);
         Connection connection = DataSourceUtils.getConnection(dataSource);
         try {
             if (connection.getAutoCommit()) {
@@ -109,7 +118,8 @@ public final class JdbcSequenceAllocator implements SequenceAllocator {
     @Override
     public long allocateNext(String scopeKey) {
         Objects.requireNonNull(scopeKey, "scopeKey");
-        ensureRowExists(scopeKey);
+        // Once per process, as above: a transaction that allocates twice would wait on the row it locked itself.
+        seedOnce(scopeKey);
 
         Connection connection = DataSourceUtils.getConnection(dataSource);
         // See this class's javadoc: manage a local transaction ONLY when nothing else already is.
@@ -129,7 +139,14 @@ public final class JdbcSequenceAllocator implements SequenceAllocator {
         }
         try {
             String selectSql = dialect.selectForUpdate("current_value", "npdev_sequence_counter", "scope_key = ?");
-            long current = selectCurrent(connection, selectSql, scopeKey);
+            OptionalLong found = selectCurrent(connection, selectSql, scopeKey);
+            if (found.isEmpty()) {
+                // The table was emptied under a running process (a development data reset).
+                ensureRowExists(scopeKey);
+                found = selectCurrent(connection, selectSql, scopeKey);
+            }
+            long current = found.orElseThrow(
+                    () -> new IllegalStateException("Sequence counter row vanished for scope " + scopeKey));
             long next = current + 1;
             updateValue(connection, scopeKey, next);
             if (manageOwnTransaction) {
@@ -173,7 +190,7 @@ public final class JdbcSequenceAllocator implements SequenceAllocator {
      */
     private void ensureRowExists(String scopeKey) {
         String sql = "INSERT INTO npdev_sequence_counter (scope_key, current_value, created_at) VALUES (?, ?, ?)";
-        try (Connection connection = dataSource.getConnection();
+        try (Connection connection = seedingDataSource.getConnection();
              PreparedStatement insert = connection.prepareStatement(sql)) {
             insert.setString(1, scopeKey);
             insert.setLong(2, 0L);
@@ -188,14 +205,18 @@ public final class JdbcSequenceAllocator implements SequenceAllocator {
         }
     }
 
-    private long selectCurrent(Connection connection, String sql, String scopeKey) throws SQLException {
+    private void seedOnce(String scopeKey) {
+        if (!seeded.contains(scopeKey)) {
+            ensureRowExists(scopeKey);
+            seeded.add(scopeKey);
+        }
+    }
+
+    private OptionalLong selectCurrent(Connection connection, String sql, String scopeKey) throws SQLException {
         try (PreparedStatement select = connection.prepareStatement(sql)) {
             select.setString(1, scopeKey);
             try (ResultSet resultSet = select.executeQuery()) {
-                if (!resultSet.next()) {
-                    throw new IllegalStateException("Sequence counter row vanished for scope " + scopeKey);
-                }
-                return resultSet.getLong(1);
+                return resultSet.next() ? OptionalLong.of(resultSet.getLong(1)) : OptionalLong.empty();
             }
         }
     }

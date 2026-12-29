@@ -22,6 +22,20 @@ class DialectBindingTest {
     }
 
     @Test
+    void aTimestampReachesSqlServerSayingWhichInstantItIs() {
+        // bound as a Timestamp, DATETIMEOFFSET keeps the JVM's local wall clock and calls it +00:00
+        java.util.TimeZone before = java.util.TimeZone.getDefault();
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Montevideo"));
+        try {
+            java.time.Instant instant = java.time.Instant.parse("2026-10-01T14:00:00Z");
+            assertEquals(instant.atOffset(java.time.ZoneOffset.UTC),
+                    SqlServerDialect.INSTANCE.bindableValue(java.sql.Timestamp.from(instant)));
+        } finally {
+            java.util.TimeZone.setDefault(before);
+        }
+    }
+
+    @Test
     void jsonTextIsBoundAsEachEngineStoresItAsADocument() {
         // a plain String parameter is VARCHAR to PostgreSQL, which a jsonb column refuses
         assertEquals(new TypedBindValue(JSON, Types.OTHER), PostgresDialect.INSTANCE.bindableJson(JSON));
