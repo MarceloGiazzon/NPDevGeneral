@@ -180,15 +180,20 @@ jobs:
             exit 1
           fi
           echo "installer: $SETUP"
-          sha256sum "$SETUP" | tee manager-installer-SHA256SUMS
+          # GitHub publishes the asset with a dot for each space ("NPDev.Manager_..."). Rename BEFORE
+          # hashing, so the checksum file names what the person downloads, with no runner path, and
+          # `sha256sum -c` works beside the download.
+          ASSET="$(basename "$SETUP" | tr ' ' '.')"
+          cp "$SETUP" "$ASSET"
+          sha256sum "$ASSET" | tee manager-installer-SHA256SUMS
           # `--clobber` so re-publishing a tag replaces the asset rather than failing. The libs job
           # may or may not have created the release yet -- these two run in parallel on purpose (the
           # Windows build is the slow one), so this creates it if needed.
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$SETUP" manager-installer-SHA256SUMS \
+            gh release upload "$TAG" "$ASSET" manager-installer-SHA256SUMS \
               --repo "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" "$SETUP" manager-installer-SHA256SUMS \
+            gh release create "$TAG" "$ASSET" manager-installer-SHA256SUMS \
               --repo "${{ github.repository }}" --title "$TAG" --generate-notes
           fi
 
@@ -297,7 +302,10 @@ jobs:
           fi
           echo "appimage: $APPIMAGE"
           chmod +x "$APPIMAGE"
-          sha256sum "$APPIMAGE" | tee manager-appimage-SHA256SUMS
+          # Same as the Windows job: hash the file under the name it is published with.
+          ASSET="$(basename "$APPIMAGE" | tr ' ' '.')"
+          cp "$APPIMAGE" "$ASSET"
+          sha256sum "$ASSET" | tee manager-appimage-SHA256SUMS
 
           # What this run can and cannot claim, recorded in the run itself so the release notes are
           # not the only place anyone looks. `--appimage-extract` mounts nothing and needs no FUSE,
@@ -320,9 +328,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APPIMAGE" manager-appimage-SHA256SUMS \
+            gh release upload "$TAG" "$ASSET" manager-appimage-SHA256SUMS \
               --repo "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" "$APPIMAGE" manager-appimage-SHA256SUMS \
+            gh release create "$TAG" "$ASSET" manager-appimage-SHA256SUMS \
               --repo "${{ github.repository }}" --title "$TAG" --generate-notes
           fi

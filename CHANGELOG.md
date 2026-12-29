@@ -4,6 +4,8 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+- Fixed: the checksum files of the Manager installer and AppImage named a path on the build machine, and the name with a space, so `sha256sum -c` did not find the downloaded file. From the next release they name the published file.
+
 ## [beta1.23] - 2026-12-29
 
 A security release: the sign-in and password pages of beta1.22 and earlier could put a password in the address, a request's `Host` header could become the app's public address, and a flow could show the name of a record the person may not read. Update NPDev, then regenerate, rebuild and redeploy every application.
