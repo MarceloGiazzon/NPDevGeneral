@@ -129,7 +129,8 @@ class ParentFieldValidationTest {
                   { "name": "id", "type": "uuid", "id": true, "required": true },
                   { "name": "coordinator", "type": "string" },
                   { "name": "jobRole", "type": "string" },
-                  { "name": "secret", "type": "string", "sensitive": true } ] },
+                  { "name": "secret", "type": "string", "sensitive": true },
+                  { "name": "salary", "type": "string", "access": { "read": "coordinator == $user.id" } } ] },
                 { "name": "Visit", "fields": [
                   { "name": "id", "type": "uuid", "id": true, "required": true },
                   { "name": "participantId", "type": "reference", "reference": { "target": "Participant" } },
@@ -186,6 +187,41 @@ class ParentFieldValidationTest {
                 + "\"defaultExpression\": \"parentField('participantId', 'secret')\" }");
 
         assertTrue(mentions(errors, "field copy defaultExpression", "sensitive"), errors.toString());
+    }
+
+    @Test
+    void aDefaultMayNotCopyAValueThatHasItsOwnReadRule() throws Exception {
+        List<String> errors = validateVisit("", "{ \"name\": \"copy\", \"type\": \"string\", "
+                + "\"defaultExpression\": \"parentField('participantId', 'salary')\" }");
+
+        assertTrue(mentions(errors, "field copy defaultExpression", "its own access.read"), errors.toString());
+    }
+
+    @Test
+    void aDefaultThroughAnUnknownReferenceFieldIsRefused() throws Exception {
+        List<String> errors = validateVisit("", "{ \"name\": \"copy\", \"type\": \"string\", "
+                + "\"defaultExpression\": \"parentField('nobody', 'jobRole')\" }");
+
+        assertTrue(mentions(errors, "field copy defaultExpression", "unknown field 'nobody'"), errors.toString());
+    }
+
+    /** The runtime reads one record by id, so it cannot follow several ids or a stored business key. */
+    @Test
+    void aReferenceThatCannotBeFollowedByIdIsRefused() throws Exception {
+        List<String> several = validateVisit(invariant("parentField('team', 'jobRole') == 'nurse'"),
+                "{ \"name\": \"team\", \"type\": \"reference\", "
+                        + "\"reference\": { \"target\": \"Participant\", \"multiple\": true } }");
+        assertTrue(mentions(several, "invariant NurseOnly", "holds several references"), several.toString());
+
+        List<String> byKey = validateVisit(invariant("parentField('lead', 'jobRole') == 'nurse'"),
+                "{ \"name\": \"lead\", \"type\": \"reference\", "
+                        + "\"reference\": { \"target\": \"Participant\", \"via\": \"coordinator\" } }");
+        assertTrue(mentions(byKey, "stores Participant.coordinator instead of the record id"), byKey.toString());
+
+        List<String> byId = validateVisit(invariant("parentField('lead', 'jobRole') == 'nurse'"),
+                "{ \"name\": \"lead\", \"type\": \"reference\", "
+                        + "\"reference\": { \"target\": \"Participant\", \"via\": \"id\" } }");
+        assertTrue(byId.stream().noneMatch(e -> e.contains("parentField")), byId.toString());
     }
 
     @Test

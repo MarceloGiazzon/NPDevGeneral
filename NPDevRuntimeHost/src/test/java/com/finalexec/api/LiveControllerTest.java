@@ -14,10 +14,13 @@ import com.npdev.generated.runtime.service.RuntimeContextService;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
+import com.npdev.kernel.concepts.ConceptGatewaySemanticPolicy;
 import com.npdev.kernel.concepts.ConceptPage;
 import com.npdev.kernel.concepts.ConceptQueryRequest;
+import com.npdev.kernel.concepts.ConceptReadRequest;
 import com.npdev.runtime.support.GeneratedCrudRuntimeSupport;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -35,6 +38,8 @@ class LiveControllerTest {
 
     private LiveChangeHub hub;
     private ConceptGateway gateway;
+    private RuntimeContextService context;
+    private GeneratedCrudRuntimeSupport crud;
     private MockMvc mvc;
 
     @BeforeEach
@@ -51,10 +56,10 @@ class LiveControllerTest {
             }
             return new ConceptPage(List.of(), 0, false);
         });
-        RuntimeContextService context = Mockito.mock(RuntimeContextService.class);
+        context = Mockito.mock(RuntimeContextService.class);
         when(context.currentContext(any())).thenReturn(ExecutionContext.of("default", "alice"));
         // the role check the CRUD list route applies: every concept but Payroll
-        GeneratedCrudRuntimeSupport crud = Mockito.mock(GeneratedCrudRuntimeSupport.class);
+        crud = Mockito.mock(GeneratedCrudRuntimeSupport.class);
         when(crud.isCrudPermitted(any(), any(), any())).thenAnswer(call -> !"Payroll".equals(call.getArgument(0)));
         mvc = MockMvcBuilders.standaloneSetup(new LiveController(hub, context, gateway, crud)).build();
     }
@@ -86,6 +91,39 @@ class LiveControllerTest {
         assertFalse(body.contains("Ghost"), body);
         assertFalse(body.contains("r-2"), body);
         assertTrue(body.startsWith(":connected"), "the stream opens with a comment so the client knows it is live: " + body);
+    }
+
+    /** B34: under a rule that reads a referenced record, a notice names its row only to who may read that row. */
+    @Test
+    void aRuleOnAReferencedRecordHidesTheRowIdFromThoseWhoMayNotReadTheRow() throws Exception {
+        when(gateway.canRead(any(ConceptReadRequest.class), any())).thenAnswer(call -> {
+            String id = call.<ConceptReadRequest>getArgument(0).id();
+            if (id.equals("unjudged")) {
+                throw new IllegalStateException("the referenced record cannot be read now");
+            }
+            return id.equals("mine");
+        });
+        LiveController controller = new LiveController(hub, context, gateway, crud);
+        controller.setSemanticPolicy(new ConceptGatewaySemanticPolicy() {
+            @Override
+            public Optional<String> rowReadRule(String conceptName) {
+                return Optional.of("parentField('orderId', 'ownerUsername') == $user.id");
+            }
+        });
+        MvcResult started = MockMvcBuilders.standaloneSetup(controller).build()
+                .perform(get("/api/live").param("concepts", "Item"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        hub.publish("default", "Item", "mine", 2L);
+        hub.publish("default", "Item", "theirs", 7L);
+        hub.publish("default", "Item", "unjudged", 9L);
+
+        String body = started.getResponse().getContentAsString();
+        assertTrue(body.contains("\"concept\":\"Item\",\"id\":\"mine\",\"version\":2"), body);
+        assertTrue(body.contains("\"concept\":\"Item\",\"id\":\"\",\"version\":null"), body);
+        assertFalse(body.contains("theirs"), body);
+        assertFalse(body.contains("unjudged"), body);
     }
 
     @Test

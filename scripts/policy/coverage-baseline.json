@@ -4,8 +4,8 @@
   "metric": "LINE",
   "modules": {
     "NPDevContract/dsl": {
-      "coveragePercent": 87.9397,
-      "measuredOn": "2026-12-28T02:07:52Z",
+      "coveragePercent": 87.9632,
+      "measuredOn": "2026-12-29T05:01:19Z",
       "reportFormat": "jacoco-xml",
       "reportGlobs": [
         "**/gradle/npdev-*/dsl/reports/jacoco/test/jacocoTestReport.xml",
