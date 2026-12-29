@@ -4,6 +4,22 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+## [beta1.23] - 2026-12-29
+
+A security release: the sign-in and password pages of beta1.22 and earlier could put a password in the address, and a request's `Host` header could become the app's public address. Update NPDev, then regenerate, rebuild and redeploy every application.
+
+### Behavior changes
+
+Upgrading from beta1.22: (1) stop the app, back up its `data` folder and keep a copy of `SUPER_USER_KEY.txt`; (2) in the NPDev folder `git pull`, then `./npdev setup`; (3) `./npdev upgrade --app <app> --model <model.json> --config <config.json> --port <port>`; (4) if the app is reached by your own domain, a tunnel, an IP address or your own proxy, set `NPDEV_PUBLIC_BASE_URL`, or AI-assistant connections and sign-in with Google, GitHub or OpenID Connect stop working there.
+
+- A new reference to a record the writer cannot read is refused, like a reference to a missing one.
+- Writes to a record type that has a `conflicts()` rule are done one at a time in each workspace.
+- The invitation and Users routes answer 400 to a misnamed role list; before, they ignored it.
+
+Listed in `BREAKING.md`.
+
+### Fixed, added and changed
+
 - Added: a rule can read the referenced record with `parentField` in invariants, default values and `access.read` (before, only `access.write`). It reads one record, one step away; it is not checked again when that record later changes, nor on delete.
 - Added: `conflicts([a, b], ...)` checks several resource fields against each other, so one person cannot be booked twice under two different columns (writes made by a flow are checked but not locked).
 - Fixed: two simultaneous writes could both pass `conflicts()`; a resource held as a name or code was not checked on a database through REST; an app without a database ignored bookings the caller could not read.
