@@ -292,7 +292,7 @@
       "where": "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/db/MissingTableCreationPass.java:89",
       "why": "T4.2 (STOR-6, 2026-08-23): same line as fingerprint 8dafba89ea4e, now quoting the table identifier through SqlDialects.active().identifier(tableName) instead of splicing the raw name -- the sweep re-fingerprints on the new text. Identical trust boundary and identical source (tableName is NpdevInternalTables.all() or DesiredSchemaFactory.fromManifest(manifest), never caller input); the dialect call is the FIX for this exact rule's concern (identifier quoting), not a new risk."
     },
-    "8d12b79aa4e3": {
+    "3aba07b88893": {
       "rule": "unbounded-caller-input",
       "where": "NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java:2520",
       "why": "tenantId here is the resolved tenant identifier from the runtime's own auth/tenant-context layer (RuntimeContextService), not raw caller text -- an author-declared identifier, matching the established REG-36 pattern for tenant/capability/operation binds elsewhere in this file."
@@ -1067,7 +1067,7 @@
       "where": "NPDevGenerator/generator/src/main/java/com/npdev/generator/dbconfig/SchemaRealizationEmitter.java:1066",
       "why": "STOR-6 re-fingerprint: this is the same generation-time DDL assembly already cleared at this site, whose text changed because every identifier now goes through sqlId(engine, ...) -> SqlDialect.identifier(). Written to a .sql FILE and never executed against a live connection with request data in scope; identifiers still pass SqlIdentifierSupport's [a-z0-9_] whitelist first, and the added quoting can only narrow what an identifier can mean, never widen it."
     },
-    "5d54606198ae": {
+    "31b4e44ca61a": {
       "rule": "I4",
       "where": "NPDevKernel/adapters/runtime-support/src/main/java/com/npdev/runtime/support/GeneratedCrudRuntimeSupport.java:2499",
       "why": "Payload/attribute columns rather than index key material: an oversized value costs storage governed by the upstream request-size limit, and cannot break a btree entry the way REG-36's key did."
