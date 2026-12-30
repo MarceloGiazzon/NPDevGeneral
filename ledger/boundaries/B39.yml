@@ -1,0 +1,15 @@
+id: B39
+title: "Web push is tried only with desktop Chrome and Edge, and an expired sign-in keeps receiving titles (REG-399)"
+codeLinked: false
+codeLinkedNote: >-
+  2026-12-30 (REG-399). POSTURAL -- a real limit with nothing to hit: no diagnostic fires.
+
+  Proved on 2026-12-30: an app with JWT sign-in, Chrome 159 (Google's push service) and Edge 159 (Microsoft's) on a
+  Windows computer subscribed with the screen's own button and showed the test notice about a second after "Send a
+  test". Not tried: a real phone, Firefox, Safari and iPhone (https and Add to Home Screen), tapping a notice, a
+  Docker deployment.
+
+  By design: a sign-in that only expired keeps receiving titles until sign-out, password change, deactivation or 60
+  days without opening the app. The notice carries the title only.
+ref: "docs/ACCEPTED_BOUNDARIES.md#B39"
+classification: POSTURAL

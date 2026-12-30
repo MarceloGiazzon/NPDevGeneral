@@ -351,6 +351,10 @@ public final class InMemoryConceptStore implements ConceptStore {
         Map<String, Object> data = new LinkedHashMap<>(stored.data());
         values.forEach((field, value) -> data.put(data.keySet().stream()
                 .filter(existing -> existing.equalsIgnoreCase(field)).findFirst().orElse(field), value));
+        // The generated update compares the request with the record's own `version`, so it moves too.
+        if (data.get("version") instanceof Number version) {
+            data.put("version", version.longValue() + 1);
+        }
         remember(key);
         // records only: the softDeleted mark is left as it is, so a trashed row stays trashed.
         records.put(key, new ConceptRecord(stored.conceptName(), stored.id(), stored.tenantId(), data,

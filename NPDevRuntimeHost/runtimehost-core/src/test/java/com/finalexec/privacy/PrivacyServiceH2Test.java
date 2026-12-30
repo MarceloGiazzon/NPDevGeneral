@@ -247,8 +247,11 @@ class PrivacyServiceH2Test {
         privacy.anonymise(ADMIN, "Person", person, List.of(login));
 
         assertThrows(RuntimeException.class, () -> store.save(open));
-        assertTrue(String.valueOf(store.findById(TENANT, "Person", person).orElseThrow().data().get("name"))
-                .startsWith("removed-"));
+        ConceptRecord now = store.findById(TENANT, "Person", person).orElseThrow();
+        assertTrue(String.valueOf(now.data().get("name")).startsWith("removed-"));
+        // a form carries `version`, not row_version: without this the generated update accepts the old values
+        assertTrue(((Number) now.data().get("version")).longValue() > ((Number) open.data().get("version")).longValue(),
+                "the version a form sends back must be stale");
     }
 
     @Test
@@ -473,6 +476,7 @@ class PrivacyServiceH2Test {
             }
             columns.add("tenant_id VARCHAR(120) NOT NULL");
             columns.add("row_version BIGINT DEFAULT 0");
+            columns.add("version BIGINT DEFAULT 0"); // the generated app's own column, the one its update checks
             if (concept.isSoftDelete()) {
                 columns.add("deleted_at " + dialect.portableColumnType("TIMESTAMP WITH TIME ZONE"));
             }

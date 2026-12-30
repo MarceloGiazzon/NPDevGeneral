@@ -1190,6 +1190,11 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             if (advanceVersion && columns.has("row_version")) {
                 setTerms.add("row_version = COALESCE(row_version, 0) + 1");
             }
+            // The generated update compares the request with the entity's `version` column, not row_version
+            // (checkOptimisticVersion): both must move, or a form opened before saves the old values back.
+            if (advanceVersion && columns.has("version") && !shape.columnByField().containsValue("version")) {
+                setTerms.add(sqlId("version") + " = COALESCE(" + sqlId("version") + ", 0) + 1");
+            }
             String sql = "UPDATE " + sqlId(shape.tableName()) + " SET " + String.join(", ", setTerms)
                     + " WHERE " + sqlId(shape.idColumn()) + " = ? AND tenant_id = ?";
             try (PreparedStatement statement = connection.prepareStatement(sql)) {

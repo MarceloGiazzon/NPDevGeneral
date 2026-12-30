@@ -27,5 +27,5 @@ blocker:
   ref: scripts/ai/build_health_snapshot.py
   since: 2026-12-25
   note: >-
-    Accepted (BUILD). The agent needs one fact, the owner's phone type (iPhone or Android): each has its own widget
-    kind. Then it builds the widget and the scheduled task, and the owner pins the widget.
+    Android widget built 2026-12-30 (https://claude.ai/artifact/H68EqzZvGTiRm4R6eiDWDF). It reads GitHub and the
+    validator itself, so no scheduled task. Left: the owner adds it to the home screen; then close.

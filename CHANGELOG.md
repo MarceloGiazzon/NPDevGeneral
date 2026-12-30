@@ -4,6 +4,10 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed: after a person's data was anonymised, a screen or an API client that had read the record before could still save the old values back, since beta1.22. Anonymising now also moves the record's `version`, so that save is refused. Regenerate the app.
+
 ## [beta1.24] - 2026-12-29
 
 A fix release for data integrity and load: on SQL Server and on MySQL, two bookings could take the same slot under a `conflicts()` rule, and on every database ten simultaneous creates could stall the app. Update NPDev, then regenerate, rebuild and redeploy every application.

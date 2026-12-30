@@ -56,7 +56,8 @@ sign-in, only with the Super User key): `POST /api/admin/privacy/preview` with `
 change, `POST /api/admin/privacy/anonymise` with `"confirm": true` replaces the values in every
 record about them, the trash, their login and the platform's own logs. The records stay, so
 totals do not change. It cannot reach backups, server logs, exported files or messages already
-sent. Real app: `NPDevSamples/dsl-conformance-max` (`PrivacyPatient`).
+sent. An app that keeps its data only in memory and has no sign-in issues no Super User key, so it
+cannot anonymise; a restart erases its data. Real app: `NPDevSamples/dsl-conformance-max` (`PrivacyPatient`).
 
 ## 2. The five ways to get a screen
 
