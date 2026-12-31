@@ -624,6 +624,9 @@ SCAN_ROOTS = [
     # and the schema-evolution primitives -- security-relevant by any reading. A scan root list is a
     # claim about coverage; an incomplete one turns a green check into false comfort.
     "NPDevContract/dsl/src/main/java",
+    # The validator in JavaScript and Python (2026-12-31). The whole src, not only main/java: src/jackson
+    # is compiled into the shipped file too.
+    "NPDevContract/portable-validator/src",
     # BT-1 (2026-08-13): most of NPDevRuntimeHost/src/main/java (244 files -- SchemaLifecycleExecutor,
     # JdbcBusinessConceptStore, the schema-realization/db surface, auth-adjacent config) moved into
     # this new, independently-built module (scripts/proofs/classify_runtimehost_sources.py). Its
