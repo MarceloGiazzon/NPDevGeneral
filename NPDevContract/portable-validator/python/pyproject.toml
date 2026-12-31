@@ -1,13 +1,31 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "npdev-validator"
 version = "0.1.0"
-description = "Validates NPDev models. Generated from the Java validator, with the same answers."
+description = "Validates NPDev application models (model.json) without Java. Generated from the Java validator, with the same answers."
+readme = "README.md"
+license = "Apache-2.0 AND BSD-3-Clause AND Unicode-DFS-2016"
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.txt"]
+keywords = ["npdev", "validator", "model-driven", "spec-driven", "low-code", "code-generation", "json-model"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Code Generators",
+    "Topic :: Software Development :: Quality Assurance",
+]
 requires-python = ">=3.10"
 dependencies = ["mini-racer>=0.14"]
+
+[project.urls]
+Homepage = "https://github.com/MarceloGiazzon/NPDevGeneral/tree/main/NPDevContract/portable-validator"
+Repository = "https://github.com/MarceloGiazzon/NPDevGeneral"
+Issues = "https://github.com/MarceloGiazzon/NPDevGeneral/issues"
 
 [project.scripts]
 npdev-validate = "npdev_validator.__main__:main"

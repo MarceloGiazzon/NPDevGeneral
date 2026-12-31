@@ -8,11 +8,10 @@ source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfac
 surface: scripts/ai
 detail: |
   scripts/ai/build_health_snapshot.py writes an npdev-health-snapshot.v1 JSON (CI status on main, ledger counts, branches,
-  validator status, next step from the last session). A scheduled task runs it and republishes the health widget's data.json.
+  validator status, next step from the last session). A scheduled task runs it and republishes the health widget's data.json (dropped: the widget reads GitHub itself).
 resolution: >-
   scripts/ai/build_health_snapshot.py writes npdev-health-snapshot.v1 (CI, ledger counts, branches, validator,
-  next step) without reading any markdown, is registered in the script policies and tested. The health widget and
-  the scheduled task that republishes its data.json are claude.ai actions for the owner.
+  next step) without reading any markdown, is registered in the script policies and tested.
 verification: UNIT_TESTED
 guard:
   kind: test
@@ -27,5 +26,5 @@ blocker:
   ref: scripts/ai/build_health_snapshot.py
   since: 2026-12-25
   note: >-
-    Android widget built 2026-12-30 (https://claude.ai/artifact/H68EqzZvGTiRm4R6eiDWDF). It reads GitHub and the
-    validator itself, so no scheduled task. Left: the owner adds it to the home screen; then close.
+    Android widget (https://claude.ai/artifact/H68EqzZvGTiRm4R6eiDWDF) asks the online validator since 2026-12-31. It reads
+    GitHub and the validator itself, so no scheduled task. Left: the owner adds it to the home screen; then close.

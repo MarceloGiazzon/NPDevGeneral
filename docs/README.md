@@ -66,7 +66,8 @@ One file per built-in feature.
 [LEGACY_SCHEMA_MIGRATION.md](reference/LEGACY_SCHEMA_MIGRATION.md) ·
 [IMPACT_REPORTS.md](reference/IMPACT_REPORTS.md) ·
 [MODEL_TESTS.md](reference/MODEL_TESTS.md) ·
-[Validate a model without Java](../NPDevContract/portable-validator/README.md) (JavaScript, Python)
+[Check a model online](AUTHORING_WITH_AI.md#check-a-model-online-with-nothing-installed) (nothing to install) ·
+[Validate a model without Java](../NPDevContract/portable-validator/README.md) (JavaScript, Python, your own online copy)
 
 ## Understand it
 

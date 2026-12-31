@@ -147,6 +147,15 @@ def main() -> int:
         print(f"FAIL: only {total} answers and {recorded} models from the Java tests; expected at least {FEWEST_ANSWERS} and "
               f"{FEWEST_TEST_MODELS}. The recorder or the sample search is broken.")
         failed = True
+    # A program that used the Python package must end by itself: the engine is closed at exit, not by the garbage collector.
+    ask = "import sys; sys.path.insert(0, sys.argv[1]); from npdev_validator import validate_model; validate_model({})"
+    for _ in range(6):
+        try:
+            failed |= subprocess.run([str(interpreter), "-B", "-c", ask, str(out / "packages" / "python")], timeout=120).returncode != 0
+        except subprocess.TimeoutExpired:
+            print("FAIL: a Python program that used the package did not end")
+            failed = True
+            break
     for script in ("build.py", "check.py"):
         failed |= subprocess.run([sys.executable, "-B", str(MODULE / "cloudflare" / script)], cwd=REPO).returncode != 0
     print(("FAIL" if failed else "PASS") + f": validator parity, {total} models ({recorded} from the Java tests)")

@@ -135,15 +135,20 @@ def bundle = tasks.register('bundleValidator') {
     }
 }
 
+// Both packages carry the repository's licence and the notices of what TeaVM compiles into the validator.
+def licences = [file('../../LICENSE'), file('THIRD-PARTY-NOTICES.txt')]
+
 def npmPackage = tasks.register('npmPackage', Sync) {
     from(bundle)
+    from(licences)
     from('js') {
-        include 'package.json', 'index.d.ts', 'index.mjs', 'cli.js'
+        include 'package.json', 'README.md', 'index.d.ts', 'index.mjs', 'cli.js'
     }
     into layout.buildDirectory.dir('packages/npm')
 }
 
 def pythonPackage = tasks.register('pythonPackage', Sync) {
+    from(licences)
     from('python') {
         exclude '**/__pycache__/**'
     }

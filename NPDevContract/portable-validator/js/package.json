@@ -1,8 +1,26 @@
 {
   "name": "npdev-validator",
   "version": "0.1.0",
-  "description": "Validates NPDev models. Generated from the Java validator, with the same answers.",
-  "private": true,
+  "description": "Validates NPDev application models (model.json) without Java. Generated from the Java validator, with the same answers.",
+  "keywords": [
+    "npdev",
+    "validator",
+    "model-driven",
+    "spec-driven",
+    "low-code",
+    "code-generation",
+    "json-model"
+  ],
+  "license": "Apache-2.0 AND BSD-3-Clause AND Unicode-DFS-2016",
+  "homepage": "https://github.com/MarceloGiazzon/NPDevGeneral/tree/main/NPDevContract/portable-validator",
+  "bugs": {
+    "url": "https://github.com/MarceloGiazzon/NPDevGeneral/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MarceloGiazzon/NPDevGeneral.git",
+    "directory": "NPDevContract/portable-validator/js"
+  },
   "main": "npdev-validator.js",
   "types": "index.d.ts",
   "exports": {
@@ -10,11 +28,22 @@
       "types": "./index.d.ts",
       "import": "./index.mjs",
       "default": "./npdev-validator.js"
-    }
+    },
+    "./npdev-validator.js": "./npdev-validator.js",
+    "./package.json": "./package.json"
   },
   "bin": {
     "npdev-validate": "cli.js"
   },
+  "files": [
+    "npdev-validator.js",
+    "index.d.ts",
+    "index.mjs",
+    "cli.js",
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.txt"
+  ],
   "engines": {
     "node": ">=22.3"
   }

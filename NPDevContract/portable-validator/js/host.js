@@ -65,14 +65,14 @@
     return report;
   }
 
-  /** Validates files that are only in memory: { 'model.json': text, 'packs/x/pack.json': text }. */
+  /** Validates files that are only in memory: { 'model.json': text, 'packs/x/pack.json': text }. Files under .npdev-packs/ are the pack cache. */
   function validateFiles(files, model) {
     return changeTexts(inMemory(files, model), function (text) { return text.split(PREFIX).join(''); });
   }
 
   var PREFIX = '/files-in-memory/';
   function inMemory(files, model, options) {
-    var entry = model || 'model.json', prefix = PREFIX, texts = {}, folders = {};
+    var entry = model || 'model.json', prefix = PREFIX, texts = {}, folders = {}, settings = Object.assign({ packCache: PREFIX + '.npdev-packs' }, options);
     Object.keys(files).forEach(function (name) {
       var path = prefix + name.replace(/\\/g, '/').replace(/^\.?\//, ''), parts = path.split('/');
       texts[path] = typeof files[name] === 'string' ? files[name] : JSON.stringify(files[name]);
@@ -81,7 +81,7 @@
         (folders[folder] = folders[folder] || {})[parts[i]] = true;
       }
     });
-    var run = session(prefix + entry.replace(/^\.?\//, ''), options);
+    var run = session(prefix + entry.replace(/^\.?\//, ''), settings);
     return drive(run, function (path) {
       if (Object.prototype.hasOwnProperty.call(texts, path)) return { text: texts[path] };
       if (Object.prototype.hasOwnProperty.call(folders, path)) return { children: Object.keys(folders[path]) };

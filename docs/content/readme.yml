@@ -311,7 +311,7 @@ sections:
       | You write | You get |
       |---|---|
       | `{"$ref": "file.json"}` entries | split a large model across files |
-      | `packs` | reusable model modules shared between applications — built in: identity, workspace, approvals, contacts, helpdesk, inventory, leave, notification, purchasing, sales, tracing |
+      | `packs` | reusable model modules shared between applications — built in: identity, workspace, approvals, contacts, helpdesk, inventory, leave, notification, products, purchasing, sales, tracing |
       | `modules` + `imports` | bounded contexts, so one team's `Order` is not another's |
       | `propertyScopes` + `properties` | typed settings that cascade: the model's `default`, then per tenant, then per user, in the order you declare |
       | `agentAccess` | an AI assistant (MCP, Telegram, WhatsApp) that acts through the app's own API as the signed-in user, under that user's permissions |
@@ -542,6 +542,7 @@ sections:
       |---|---|
       | **build your own app** | `docs/YOUR_FIRST_APP.md` — about 15 minutes |
       | **have an AI write the model** | `docs/AUTHORING_WITH_AI.md` |
+      | **check a model with nothing installed** | <https://npdev-validator.npdev-app.workers.dev>, or give its `/mcp` address to a chat AI ([how](docs/AUTHORING_WITH_AI.md#check-a-model-online-with-nothing-installed)) |
       | **see everything it can do** | `docs/FEATURES.md` |
       | understand the concepts | `docs/NPDEV_CONCEPTS_DEEP_DIVE.md` |
       | deploy properly (Postgres, Docker, env vars) | `docs/DEPLOYMENT.md` |
@@ -564,10 +565,10 @@ sections:
       portable CLI wrapper's own version, and the Gradle module version pinned in each module's
       `build.gradle` (e.g. `NPDevContract/dsl/build.gradle`) is an internal JAR-artifact version, not the
       platform's. Separately, a model may declare `"dslVersion": "3.0.0"` (optional; omitted means 3.0.0) — that is the *model JSON
-      format* version, unrelated to any of the above; it has never changed, including across the
-      "DSL 2.0" flowStep-vocabulary change (`BREAKING.md`).
+      format* version, unrelated to any of the above. It went from `1.0.0` to `3.0.0` in November 2026, and
+      `1.0.0` is refused since then (`BREAKING.md`).
 
-      The latest tag as of this writing is `beta1.24` (cut 2026-12-29); `main` moves continuously between
+      The latest tag as of this writing is `beta1.24` (published 2026-12-30); `main` moves continuously between
       tags, so a tag is a point-in-time cut, not a live mirror of `HEAD` — check
       `git tag --sort=-creatordate` for the current one rather than trusting a number written into this
       file. (`beta1.5` and `beta1.6` each accumulated drift against `main` before being superseded; the

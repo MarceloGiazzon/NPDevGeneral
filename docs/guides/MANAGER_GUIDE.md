@@ -68,14 +68,14 @@ and the private copies the Manager downloads touch nothing else on your computer
 |---|---|---|---|
 | **Java (JDK 17)** | The engine your generated app runs on. | NPDev turns your model into a Java program. Java is what runs it, the way a music player plays a song file. | Nothing can be built or started. **Set up › Install what is missing** downloads a private copy (about 180 MB) that touches nothing else on your computer. |
 | **Python** | Runs NPDev's own tools (the npdev command). | The checks, the generator launcher and the Monitor are small Python programs. You never write Python yourself. | The Manager cannot ask NPDev anything and most screens stay empty. **Set up › Install what is missing** adds a private copy only if your computer has none. |
-| **NPDev and its setup** | NPDev itself, downloaded as a version, then prepared once on this computer. | Setup builds or downloads the pieces every generated app is assembled from. After that, creating an app is fast. | Apps cannot be generated, and **Set up › Check my computer** shows 'NPDev jars: not staged'. Setup usually takes about a minute, sometimes about ten; the progress lines show it is alive. |
+| **NPDev and its setup** | NPDev itself, downloaded as a version, then prepared once on this computer. | Setup builds or downloads the pieces every generated app is assembled from. After that, creating an app is fast. | Apps cannot be generated, and **Set up › Check my computer** shows a ✗ next to NPDev jars. Setup usually takes about a minute, sometimes about ten; the progress lines show it is alive. |
 
 **Where an app keeps its data (you pick one per app)**
 
 | What | What it is | Why it matters | If it is missing or fails |
 |---|---|---|---|
 | **H2Local** | A small database that lives in a file next to your app. The default, and where to start. | Nothing to install, nothing to configure. Your data survives when the app stops. | Nothing to install. If it refuses to start, another copy of the same app is probably still running and holding the file. |
-| **PostgreSQL, MySQL, SQL Server** | Full database servers, the usual choice for a real deployment or for a database a company already runs. | Many people can use the app at once, and the data lives apart from the app. | Only needed if you choose one. NPDev runs them through Docker, or connects to one you already run (tick 'This server is mine' when creating the app). Use Test connection to see exactly what fails. |
+| **PostgreSQL, MySQL, SQL Server** | Full database servers, the usual choice for a real deployment or for a database a company already runs. | Many people can use the app at once, and the data lives apart from the app. | Only needed if you choose one. NPDev runs them through Docker, or connects to one you already run (tick 'This database was here before NPDev' when creating the app). Use Test connection to see exactly what fails. |
 
 **Optional: only some features need it**
 
@@ -85,6 +85,7 @@ and the private copies the Manager downloads touch nothing else on your computer
 | **git** | Keeps a history of every version of your app's model. | Your model is your app. With git you can always go back to a version that worked. | Fine. The Manager does not install it and nothing needs it; your app simply has no history until you add it. |
 | **Browser checks (ScrapForAI)** | A robot browser that clicks through your app to see that it still works. | It tests that a person could actually use the screens, not just that the program starts. | Optional. Without it, **My apps › Browser** cannot run; everything else works. |
 | **Tunnel (cloudflared)** | A small program that gives this computer a temporary public web address. | So someone else can open your app for a quick demo, without renting a server. | Optional. Needed only for level 1 of **My apps › Share**, 'Shared by link'. |
+| **Online checker** | A free web page that says whether a model.json is correct: npdev-validator.npdev-app.workers.dev | It gives the same errors as the Manager on a computer with nothing installed. A chat AI can use it too, to check its own work while it writes your model. | Nothing to install. It needs internet. It only checks a model: creating and running the app still happen here, in the Manager. |
 
 ## Words you will see
 
@@ -102,10 +103,10 @@ and the private copies the Manager downloads touch nothing else on your computer
 - **"Windows protected your PC"** when installing: expected, the Manager is not code-signed yet.
   Click *More info*, then *Run anyway*.
 - **A download fails:** almost always a company network or VPN blocking GitHub. Try another network.
-- **"NPDev jars: not staged"** in **Set up › Check my computer**: setup has not finished. That row's
-  **Fix this** button takes you to **Set up › Install what is missing**; press **Run setup** there.
-- **The app builds but will not start:** its port is taken. Change **Port** in **My apps › Start & stop**
-  to another number (8081, 8090...) and press **▶ Run** again.
+- **NPDev jars** has a **✗** in **Set up › Check my computer**: NPDev is not prepared yet. That row's
+  **Fix** button takes you to **Set up › Install what is missing**; press **Prepare NPDev** there.
+- **The app builds but will not start:** its port is taken. In **My apps › Start & stop**, open **Advanced**, change **Port**
+  to another number (8081, 8090...) and press **▶ Start the app** again.
 - **Anything else:** take a screenshot of **Activity** and of the log, and send them with the
   step you were on. "It did not work on my computer" is the most useful report there is.
 

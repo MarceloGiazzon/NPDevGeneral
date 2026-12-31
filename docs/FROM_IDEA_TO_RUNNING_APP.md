@@ -45,7 +45,8 @@ You describe the application. The quickest start is `npdev init ../my-app`, whic
 runnable app folder outside the NPDev clone: a model, a config, a real local database, a README and a
 git history. From there you edit `model.json` by hand, use the browser authoring page
 (`/model-authoring.html`, built into every generated app), scaffold pieces with `npdev add`, or have an
-AI write it through NPDev's MCP tools ([AUTHORING_WITH_AI.md](AUTHORING_WITH_AI.md)). An AI draft can be
+AI write it through NPDev's MCP tools ([AUTHORING_WITH_AI.md](AUTHORING_WITH_AI.md)). A chat AI can also use
+the [online checker](AUTHORING_WITH_AI.md#check-a-model-online-with-nothing-installed), with nothing installed. An AI draft can be
 cleaned up with `npdev normalize desire-paths`, which rewrites the shapes AIs commonly guess into
 canonical form. Before you change an existing field, `npdev inspect usage` tells you every place that
 references it.

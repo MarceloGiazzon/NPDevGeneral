@@ -128,20 +128,20 @@ guides:
             - **"Windows protected your PC"** when installing: expected, the Manager is not code-signed yet.
               Click *More info*, then *Run anyway*.
             - **A download fails:** almost always a company network or VPN blocking GitHub. Try another network.
-            - **"NPDev jars: not staged"** in {screen:setup/ready}: setup has not finished. That row's
-              **Fix this** button takes you to {screen:setup/install}; press **Run setup** there.
-            - **The app builds but will not start:** its port is taken. Change **Port** in {screen:apps/run}
-              to another number (8081, 8090...) and press **▶ Run** again.
+            - **NPDev jars** has a **✗** in {screen:setup/ready}: NPDev is not prepared yet. That row's
+              **Fix** button takes you to {screen:setup/install}; press **Prepare NPDev** there.
+            - **The app builds but will not start:** its port is taken. In {screen:apps/run}, open **Advanced**, change **Port**
+              to another number (8081, 8090...) and press **▶ Start the app** again.
             - **Anything else:** take a screenshot of {place:activity} and of the log, and send them with the
               step you were on. "It did not work on my computer" is the most useful report there is.
           pt: |
             - **"O Windows protegeu o computador"** ao instalar: esperado, o Manager ainda não tem assinatura
               digital. Clique em *Mais informações* e depois em *Executar assim mesmo*.
             - **Um download falha:** quase sempre é rede de empresa ou VPN bloqueando o GitHub. Tente outra rede.
-            - **"NPDev jars: not staged"** em {screen:setup/ready}: a preparação não terminou. O botão
-              **Fix this** dessa linha leva você a {screen:setup/install}; aperte **Run setup** lá.
-            - **O app compila mas não inicia:** a porta dele está ocupada. Troque **Port** em
-              {screen:apps/run} por outro número (8081, 8090...) e aperte **▶ Run** de novo.
+            - **Jars do NPDev** com um **✗** em {screen:setup/ready}: o NPDev ainda não está preparado. O botão
+              **Corrigir** dessa linha leva você a {screen:setup/install}; aperte **Preparar o NPDev** lá.
+            - **O app compila mas não inicia:** a porta dele está ocupada. Em {screen:apps/run}, abra **Avançado**,
+              troque **Porta** por outro número (8081, 8090...) e aperte **▶ Iniciar o app** de novo.
             - **Qualquer outra coisa:** tire uma captura de tela de {place:activity} e do log, e mande junto
               com o passo em que você estava. "Não funcionou no meu computador" é o relato mais útil que existe.
       - heading: { en: Going further, pt: Para ir além }
@@ -154,9 +154,6 @@ guides:
             - {guide:firstApp}: do zero a um app rodando, passo a passo.
             - {doc:MANAGER.md} (em inglês): todas as telas e configurações, em detalhe.
             - {doc:YOUR_FIRST_APP.md} (em inglês): escrever o seu próprio modelo à mão, quando quiser controle total.
-
-            Os botões *dentro* das telas ainda aparecem em inglês; a navegação já segue o idioma escolhido no
-            seletor do alto do Manager, e o resto está sendo traduzido.
 
   firstApp:
     out: { en: docs/guides/FIRST_APP_IN_10_MINUTES.md, pt: docs/guides/FIRST_APP_IN_10_MINUTES.pt.md }
@@ -202,43 +199,47 @@ guides:
             The Manager opens in {place:setup}. The language picker is at the top right.
           pt: |
             O Manager abre em {place:setup}. O seletor de idioma fica no canto superior direito; escolha
-            **Português**. A navegação muda na hora; os botões dentro das telas ainda estão em inglês.
+            **Português**. A janela muda na hora; algumas mensagens técnicas continuam em inglês.
       - heading: { en: 3. Install what is missing, pt: 3. Instale o que falta }
         body:
           en: |
-            Open {screen:setup/install} and press its buttons **in order**, waiting for each to finish:
+            Open {screen:setup/install}. A step that is already done says so; a step that is missing shows a
+            button. Press the buttons **in order**, waiting for each to finish:
 
-            1. **Install private JDK**: {term:java}, about 180 MB.
-            2. **Install private Python**: only if your computer has none; otherwise the screen already says it found yours.
-            3. **Refresh list**, keep the newest version, **Download this version**: NPDev itself.
-            4. **Run setup**: usually about a minute, sometimes about ten.
+            1. **Install Java for NPDev**: {term:java}, about 180 MB.
+            2. **Install Python for NPDev**: only if your computer has none.
+            3. **Install NPDev**: downloads the newest version and prepares it. Usually a few minutes, sometimes
+               about fifteen.
 
             Not sure what one of these is? See the table in {guide:guide}.
           pt: |
-            Abra {screen:setup/install} e aperte os botões **na ordem**, esperando cada um terminar:
+            Abra {screen:setup/install}. Um passo que já está pronto avisa que está; um passo que falta mostra um
+            botão. Aperte os botões **na ordem**, esperando cada um terminar:
 
-            1. **Install private JDK**: o {term:java}, cerca de 180 MB.
-            2. **Install private Python**: só se o computador não tiver nenhum; senão a tela já diz que encontrou o seu.
-            3. **Refresh list**, mantenha a versão mais nova, **Download this version**: o próprio NPDev.
-            4. **Run setup**: costuma levar um minuto, às vezes uns dez.
+            1. **Instalar o Java para o NPDev**: o {term:java}, cerca de 180 MB.
+            2. **Instalar o Python para o NPDev**: só se o computador não tiver nenhum.
+            3. **Instalar o NPDev**: baixa a versão mais nova e a prepara. Costuma levar alguns minutos, às vezes
+               uns quinze.
 
             Não sabe o que é algum deles? Veja a tabela em {guide:guide}.
       - heading: { en: 4. Check your computer, pt: 4. Verifique o computador }
         body:
           en: |
-            Open {screen:setup/ready} and press **Re-check**. Each row has a mark:
+            Open {screen:setup/ready} and press **Re-check**. When it says **This computer is ready to make apps**,
+            you are done. If something is missing, it says what, and each row under **Details** has a mark:
 
             - **✓** fine;
             - **!** optional, usually ignore it (a **!** next to Docker or git is expected);
-            - **✗** must be fixed first; the row says how.
+            - **✗** must be fixed first; the **Fix** button takes you to the right step.
 
             When there is no **✗** left, your computer is ready. You never have to do steps 3 and 4 again.
           pt: |
-            Abra {screen:setup/ready} e aperte **Re-check**. Cada linha tem uma marca:
+            Abra {screen:setup/ready} e aperte **Verificar de novo**. Quando aparecer **Este computador está pronto
+            para criar apps**, acabou. Se faltar algo, a tela diz o quê, e cada linha em **Detalhes** tem uma marca:
 
             - **✓** tudo certo;
             - **!** opcional, normalmente pode ignorar (um **!** ao lado de Docker ou git é esperado);
-            - **✗** precisa ser resolvido antes; a própria linha diz como.
+            - **✗** precisa ser resolvido antes; o botão **Corrigir** leva você ao passo certo.
 
             Quando não sobrar nenhum **✗**, o computador está pronto. Você nunca mais precisa repetir os passos 3 e 4.
       - heading: { en: 5. Create your app, pt: 5. Crie o seu app }
@@ -246,42 +247,50 @@ guides:
           en: |
             Open {screen:apps/apps}. Under **New app**:
 
+            - **Start from**: **Basic** for a small app of customers and orders, or one of the ready-made apps
+              (appointments, field service, small shop);
             - **Name**: a short name with letters, digits and hyphens, like `my-shop`;
             - **Folder**: where to keep it, like your Documents folder (**Browse…** helps);
             - **Database**: leave **H2Local**. It needs nothing installed and keeps your data.
 
             Press **Create**. NPDev writes a first, working model (`model.json`) into a new folder. That file is your app.
           pt: |
-            Abra {screen:apps/apps}. Em **New app**:
+            Abra {screen:apps/apps}. Em **Novo app**:
 
-            - **Name**: um nome curto com letras, números e hífens, como `minha-loja`;
-            - **Folder**: onde guardá-lo, por exemplo a sua pasta Documentos (**Browse…** ajuda);
-            - **Database**: deixe **H2Local**. Não precisa instalar nada e guarda os seus dados.
+            - **Começar a partir de**: **Básico**, um app pequeno de clientes e pedidos, ou um dos apps prontos (agendamentos,
+              serviços em campo, pequena loja);
+            - **Nome**: um nome curto com letras, números e hífens, como `minha-loja`;
+            - **Pasta**: onde guardá-lo, por exemplo a sua pasta Documentos (o botão ao lado ajuda a escolher);
+            - **Banco de dados**: deixe **H2Local**. Não precisa instalar nada e guarda os seus dados.
 
-            Aperte **Create**. O NPDev escreve um primeiro modelo (`model.json`), que já funciona, numa pasta nova. Esse
+            Aperte **Criar**. O NPDev escreve um primeiro modelo (`model.json`), que já funciona, numa pasta nova. Esse
             arquivo é o seu app.
       - heading: { en: 6. Start it, pt: 6. Inicie o app }
         body:
           en: |
-            Open {screen:apps/run}, pick your app in **App**, leave **Port** at `8080`, and press **▶ Run**.
+            Press **Start it now**, which appears next to **Create**. Later, open your app in {screen:apps/apps}
+            and press **▶ Start the app** in {screen:apps/run}.
 
-            The first start builds the whole application, so it takes a few minutes; the log below shows each
-            step. It is done when a line says **ready in …** with an address like `http://localhost:8080`.
+            The first start builds the whole application, so it takes a few minutes; a line under the buttons shows
+            which step it is on. It is done when the screen says that your app **is running**.
           pt: |
-            Abra {screen:apps/run}, escolha o seu app em **App**, deixe **Port** em `8080` e aperte **▶ Run**.
+            Aperte **Iniciar agora**, que aparece ao lado de **Criar**. Depois, abra o seu app em {screen:apps/apps}
+            e aperte **▶ Iniciar o app** em {screen:apps/run}.
 
-            A primeira vez constrói a aplicação inteira, então leva alguns minutos; o log abaixo mostra cada
-            etapa. Termina quando uma linha diz **ready in …** com um endereço como `http://localhost:8080`.
+            A primeira vez constrói a aplicação inteira, então leva alguns minutos; uma linha abaixo dos botões mostra
+            em qual passo está. Termina quando a tela diz que o seu app **está rodando**.
       - heading: { en: 7. Open it and sign in, pt: 7. Abra e entre }
         body:
           en: |
-            Click the **App:** link. Your app opens on its own screens, already signed in: the Manager hands the
-            page your app's key, so there is nothing to copy or paste.
+            Press **Open in the browser**. Your app opens on its own screens, already signed in: the Manager hands
+            the page your app's key, so there is nothing to copy or paste. An app made from a ready-made app asks for
+            a username and password instead: press **Show me the file** to see the first ones.
 
             That is a working application: a database, screens to list and edit your data, and sign-in.
           pt: |
-            Clique no link **App:**. O seu app abre nas telas dele, já com você dentro: o Manager entrega à página
-            a chave do app, então não há nada para copiar ou colar.
+            Aperte **Abrir no navegador**. O seu app abre nas telas dele, já com você dentro: o Manager entrega à
+            página a chave do app, então não há nada para copiar ou colar. Um app criado a partir de um app pronto pede
+            usuário e senha: aperte **Mostrar o arquivo** para ver os primeiros.
 
             Pronto: uma aplicação funcionando, com banco de dados, telas para listar e editar os seus dados, e login.
       - heading: { en: 8. Change something, pt: 8. Mude alguma coisa }

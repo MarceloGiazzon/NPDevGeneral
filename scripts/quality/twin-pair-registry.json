@@ -956,7 +956,8 @@
       "caseSensitive": true,
       "files": [
         "NPDevCli/npdev_redact.py",
-        "NPDevManager/src/redact.rs"
+        "NPDevManager/src/redact.rs",
+        "NPDevContract/portable-validator/cloudflare/pack.js"
       ]
     },
     {

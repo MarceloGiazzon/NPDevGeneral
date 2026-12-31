@@ -6,7 +6,10 @@ preamble:
 
     NPDev's model is a JSON document with a schema and a semantic validator that rejects an invalid
     spec before anything is generated — which makes it a tractable, checkable target for an AI to
-    author directly. There are two ways to use an AI for this, depending on what the AI client can do.
+    author directly. There are three ways to use an AI for this: an AI client with NPDev's tools on your
+    computer, a plain chat AI you copy from and paste to, and an online chat AI that checks its own work
+    against NPDev's online service. The last one needs nothing installed: see
+    [Check a model online](#check-a-model-online-with-nothing-installed).
 sections:
 - level: 2
   title: With an MCP-capable client (Claude Code, Claude Desktop, ...)
@@ -190,13 +193,69 @@ sections:
       ./npdev providers add freellmapi      # the gateway's single token, at the hidden prompt
       ./npdev ai test gateway               # one fixed synthetic word through the gateway
 - level: 2
+  title: Check a model online, with nothing installed
+  blocks:
+  - type: prose
+    text: |2
+
+      NPDev's checker is also on the web, free, with no account and no password. It is the same validator
+      you get with `npdev validate`, so it gives the same errors. It also warns about common mistakes in access
+      rules and in what the texts promise (codes that start with `LINT_`; see [`PACK_DESIGN.md`](PACK_DESIGN.md)).
+
+      **For you: a page.** Open <https://npdev-validator.npdev-app.workers.dev>, paste your `model.json` or
+      choose the file, and press **Validate**. If your model is split into several files, choose or drop its
+      whole folder. The check runs inside your browser: your model is not sent anywhere. (If it names a pack on
+      GitHub, your browser asks GitHub for that pack; see below.)
+
+      **For a chat AI: a connector.** Some chat AIs let you add a "custom connector" (also called an MCP
+      server) in their settings. Call it `Validador NPDev`, give this address, and choose no authentication:
+  - type: fence
+    lang: text
+    text: |-
+      https://npdev-validator.npdev-app.workers.dev/mcp
+  - type: prose
+    text: |2
+
+      Then ask, for example: "Use NPDev to write a model for a bicycle repair shop, and validate it until it
+      passes." The AI gets 17 of the 30 MCP tools: the ones that need neither Java nor files of your computer.
+      It can read the guides and every keyword (`npdev_docs`), look for examples, ready packs and fixes, validate
+      a model and answer questions about it. A model split into several files goes as `model` (the `model.json`)
+      plus `files` (the others, by name). When a file is missing, the answer names it. A reusable `pack.json` can be
+      checked on its own, on the page and by the connector.
+
+      **Packs that live on GitHub.** A model can name a pack by its address, with `from`. The page and the
+      connector read it by themselves when the repository is public:
+  - type: fence
+    lang: json
+    text: |-
+      "packs": [
+        { "from": "git+https://github.com/<owner>/<repo>//<folder>@<tag>" }
+      ]
+  - type: prose
+    text: |2
+
+      GitHub sees the address of the pack and nothing about your model. A private repository, another host or an
+      `oci://` address is not read: send that pack's files in `files` and point to them with `$ref`, or validate
+      on your computer.
+
+      Good to know:
+
+      - With the connector, the model you are working on goes to the service to be checked. It is not stored
+        or logged. If the model is confidential, use the page or your own computer.
+      - Building and running the app still happens on your computer: the online tools only read and check.
+      - There are limits: 2 MB for the model with all its files, and 30 validations a minute.
+      - You can put a copy of the service on your own free Cloudflare account:
+        [`NPDevContract/portable-validator/README.md`](../NPDevContract/portable-validator/README.md) says how.
+        The same folder has the validator for use inside JavaScript and Python programs.
+- level: 2
   title: Validate from an online AI — npdev validator
   blocks:
   - type: prose
     text: |2
 
-      A chat AI that cannot run NPDev can still get the real validator's answer. `npdev validator serve`
-      starts a small service on your own computer that takes the CONTENT of one `model.json`, runs the same
+      This is the same service on your own computer, for when a model must not leave it or when you have no
+      internet. Most people do not need it: the online one above has nothing to install or keep running.
+      `npdev validator serve` starts it. It takes the CONTENT of a `model.json`, runs the same
       validator as `npdev validate model` and answers with a short report an AI can read: `status`
       (`passed`, `warning`, `failed`), the errors first, and a `nextStep` sentence. It listens on
       `127.0.0.1` only and needs the fast validator jar (`npdev doctor` / `npdev validator doctor` say if
@@ -236,8 +295,8 @@ sections:
       also serves a read-only MCP endpoint at `/mcp/<secret>` (the secret lives in the Build folder;
       `./npdev validator rotate-token` makes a new one). It offers six tools only: `npdev_validate`,
       `npdev_core_context`, `npdev_search_examples`, `npdev_search_fix`, `npdev_check_support` and
-      `npdev_get_schema` — nothing that reads a file path, generates or builds. Every `npdev_validate` answer
-      also carries `LINT_*` diagnostics for access-rule and promise mistakes the validator cannot see (see
+      `npdev_get_schema` — nothing that reads a file path, generates or builds. As online, every `npdev_validate`
+      answer also carries `LINT_*` diagnostics for access-rule and promise mistakes the validator cannot see (see
       [`PACK_DESIGN.md`](PACK_DESIGN.md) § Access rules that bite). Restarting the service keeps the secret; if the
       connector answers 404 from the public address, the tunnel is down, not the secret. To reach it from the
       internet, run the script below; it prints the connector address to paste into the AI, and while it
@@ -248,9 +307,6 @@ sections:
       free ngrok domain; it remembers the domain, so later runs need no arguments. Without an ngrok
       domain the script falls back to a `cloudflared` quick tunnel (no account), whose address changes on
       every run, so the connector must be added again each time.
-
-      **With no computer to keep on**, put the same validator, the guides, the schemas, the examples and the pack
-      catalog on Cloudflare's free plan: `NPDevContract/portable-validator/README.md` says how.
   - type: fence
     lang: sh
     text: |-
@@ -259,8 +315,9 @@ sections:
   - type: prose
     text: |2
 
-      Limits of version 1: one `model.json` only (a model split with `$ref` entries, `config.json` and
-      remote packs are not supported; the built-in packs are), at most 2 MB, 50 diagnostics per answer
+      A model split into several files is accepted: send `{"model": ..., "files": {"fragments/orders.json": ...}}`,
+      drop its folder on the page, or use the `files` argument of `npdev_validate`. The built-in packs need no
+      file. A `config.json` is not checked. Limits: 2 MB for all the files together, 50 diagnostics per answer
       (20 over MCP; `maxDiagnostics` changes it, up to 500), at most two validations at a time. The
       validation journal is off, so a stranger's model never reaches your records (`--capture` turns it
       back on). Each call takes about a second.

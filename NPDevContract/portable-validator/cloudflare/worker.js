@@ -4,6 +4,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import validator from './npdev-validator.js';
 import service from './service.js';
+import github from './github.js';
 import knowledge from './knowledge.js';
 import facts from './facts.json';
 import collected from './knowledge.txt'; // JSON, read at the first question: reading it while the Worker starts would slow every start
@@ -49,13 +50,17 @@ export class Validator extends DurableObject {
     const url = new URL(request.url), body = await request.text();
     if (url.pathname === '/api/validate') {
       if (this.tooMany(request, 'heavy')) return refuse('rate_limited', 'Too many calls.', 'Too many calls. Wait a minute and send the same request again.', { 'Retry-After': '60' });
-      const answer = service.validate(validator, body, Object.fromEntries(url.searchParams));
+      const answer = service.validate(validator, await github.bodyWithPacks(service, body), Object.fromEntries(url.searchParams));
       return json(answer.status === 'rejected' ? HTTP_CODES[answer.code] : 200, answer);
     }
     let message;
     try { message = JSON.parse(body); } catch { return json(200, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
     if (message?.method === 'tools/call' && this.tooMany(request, knowledge.HEAVY.includes(message.params?.name) ? 'heavy' : 'light')) {
       return json(429, { jsonrpc: '2.0', id: message.id ?? null, error: { code: -32000, message: 'Rate limit exceeded' } }, { 'Retry-After': '60' });
+    }
+    if (message?.method === 'tools/call' && knowledge.HEAVY.includes(message.params?.name)) {
+      const given = message.params.arguments, whole = await github.withPacks(service, given);
+      if (whole !== given) message.params.arguments = { ...given, model: undefined, ...whole };
     }
     const answer = service.mcp(validator, facts, message,
       (name, given) => knowledge.call(name, given, validator, this.known ??= JSON.parse(collected)));

@@ -211,6 +211,7 @@
         "NPDevContract/dsl/build.gradle",
         "NPDevContract/portable-validator/**",
         "NPDevCli/ai-providers.json",
+        "NPDevMcp/pack_lint.py",
         "scripts/quality/run-validator-parity.py"
       ],
       "costSeconds": 180

@@ -49,6 +49,8 @@ from npdev_validator import validate_file, validate_model, validate_files
 report = validate_file("model.json")
 ```
 
+For a model that is only in memory there are also `model_graph`, `files_graph`, `compose_files` and `lock_files`.
+
 It installs `mini-racer`, a small JavaScript engine; Node is not needed. The command `npdev-validate model.json` works here too.
 
 ## Put it online with Cloudflare
@@ -73,9 +75,12 @@ python NPDevContract/portable-validator/cloudflare/check.py --url <the address i
 again to bring the copy up to date. `knowledge.js` answers from that, and `check.py` compares its answers with the Python ones.
 
 A file that did not arrive is named in `nextStep`, all of them at once. `npdev.lock` holds the digest of each pack's exact bytes, which a chat AI
-never sends back unchanged: a lock that does not fit is worked out again from the packs that arrived, and `nextStep` says so. A pack named
-by `from` is not fetched. Together the files may have 2 MB. A pack alone is refused: send it in
-`files` with a model that imports it. The lint warnings (`LINT_*`) of the service on a computer are not in it, and neither is anything that generates, builds, runs or compares two versions of an app. The first validation of a fresh copy
+never sends back unchanged: a lock that does not fit is worked out again from the packs that arrived, and `nextStep` says so. A pack that
+`from` names in a public GitHub repository (`git+https://github.com/<owner>/<repo>//<folder>@<tag>`) is read from GitHub, with the
+files it points to and the packs that it names by `from` itself (`github.js`): at most 45 requests per call. GitHub sees the address of
+the pack, nothing about the model. Private repositories, other hosts and `oci://` are not read: put those packs in `files` and point to
+them by `$ref`, or validate on a computer. Together the files may have 2 MB. A pack.json alone is checked too, inside a small
+application made for it (`pack.js`); the packs it needs go in `files`, as `packs/<id>/pack.json`, and its own `$ref` files are not supported. Not in it: anything that generates, builds, runs or compares two versions of an app. The first validation of a fresh copy
 costs about half a second of processor time, far above the 10 ms the free plan gives a plain Worker; measured there on 2026-12-31, a
 Durable Object is allowed it. Error 1102 would mean that this changed; the page keeps working even then.
 

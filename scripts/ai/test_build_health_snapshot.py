@@ -153,6 +153,14 @@ class Snapshot(unittest.TestCase):
         self.assertEqual("https://example.invalid/api/health", doc["validator"]["checkedUrl"])
         self.assertEqual("unknown", doc["validator"]["status"])
 
+    def test_the_default_is_the_public_health_url_and_empty_skips_the_check(self):
+        default = self._run()["validator"]["checkedUrl"]
+        self.assertEqual(snap.VALIDATOR_HEALTH_URL, default)
+        self.assertRegex(default, r"^https://[^/]+/api/health$")
+        skipped = self._run("--validator-health-url", "")["validator"]
+        self.assertEqual("unknown", skipped["status"])
+        self.assertIsNone(skipped["checkedUrl"])
+
     def test_stdout_mode_prints_the_same_json_shape(self):
         import contextlib
         import io

@@ -131,7 +131,7 @@ engine and you can ignore Docker entirely.
 
 > **Pointing NPDev at a database server you already run** connects and works — but read this before
 > pressing anything in the Database group. The refusal to Start, Stop or Reset (STOR-14) fires only
-> when the app's `db.definition.json` declares `"externallyProvisioned": true`. Tick **"This server is mine, not NPDev's"**
+> when the app's `db.definition.json` declares `"externallyProvisioned": true`. Tick **"This database was here before NPDev"**
 > on the Apps screen (it passes `--externally-provisioned`; the CLI flag is the same) to set it. A server-engine app must declare
 > the flag one way or the other (generation refuses a definition that omits it, F3); `false` means NPDev owns the
 > server and `Reset` deletes the data root, so tick the box before pointing an app at a server you run yourself.
@@ -173,7 +173,7 @@ finding out the hard way. Pick an app in the Ready screen's app picker and the d
   ✓ Python 3.9+          3.11.9
   ! git                  not found -- optional, version history only
   ✓ Disk space           42 GB free
-  ✗ NPDev jars           not staged                    [ Fix this ]
+  ✗ NPDev jars           not staged                         [ Fix ]
   ! AI knowledge index   not built
   ! Docker               not found -- optional
   ! PowerShell 7         not found -- needed for verify --tier T1+ and _ops/*.ps1
@@ -188,20 +188,22 @@ Each row carries a **mark**, not the word: the words below are the names used in
 | Mark | State | Meaning | What to do |
 |---|---|---|---|
 | **✓** | pass | Requirement met. | Nothing. |
-| **✗** | fail | You cannot build an app until this is resolved. | Follow the fix text on the row; the one **Fix this** button takes you to the Install screen. |
+| **✗** | fail | You cannot build an app until this is resolved. | Press **Fix** on the row: it takes you to the step of the Install screen that solves it. |
 | **!** | warn | Optional. Something is missing that only some paths need. | Usually nothing. git is never required. Docker is required only for the Postgres / MySQL / SqlServer engines — see "The one prerequisite" above. PowerShell is *not* optional in the same sense: it is needed to **run** an app (`npdev run app`, and `npdev verify` from tier T1 up) though not to author one (`npdev db *` falls back to a POSIX `.sh` twin when it is missing) — install it when the run buttons are your next step. |
 
 ### Controls
 
 - **Re-check** — Re-runs every check. Use it after installing something.
-- **Fix this** — Appears only on a failing row that names a command it can send you to. It
-  **navigates** to the screen where that fix lives; it does not run anything. In practice this is
-  the **NPDev jars** row, which takes you to Install → *Run setup*.
+- **Fix** — Appears only on a failing row that a step of the Install screen can repair (Java, Python, **NPDev jars**,
+  the AI knowledge index). It **navigates** to that step; it does not run anything.
+
+Above the rows, one sentence says whether the computer is ready. While everything passes, the rows are closed under
+**Details: every check**; they open by themselves when something fails.
 
 **Passing rows are shown on purpose.** A list that displayed only problems would leave you unable
 to tell a healthy machine from a check that never ran.
 
-The full list of checks, with what makes each one fail, is in [the reference section](#the-eleven-checks).
+The full list of checks, with what makes each one fail, is in [the reference section](#the-checks).
 
 ## 2 · Install
 
@@ -211,19 +213,19 @@ Gets Java, Python, and NPDev itself. Run once per version.
 
 | Button | What happens | Where it lands |
 |---|---|---|
-| **Install private JDK** | Downloads Java 17 for your platform (from Adoptium; if that fails for any reason, Amazon Corretto), checks the published SHA-256 and extracts it. A download with no checksum, or a different one, is refused. | `<home>/jdk-17` |
-| **Install private Python** | Only if your machine has no Python 3.9+. Otherwise it uses the one you have. | `<home>/python` |
-| **Refresh list** | Fetches available NPDev versions from GitHub. | — |
-| **Download this version** | Downloads the selected version as a zip and unpacks it. | `<home>/versions/<tag>` |
-| **Use a local NPDev repo checkout&hellip;** | Runs every Manager action against a repo folder on disk instead of a downloaded version. | wherever you point it |
-| **Run setup** | Prepares NPDev's internal build files. Progress appears line by line. | `<home>/runtimehost-libs` |
+| **Install Java for NPDev** | Only if your machine has no usable Java. Downloads Java 17 for your platform (from Adoptium; if that fails for any reason, Amazon Corretto), checks the published SHA-256 and extracts it. A download with no checksum, or a different one, is refused. | `<home>/jdk-17` |
+| **Install Python for NPDev** | Only if your machine has no Python 3.9+. Otherwise it uses the one you have. | `<home>/python` |
+| **Install NPDev** | Downloads the newest version and prepares it, in one go. Shown while no version is installed. | `<home>/versions/<tag>` |
+| **Refresh list** (under Details) | Fetches available NPDev versions from GitHub. | — |
+| **Download this version** (under Details) | Downloads the selected version as a zip and unpacks it. | `<home>/versions/<tag>` |
+| **Use a local NPDev repo checkout&hellip;** (under Details) | Runs every Manager action against a repo folder on disk instead of a downloaded version. | wherever you point it |
+| **Prepare NPDev** | Prepares NPDev's internal build files (`npdev setup`). Progress appears line by line. **Install NPDev** already does this; use it after choosing another version. | `<home>/runtimehost-libs` |
 
 ### Order
 
-1. **Install private JDK** — a few minutes, roughly 180 MB.
-2. **Install private Python** — skip if the Ready screen already shows Python passing.
-3. **Refresh list**, pick the newest version, **Download this version**.
-4. **Run setup**.
+1. **Install Java for NPDev** — a few minutes, roughly 180 MB. The button appears only when Java is missing.
+2. **Install Python for NPDev** — the same: only when it is missing.
+3. **Install NPDev** — downloads the newest version and prepares it.
 
 **If Java cannot be downloaded** from either source, the screen says so. Install any Java 17 or newer
 yourself and open the Manager again: a Java already on the computer is used as it is.
@@ -237,7 +239,7 @@ reports "jars downloaded (fast)" or "built locally (slow)" (the CLI's own narrat
 
 If you're developing NPDev itself, step 3 has a second mode: **Use a local NPDev repo checkout
 instead of a downloaded version**. Check it, pick the folder (the one holding `NPDevContract`,
-`NPDevGenerator`, `NPDevKernel`, and `NPDevCli`), and every Manager action — Run setup, Doctor,
+`NPDevGenerator`, `NPDevKernel`, and `NPDevCli`), and every Manager action — Prepare NPDev, Doctor,
 create/build/run an app, host/share — runs against that checkout instead of a downloaded tag. It's
 the same source you'd already be building from in a terminal, so there's no separate build step to
 keep in sync: edit the repo, and the next action the Manager runs picks it up.
@@ -255,6 +257,7 @@ Your applications. Each one is a folder with a model file in it — that file is
 
 | Field | Meaning | Example |
 |---|---|---|
+| **Start from** | A small basic app, or a ready-made one (Appointments, Field service, Small shop). | Basic |
 | **Name** | Folder name for the new app. Letters, digits, hyphens. | `my-library` |
 | **Folder** | Where to create it. Anywhere you can write. | `C:\Users\ana\Projects` |
 | **Create** | Scaffolds the app and starts a git history for it. While it works, a line under the button shows the step and the time elapsed. | — |
@@ -276,8 +279,8 @@ app anyway; there is simply no history until you install git and `git init` the 
 
 ### Controls
 
-- **Open folder** — Opens the app in your file manager. It is the only button on an app's row;
-  to run one, go to the **Run** screen and put its folder in **App folder**.
+Each app's row has **Open** (work on this app: every screen of My apps follows it, until you press **Change app** at the
+top), **Open folder** (opens it in your file manager) and **More**, with these operations:
 
 | Operation | What it does |
 |---|---|
@@ -291,9 +294,11 @@ app anyway; there is simply no history until you install git and `git init` the 
 Builds your app, starts it, and watches the model file. Save a change and it rebuilds itself.
 
 ```
-  App folder  C:\Users\ana\Projects\my-library      Port  8080
+  ✓ my-library is running.
 
-  [ ▶ Run ]   [ ■ Stop ]      →  http://localhost:8080
+  [ ▶ Start the app ]   [ Open in the browser ]   [ Open the model map ]   [ ■ Stop ]
+
+  Advanced: app folder, port, database and log
 
   14:09:02  changed: model.json
   14:09:02  validate ................................. ok
@@ -305,11 +310,13 @@ Builds your app, starts it, and watches the model file. Save a change and it reb
 
 | Control | What it does |
 |---|---|
-| **App folder** | Which app to run. |
-| **Port** | Where it will be reachable. Default `8080`. Change it if something else is using that port. |
-| **▶ Run** | Builds, starts, then watches the model for changes. While it builds, a line under the button shows the step and the time elapsed. |
+| **▶ Start the app** | Builds, starts, then watches the model for changes. While it builds, a line under the button shows the step and the time elapsed. |
 | **■ Stop** | Stops the app and everything it started. |
-| **Link** | Opens the running app in your browser. |
+| **Open in the browser** | Opens the running app, already signed in when the app uses a key. |
+| **Open the model map** | Shows a drawing of the app's kinds of records and how they link to each other. |
+| **Advanced › App folder** | Which app to run. Filled in when you open an app. |
+| **Advanced › Port** | Where it will be reachable. Default `8080`. Change it if something else is using that port. |
+| **Advanced › Address** | The address itself, to copy or to open. |
 
 ### The first start takes longer
 
@@ -322,7 +329,8 @@ minute when it changes the database.
 An app made from a ready-made app (Appointments, Field service, Small shop) asks for a username and password. The
 first ones are in the app's `secrets/FIRST_ADMIN.txt`; **Show me the file**, on Start & stop, opens it.
 
-Any other new app asks for an **API Key**: open the link. The first successful start prints it once in the log,
+Any other new app uses an **API Key**. **Open in the browser** hands it to the page, so you are signed in at once. You need
+the key only when you open the address by yourself. The first successful start prints it once in the log,
 right after the `ready in …` line, as `X-Api-Key: <key>`, and keeps it in the app's
 `secrets/api-key.env` (the line `NPDEV_AUTH_API_KEYS=<key>=dev:developer:admin`). Paste it into the
 **API Key** field, then **Open business screens**. `SUPER_USER_KEY.txt` is a different key, for the
@@ -398,8 +406,8 @@ Versions sit side by side in separate folders, so switching is instant and nothi
 Your apps are stored separately and are never touched by any of this.
 
 **NPDev is pre-1.0 and changes deliberately.** A new version can change the model format. When
-that happens the release notes say so, and NPDev ships an automatic converter for existing
-models — but keep your model in git before updating.
+that happens the release notes and `BREAKING.md` say what to change in an existing model. Keep your model in git before
+updating.
 
 ## 7 · The Monitor
 
@@ -508,14 +516,14 @@ What the Ready screen tests, and what makes each one fail.
 
 | Check | Needs | Fails when | Fix |
 |---|---|---|---|
-| `java-present` | Java installed | No Java found at all | Install private JDK |
-| `java-version` | Version 17 or newer | Java is present but older than 17 (a newer major version warns instead of failing up to Java 26, above which it fails — see below) | Install private JDK |
+| `java-present` | Java installed | No Java found at all | Install Java for NPDev |
+| `java-version` | Version 17 or newer | Java is present but older than 17 (a newer major version warns instead of failing up to Java 26, above which it fails — see below) | Install Java for NPDev |
 | `java-home-agreement` | Consistent Java | A `JAVA_HOME`/`PATH` disagreement **fails** (it passes when `JAVA_HOME` is the Manager's own JDK; it only warns when `JAVA_HOME` is unset) | Use the private JDK |
 | `python-version` | Python 3.9+ | Older or missing | Install private Python |
 | `git-present` | Optional | **warn** Not found | Nothing — only your app's own version history |
 | `disk-space` | 5 GB free | Below 5 GB | Free up space |
-| `runtimehost-jars` | Setup has run | Not yet prepared | **Run setup** |
-| `ai-knowledge-index` | Setup has run | **warn** Not built | Run setup — only needed for AI authoring |
+| `runtimehost-jars` | Setup has run | Not yet prepared | **Prepare NPDev** |
+| `ai-knowledge-index` | Setup has run | **warn** Not built | Prepare NPDev — only needed for AI authoring |
 | `docker-present` | Required for Postgres / MySQL / SqlServer apps | **fail** for those engines when absent and nothing listens on the database port (**warn / optional** for embedded engines or no app) | Install Docker, or point at a server you provision and tick "This server is mine" |
 | `pwsh-present` | Needed to *run* an app | **warn** Not found | Install PowerShell 7 (https://aka.ms/powershell) when the run buttons are your next step — authoring (validate/generate/init) needs none |
 | `scrapforai-engine` | Optional | **warn** Not found | Nothing — browser explorations only |
@@ -534,9 +542,9 @@ Every button maps to a command that works on its own in a terminal, with a few M
 | Screen | Button | Command |
 |---|---|---|
 | Ready | Re-check | `npdev doctor --json` |
-| Install | Run setup | `npdev setup --json` |
+| Install | Prepare NPDev | `npdev setup --json` |
 | Apps | Create | `npdev init <folder> --json` |
-| Run | ▶ Run | `npdev dev --port <port> --json` |
+| Run | ▶ Start the app | `npdev dev --port <port> --json` |
 
 Each runs with the private Java and Python supplied through the environment, from the version
 folder you have marked as current. If you ever prefer the terminal, the same commands work
@@ -544,7 +552,7 @@ there — the Manager is a convenience, not a dependency.
 
 ## Action reference
 
-The core internal surface (about two thirds of the 118 registered commands — the Prompter, Studio, Verification, Packs, GPU, DB Import/Export, Secrets and Evals commands are not all listed) — useful when reporting a problem or reading the logs.
+The core internal surface (part of the 193 registered commands: the commands of the browser AI, Publish online, Packs, Edit, Data, Checks, Credentials, Appearance and Evaluations screens are not all listed) — useful when reporting a problem or reading the logs.
 
 #### Checks and status
 
@@ -653,7 +661,7 @@ counts as healthy, or where the engine lives is decided in the window.
 
 ## Progress events
 
-Long operations stream progress rather than freezing. These names appear in the logs (eight events in all).
+Long operations stream progress rather than freezing. These names appear in the logs (ten events in all).
 
 | Event | Emitted during |
 |---|---|
@@ -661,10 +669,12 @@ Long operations stream progress rather than freezing. These names appear in the 
 | `python-progress` | Downloading and extracting Python |
 | `version-install-progress` | Downloading an NPDev version |
 | `setup-event` | Each phase of setup |
+| `setup-narration` | Every line setup prints while it works |
 | `dev-event` | Every line of the run log |
 | `host-event` | Each step of "Fix N things, then share" (check, fix, ingress, tunnel, confirm) |
 | `ops-event` | Each `_ops` runbook script run from the Monitor |
 | `ai-loop-event` | Each step of an AI-loop run |
+| `cloud-event` | Each step of Publish online, then its result |
 
 **If a progress bar never moves, that is worth reporting.** These events are how the window
 knows anything is happening; silence means something upstream stopped, not that the operation is
@@ -746,8 +756,8 @@ Press **Re-check** on the Ready screen; results are from the last run. If it per
 
 ### The app will not start on port 8080
 
-Something else is using that port. Change the port on the Run screen — any free number works,
-and the link updates with it.
+Something else is using that port. On Start & stop, open **Advanced** and change the port: any free number works,
+and the address updates with it.
 
 ### A download fails or stalls
 
@@ -783,7 +793,7 @@ by installing NPDev again.
 | Not this | Use instead |
 |---|---|
 | Replace a text editor for whole models | The Studio tab edits one model node and applies it live, and the Prompter writes `model.json`; for anything larger use your editor or the in-app model authoring page |
-| Push to a server | The Share screen's **Deploy** button writes the deployment manifest and hand-off (env vars) for an external target but does not push; see NPDev's deployment documentation |
+| Push to any server | **Publish online** puts an app on Render and Neon. For the other targets, the Share screen's **Deploy** button writes the deployment manifest and hand-off (env vars) but does not push; see NPDev's deployment documentation |
 | Run several `npdev dev` loops at once | The Run screen's dev loop is one at a time; The Monitor starts and stops several apps, one runbook each |
 | Update itself | Download a newer Manager |
 | macOS | Not yet supported |
@@ -795,4 +805,4 @@ did is a command you could have typed yourself.
 ---
 
 NPDev Manager · Windows and Linux · Pre-1.0, under active development.
-Twenty-four screens, 118 registered commands, eight progress events, eleven machine checks.
+Twenty-four screens, 193 registered commands, ten progress events, eleven machine checks.

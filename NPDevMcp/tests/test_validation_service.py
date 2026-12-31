@@ -515,6 +515,26 @@ class PackValidationTest(unittest.TestCase):
         self.assertIn("The pack is valid", body["nextStep"])
         self.assertNotIn("model", body["nextStep"].lower())
 
+    def test_a_pack_that_uses_roles_gets_them_bound_in_the_probe_application(self):
+        seen = {}
+
+        def validate(path):
+            seen["model"] = json.loads(path.read_text(encoding="utf-8"))
+            return 0, _report([]), ""
+        pack = self._pack()
+        pack["concepts"][0]["access"] = {"read": "true", "write": "role('raterManager')"}
+        with _Served(_service(validate)) as srv:
+            status, _, body = srv.post_model(pack)
+        self.assertEqual((200, "passed"), (status, body["status"]))
+        self.assertIn("raterManager", json.dumps(seen["model"]["provides"]["roleBindings"]))
+
+    def test_a_pack_with_a_wrong_type_gets_an_answer(self):
+        for change in ({"concepts": 5}, {"requires": "x"}):
+            with _Served(_service(lambda path: (0, _report([]), ""))) as srv:
+                status, _, body = srv.post_model(self._pack(**change))
+            self.assertEqual((200, "failed", "pack"), (status, body["status"], body["kind"]), change)
+            self.assertIn("wrong JSON type", body["diagnostics"][0]["message"])
+
     def test_a_role_naming_the_packs_own_concept_is_refused_with_the_way_out_before_the_validator_runs(self):
         fake = FakeValidator()
         pack = self._pack(roles=[{"name": "Rater", "concepts": {"Rating": ["read", "create"]}}])

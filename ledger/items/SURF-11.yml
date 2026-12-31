@@ -7,18 +7,19 @@ opened: 2026-12-21
 source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
 surface: npdevmcp/validation-service
 detail: |
-  A reusable claude.ai artifact page where someone pastes a model.json. The page calls the NPDevValidate connector as the
-  viewer and shows each diagnostic with its suggested fix; an Ask Claude action explains a diagnostic. The template
-  must pass the same argument names the validator tools declare.
+  A claude.ai page where someone pastes a model.json, or chooses the folder of a model in several files. The page calls
+  the "Validador NPDev" connector as the viewer and shows each diagnostic with its suggested fix; Ask Claude explains a
+  diagnostic.
 resolution: >-
-  The page exists on claude.ai, private to the owner, with the mcp (NPDevValidate) and sample capabilities declared
-  (2026-12-25). Its example uses DSL 3.0.0 and gives exactly one error through the public validator.
-verification: NOT_VERIFIED
+  https://claude.ai/artifact/5W5DDSH2gqhxZLtbXRh8Yh, private to the owner, updated 2026-12-31 for the new connector name
+  and for models in several files. Tested in a browser with a stand-in for the connector that asks the live service:
+  the example gives one error, EmailRequred.
+verification: LOCAL_PROOF_DONE
 actor: owner
 blocker:
   type: owner-act
   ref: SURF-1
-  since: 2026-12-25
+  since: 2026-12-31
   note: >-
-    Once the NPDevValidate connector is back in claude.ai (SURF-1), open the page, press Load example and Validate:
-    one error, EmailRequred. Then close this item.
+    After SURF-1, open the page, press Load example and Validate, allow the connector: one error, EmailRequred. Then
+    close this item.

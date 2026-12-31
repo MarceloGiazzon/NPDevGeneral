@@ -89,6 +89,9 @@ path in your file, and `location` gives the line and column when it can be found
 explains the common codes. Fix and re-run. Getting errors here is normal and cheap; getting them after a
 five-minute build is not.
 
+On a computer without Java, <https://npdev-validator.npdev-app.workers.dev> does the same check in the
+browser: choose the `model.json` and press **Validate**.
+
 ## 4. Build and run it
 
 ```sh

@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from build import FROM_SERVER, FROM_SERVICE, REPO, folder, npdev_cli, server, service
+import pack_lint  # noqa: E402 -- build.py put NPDevMcp on the path
 
 SAMPLES = sorted((REPO / "NPDevSamples").glob("*/Input/model.json"))
 ASK = """
@@ -101,9 +102,10 @@ def compare(asked: list, answered: list) -> int:
             same = all(answer.get(k) == expected.get(k) for k in ("status", "code", "summary", "diagnostics", "truncated"))
             same = same and set(answer) - {"line", "column"} == set(expected) - {"line", "column"}
         else:
+            model, files, main = service.parse_body(text)
+            report = pack_lint.merge_into_report(report, pack_lint.lint_model(model))
             expected = service.build_service_response(report, max_diagnostics=options.get("maxDiagnostics", 50),
                                                       severity=options.get("severity", "all"))
-            model, files, main = service.parse_body(text)
             expected["nextStep"] += service.RELOCKED if report["relocked"] else ""
             expected["nextStep"] += service.missing_note(report, files or {"model.json": json.dumps(model)}, main)
             same = {**answer, "service": 0} == {**expected, "service": 0}
@@ -190,6 +192,10 @@ def on_this_computer(name: str, given: dict) -> dict:
 def compare_knowledge() -> int:
     known = json.loads((folder() / "cloudflare" / "knowledge.txt").read_text(encoding="utf-8"))
     pairs, wrong = [], 0
+    for name, text in known["schemas"].items():
+        if len(text) >= 150_000:
+            wrong += 1
+            print("WRONG: too large for a tool result on claude.ai (about 150,000 characters): schema", name, len(text))
     with tempfile.TemporaryDirectory(prefix="npdev-check-") as place:
         room = Path(place)
         (room / "cards").mkdir()
@@ -278,6 +284,73 @@ def compare_knowledge() -> int:
     return wrong
 
 
+GITHUB = """
+const validator = require('./npdev-validator.js'), service = require('./service.js'), github = require('./github.js'), knowledge = require('./knowledge.js');
+const RAW = 'https://raw.githubusercontent.com/', asked = [];
+const pack = (id, more) => JSON.stringify({ pack: id, dslVersion: '3.0.0', version: '1.0.0', concepts: [{ name: id === 'a' ? 'Alpha' : 'Beta', fields: [{ name: 'id', type: 'uuid', id: true, required: true }] }], ...more });
+const from = (address) => 'git+https://github.com/' + address;
+const web = {
+  'me/one/refs/tags/a-1/packs/a/pack.json': pack('a', { concepts: [{ $ref: './parts/alpha.json' }], packs: [{ pack: 'b', version: '^1.0.0', from: from('me/two@main') }] }),
+  'me/one/refs/tags/a-1/packs/a/parts/alpha.json': JSON.parse(pack('a')).concepts[0],
+  'me/two/refs/heads/main/pack.json': pack('b'),
+  'me/bare/refs/tags/v1/pack.json': pack('a', { packs: [{ pack: 'b', version: '^1.0.0' }] }),
+  'me/gap/refs/tags/v1/pack.json': pack('a', { concepts: [{ $ref: 'gone.json' }] }),
+  'me/loop/refs/tags/v1/pack.json': pack('a', Object.fromEntries([...Array(60)].map((_, i) => ['x' + i, { $ref: 'f' + i + '.json' }]))),
+};
+for (let i = 0; i < 60; i++) web['me/loop/refs/tags/v1/f' + i + '.json'] = {};
+const get = async (url) => {
+  asked.push(url);
+  const found = url.startsWith(RAW) ? web[decodeURIComponent(url.slice(RAW.length))] : undefined;
+  return new Response(typeof found === 'string' ? found : JSON.stringify(found ?? ''), { status: found === undefined ? 404 : 200 });
+};
+const model = (...addresses) => ({ namespace: 'x', dslVersion: '3.0.0', version: '1.0', packs: addresses.map((one, i) => (one.$ref ? one : { from: one })),
+  concepts: [{ name: 'Own', fields: [{ name: 'id', type: 'uuid', id: true, required: true }] }] });
+const one = from('me/one.git//packs/a@a-1'), said = [];
+const expect = (what, ok, detail) => { if (!ok) said.push('WRONG: ' + what + ': ' + JSON.stringify(detail).slice(0, 900)); };
+(async () => {
+  const valid = (answer) => answer.status === 'passed' || answer.status === 'warning';
+  const run = async (given) => service.validate(validator, await github.bodyWithPacks(service, typeof given === 'string' ? given : JSON.stringify(given), get), {});
+  const both = await run(model(one));
+  expect('a pack, its file, and the pack it names', valid(both) && both.nextStep.includes('2 packs were read from GitHub'), both);
+  expect('wrapped as {model}', valid(await run({ model: model(one) })), 'refused');
+  expect('beside a pack that came in files, with a lock of its own', valid(await run({ model: model({ $ref: 'packs/b/pack.json' }, from('me/bare@v1')), files: { 'packs/b/pack.json': pack('b'), 'npdev.lock': '{}' } })), 'refused');
+  expect('in a folder', valid(await run({ files: { 'Shop/model.json': model(one) } })), 'refused');
+  const bare = await run(model(from('me/bare@v1')));
+  expect('a pack that needs another', bare.status === 'failed' && bare.nextStep.includes('packs/b/pack.json'), bare);
+  for (const [address, reason] of [['me/none@v1', 'no public pack.json'], ['me/gap@v1', 'gone.json'], ['me/loop@v1', 'too many files']]) {
+    const answer = await run(model(from(address)));
+    expect(address, answer.status === 'failed' && answer.nextStep.includes('Not read from GitHub') && answer.nextStep.includes(reason), answer);
+  }
+  const seen = asked.length;
+  for (const other of [from('me/one//packs/../a@a-1'), from('me/..//a@a-1'), 'git+https://gitlab.com/me/one@a-1', 'git+ssh://git@github.com/me/one@a-1', 'git+https://github.com.evil.org/me/one@a-1', 'git+https://github.com@evil.org/me/one@a-1', 'oci://ghcr.io/me/one:1']) {
+    const answer = await run(model(other));
+    expect(other, answer.status === 'failed' && asked.length === seen, [answer, asked.slice(seen)]);
+  }
+  expect('only GitHub is asked', asked.every((url) => url.startsWith(RAW)), asked);
+  const whole = await github.withPacks(service, { model: model(one) }, get), app = knowledge.call('npdev_inspect_app', { model: undefined, ...whole }, validator, {});
+  expect('the other tools', !app.isError && app.text.includes('Beta'), app);
+  console.log(JSON.stringify(said));
+})();
+"""
+
+
+def check_github() -> int:
+    """Packs named by a GitHub address, against a GitHub made up here."""
+    run = subprocess.run(["node", "-e", GITHUB], capture_output=True, text=True, encoding="utf-8", cwd=folder() / "cloudflare")
+    wrong = json.loads(run.stdout) if run.returncode == 0 else [run.stderr[-1500:]]
+    print("\n".join(wrong) or "ok    packs named by a GitHub address")
+    return len(wrong)
+
+
+def check_packs() -> int:
+    """pack.js against the Python checks of a pack.json."""
+    return subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("check_pack.py"))]).returncode
+
+
+def check_lint() -> int:
+    return subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("check_lint.py"))]).returncode
+
+
 def ask(url: str, body: "str | None" = None, method: "str | None" = None) -> "tuple[int, str, int]":
     request = urllib.request.Request(url, data=None if body is None else body.encode("utf-8"), method=method,
                                      headers={"Content-Type": "application/json", "User-Agent": "npdev-check"})
@@ -363,6 +436,18 @@ def live(base: str) -> int:
         got = answer.get("result", {}).get("structuredContent", {})
         expect(f"a model in {len(split_files) + 1} files, {len(files) + 1} sent: {got.get('status')}, {ms} ms",
                got.get("status") in right and bool(files) != ("did not arrive" in got["nextStep"]), (status, answer))
+    public = {"namespace": "x", "dslVersion": "3.0.0", "version": "1.0", "concepts": [], "packs": [
+        {"from": f"git+https://github.com/MarceloGiazzon/NPR.git//packs/{pack}@{pack}-{version}"}
+        for pack, version in (("contacts", "2.0.0"), ("products", "2.0.0"))]}
+    for what, message in (("npdev_validate", {"model": public}), ("npdev_inspect_app", {"model": public})):
+        status, answer, ms = rpc("tools/call", {"name": what, "arguments": message})
+        got = answer.get("result", {})
+        expect(f"{what}: a model with 2 packs on GitHub, {ms} ms", got.get("isError") is False and
+               (what != "npdev_validate" or got["structuredContent"]["status"] in ("passed", "warning")), (status, answer))
+    pack = (REPO / "NPDevContract" / "packs" / "contacts" / "pack.json").read_text(encoding="utf-8")
+    status, answer, ms = rpc("tools/call", {"name": "npdev_validate", "arguments": {"model": pack}})
+    got = answer.get("result", {}).get("structuredContent", {})
+    expect(f"a pack.json alone: {got.get('status')}, {ms} ms", got.get("kind") == "pack" and got.get("status") in ("passed", "warning"), (status, answer))
     status, text, ms = ask(base + "/api/validate", '{"a": 1,\n  "b": }')
     expect("broken JSON says where", status == 422 and json.loads(text).get("line") == 2, (status, text))
     print(f"validation times in ms, network included: {' '.join(times)}")
@@ -374,13 +459,14 @@ def main() -> int:
     parser.add_argument("--url", help="address of a running copy, for example https://npdev-validator.<account>.workers.dev")
     options = parser.parse_args()
     asked = cases() + split_cases()
-    with ThreadPoolExecutor(3) as pool:  # each part is a Node process of its own
+    with ThreadPoolExecutor(5) as pool:  # each part is a process of its own
+        others = [pool.submit(one) for one in (check_packs, check_lint)]
         parts = [pool.submit(answers, asked[at::3]) for at in range(3)]
         wrong = compare_knowledge()
         answered = [None] * len(asked)
         for at, part in enumerate(parts):
             answered[at::3] = part.result()
-    wrong += compare(asked, answered) + (live(options.url) if options.url else 0)
+    wrong += compare(asked, answered) + check_github() + sum(one.result() for one in others) + (live(options.url) if options.url else 0)
     print("PASS" if not wrong else f"FAIL: {wrong} wrong")
     return 1 if wrong else 0
 

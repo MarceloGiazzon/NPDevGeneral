@@ -70,14 +70,14 @@ privadas que o Manager baixa não mexem em mais nada do seu computador.
 |---|---|---|---|
 | **Java (JDK 17)** | O motor em que o seu app gerado roda. | O NPDev transforma o seu modelo num programa Java. O Java é quem executa esse programa, como um player toca um arquivo de música. | Nada pode ser construído nem iniciado. **Preparar › Instalar o que falta** baixa uma cópia privada (cerca de 180 MB) que não mexe em mais nada do seu computador. |
 | **Python** | Executa as ferramentas do próprio NPDev (o comando npdev). | As verificações, o lançador do gerador e o Monitor são pequenos programas em Python. Você nunca escreve Python. | O Manager não consegue perguntar nada ao NPDev e a maioria das telas fica vazia. **Preparar › Instalar o que falta** adiciona uma cópia privada só se o computador não tiver nenhuma. |
-| **NPDev e a preparação dele** | O próprio NPDev, baixado como uma versão e depois preparado uma vez neste computador. | A preparação constrói ou baixa as peças com que todo app gerado é montado. Depois disso, criar um app é rápido. | Não dá para gerar apps, e **Preparar › Verificar o computador** mostra 'NPDev jars: not staged'. A preparação costuma levar um minuto, às vezes uns dez; as linhas de progresso mostram que está andando. |
+| **NPDev e a preparação dele** | O próprio NPDev, baixado como uma versão e depois preparado uma vez neste computador. | A preparação constrói ou baixa as peças com que todo app gerado é montado. Depois disso, criar um app é rápido. | Não dá para gerar apps, e **Preparar › Verificar o computador** mostra um ✗ ao lado de Jars do NPDev. A preparação costuma levar um minuto, às vezes uns dez; as linhas de progresso mostram que está andando. |
 
 **Onde um app guarda os dados (você escolhe um por app)**
 
 | O quê | O que é | Por que importa | Se faltar ou falhar |
 |---|---|---|---|
 | **H2Local** | Um banco de dados pequeno que vive num arquivo ao lado do seu app. É o padrão, e é por onde começar. | Nada para instalar, nada para configurar. Os dados continuam lá quando o app para. | Nada para instalar. Se ele se recusar a iniciar, provavelmente outra cópia do mesmo app ainda está rodando e segurando o arquivo. |
-| **PostgreSQL, MySQL, SQL Server** | Servidores de banco de dados completos, a escolha comum para uso real ou para o banco que uma empresa já tem. | Muitas pessoas podem usar o app ao mesmo tempo, e os dados ficam separados do app. | Só são necessários se você escolher um deles. O NPDev os roda pelo Docker, ou se conecta a um que você já tenha (marque 'This server is mine' ao criar o app). Use Test connection para ver exatamente o que falha. |
+| **PostgreSQL, MySQL, SQL Server** | Servidores de banco de dados completos, a escolha comum para uso real ou para o banco que uma empresa já tem. | Muitas pessoas podem usar o app ao mesmo tempo, e os dados ficam separados do app. | Só são necessários se você escolher um deles. O NPDev os roda pelo Docker, ou se conecta a um que você já tenha (marque 'Este banco já existia antes do NPDev' ao criar o app). Use Test connection para ver exatamente o que falha. |
 
 **Opcional: só alguns recursos precisam**
 
@@ -87,6 +87,7 @@ privadas que o Manager baixa não mexem em mais nada do seu computador.
 | **git** | Guarda um histórico de cada versão do modelo do seu app. | O seu modelo é o seu app. Com o git você sempre pode voltar a uma versão que funcionava. | Tudo bem. O Manager não o instala e nada depende dele; o seu app apenas fica sem histórico até você instalá-lo. |
 | **Testes no navegador (ScrapForAI)** | Um navegador-robô que clica pelo seu app para ver se ele continua funcionando. | Testa se uma pessoa conseguiria mesmo usar as telas, e não só se o programa inicia. | Opcional. Sem ele, **Meus apps › Navegador** não roda; todo o resto funciona. |
 | **Túnel (cloudflared)** | Um pequeno programa que dá a este computador um endereço público temporário na web. | Para outra pessoa abrir o seu app numa demonstração rápida, sem alugar um servidor. | Opcional. Só é necessário para o nível 1 de **Meus apps › Compartilhar**, 'Shared by link'. |
+| **Verificador online** | Uma página gratuita na internet que diz se um model.json está correto: npdev-validator.npdev-app.workers.dev | Mostra os mesmos erros que o Manager, num computador sem nada instalado. Uma IA de chat também pode usá-lo, para conferir o próprio trabalho enquanto escreve o seu modelo. | Não há nada para instalar. Precisa de internet. Ele só confere o modelo: criar e rodar o app continua sendo aqui, no Manager. |
 
 ## Palavras que você vai ver
 
@@ -104,10 +105,10 @@ privadas que o Manager baixa não mexem em mais nada do seu computador.
 - **"O Windows protegeu o computador"** ao instalar: esperado, o Manager ainda não tem assinatura
   digital. Clique em *Mais informações* e depois em *Executar assim mesmo*.
 - **Um download falha:** quase sempre é rede de empresa ou VPN bloqueando o GitHub. Tente outra rede.
-- **"NPDev jars: not staged"** em **Preparar › Verificar o computador**: a preparação não terminou. O botão
-  **Fix this** dessa linha leva você a **Preparar › Instalar o que falta**; aperte **Run setup** lá.
-- **O app compila mas não inicia:** a porta dele está ocupada. Troque **Port** em
-  **Meus apps › Iniciar e parar** por outro número (8081, 8090...) e aperte **▶ Run** de novo.
+- **Jars do NPDev** com um **✗** em **Preparar › Verificar o computador**: o NPDev ainda não está preparado. O botão
+  **Corrigir** dessa linha leva você a **Preparar › Instalar o que falta**; aperte **Preparar o NPDev** lá.
+- **O app compila mas não inicia:** a porta dele está ocupada. Em **Meus apps › Iniciar e parar**, abra **Avançado**,
+  troque **Porta** por outro número (8081, 8090...) e aperte **▶ Iniciar o app** de novo.
 - **Qualquer outra coisa:** tire uma captura de tela de **Atividade** e do log, e mande junto
   com o passo em que você estava. "Não funcionou no meu computador" é o relato mais útil que existe.
 
@@ -116,6 +117,3 @@ privadas que o Manager baixa não mexem em mais nada do seu computador.
 - [Seu primeiro app em 10 minutos](FIRST_APP_IN_10_MINUTES.pt.md): do zero a um app rodando, passo a passo.
 - [MANAGER.md](../MANAGER.md) (em inglês): todas as telas e configurações, em detalhe.
 - [YOUR_FIRST_APP.md](../YOUR_FIRST_APP.md) (em inglês): escrever o seu próprio modelo à mão, quando quiser controle total.
-
-Os botões *dentro* das telas ainda aparecem em inglês; a navegação já segue o idioma escolhido no
-seletor do alto do Manager, e o resto está sendo traduzido.

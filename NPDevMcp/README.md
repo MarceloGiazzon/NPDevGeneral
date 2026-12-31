@@ -82,8 +82,8 @@ Or as a raw client config entry:
 ## HTTP mode (validation service)
 
 `server.py` speaks MCP on stdio for a client that runs on this computer. For an **online** AI there is a
-second, separate program: `validation_service.py` (`python NPDevMcp/validation_service.py [--mcp]
-[--port N]`, or `npdev validator serve`). It takes the *content* of one `model.json`, runs the real
+second, separate program, which runs on this computer: `validation_service.py` (`python NPDevMcp/validation_service.py [--mcp]
+[--port N]`, or `npdev validator serve`). It takes the *content* of a model, runs the real
 validator through the warm `npdev-ai-tools.jar` (it refuses to start without it; `npdev validator doctor`
 says why) and answers `npdev-validation-service.v1` (`schemas/ai/npdev-validation-service-response.schema.json`).
 
@@ -110,8 +110,14 @@ says why) and answers `npdev-validation-service.v1` (`schemas/ai/npdev-validatio
 
 ## Online, with no computer
 
-Every tool above that needs no computer (guides, schemas, searches, packs, validation, and questions about one model) also runs on
-Cloudflare's free plan, with no token: see `NPDevContract/portable-validator/README.md`. There a model is passed as `model`, not as a path.
+Every tool above that needs neither Java nor files of a computer (17 of the 30: guides, schemas, searches, packs, validation, and
+questions about one model) also runs on Cloudflare's free plan, with no token and nothing to keep running. Connector for a chat AI:
+`https://npdev-validator.npdev-app.workers.dev/mcp`; page for a person: `https://npdev-validator.npdev-app.workers.dev`.
+There a model is passed as `model`, not as a path, and the other files of a split model as `files`. A pack that the model names by
+`from` in a public GitHub repository is read from GitHub; private repositories, other hosts and `oci://` are not. `npdev_validate`
+gives the `LINT_*` warnings there too, and checks a `pack.json` on its own. The name to give the connector is `Validador NPDev`. How to use it:
+[`docs/AUTHORING_WITH_AI.md`](../docs/AUTHORING_WITH_AI.md#check-a-model-online-with-nothing-installed); how it is built and how to put
+up your own copy: [`NPDevContract/portable-validator/README.md`](../NPDevContract/portable-validator/README.md).
 
 ## Notes / follow-ups
 

@@ -2,11 +2,11 @@
 // messages. The page (in the visitor's browser) and the Worker (for chat AIs) use this same file. The Python twin is
 // NPDevMcp/validation_service.py; check.py compares the two.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.NPDevService = factory();
-})(typeof globalThis === 'object' ? globalThis : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lint.js'), require('./pack.js'));
+  else root.NPDevService = factory(root.NPDevLint, root.NPDevPack);
+})(typeof globalThis === 'object' ? globalThis : this, function (lint, packs) {
   'use strict';
-  var CONTRACT = 'npdev-validation-service.v1', VERSION = '1.2.0', MAX_CHARACTERS = 2 * 1024 * 1024, MAX_FILES = 512;
+  var CONTRACT = 'npdev-validation-service.v1', VERSION = '1.3.0', MAX_CHARACTERS = 2 * 1024 * 1024, MAX_FILES = 512;
   var FIELDS = ['severity', 'code', 'path', 'message', 'suggestedFix', 'hint', 'layer', 'concept', 'section', 'helpKey',
     'boundaryId', 'location', 'why'];
 
@@ -15,7 +15,7 @@
 
   function nextStep(status, summary) {
     if (status === 'passed') return 'The model is valid. You can stop.';
-    if (status === 'warning') return 'The model is valid. The ' + plural(summary.warnings, 'warning') + ' are optional improvements.';
+    if (status === 'warning') return 'The model is valid. The ' + plural(summary.warnings, 'warning') + (summary.warnings === 1 ? ' is an optional improvement.' : ' are optional improvements.');
     return 'Fix the ' + plural(summary.errors, 'error') + ' below and validate again. Warnings are optional.';
   }
 
@@ -94,6 +94,14 @@
     return all;
   }
 
+  /** Files under .npdev-packs/ came from GitHub (github.js): the packs, and not-read.json with the reason for each that did not come. */
+  var FROM_GITHUB = /^\.npdev-packs\/sha256\/[^\/]+\/pack\.json$/, NOT_READ = '.npdev-packs/not-read.json';
+
+  function tooMuch(files) {
+    var names = Object.keys(files);
+    return names.length > MAX_FILES || names.reduce(function (size, name) { return size + files[name].length; }, 0) > MAX_CHARACTERS;
+  }
+
   /** Files that are pointed to from the model, or from a file it points to, and did not arrive. */
   function missingFiles(files, main) {
     var missing = [], seen = {}, waiting = [main], home = main.slice(0, main.lastIndexOf('/') + 1), packs = {}, needed = {};
@@ -112,6 +120,7 @@
       Object.keys(value).forEach(function (key) { look(value[key], folder); });
     }
     seen[main] = true;
+    Object.keys(files).forEach(function (path) { if (FROM_GITHUB.test(path)) { seen[path] = true; waiting.push(path); } });
     while (waiting.length) {
       var path = waiting.shift(), content;
       try { content = JSON.parse(files[path]); } catch (broken) { continue; }
@@ -132,11 +141,16 @@
 
   /** What to add to an answer whose errors say that a file is not there; empty when nothing is missing. */
   function missingNote(errors, files, main) {
+    if (errors.some(function (said) { return /pack 'from: /.test(said); }) && files[NOT_READ]) {
+      var reasons = JSON.parse(files[NOT_READ]);
+      return ' Not read from GitHub: ' + Object.keys(reasons).slice(0, 10).map(function (from) { return from + ' (' + reasons[from] + ')'; }).join('; ') + '.';
+    }
     if (errors.some(function (said) { return /pack 'from: /.test(said); })) return ' A pack named by `from` is not fetched here: check this model on a computer, after `npdev pack add`.';
     if (!errors.some(function (said) { return /not found/i.test(said); })) return '';
     var missing = missingFiles(files, main);
     return missing.length ? ' The model points to ' + plural(missing.length, 'file') + ' that did not arrive: ' + missing.slice(0, 30).join(', ')
-      + (missing.length > 30 ? ', ...' : '') + '. Send each one in `files`, under exactly that path.' : '';
+      + (missing.length > 30 ? ', ...' : '') + '. Send each one in `files`, under exactly that path.'
+      + (Object.keys(files).some(function (path) { return FROM_GITHUB.test(path); }) ? ' A pack that is also on GitHub: name it in `packs` by `from` instead.' : '') : '';
   }
 
   /** input: JSON text or an object, also wrapped as { model: ... } or { model: ..., files: { path: content } }. options: maxDiagnostics, severity ('all' or 'error'). */
@@ -163,17 +177,21 @@
       return rejected('not_an_object', 'The body must be one JSON object holding the whole model.json.',
         'The model must be one JSON object ({...}) holding the whole model.json. Send the whole model.json.', started);
     }
-    if (typeof model.pack === 'string') {
-      return rejected('bad_request', 'This is a pack.json. This service checks a model.json only.',
-        'Check the pack inside a model that imports it: send that model as `model`, and the pack in `files`.', started);
-    }
     // The text goes in as it was written, so a key written twice is still seen.
     var files = several ? several.files : { 'model.json': text === undefined ? model : text }, main = several ? several.main : 'model.json';
-    var checked = check(validator, files, main), report = checked.report;
+    var packed = typeof model.pack === 'string', checked, report;
+    if (packed) report = packReport(validator, files, main, text === undefined ? model : text);
+    else {
+      checked = check(validator, files, main);
+      // The access-rule and promise mistakes the validator cannot see; about the main model only, as validation_service.py does.
+      report = lint.mergeIntoReport(checked.report, lint.lintModel(model, text));
+    }
     var summary = { errors: report.summary.errors, warnings: report.summary.warnings };
     var answer = envelope(report.status, summary, nextStep(report.status, summary), started);
-    if (checked.relocked) answer.nextStep += ' npdev.lock was worked out again from the packs that arrived. On a computer, `npdev pack update` does it, before the app is generated.';
-    answer.nextStep += missingNote(report.diagnostics.filter(function (d) { return d.severity === 'error'; }).map(function (d) { return d.message; }),
+    var remote = Object.keys(files).filter(function (path) { return FROM_GITHUB.test(path); }).length;
+    if (remote) answer.nextStep += ' ' + plural(remote, 'pack') + (remote === 1 ? ' was' : ' were') + ' read from GitHub.';
+    if (checked && checked.relocked) answer.nextStep += ' npdev.lock was worked out again from the packs that arrived. On a computer, `npdev pack update` does it, before the app is generated.';
+    if (!packed) answer.nextStep += missingNote(report.diagnostics.filter(function (d) { return d.severity === 'error'; }).map(function (d) { return d.message; }),
       several ? files : { 'model.json': text === undefined ? JSON.stringify(model) : text }, main);
     var rank = { error: 0, warning: 1 };
     var ordered = report.diagnostics.filter(function (d) { return settings.severity !== 'error' || d.severity === 'error'; })
@@ -185,7 +203,19 @@
       return item;
     });
     if (ordered.length > limit) answer.truncated = { shown: limit, omitted: ordered.length - limit };
-    return answer;
+    return packed ? packs.asPack(answer) : answer;
+  }
+
+  /** The report about a pack.json: pack.js's checks, else the validator's report on the probe application (stage_pack). */
+  function packReport(validator, files, main, pack) {
+    var others = {};
+    Object.keys(files).forEach(function (path) { if (path !== main) others[path] = files[path]; });
+    var staged = packs.stage(pack, others);
+    if (!staged.files) return { status: 'failed', summary: { errors: staged.diagnostics.length, warnings: 0 }, diagnostics: staged.diagnostics };
+    // Packs that came from GitHub (github.js), with their lock, go along; service.check works the lock out again.
+    Object.keys(others).forEach(function (path) { if (FROM_GITHUB.test(path) || /^\.npdev-packs\//.test(path)) staged.files[path] = others[path]; });
+    if (others['npdev.lock'] && Object.keys(others).some(function (path) { return FROM_GITHUB.test(path); })) staged.files['npdev.lock'] = others['npdev.lock'];
+    return check(validator, staged.files, staged.main).report;
   }
 
   // Every engine words a JSON error its own way; the validator's own reader says the same everywhere, with line and column.
@@ -229,5 +259,5 @@
     return give(result);
   }
 
-  return { validate: validate, mcp: mcp, rejected: rejected, bundle: bundle, check: check, withLock: withLock, missingNote: missingNote };
+  return { validate: validate, mcp: mcp, rejected: rejected, bundle: bundle, check: check, withLock: withLock, missingNote: missingNote, plainPath: plainPath, tooMuch: tooMuch };
 });

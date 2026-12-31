@@ -33,6 +33,8 @@ A problem that can be located carries `location` (file, line, column and the lin
 caret; `--human` prints it that way, also for split models and packs). `./npdev why <code>`
 explains a validator code with a wrong and a fixed model, for the codes that have an explanation.
 
+Nothing installed yet? <https://npdev-validator.npdev-app.workers.dev> does the full check in the browser.
+
 ## 2. Create and run an app of your own
 
 The README's quick path is the one that is executed nightly against a bare container, so it is

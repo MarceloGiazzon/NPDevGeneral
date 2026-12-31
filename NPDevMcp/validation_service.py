@@ -176,7 +176,7 @@ def next_step(status: str, summary: "dict | None" = None, rejected_code: "str | 
     if status == "passed":
         return "The model is valid. You can stop."
     if status == "warning":
-        return f"The model is valid. The {warnings} warning{'s' if warnings != 1 else ''} are optional improvements."
+        return f"The model is valid. The {warnings} warning{'s are optional improvements' if warnings != 1 else ' is an optional improvement'}."
     if status == "failed":
         return (f"Fix the {errors} error{'s' if errors != 1 else ''} below and validate again. "
                 "Warnings are optional.")
@@ -704,10 +704,15 @@ def stage_pack(pack: dict, folder: Path) -> "tuple[Path | None, list[dict]]":
                        "hint": 'use lowercase letters, digits, "-" or "_", starting with a letter, for example "ratings"'}]
     relay = _relay_pack()
     text = json.dumps(pack, indent=2, ensure_ascii=False, allow_nan=False)
-    lines = relay.static_errors(pack, pack_id, text)
+    try:
+        lines = relay.static_errors(pack, pack_id, text)
+        model = None if lines else relay.probe_model(pack_id, pack)
+    except (TypeError, AttributeError, KeyError):
+        lines = ["pack.json - a part of it has the wrong JSON type, for example a number where a list belongs - "
+                 "compare it with the pack schema (npdev_get_schema, pack)"]
     if lines:
         return None, [_pack_diagnostic(line) for line in lines]
-    return relay.stage_probe(folder, pack_id, text, relay.probe_model(pack_id, pack)), []
+    return relay.stage_probe(folder, pack_id, text, model, siblings=folder / "packs"), []
 
 
 # ---------------------------------------------------------------------------

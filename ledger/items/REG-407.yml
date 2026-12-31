@@ -1,0 +1,16 @@
+id: REG-407
+title: "`npdev host share` opens a tunnel to a Caddy that nothing starts"
+type: BUG
+severity: HIGH
+status: OPEN
+opened: 2026-12-31
+verification: NOT_VERIFIED
+source: review of the online tools, 2026-12-31.
+surface: npdev-cli
+actor: ai
+detail: |
+  run_host_share (NPDevCli/npdev_cli.py) points the tunnel at port 443, where the shared Caddy is expected. It writes the
+  Caddyfile but starts no Caddy, and the cloudflare-quick guide (scripts/policy/hosting-guides.json) has no step for it, so
+  the shared link should answer an error. Read in the code on 2026-12-31, not run. Until then, for one app:
+  `cloudflared tunnel --url http://127.0.0.1:<port>`.
+  Done when: a real run of the guide opens an app from another network, or share points at the app itself.

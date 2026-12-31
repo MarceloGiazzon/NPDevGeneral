@@ -795,6 +795,7 @@ above, just more of it at once.
 | Build throws about a mismatched/stale constructor | `Build\runtimehost-libs` is out of date with the engine source | Re-run `sync-runtimehost-libs.ps1 -BuildLocalJars ...` (§3) |
 | App boots against an unexpected database | `step0` left in `runtime.springProfile` while using a physical DB engine (it turns off the database-identity check) | Remove `step0`, keep `dev,trial`, for any engine other than `InMemory` (§5.2) |
 | Generation fails on `additionalProperties` | An unknown/misspelled key exists somewhere in your JSON | Every schema is strict — remove the key or check its exact spelling against §5 |
+| You want to check a model on a computer without NPDev | The commands need Java | Open <https://npdev-validator.npdev-app.workers.dev>, choose the `model.json` (or its whole folder) and press **Validate** |
 | A validation error you cannot read | The diagnostic names a JSON path, and `location` (file, line, column) when it can be found | `npdev why <code>` gives a wrong and a fixed model for the codes it knows |
 | Builder throws "App definition not found" | `definition\` folder missing or one of `config.json`/`model.json`/`db.definition.json` missing | Recheck the required layout in §5 |
 | "Strict execution signature mismatch ... unexpected file" at boot | Something was added directly under the generated `npdev-generated\...\static` folder | Never edit generated output. Put your own static pages under your app's `web\` folder instead (§5) — they're served same-origin and are outside the signed/protected tree |

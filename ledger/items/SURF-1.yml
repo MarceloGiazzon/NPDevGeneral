@@ -1,5 +1,5 @@
 id: SURF-1
-title: 'Validator reachable as a claude.ai connector with header auth'
+title: 'Validator reachable as a claude.ai custom connector'
 type: FEATURE
 severity: MEDIUM
 status: PARTIAL
@@ -7,27 +7,26 @@ opened: 2026-12-21
 source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfaces-plan-2026-12-21/PLAN.md
 surface: npdevmcp/validation-service
 detail: |
-  Make the NPDevValidate validator usable as a claude.ai custom connector. The validation service must accept
-  Authorization: Bearer <token> on POST /mcp, so the connector is added with a header and no secret sits in the URL.
-  The public endpoint must answer the MCP handshake again (it currently fails to connect).
+  Make the NPDev validator usable as a claude.ai custom connector. Since 2026-12-31 the connector is the public
+  address https://npdev-validator.npdev-app.workers.dev/mcp: no sign-in, no token, no computer kept on. The header
+  token form stays in NPDevMcp/validation_service.py for local use.
 resolution: >-
-  POST /mcp takes Authorization: Bearer (401 + WWW-Authenticate when missing or wrong; the path form still works; the
-  access log never holds the token). On 2026-12-25 the tunnel script was started on the fixed address and checked
-  from the public side: handshake, six tools, npdev_validate on a wrong and a right model, 401 without the token.
-  The address answers only while the script runs.
+  Checked over the network on 2026-12-31 (service 1.2.0): initialize for four protocol versions, notification 202,
+  17 tools, tools/call, GET and DELETE 405, OPTIONS 204 with CORS, the OAuth well-known addresses 404. Not yet tried
+  from claude.ai itself.
 verification: VERIFIED_LIVE
 guard:
   kind: test
   ref: NPDevMcp/tests/test_validation_service.py
   asserts: >-
-    POST /mcp with a right bearer lists the six tools; wrong or missing bearer gives 401 with WWW-Authenticate; the
-    path form still works; header and path that differ give 401; the access log never holds the token or the
-    Authorization value.
+    The MCP routes of the Python service, which the online one is compared with: handshake, tool list, calls,
+    notification 202, header token 401.
   provenRed: true
 actor: owner
 blocker:
   type: owner-act
-  ref: scripts/ai/Start-ValidatorTunnel.ps1
-  since: 2026-12-25
+  ref: https://claude.ai/settings/connectors
+  since: 2026-12-31
   note: >-
-    Re-add the NPDevValidate connector in claude.ai with the header form (the script prints it), then close this item.
+    Add the custom connector "Validador NPDev" (the address above, no sign-in), ask Claude to validate a model with
+    it, then close this item.

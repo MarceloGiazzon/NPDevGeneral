@@ -26,22 +26,24 @@ The Manager opens in **Set up**. The language picker is at the top right.
 
 ## 3. Install what is missing
 
-Open **Set up › Install what is missing** and press its buttons **in order**, waiting for each to finish:
+Open **Set up › Install what is missing**. A step that is already done says so; a step that is missing shows a
+button. Press the buttons **in order**, waiting for each to finish:
 
-1. **Install private JDK**: Java (JDK 17), about 180 MB.
-2. **Install private Python**: only if your computer has none; otherwise the screen already says it found yours.
-3. **Refresh list**, keep the newest version, **Download this version**: NPDev itself.
-4. **Run setup**: usually about a minute, sometimes about ten.
+1. **Install Java for NPDev**: Java (JDK 17), about 180 MB.
+2. **Install Python for NPDev**: only if your computer has none.
+3. **Install NPDev**: downloads the newest version and prepares it. Usually a few minutes, sometimes
+   about fifteen.
 
 Not sure what one of these is? See the table in [The NPDev Manager, in plain words](MANAGER_GUIDE.md).
 
 ## 4. Check your computer
 
-Open **Set up › Check my computer** and press **Re-check**. Each row has a mark:
+Open **Set up › Check my computer** and press **Re-check**. When it says **This computer is ready to make apps**,
+you are done. If something is missing, it says what, and each row under **Details** has a mark:
 
 - **✓** fine;
 - **!** optional, usually ignore it (a **!** next to Docker or git is expected);
-- **✗** must be fixed first; the row says how.
+- **✗** must be fixed first; the **Fix** button takes you to the right step.
 
 When there is no **✗** left, your computer is ready. You never have to do steps 3 and 4 again.
 
@@ -49,6 +51,8 @@ When there is no **✗** left, your computer is ready. You never have to do step
 
 Open **My apps › All apps**. Under **New app**:
 
+- **Start from**: **Basic** for a small app of customers and orders, or one of the ready-made apps
+  (appointments, field service, small shop);
 - **Name**: a short name with letters, digits and hyphens, like `my-shop`;
 - **Folder**: where to keep it, like your Documents folder (**Browse…** helps);
 - **Database**: leave **H2Local**. It needs nothing installed and keeps your data.
@@ -57,15 +61,17 @@ Press **Create**. NPDev writes a first, working model (`model.json`) into a new 
 
 ## 6. Start it
 
-Open **My apps › Start & stop**, pick your app in **App**, leave **Port** at `8080`, and press **▶ Run**.
+Press **Start it now**, which appears next to **Create**. Later, open your app in **My apps › All apps**
+and press **▶ Start the app** in **My apps › Start & stop**.
 
-The first start builds the whole application, so it takes a few minutes; the log below shows each
-step. It is done when a line says **ready in …** with an address like `http://localhost:8080`.
+The first start builds the whole application, so it takes a few minutes; a line under the buttons shows
+which step it is on. It is done when the screen says that your app **is running**.
 
 ## 7. Open it and sign in
 
-Click the **App:** link. Your app opens on its own screens, already signed in: the Manager hands the
-page your app's key, so there is nothing to copy or paste.
+Press **Open in the browser**. Your app opens on its own screens, already signed in: the Manager hands
+the page your app's key, so there is nothing to copy or paste. An app made from a ready-made app asks for
+a username and password instead: press **Show me the file** to see the first ones.
 
 That is a working application: a database, screens to list and edit your data, and sign-in.
 

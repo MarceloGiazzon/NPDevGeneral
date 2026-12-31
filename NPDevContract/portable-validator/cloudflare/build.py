@@ -9,6 +9,7 @@ Output: <build root>/gradle/npdev-portable-validator/cloudflare/.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import shutil
@@ -28,12 +29,11 @@ import npdev_why  # noqa: E402
 import server  # noqa: E402
 import validation_service as service  # noqa: E402
 
-ABOUT_PACKS = " To check a reusable PACK instead"
 PUBLIC_PACKS = "https://raw.githubusercontent.com/MarceloGiazzon/NPR/main/catalog/"
 INSTRUCTIONS = (
     "NPDev turns a JSON model into a running business application. To explain NPDev or answer questions about it: npdev_docs. "
     "To write a model.json: read npdev_core_context once, look for a ready pack (npdev_pack_search) and a similar example "
-    "(npdev_search_examples), and after every change call npdev_validate with the whole model. A model split into several files: pass model.json as `model` and the other files in `files`. For an error you do not "
+    "(npdev_search_examples), and after every change call npdev_validate with the whole model. A model split into several files: pass model.json as `model` and the other files in `files`. A pack that the model names by `from` in a public GitHub repository is read from there: do not send it. For an error you do not "
     "understand: npdev_search_fix. Fix errors, ignore warnings unless asked. Stop when status is passed or warning. Generating "
     "and running the app happens on the person's computer (npdev_docs topic getting-started)."
 )
@@ -45,7 +45,8 @@ FROM_SERVER = ("npdev_docs", "npdev_search_examples", "npdev_pack_search", "npde
                "npdev_graph_reuse", "npdev_author_tier")
 MODEL = {"description": "The whole model.json, as a JSON object (or a string holding the JSON).",
          "oneOf": [{"type": "object"}, {"type": "string"}]}
-FILES = service.FILES_ARGUMENT
+FROM_GITHUB = " A pack that `from` names in a public GitHub repository is read from there: leave it out."
+FILES = {**service.FILES_ARGUMENT, "description": service.FILES_ARGUMENT["description"] + FROM_GITHUB}
 PATHS = {"model_path", "graph_path", "app_model_path"}  # on a computer; here the model itself comes in the call
 DESCRIPTIONS = {
     "npdev_graph_explain": "Why does this element of the model exist? What references it and what it references.",
@@ -73,7 +74,9 @@ def small(text: str) -> str:
 
 def tools() -> list[dict]:
     listed = {tool["name"]: tool for tool in service.remote_tools_list() if tool["name"] in FROM_SERVICE}
-    listed["npdev_validate"]["description"] = listed["npdev_validate"]["description"].split(ABOUT_PACKS)[0]
+    listed["npdev_validate"] = copy.deepcopy(listed["npdev_validate"])
+    listed["npdev_validate"]["inputSchema"]["properties"]["files"] = FILES
+    listed["npdev_validate"]["description"] += " The packs that a pack needs go in `files`, each as packs/<id>/pack.json."
     for tool in server.TOOLS:
         name = tool["name"]
         if name not in FROM_SERVER:
@@ -174,7 +177,7 @@ def main() -> int:
     out = folder() / "cloudflare"
     public = out / "public"
     public.mkdir(parents=True, exist_ok=True)
-    for name in ("worker.js", "service.js", "knowledge.js", "wrangler.jsonc"):
+    for name in ("worker.js", "service.js", "lint.js", "pack.js", "github.js", "knowledge.js", "wrangler.jsonc"):
         shutil.copy2(HERE / name, out / name)
     shutil.copy2(validator, out / validator.name)
     facts = {"protocolVersions": list(service.MCP_SUPPORTED_VERSIONS), "instructions": INSTRUCTIONS, "tools": tools()}
@@ -182,12 +185,13 @@ def main() -> int:
     (out / "knowledge.txt").write_text(json.dumps(knowledge(), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     page = (REPO / "NPDevMcp" / "static" / "validate.html").read_text(encoding="utf-8")
-    scripts = '<script src="npdev-validator.js"></script>\n<script src="service.js"></script>\n<script>\n(function () {'
+    scripts = '<script src="npdev-validator.js"></script>\n<script src="lint.js"></script>\n<script src="pack.js"></script>\n<script src="service.js"></script>\n<script src="github.js"></script>\n<script>\n(function () {'
     if page.count("<script>\n(function () {") != 1:
         sys.exit("FAIL: validate.html changed; the place for the validator's scripts was not found")
     (public / "index.html").write_text(page.replace("<script>\n(function () {", scripts), encoding="utf-8")
     shutil.copy2(validator, public / validator.name)
-    shutil.copy2(HERE / "service.js", public / "service.js")
+    for name in ("lint.js", "pack.js", "service.js", "github.js"):
+        shutil.copy2(HERE / name, public / name)
     (public / "_headers").write_text(
         "/*\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; "
         "connect-src *; base-uri 'none'; form-action 'none'\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n",

@@ -7,21 +7,25 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 ### Added
 
 - Added: the model validator for JavaScript (Node and browsers) and Python, generated from the Java one, with the same answers. It reads models split into files, packs and `npdev.lock`. Not published to npm or PyPI yet; see `NPDevContract/portable-validator/README.md`.
-- Added: a version of the validation service for Cloudflare's free plan: a page that validates in the visitor's browser, and a connector for chat AIs, with no computer to keep on. The connector has every MCP tool that does not build or run an app: guides, schemas, examples, known limits, fixes, the public pack catalog, validation and questions about one model. See `NPDevContract/portable-validator/README.md`.
-
+- Added: a version of the validation service for Cloudflare's free plan: a page that validates in the visitor's browser, and a connector for chat AIs, with no computer to keep on. The connector has 17 of the 30 MCP tools, the ones that need neither Java nor files of a computer: guides, schemas, examples, known limits, fixes, the public pack catalog, validation and questions about one model. See `NPDevContract/portable-validator/README.md`.
 - Added: the validation service, its page and the online connector take a model split into several files: `model` plus `files`, or the whole folder on the page. Missing files are all named at once.
+- Added: the online page and connector read the packs that a model names by `from` in any public GitHub repository, so such a model is validated without a computer.
+- Added: the online page and connector check a `pack.json` on its own, and give the `LINT_*` warnings about access rules.
 - Added: the MCP tool `npdev_docs` explains NPDev to an AI: what it is, how it works, its commands and every DSL keyword, one section at a time.
 
 ### Changed
 
 - Changed: a model file that is not valid JSON now gets a message that says what was found, at which line and column, and what belongs there, instead of the JSON library's text.
+- Changed: a `$ref` path is judged the same way on every operating system: one that starts with `/`, `\` or a drive letter, or holds `< > : " | ? *`, is now refused on Linux and macOS too.
+- Changed: the message for a regular expression that cannot be read shows the expression, without Java's reason and position.
 
 ### Fixed
 
+- Fixed: the validation service on a computer refused a good `pack.json` whose access rules use `role(...)`, and answered with an internal error to one with a wrong JSON type.
 - Fixed: some validator messages listed the accepted names in a different order on every run, and one quoted the operating system's own language.
 - Fixed: after a person's data was anonymised, a screen or an API client that had read the record before could still save the old values back, since beta1.22. Anonymising now also moves the record's `version`, so that save is refused. Regenerate the app.
 
-## [beta1.24] - 2026-12-29
+## [beta1.24] - 2026-12-30
 
 A fix release for data integrity and load: on SQL Server and on MySQL, two bookings could take the same slot under a `conflicts()` rule, and on every database ten simultaneous creates could stall the app. Update NPDev, then regenerate, rebuild and redeploy every application.
 

@@ -12,19 +12,17 @@ blocker:
   type: owner-act
   ref: NPR Pages setting and the pack pushes
   since: '2026-12-25'
-  note: enabling Pages and the first publish are owner acts
+  note: the catalog and site push are owner acts
 detail: |
   Built and proven in a real browser: model graphs, evidence pages, one shared viewer, the privacy scan
   and `npdev pack workshop site`. Screenshots are kept for the latest version only.
   Owner, 2026-12-03: publish the five most complete packs first (rentals, mrp, payroll-br, marketplace,
   accounting-br).
   Done when: the NPR serves their pages, deployed by the Pages workflow (no gh-pages branch).
-  2026-12-25: 21 packs pass every push check against a fresh clone of the public catalog; nothing private found.
-  Left (owner): set Pages > Source = "GitHub Actions" and run the pushes yourself (an AI session never runs
-  --confirm-public, see npdev_pack_push.py). Script, report beside it: OutsideRepo plans/accel-2026-12-24,
-  scratch/N3/yes/publish.sh; it asks for each id@version. Never rebuild the catalog with --only-file alone (wrong
-  cards; the script works around it). Site: Build/npr-publish-7/site (keep that folder; rentals and marketplace show their own
-  records, invented names, ELK licence). `publish.sh check` covers packs and site.
+  2026-12-31: all 21 packs are public (tags checked). The catalog and the site are not: the catalog step stopped because a
+  built-in pack was newer in the repo than in public (identity); fixed in the kit. Left (owner): run PUBLICAR-NPR.cmd
+  (OutsideRepo plans/accel-2026-12-24, scratch/N3/yes); an AI session never runs it. Then republish the online service,
+  which carries a copy of the catalog.
 files: [NPDevCli/npdev_pack_site.py, NPDevCli/npdev_pack_scrub.py, NPDevCli/pack-site/pages-workflow.yml]
 guard:
   kind: test

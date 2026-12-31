@@ -34,7 +34,7 @@
 <body data-npdev-status="idle">
 <main>
   <h1>NPDev model validator</h1>
-  <p class="lead">Paste a <code>model.json</code>, or choose it below. A model split into several files: choose or drop its whole folder. Nothing leaves your computer.</p>
+  <p class="lead">Paste a <code>model.json</code>, or choose it below. A model split into several files: choose or drop its whole folder. Your model stays on your computer. The online copy of this page reads the packs that a model names by a public GitHub address from GitHub.</p>
   <label for="model" class="lead">model.json</label>
   <textarea id="model" spellcheck="false" placeholder='{ "namespace": "my.app", ... }'></textarea>
   <div class="row"><button id="go" type="button">Validate</button>
@@ -114,7 +114,9 @@
     if (window.NPDevValidator && window.NPDevService) {
       // The online copy of this page brings the validator with it. The pause lets "Validating..." appear first.
       return new Promise(function (done) { setTimeout(done, 30); }).then(function () {
-        show(window.NPDevService.validate(window.NPDevValidator, text, { maxDiagnostics: 200 }));
+        return window.NPDevGitHubPacks.bodyWithPacks(window.NPDevService, text);
+      }).then(function (whole) {
+        show(window.NPDevService.validate(window.NPDevValidator, whole, { maxDiagnostics: 200 }));
       });
     }
     return fetch(BASE + "/api/validate?maxDiagnostics=200", {

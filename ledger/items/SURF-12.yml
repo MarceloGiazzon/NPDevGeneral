@@ -8,19 +8,17 @@ source: NPDev_General__OutsideRepo/claude-surfaces-plan-2026-12-21/claude-surfac
 surface: docs/agent-access
 detail: |
   A reusable artifact page template shows a generated app's dashboard (via get_dashboard_*) and the viewer's pending tasks
-  (via list_my_tasks), calling the app's connector as the viewer. A phone widget shows one dashboard's tiles, refreshed
-  by a scheduled task. User docs explain both.
+  (via list_my_tasks), calling the app's connector as the viewer. A phone widget shows one dashboard's tiles. User docs explain both.
 resolution: >-
-  Part C of the claude.ai section in docs/reference/AGENT_ACCESS.md covers the app report page, the KPI widget,
-  its scheduled task and the privacy point. The page template, the widget brief and the scheduled task prompt are
-  ready in the plan pack. Publishing the page, building the widget and creating the scheduled task are claude.ai
-  actions for the owner.
-verification: NOT_VERIFIED
+  Part C of the claude.ai section in docs/reference/AGENT_ACCESS.md covers the report page and the widget. The page was
+  fixed and tested in a browser against the example app's recorded answers, and the app's sign-in passed locally. A widget
+  reads the connector itself, so there is no scheduled task.
+verification: LOCAL_PROOF_DONE
 actor: owner
 blocker:
   type: owner-act
   ref: SURF-5
   since: 2026-12-21
   note: >-
-    Publish the app report page, ask Claude's widget builder for the KPI widget and create the scheduled task that
-    refreshes its data.
+    One proof on the real claude.ai with a temporary tunnel: add the connector, open the page, ask for the widget. Recipe:
+    OutsideRepo plans/online-2026-12-31/reports/SURF12.md. Without it, close this item as documented.

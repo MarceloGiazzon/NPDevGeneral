@@ -70,7 +70,7 @@
         },
         {
           "type": "prose",
-          "text": "\nExpect `\"status\": \"passed\"`.\n\n**If it fails, read the `message` and `suggestedFix` on each diagnostic** — they name the exact\npath in your file, and `location` gives the line and column when it can be found. `npdev why <code>`\nexplains the common codes. Fix and re-run. Getting errors here is normal and cheap; getting them after a\nfive-minute build is not.\n"
+          "text": "\nExpect `\"status\": \"passed\"`.\n\n**If it fails, read the `message` and `suggestedFix` on each diagnostic** — they name the exact\npath in your file, and `location` gives the line and column when it can be found. `npdev why <code>`\nexplains the common codes. Fix and re-run. Getting errors here is normal and cheap; getting them after a\nfive-minute build is not.\n\nOn a computer without Java, <https://npdev-validator.npdev-app.workers.dev> does the same check in the\nbrowser: choose the `model.json` and press **Validate**.\n"
         }
       ]
     },

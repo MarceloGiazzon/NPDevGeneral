@@ -567,14 +567,14 @@ facets:
         questionPt: "De que forma podemos diminuir a barreira cognitiva de um mundo extenso e complexo como o desenvolvimento profissional de software?"
         answer: >-
           By hiding the machinery and naming things in plain words. The Manager downloads its own Java and Python, so
-          nobody sets up a toolchain; the Home card says what to do next; and a help glossary of 15 entries explains
+          nobody sets up a toolchain; the Home card says what to do next; and a help glossary of 16 entries explains
           Java, a database, a port or an API key in everyday language, in English and Portuguese. The model is plain
           JSON checked by a validator that returns typed errors, and an AI can write it. Every button runs a command
           that also works in a terminal, so nothing is a dead end for someone who later wants to go deeper.
         answerPt: >-
           Escondendo a maquinaria e dando nomes em palavras simples. O Manager baixa o próprio Java e Python, então
           ninguém monta uma cadeia de ferramentas; o cartão do Início diz o que fazer a seguir; e um glossário de
-          ajuda com 15 verbetes explica Java, banco de dados, porta ou chave de API em linguagem do dia a dia, em
+          ajuda com 16 verbetes explica Java, banco de dados, porta ou chave de API em linguagem do dia a dia, em
           inglês e português. O modelo é JSON simples conferido por um validador que devolve erros tipados, e uma IA
           pode escrevê-lo. Cada botão executa um comando que também funciona no terminal, então nada é um beco sem
           saída para quem depois quiser se aprofundar.

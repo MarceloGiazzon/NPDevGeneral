@@ -59,7 +59,10 @@ sleep (`vps`, the tunnels, `shared-ingress`) is not labelled and its manifest ge
   it is wrong. Terminal-only twin of the generated `static/hosting.html` screen.
 - **`npdev host share --app <dir> [--provider cloudflared|ngrok]`** — preflight, then a tunnel
   pointed at the **shared ingress** (not at this one app), so one tunnel serves every healthy app on
-  this box. `npdev host down`/`status` stop it and report what is live.
+  this box. `npdev host down`/`status` stop it and report what is live. **Known problem (REG-407):** the
+  tunnel points at port 443, where a Caddy server must already be running with the shared Caddyfile; the
+  command writes that file but does not start Caddy, so without one the link answers an error. To share one
+  app without Caddy: `cloudflared tunnel --url http://127.0.0.1:<port of the app>`; `Ctrl+C` stops it.
 - **`npdev host keys --app <dir> [--new] [--superuser]`** — list the API keys this app accepts
   (masked), mint a new one, or surface the ControlPanel super-user key.
 - **`npdev host deploy --app <dir>`** — writes the deployment manifest for the app's target

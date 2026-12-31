@@ -3,14 +3,14 @@
 
     python -I scripts/ai/build_health_snapshot.py                       # print to stdout
     python -I scripts/ai/build_health_snapshot.py --out snapshot.json
-    python -I scripts/ai/build_health_snapshot.py --validator-health-url https://<domain>/api/health
+    python -I scripts/ai/build_health_snapshot.py --validator-health-url https://<domain>/api/health   # another one
     python -I scripts/ai/build_health_snapshot.py --no-network          # ci/branches/validator -> unknown
 
 Sections (each fails on its own: status/value 'unknown' or null plus 'error'; exit code stays 0):
   ci         latest run per workflow on main, from `gh run list` (gh must be authenticated)
   ledger     counts by status from ledger/items/*.yml (top-level 'status:' / 'id:' / 'opened:' lines)
   branches   remote heads from `git ls-remote --heads origin`; onlyMain = the only head is main
-  validator  GET of the HEALTH url only (never the /mcp/<secret> path)
+  validator  GET of the HEALTH url only (never the /mcp/<secret> path); default: the public online validator
   nextStep   <workspace>/History/session-state/current.json (nextStep, closedAt, head)
 The repo root is found by contents (NPDevContract + NPDevGenerator + NPDevKernel), never by name.
 Reads no Markdown file. Prints no secret. Exit 2 only when the repo root cannot be found.
@@ -33,6 +33,7 @@ import ledger_closed  # noqa: E402
 
 CLOSED = {"DONE", "WONTFIX", "OBSOLETE"}
 MARKERS = ("NPDevContract", "NPDevGenerator", "NPDevKernel")
+VALIDATOR_HEALTH_URL = "https://npdev-validator.npdev-app.workers.dev/api/health"
 
 
 def now_iso() -> str:
@@ -181,7 +182,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Write an npdev-health-snapshot.v1 JSON")
     ap.add_argument("--root", help="repo root (default: found from this file, then the current folder)")
     ap.add_argument("--out", help="write here instead of stdout")
-    ap.add_argument("--validator-health-url", help="e.g. https://<domain>/api/health (never the /mcp/ path)")
+    ap.add_argument("--validator-health-url", default=VALIDATOR_HEALTH_URL,
+                    help="default: %(default)s (never the /mcp/ path; '' skips the check)")
     ap.add_argument("--no-network", action="store_true", help="skip gh, git ls-remote and the validator probe")
     a = ap.parse_args(argv)
     root = Path(a.root).resolve() if a.root else (find_root(Path(__file__).resolve().parent) or find_root(Path.cwd()))

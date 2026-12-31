@@ -164,9 +164,10 @@ fine for a test). Claude Code also works with `http://localhost`.
 ### Fixed token (works today)
 
 1. In the app, open `/agent-link.html` and press **Create MCP token**.
-2. In Claude: **Settings → Connectors → Add custom connector**. URL: `https://<your-app>/api/mcp`.
-   Under advanced settings, add the header `Authorization` with the value `Bearer <token>` (one space
-   after `Bearer`).
+2. In Claude, open <https://claude.ai/customize/connectors>, press **Add**, then **Add custom connector**. URL:
+   `https://<your-app>/api/mcp`, then **Continue**. For the sign-in choose **API key**, paste the token and
+   pick **Send as: Authorization: Bearer**. If the dialog offers **Request headers** instead, add
+   `authorization` with the value `Bearer <token>` (one space after `Bearer`).
 3. Claude Code: `claude mcp add --transport http my-app https://<your-app>/api/mcp --header "Authorization: Bearer <token>"`.
 
 A static token makes **everyone who uses that connector act as the token's owner**, with that user's
@@ -205,7 +206,8 @@ answers `401 missing_api_key` and never sends the OAuth challenge.
 
 To connect:
 
-1. In Claude: **Settings → Connectors → Add custom connector**, URL `https://<your-app>/api/mcp`, no credentials.
+1. In Claude, open <https://claude.ai/customize/connectors>, press **Add**, then **Add custom connector**. URL:
+   `https://<your-app>/api/mcp`, then **Continue**. Keep **OAuth** as the sign-in; there is nothing to paste.
 2. Claude opens the app: sign in, read what Claude will be able to do, press **Allow**.
 3. Claude Code: `claude mcp add --transport http my-app https://<your-app>/api/mcp` (it opens the browser).
 
@@ -274,9 +276,14 @@ Two new `expose` entries give Claude tools:
   **interactive cards** (a task with its buttons; tiles as numbers and bars). Other clients still get
   the plain text.
 
-A report page or a phone widget built on the connector shows the numbers of the person whose connector
-it uses. A scheduled task that refreshes a widget runs as **that person**, so the widget's data holds
-their numbers. Sharing the widget shares those numbers.
+**A report page.** A claude.ai page with the `mcp` capability can call `get_dashboard_<screen>` and
+`list_my_tasks` through the viewer's own connector. It names the connector by the name shown in claude.ai,
+so every viewer has to give it that name. With OAuth each viewer sees their own numbers and tasks.
+
+**A phone widget.** Ask Claude on the phone for a widget with the numbers of your connector's dashboard. It
+reads the connector by itself, so no scheduled task is needed. Widgets are in beta on the Pro, Max and Ultra
+plans, use one connector, and cannot use most finance, health or fitness connectors. A widget shows the
+numbers of the person whose connector it uses and cannot be shared.
 
 ### Troubleshooting (Claude)
 

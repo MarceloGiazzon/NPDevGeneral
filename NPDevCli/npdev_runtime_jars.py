@@ -26,6 +26,8 @@ SOURCES = (
     "NPDevCli/ai-providers.json",  # copied into the dsl and external-ai-http jars
     ":(exclude,glob)**/src/test/**",
     ":(exclude,glob)**/*.md",
+    ":(exclude)NPDevContract/portable-validator",  # converted FROM the dsl; no jar comes out of these two
+    ":(exclude)NPDevContract/portable-change",
 )
 
 MANIFEST = "runtimehost-libs-manifest.json"
