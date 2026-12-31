@@ -4,8 +4,17 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+### Added
+
+- Added: the model validator for JavaScript (Node and browsers) and Python, generated from the Java one, with the same answers. It reads models split into files, packs and `npdev.lock`. Not published to npm or PyPI yet; see `NPDevContract/portable-validator/README.md`.
+
+### Changed
+
+- Changed: a model file that is not valid JSON now gets a message that says what was found, at which line and column, and what belongs there, instead of the JSON library's text.
+
 ### Fixed
 
+- Fixed: some validator messages listed the accepted names in a different order on every run, and one quoted the operating system's own language.
 - Fixed: after a person's data was anonymised, a screen or an API client that had read the record before could still save the old values back, since beta1.22. Anonymising now also moves the record's `version`, so that save is refused. Regenerate the app.
 
 ## [beta1.24] - 2026-12-29

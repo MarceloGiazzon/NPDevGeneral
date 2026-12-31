@@ -90,6 +90,14 @@ tasks.withType(Test).configureEach {
     maxHeapSize = '2g'
     maxParallelForks = 4
     jvmArgs '-XX:+UseParallelGC'
+    // The portable validator's parity check (scripts/quality/run-validator-parity.py) keeps a copy of every model these tests
+    // validate, to ask the JavaScript and Python validators about the same ones. Off unless both properties are given.
+    if (project.hasProperty('modelRecorder')) {
+        jvmArgs "-javaagent:${project.property('modelRecorder')}=${project.property('recordedModels')}"
+        outputs.upToDateWhen { false }
+        // The recorder changes two classes while they load, and JaCoCo would then report them as not covered.
+        jacoco.enabled = false
+    }
     // R3: any test run also produces a fresh JaCoCo XML report as a byproduct, so no gate script
     // needs its own extra Gradle task invocation -- scripts/quality/check-coverage-ratchet.py just
     // looks for whatever report a prior `test` run already left behind.
@@ -97,6 +105,7 @@ tasks.withType(Test).configureEach {
 }
 
 tasks.withType(JacocoReport).configureEach {
+    enabled = !project.hasProperty('modelRecorder')
     reports {
         xml.required = true
         html.required = false

@@ -198,6 +198,24 @@
       "costSeconds": 2
     },
     {
+      "id": "validator-parity",
+      "tier": "T1",
+      "maxStaleness": "1-wave",
+      "invokedBy": ".github/workflows/validator-parity.yml",
+      "run": ["{python}", "scripts/quality/run-validator-parity.py"],
+      "description": "The JavaScript and Python validators generated from the dsl's Java answer exactly like it: whole reports compared on every model the dsl's own tests validate (recorded while they run), the sample models, damaged copies and random regular expressions. Needs Node 22.3+ and Python.",
+      "level": "standard",
+      "protects": "correctness",
+      "triggers": [
+        "NPDevContract/dsl/src/main/**",
+        "NPDevContract/dsl/build.gradle",
+        "NPDevContract/portable-validator/**",
+        "NPDevCli/ai-providers.json",
+        "scripts/quality/run-validator-parity.py"
+      ],
+      "costSeconds": 180
+    },
+    {
       "id": "check-graph-pages-a11y",
       "tier": "T1",
       "maxStaleness": "1-wave",

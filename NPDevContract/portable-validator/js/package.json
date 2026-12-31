@@ -1,0 +1,21 @@
+{
+  "name": "npdev-validator",
+  "version": "0.1.0",
+  "description": "Validates NPDev models. Generated from the Java validator, with the same answers.",
+  "private": true,
+  "main": "npdev-validator.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "default": "./npdev-validator.js"
+    }
+  },
+  "bin": {
+    "npdev-validate": "cli.js"
+  },
+  "engines": {
+    "node": ">=22.3"
+  }
+}

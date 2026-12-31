@@ -58,7 +58,7 @@ final class FieldConventionExpansion {
     private static final Pattern EXACT = Pattern.compile("^[a-z][A-Za-z0-9_]*$");
     private static final Pattern SUFFIX = Pattern.compile("^\\*[A-Z][A-Za-z0-9]*$");
     /** The field properties a rule may default. Identity and wiring (name, id, access, picker, ...) never default. */
-    private static final Set<String> DEFAULTABLE = Set.of(
+    private static final List<String> DEFAULTABLE = List.of(
             "type", "maxLength", "minLength", "precision", "scale", "min", "max", "required", "unique", "sensitive",
             "personal", "domainType");
 

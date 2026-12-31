@@ -25,6 +25,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Standalone model validator entry point for the AI-authoring loop.
@@ -87,6 +88,33 @@ public final class ModelValidatorMain {
         }
 
         Path modelPath = Path.of(modelArg);
+        // R81 (ledger/items/REG-81.yml): ReleaseGateValidator.validatePromotion is fully built
+        // and unit-tested but, before this, called by nothing except its own test -- truth-level
+        // promotion gating was dormant. Opt-in (both flags required together) so every existing
+        // caller of this CLI sees byte-identical behavior when it doesn't ask for this.
+        boolean promotion = releaseGate;
+        String promotionTarget = targetTruthLevelArg;
+        ObjectNode report = validate(modelPath, ast -> promotion
+                ? runReleaseGate(ast, promotionTarget, evidencePathArgs)
+                : List.of());
+        String json = serialize(report);
+
+        if (outArg != null) {
+            writeReport(outArg, json);
+        }
+        System.out.println(json);
+        System.exit("failed".equals(report.get("status").asText()) ? 2 : 0);
+    }
+
+    /**
+     * The report for one model, without printing or exiting. The portable validator (JavaScript and Python, see
+     * {@code NPDevContract/portable-validator}) is this same method converted, so what it reaches must stay plain Java.
+     */
+    public static ObjectNode validate(Path modelPath) {
+        return validate(modelPath, ast -> List.of());
+    }
+
+    private static ObjectNode validate(Path modelPath, Function<ModelAst, List<ValidationDiagnostic>> extraChecks) {
         List<ValidationDiagnostic> diagnostics = new ArrayList<>();
         JsonModelParser parser = new JsonModelParser();
         ModelAst ast = parseCollectingDiagnostics(parser, modelPath, diagnostics);
@@ -107,24 +135,9 @@ public final class ModelValidatorMain {
             // What the authoring conventions did (field types a rule filled in, implicit ids): `info`, so the report
             // shows the author a rule that would otherwise be invisible, without touching status or the counters.
             diagnostics.addAll(parser.getAuthoringNotes());
-
-            // R81 (ledger/items/REG-81.yml): ReleaseGateValidator.validatePromotion is fully built
-            // and unit-tested but, before this, called by nothing except its own test -- truth-level
-            // promotion gating was dormant. Opt-in (both flags required together) so every existing
-            // caller of this CLI sees byte-identical behavior when it doesn't ask for this.
-            if (releaseGate) {
-                diagnostics.addAll(runReleaseGate(ast, targetTruthLevelArg, evidencePathArgs));
-            }
+            diagnostics.addAll(extraChecks.apply(ast));
         }
-
-        ObjectNode report = buildReport(modelPath.toString(), denoiseOneOfCascade(diagnostics));
-        String json = serialize(report);
-
-        if (outArg != null) {
-            writeReport(outArg, json);
-        }
-        System.out.println(json);
-        System.exit("failed".equals(report.get("status").asText()) ? 2 : 0);
+        return buildReport(modelPath.toString(), denoiseOneOfCascade(diagnostics));
     }
 
     static ModelAst parseCollectingDiagnostics(

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.npdev.dsl.v1.parser.JsonText;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -87,7 +88,12 @@ public final class PackLockFile {
 
     public static PackLockFile read(Path rootDirectory) throws IOException {
         Path lockFile = rootDirectory.resolve(FILE_NAME);
-        JsonNode root = MAPPER.readTree(lockFile.toFile());
+        JsonNode root;
+        try {
+            root = JsonText.read(Files.readAllBytes(lockFile));
+        } catch (JsonText.Invalid invalid) {
+            throw new IOException(lockFile + ": malformed npdev.lock -- " + invalid.getMessage());
+        }
         if (root == null || !root.isObject() || !root.has("packs") || !root.get("packs").isObject()) {
             throw new IOException(lockFile + ": malformed npdev.lock -- expected a top-level 'packs' object");
         }

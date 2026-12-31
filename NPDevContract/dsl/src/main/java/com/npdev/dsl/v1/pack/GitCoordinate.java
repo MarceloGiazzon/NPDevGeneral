@@ -1,6 +1,6 @@
 package com.npdev.dsl.v1.pack;
 
-import java.util.Set;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 public record GitCoordinate(String raw, String transport, String repoUrl, String subpath, String tag)
         implements PackCoordinate {
 
-    private static final Set<String> ALLOWED_TRANSPORTS = Set.of("https", "http", "ssh", "file", "git");
+    private static final List<String> ALLOWED_TRANSPORTS = List.of("https", "http", "ssh", "file", "git");
     private static final Pattern TAG_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._/-]*$");
 
     static GitCoordinate parse(String from) {

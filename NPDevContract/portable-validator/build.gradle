@@ -1,0 +1,180 @@
+// The model validator for JavaScript and Python, generated from the dsl's own Java (npdev-dsl). Nothing here is a second set of
+// rules: `src/main` holds only what the converter (TeaVM) cannot take from a normal Java machine.
+//   gradlew -p NPDevContract/portable-validator packageValidator   -> <build>/dist/npdev-validator.js, and the npm and Python packages
+//   scripts/quality/run-validator-parity.py                        -> the same answers in Java, JavaScript and Python, or it fails
+plugins {
+    id 'java'
+    id 'org.teavm' version '0.17.1'
+}
+
+group = 'com.npdev'
+version = '0.1.0'
+
+def resolveNpdevBuildRoot = {
+    def configured = System.getenv('NPDEV_BUILD_ROOT')
+    if (configured != null && !configured.trim().isEmpty()) {
+        return file(configured)
+    }
+    // npdev-build-root-resolution: find the repo root by its CONTENTS, not its NAME (see dsl/build.gradle).
+    def sourceRoot = rootDir
+    while (sourceRoot != null && !(new File(sourceRoot, 'NPDevContract').isDirectory()
+            && new File(sourceRoot, 'NPDevGenerator').isDirectory()
+            && new File(sourceRoot, 'NPDevKernel').isDirectory())) {
+        sourceRoot = sourceRoot.parentFile
+    }
+    if (sourceRoot != null && sourceRoot.parentFile != null) {
+        return new File(sourceRoot.parentFile, 'Build')
+    }
+    return new File(rootDir.parentFile, 'Build')
+}
+layout.buildDirectory.set(new File(resolveNpdevBuildRoot(), 'gradle/npdev-portable-validator/root'))
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+def dslJava = file('../dsl/src/main/java')
+def dslResources = file('../dsl/src/main/resources')
+
+sourceSets {
+    main {
+        java {
+            srcDirs = ['src/main/java', 'src/jackson/java']
+        }
+    }
+    // Asks Java which character families its regular expressions know, for src/main's RegularExpressions.
+    families
+    // Runs the real Java validator (real Jackson, real networknt) and writes the expected answers.
+    reference
+    // A Java agent: while the dsl's own tests run, keeps a copy of every model they validate.
+    recorder
+}
+
+dependencies {
+    implementation teavm.libs.jso
+    implementation "org.teavm:teavm-classlib:0.17.1"
+    implementation "org.teavm:teavm-core:0.17.1"
+
+    referenceImplementation 'com.npdev:npdev-dsl:0.1.0'
+    referenceImplementation 'com.fasterxml.jackson.core:jackson-databind:2.22.2'
+
+    recorderImplementation 'net.bytebuddy:byte-buddy:1.17.8'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+// Only the dsl classes reachable from PortableValidator are compiled, straight from the dsl's folder; a class of the same name
+// in src/main wins over the dsl's.
+tasks.named('compileJava') {
+    inputs.dir(dslJava).withPropertyName('dslJava').withPathSensitivity(PathSensitivity.RELATIVE)
+    options.sourcepath = files(dslJava)
+    options.compilerArgs += ['-implicit:class', '-Xlint:none', '-nowarn']
+    options.incremental = false
+}
+
+def regexFamilies = tasks.register('regexFamilies', JavaExec) {
+    def names = layout.buildDirectory.file('regex-families/npdev/regex-families.txt')
+    classpath = sourceSets.families.runtimeClasspath
+    mainClass = 'com.npdev.validator.families.RegexFamilies'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    args names.get().asFile
+    outputs.file(names)
+}
+
+tasks.named('processResources') {
+    dependsOn regexFamilies
+    from(layout.buildDirectory.dir('regex-families'))
+    from(dslResources) {
+        include 'expr/**', 'npdev/**', 'pack-i18n/**', 'schema/**'
+    }
+    from('../../NPDevCli/ai-providers.json') {
+        into 'npdev/dsl'
+    }
+    doLast {
+        def names = []
+        ['expr', 'npdev', 'pack-i18n', 'schema'].each { folder ->
+            fileTree(new File(destinationDir, folder)).visit { if (!it.directory) names << "${folder}/${it.path}" }
+        }
+        new File(destinationDir, 'portable-validator-resources.txt').setText(names.sort().join('\n') + '\n', 'UTF-8')
+    }
+}
+
+teavm {
+    all {
+        mainClass = 'com.npdev.validator.portable.PortableValidator'
+    }
+    js {
+        addedToWebApp = false
+        targetFileName = 'core.js'
+        moduleType = org.teavm.gradle.api.JSModuleType.COMMON_JS
+        obfuscated = true
+    }
+}
+
+// One file for Node, browsers and Python: the converted Java plus host.js, which feeds it files.
+def bundle = tasks.register('bundleValidator') {
+    def core = tasks.named('generateJavaScript')
+    def host = file('js/host.js')
+    def target = layout.buildDirectory.file('dist/npdev-validator.js')
+    dependsOn core
+    inputs.files(core.map { it.outputs.files }).withPropertyName('core')
+    inputs.file(host)
+    outputs.file(target)
+    doLast {
+        def js = fileTree(core.get().outputs.files.singleFile).matching { include '**/core.js' }.singleFile.getText('UTF-8')
+        target.get().asFile.setText('// Generated from the NPDev Java validator by NPDevContract/portable-validator. Do not edit.\n'
+                + host.getText('UTF-8').replace('/*CORE*/', js), 'UTF-8')
+    }
+}
+
+def npmPackage = tasks.register('npmPackage', Sync) {
+    from(bundle)
+    from('js') {
+        include 'package.json', 'index.d.ts', 'index.mjs', 'cli.js'
+    }
+    into layout.buildDirectory.dir('packages/npm')
+}
+
+def pythonPackage = tasks.register('pythonPackage', Sync) {
+    from('python') {
+        exclude '**/__pycache__/**'
+    }
+    from(bundle) {
+        into 'npdev_validator'
+    }
+    into layout.buildDirectory.dir('packages/python')
+}
+
+tasks.register('packageValidator') {
+    group = 'build'
+    description = 'Generate the JavaScript validator and lay out the npm and Python packages.'
+    dependsOn npmPackage, pythonPackage
+}
+
+tasks.register('recorderJar', Jar) {
+    from sourceSets.recorder.output
+    archiveFileName = 'model-recorder.jar'
+    destinationDirectory = layout.buildDirectory.dir('parity')
+    manifest {
+        attributes('Premain-Class': 'com.npdev.validator.recorder.ModelRecorder',
+                'Class-Path': provider { configurations.recorderRuntimeClasspath.files.collect { it.toURI().toString() }.join(' ') })
+    }
+}
+
+tasks.register('expectedAnswers', JavaExec) {
+    group = 'verification'
+    description = 'Validate every parity model with the real Java validator (-PparityArgs=<file with one argument per line>).'
+    classpath = sourceSets.reference.runtimeClasspath
+    mainClass = 'com.npdev.validator.reference.ExpectedAnswers'
+    if (project.hasProperty('parityArgs')) {
+        args file(project.property('parityArgs')).readLines('UTF-8')
+    }
+}

@@ -209,7 +209,8 @@
         "NPDevMcp/server.py",
         "scripts/ai/npdev_ai_common.py",
         "NPDevRuntimeHost/build.gradle",
-        "NPDevRuntimeHost/build.gradle.template"
+        "NPDevRuntimeHost/build.gradle.template",
+        "NPDevContract/portable-validator/build.gradle"
       ]
     },
     {

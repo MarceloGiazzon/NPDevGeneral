@@ -97,7 +97,7 @@ final class PanelValidation {
         // FORM P5-T9a: a selector is a screens[] entry of kind "picker" (ModelAst.getSelectors() derives them).
         // Duplicate names and the concept's existence are screen-level rules, reported once by
         // ExperienceValidation; what stays here is the selectorRef -> picker-screen resolution below.
-        Map<String, String> selectorNamesByNormalized = new HashMap<>();
+        Map<String, String> selectorNamesByNormalized = new LinkedHashMap<>();
         for (SelectorAst selector : modelAst.getSelectors()) {
             selectorNamesByNormalized.putIfAbsent(normalize(selector.name()), selector.name());
         }

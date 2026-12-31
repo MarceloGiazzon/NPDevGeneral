@@ -2,6 +2,7 @@ package com.npdev.dsl.v1.validation;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.npdev.dsl.v1.parser.JsonText;
 import com.npdev.dsl.v1.ast.ExternalAiAst;
 import com.npdev.dsl.v1.ast.ExternalAiPromptAst;
 import com.npdev.dsl.v1.ast.ExternalAiProviderAst;
@@ -18,6 +19,7 @@ import java.net.URI;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,7 +41,7 @@ final class ExternalAiValidation {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{\\s*([^{}]*?)\\s*}}");
     private static final Pattern PLACEHOLDER_PATH = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*");
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final Set<String> REVIEW_MODES = Set.of("required", "optional", "none");
+    private static final List<String> REVIEW_MODES = List.of("required", "optional", "none");
 
     /**
      * AIP-3 (3.2): the {@code appVendor} providers of the AI catalogue bundled into this jar (from
@@ -140,7 +142,7 @@ final class ExternalAiValidation {
     static void validate(ModelAst modelAst, List<String> errors, List<String> warnings) {
         ExternalAiAst externalAi = modelAst.getExternalAi();
         List<ExternalAiPromptAst> prompts = externalAi == null ? List.of() : externalAi.getPrompts();
-        Set<String> promptNames = new HashSet<>();
+        Set<String> promptNames = new LinkedHashSet<>();
         Set<String> reviewRequired = new HashSet<>();
 
         if (externalAi != null) {
@@ -174,10 +176,10 @@ final class ExternalAiValidation {
             Map<String, PropertyAst> properties = modelAst.getProperties().stream()
                     .collect(Collectors.toMap(PropertyAst::name, Function.identity(), (left, right) -> left));
             validateLimit("callsPerUserPerDay", externalAi.getCallsPerUserPerDayProperty(),
-                    Set.of("int"), properties, errors);
+                    List.of("int"), properties, errors);
             // properties[] has no decimal type: whole dollars as int, or a decimal string ("2.50").
             validateLimit("monthlyCostCapUsd", externalAi.getMonthlyCostCapUsdProperty(),
-                    Set.of("int", "string"), properties, errors);
+                    List.of("int", "string"), properties, errors);
         }
 
         for (FlowAst flow : modelAst.getFlows()) {
@@ -311,7 +313,7 @@ final class ExternalAiValidation {
             errors.add(prefix + "outputSchema is required -- a flow never receives unvalidated vendor output");
         } else {
             try {
-                JsonNode schema = MAPPER.readTree(prompt.outputSchemaJson());
+                JsonNode schema = JsonText.read(prompt.outputSchemaJson());
                 if (!schema.isObject() || !schema.hasNonNull("type")) {
                     errors.add(prefix + "outputSchema must be a JSON Schema object with a top-level 'type'");
                 }
@@ -331,7 +333,7 @@ final class ExternalAiValidation {
     }
 
     private static void validateLimit(
-            String limit, String propertyKey, Set<String> allowedTypes,
+            String limit, String propertyKey, List<String> allowedTypes,
             Map<String, PropertyAst> properties, List<String> errors) {
         if (propertyKey == null) {
             return;

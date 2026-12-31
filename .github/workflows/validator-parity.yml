@@ -1,0 +1,66 @@
+name: Validator parity (Java, JavaScript, Python)
+
+# The JavaScript and Python validators are converted from the dsl's Java (NPDevContract/portable-validator), so there is no
+# second set of rules to keep. What can still differ is what the converter replaces: JSON reading, JSON Schema, regular
+# expressions, files. This runs all three on every model the dsl's own tests use, on the sample models and on damaged copies,
+# compares whole reports, and is red on one different character. The packages it built are attached to the run.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'NPDevContract/dsl/**'
+      - 'NPDevContract/portable-validator/**'
+      - 'NPDevContract/packs/**'
+      - 'NPDevCli/ai-providers.json'
+      - 'NPDevSamples/**/model.json'
+      - 'scripts/quality/run-validator-parity.py'
+      - '.github/workflows/validator-parity.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    name: the same answer in three languages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI: true
+      NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.internal.repository.max.tentatives=7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build, record, ask and compare
+        run: python scripts/quality/run-validator-parity.py --broken 3
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: npdev-validator-packages
+          path: Build/gradle/npdev-portable-validator/root/packages
+          if-no-files-found: error
+
+      - name: Upload the differences
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validator-differences
+          path: Build/gradle/npdev-portable-validator/root/parity/differences-*.ndjson
+          if-no-files-found: ignore

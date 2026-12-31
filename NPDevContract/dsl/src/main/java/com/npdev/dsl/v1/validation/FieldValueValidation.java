@@ -82,13 +82,8 @@ final class FieldValueValidation {
         if (schema == null) {
             return;
         }
-        if (hasText(schema.getRegex())) {
-            try {
-                java.util.regex.Pattern.compile(schema.getRegex());
-            } catch (java.util.regex.PatternSyntaxException invalid) {
-                errors.add(where + ": regex is not a valid regular expression: " + invalid.getDescription()
-                        + " near index " + invalid.getIndex() + " in " + schema.getRegex());
-            }
+        if (hasText(schema.getRegex()) && !RegularExpressions.isValid(schema.getRegex())) {
+            errors.add(where + ": regex is not a valid regular expression: " + schema.getRegex());
         }
         for (Map.Entry<String, SchemaAst> property : schema.getProperties().entrySet()) {
             validateSchemaRegexes(where + "." + property.getKey(), property.getValue(), errors);

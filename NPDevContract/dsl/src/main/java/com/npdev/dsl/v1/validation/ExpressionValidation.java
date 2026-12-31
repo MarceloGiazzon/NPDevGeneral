@@ -80,7 +80,7 @@ final class ExpressionValidation {
 
     private static final String SUPPORTED_DSL_VERSION = ModelAst.DEFAULT_DSL_VERSION;
 
-    static final Set<String> FORBIDDEN_TECH_KEYWORDS = Set.of(
+    static final List<String> FORBIDDEN_TECH_KEYWORDS = List.of(
             "spring", "jpa", "hibernate", "kafka", "smtp", "rest", "soap"
     );
 

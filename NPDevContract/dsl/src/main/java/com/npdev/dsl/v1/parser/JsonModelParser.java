@@ -1,7 +1,6 @@
 package com.npdev.dsl.v1.parser;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.npdev.dsl.v1.ast.*;
 import com.npdev.dsl.v1.validation.JsonModelSchemaValidator;
 import com.npdev.dsl.v1.validation.ModelSchemaValidationException;
@@ -28,7 +27,6 @@ import java.util.regex.Pattern;
  */
 public final class JsonModelParser {
 
-    private final ObjectMapper mapper = new ObjectMapper();
     private final JsonModelSchemaValidator schemaValidator = new JsonModelSchemaValidator();
     /** {@code info} notes about what the authoring conventions did in the LAST parse (field types a rule filled in, ids
      *  added implicitly). Reset by every parse; never part of the AST, so the compiled model cannot depend on it. */
@@ -83,7 +81,12 @@ public final class JsonModelParser {
         // resolution runs. The resolver rejects unknown top-level keys (e.g. legacy
         // 'entities') with a generic IOException, which would otherwise mask the helpful
         // DeprecationException + migration guidance below.
-        JsonNode rawRoot = mapper.readTree(Files.readAllBytes(modelJsonPath));
+        JsonNode rawRoot;
+        try {
+            rawRoot = JsonText.read(Files.readAllBytes(modelJsonPath));
+        } catch (JsonText.Invalid invalid) {
+            throw new IOException("Invalid JSON in " + modelJsonPath.getFileName() + ": " + invalid.getMessage());
+        }
         checkDeprecatedAuthoringShape(rawRoot);
 
         return parse(new ModelSourceResolver().resolve(modelJsonPath));

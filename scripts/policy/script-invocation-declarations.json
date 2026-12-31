@@ -871,6 +871,9 @@
     "scripts/quality/run-tier-c-probes.py": {
       "invocation": "ci-gate"
     },
+    "scripts/quality/run-validator-parity.py": {
+      "invocation": "ci-gate"
+    },
     "scripts/quality/run-traceable-local-release.ps1": {
       "invocation": "ci-gate"
     },

@@ -1,8 +1,6 @@
 package com.npdev.dsl.v1.parser;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -14,6 +12,7 @@ import com.npdev.dsl.v1.validation.JsonSchemaResourceValidator;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -36,7 +35,6 @@ public final class ModelSourceResolver {
     public static final int DEFAULT_MAX_INCLUDE_DEPTH = 32;
     public static final int DEFAULT_MAX_INCLUDED_FILES = 512;
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final JsonSchemaResourceValidator PACK_SCHEMA_VALIDATOR =
             new JsonSchemaResourceValidator("/schema/pack.schema.json");
     // Insertion-ordered on purpose: resolveRoot iterates these to build the emitted model.json's
@@ -148,7 +146,7 @@ public final class ModelSourceResolver {
             "version"
     );
     private static final Set<String> FRAGMENT_KEYS;
-    private static final Set<String> PACK_ROOT_SCALAR_KEYS = Set.of(
+    private static final Set<String> PACK_ROOT_SCALAR_KEYS = orderedSet(
             "$schema",
             "dslVersion",
             "pack",
@@ -2100,6 +2098,25 @@ public final class ModelSourceResolver {
         return node;
     }
 
+    /**
+     * The path a {@code $ref} names, judged the same way on every operating system: a model written on Windows is built on
+     * Linux too, and what one of them takes for absolute or impossible the other may not.
+     */
+    private static Path relativePath(String ref, Path referencingFile, String invalid, String absolute) throws IOException {
+        if (ref.startsWith("/") || ref.startsWith("\\") || ref.matches("(?s)[A-Za-z]:.*")) {
+            throw error(referencingFile, "$ref", absolute + ref);
+        }
+        String path = ref.replace('\\', '/');
+        try {
+            if (path.chars().noneMatch(c -> c < ' ' || "<>:\"|?*".indexOf(c) >= 0) && !path.contains(" /")) {
+                return Path.of(path);
+            }
+        } catch (InvalidPathException exception) {
+            // refused below
+        }
+        throw error(referencingFile, "$ref", invalid + ref);
+    }
+
     private Path resolveIncludePath(String ref, Path referencingFile, ResolutionState state) throws IOException {
         if (ref == null || ref.isBlank()) {
             throw error(referencingFile, "$ref", "$ref must be a non-blank relative .json path");
@@ -2112,15 +2129,7 @@ public final class ModelSourceResolver {
         if (!lower.endsWith(".json")) {
             throw error(referencingFile, "$ref", "Model include ref must point to a .json file: " + ref);
         }
-        Path refPath;
-        try {
-            refPath = Path.of(ref);
-        } catch (InvalidPathException exception) {
-            throw error(referencingFile, "$ref", "Invalid model include ref path: " + ref);
-        }
-        if (refPath.isAbsolute()) {
-            throw error(referencingFile, "$ref", "Model include ref must be relative: " + ref);
-        }
+        Path refPath = relativePath(ref, referencingFile, "Invalid model include ref path: ", "Model include ref must be relative: ");
         Path parent = referencingFile.getParent();
         if (parent == null) {
             throw error(referencingFile, "$ref", "Referencing file must have a parent directory: " + referencingFile);
@@ -2143,9 +2152,11 @@ public final class ModelSourceResolver {
 
     private static JsonNode readJson(Path path) throws IOException {
         try {
-            return MAPPER.readTree(path.toFile());
-        } catch (JsonProcessingException exception) {
-            throw error(path, "$", "Invalid JSON in model fragment: " + exception.getOriginalMessage());
+            return JsonText.read(Files.readAllBytes(path));
+        } catch (JsonText.Invalid invalid) {
+            throw error(path, "$", "Invalid JSON in model fragment: " + invalid.getMessage());
+        } catch (NoSuchFileException missing) {
+            throw error(path, "$", "File not found");
         }
     }
 
@@ -2267,15 +2278,7 @@ public final class ModelSourceResolver {
         if (!lower.endsWith(".json")) {
             throw error(referencingFile, "$ref", label + " must point to a .json file: " + ref);
         }
-        Path refPath;
-        try {
-            refPath = Path.of(ref);
-        } catch (InvalidPathException exception) {
-            throw error(referencingFile, "$ref", "Invalid " + label + " path: " + ref);
-        }
-        if (refPath.isAbsolute()) {
-            throw error(referencingFile, "$ref", label + " must be relative: " + ref);
-        }
+        Path refPath = relativePath(ref, referencingFile, "Invalid " + label + " path: ", label + " must be relative: ");
         Path parent = referencingFile.getParent();
         if (parent == null) {
             throw error(referencingFile, "$ref", "Referencing file must have a parent directory: " + referencingFile);

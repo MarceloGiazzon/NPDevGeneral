@@ -558,6 +558,15 @@ class ModelSourceResolverTest {
         assertPackRefFailure(temp.resolve("pack/catalog.json").toString(), "must be relative");
     }
 
+    /** What one operating system takes for absolute or impossible, another may not; a model gets one answer. */
+    @Test
+    void aRefIsJudgedTheSameOnEveryOperatingSystem() throws Exception {
+        assertPackRefFailure("/pack/catalog.json", "must be relative");
+        assertPackRefFailure("C:/pack/catalog.json", "must be relative");
+        assertPackRefFailure("pack/cata*log.json", "Invalid ");
+        assertPackRefFailure("pack /catalog.json", "Invalid ");
+    }
+
     @Test
     void packSchemaRejectsTypoConceptsProperty() throws Exception {
         write("pack/catalog.json", """

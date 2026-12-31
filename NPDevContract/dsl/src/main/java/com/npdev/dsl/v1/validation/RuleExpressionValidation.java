@@ -15,7 +15,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 /**
  * A rule is enforced or it is refused here. A rule the running app cannot read (syntax, unknown function, a
@@ -199,10 +198,8 @@ final class RuleExpressionValidation {
     }
 
     private static void regex(String here, String pattern, String expression, List<String> errors) {
-        try {
-            Pattern.compile(pattern);
-        } catch (PatternSyntaxException broken) {
-            errors.add(here + "'matches' has a regular expression that cannot be read (" + broken.getDescription()
+        if (!RegularExpressions.isValid(pattern)) {
+            errors.add(here + "'matches' has a regular expression that cannot be read (" + pattern
                     + ") in '" + expression + "' -- suggestedFix: fix the pattern");
         }
     }

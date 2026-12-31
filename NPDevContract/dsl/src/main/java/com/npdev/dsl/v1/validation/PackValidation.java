@@ -394,7 +394,7 @@ final class PackValidation {
 
     private static final Set<String> AGGREGATE_NUMERIC_TYPES = Set.of("int", "integer", "long", "decimal");
     private static final Set<String> AGGREGATE_DATE_TYPES = Set.of("date", "datetime");
-    private static final Set<String> AGGREGATE_FUNCTIONS = Set.of("count", "sum", "avg", "min", "max");
+    private static final List<String> AGGREGATE_FUNCTIONS = List.of("count", "sum", "avg", "min", "max");
 
     /**
      * Move 10 B1 (LC-B1, MOVE10_AI_LOWCODE_PLAN Part B): compile-time checks for a {@code groupBy}/

@@ -93,7 +93,7 @@ final class LifecycleValidation {
                 ? "status"
                 : lifecycle.getStatusField().trim();
 
-        Map<String, FieldAst> fieldsByName = new HashMap<>();
+        Map<String, FieldAst> fieldsByName = new LinkedHashMap<>();
         for (FieldAst field : effective.fields()) {
             fieldsByName.put(normalize(field.getName()), field);
         }
