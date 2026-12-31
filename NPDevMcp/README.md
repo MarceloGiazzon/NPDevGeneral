@@ -16,6 +16,7 @@ Model Context Protocol server (JSON-RPC 2.0 over stdio) that wraps the portable 
 | `npdev_get_constrained_schema` | A `schemas/ai` grammar (e.g. `custom-panel`) reduced to the subset a structured-output API accepts (`scripts/ai/derive_constrained_schemas.py`, derived on demand into `<Build>/npdev-ai/constrained/`). `model` has no constrained form (recursive, ~160 KB). |
 | `npdev_core_context` | The stable, prompt-cacheable authoring prefix — contract + canonical value reference + golden models (`scripts/ai/build_core_context.py`). `manifest_only` returns just the content hash. |
 | `npdev_app_context` | The volatile per-app half: this model's contents, plus a constrained schema only when `schema_name` is passed (no default — it used to default to the deprecated `ai-model`). Goes **after** the core-context prefix. |
+| `npdev_docs` | NPDev explained: the guides (`docs/content/*.json`) and every DSL keyword, one section at a time. No arguments lists the topics; `query` searches them (`doc_library.py`). |
 | `npdev_search_examples` | Retrieve real, working example snippets (RAG; reads `npdev-ai/rag-index.json` under the build root — `NPDEV_BUILD_ROOT`, else `<repo-parent>/Build` — see `scripts/ai/build_rag_index.py`). |
 | `npdev_graph_explain` | "Why does this element exist?" — purely from a generated app's `npdev/semantic-graph.json`: which elements reference it and what it references. |
 | `npdev_graph_reuse` | "What would I reuse for this intent?" — keyword-ranks existing elements in that same graph against a free-text intent, with each candidate's own wiring. |
@@ -106,6 +107,11 @@ says why) and answers `npdev-validation-service.v1` (`schemas/ai/npdev-validatio
   validations at once, Origin check and a per-client rate limit on `/mcp/`.
 - Tests: `python -m unittest NPDevMcp.tests.test_validation_service -v` (the validator is injected; one test
   uses the real jar). This module prints nothing on import -- `server.py` must never import it at top level.
+
+## Online, with no computer
+
+Every tool above that needs no computer (guides, schemas, searches, packs, validation, and questions about one model) also runs on
+Cloudflare's free plan, with no token: see `NPDevContract/portable-validator/README.md`. There a model is passed as `model`, not as a path.
 
 ## Notes / follow-ups
 

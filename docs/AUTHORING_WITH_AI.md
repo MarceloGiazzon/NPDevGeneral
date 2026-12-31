@@ -218,6 +218,9 @@ free ngrok domain; it remembers the domain, so later runs need no arguments. Wit
 domain the script falls back to a `cloudflared` quick tunnel (no account), whose address changes on
 every run, so the connector must be added again each time.
 
+**With no computer to keep on**, put the same validator, the guides, the schemas, the examples and the pack
+catalog on Cloudflare's free plan: `NPDevContract/portable-validator/README.md` says how.
+
 ```sh
 pwsh -NoProfile -File scripts/ai/Start-ValidatorTunnel.ps1 -NgrokDomain name-1234.ngrok-free.app   # first time only
 pwsh -NoProfile -File scripts/ai/Start-ValidatorTunnel.ps1                                         # every run after

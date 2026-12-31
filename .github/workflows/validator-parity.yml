@@ -15,6 +15,11 @@ on:
       - 'NPDevCli/ai-providers.json'
       - 'NPDevSamples/**/model.json'
       - 'NPDevMcp/validation_service.py'
+      - 'NPDevMcp/server.py'
+      - 'NPDevMcp/doc_library.py'
+      - 'NPDevCli/npdev_why.py'
+      - 'docs/content/**'
+      - 'schemas/ai/**'
       - 'NPDevMcp/static/validate.html'
       - 'scripts/quality/run-validator-parity.py'
       - '.github/workflows/validator-parity.yml'
@@ -48,6 +53,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Install what reads the ledger
+        run: python -m pip install --quiet --disable-pip-version-check pyyaml
 
       - name: Build, record, ask and compare
         run: python scripts/quality/run-validator-parity.py --broken 3

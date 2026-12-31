@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Does the Cloudflare version answer like the validation service on a computer?
+"""Does the Cloudflare version answer like the validation service and the MCP server on a computer?
 
-    python NPDevContract/portable-validator/cloudflare/check.py                    # service.js against validation_service.py
+    python NPDevContract/portable-validator/cloudflare/check.py                    # service.js and knowledge.js against the Python ones
     python NPDevContract/portable-validator/cloudflare/check.py --url <address>    # also asks a running copy, local or online
 
 Run build.py first. Exit 0 when everything matches.
@@ -9,14 +9,19 @@ Run build.py first. Exit 0 when everything matches.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
+import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
-from build import REPO, folder, service
+from build import FROM_SERVER, FROM_SERVICE, REPO, folder, npdev_cli, server, service
 
 SAMPLES = sorted((REPO / "NPDevSamples").glob("*/Input/model.json"))
 ASK = """
@@ -71,6 +76,144 @@ def compare() -> int:
     return wrong
 
 
+CALL = """
+const validator = require('./npdev-validator.js'), knowledge = require('./knowledge.js'), fs = require('fs');
+const known = JSON.parse(fs.readFileSync('knowledge.txt', 'utf8'));
+const DO = { graph: ([m]) => validator.modelGraph(m), validate: ([m]) => validator.validateModel(m), names: () => knowledge.names };
+console.log(JSON.stringify(JSON.parse(fs.readFileSync(0, 'utf8')).map(([name, given]) =>
+  DO[name] ? DO[name](given) : knowledge.call(name, given, validator, known))));
+"""
+
+
+def here(calls: list) -> list:
+    """What knowledge.js answers, in Node."""
+    run = subprocess.run(["node", "-e", CALL], input=json.dumps(calls), capture_output=True, text=True, encoding="utf-8",
+                         cwd=folder() / "cloudflare", check=True)
+    return json.loads(run.stdout)
+
+
+def value(text: str) -> object:
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+def printed(command, path: Path) -> str:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        command(argparse.Namespace(model=str(path), output=None, json=True, human=False, diagram=None))
+    report = json.loads(out.getvalue())
+    del report["model"]  # the path on this computer
+    return json.dumps(report)
+
+
+def questions(known: dict) -> list:
+    """Every topic, schema and pack, and searches made of the titles and texts of what there is to find."""
+    sections = [s for g in known["guides"] for s in g["sections"]]
+    items, fixes = known["capabilities"]["items"], known["fixes"]
+    messages = [m for _, answer in answers([(text, {}) for text, _ in cases()[1::8]]) for m in answer["diagnostics"][:6]]
+    messages += [{"message": example["message"]} for fix in fixes for example in fix["examples"]]
+    codes = [*known["explanations"]["codes"]][:4] + ["B5", "nothing_like_this", "validation.semantic.nothing"]
+    asked = [("npdev_docs", {}), ("npdev_docs", {"topic": "nope"}), ("npdev_docs", {"query": "zzqx"}), ("npdev_list_schemas", {})]
+    asked += [("npdev_docs", {"topic": t}) for t in [*(g["id"] for g in known["guides"]), *(s["id"] for s in sections), "Flow"]]
+    asked += [("npdev_docs", {"query": s["title"], "limit": 1 + i % 5}) for i, s in enumerate(sections)]
+    asked += [("npdev_core_context", {"variant": v}) for v in ("full", "compact")]
+    asked += [(tool, {"schema_name": n}) for n in [*known["schemas"], "db.definition", "model.schema", "nope"]
+              for tool in ("npdev_get_schema", "npdev_get_constrained_schema") if (tool, n) not in NOT_ON_A_COMPUTER]
+    asked += [("npdev_search_examples", {"query": c["title"]}) for c in known["examples"][::6]]
+    asked += [("npdev_check_support", {"feature": f}) for i in items[::25] for f in (i["id"], i["title"])] + [("npdev_check_support", {"feature": "zzqx"})]
+    asked += [("npdev_search_fix", {k: m[k] for k in ("message", "path", "concept", "field") if m.get(k)}) for m in messages]
+    asked += [("npdev_search_fix", {"message": code}) for code in codes]
+    asked += [("npdev_pack_search", {"need": line.split("|")[4], "limit": 3}) for line in known["packs"]["lines"]]
+    asked += [("npdev_pack_search", {"need": "customers and sales", "area": "sales"}), ("npdev_pack_search", {"need": "zzqx"})]
+    return asked + [("npdev_pack_card", {"id": i}) for i in [*known["packs"]["cards"], "sale", "zzqx", "Not An Id"]]
+
+
+# The pack schema and its constrained form are offered online only.
+NOT_ON_A_COMPUTER = {("npdev_get_schema", "pack"), ("npdev_get_constrained_schema", "pack"), ("npdev_get_constrained_schema", "config")}
+
+
+def on_this_computer(name: str, given: dict) -> dict:
+    said = server.TOOL_HANDLERS[name](given)
+    return {"text": said["content"][0]["text"], "isError": said["isError"]}
+
+
+def compare_knowledge() -> int:
+    known = json.loads((folder() / "cloudflare" / "knowledge.txt").read_text(encoding="utf-8"))
+    pairs, wrong = [], 0
+    with tempfile.TemporaryDirectory(prefix="npdev-check-") as place:
+        room = Path(place)
+        (room / "cards").mkdir()
+        (room / "l0.txt").write_text("\n".join(known["packs"]["lines"]), encoding="utf-8")
+        for pack, card in known["packs"]["cards"].items():
+            (room / "cards" / f"{pack}.json").write_text(card, encoding="utf-8")
+        server._catalog_dir = lambda: room
+
+        def tried(arguments: list, timeout: int = 600, env: "dict | None" = None) -> dict:
+            """The command line without starting it: `why` in this process, and a validation by the converted validator."""
+            out = io.StringIO()
+            if arguments[0] == "why":
+                with contextlib.redirect_stdout(out):
+                    code = npdev_cli.run_why(argparse.Namespace(token=arguments[1], json=True))
+                return {"exitCode": code, "stdout": out.getvalue()}
+            return {"exitCode": 0, "stdout": json.dumps(here([("validate", [Path(arguments[2]).read_text(encoding="utf-8")])])[0])}
+
+        server.run_cli = tried
+        for name, given in questions(known):
+            pairs.append((name, given, on_this_computer(name, given)))
+
+        models = [path for path in SAMPLES if '"$ref"' not in path.read_text(encoding="utf-8")]
+        graphs = here([("graph", [path.read_text(encoding="utf-8")]) for path in models])
+        for at, (path, found) in enumerate(zip(models, graphs)):
+            model, graph = json.loads(path.read_text(encoding="utf-8")), room / f"graph-{at}.json"
+            for name, command in (("npdev_inspect_app", npdev_cli.inspect_app), ("npdev_inspect_bonds", npdev_cli.inspect_bonds)):
+                pairs.append((name, {"model": model}, {"text": printed(command, path), "isError": False}))
+            if "graph" not in found:
+                continue
+            graph.write_text(json.dumps(found["graph"]), encoding="utf-8")
+            for node in found["graph"]["nodes"][:12]:
+                pairs.append(("npdev_graph_explain", {"model": model, **node}, on_this_computer("npdev_graph_explain", {"graph_path": str(graph), **node})))
+            for concept in model.get("concepts", [])[:2]:
+                intent = {"intent": f"{concept['name']} concept with a list"}
+                pairs.append(("npdev_graph_reuse", {"model": model, **intent}, on_this_computer("npdev_graph_reuse", {"graph_path": str(graph), **intent})))
+                small = room / f"model-{at}.json"
+                small.write_text(json.dumps(model), encoding="utf-8")
+                for more in ({}, {"javaHook": {"class": "x.Y"}}, {"fields": [{"name": "id", "type": 5}]}):
+                    given = {**intent, "proposal": {"name": "Special" + concept["name"], **more}}
+                    if at < 6 or not more:
+                        pairs.append(("npdev_author_tier", {"model": model, **given}, on_this_computer(
+                            "npdev_author_tier", {"graph_path": str(graph), "app_model_path": str(small), **given})))
+        for proposal in ({"name": "A"}, {"name": "A", "implementation": {}}):
+            given = {"intent": "a thing", "proposal": proposal}
+            pairs.append(("npdev_author_tier", given, on_this_computer("npdev_author_tier", given)))
+
+    counts: dict = {}
+    for (name, given, expected), got in zip(pairs, here([(name, given) for name, given, _ in pairs])):
+        text = expected["text"]
+        if name == "npdev_author_tier":
+            text = re.sub("no (graph_path|app_model_path) given", "no model given", text).replace("graph_path/app_model_path", "model")
+        left, right = value(got["text"]), value(text)
+        if name == "npdev_list_schemas":
+            left["specialCaseNames"].pop("pack")
+            right.pop("directory")
+        # A refusal names files of a computer there; that both refuse is what counts.
+        same = got["isError"] == expected["isError"] and (got["isError"] or left == right)
+        counts.setdefault(name, [0, 0])[same] += 1
+        if not same:
+            wrong += 1
+            if counts[name][0] <= 3:
+                print("DIFFERENT:", name, json.dumps(given)[-160:], "\n  here  ", got["text"][:500], "\n  python", text[:500])
+    print(f"{len(pairs) - wrong} of {len(pairs)} answers equal to NPDevMcp/server.py:",
+          ", ".join(f"{name[6:]} {good}" for name, (_, good) in sorted(counts.items())))
+    app = json.loads(here([("npdev_app_context", {"model": {"concepts": []}, "schema_name": "custom-panel"})])[0]["text"])
+    missing = {*FROM_SERVER, *FROM_SERVICE} - {"npdev_validate"} ^ set(here([("names", [])])[0])
+    if missing or not isinstance(app.get("constrainedSchema"), dict):
+        print("WRONG: the tools offered and the tools answered differ:", missing or "npdev_app_context")
+        wrong += 1
+    return wrong
+
+
 def ask(url: str, body: "str | None" = None, method: "str | None" = None) -> "tuple[int, str, int]":
     request = urllib.request.Request(url, data=None if body is None else body.encode("utf-8"), method=method,
                                      headers={"Content-Type": "application/json", "User-Agent": "npdev-check"})
@@ -112,9 +255,28 @@ def live(base: str) -> int:
     status, answer, _ = rpc("notifications/initialized", number=None)
     expect("a notification gets 202", status == 202, (status, answer))
     status, answer, _ = rpc("tools/list")
-    expect("three tools", len(answer.get("result", {}).get("tools", [])) == 3, answer)
-    status, answer, _ = rpc("tools/call", {"name": "npdev_core_context", "arguments": {}})
-    expect("the authoring context", len(answer.get("result", {}).get("content", [{}])[0].get("text", "")) > 5000, answer)
+    listed = {tool["name"] for tool in answer.get("result", {}).get("tools", [])}
+    expect(f"{len(listed)} tools", listed == {*FROM_SERVER, *FROM_SERVICE}, answer)
+    # A model in one file, that the graph tools can read: with any other they only answer an error.
+    model = next(model for model in (json.loads(path.read_text(encoding="utf-8")) for path in SAMPLES)
+                 if model.get("concepts") and "graph" in here([("graph", [json.dumps(model)])])[0])
+    name = model["concepts"][0]["name"]
+    calls = [("npdev_docs", {}), ("npdev_docs", {"topic": "concepts/2"}), ("npdev_docs", {"query": "who can see which rows"}),
+             ("npdev_core_context", {}), ("npdev_core_context", {"variant": "full"}), ("npdev_list_schemas", {}),
+             ("npdev_get_schema", {"schema_name": "model"}), ("npdev_get_constrained_schema", {"schema_name": "custom-panel"}),
+             ("npdev_search_examples", {"query": "cascade delete"}), ("npdev_search_fix", {"message": "unknown capability persistance"}),
+             ("npdev_check_support", {"feature": "file upload"}), ("npdev_pack_search", {"need": "sell products"}),
+             ("npdev_pack_card", {"id": "sales"}), ("npdev_inspect_app", {"model": model}), ("npdev_inspect_bonds", {"model": json.dumps(model)}),
+             ("npdev_app_context", {"model": model}), ("npdev_graph_explain", {"model": model, "name": name, "kind": "concept"}),
+             ("npdev_graph_reuse", {"model": model, "intent": name}), ("npdev_pack_card", {"id": "zzqx"}),
+             ("npdev_author_tier", {"model": model, "intent": "a loyalty card", "proposal": {"name": "LoyaltyCard"}})]
+    for (tool, given), expected in zip(calls, here(calls)):
+        status, answer, ms = rpc("tools/call", {"name": tool, "arguments": given})
+        got = answer.get("result", {})
+        expect(f"{tool}: {len(expected['text'])} characters, {ms} ms", expected["isError"] == (given.get("id") == "zzqx") and
+               got == {"content": [{"type": "text", "text": expected["text"]}], "isError": expected["isError"]}, (status, answer))
+    status, answer, _ = rpc("tools/call", {"name": "npdev_generate", "arguments": {}})
+    expect("a tool that needs a computer is unknown", answer.get("error", {}).get("code") == -32602, answer)
     # One file per call, and at most 30 calls a minute: the smallest, the largest and some in between of the one-file samples.
     texts = [path.read_text(encoding="utf-8") for path in SAMPLES]
     whole = sorted((len(text), text, answer) for text, (_, answer) in zip(texts, answers([(text, {"maxDiagnostics": 20}) for text in texts]))
@@ -138,7 +300,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", help="address of a running copy, for example https://npdev-validator.<account>.workers.dev")
     options = parser.parse_args()
-    wrong = compare() + (live(options.url) if options.url else 0)
+    wrong = compare() + compare_knowledge() + (live(options.url) if options.url else 0)
     print("PASS" if not wrong else f"FAIL: {wrong} wrong")
     return 1 if wrong else 0
 

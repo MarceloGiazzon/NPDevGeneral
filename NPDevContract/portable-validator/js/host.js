@@ -39,8 +39,9 @@
     }
 
     function next() {
-      var answer = JSON.parse(core.run(start));
+      var answer = JSON.parse(settings.graph ? core.graph(start) : core.run(start));
       if (answer.needs !== undefined) return { needs: outside(answer.needs) };
+      if (settings.graph) return { report: answer };
       return { report: restorePaths(answer.report) };
     }
 
@@ -66,7 +67,12 @@
 
   /** Validates files that are only in memory: { 'model.json': text, 'packs/x/pack.json': text }. */
   function validateFiles(files, model) {
-    var entry = model || 'model.json', prefix = '/files-in-memory/', texts = {}, folders = {};
+    return changeTexts(inMemory(files, model), function (text) { return text.split(PREFIX).join(''); });
+  }
+
+  var PREFIX = '/files-in-memory/';
+  function inMemory(files, model, options) {
+    var entry = model || 'model.json', prefix = PREFIX, texts = {}, folders = {};
     Object.keys(files).forEach(function (name) {
       var path = prefix + name.replace(/\\/g, '/').replace(/^\.?\//, ''), parts = path.split('/');
       texts[path] = typeof files[name] === 'string' ? files[name] : JSON.stringify(files[name]);
@@ -75,18 +81,24 @@
         (folders[folder] = folders[folder] || {})[parts[i]] = true;
       }
     });
-    var run = session(prefix + entry.replace(/^\.?\//, ''));
-    var report = drive(run, function (path) {
+    var run = session(prefix + entry.replace(/^\.?\//, ''), options);
+    return drive(run, function (path) {
       if (Object.prototype.hasOwnProperty.call(texts, path)) return { text: texts[path] };
       if (Object.prototype.hasOwnProperty.call(folders, path)) return { children: Object.keys(folders[path]) };
       return null;
     });
-    return changeTexts(report, function (text) { return text.split(prefix).join(''); });
   }
 
   /** Validates one model given as JSON text or as an object. */
   function validateModel(model) {
     return validateFiles({ 'model.json': model }, 'model.json');
+  }
+
+  /** What points at what in one model: { graph: { nodes, edges, ... } }, or { problem: text } when it cannot be read. */
+  function modelGraph(model) {
+    var answer = inMemory({ 'model.json': model }, 'model.json', { graph: true });
+    if (answer.problem) answer.problem = answer.problem.split(PREFIX).join('');
+    return answer;
   }
 
   /** Node only: validates a model on disk, with its fragments and packs. */
@@ -95,7 +107,8 @@
     var mirrors = settings.packMirrors || (env.NPDEV_PACK_MIRRORS ? env.NPDEV_PACK_MIRRORS.split(files.delimiter).filter(Boolean) : []);
     var run = session(files.resolve(path), {
       packCache: files.resolve(settings.packCache || env.NPDEV_PACK_CACHE_ROOT || files.join(os.homedir(), '.npdev', 'packs')),
-      packMirrors: mirrors.map(function (m) { return files.resolve(m); })
+      packMirrors: mirrors.map(function (m) { return files.resolve(m); }),
+      graph: settings.graph
     });
     return drive(run, settings.read || function (wanted) {
       try {
@@ -123,5 +136,5 @@
     return process.getBuiltinModule(name);
   }
 
-  return { session: session, validateModel: validateModel, validateFiles: validateFiles, validateFile: validateFile };
+  return { session: session, modelGraph: modelGraph, validateModel: validateModel, validateFiles: validateFiles, validateFile: validateFile };
 });

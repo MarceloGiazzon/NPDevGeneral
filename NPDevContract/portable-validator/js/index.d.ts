@@ -23,6 +23,15 @@ export interface Report {
   diagnostics: Diagnostic[];
 }
 
+export interface GraphNode { kind: string; name: string }
+export interface ModelGraph {
+  schemaVersion: string;
+  model: string;
+  nodes: GraphNode[];
+  edges: { from: GraphNode; verb: string; to: GraphNode; site: string; path: string }[];
+  summary: { nodes: number; edges: number };
+}
+
 /** What stands at a path: a file, a folder, or null for nothing. `real` is the path after links are followed. */
 export type Entry = { text: string; real?: string } | { base64: string; real?: string } | { children: string[]; real?: string } | null;
 
@@ -40,6 +49,8 @@ export interface Session {
 
 /** Validates one model given as JSON text or as an object. */
 export function validateModel(model: string | object): Report;
+/** What points at what in one model (the generator's npdev/semantic-graph.json), or why it cannot be read. */
+export function modelGraph(model: string | object): { graph: ModelGraph; problem?: undefined } | { problem: string; graph?: undefined };
 /** Validates files that are only in memory, by relative path. `model` names the main file (default model.json). */
 export function validateFiles(files: Record<string, string | object>, model?: string): Report;
 /** Node only: validates a model on disk, with its fragments and packs. */
@@ -51,6 +62,7 @@ declare const validator: {
   validateModel: typeof validateModel;
   validateFiles: typeof validateFiles;
   validateFile: typeof validateFile;
+  modelGraph: typeof modelGraph;
   session: typeof session;
 };
 export default validator;

@@ -6,7 +6,7 @@
   else root.NPDevService = factory();
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
-  var CONTRACT = 'npdev-validation-service.v1', VERSION = '1.0.0', MAX_CHARACTERS = 2 * 1024 * 1024;
+  var CONTRACT = 'npdev-validation-service.v1', VERSION = '1.1.0', MAX_CHARACTERS = 2 * 1024 * 1024;
   var FIELDS = ['severity', 'code', 'path', 'message', 'suggestedFix', 'hint', 'layer', 'concept', 'section', 'helpKey',
     'boundaryId', 'location', 'why'];
 
@@ -78,8 +78,11 @@
       + (where ? ': line ' + where.line + ', column ' + where.column : '') + '. Send the whole model.json as JSON.', started, where);
   }
 
-  /** One JSON-RPC message to its answer, or null for a notification. facts: what build.py took from the Python service. */
-  function mcp(validator, facts, message) {
+  /**
+   * One JSON-RPC message to its answer, or null for a notification. facts: what build.py took from the Python service.
+   * otherTool(name, arguments): { text, isError } from knowledge.js, or null for a name it does not know.
+   */
+  function mcp(validator, facts, message, otherTool) {
     function fail(code, text) { return { jsonrpc: '2.0', id: message && message.id !== undefined ? message.id : null, error: { code: code, message: text } }; }
     function give(result) { return { jsonrpc: '2.0', id: message.id, result: result }; }
     function text(value, isError) { return { content: [{ type: 'text', text: value }], isError: !!isError }; }
@@ -90,19 +93,17 @@
     if (message.method === 'initialize') {
       return give({
         protocolVersion: facts.protocolVersions.indexOf(params.protocolVersion) < 0 ? facts.protocolVersions[0] : params.protocolVersion,
-        capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'npdev-validator', version: VERSION }, instructions: facts.instructions
+        capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'npdev', title: 'NPDev', version: VERSION }, instructions: facts.instructions
       });
     }
     if (message.method === 'ping') return give({});
     if (message.method === 'tools/list') return give({ tools: facts.tools });
     if (message.method !== 'tools/call') return fail(-32601, 'method not found: ' + message.method);
     var given = isObject(params.arguments) ? params.arguments : {};
-    if (params.name === 'npdev_core_context') return give(text(given.variant === 'full' ? facts.context.full : facts.context.compact));
-    if (params.name === 'npdev_get_schema') {
-      var wanted = given.schema_name || 'model', schema = Object.prototype.hasOwnProperty.call(facts.schemas, wanted) ? facts.schemas[wanted] : null;
-      return give(schema ? text(schema) : text("Only the 'model' and 'pack' schemas are available here.", true));
+    if (params.name !== 'npdev_validate') {
+      var other = otherTool(params.name, given);
+      return other ? give(text(other.text, other.isError)) : fail(-32602, 'unknown tool: ' + params.name);
     }
-    if (params.name !== 'npdev_validate') return fail(-32602, 'unknown tool: ' + params.name);
     var answer = validate(validator, given.model, { maxDiagnostics: given.maxDiagnostics || 20, severity: given.severity });
     var result = text(JSON.stringify(answer), answer.status === 'rejected');
     result.structuredContent = answer;

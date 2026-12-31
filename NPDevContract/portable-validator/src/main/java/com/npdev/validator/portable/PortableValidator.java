@@ -2,7 +2,12 @@ package com.npdev.validator.portable;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.npdev.dsl.v1.ast.ModelAst;
 import com.npdev.dsl.v1.cli.ModelValidatorMain;
+import com.npdev.dsl.v1.parser.JsonModelParser;
+import com.npdev.dsl.v1.resolution.ModelResolver;
+import com.npdev.dsl.v1.xref.ReferenceIndex;
+import com.npdev.dsl.v1.xref.SemanticGraphJson;
 import org.teavm.jso.JSExport;
 import org.teavm.runtime.fs.VirtualFileSystemProvider;
 
@@ -64,6 +69,26 @@ public final class PortableValidator {
             answer.set("report", ModelValidatorMain.validate(Path.of(modelPath)));
         } catch (HostFiles.Needed needed) {
             answer.put("needs", needed.path);
+        }
+        return answer.toString();
+    }
+
+    /**
+     * What points at what in the model: {@code {"needs": path}}, {@code {"graph": {...}}} or {@code {"problem": text}}. The graph
+     * is the {@code npdev/semantic-graph.json} the generator writes into an app (its SemanticGraphEmitter).
+     */
+    @JSExport
+    public static String graph(String modelPath) {
+        VirtualFileSystemProvider.setInstance(FILES);
+        ObjectNode answer = new ObjectMapper().createObjectNode();
+        try {
+            ModelAst model = new ModelResolver().resolve(new JsonModelParser().parse(Path.of(modelPath))).modelAst();
+            String name = model.getNamespace() == null ? "" : model.getNamespace();
+            answer.set("graph", SemanticGraphJson.toJson(name, ReferenceIndex.build(model)));
+        } catch (HostFiles.Needed needed) {
+            answer.put("needs", needed.path);
+        } catch (Exception unreadable) {
+            answer.put("problem", String.valueOf(unreadable.getMessage()));
         }
         return answer.toString();
     }

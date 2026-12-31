@@ -7,7 +7,12 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.npdev.dsl.v1.ast.ModelAst;
 import com.npdev.dsl.v1.cli.ModelValidatorMain;
+import com.npdev.dsl.v1.parser.JsonModelParser;
+import com.npdev.dsl.v1.resolution.ModelResolver;
+import com.npdev.dsl.v1.xref.ReferenceIndex;
+import com.npdev.dsl.v1.xref.SemanticGraphJson;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -24,7 +29,8 @@ import java.util.stream.Stream;
 
 /**
  * Asks the real Java validator about every parity model and writes one JSON line per answer:
- * {@code {"id", "model": path, "cache": path or null, "expected": report}}.
+ * {@code {"id", "model": path, "cache": path or null, "expected": report, "graph": what points at what}}; the graph is null for a
+ * model that cannot be read, and is not asked about the damaged copies.
  *
  * <p>Arguments: output file, work folder, broken copies per model, then the sources -- a folder of recorded models
  * (one subfolder with a {@code model.txt} for each) or a folder searched for {@code model.json}.
@@ -87,7 +93,7 @@ public final class ExpectedAnswers {
     private static List<String> answers(Case one, Path cache, Path work, int copies) {
         try {
             List<String> lines = new ArrayList<>();
-            lines.add(answer(one.id(), one.model(), cache));
+            lines.add(answer(one.id(), one.model(), cache, true));
             broken(lines, one, cache, work, copies);
             return lines;
         } catch (IOException problem) {
@@ -110,13 +116,25 @@ public final class ExpectedAnswers {
         return cases;
     }
 
-    private static String answer(String id, Path model, Path cache) throws IOException {
+    private static String answer(String id, Path model, Path cache, boolean withGraph) throws IOException {
         ObjectNode line = JSON.createObjectNode();
         line.put("id", id);
         line.put("model", model.toString());
         line.put("cache", cache.toString());
         line.set("expected", ModelValidatorMain.validate(model));
+        if (withGraph) {
+            line.set("graph", graph(model));
+        }
         return JSON.writeValueAsString(line);
+    }
+
+    private static JsonNode graph(Path path) {
+        try {
+            ModelAst model = new ModelResolver().resolve(new JsonModelParser().parse(path)).modelAst();
+            return SemanticGraphJson.toJson(model.getNamespace() == null ? "" : model.getNamespace(), ReferenceIndex.build(model));
+        } catch (Exception unreadable) {
+            return JsonNodeFactory.instance.nullNode();
+        }
     }
 
     /**
@@ -145,11 +163,11 @@ public final class ExpectedAnswers {
             Path place = Files.createDirectories(work.resolve("broken").resolve(Integer.toHexString(one.id().hashCode())).resolve("" + copy));
             Path file = place.resolve("model.json");
             Files.writeString(file, damaged.toString());
-            lines.add(answer(one.id() + " broken " + copy, file, cache));
+            lines.add(answer(one.id() + " broken " + copy, file, cache, false));
 
             Path torn = Files.createDirectories(place.resolve("text")).resolve("model.json");
             Files.writeString(torn, torn(model, random));
-            lines.add(answer(one.id() + " torn " + copy, torn, cache));
+            lines.add(answer(one.id() + " torn " + copy, torn, cache, false));
         }
     }
 

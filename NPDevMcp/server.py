@@ -55,6 +55,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import doc_library
+
 SERVER_NAME = "npdev-mcp"
 SERVER_VERSION = "0.3.0"
 # MCP revisions this server answers `initialize` with. The server implements only what every one of them
@@ -627,6 +629,12 @@ def tool_check_support(arguments: dict[str, Any]) -> dict[str, Any]:
         ),
         "disclaimer": _CAPS_DISCLAIMER,
     }, indent=2))
+
+
+def tool_docs(arguments: dict[str, Any]) -> dict[str, Any]:
+    """NPDev explained: the guides and the keyword reference, one section at a time (doc_library.py)."""
+    text, is_error = doc_library.answer(doc_library.library(), arguments)
+    return _text_error(text) if is_error else _text(text)
 
 
 _CAPS_DISCLAIMER = (
@@ -1542,6 +1550,23 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "npdev_docs",
+        "description": (
+            "NPDev explained: what it is, how it works, its concepts, features, commands and every DSL keyword. No "
+            "arguments: an introduction and the list of topics. `topic` returns one section ('concepts/1', "
+            "'keywords/flow'); `query` finds sections. Use it to answer questions about NPDev; to write a model, "
+            "npdev_core_context."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "topic": {"type": "string", "description": "A guide or section id from the list, or a keyword's object kind."},
+                "query": {"type": "string", "description": "English words to look for, e.g. 'row level access'."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+            },
+        },
+    },
+    {
         "name": "npdev_search_examples",
         "description": (
             "Retrieve real, working NPDev example snippets (from docs + verified sample apps) "
@@ -2015,6 +2040,7 @@ TOOL_META: dict[str, tuple[str, dict[str, bool]]] = {
     "npdev_core_context": ("Get authoring context", _READ_ONLY),
     "npdev_app_context": ("Get app context", _READ_ONLY),
     # -- retrieval over the prebuilt indexes ---------------------------------------------------------------
+    "npdev_docs": ("Read the NPDev guides", _READ_ONLY),
     "npdev_search_examples": ("Search examples", _READ_ONLY),
     "npdev_pack_search": ("Search packs", _READ_ONLY),
     "npdev_pack_card": ("Get pack card", _READ_ONLY),
@@ -2139,6 +2165,7 @@ TOOL_HANDLERS = {
     "npdev_get_constrained_schema": tool_get_constrained_schema,
     "npdev_core_context": tool_core_context,
     "npdev_app_context": tool_app_context,
+    "npdev_docs": tool_docs,
     "npdev_search_examples": tool_search_examples,
     "npdev_search_fix": tool_search_fix,
     "npdev_pack_search": tool_pack_search,

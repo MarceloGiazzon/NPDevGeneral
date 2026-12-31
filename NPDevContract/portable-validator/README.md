@@ -56,9 +56,11 @@ It installs `mini-racer`, a small JavaScript engine; Node is not needed. The com
 `cloudflare/` is the validation service (`NPDevMcp/README.md`) without a computer behind it. It fits the free plan:
 
 - **The page** is a static file. The validator runs in the visitor's browser, so the model is never sent.
-- **`/mcp`** is for a chat AI's custom connector, with the tools `npdev_validate`, `npdev_core_context` and `npdev_get_schema`; and
+- **`/mcp`** is for a chat AI's custom connector, with every tool of `NPDevMcp/server.py` that needs no computer: the guides and keywords
+  (`npdev_docs`), the authoring rules, schemas, examples, fixes, known limits, the public pack catalog, validation, and questions about one
+  model (`npdev_inspect_*`, `npdev_graph_*`, `npdev_app_context`, `npdev_author_tier`). A model is passed as `model`, not as a path; and
   `POST /api/validate` takes a model. These validate on Cloudflare, in one Durable Object that stays in memory. Nothing is stored
-  or logged, there is no token, and each address gets 30 calls a minute.
+  or logged, there is no token, and each address gets 30 validations and 240 other calls a minute.
 
 ```
 python NPDevContract/portable-validator/cloudflare/build.py
@@ -66,9 +68,13 @@ npx wrangler deploy --cwd <build root>/gradle/npdev-portable-validator/cloudflar
 python NPDevContract/portable-validator/cloudflare/check.py --url <the address it printed>
 ```
 
-It takes one file per call: a model split into files, or a pack, is refused. The lint warnings (`LINT_*`) and the searches of the
-service on a computer are not in it. The first validation of a fresh copy costs about half a second of processor time, far above
-the 10 ms the free plan gives a plain Worker; if Cloudflare answers with error 1102, only the page can be used on that plan.
+`build.py` collects what the tools serve from this repository, and the pack catalog from the public pack repository: run it and deploy
+again to bring the copy up to date. `knowledge.js` answers from that, and `check.py` compares its answers with the Python ones.
+
+It takes one file per call: a model split into files, or a pack, is refused. The lint warnings (`LINT_*`) of the service on a computer are
+not in it, and neither is anything that generates, builds, runs or compares two versions of an app. The first validation of a fresh copy
+costs about half a second of processor time, far above the 10 ms the free plan gives a plain Worker; measured there on 2026-12-31, a
+Durable Object is allowed it. Error 1102 would mean that this changed; the page keeps working even then.
 
 ## What is different from Java
 
