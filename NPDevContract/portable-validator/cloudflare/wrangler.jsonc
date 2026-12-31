@@ -1,0 +1,11 @@
+{
+  "name": "npdev-validator",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // The page and its two scripts. Requests for them are free and do not run the Worker.
+  "assets": { "directory": "./public" },
+  // The free plan only has Durable Objects of the SQLite kind; this one stores nothing.
+  "durable_objects": { "bindings": [{ "name": "VALIDATOR", "class_name": "Validator" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Validator"] }]
+}

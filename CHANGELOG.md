@@ -7,6 +7,7 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 ### Added
 
 - Added: the model validator for JavaScript (Node and browsers) and Python, generated from the Java one, with the same answers. It reads models split into files, packs and `npdev.lock`. Not published to npm or PyPI yet; see `NPDevContract/portable-validator/README.md`.
+- Added: a version of the validation service for Cloudflare's free plan: a page that validates in the visitor's browser, and a connector for chat AIs, with no computer to keep on. See `NPDevContract/portable-validator/README.md`.
 
 ### Changed
 

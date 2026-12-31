@@ -8,7 +8,8 @@ package both use. This check builds that file and asks all three the same questi
   2. runs the dsl's own Java tests with a recorder that keeps every model they validate (a rule with a Java test is covered
      here by itself; there is no second list of cases to maintain);
   3. asks the Java validator about those models, about the repository's sample models, and about copies with something broken;
-  4. asks the JavaScript and the Python packages the same, and compares whole reports: every finding, text, path and order.
+  4. asks the JavaScript and the Python packages the same, and compares whole reports: every finding, text, path and order;
+  5. lays out the Cloudflare version of the validation service and compares its answers with NPDevMcp/validation_service.py.
 
     python scripts/quality/run-validator-parity.py                    # about 3 minutes
     python scripts/quality/run-validator-parity.py --reuse-models     # about 1 minute: keep the models of the last run (skips step 2)
@@ -146,6 +147,8 @@ def main() -> int:
         print(f"FAIL: only {total} answers and {recorded} models from the Java tests; expected at least {FEWEST_ANSWERS} and "
               f"{FEWEST_TEST_MODELS}. The recorder or the sample search is broken.")
         failed = True
+    for script in ("build.py", "check.py"):
+        failed |= subprocess.run([sys.executable, "-B", str(MODULE / "cloudflare" / script)], cwd=REPO).returncode != 0
     print(("FAIL" if failed else "PASS") + f": validator parity, {total} models ({recorded} from the Java tests)")
     return 1 if failed else 0
 

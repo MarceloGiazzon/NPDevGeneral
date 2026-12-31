@@ -108,6 +108,12 @@
   function validate(text) {
     $("status").textContent = "Validating..."; $("status").setAttribute("data-s", "idle");
     document.body.dataset.npdevStatus = "running";
+    if (window.NPDevValidator && window.NPDevService) {
+      // The online copy of this page brings the validator with it. The pause lets "Validating..." appear first.
+      return new Promise(function (done) { setTimeout(done, 30); }).then(function () {
+        show(window.NPDevService.validate(window.NPDevValidator, text, { maxDiagnostics: 200 }));
+      });
+    }
     return fetch(BASE + "/api/validate?maxDiagnostics=200", {
       method: "POST", headers: { "Content-Type": "text/plain" }, body: text
     }).then(function (r) { return r.json(); }).then(show).catch(function (e) {

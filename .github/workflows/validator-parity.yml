@@ -14,6 +14,8 @@ on:
       - 'NPDevContract/packs/**'
       - 'NPDevCli/ai-providers.json'
       - 'NPDevSamples/**/model.json'
+      - 'NPDevMcp/validation_service.py'
+      - 'NPDevMcp/static/validate.html'
       - 'scripts/quality/run-validator-parity.py'
       - '.github/workflows/validator-parity.yml'
   workflow_dispatch:

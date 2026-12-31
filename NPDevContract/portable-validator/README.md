@@ -51,6 +51,25 @@ report = validate_file("model.json")
 
 It installs `mini-racer`, a small JavaScript engine; Node is not needed. The command `npdev-validate model.json` works here too.
 
+## Put it online with Cloudflare
+
+`cloudflare/` is the validation service (`NPDevMcp/README.md`) without a computer behind it. It fits the free plan:
+
+- **The page** is a static file. The validator runs in the visitor's browser, so the model is never sent.
+- **`/mcp`** is for a chat AI's custom connector, with the tools `npdev_validate`, `npdev_core_context` and `npdev_get_schema`; and
+  `POST /api/validate` takes a model. These validate on Cloudflare, in one Durable Object that stays in memory. Nothing is stored
+  or logged, there is no token, and each address gets 30 calls a minute.
+
+```
+python NPDevContract/portable-validator/cloudflare/build.py
+npx wrangler deploy --cwd <build root>/gradle/npdev-portable-validator/cloudflare
+python NPDevContract/portable-validator/cloudflare/check.py --url <the address it printed>
+```
+
+It takes one file per call: a model split into files, or a pack, is refused. The lint warnings (`LINT_*`) and the searches of the
+service on a computer are not in it. The first validation of a fresh copy costs about half a second of processor time, far above
+the 10 ms the free plan gives a plain Worker; if Cloudflare answers with error 1102, only the page can be used on that plan.
+
 ## What is different from Java
 
 - A pack that is not on disk is not downloaded; the finding says which one is missing. Fetch it with `npdev pack add` first.
