@@ -33,6 +33,7 @@ and must never import this module at the top level).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import importlib
 import json
@@ -59,11 +60,12 @@ if str(_HERE) not in sys.path:
 import pack_lint as _pack_lint  # noqa: E402
 import server as _mcp_server  # noqa: E402  (after the sys.path line on purpose)
 
-SERVICE_VERSION = "1.0.0"
+SERVICE_VERSION = "1.1.0"
 CONTRACT = "npdev-validation-service.v1"
 DEFAULT_PORT = 8780
 DEFAULT_HOST = "127.0.0.1"
 MAX_BODY_BYTES = 2 * 1024 * 1024
+MAX_FILES = 512
 MCP_BODY_MARGIN = 1024 * 1024
 DEFAULT_MAX_DIAGNOSTICS = 50
 MCP_DEFAULT_MAX_DIAGNOSTICS = 20      # smaller default over MCP: every token counts there
@@ -188,6 +190,8 @@ def next_step(status: str, summary: "dict | None" = None, rejected_code: "str | 
         return "The model must be one JSON object ({...}) holding the whole model.json. Send the whole model.json."
     if code == "too_large":
         return "The model is larger than the 2 MB limit. Send a smaller model."
+    if code == "bad_request":
+        return str(detail.get("message") or "The request was not understood.")
     if code == "unsupported_media_type":
         return "Send the model with Content-Type application/json (or text/plain)."
     if code == "length_required":
@@ -218,7 +222,7 @@ def rejected_payload(code: str, message: str, *, validator: str = "warm-jar", el
         "code": code,
         "message": message,
         "summary": {"errors": 0, "warnings": 0},
-        "nextStep": next_step("rejected", None, code, **extra),
+        "nextStep": next_step("rejected", None, code, **{"message": message, **extra}),
         "diagnostics": [],
         "truncated": None,
         "autoFixable": [],
@@ -291,6 +295,145 @@ def build_service_response(report: dict, *, max_diagnostics: int = DEFAULT_MAX_D
     return payload
 
 
+# ---- a model in several files; service.js has the twins (plainPath, bundle, missingFiles, missingNote)
+
+_PATH_PART = re.compile(r'[^\x00-\x1f<>:"|?*]*[^\x00-\x1f<>:"|?*. ]')
+_NOT_A_LOCAL_FILE = re.compile(r"([a-z][a-z0-9+.-]*:|[\\/])", re.IGNORECASE)
+
+
+def _plain_path(name: str) -> "str | None":
+    """`./a/../b.json` to `b.json`; None for a name that is no plain relative path."""
+    out: "list[str]" = []
+    for part in str(name).replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not out:
+                return None
+            out.pop()
+        elif _PATH_PART.fullmatch(part):
+            out.append(part)
+        else:
+            return None
+    return "/".join(out) or None
+
+
+def is_bundle(value: Any) -> bool:
+    return isinstance(value, dict) and isinstance(value.get("files"), dict) and set(value) <= {"model", "files"}
+
+
+def bundle_files(model: Any, files: dict) -> "tuple[dict[str, str], str]":
+    """The files of one model as texts, and which one is the model. `files` holds the files that the model names by "$ref", each
+    under its path from the model's folder; without `model`, the model.json among them is the model."""
+    def refuse(message: str) -> Rejection:
+        return Rejection(422, "bad_request", message)
+
+    def text_of(content: Any) -> str:
+        return content.lstrip("\ufeff") if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+
+    if not isinstance(files, dict):
+        raise refuse('`files` must be an object: {"fragments/orders.json": <its content>, ...}.')
+    if len(files) > MAX_FILES:
+        raise refuse(f"More than {MAX_FILES} files.")
+    texts: "dict[str, str]" = {}
+    for name, content in files.items():
+        path = _plain_path(name)
+        if path is None:
+            raise refuse(f"Not a relative path inside the model's folder: {name}")
+        if not isinstance(content, (str, dict, list)):
+            raise refuse(f"The content of {path} must be JSON.")
+        texts[path] = text_of(content)
+    if model is not None:
+        texts["model.json"] = text_of(model)
+        return texts, "model.json"
+    found = sorted((path for path in texts if path.split("/")[-1] == "model.json"), key=lambda path: path.count("/"))
+    if not found:
+        raise refuse("No model.json: send it as `model`, and in `files` the files it points to.")
+    if len(found) > 1 and found[1].count("/") == found[0].count("/"):
+        raise refuse(f"Two models: {found[0]} and {found[1]}. Send one.")
+    return texts, found[0]
+
+
+def missing_files(files: "dict[str, str]", main: str) -> "list[str]":
+    """Files that are pointed to from the model, or from a file it points to, and did not arrive."""
+    missing: "list[str]" = []
+    seen, waiting = {main}, deque([main])
+    home, packs, needed = main[:main.rfind("/") + 1], set(), {}
+
+    def look(value: Any, folder: str) -> None:
+        if isinstance(value, list):
+            for one in value:
+                look(one, folder)
+        elif isinstance(value, dict):
+            ref = value.get("$ref")
+            if isinstance(ref, str) and ref.lower().endswith(".json") and not _NOT_A_LOCAL_FILE.match(ref):
+                path = _plain_path(folder + ref)
+                if path and path not in seen:
+                    seen.add(path)
+                    (waiting if path in files else missing).append(path)
+            for one in value.values():
+                look(one, folder)
+
+    while waiting:
+        path = waiting.popleft()
+        try:
+            content = json.loads(files[path])
+        except (ValueError, RecursionError):
+            continue
+        look(content, path[:path.rfind("/") + 1])
+        if not is_pack(content):
+            continue
+        packs.add(content["pack"])
+        # A pack that a pack needs stands at packs/<id>/pack.json beside the model, unless the model imports it itself.
+        for one in content.get("packs") if isinstance(content.get("packs"), list) else []:
+            if isinstance(one, dict) and isinstance(one.get("pack"), str) and not one.get("from") and not one.get("$ref"):
+                place = f"{home}packs/{one['pack']}/pack.json"
+                if place not in seen:
+                    seen.add(place)
+                    if place in files:
+                        waiting.append(place)
+                    else:
+                        needed[one["pack"]] = place
+    return missing + [place for pack, place in needed.items() if pack not in packs]
+
+
+RELOCKED = " npdev.lock was worked out again from the packs that arrived. On a computer, `npdev pack update` does it, before the app is generated."
+
+
+# npdev.lock holds the digest of every pack's exact bytes, and a chat AI never sends the same bytes again: this writes the
+# digests of the local packs that arrived. True when that changed the lock.
+def refresh_lock(folder: Path) -> bool:
+    place = folder / "npdev.lock"
+    try:
+        lock = json.loads(place.read_text(encoding="utf-8"))
+        changed = False
+        for entry in lock["packs"].values():
+            pack = (folder / entry["sourcePath"]).resolve()
+            if entry.get("from") or not pack.is_relative_to(folder) or not pack.is_file():
+                continue
+            digest = "sha256:" + hashlib.sha256(pack.read_bytes()).hexdigest()
+            changed, entry["digest"] = changed or entry.get("digest") != digest, digest
+        if changed:
+            place.write_text(json.dumps(lock), encoding="utf-8")
+        return changed
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False  # the validator says what is wrong with it
+
+
+def missing_note(report: dict, files: "dict[str, str]", main: str) -> str:
+    """What to add to `nextStep` when the errors say that a file is not there; empty when nothing is missing."""
+    errors = [str(d.get("message")) for d in report.get("diagnostics") or [] if d.get("severity") == "error"]
+    if any("pack 'from: " in said for said in errors):
+        return " A pack named by `from` is not fetched here: check this model on a computer, after `npdev pack add`."
+    if not any("not found" in said.lower() for said in errors):
+        return ""
+    missing = missing_files(files, main)
+    if not missing:
+        return ""
+    return (f" The model points to {len(missing)} file{'s' if len(missing) != 1 else ''} that did not arrive: "
+            + ", ".join(missing[:30]) + (", ..." if len(missing) > 30 else "") + ". Send each one in `files`, under exactly that path.")
+
+
 def unwrap_envelope(value: Any) -> dict:
     """The model object, accepting the `{"model": {...}}` envelope (exactly that one key)."""
     if isinstance(value, dict) and set(value.keys()) == {"model"}:
@@ -303,6 +446,20 @@ def unwrap_envelope(value: Any) -> dict:
         raise Rejection(422, "not_an_object",
                         "The body must be one JSON object holding the whole model.json.")
     return value
+
+
+def parse_body(raw: "bytes | str | dict") -> "tuple[dict, dict[str, str] | None, str]":
+    """(the model, every file as text or None for a model in one file, the model's name among them)."""
+    value = raw
+    if not isinstance(raw, dict):
+        try:
+            value = json.loads(raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw)
+        except (ValueError, RecursionError):
+            value = None  # parse_model_text says what is wrong
+    if is_bundle(value):
+        files, main = bundle_files(value.get("model"), value["files"])
+        return parse_model_text(files[main]), files, main
+    return (unwrap_envelope(raw) if isinstance(raw, dict) else parse_model_text(raw)), None, "model.json"
 
 
 def _reject_constant(name: str) -> Any:
@@ -590,7 +747,9 @@ class ValidationService:
 
     # -- the one validation path both doors use ------------------------------
     def validate_model(self, model: dict, *, max_diagnostics: int = DEFAULT_MAX_DIAGNOSTICS,
-                       severity: str = "all", full: bool = False) -> "tuple[int, dict]":
+                       severity: str = "all", full: bool = False,
+                       files: "dict[str, str] | None" = None, main: str = "model.json") -> "tuple[int, dict]":
+        """`files`: every file of a model in several files, as bundle_files gives them; `main` is the model among them."""
         started = time.monotonic()
 
         def elapsed() -> int:
@@ -617,6 +776,7 @@ class ValidationService:
 
             model_path = resolved / "model.json"
             pack_mode = is_pack(model)
+            relocked = False
             try:
                 if pack_mode:
                     staged, stopped = stage_pack(model, resolved)
@@ -627,9 +787,21 @@ class ValidationService:
                             validator=self.validator_name, full=False)
                         return 200, _as_pack_payload(payload)
                     model_path = staged
+                elif files is not None:
+                    for name, text in files.items():
+                        place = (resolved / name).resolve()
+                        if not place.is_relative_to(resolved):
+                            raise ValueError("a file outside the folder")
+                        place.parent.mkdir(parents=True, exist_ok=True)
+                        place.write_bytes(text.encode("utf-8"))
+                    model_path = resolved / main
+                    relocked = refresh_lock(model_path.parent)
                 else:
                     model_path.write_text(
                         json.dumps(model, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+            except OSError:  # one name is both a file and a folder, or a name this computer does not take
+                return 422, rejected_payload("bad_request", "The files cannot be laid out as a folder.",
+                                             validator=self.validator_name, elapsed_ms=elapsed())
             except (ValueError, RecursionError):
                 return 422, rejected_payload(
                     "invalid_json", "The model cannot be written as JSON (NaN, Infinity or too deep).",
@@ -656,6 +828,9 @@ class ValidationService:
                 report, max_diagnostics=max_diagnostics, severity=severity, temp_dir=resolved,
                 extra_roots=(scratch, self.repo_root), elapsed_ms=elapsed(),
                 validator=self.validator_name, full=full)
+            if not pack_mode:
+                payload["nextStep"] += RELOCKED if relocked else ""
+                payload["nextStep"] += missing_note(report, files or {"model.json": json.dumps(model)}, main)
             return 200, (_as_pack_payload(payload) if pack_mode else payload)
         finally:
             with self._busy_lock:
@@ -666,11 +841,11 @@ class ValidationService:
     def validate_raw(self, raw: "bytes | str", *, max_diagnostics: int = DEFAULT_MAX_DIAGNOSTICS,
                      severity: str = "all", full: bool = False) -> "tuple[int, dict]":
         try:
-            model = parse_model_text(raw)
+            model, files, main = parse_body(raw)
         except Rejection as exc:
             return exc.http_status, rejected_payload(exc.code, exc.message,
                                                      validator=self.validator_name, **exc.extra)
-        return self.validate_model(model, max_diagnostics=max_diagnostics, severity=severity, full=full)
+        return self.validate_model(model, max_diagnostics=max_diagnostics, severity=severity, full=full, files=files, main=main)
 
     def _note_internal_error(self, exc: BaseException) -> None:
         # The class name only: a message could carry a path or a fragment of someone's model.
@@ -769,22 +944,31 @@ MCP_INSTRUCTIONS = (
 # idempotent hints are only meaningful for a tool that writes, so they are left out.
 _REMOTE_READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
 
+FILES_ARGUMENT = {
+    "type": "object",
+    "description": ("Only for a model split into several files: every other file that model.json points to by \"$ref\" (fragments, "
+                    "modules, packs), the files those point to, and npdev.lock if there is one. Key: the path from the model.json's folder, as in the $ref, for "
+                    "example \"fragments/orders.json\". Value: the file's content, as JSON or as a string."),
+    "additionalProperties": {"oneOf": [{"type": "object"}, {"type": "string"}]},
+}
+
 REMOTE_TOOL_SPECS: "list[dict]" = [
     {
         "name": "npdev_validate",
         "title": "Validate model",
         "description": (
-            "Validate an NPDev model.json. Pass the WHOLE model as `model`. Returns status "
+            "Validate an NPDev model.json. Pass the WHOLE model as `model`; when it points to other files, pass those in `files`. Returns status "
             "(passed / warning / failed), the errors first, and `nextStep`. Call it after every "
             "change; fix every error and call again until status is passed or warning. Warnings "
             "are optional. To check a reusable PACK instead, pass the whole pack.json as `model` "
             "(it has a top-level \"pack\" id): it gets the same checks the Manager gives a pack."),
-        "args": ("model", "maxDiagnostics", "severity"),
+        "args": ("model", "files", "maxDiagnostics", "severity"),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "model": {"description": "The whole model.json, as a JSON object (or a string holding the JSON).",
                           "oneOf": [{"type": "object"}, {"type": "string"}]},
+                "files": FILES_ARGUMENT,
                 "maxDiagnostics": {"type": "integer", "minimum": 1, "maximum": MAX_DIAGNOSTICS_CEILING,
                                    "description": f"At most this many diagnostics (default {MCP_DEFAULT_MAX_DIAGNOSTICS})."},
                 "severity": {"type": "string", "enum": ["all", "error"],
@@ -963,13 +1147,18 @@ def default_remote_handlers(service: "ValidationService") -> "dict[str, Callable
         raw = args.get("model")
         max_diag = clamp_max_diagnostics(args.get("maxDiagnostics"), MCP_DEFAULT_MAX_DIAGNOSTICS)
         severity = "error" if args.get("severity") == "error" else "all"
+        given = args.get("files")
+        if given is not None:
+            raw = {"model": raw, "files": given}
         if isinstance(raw, (dict, str)):
             try:
-                model = parse_model_text(raw) if isinstance(raw, str) else unwrap_envelope(raw)
+                if given is not None and not isinstance(given, dict):
+                    bundle_files(None, given)  # says what `files` must be
+                model, files, main = parse_body(raw)
             except Rejection as exc:
                 payload = rejected_payload(exc.code, exc.message, validator=service.validator_name, **exc.extra)
                 return _structured(_mcp_server._text_error(_compact(payload)))
-            code, payload = service.validate_model(model, max_diagnostics=max_diag, severity=severity)
+            code, payload = service.validate_model(model, max_diagnostics=max_diag, severity=severity, files=files, main=main)
         else:
             payload = rejected_payload("not_an_object", "`model` must be the whole model.json as an object.",
                                        validator=service.validator_name)

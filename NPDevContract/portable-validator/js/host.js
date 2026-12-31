@@ -39,9 +39,9 @@
     }
 
     function next() {
-      var answer = JSON.parse(settings.graph ? core.graph(start) : core.run(start));
+      var answer = JSON.parse(core[settings.ask || 'run'](start));
       if (answer.needs !== undefined) return { needs: outside(answer.needs) };
-      if (settings.graph) return { report: answer };
+      if (settings.ask) return { report: answer };
       return { report: restorePaths(answer.report) };
     }
 
@@ -96,7 +96,25 @@
 
   /** What points at what in one model: { graph: { nodes, edges, ... } }, or { problem: text } when it cannot be read. */
   function modelGraph(model) {
-    var answer = inMemory({ 'model.json': model }, 'model.json', { graph: true });
+    return filesGraph({ 'model.json': model });
+  }
+
+  /** The same for a model in several files. */
+  function filesGraph(files, model) {
+    return withoutPrefix(inMemory(files, model, { ask: 'graph' }));
+  }
+
+  /** The model with its fragments, modules and packs put in: { model: {...} }, or { problem: text }. */
+  function composeFiles(files, model) {
+    return withoutPrefix(inMemory(files, model, { ask: 'compose' }));
+  }
+
+  /** The npdev.lock that `npdev pack update` would write for these files: { lock: text }, or { problem: text }. */
+  function lockFiles(files, model) {
+    return withoutPrefix(inMemory(files, model, { ask: 'lock' }));
+  }
+
+  function withoutPrefix(answer) {
     if (answer.problem) answer.problem = answer.problem.split(PREFIX).join('');
     return answer;
   }
@@ -108,7 +126,7 @@
     var run = session(files.resolve(path), {
       packCache: files.resolve(settings.packCache || env.NPDEV_PACK_CACHE_ROOT || files.join(os.homedir(), '.npdev', 'packs')),
       packMirrors: mirrors.map(function (m) { return files.resolve(m); }),
-      graph: settings.graph
+      ask: settings.ask
     });
     return drive(run, settings.read || function (wanted) {
       try {
@@ -136,5 +154,5 @@
     return process.getBuiltinModule(name);
   }
 
-  return { session: session, modelGraph: modelGraph, validateModel: validateModel, validateFiles: validateFiles, validateFile: validateFile };
+  return { session: session, modelGraph: modelGraph, filesGraph: filesGraph, composeFiles: composeFiles, lockFiles: lockFiles, validateModel: validateModel, validateFiles: validateFiles, validateFile: validateFile };
 });

@@ -9,6 +9,7 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 - Added: the model validator for JavaScript (Node and browsers) and Python, generated from the Java one, with the same answers. It reads models split into files, packs and `npdev.lock`. Not published to npm or PyPI yet; see `NPDevContract/portable-validator/README.md`.
 - Added: a version of the validation service for Cloudflare's free plan: a page that validates in the visitor's browser, and a connector for chat AIs, with no computer to keep on. The connector has every MCP tool that does not build or run an app: guides, schemas, examples, known limits, fixes, the public pack catalog, validation and questions about one model. See `NPDevContract/portable-validator/README.md`.
 
+- Added: the validation service, its page and the online connector take a model split into several files: `model` plus `files`, or the whole folder on the page. Missing files are all named at once.
 - Added: the MCP tool `npdev_docs` explains NPDev to an AI: what it is, how it works, its commands and every DSL keyword, one section at a time.
 
 ### Changed

@@ -23,8 +23,10 @@ const { validateFile } = require(process.argv[2]);
     times.push(performance.now() - began);
     // One key order for both: the order of diagnostics counts, the order of keys inside one does not.
     if (one.graph !== undefined && isDeepStrictEqual(got, one.expected)) {
-      const graph = validateFile(one.model, { packCache: one.cache, packMirrors: [], graph: true }).graph ?? null;
+      const graph = validateFile(one.model, { packCache: one.cache, packMirrors: [], ask: 'graph' }).graph ?? null;
       if (!isDeepStrictEqual(graph, one.graph)) got = { crashed: 'the graph differs: ' + JSON.stringify(graph).slice(0, 1200) };
+      const composed = validateFile(one.model, { packCache: one.cache, packMirrors: [], ask: 'compose' }).model ?? null;
+      if (!isDeepStrictEqual(composed, one.composed)) got = { crashed: 'the composed model differs: ' + JSON.stringify(composed).slice(0, 1200) };
     }
     if (isDeepStrictEqual(got, one.expected)) same++;
     else different.push({ id: one.id, model: one.model, java: one.expected, other: got });

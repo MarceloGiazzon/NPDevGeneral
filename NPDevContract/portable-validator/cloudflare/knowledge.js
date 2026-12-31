@@ -3,6 +3,8 @@
 // collected (knowledge.json). Models arrive in the call, not as a path; what a model says goes back only to the caller.
 'use strict';
 
+const service = require('./service.js');
+
 const CAPS_DISCLAIMER = 'Status reflects the gaps ledger as of the last knowledge build. DONE/LIFTED = fixed or now '
   + 'supported; OPEN/PARTIAL = still gapped; BOUNDARY = accepted constraint.';
 const LETTER = '\\p{L}\\p{N}_';
@@ -33,10 +35,39 @@ function modelOf(given) {
   return model;
 }
 
-function graphOf(validator, model) {
-  const { graph, problem } = validator.modelGraph(model);
-  if (!graph) throw new Refusal(`the model cannot be read: ${problem} Call npdev_validate and fix the errors first.`);
+/** The model of a call with every file it came in: { files, main }. */
+function filesOf(given) {
+  if (given.files === undefined || given.files === null) return { files: { 'model.json': JSON.stringify(modelOf(given.model)) }, main: 'model.json' };
+  const several = service.bundle(given.model === undefined || given.model === null ? undefined : JSON.stringify(modelOf(given.model)), given.files);
+  if (several.problem) throw new Refusal(several.problem);
+  return several;
+}
+
+function unreadable(problem, { files, main }) {
+  return new Refusal(`the model cannot be read: ${problem} Call npdev_validate and fix the errors first.`
+    + service.missingNote([problem], files, main));
+}
+
+function graphOf(validator, several) {
+  const { graph, problem } = asked(validator, 'filesGraph', several);
+  if (!graph) throw unreadable(problem, several);
   return graph;
+}
+
+/** `question` about the files, once more with an npdev.lock that fits when that was the problem. */
+function asked(validator, question, { files, main }) {
+  const answer = validator[question](files, main);
+  const locked = answer.problem ? service.withLock(validator, files, main, answer.problem) : null;
+  return locked ? validator[question](locked, main) : answer;
+}
+
+/** One model to look at: as it was sent, or with its other files put in when they came too. */
+function wholeModel(validator, given) {
+  if (given.files === undefined || given.files === null) return modelOf(given.model);
+  const several = filesOf(given), { model, problem } = asked(validator, 'composeFiles', several);
+  if (!model) throw unreadable(problem, several);
+  const { modules, packs, ...whole } = model; // their content is in the model now
+  return whole;
 }
 
 // ---------------------------------------------------------------- guides (doc_library.answer)
@@ -288,8 +319,8 @@ function inspectBonds(model) {
   return { bondCount: bonds.length, bonds, migrationRisks };
 }
 
-function appContext(known, given) { // tool_app_context
-  const answer = { app: inspectApp(modelOf(given.model)), note: known.appContextNote };
+function appContext(known, given, validator) { // tool_app_context
+  const answer = { app: inspectApp(wholeModel(validator, given)), note: known.appContextNote };
   if (given.schema_name) {
     answer.constrainedSchema = JSON.parse(getConstrainedSchema(known, given));
     answer.constrainedSchemaName = given.schema_name;
@@ -349,7 +380,7 @@ function authorTier(validator, given) { // tool_author_tier; here one `model` an
     throw new Refusal("proposal is required (an object describing the candidate concept/element -- at least 'name', plus any of "
       + "javaHook/implementation/metadata.untrustedExtensionEntrypoint if it declares an untrusted-extension escape hatch)");
   }
-  const model = given.model === undefined ? null : modelOf(given.model);
+  const model = given.model === undefined && !given.files ? null : filesOf(given);
   const untrusted = proposal.javaHook != null || proposal.implementation != null || !!proposal.metadata?.untrustedExtensionEntrypoint;
   const add = (tier, applies, reason, more) => { trail.push({ tier, applies, reason, ...more }); return applies; };
   const terms = tokenize(intent), candidates = model ? candidatesFor(graphOf(validator, model), terms, limitOf(given.limit, 5, 20)) : [];
@@ -399,8 +430,9 @@ function authorTier(validator, given) { // tool_author_tier; here one `model` an
 function specializes(validator, model, proposal, base) {
   if (!proposal.name) return [false, 'proposal.name is required to probe specialization'];
   const { javaHook, implementation, metadata, ...concept } = proposal;
-  const probe = { ...model, concepts: [...(model.concepts ?? []), { fields: [], ...concept, specializes: base }] };
-  const report = validator.validateModel(probe), said = report.diagnostics.map((d) => d.message ?? '');
+  const { files, main } = model, own = JSON.parse(files[main]);
+  const probe = { ...own, concepts: [...(own.concepts ?? []), { fields: [], ...concept, specializes: base }] };
+  const { report } = service.check(validator, { ...files, [main]: JSON.stringify(probe) }, main), said = report.diagnostics.map((d) => d.message ?? '');
   const refused = said.filter((m) => /^(BASE_NOT_FOUND|ILLEGAL_OVERRIDE|CONFLICT_DUPLICATE_MEMBER):/.test(m) && m.includes(proposal.name));
   if (refused.length) return [false, refused.join('; ')];
   if (!report.summary.errors) return [true, `specializing '${proposal.name}' from '${base}' resolves cleanly.`];
@@ -421,15 +453,15 @@ const TOOLS = {
   npdev_check_support: (known, given) => checkSupport(known, given),
   npdev_pack_search: (known, given) => packSearch(known, given),
   npdev_pack_card: (known, given) => packCard(known, given),
-  npdev_inspect_app: (known, given) => inspectApp(modelOf(given.model)),
-  npdev_inspect_bonds: (known, given) => inspectBonds(modelOf(given.model)),
-  npdev_app_context: (known, given) => appContext(known, given),
-  npdev_graph_explain: (known, given, validator) => graphExplain(graphOf(validator, modelOf(given.model)), given),
-  npdev_graph_reuse: (known, given, validator) => graphReuse(graphOf(validator, modelOf(given.model)), given),
+  npdev_inspect_app: (known, given, validator) => inspectApp(wholeModel(validator, given)),
+  npdev_inspect_bonds: (known, given, validator) => inspectBonds(wholeModel(validator, given)),
+  npdev_app_context: (known, given, validator) => appContext(known, given, validator),
+  npdev_graph_explain: (known, given, validator) => graphExplain(graphOf(validator, filesOf(given)), given),
+  npdev_graph_reuse: (known, given, validator) => graphReuse(graphOf(validator, filesOf(given)), given),
   npdev_author_tier: (known, given, validator) => authorTier(validator, given),
 };
 /** These run the validator, so they cost as much as a validation. */
-const HEAVY = ['npdev_validate', 'npdev_graph_explain', 'npdev_graph_reuse', 'npdev_author_tier'];
+const HEAVY = ['npdev_validate', 'npdev_inspect_app', 'npdev_inspect_bonds', 'npdev_app_context', 'npdev_graph_explain', 'npdev_graph_reuse', 'npdev_author_tier'];
 
 /** { text, isError }, or null for a name that is not here. */
 function call(name, given, validator, known) {

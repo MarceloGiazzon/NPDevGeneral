@@ -34,10 +34,12 @@
 <body data-npdev-status="idle">
 <main>
   <h1>NPDev model validator</h1>
-  <p class="lead">Paste a <code>model.json</code>, drop a file, or open this page with the model in the address. Nothing leaves your computer.</p>
+  <p class="lead">Paste a <code>model.json</code>, or choose it below. A model split into several files: choose or drop its whole folder. Nothing leaves your computer.</p>
   <label for="model" class="lead">model.json</label>
   <textarea id="model" spellcheck="false" placeholder='{ "namespace": "my.app", ... }'></textarea>
-  <div class="row"><button id="go" type="button">Validate</button><span id="hint" class="lead"></span></div>
+  <div class="row"><button id="go" type="button">Validate</button>
+    <button id="pickFiles" type="button">Choose files</button><button id="pickFolder" type="button">Choose the model's folder</button>
+    <input id="files" type="file" accept=".json" multiple hidden><input id="folder" type="file" webkitdirectory hidden><span id="hint" class="lead"></span></div>
 
   <div id="status" role="status" aria-live="polite" data-s="idle">Waiting for a model</div>
   <p id="next"></p>
@@ -50,7 +52,8 @@
     <ol>
       <li><b>Navigate</b> to <code>/#model=&lt;URL-encoded model JSON&gt;</code> (or <code>#model64=&lt;base64url&gt;</code>). The page validates by itself; the hash never reaches the server.</li>
       <li>Or open <code>/?modelUrl=&lt;https link to a raw model.json&gt;</code>: the browser fetches it and validates.</li>
-      <li>Or type/paste the JSON into the box and press <b>Validate</b>; or drop a <code>.json</code> file on it.</li>
+      <li>Or type/paste the JSON into the box and press <b>Validate</b>; or drop a <code>.json</code> file, or the model's folder, on it.</li>
+      <li>A model split into several files is one JSON: <code>{"model": {...}, "files": {"fragments/orders.json": {...}}}</code>. It works in the box, in the address and in <code>/api/validate</code>.</li>
       <li>Read the result from: the console line starting with <code>NPDEV_VALIDATION_RESULT</code>; the <code>&lt;pre id="npdev-result"&gt;</code> text; <code>&lt;script id="npdev-result-json"&gt;</code>; the tab title; <code>document.body.dataset.npdevStatus</code>; or <code>window.npdevLastResult</code>.</li>
       <li>From JavaScript on this origin: <code>fetch('/api/validate', {method:'POST', body: JSON.stringify(model)})</code>. Fix the errors and repeat until <code>status</code> is <code>passed</code> or <code>warning</code>.</li>
     </ol>
@@ -159,12 +162,44 @@
   box.addEventListener("dragleave", function () { box.classList.remove("drag"); });
   box.addEventListener("drop", function (e) {
     e.preventDefault(); box.classList.remove("drag");
-    var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (!file) { return; }
-    var reader = new FileReader();
-    reader.onload = function () { box.value = String(reader.result); validate(box.value); };
-    reader.readAsText(file);
+    var items = Array.prototype.map.call(e.dataTransfer.items || [], function (i) { return i.webkitGetAsEntry && i.webkitGetAsEntry(); }).filter(Boolean);
+    var plain = Array.prototype.slice.call(e.dataTransfer.files || []);
+    (items.length ? Promise.all(items.map(insideEntry)).then(flat) : Promise.resolve(plain.map(function (f) { return { path: f.name, file: f }; }))).then(open);
   });
+  ["files", "folder"].forEach(function (id) {
+    $(id === "files" ? "pickFiles" : "pickFolder").addEventListener("click", function () { $(id).value = ""; $(id).click(); });
+    $(id).addEventListener("change", function () {
+      open(Array.prototype.map.call($(id).files, function (f) { return { path: f.webkitRelativePath || f.name, file: f }; }));
+    });
+  });
+
+  function flat(lists) { return Array.prototype.concat.apply([], lists); }
+
+  // A dropped file, or everything inside a dropped folder.
+  function insideEntry(entry) {
+    var path = entry.fullPath.replace(/^\//, "");
+    if (entry.isFile) { return new Promise(function (ok, no) { entry.file(function (f) { ok([{ path: path, file: f }]); }, no); }); }
+    var reader = entry.createReader(), all = [];
+    return new Promise(function (ok, no) {
+      (function more() { // a reader gives at most 100 at a time
+        reader.readEntries(function (some) { if (some.length) { all = all.concat(some); more(); } else { ok(all); } }, no);
+      })();
+    }).then(function (entries) { return Promise.all(entries.map(insideEntry)).then(flat); });
+  }
+
+  // One file goes into the box as it is; several become { "files": { path: content } }, and the model.json among them is the model.
+  function open(list) {
+    list = list.filter(function (one) { return /(\.json|(^|\/)npdev\.lock)$/i.test(one.path); });
+    if (!list.length) { $("hint").textContent = "No .json file there."; return; }
+    $("hint").textContent = list.length > 1 ? list.length + " files" : list[0].path;
+    Promise.all(list.map(function (one) { return one.file.text(); })).then(function (texts) {
+      if (texts.length === 1) { box.value = texts[0]; return validate(texts[0]); }
+      var files = {};
+      list.forEach(function (one, i) { files[one.path] = texts[i]; }); // as they are: npdev.lock counts every byte of a pack
+      box.value = JSON.stringify({ files: files }, null, 2);
+      return validate(box.value);
+    });
+  }
 
   var start = fromAddress();
   if (start) {

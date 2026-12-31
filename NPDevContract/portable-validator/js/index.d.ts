@@ -51,6 +51,12 @@ export interface Session {
 export function validateModel(model: string | object): Report;
 /** What points at what in one model (the generator's npdev/semantic-graph.json), or why it cannot be read. */
 export function modelGraph(model: string | object): { graph: ModelGraph; problem?: undefined } | { problem: string; graph?: undefined };
+/** The same for a model in several files, by relative path. `model` names the main file (default model.json). */
+export function filesGraph(files: Record<string, string | object>, model?: string): ReturnType<typeof modelGraph>;
+/** The model with its fragments, modules and packs put in, or why it cannot be read. */
+export function composeFiles(files: Record<string, string | object>, model?: string): { model: object; problem?: undefined } | { problem: string; model?: undefined };
+/** The npdev.lock that `npdev pack update` would write for a model whose packs are all among the files. */
+export function lockFiles(files: Record<string, string | object>, model?: string): { lock: string; problem?: undefined } | { problem: string; lock?: undefined };
 /** Validates files that are only in memory, by relative path. `model` names the main file (default model.json). */
 export function validateFiles(files: Record<string, string | object>, model?: string): Report;
 /** Node only: validates a model on disk, with its fragments and packs. */
@@ -63,6 +69,9 @@ declare const validator: {
   validateFiles: typeof validateFiles;
   validateFile: typeof validateFile;
   modelGraph: typeof modelGraph;
+  filesGraph: typeof filesGraph;
+  composeFiles: typeof composeFiles;
+  lockFiles: typeof lockFiles;
   session: typeof session;
 };
 export default validator;

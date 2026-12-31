@@ -19,6 +19,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from build import FROM_SERVER, FROM_SERVICE, REPO, folder, npdev_cli, server, service
@@ -28,10 +29,44 @@ ASK = """
 const [validator, service] = [require('./npdev-validator.js'), require('./service.js')], fs = require('fs');
 const cases = JSON.parse(fs.readFileSync(0, 'utf8'));
 console.log(JSON.stringify(cases.map(([text, options]) => {
-  let report = null; try { const m = JSON.parse(text); report = validator.validateModel(m.model && Object.keys(m).length === 1 ? JSON.stringify(m.model) : text); } catch {}
-  return [report, service.validate(validator, text, options)];
+  let report = null, relocked = false;
+  try {
+    const m = JSON.parse(text), several = typeof m.files === 'object' && service.bundle(m.model, m.files);
+    if (several) ({ report, relocked } = service.check(validator, several.files, several.main));
+    else report = service.check(validator, { 'model.json': m.model && Object.keys(m).length === 1 ? JSON.stringify(m.model) : text }, 'model.json').report;
+  } catch {}
+  return [report && { ...report, relocked }, service.validate(validator, text, options)];
 })));
 """
+
+
+def in_several_files() -> list:
+    """(model, the other files) of every sample that is split."""
+    out = []
+    for path in SAMPLES:
+        files = {str(one.relative_to(path.parent)).replace("\\", "/"): one.read_text(encoding="utf-8")
+                 for one in sorted([*path.parent.rglob("*.json"), *path.parent.glob("npdev.lock")]) if one != path}
+        model = path.read_text(encoding="utf-8")
+        if service.missing_files({"model.json": model}, "model.json"):
+            out.append((json.loads(model), {name: json.loads(text) for name, text in files.items()}))
+    return out
+
+
+def split_cases() -> list:
+    out = []
+    for model, files in in_several_files():
+        named = service.missing_files({"model.json": json.dumps(model)}, "model.json")
+        fewer = {name: content for name, content in files.items() if name != named[-1]}
+        inside = {"Shop/" + name: content for name, content in {**files, "model.json": model}.items()}
+        broken = {**files, named[0]: '{"concepts": [}'}
+        typed = json.loads(json.dumps(files).replace('"string"', '"no-such-type"'))
+        out += [{"model": model, "files": files}, {"model": json.dumps(model), "files": {".\\" + n: json.dumps(c) for n, c in files.items()}},
+                {"files": inside}, {"model": model, "files": {n: c for n, c in files.items() if n != "npdev.lock"}}, {"model": model, "files": fewer}, {"model": model, "files": {}}, {"model": model, "files": broken},
+                {"model": model, "files": typed}]
+    whole = {"namespace": "x", "dslVersion": "3.0.0", "version": "1.0", "concepts": []}
+    out += [{"files": files} for files in ({}, {"a.json": {}}, {"a/model.json": whole, "b/model.json": whole}, {"model.json": "{"}, {"model.json": "[]"})]
+    out += [{"model": whole, "files": {name: {}}} for name in ("../a.json", "a/../../b.json", "C:/a.json", "a./b.json", "a\n.json", "", "x/../a.json")]
+    return [(json.dumps(one), {}) for one in [*out, {"model": whole, "files": {"a.json": 5}}, {"files": 5}]]
 
 
 def cases() -> list:
@@ -54,12 +89,12 @@ def answers(asked: list) -> list:
     return json.loads(run.stdout)
 
 
-def compare() -> int:
-    asked, wrong = cases(), 0
-    for (text, options), (report, answer) in zip(asked, answers(asked)):
+def compare(asked: list, answered: list) -> int:
+    wrong = 0
+    for (text, options), (report, answer) in zip(asked, answered):
         if answer["status"] == "rejected":
             try:
-                service.parse_model_text(text)
+                service.parse_body(text)
                 expected = {"status": "accepted"}
             except service.Rejection as refusal:
                 expected = service.rejected_payload(refusal.code, refusal.message, **refusal.extra)
@@ -68,18 +103,31 @@ def compare() -> int:
         else:
             expected = service.build_service_response(report, max_diagnostics=options.get("maxDiagnostics", 50),
                                                       severity=options.get("severity", "all"))
+            model, files, main = service.parse_body(text)
+            expected["nextStep"] += service.RELOCKED if report["relocked"] else ""
+            expected["nextStep"] += service.missing_note(report, files or {"model.json": json.dumps(model)}, main)
             same = {**answer, "service": 0} == {**expected, "service": 0}
         if not same:
             wrong += 1
             print("DIFFERENT:", text[:80].replace("\n", " "), "\n  here  ", json.dumps(answer)[:300], "\n  python", json.dumps(expected)[:300])
+    # Every split sample is valid when all its files arrive, however they are named; compare() alone would accept two equal errors.
+    split = list(zip(asked, answered))[len(cases()):][:8 * len(in_several_files())]
+    for at, (_, (_, answer)) in enumerate(split):
+        if at % 8 < 4 and answer["status"] not in ("passed", "warning"):  # the first four of each eight send every file, the fourth without npdev.lock
+            wrong += 1
+            print("WRONG: a whole model in several files is refused:", split[at][0][0][:80], json.dumps(answer)[:500])
     print(f"{len(asked) - wrong} of {len(asked)} answers equal to validation_service.py")
     return wrong
 
 
 CALL = """
-const validator = require('./npdev-validator.js'), knowledge = require('./knowledge.js'), fs = require('fs');
+const validator = require('./npdev-validator.js'), knowledge = require('./knowledge.js'), service = require('./service.js'), fs = require('fs');
 const known = JSON.parse(fs.readFileSync('knowledge.txt', 'utf8'));
-const DO = { graph: ([m]) => validator.modelGraph(m), validate: ([m]) => validator.validateModel(m), names: () => knowledge.names };
+const withLock = (question, files) => {
+  const texts = service.bundle(undefined, files).files, first = validator[question](texts, 'model.json');
+  return first.problem ? validator[question](service.withLock(validator, texts, 'model.json', first.problem) ?? texts, 'model.json') : first;
+};
+const DO = { graph: ([m]) => validator.modelGraph(m), filesGraph: ([f]) => withLock('filesGraph', f), compose: ([f]) => withLock('composeFiles', f), validate: ([m]) => validator.validateModel(m), names: () => knowledge.names };
 console.log(JSON.stringify(JSON.parse(fs.readFileSync(0, 'utf8')).map(([name, given]) =>
   DO[name] ? DO[name](given) : knowledge.call(name, given, validator, known))));
 """
@@ -184,6 +232,22 @@ def compare_knowledge() -> int:
                     if at < 6 or not more:
                         pairs.append(("npdev_author_tier", {"model": model, **given}, on_this_computer(
                             "npdev_author_tier", {"graph_path": str(graph), "app_model_path": str(small), **given})))
+        for at, (model, files) in enumerate(in_several_files()):  # against the computer's answer about the same model made into one file
+            texts = {"model.json": model, **files}
+            composed, found = here([("compose", [texts]), ("filesGraph", [texts])])
+            one, graph = room / f"composed-{at}.json", room / f"composed-graph-{at}.json"
+            whole = {key: value for key, value in composed["model"].items() if key not in ("modules", "packs")}  # their content is in it
+            one.write_text(json.dumps(whole), encoding="utf-8")
+            graph.write_text(json.dumps(found["graph"]), encoding="utf-8")
+            for name, command in (("npdev_inspect_app", npdev_cli.inspect_app), ("npdev_inspect_bonds", npdev_cli.inspect_bonds)):
+                pairs.append((name, {"model": model, "files": files}, {"text": printed(command, one), "isError": False}))
+            for node in found["graph"]["nodes"][::len(found["graph"]["nodes"]) // 4 + 1]:
+                pairs.append(("npdev_graph_explain", {"model": model, "files": files, **node},
+                              on_this_computer("npdev_graph_explain", {"graph_path": str(graph), **node})))
+            intent = {"intent": "a customer order"}
+            pairs.append(("npdev_graph_reuse", {"model": model, "files": files, **intent},
+                          on_this_computer("npdev_graph_reuse", {"graph_path": str(graph), **intent})))
+            pairs.append(("npdev_graph_reuse", {"model": model, **intent}, {"text": "a file is missing", "isError": True}))
         for proposal in ({"name": "A"}, {"name": "A", "implementation": {}}):
             given = {"intent": "a thing", "proposal": proposal}
             pairs.append(("npdev_author_tier", given, on_this_computer("npdev_author_tier", given)))
@@ -261,6 +325,7 @@ def live(base: str) -> int:
     model = next(model for model in (json.loads(path.read_text(encoding="utf-8")) for path in SAMPLES)
                  if model.get("concepts") and "graph" in here([("graph", [json.dumps(model)])])[0])
     name = model["concepts"][0]["name"]
+    split_model, split_files = max(in_several_files(), key=lambda one: len(one[1]))
     calls = [("npdev_docs", {}), ("npdev_docs", {"topic": "concepts/2"}), ("npdev_docs", {"query": "who can see which rows"}),
              ("npdev_core_context", {}), ("npdev_core_context", {"variant": "full"}), ("npdev_list_schemas", {}),
              ("npdev_get_schema", {"schema_name": "model"}), ("npdev_get_constrained_schema", {"schema_name": "custom-panel"}),
@@ -270,6 +335,9 @@ def live(base: str) -> int:
              ("npdev_app_context", {"model": model}), ("npdev_graph_explain", {"model": model, "name": name, "kind": "concept"}),
              ("npdev_graph_reuse", {"model": model, "intent": name}), ("npdev_pack_card", {"id": "zzqx"}),
              ("npdev_author_tier", {"model": model, "intent": "a loyalty card", "proposal": {"name": "LoyaltyCard"}})]
+    split = {"model": split_model, "files": split_files}
+    calls += [("npdev_inspect_app", split), ("npdev_app_context", split), ("npdev_graph_reuse", {**split, "intent": "a customer order"}),
+              ("npdev_author_tier", {**split, "intent": "a loyalty card", "proposal": {"name": "LoyaltyCard"}})]
     for (tool, given), expected in zip(calls, here(calls)):
         status, answer, ms = rpc("tools/call", {"name": tool, "arguments": given})
         got = answer.get("result", {})
@@ -290,6 +358,11 @@ def live(base: str) -> int:
         times.append(str(ms))
         expect(f"npdev_validate {number} of {len(asked)}: {expected['status']}, {len(text) // 1024} KB, {ms} ms",
                {**got, "service": 0} == {**expected, "service": 0}, (status, answer))
+    for files, right in ((split_files, ("passed", "warning")), ({}, ("failed",))):
+        status, answer, ms = rpc("tools/call", {"name": "npdev_validate", "arguments": {"model": split_model, "files": files}})
+        got = answer.get("result", {}).get("structuredContent", {})
+        expect(f"a model in {len(split_files) + 1} files, {len(files) + 1} sent: {got.get('status')}, {ms} ms",
+               got.get("status") in right and bool(files) != ("did not arrive" in got["nextStep"]), (status, answer))
     status, text, ms = ask(base + "/api/validate", '{"a": 1,\n  "b": }')
     expect("broken JSON says where", status == 422 and json.loads(text).get("line") == 2, (status, text))
     print(f"validation times in ms, network included: {' '.join(times)}")
@@ -300,7 +373,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", help="address of a running copy, for example https://npdev-validator.<account>.workers.dev")
     options = parser.parse_args()
-    wrong = compare() + compare_knowledge() + (live(options.url) if options.url else 0)
+    asked = cases() + split_cases()
+    with ThreadPoolExecutor(3) as pool:  # each part is a Node process of its own
+        parts = [pool.submit(answers, asked[at::3]) for at in range(3)]
+        wrong = compare_knowledge()
+        answered = [None] * len(asked)
+        for at, part in enumerate(parts):
+            answered[at::3] = part.result()
+    wrong += compare(asked, answered) + (live(options.url) if options.url else 0)
     print("PASS" if not wrong else f"FAIL: {wrong} wrong")
     return 1 if wrong else 0
 

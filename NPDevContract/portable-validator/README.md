@@ -58,8 +58,9 @@ It installs `mini-racer`, a small JavaScript engine; Node is not needed. The com
 - **The page** is a static file. The validator runs in the visitor's browser, so the model is never sent.
 - **`/mcp`** is for a chat AI's custom connector, with every tool of `NPDevMcp/server.py` that needs no computer: the guides and keywords
   (`npdev_docs`), the authoring rules, schemas, examples, fixes, known limits, the public pack catalog, validation, and questions about one
-  model (`npdev_inspect_*`, `npdev_graph_*`, `npdev_app_context`, `npdev_author_tier`). A model is passed as `model`, not as a path; and
-  `POST /api/validate` takes a model. These validate on Cloudflare, in one Durable Object that stays in memory. Nothing is stored
+  model (`npdev_inspect_*`, `npdev_graph_*`, `npdev_app_context`, `npdev_author_tier`). A model is passed as `model`, not as a path, and
+  the files it points to (fragments, modules, packs, and `npdev.lock`) in `files`: `{"fragments/orders.json": <content>}`. `POST /api/validate` takes a
+  model, or `{"model": ..., "files": {...}}`. These validate on Cloudflare, in one Durable Object that stays in memory. Nothing is stored
   or logged, there is no token, and each address gets 30 validations and 240 other calls a minute.
 
 ```
@@ -71,8 +72,10 @@ python NPDevContract/portable-validator/cloudflare/check.py --url <the address i
 `build.py` collects what the tools serve from this repository, and the pack catalog from the public pack repository: run it and deploy
 again to bring the copy up to date. `knowledge.js` answers from that, and `check.py` compares its answers with the Python ones.
 
-It takes one file per call: a model split into files, or a pack, is refused. The lint warnings (`LINT_*`) of the service on a computer are
-not in it, and neither is anything that generates, builds, runs or compares two versions of an app. The first validation of a fresh copy
+A file that did not arrive is named in `nextStep`, all of them at once. `npdev.lock` holds the digest of each pack's exact bytes, which a chat AI
+never sends back unchanged: a lock that does not fit is worked out again from the packs that arrived, and `nextStep` says so. A pack named
+by `from` is not fetched. Together the files may have 2 MB. A pack alone is refused: send it in
+`files` with a model that imports it. The lint warnings (`LINT_*`) of the service on a computer are not in it, and neither is anything that generates, builds, runs or compares two versions of an app. The first validation of a fresh copy
 costs about half a second of processor time, far above the 10 ms the free plan gives a plain Worker; measured there on 2026-12-31, a
 Durable Object is allowed it. Error 1102 would mean that this changed; the page keeps working even then.
 

@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.npdev.dsl.v1.ast.ModelAst;
 import com.npdev.dsl.v1.cli.ModelValidatorMain;
 import com.npdev.dsl.v1.parser.JsonModelParser;
+import com.npdev.dsl.v1.parser.ModelSourceResolver;
 import com.npdev.dsl.v1.resolution.ModelResolver;
 import com.npdev.dsl.v1.xref.ReferenceIndex;
 import com.npdev.dsl.v1.xref.SemanticGraphJson;
@@ -29,8 +30,8 @@ import java.util.stream.Stream;
 
 /**
  * Asks the real Java validator about every parity model and writes one JSON line per answer:
- * {@code {"id", "model": path, "cache": path or null, "expected": report, "graph": what points at what}}; the graph is null for a
- * model that cannot be read, and is not asked about the damaged copies.
+ * {@code {"id", "model": path, "cache": path or null, "expected": report, "graph": what points at what, "composed": the
+ * model with its other files put in}}; the last two are null for a model that cannot be read, and are not asked about the damaged copies.
  *
  * <p>Arguments: output file, work folder, broken copies per model, then the sources -- a folder of recorded models
  * (one subfolder with a {@code model.txt} for each) or a folder searched for {@code model.json}.
@@ -124,6 +125,7 @@ public final class ExpectedAnswers {
         line.set("expected", ModelValidatorMain.validate(model));
         if (withGraph) {
             line.set("graph", graph(model));
+            line.set("composed", composed(model));
         }
         return JSON.writeValueAsString(line);
     }
@@ -132,6 +134,14 @@ public final class ExpectedAnswers {
         try {
             ModelAst model = new ModelResolver().resolve(new JsonModelParser().parse(path)).modelAst();
             return SemanticGraphJson.toJson(model.getNamespace() == null ? "" : model.getNamespace(), ReferenceIndex.build(model));
+        } catch (Exception unreadable) {
+            return JsonNodeFactory.instance.nullNode();
+        }
+    }
+
+    private static JsonNode composed(Path path) {
+        try {
+            return new ModelSourceResolver().resolve(path).resolvedRoot();
         } catch (Exception unreadable) {
             return JsonNodeFactory.instance.nullNode();
         }

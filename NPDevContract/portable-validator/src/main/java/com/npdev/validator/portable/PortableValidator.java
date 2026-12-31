@@ -4,7 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.npdev.dsl.v1.ast.ModelAst;
 import com.npdev.dsl.v1.cli.ModelValidatorMain;
+import com.npdev.dsl.v1.pack.NetworkPolicy;
+import com.npdev.dsl.v1.pack.PackLockFile;
 import com.npdev.dsl.v1.parser.JsonModelParser;
+import com.npdev.dsl.v1.parser.ModelSourceResolver;
 import com.npdev.dsl.v1.resolution.ModelResolver;
 import com.npdev.dsl.v1.xref.ReferenceIndex;
 import com.npdev.dsl.v1.xref.SemanticGraphJson;
@@ -85,6 +88,37 @@ public final class PortableValidator {
             ModelAst model = new ModelResolver().resolve(new JsonModelParser().parse(Path.of(modelPath))).modelAst();
             String name = model.getNamespace() == null ? "" : model.getNamespace();
             answer.set("graph", SemanticGraphJson.toJson(name, ReferenceIndex.build(model)));
+        } catch (HostFiles.Needed needed) {
+            answer.put("needs", needed.path);
+        } catch (Exception unreadable) {
+            answer.put("problem", String.valueOf(unreadable.getMessage()));
+        }
+        return answer.toString();
+    }
+
+    /** The npdev.lock that `npdev pack update` would write for local packs: {@code {"needs": path}}, {@code {"lock": text}} or {@code {"problem": text}}. */
+    @JSExport
+    public static String lock(String modelPath) {
+        VirtualFileSystemProvider.setInstance(FILES);
+        ObjectNode answer = new ObjectMapper().createObjectNode();
+        try {
+            answer.put("lock", PackLockFile.of(new ModelSourceResolver().resolvePackGraphForCli(Path.of(modelPath), NetworkPolicy.DENIED)
+                    .lockEntries()).text());
+        } catch (HostFiles.Needed needed) {
+            answer.put("needs", needed.path);
+        } catch (Exception unreadable) {
+            answer.put("problem", String.valueOf(unreadable.getMessage()));
+        }
+        return answer.toString();
+    }
+
+    /** The model with its fragments, modules and packs put in: {@code {"needs": path}}, {@code {"model": {...}}} or {@code {"problem": text}}. */
+    @JSExport
+    public static String compose(String modelPath) {
+        VirtualFileSystemProvider.setInstance(FILES);
+        ObjectNode answer = new ObjectMapper().createObjectNode();
+        try {
+            answer.set("model", new ModelSourceResolver().resolve(Path.of(modelPath)).resolvedRoot());
         } catch (HostFiles.Needed needed) {
             answer.put("needs", needed.path);
         } catch (Exception unreadable) {

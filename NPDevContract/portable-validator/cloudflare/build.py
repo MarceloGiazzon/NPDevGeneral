@@ -33,7 +33,7 @@ PUBLIC_PACKS = "https://raw.githubusercontent.com/MarceloGiazzon/NPR/main/catalo
 INSTRUCTIONS = (
     "NPDev turns a JSON model into a running business application. To explain NPDev or answer questions about it: npdev_docs. "
     "To write a model.json: read npdev_core_context once, look for a ready pack (npdev_pack_search) and a similar example "
-    "(npdev_search_examples), and after every change call npdev_validate with the whole model. For an error you do not "
+    "(npdev_search_examples), and after every change call npdev_validate with the whole model. A model split into several files: pass model.json as `model` and the other files in `files`. For an error you do not "
     "understand: npdev_search_fix. Fix errors, ignore warnings unless asked. Stop when status is passed or warning. Generating "
     "and running the app happens on the person's computer (npdev_docs topic getting-started)."
 )
@@ -45,6 +45,7 @@ FROM_SERVER = ("npdev_docs", "npdev_search_examples", "npdev_pack_search", "npde
                "npdev_graph_reuse", "npdev_author_tier")
 MODEL = {"description": "The whole model.json, as a JSON object (or a string holding the JSON).",
          "oneOf": [{"type": "object"}, {"type": "string"}]}
+FILES = service.FILES_ARGUMENT
 PATHS = {"model_path", "graph_path", "app_model_path"}  # on a computer; here the model itself comes in the call
 DESCRIPTIONS = {
     "npdev_graph_explain": "Why does this element of the model exist? What references it and what it references.",
@@ -81,7 +82,7 @@ def tools() -> list[dict]:
         properties = {key: value for key, value in given.items() if key not in PATHS | {"refresh"}}
         required = [key for key in tool["inputSchema"].get("required", []) if key not in PATHS]
         if PATHS & set(given):
-            properties = {"model": MODEL, **properties}
+            properties = {"model": MODEL, "files": FILES, **properties}
             required = required if name == "npdev_author_tier" else ["model", *required]
         listed[name] = {**tool, "description": DESCRIPTIONS.get(name, tool["description"]),
                         "inputSchema": {"type": "object", "properties": properties, **({"required": required} if required else {})}}

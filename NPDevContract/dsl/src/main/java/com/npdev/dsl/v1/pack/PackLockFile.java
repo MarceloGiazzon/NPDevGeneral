@@ -111,6 +111,11 @@ public final class PackLockFile {
     }
 
     public void write(Path rootDirectory) throws IOException {
+        Files.writeString(rootDirectory.resolve(FILE_NAME), text() + System.lineSeparator());
+    }
+
+    /** The JSON of the file, for a caller that has no folder to write it to. */
+    public String text() throws IOException {
         ObjectNode root = JsonNodeFactory.instance.objectNode();
         root.put("schemaVersion", SCHEMA_VERSION);
         ObjectNode packsNode = root.putObject("packs");
@@ -128,8 +133,7 @@ public final class PackLockFile {
                 entryNode.put("from", locked.from());
             }
         }
-        Files.writeString(rootDirectory.resolve(FILE_NAME),
-                MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root) + System.lineSeparator());
+        return MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root);
     }
 
     public static String sha256(Path file) throws IOException {

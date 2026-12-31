@@ -13,6 +13,7 @@ from tempfile/Path at run time.
 from __future__ import annotations
 
 import copy
+import hashlib
 import http.client
 import json
 import os
@@ -592,6 +593,74 @@ def _call(msg_id, name, arguments=None):
     return {"jsonrpc": "2.0", "id": msg_id, "method": "tools/call", "params": {"name": name, "arguments": arguments or {}}}
 
 
+class SeveralFilesTest(unittest.TestCase):
+    MODEL = {"namespace": "a.b", "dslVersion": "3.0.0", "version": "1.0", "concepts": [{"$ref": "fragments/thing.json"}]}
+    THING = {"concepts": [{"name": "Thing", "fields": [{"name": "code", "type": "string"}]}]}
+
+    def ask(self, body, validator=None):
+        fake = validator or FakeValidator()
+        service = vs.ValidationService(validate_fn=fake)
+        return (*service.validate_raw(json.dumps(body)), fake)
+
+    def test_every_file_is_laid_out_beside_the_model(self):
+        seen = {}
+
+        def validator(path):
+            seen.update({str(one.relative_to(path.parent)).replace(os.sep, "/"): json.loads(one.read_text(encoding="utf-8"))
+                         for one in path.parent.rglob("*.json")})
+            return 0, _report([]), ""
+
+        code, payload, _ = self.ask({"model": self.MODEL, "files": {"./fragments/thing.json": json.dumps(self.THING)}}, validator)
+        self.assertEqual((200, "passed"), (code, payload["status"]))
+        self.assertEqual({"model.json": self.MODEL, "fragments/thing.json": self.THING}, seen)
+
+    def test_a_chosen_folder_keeps_its_own_name(self):
+        _, payload, fake = self.ask({"files": {"Shop/model.json": self.MODEL, "Shop/fragments/thing.json": self.THING}})
+        self.assertEqual("passed", payload["status"])
+        self.assertEqual("Shop", fake.calls[0]["path"].parent.name)
+
+    def test_no_name_leaves_the_folder(self):
+        for name in ("../x.json", "a/../../x.json", "..\\x.json", "C" + ":/x.json", ".. /x.json", "a:b.json", ""):
+            code, payload, fake = self.ask({"model": self.MODEL, "files": {name: {}}})
+            self.assertEqual((422, "bad_request", []), (code, payload["code"], fake.calls), name)
+        # An absolute name is taken as relative to the model's folder.
+        _, _, fake = self.ask({"model": self.MODEL, "files": {"/x.json": {}}})
+        self.assertEqual(1, len(fake.calls))
+
+    def test_one_name_for_a_file_and_a_folder_is_refused(self):
+        code, payload, _ = self.ask({"model": self.MODEL, "files": {"a.json": {}, "a.json/b.json": {}}})
+        self.assertEqual((422, "bad_request"), (code, payload["code"]))
+
+    def test_every_missing_file_is_named_at_once(self):
+        model = {**self.MODEL, "packs": [{"$ref": "packs/p/pack.json"}]}
+        fake = FakeValidator([_diag("error", "x", message="Referenced model fragment not found: fragments/thing.json")], exit_code=2)
+        _, payload, _ = self.ask({"model": model, "files": {"packs/p/pack.json": {"concepts": [{"$ref": "c.json"}]}}}, fake)
+        self.assertIn("2 files that did not arrive: fragments/thing.json, packs/p/c.json.", payload["nextStep"])
+        _, payload, _ = self.ask(self.MODEL, fake)
+        self.assertIn("1 file that did not arrive: fragments/thing.json.", payload["nextStep"])
+
+    def test_a_pack_needed_by_a_pack_is_named_unless_the_model_imports_it(self):
+        files = {"model.json": json.dumps({"packs": [{"$ref": "a.json"}, {"$ref": "b.json"}]}), "b.json": json.dumps({"pack": "b"}),
+                 "a.json": json.dumps({"pack": "a", "packs": [{"pack": "b"}, {"pack": "c"}, {"pack": "d", "from": "npr:d@1"}]})}
+        self.assertEqual(["packs/c/pack.json"], vs.missing_files(files, "model.json"))
+        self.assertEqual(["Shop/packs/c/pack.json"], vs.missing_files({f"Shop/{k}": v for k, v in files.items()}, "Shop/model.json"))
+
+    def test_the_lock_follows_the_packs_that_arrived(self):
+        pack, seen = {"pack": "b", "version": "1.0.0"}, {}
+        lock = {"packs": {"b": {"resolvedVersion": "1.0.0", "digest": "sha256:0", "sourcePath": "packs/b/pack.json"},
+                          "out": {"digest": "sha256:0", "sourcePath": "../../x"}}}
+
+        def validator(path):
+            seen["lock"] = json.loads((path.parent / "npdev.lock").read_text(encoding="utf-8"))
+            return 0, _report([]), ""
+
+        text = json.dumps(pack, indent=3) + "\n"
+        _, payload, _ = self.ask({"model": self.MODEL, "files": {"packs/b/pack.json": text, "npdev.lock": lock}}, validator)
+        self.assertEqual("sha256:" + hashlib.sha256(text.encode()).hexdigest(), seen["lock"]["packs"]["b"]["digest"])
+        self.assertEqual("sha256:0", seen["lock"]["packs"]["out"]["digest"])
+        self.assertIn("npdev pack update", payload["nextStep"])
+
+
 class McpTransportTest(unittest.TestCase):
     def test_initialize_negotiates_the_four_versions_and_falls_back_to_the_newest(self):
         self.assertEqual(("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"), vs.MCP_SUPPORTED_VERSIONS)
@@ -639,6 +708,8 @@ class McpTransportTest(unittest.TestCase):
             for prop in tool["inputSchema"].get("properties", {}):
                 if tool["name"] == "npdev_search_fix" and prop == "path":
                     continue  # the diagnostic's own JSON location, documented as such -- not a file
+                if tool["name"] == "npdev_validate" and prop == "files":
+                    continue  # the CONTENT of the model's other files, by relative name -- nothing is read from this computer
                 self.assertNotRegex(prop, r"(?i)(path|file|dir|config|output|baseline|previous|repo)", tool["name"])
             self.assertEqual(sorted(tool["inputSchema"].get("properties", {})),
                              sorted(vs.REMOTE_TOOL_INDEX[tool["name"]]["args"]))
