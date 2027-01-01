@@ -63,25 +63,47 @@ class DeleteRuleTest(unittest.TestCase):
 
 
 class OwnerWriteTest(unittest.TestCase):
-    def _lead(self, write):
-        return {"concepts": [{"name": "Lead", "fields": [_field("ownerId", defaultExpression="$user.id")],
-                              "access": {"read": REP, "write": write}}]}
+    OWN = REP + " || $user.roles.contains(role('salesRep')) && ownerId == $user.id"
 
-    def test_write_rule_without_blank_owner_is_an_error(self):
-        model = self._lead(REP + " || $user.roles.contains(role('salesRep')) && ownerId == $user.id")
-        found = pack_lint.lint_model(model)
+    def _lead(self, write, *fields, **concept):
+        return {"concepts": [{"name": "Lead", "fields": list(fields) or [_field("ownerId")],
+                              "access": {"read": REP, "write": write}, **concept}]}
+
+    def test_an_owner_that_nothing_fills_is_a_warning(self):
+        found = pack_lint.lint_model(self._lead(self.OWN))
         self.assertEqual(["LINT_OWNER_WRITE_NO_BLANK"], [d["code"] for d in found])
-        self.assertEqual("error", found[0]["severity"])
+        self.assertEqual("warning", found[0]["severity"])
         self.assertEqual("/concepts/Lead/access/write", found[0]["path"])
-        self.assertIn("ownerId == null", found[0]["suggestedFix"])
+        self.assertIn("ownerId defaultExpression $user.id", found[0]["suggestedFix"])
+
+    def test_a_default_that_is_the_caller_or_the_parents_is_clean(self):
+        for default in ("$user.id", "$user.actorId", "coalesce($user.id, 'x')", "parentField('dealId', 'ownerId')"):
+            self.assertEqual([], _codes(self._lead(self.OWN, _field("ownerId", defaultExpression=default))), default)
+
+    def test_a_default_that_is_somebody_else_still_warns(self):
+        for extra in ({"default": "system"}, {"defaultExpression": "'system'"}, {"defaultExpression": "$user.tenantId"},
+                      {"default": "system", "defaultExpression": "$user.id"}, {"defaultExpression": 5}):
+            self.assertEqual(["LINT_OWNER_WRITE_NO_BLANK"], _codes(self._lead(self.OWN, _field("ownerId", **extra))), extra)
 
     def test_write_rule_admitting_a_blank_owner_is_clean(self):
         write = REP + " || role('r') && ownerId == $user.id || role('r') && ownerId == null"
         self.assertEqual([], _codes(self._lead(write)))
 
+    def test_an_assignee_beside_an_owner_a_create_can_leave_blank_is_clean(self):
+        write = "role('courier') && courierId == $user.id || role('customer') && customerId == $user.id"
+        customer = _field("customerId", defaultExpression="$user.id")
+        self.assertEqual([], _codes(self._lead(write, _field("courierId"), customer)))
+        self.assertEqual([], _codes(self._lead(write + " || role('customer') && customerId == null",
+                                               _field("courierId"), _field("customerId"))))
+
     def test_one_diagnostic_per_owner_field(self):
         write = "role('a') && ownerId == $user.id || role('b') && ownerId == $user.id || role('c') && agentId == $user.id"
         self.assertEqual(2, _codes(self._lead(write)).count("LINT_OWNER_WRITE_NO_BLANK"))
+
+    def test_an_inherited_owner_is_not_guessed_at(self):
+        self.assertEqual([], _codes(self._lead(self.OWN, _field("title"), specializes="base::Lead")))
+        self.assertEqual(["LINT_OWNER_WRITE_NO_BLANK"],
+                         _codes(self._lead(self.OWN, _field("ownerId"), specializes="base::Lead")))
 
 
 class ChildTest(unittest.TestCase):
@@ -243,15 +265,15 @@ class ServiceIntegrationTest(unittest.TestCase):
         with _Served(_service(FakeValidator([]))) as srv:
             status, _, body = srv.post_model(model)
         self.assertEqual(200, status)
-        self.assertEqual("failed", body["status"])
-        self.assertEqual(1, body["summary"]["errors"])
+        self.assertEqual("warning", body["status"])
+        self.assertEqual((0, 1), (body["summary"]["errors"], body["summary"]["warnings"]))
         self.assertEqual("LINT_OWNER_WRITE_NO_BLANK", body["diagnostics"][0]["code"])
 
     def test_service_lints_the_files_sent_with_the_model(self):
         model = {**_model(), "concepts": [{"$ref": "lead.json"}]}
         body = {"model": model, "files": {"lead.json": OwnFilesTest.LEAD}}
         status, report = vs.ValidationService(validate_fn=FakeValidator([])).validate_raw(json.dumps(body))
-        self.assertEqual((200, "failed"), (status, report["status"]))
+        self.assertEqual((200, "warning"), (status, report["status"]))
         self.assertEqual(["LINT_OWNER_WRITE_NO_BLANK"], [d["code"] for d in report["diagnostics"]])
 
     def test_clean_model_is_untouched(self):

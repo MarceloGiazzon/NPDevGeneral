@@ -11,6 +11,7 @@
   var OWNER_WRITE = new RegExp('&&' + SPACE + '(' + WORD + '+)' + SPACE + '==' + SPACE + '\\$user\\.id', 'gu');
   var ROW_RESTRICTED = new RegExp(RESTRICTION + SPACE + '(\\$user\\.id|false|true)', 'u');
   var ROW_FILTER = new RegExp(RESTRICTION, 'u');
+  var FILLS_OWNER = ['$user.id', '$user.actorId', 'parentField(']; // a default that is the caller, or what the parent names
   var IDENT = new RegExp('[A-Za-z_]' + WORD + '*', 'gu');
   // Python's re.I also takes the dotted capital I and the dotless i for an i.
   var PROMISE = /separate|[i\u0130\u0131]solated|segregat|[i\u0130\u0131]mmutable|append-only|cannot be (ed[i\u0130\u0131]ted|deleted)/iu;
@@ -145,17 +146,33 @@
     return typeof value === 'string' ? value : '';
   }
 
+  // Every create path puts a field's own default in before the row check (a literal `default` wins over the expression).
+  function filledByDefault(field) {
+    var expression = field.defaultExpression;
+    return (field.default === undefined || field.default === null) && typeof expression === 'string'
+      && FILLS_OWNER.some(function (one) { return expression.indexOf(one) >= 0; });
+  }
+
+  // One own-record field that a create may leave blank is enough: the others then name somebody who is set later (a courier,
+  // a merchant), and "== null" for them would open every unassigned row to that role.
   function ownerWrite(concept, out) {
     var write = access(concept, 'write');
-    var fields = new Set(Array.from(write.matchAll(OWNER_WRITE), function (found) { return found[1]; }));
-    Array.from(fields).sort(byCodePoint).forEach(function (field) {
-      if (new RegExp('(?<!' + WORD + ')' + field + SPACE + '==' + SPACE + 'null', 'u').test(write)) return;
-      out.push(diag('error', 'LINT_OWNER_WRITE_NO_BLANK', '/concepts/' + concept.name + '/access/write',
-        concept.name + ".access.write requires '" + field + " == $user.id' but has no '" + field + " == null' alternative. "
-        + 'Only the REST create fills field defaults before the row check: a flow, a screen\'s save and an import are '
-        + 'checked as sent, so there a create that leaves ' + field + ' blank is refused even when ' + field + ' has '
-        + 'defaultExpression $user.id.',
-        "Add \"|| $user.roles.contains(role('<role>')) && " + field + ' == null" to the write rule (see the leave pack).'));
+    var declared = new Map(fieldsOf(concept).map(function (field) { return [field.name, field]; }));
+    var owners = Array.from(new Set(Array.from(write.matchAll(OWNER_WRITE), function (found) { return found[1]; })));
+    var wayIn = owners.some(function (owner) {
+      return filledByDefault(declared.get(owner) || {})
+        || new RegExp('(?<!' + WORD + ')' + owner + SPACE + '==' + SPACE + 'null', 'u').test(write);
+    });
+    if (wayIn) return;
+    owners.sort(byCodePoint).forEach(function (field) {
+      if (!declared.has(field) && has(concept, 'specializes')) return; // an inherited field: its default cannot be read here
+      out.push(diag('warning', 'LINT_OWNER_WRITE_NO_BLANK', '/concepts/' + concept.name + '/access/write',
+        concept.name + ".access.write requires '" + field + " == $user.id', and nothing lets a create leave " + field
+        + ' blank: ' + field + ' has no defaultExpression $user.id and the rule has no \'' + field
+        + " == null', so such a create is refused.",
+        'If that role creates its own records, give ' + field + ' defaultExpression $user.id. If somebody else sets ' + field
+        + " afterwards, nothing is wrong. Adding '" + field + " == null' also lets the role change rows that have no "
+        + field + '.'));
     });
   }
 

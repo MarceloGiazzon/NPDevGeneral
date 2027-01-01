@@ -253,13 +253,17 @@
     return lines;
   }
 
-  /** One line as one diagnostic (_pack_diagnostic). */
+  /** One line as one diagnostic (_pack_diagnostic): the last part is the hint only when it says what to do. */
   function diagnostic(line) {
-    function cut(text) { var at = text.indexOf(' - '); return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at + 3)]; }
-    var where = cut(line), said = cut(where[1]);
-    var item = { severity: 'error', code: 'pack_check', layer: 'pack', path: where[0].replace(/^pack\.json/, '').trim() || '/',
-      message: said[0].trim() || where[0] };
-    if (said[1].trim()) item.hint = said[1].trim();
+    var at = line.indexOf(' - '), where = at < 0 ? line : line.slice(0, at), message = at < 0 ? '' : line.slice(at + 3), hint = '';
+    var last = message.lastIndexOf(' - ');
+    if (last > 0 && /^(add|remove|write|flatten|start|compare) /.test(message.slice(last + 3))) {
+      hint = message.slice(last + 3);
+      message = message.slice(0, last);
+    }
+    var item = { severity: 'error', code: 'pack_check', layer: 'pack', path: where.replace(/^pack\.json/, '').trim() || '/',
+      message: message.trim() || where };
+    if (hint.trim()) item.hint = hint.trim();
     return item;
   }
 

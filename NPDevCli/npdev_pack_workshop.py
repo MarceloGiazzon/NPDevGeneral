@@ -367,6 +367,17 @@ def _publish_gate_notes(path: Path) -> list[str]:
     return notes
 
 
+def _owner_write_notes(doc: dict) -> list[str]:
+    """LINT_OWNER_WRITE_NO_BLANK as the validation service gives it (NPDevMcp/pack_lint.py), so the two cannot differ."""
+    folder = str(Path(__file__).resolve().parents[1] / "NPDevMcp")
+    if folder not in sys.path:
+        sys.path.append(folder)
+    import pack_lint
+
+    return [f"{d['path'].split('/')[2]}.access.write - {d['message']} - {d['suggestedFix']}"
+            for d in pack_lint.lint_model(doc) if d["code"] == "LINT_OWNER_WRITE_NO_BLANK"]
+
+
 def lint_pack(path: Path) -> tuple[list[str], list[str]]:
     """Static checks for mistakes the schema validator cannot see (from the authoring guide's validate_pack.py).
     Returns (errors, warnings), each line written as where - what - how to fix."""
@@ -375,7 +386,7 @@ def lint_pack(path: Path) -> tuple[list[str], list[str]]:
     if not isinstance(doc, dict):
         return ["pack.json - it must be one JSON object - start from `npdev pack new`"], []
     errors: list[str] = []
-    warnings: list[str] = _publish_gate_notes(path)
+    warnings: list[str] = _publish_gate_notes(path) + _owner_write_notes(doc)
     first_at: dict[str, int] = {}
     count: dict[str, int] = {}
     for i, ch in enumerate(raw):
@@ -409,17 +420,6 @@ def lint_pack(path: Path) -> tuple[list[str], list[str]]:
                     warnings.append(f"{c['name']}.access.delete - {guard} is not consulted when {ref.get('target')} is deleted "
                                     f"(onDelete {on_delete}: the database {'deletes' if on_delete == 'cascade' else 'rewrites'} the "
                                     f"{c['name']} rows) - guard {ref.get('target')} with access.delete, or use onDelete restrict")
-        for fld in sorted(set(re.findall(r"&&\s*(\w+)\s*==\s*\$user\.id", write))):
-            # a field whose own default IS the caller (`defaultExpression: $user.id`) is filled before the row check: a blank create
-            # is accepted. Measured on the real runtime 2026-12-03 (helpdesk Ticket.requesterId: a requester who leaves it blank gets
-            # 201 and their own id), so this is not an error; a field with no such default stays one.
-            declared = next((f for f in c.get("fields", []) if isinstance(f, dict) and f.get("name") == fld), None)
-            if declared and str(declared.get("defaultExpression") or "").strip() == "$user.id":
-                continue
-            if not re.search(rf"\b{fld}\s*==\s*null", write):
-                errors.append(f"{c['name']}.access.write - it requires '{fld} == $user.id' but has no '{fld} == null' alternative: "
-                              f"the row check runs BEFORE defaults, so a create that leaves {fld} blank is refused - add "
-                              f"\"|| role('x') && {fld} == null\"")
         if re.search(r"&&\s*\w+\s*==\s*(\$user\.id|false|true)", read):
             for child in concepts.values():
                 for f in child.get("fields", []):

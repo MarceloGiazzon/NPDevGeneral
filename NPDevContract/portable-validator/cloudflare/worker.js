@@ -13,7 +13,7 @@ const MAX_BYTES = 3 * 1024 * 1024;
 // A chat AI's calls all come from its company's addresses, so reading is generous; a validation costs far more than a search.
 const PER_MINUTE = { heavy: 30, light: 240 };
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, MCP-Protocol-Version, Mcp-Session-Id' };
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, MCP-Protocol-Version, Mcp-Session-Id, Mcp-Method, Mcp-Name' };
 const HTTP_CODES = { invalid_json: 422, not_an_object: 422, bad_request: 422, too_large: 413, rate_limited: 429, not_found: 404, method_not_allowed: 405 };
 
 function json(status, value, headers) {
@@ -55,6 +55,12 @@ export class Validator extends DurableObject {
     }
     let message;
     try { message = JSON.parse(body); } catch { return json(200, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
+    // The MCP specification: 400 for a version header that is not supported. initialize negotiates in its body.
+    const version = request.headers.get('MCP-Protocol-Version');
+    if (version && message?.method !== 'initialize' && !facts.protocolVersions.includes(version)) {
+      return json(400, { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32000,
+        message: `Bad Request: Unsupported protocol version: ${version.slice(0, 40)} (supported versions: ${facts.protocolVersions.join(', ')})` } });
+    }
     if (message?.method === 'tools/call' && this.tooMany(request, knowledge.HEAVY.includes(message.params?.name) ? 'heavy' : 'light')) {
       return json(429, { jsonrpc: '2.0', id: message.id ?? null, error: { code: -32000, message: 'Rate limit exceeded' } }, { 'Retry-After': '60' });
     }

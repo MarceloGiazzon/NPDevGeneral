@@ -138,7 +138,7 @@ public final class ValidationDiagnostic {
     }
 
     /** The same diagnostic with another message. */
-    ValidationDiagnostic withMessage(String newMessage) {
+    public ValidationDiagnostic withMessage(String newMessage) {
         return new ValidationDiagnostic(layer, severity, code, newMessage, sourceModule, path, concept, field, section,
                 ruleName, suggestedFix, helpKey, boundaryId);
     }

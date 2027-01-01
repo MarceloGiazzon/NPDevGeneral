@@ -141,12 +141,15 @@ Some specifics worth knowing before you pick one:
 ## Access rules that bite
 
 Found in the first packs written by a browser AI (2026-11-12); `NPDevMcp/pack_lint.py` reports them on every
-`npdev_validate` answer about a model (not about a `pack.json` sent alone), so a pack author hears about them before a human reviewer does.
+`npdev_validate` answer about a model and about a `pack.json` sent alone, so a pack author hears about them before a
+human reviewer does.
 
-- **An own-record write rule must admit a blank owner.** A flow, a screen's save and an import are checked as sent,
-  before field defaults, so `write: ... role('x') && ownerId == $user.id` refuses a create that leaves `ownerId` blank,
-  even with `defaultExpression: "$user.id"` (the generated REST create fills it first). Add `|| role('x') && ownerId == null` (the `leave` pack does).
-  Lint code `LINT_OWNER_WRITE_NO_BLANK` (error).
+- **Give an owner field its default.** Every create (REST, a flow, a screen's save, an import, an aggregate commit)
+  puts a field's own default in before the row check, so `write: ... role('x') && ownerId == $user.id` accepts a blank
+  `ownerId` that has `defaultExpression: "$user.id"`; a value the caller sends is checked as sent. Without the default
+  that create is refused. An assignee someone else sets later (`courierUserId`) needs no default; `|| role('x') && ownerId == null`
+  also lets the role change rows that have no owner. Lint code `LINT_OWNER_WRITE_NO_BLANK` (warning), given when no
+  own-record field of the rule has such a default (or a `parentField` one) or an `== null` term.
 - **A child is never more readable than its parent.** A rule sees only its own concept's fields, so copy the
   restricting field (`confidential`, an owner login) onto versions, attachments, lines and comments.
   A child that only roles which read every parent row can read is fine.

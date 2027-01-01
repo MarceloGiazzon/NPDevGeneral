@@ -275,8 +275,8 @@ def damaged(base: str, needing: "tuple[str, dict] | None") -> list:
     case("non-English, many", "more texts are not English",
          lambda pack: pack["concepts"][0].update(fields=[{"name": f"f{i}", "type": "string", "ui": {"label": f"Endereço {i} " + "ã" * 70}}
                                                          for i in range(7)]))
-    # " - " inside the text cuts the message, in Python too.
-    case("non-English with a dash", "Loja", {"description": "Loja - são - fim 𝔘𝔫𝔦"})
+    # " - " inside the quoted text must not cut the message (the refusal holds the whole text).
+    case("non-English with a dash", '"Loja - são - fim', {"description": "Loja - são - fim 𝔘𝔫𝔦"})
     case("signs are not letters", None, {"description": "Price × 2 € — done…"})
 
     case("every static problem at once, in this order", "cannot grant its own concept",

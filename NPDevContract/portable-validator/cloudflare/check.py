@@ -398,9 +398,10 @@ def check_lint() -> int:
     return subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("check_lint.py"))]).returncode
 
 
-def ask(url: str, body: "str | None" = None, method: "str | None" = None) -> "tuple[int, str, int]":
+def ask(url: str, body: "str | None" = None, method: "str | None" = None,
+        headers: "dict | None" = None) -> "tuple[int, str, int]":
     request = urllib.request.Request(url, data=None if body is None else body.encode("utf-8"), method=method,
-                                     headers={"Content-Type": "application/json", "User-Agent": "npdev-check"})
+                                     headers={"Content-Type": "application/json", "User-Agent": "npdev-check", **(headers or {})})
     started = time.monotonic()
     try:
         with urllib.request.urlopen(request, timeout=60) as answer:
@@ -438,6 +439,13 @@ def live(base: str) -> int:
     expect("initialize", answer.get("result", {}).get("protocolVersion") == "2025-06-18", answer)
     status, answer, _ = rpc("notifications/initialized", number=None)
     expect("a notification gets 202", status == 202, (status, answer))
+    for version, right in (("2025-06-18", 200), ("2026-07-28", 400)):
+        status, text, _ = ask(base + "/mcp", '{"jsonrpc":"2.0","method":"tools/list","id":1}', headers={"MCP-Protocol-Version": version})
+        expect(f"protocol header {version}: {right}", status == right and ('"tools"' in text if right == 200 else "-32000" in text),
+               (status, text[:200]))
+    status, text, _ = ask(base + "/mcp", '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2026-07-28"}}',
+                          headers={"MCP-Protocol-Version": "2026-07-28"})
+    expect("initialize with a newer header still negotiates", status == 200 and '"protocolVersion"' in text, (status, text[:200]))
     status, answer, _ = rpc("tools/list")
     listed = {tool["name"] for tool in answer.get("result", {}).get("tools", [])}
     expect(f"{len(listed)} tools", listed == {*FROM_SERVER, *FROM_SERVICE, *CHANGE_TOOLS}, answer)
@@ -509,6 +517,27 @@ def live(base: str) -> int:
     return wrong
 
 
+def check_pack_findings() -> int:
+    """A pack.json checked alone gets the lint findings that a model gets, as validation_service.py gives them."""
+    good = json.loads((REPO / "NPDevContract" / "packs" / "contacts" / "pack.json").read_text(encoding="utf-8"))
+    flawed = json.loads(json.dumps(good))
+    flawed["concepts"][0]["access"] = {"read": "true", "write": "$user.roles.contains('Writer') && ownerId == $user.id"}
+    packs = [good, flawed]
+    wrong = 0
+    for pack, (_, answer) in zip(packs, answers([(json.dumps(pack), {}) for pack in packs])):
+        expected = [(d["code"], d["path"], d["message"]) for d in pack_lint.lint_model(pack)]
+        got = [(d["code"], d["path"], d["message"]) for d in answer["diagnostics"] if d.get("layer") == "lint"]
+        fine = answer.get("kind") == "pack" and answer["status"] in (("failed",) if expected else ("passed", "warning"))
+        if got != expected or not fine:
+            wrong += 1
+            print("WRONG: a pack checked alone:", answer.get("status"), json.dumps(got)[:300], "\n  python", json.dumps(expected)[:300])
+    if not pack_lint.lint_model(flawed):
+        wrong += 1
+        print("WRONG: the flawed pack has no lint finding in Python, so this check proves nothing")
+    print("ok    lint findings about a pack.json checked alone" if not wrong else f"{wrong} wrong about a pack.json checked alone")
+    return wrong
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", help="address of a running copy, for example https://npdev-validator.<account>.workers.dev")
@@ -521,7 +550,8 @@ def main() -> int:
         answered = [None] * len(asked)
         for at, part in enumerate(parts):
             answered[at::3] = part.result()
-    wrong += compare(asked, answered) + check_github() + sum(one.result() for one in others) + (live(options.url) if options.url else 0)
+    wrong += (compare(asked, answered) + check_github() + check_pack_findings() + sum(one.result() for one in others)
+              + (live(options.url) if options.url else 0))
     print("PASS" if not wrong else f"FAIL: {wrong} wrong")
     return 1 if wrong else 0
 

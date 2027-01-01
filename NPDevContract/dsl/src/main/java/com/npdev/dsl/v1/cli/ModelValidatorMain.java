@@ -137,7 +137,7 @@ public final class ModelValidatorMain {
             diagnostics.addAll(parser.getAuthoringNotes());
             diagnostics.addAll(extraChecks.apply(ast));
         }
-        return buildReport(modelPath.toString(), denoiseOneOfCascade(diagnostics));
+        return buildReport(modelPath.toString(), denoiseOneOfCascade(parser.namingSourceFiles(diagnostics)));
     }
 
     static ModelAst parseCollectingDiagnostics(

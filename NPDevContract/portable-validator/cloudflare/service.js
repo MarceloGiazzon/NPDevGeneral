@@ -6,7 +6,7 @@
   else root.NPDevService = factory(root.NPDevLint, root.NPDevPack);
 })(typeof globalThis === 'object' ? globalThis : this, function (lint, packs) {
   'use strict';
-  var CONTRACT = 'npdev-validation-service.v1', VERSION = '1.4.0', MAX_CHARACTERS = 2 * 1024 * 1024, MAX_FILES = 512;
+  var CONTRACT = 'npdev-validation-service.v1', VERSION = '1.5.0', MAX_CHARACTERS = 2 * 1024 * 1024, MAX_FILES = 512;
   var FIELDS = ['severity', 'code', 'path', 'message', 'suggestedFix', 'hint', 'layer', 'concept', 'section', 'helpKey',
     'boundaryId', 'location', 'why'];
 
@@ -180,7 +180,7 @@
     // The text goes in as it was written, so a key written twice is still seen.
     var files = several ? several.files : { 'model.json': text === undefined ? model : text }, main = several ? several.main : 'model.json';
     var packed = typeof model.pack === 'string', checked, report;
-    if (packed) report = packReport(validator, files, main, text === undefined ? model : text);
+    if (packed) report = packReport(validator, files, main, model, text);
     else {
       checked = check(validator, files, main);
       // The access-rule and promise mistakes the validator cannot see; about the model and its own files, never packs or
@@ -207,16 +207,19 @@
     return packed ? packs.asPack(answer) : answer;
   }
 
-  /** The report about a pack.json: pack.js's checks, else the validator's report on the probe application (stage_pack). */
-  function packReport(validator, files, main, pack) {
+  /**
+   * The report about a pack.json: pack.js's checks, else the validator's report on the probe application (stage_pack) with
+   * the lint findings about the pack itself, never about the packs it needs. `text` is the pack as it was written.
+   */
+  function packReport(validator, files, main, model, text) {
     var others = {};
     Object.keys(files).forEach(function (path) { if (path !== main) others[path] = files[path]; });
-    var staged = packs.stage(pack, others);
+    var staged = packs.stage(text === undefined ? model : text, others);
     if (!staged.files) return { status: 'failed', summary: { errors: staged.diagnostics.length, warnings: 0 }, diagnostics: staged.diagnostics };
     // Packs that came from GitHub (github.js), with their lock, go along; service.check works the lock out again.
     Object.keys(others).forEach(function (path) { if (FROM_GITHUB.test(path) || /^\.npdev-packs\//.test(path)) staged.files[path] = others[path]; });
     if (others['npdev.lock'] && Object.keys(others).some(function (path) { return FROM_GITHUB.test(path); })) staged.files['npdev.lock'] = others['npdev.lock'];
-    return check(validator, staged.files, staged.main).report;
+    return lint.mergeIntoReport(check(validator, staged.files, staged.main).report, lint.lintModel(model, text));
   }
 
   // Every engine words a JSON error its own way; the validator's own reader says the same everywhere, with line and column.

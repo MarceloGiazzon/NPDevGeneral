@@ -499,6 +499,24 @@ class PackValidationTest(unittest.TestCase):
         pack.update(changes)
         return pack
 
+    def test_a_pack_checked_alone_gets_the_lint_findings_a_model_gets(self):
+        pack = self._pack()
+        pack["concepts"][0]["access"]["write"] = "$user.roles.contains('Writer') && authorAccount == $user.id"
+        with _Served(_service(FakeValidator())) as srv:
+            bad = srv.post_model(pack)[2]
+            good = srv.post_model(self._pack())[2]
+        self.assertEqual(("warning", "pack", ["LINT_OWNER_WRITE_NO_BLANK"]),
+                         (bad["status"], bad["kind"], [d["code"] for d in bad["diagnostics"]]))
+        self.assertEqual("/concepts/Rating/access/write", bad["diagnostics"][0]["path"])
+        self.assertEqual(("passed", []), (good["status"], good["diagnostics"]))
+
+    def test_a_dash_inside_the_quoted_text_does_not_cut_the_message(self):
+        with _Served(_service(FakeValidator())) as srv:
+            body = srv.post_model(self._pack(description="Anotações - só da pessoa"))[2]
+        said = body["diagnostics"][0]
+        self.assertIn('"Anotações - só da pessoa" is not English', said["message"])
+        self.assertEqual("write it in English", said["hint"])
+
     def test_a_good_pack_is_checked_through_a_probe_application_that_imports_it(self):
         seen = {}
 
@@ -682,6 +700,20 @@ class SeveralFilesTest(unittest.TestCase):
 
 
 class McpTransportTest(unittest.TestCase):
+    def test_an_unsupported_protocol_header_is_400_and_initialize_still_negotiates(self):
+        listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        with _Served(_mcp_service()) as srv:
+            for version in vs.MCP_SUPPORTED_VERSIONS:
+                status, _, reply = srv.rpc(TOKEN, listing, {"MCP-Protocol-Version": version})
+                self.assertEqual((200, True), (status, "result" in reply), version)
+            for message in (listing, {"jsonrpc": "2.0", "method": "notifications/initialized"}):
+                status, _, reply = srv.rpc(TOKEN, message, {"MCP-Protocol-Version": "2026-07-28"})
+                self.assertEqual((400, -32000), (status, reply["error"]["code"]))
+            status, _, reply = srv.rpc(TOKEN, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                              "params": {"protocolVersion": "2026-07-28"}},
+                                       {"MCP-Protocol-Version": "2026-07-28"})
+            self.assertEqual((200, vs.MCP_LATEST_VERSION), (status, reply["result"]["protocolVersion"]))
+
     def test_initialize_negotiates_the_four_versions_and_falls_back_to_the_newest(self):
         self.assertEqual(("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"), vs.MCP_SUPPORTED_VERSIONS)
         self.assertEqual("2025-11-25", vs.MCP_LATEST_VERSION)

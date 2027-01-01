@@ -1468,6 +1468,35 @@
         "NPDevRuntimeHost/runtimehost-core/src/main/java/com/finalexec/npdev/service/AggregateRuntime.java",
         "NPDevGenerator/generator/src/main/java/com/npdev/generator/emitters/UntrustedExtensionManifest.java"
       ]
+    },
+    {
+      "id": "owner-write-lint-three-doors",
+      "citedBy": "2026-12-31, LINT_OWNER_WRITE_NO_BLANK narrowed in pack_lint.py and lint.js while the pack workshop kept the old error",
+      "description": "The own-record write lint answers the same on the validation service, the online service and `npdev pack`. The workshop asks pack_lint.py by code; a copy of its own there would not name the code. check_lint.py compares the two languages.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "LINT_OWNER_WRITE_NO_BLANK"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevMcp/pack_lint.py",
+        "NPDevContract/portable-validator/cloudflare/lint.js",
+        "NPDevCli/npdev_pack_workshop.py"
+      ]
+    },
+    {
+      "id": "owner-write-lint-workshop-calls-pack-lint",
+      "citedBy": "2026-12-31, see owner-write-lint-three-doors",
+      "description": "The pack workshop calls pack_lint.lint_model instead of keeping its own copy of the rule.",
+      "kind": "field-in-all-files",
+      "trackedFields": [
+        "lint_model"
+      ],
+      "caseSensitive": true,
+      "files": [
+        "NPDevMcp/pack_lint.py",
+        "NPDevCli/npdev_pack_workshop.py"
+      ]
     }
   ]
 }

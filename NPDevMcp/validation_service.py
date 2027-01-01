@@ -82,8 +82,6 @@ RATE_PER_MINUTE = 30
 RATE_PER_HOUR = 300
 # Same pair as server.py's (a test keeps them equal). The methods this service answers (initialize, ping,
 # tools/list, tools/call) differ in 2025-11-25 from 2025-06-18 only by optional additions it ignores.
-# Known gap, older than this change: the MCP-Protocol-Version request header is not checked (the spec
-# wants a 400 for an unsupported value).
 MCP_LATEST_VERSION = "2025-11-25"
 MCP_SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 # Origins a browser-side MCP client may come from. A request with NO Origin header (a server-to-server
@@ -671,10 +669,20 @@ def is_pack(body: Any) -> bool:
     return isinstance(body, dict) and isinstance(body.get("pack"), str)
 
 
+# How the last part of a relay line begins when it says what to do.
+_HINT_STARTS = ("add ", "remove ", "write ", "flatten ", "start ", "compare ")
+
+
 def _pack_diagnostic(line: str) -> dict:
-    """`pack.json <where> - <what is wrong> - <how to fix>` (the relay's line) as one diagnostic."""
-    where, _, rest = line.partition(" - ")
-    message, _, hint = rest.partition(" - ")
+    """`pack.json <where> - <what is wrong> - <how to fix>` (the relay's line) as one diagnostic.
+
+    What is wrong may quote the author's own text, and that text may hold " - " too: only the last part, and only when
+    it says what to do, is the hint. Everything else stays in the message."""
+    where, _, message = line.partition(" - ")
+    said, _, last = message.rpartition(" - ")
+    hint = ""
+    if said and last.startswith(_HINT_STARTS):
+        message, hint = said, last
     path = where.removeprefix("pack.json").strip() or "/"
     item = {"severity": "error", "code": "pack_check", "layer": "pack", "path": path, "message": message.strip() or where}
     if hint.strip():
@@ -827,8 +835,9 @@ class ValidationService:
                 return 503, rejected_payload(
                     "validator_unavailable", "The validator did not produce a report.",
                     validator=self.validator_name, elapsed_ms=elapsed(), detail=detail or None)
-            if not pack_mode:
-                report = _pack_lint.merge_into_report(report, _pack_lint.lint_model(model, files, main))
+            # A pack checked alone is linted by itself, never the packs it needs; `files` is not read for a pack here.
+            report = _pack_lint.merge_into_report(
+                report, _pack_lint.lint_model(model, None if pack_mode else files, main))
             payload = build_service_response(
                 report, max_diagnostics=max_diagnostics, severity=severity, temp_dir=resolved,
                 extra_roots=(scratch, self.repo_root), elapsed_ms=elapsed(),
@@ -1489,6 +1498,13 @@ class ValidatorHandler(BaseHTTPRequestHandler):
             return
         if not isinstance(message, dict):
             self._send(200, _dump(_mcp_server._error(None, -32600, "Invalid request")))
+            return
+        # The MCP specification: 400 for a version header that is not supported. initialize negotiates in its body.
+        version = self.headers.get("MCP-Protocol-Version")
+        if version and message.get("method") != "initialize" and version not in MCP_SUPPORTED_VERSIONS:
+            self._send(400, _dump(_mcp_server._error(
+                message.get("id"), -32000, f"Bad Request: Unsupported protocol version: {version[:40]} "
+                                           f"(supported versions: {', '.join(MCP_SUPPORTED_VERSIONS)})")))
             return
         if "id" not in message or message.get("id") is None:
             self._send(202, b"")  # notification (or a client response): nothing to answer

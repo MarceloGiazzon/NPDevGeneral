@@ -73,7 +73,19 @@ public final class JsonModelParser {
         return toOriginAst(originByQualifiedMemberName.getOrDefault(kind, Map.of()).get(name));
     }
 
+    /** What the last {@code parse} of files composed; null when none did. */
+    private ResolvedModelSource lastSource;
+
+    /**
+     * REG-408 for the errors found after the schema step: the same diagnostics, each error about an element that another
+     * file of the last parsed model wrote now ending with that file. See {@link SourceFileNotes} for when one is named.
+     */
+    public List<ValidationDiagnostic> namingSourceFiles(List<ValidationDiagnostic> diagnostics) {
+        return lastSource == null ? diagnostics : new SourceFileNotes(lastSource).name(diagnostics);
+    }
+
     public ModelAst parse(Path modelJsonPath) throws IOException {
+        lastSource = null;
         if (!Files.exists(modelJsonPath)) {
             throw new IOException("model.json not found: " + modelJsonPath);
         }
@@ -97,6 +109,7 @@ public final class JsonModelParser {
         if (source == null) {
             throw new IOException("Resolved model source is required");
         }
+        lastSource = source;
         ModelAst ast = parse(source.resolvedRoot(), source.rootModelPath().toString(), source.warnings().stream()
                 .map(ValidationDiagnostic::getMessage)
                 .toList(), source.physicalQualifierByConceptName(), source.originByQualifiedMemberName(),
@@ -109,6 +122,7 @@ public final class JsonModelParser {
     }
 
     public ModelAst parse(JsonNode root) throws IOException {
+        lastSource = null;
         return parse(root, "<resolved-model>", List.of(), Map.of(), Map.of(), path -> null);
     }
 

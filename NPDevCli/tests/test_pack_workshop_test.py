@@ -243,42 +243,35 @@ class LadderTest(unittest.TestCase):
         self.assertEqual(self.steps(verdict)["access-lint"], "fail")
         self.assertIn("leads::LeadLine", verdict["feedbackForAi"][0])
 
-    def test_own_record_write_without_null_alternative_is_a_lint_error(self):
+    def _own_write_verdict(self, **owner_field) -> tuple[dict, list[str]]:
         doc = _pack()
+        doc["concepts"][0]["fields"].append({"name": "owner", "type": "string", **owner_field})
         doc["concepts"][0]["access"] = {"read": "true", "write": "role('rep') && owner == $user.id"}
         _put(self.root, doc)
         verdict = self.run_ladder()
-        self.assertEqual(verdict["status"], "rejected")
-        self.assertIn("owner == null", verdict["feedbackForAi"][0])
+        return verdict, [line for line in verdict.get("feedbackForAi", []) if "owner == $user.id" in line]
 
-    def test_an_owner_field_that_defaults_to_the_caller_needs_no_null_alternative(self):
-        # helpdesk Ticket.requesterId (defaultExpression $user.id): the real runtime fills the default before the row check, so a
-        # requester who leaves it blank is accepted (201, their own id) -- measured 2026-12-03; it was reported as a lint ERROR
-        doc = _pack()
-        doc["concepts"][0]["fields"].append({"name": "owner", "type": "string", "defaultExpression": "$user.id"})
-        doc["concepts"][0]["access"] = {"read": "true", "write": "role('rep') && owner == $user.id"}
-        _put(self.root, doc)
-        verdict = self.run_ladder()
+    def test_own_record_write_with_nothing_to_fill_the_owner_is_a_warning(self):
+        verdict, lines = self._own_write_verdict(default="nobody")
         self.assertEqual(self.steps(verdict)["access-lint"], "pass", verdict.get("feedbackForAi"))
+        self.assertEqual(len(lines), 1, verdict.get("feedbackForAi"))
+        self.assertTrue(lines[0].startswith("(warning) Lead.access.write - "), lines[0])
 
-    def test_an_owner_field_with_any_other_default_still_needs_the_null_alternative(self):
-        doc = _pack()
-        doc["concepts"][0]["fields"].append({"name": "owner", "type": "string", "default": "nobody"})
-        doc["concepts"][0]["access"] = {"read": "true", "write": "role('rep') && owner == $user.id"}
-        _put(self.root, doc)
-        verdict = self.run_ladder()
-        self.assertEqual(self.steps(verdict)["access-lint"], "fail")
-        self.assertIn("owner == null", verdict["feedbackForAi"][0])
+    def test_an_owner_field_that_defaults_to_the_caller_is_not_reported(self):
+        # every create path puts the field's own default in before the row check (helpdesk Ticket.requesterId)
+        verdict, lines = self._own_write_verdict(defaultExpression="$user.actorId")
+        self.assertEqual(self.steps(verdict)["access-lint"], "pass", verdict.get("feedbackForAi"))
+        self.assertFalse(lines, lines)
 
-    def test_delete_rule_is_not_held_to_the_own_record_null_rule(self):
-        """REG-364: a delete never sees a null owner, so access.delete needs no '== null' alternative."""
+    def test_delete_rule_is_not_held_to_the_own_record_rule(self):
+        """REG-364: a delete never sees a blank owner, so access.delete is not reported."""
         doc = _pack()
         doc["concepts"][0]["access"] = {"read": "true", "write": "true",
                                         "delete": "role('rep') && owner == $user.id && status != 'POSTED'"}
         _put(self.root, doc)
         verdict = self.run_ladder()
         self.assertEqual(verdict["status"], "secure")
-        self.assertFalse([line for line in verdict.get("feedbackForAi", []) if "owner == null" in line])
+        self.assertFalse([line for line in verdict.get("feedbackForAi", []) if "owner == $user.id" in line])
 
     def test_cascade_under_a_delete_rule_is_a_warning_naming_the_parent(self):
         """REG-364: onDelete cascade removes children without their own rules, so the child's delete rule is bypassed."""

@@ -6,7 +6,7 @@ told about them in the same answer. Every rule exists because a delivered pack r
 (browser-AI wave 1, 2026-11-12); `docs/PACK_DESIGN.md` states the rules in prose.
 
 Codes:
-  LINT_OWNER_WRITE_NO_BLANK  (error)   own-record write rule refuses a create that leaves the owner blank
+  LINT_OWNER_WRITE_NO_BLANK  (warning) own-record write rule, and nothing lets a create leave an owner field blank
   LINT_CHILD_LESS_RESTRICTED (warning) child readable by roles that cannot read its row-restricted parent
   LINT_DERIVED_OPTIONAL      (warning) derivedExpression over an optional number
   LINT_UNENFORCED_PROMISE    (warning) summary promises isolation/immutability with nothing enforcing it
@@ -24,6 +24,7 @@ import re
 from typing import Any
 
 _OWNER_WRITE = re.compile(r"&&\s*(\w+)\s*==\s*\$user\.id")
+_FILLS_OWNER = ("$user.id", "$user.actorId", "parentField(")  # a default that is the caller, or what the parent names
 _ROW_RESTRICTED = re.compile(r"&&\s*\w+\s*==\s*(\$user\.id|false|true)")
 _ROW_FILTER = re.compile(r"&&\s*\w+\s*==")
 _IDENT = re.compile(r"[A-Za-z_]\w*")
@@ -131,18 +132,30 @@ def _access(concept: dict, key: str) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _filled_by_default(field: dict) -> bool:
+    """Every create path puts a field's own default in before the row check (a literal `default` wins over the expression)."""
+    expression = field.get("defaultExpression")
+    return field.get("default") is None and isinstance(expression, str) and any(one in expression for one in _FILLS_OWNER)
+
+
 def _owner_write(concept: dict, out: list) -> None:
+    """One own-record field that a create may leave blank is enough: the others then name somebody who is set later (a courier,
+    a merchant), and "== null" for them would open every unassigned row to that role."""
     write = _access(concept, "write")
-    for fld in sorted(set(_OWNER_WRITE.findall(write))):
-        if re.search(rf"\b{re.escape(fld)}\s*==\s*null", write):
-            continue
+    declared = {f["name"]: f for f in _fields(concept)}
+    owners = sorted(set(_OWNER_WRITE.findall(write)))
+    if any(_filled_by_default(declared.get(fld, {})) or re.search(rf"\b{re.escape(fld)}\s*==\s*null", write)
+           for fld in owners):
+        return
+    for fld in owners:
+        if fld not in declared and "specializes" in concept:
+            continue  # an inherited field: its default cannot be read here
         out.append(_diag(
-            "error", "LINT_OWNER_WRITE_NO_BLANK", f"/concepts/{concept['name']}/access/write",
-            f"{concept['name']}.access.write requires '{fld} == $user.id' but has no '{fld} == null' alternative. "
-            f"Only the REST create fills field defaults before the row check: a flow, a screen's save and an import are "
-            f"checked as sent, so there a create that leaves {fld} blank is refused even when {fld} has "
-            f"defaultExpression $user.id.",
-            f"Add \"|| $user.roles.contains(role('<role>')) && {fld} == null\" to the write rule (see the leave pack)."))
+            "warning", "LINT_OWNER_WRITE_NO_BLANK", f"/concepts/{concept['name']}/access/write",
+            f"{concept['name']}.access.write requires '{fld} == $user.id', and nothing lets a create leave {fld} blank: {fld} "
+            f"has no defaultExpression $user.id and the rule has no '{fld} == null', so such a create is refused.",
+            f"If that role creates its own records, give {fld} defaultExpression $user.id. If somebody else sets {fld} "
+            f"afterwards, nothing is wrong. Adding '{fld} == null' also lets the role change rows that have no {fld}."))
 
 
 def _terms(rule: str, operator: str) -> "list[str]":
