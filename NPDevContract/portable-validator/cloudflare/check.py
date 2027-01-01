@@ -22,7 +22,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from build import FROM_SERVER, FROM_SERVICE, REPO, folder, npdev_cli, server, service
+from build import CHANGE_TOOLS, FROM_SERVER, FROM_SERVICE, REPO, folder, npdev_cli, online_schema, server, service
 import pack_lint  # noqa: E402 -- build.py put NPDevMcp on the path
 
 SAMPLES = sorted((REPO / "NPDevSamples").glob("*/Input/model.json"))
@@ -103,7 +103,7 @@ def compare(asked: list, answered: list) -> int:
             same = same and set(answer) - {"line", "column"} == set(expected) - {"line", "column"}
         else:
             model, files, main = service.parse_body(text)
-            report = pack_lint.merge_into_report(report, pack_lint.lint_model(model))
+            report = pack_lint.merge_into_report(report, pack_lint.lint_model(model, files, main))
             expected = service.build_service_response(report, max_diagnostics=options.get("maxDiagnostics", 50),
                                                       severity=options.get("severity", "all"))
             expected["nextStep"] += service.RELOCKED if report["relocked"] else ""
@@ -189,6 +189,35 @@ def on_this_computer(name: str, given: dict) -> dict:
     return {"text": said["content"][0]["text"], "isError": said["isError"]}
 
 
+def only_descriptions_cut(full: object, online: object) -> bool:
+    """The schema online is the repository's, except for "description" texts cut short."""
+    if isinstance(full, dict):
+        return isinstance(online, dict) and list(full) == list(online) and all(
+            online[key] == value or (key == "description" and isinstance(value, str) and online[key].endswith(" ...")
+                                     and value.startswith(online[key][:-4])) or only_descriptions_cut(value, online[key])
+            for key, value in full.items())
+    if isinstance(full, list):
+        return isinstance(online, list) and len(full) == len(online) and all(map(only_descriptions_cut, full, online))
+    return full == online
+
+
+# Two small models for the change tools. Their reports are compared with the Java by NPDevContract/portable-change/parity/run.py;
+# here only that the service asks them right: each side, in one file or in several, and an answer that is known.
+def note(version: str, *more: dict) -> dict:
+    return {"namespace": "x", "dslVersion": "3.0.0", "version": version, "concepts": [
+        {"name": "Note", "fields": [{"name": "id", "type": "uuid", "id": True, "required": True}, *more]}]}
+
+
+BEFORE, AFTER = note("1.0.0"), note("1.0.1", {"name": "body", "type": "string"})
+SPLIT = {"current": {**AFTER, "concepts": [{"$ref": "note.json"}]}, "currentFiles": {"note.json": AFTER["concepts"][0]}}
+CHANGES = [
+    ("npdev_migration_diff", {"baseline": BEFORE, "current": AFTER}, '"classification":"SAFE_ADDITIVE"'),
+    ("npdev_migration_diff", {"baseline": BEFORE, **SPLIT}, '"classification":"SAFE_ADDITIVE"'),
+    ("npdev_author_diff_gate", {"previous": BEFORE, "submitted": AFTER}, '"AUTHORING_MANIFEST_MISSING"'),
+    ("npdev_impact", {"baseline": BEFORE, "current": AFTER}, '"schemaVersion":"npdev-impact-report.v1"'),
+]
+
+
 def compare_knowledge() -> int:
     known = json.loads((folder() / "cloudflare" / "knowledge.txt").read_text(encoding="utf-8"))
     pairs, wrong = [], 0
@@ -215,7 +244,10 @@ def compare_knowledge() -> int:
 
         server.run_cli = tried
         for name, given in questions(known):
-            pairs.append((name, given, on_this_computer(name, given)))
+            expected = on_this_computer(name, given)
+            if name == "npdev_get_schema" and not expected["isError"]:
+                expected["text"] = online_schema(expected["text"])
+            pairs.append((name, given, expected))
 
         models = [path for path in SAMPLES if '"$ref"' not in path.read_text(encoding="utf-8")]
         graphs = here([("graph", [path.read_text(encoding="utf-8")]) for path in models])
@@ -277,10 +309,19 @@ def compare_knowledge() -> int:
     print(f"{len(pairs) - wrong} of {len(pairs)} answers equal to NPDevMcp/server.py:",
           ", ".join(f"{name[6:]} {good}" for name, (_, good) in sorted(counts.items())))
     app = json.loads(here([("npdev_app_context", {"model": {"concepts": []}, "schema_name": "custom-panel"})])[0]["text"])
-    missing = {*FROM_SERVER, *FROM_SERVICE} - {"npdev_validate"} ^ set(here([("names", [])])[0])
+    missing = {*FROM_SERVER, *FROM_SERVICE, *CHANGE_TOOLS} - {"npdev_validate"} ^ set(here([("names", [])])[0])
     if missing or not isinstance(app.get("constrainedSchema"), dict):
         print("WRONG: the tools offered and the tools answered differ:", missing or "npdev_app_context")
         wrong += 1
+    for (name, given, wanted), got in zip(CHANGES, here([(name, given) for name, given, _ in CHANGES])):
+        if got["isError"] or wanted not in got["text"]:
+            wrong += 1
+            print("WRONG:", name, "did not answer", wanted, got["text"][:500])
+    full = (REPO / "NPDevContract" / "schemas" / "model.schema.json").read_text(encoding="utf-8")
+    if not only_descriptions_cut(json.loads(full), json.loads(known["schemas"]["model"])):
+        wrong += 1
+        print("WRONG: the model schema online differs from the repository's in more than shorter descriptions")
+    print(f"ok    {len(CHANGES)} change questions; the model schema online has {len(known['schemas']['model'])} characters")
     return wrong
 
 
@@ -329,6 +370,12 @@ const expect = (what, ok, detail) => { if (!ok) said.push('WRONG: ' + what + ': 
   expect('only GitHub is asked', asked.every((url) => url.startsWith(RAW)), asked);
   const whole = await github.withPacks(service, { model: model(one) }, get), app = knowledge.call('npdev_inspect_app', { model: undefined, ...whole }, validator, {});
   expect('the other tools', !app.isError && app.text.includes('Beta'), app);
+  // A change with packs from GitHub on both sides, and the validator again after it: both live in one file.
+  const sides = await knowledge.withSidePacks(github, 'npdev_migration_diff',
+    { baseline: model(from('me/two@main')), current: { ...model(one), version: '1.1' } }, get);
+  const change = knowledge.call('npdev_migration_diff', sides, validator, {});
+  expect('a change with packs from GitHub', !change.isError && change.text.includes('"classification":"SAFE_ADDITIVE"'), change);
+  expect('a validation after a change', valid(await run(model(one))), 'refused');
   console.log(JSON.stringify(said));
 })();
 """
@@ -393,7 +440,7 @@ def live(base: str) -> int:
     expect("a notification gets 202", status == 202, (status, answer))
     status, answer, _ = rpc("tools/list")
     listed = {tool["name"] for tool in answer.get("result", {}).get("tools", [])}
-    expect(f"{len(listed)} tools", listed == {*FROM_SERVER, *FROM_SERVICE}, answer)
+    expect(f"{len(listed)} tools", listed == {*FROM_SERVER, *FROM_SERVICE, *CHANGE_TOOLS}, answer)
     # A model in one file, that the graph tools can read: with any other they only answer an error.
     model = next(model for model in (json.loads(path.read_text(encoding="utf-8")) for path in SAMPLES)
                  if model.get("concepts") and "graph" in here([("graph", [json.dumps(model)])])[0])
@@ -411,6 +458,7 @@ def live(base: str) -> int:
     split = {"model": split_model, "files": split_files}
     calls += [("npdev_inspect_app", split), ("npdev_app_context", split), ("npdev_graph_reuse", {**split, "intent": "a customer order"}),
               ("npdev_author_tier", {**split, "intent": "a loyalty card", "proposal": {"name": "LoyaltyCard"}})]
+    calls += [(tool, given) for tool, given, _ in CHANGES[1:]]
     for (tool, given), expected in zip(calls, here(calls)):
         status, answer, ms = rpc("tools/call", {"name": tool, "arguments": given})
         got = answer.get("result", {})
@@ -418,12 +466,13 @@ def live(base: str) -> int:
                got == {"content": [{"type": "text", "text": expected["text"]}], "isError": expected["isError"]}, (status, answer))
     status, answer, _ = rpc("tools/call", {"name": "npdev_generate", "arguments": {}})
     expect("a tool that needs a computer is unknown", answer.get("error", {}).get("code") == -32602, answer)
-    # One file per call, and at most 30 calls a minute: the smallest, the largest and some in between of the one-file samples.
+    # One file per call, and at most 30 heavy calls a minute (this function makes 29): the smallest and the largest of the
+    # one-file samples.
     texts = [path.read_text(encoding="utf-8") for path in SAMPLES]
     whole = sorted((len(text), text, answer) for text, (_, answer) in zip(texts, answers([(text, {"maxDiagnostics": 20}) for text in texts]))
                    if answer["status"] in ("passed", "warning"))
     broken = '{"namespace": "x", "concepts": 5}'
-    asked = [(text, answer) for _, text, answer in whole[:6] + whole[-6:]] + [(broken, answers([(broken, {"maxDiagnostics": 20})])[0][1])]
+    asked = [(text, answer) for _, text, answer in whole[:4] + whole[-4:]] + [(broken, answers([(broken, {"maxDiagnostics": 20})])[0][1])]
     times = []
     for number, (text, expected) in enumerate(asked, 1):
         status, answer, ms = rpc("tools/call", {"name": "npdev_validate", "arguments": {"model": text}})
@@ -444,6 +493,12 @@ def live(base: str) -> int:
         got = answer.get("result", {})
         expect(f"{what}: a model with 2 packs on GitHub, {ms} ms", got.get("isError") is False and
                (what != "npdev_validate" or got["structuredContent"]["status"] in ("passed", "warning")), (status, answer))
+    # The same two public packs on both sides of a change.
+    status, answer, ms = rpc("tools/call", {"name": "npdev_migration_diff",
+                                            "arguments": {"baseline": public, "current": {**public, "version": "1.1"}}})
+    got = answer.get("result", {})
+    expect(f"npdev_migration_diff: models with 2 packs on GitHub, {ms} ms", got.get("isError") is False
+           and '"classification":"METADATA_ONLY"' in got["content"][0]["text"], (status, answer))
     pack = (REPO / "NPDevContract" / "packs" / "contacts" / "pack.json").read_text(encoding="utf-8")
     status, answer, ms = rpc("tools/call", {"name": "npdev_validate", "arguments": {"model": pack}})
     got = answer.get("result", {}).get("structuredContent", {})

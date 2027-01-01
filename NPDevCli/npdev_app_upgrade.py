@@ -17,15 +17,24 @@
 Server-engine (Postgres/MySQL) DATA is never auto-restored: the migration may be fine and the failure
 elsewhere, so the exact restore command is printed instead.
 
+INTERRUPTED (Ctrl+C, a closed window, a killed process): what the upgrade started is stopped with it, and
+the backup folder says how far it got (upgrade-state.json). The next run first puts the version before it
+back, then upgrades as usual -- so its own backup, which a rollback uses, holds something that worked. An
+app rebuilt or started since is kept as it is: data in use is never replaced by an older copy.
+
 Never put an API key or a DB password in the result: the diagnostics name files, not secrets.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -40,7 +49,13 @@ ROLLED_BACK = "ROLLED_BACK"
 ROLLBACK_FAILED = "ROLLBACK_FAILED"
 WOULD_UPGRADE = "WOULD_UPGRADE"  # --check only
 
-_CODE_ITEMS = ("npdev-generated", "_ops")
+_CODE_ITEMS = ("npdev-generated", "_ops", "deploy")
+
+# How far an upgrade got, written into its own backup folder: BUILD (the app is being regenerated, the data is
+# untouched), BOOT (the new version may have migrated the data), RESTORE (files and data are being put back), DONE.
+# With it, `until`: the run's own deadline, after which nothing of it can still be writing in the app.
+_STATE_FILE = "upgrade-state.json"
+_building_for: Path | None = None  # the backup of the upgrade that is running in this process
 
 
 # --------------------------------------------------------------------------------------------
@@ -48,7 +63,12 @@ _CODE_ITEMS = ("npdev-generated", "_ops")
 # --------------------------------------------------------------------------------------------
 def backup_dir_for(app_root: Path) -> Path:
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    return app_root / "data" / "backups" / f"pre-upgrade-{stamp}"
+    dest = app_root / "data" / "backups" / f"pre-upgrade-{stamp}"
+    attempt = 1
+    while dest.exists():  # never into an earlier backup: two runs can start in the same second
+        attempt += 1
+        dest = dest.with_name(f"pre-upgrade-{stamp}-{attempt}")
+    return dest
 
 
 def backup_code(app_root: Path, dest: Path, find_jar) -> Path | None:
@@ -80,8 +100,8 @@ def backup_server_data(app_root: Path) -> subprocess.CompletedProcess | None:
 
 
 def _copy_server_dump(app_root: Path, dest: Path, completed: subprocess.CompletedProcess) -> Path | None:
-    """backup.sh writes <app>/backups/<db>-<ts>.sql, and a regeneration wipes everything outside
-    data/logs/secrets -- so the dump is copied INTO the backup dir before the build can delete it."""
+    """backup.sh writes <app>/backups/<db>-<ts>.sql, which is the person's to clean up -- so
+    the dump is also copied INTO this upgrade's backup dir, where a rollback looks for it."""
     match = re.findall(r"Done:\s*(\S+)", completed.stdout or "")
     if not match:
         return None
@@ -114,7 +134,171 @@ def restore(app_root: Path, dest: Path, embedded: bool, data_root: Path | None =
     for name in _CODE_ITEMS:
         if (dest / "code" / name).is_dir():
             shutil.rmtree(app_root / name, ignore_errors=True)
-            shutil.copytree(dest / "code" / name, app_root / name)
+            shutil.copytree(dest / "code" / name, app_root / name, dirs_exist_ok=True)
+
+
+# --------------------------------------------------------------------------------------------
+# An upgrade that did not finish
+# --------------------------------------------------------------------------------------------
+def _write_state(dest: Path, phase: str, until: float = 0.0) -> None:
+    """Whole or not at all, and best effort: it must never be the reason an upgrade or a rollback fails."""
+    with contextlib.suppress(OSError):
+        part = dest / (_STATE_FILE + ".part")
+        part.write_text(json.dumps({"schemaVersion": "npdev-upgrade-state.v1", "phase": phase, "until": until}) + "\n",
+                        encoding="utf-8")
+        os.replace(part, dest / _STATE_FILE)
+
+
+def _interrupted_upgrade(app_root: Path) -> tuple[Path, dict] | None:
+    """(backup folder, state) of an upgrade that did not finish: what the newest state file says, when that is not
+    DONE. Backups made by an earlier NPDev say nothing; when none says anything, the newest one with a jar counts,
+    as "UNKNOWN". Only a backup that holds a jar can put anything back."""
+    backups = sorted((app_root / "data" / "backups").glob("pre-upgrade-*"), reverse=True)
+    with_jar = [b for b in backups if any((b / "code").glob("FinalExec-*.jar"))]
+    for backup in backups:
+        if (backup / _STATE_FILE).is_file():
+            state = npdev_monitor._read_json(backup / _STATE_FILE) or {"phase": "UNKNOWN"}
+            return (backup, state) if state.get("phase") != "DONE" and backup in with_jar else None
+    return (with_jar[0], {"phase": "UNKNOWN"}) if with_jar else None
+
+
+def _run_since(app_root: Path, data_root: Path, moment: float) -> bool:
+    """Whether the app was started after `moment`: Start-App writes its pid, and a running app changes its data."""
+    files = [app_root / "_ops" / "app.pid"]
+    if data_root.is_dir():
+        files += [f for f in data_root.rglob("*")
+                  if f.relative_to(data_root).parts[0] != "backups" and f.name != _SOURCE_RECORD.name]
+    return any(f.is_file() and f.stat().st_mtime > moment for f in files)
+
+
+def _app_left_behind(app_root: Path, data_root: Path, backup: Path, state: dict, find_jar) -> bool:
+    """Whether what is in the app now is what the unfinished upgrade left, not something the person has since
+    rebuilt or used."""
+    phase = state.get("phase")
+    if find_jar(app_root) is None:
+        return True
+    if phase == "UNKNOWN":
+        return False
+    # Generated again since, and not by an upgrade: the person rebuilt the app, and that is what they have now.
+    record = app_root / _SOURCE_RECORD
+    with contextlib.suppress(OSError):
+        if record.stat().st_mtime > (backup / _STATE_FILE).stat().st_mtime:
+            written = npdev_monitor._read_json(record)
+            if written is not None and "upgradeBackup" not in written:
+                return False
+    if phase == "RESTORE":
+        return True  # half put back
+    return not _run_since(app_root, data_root, float(state.get("until") or 0) or time.time())
+
+
+def _put_back_toolbox(app_input: Path) -> None:
+    """A regeneration deletes _ops/ and writes it again near its end. Interrupted in between, nothing recognizes
+    the app any more, so this comes before anything looks at it."""
+    if npdev_monitor._read_json(app_input / "_ops" / "resolved-db-plan.json") is not None:
+        return
+    found = _interrupted_upgrade(app_input)
+    if found is not None and (found[0] / "code" / "_ops").is_dir():
+        shutil.copytree(found[0] / "code" / "_ops", app_input / "_ops", dirs_exist_ok=True)
+
+
+def _put_back_previous_version(cli, app: "_App") -> dict | None:
+    """Put back the version from before an upgrade that did not finish, so that this run backs up, and can roll
+    back to, something that worked. The diagnostic says what was done; None when there was nothing to do."""
+    found = _interrupted_upgrade(app.root)
+    if found is None:
+        return None
+    backup, state = found
+    phase = state.get("phase")
+    if not _app_left_behind(app.root, app.data_root, backup, state, cli._find_jar):
+        if phase == "UNKNOWN":
+            return None
+        _write_state(backup, "DONE")
+        return cli._diag("PREFLIGHT", "UNFINISHED_UPGRADE_KEPT",
+                         "an earlier upgrade of this app did not finish, but the app has been rebuilt or started "
+                         f"since, so it is kept as it is now. The copy from before that upgrade is in {backup}.")
+    may_have_migrated = phase in ("BOOT", "RESTORE")
+    with_data = may_have_migrated and app.is_embedded
+    message = ("an earlier upgrade of this app did not finish, so the version from before it was put back (jar, "
+               f"npdev-generated/, _ops/) from {backup}.")
+    if with_data:
+        # What is there now may be half migrated, but it is the person's: a copy is kept first.
+        kept = Path(tempfile.mkdtemp(prefix="data-as-found-", dir=backup))
+        backup_embedded_data(app.data_root, kept)
+        _write_state(backup, "RESTORE")
+        message += (" The data was put back as it was before that upgrade; the data as it was found now is kept "
+                    f"in {kept / 'data'}.")
+    elif may_have_migrated and not app.is_memory:
+        dump = next((backup / "db-dump").glob("*"), None)
+        message += (" The database was NOT changed back"
+                    + (f"; the dump made before that upgrade is {dump}." if dump else "."))
+    restore(app.root, backup, embedded=with_data, data_root=app.data_root)
+    _write_state(backup, "DONE")
+    return cli._diag("PREFLIGHT", "PREVIOUS_VERSION_PUT_BACK", message)
+
+
+def _kill_on_close_job():
+    """Windows: put this process in a job object, so that what it starts from here on dies when it dies, however
+    that happens. Returns the function that lifts this once the run is over (the app it booted keeps running).
+    Best effort; a no-op on other systems."""
+    if os.name != "nt":
+        return lambda: None
+    import ctypes
+    from ctypes import wintypes
+
+    class _Basic(ctypes.Structure):  # JOBOBJECT_BASIC_LIMIT_INFORMATION
+        _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("limit_flags", wintypes.DWORD),
+                    ("min_working_set", ctypes.c_size_t), ("max_working_set", ctypes.c_size_t),
+                    ("active_processes", wintypes.DWORD), ("affinity", ctypes.c_size_t),
+                    ("priority", wintypes.DWORD), ("scheduling", wintypes.DWORD)]
+
+    class _Extended(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("basic", _Basic), ("io_counters", ctypes.c_uint64 * 6), ("process_memory", ctypes.c_size_t),
+                    ("job_memory", ctypes.c_size_t), ("peak_process_memory", ctypes.c_size_t),
+                    ("peak_job_memory", ctypes.c_size_t)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+
+    job = kernel32.CreateJobObjectW(None, None)  # not inheritable: only this process holds it open
+    info = _Extended()
+
+    def limit(flags: int) -> bool:
+        info.basic.limit_flags = flags
+        return bool(kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)))
+
+    kill_on_close, breakaway_ok = 0x2000, 0x800  # breakaway: a program that asks to leave the job still starts
+    if not (job and limit(kill_on_close | breakaway_ok)
+            and kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())):
+        return lambda: None
+    return lambda: limit(breakaway_ok)
+
+
+def _exit_on_signal(signum, _frame) -> None:
+    raise SystemExit(128 + signum)
+
+
+@contextlib.contextmanager
+def _children_stop_with_us():
+    """An interrupted upgrade must not leave its build (or a half-booted app) running. Ctrl+C reaches Python as an
+    exception, which already stops the tree; a killed process or a closed window is covered on Windows by a job
+    object; a closed terminal elsewhere by turning SIGHUP / SIGTERM into that exception. Only what this process
+    started is ever touched."""
+    release = _kill_on_close_job()
+    previous = {}
+    if os.name != "nt":
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            with contextlib.suppress(ValueError, OSError):  # not the main thread
+                previous[sig] = signal.signal(sig, _exit_on_signal)
+    try:
+        yield
+        release()  # not reached when interrupted: what still runs then dies with this process
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 _ACK_TOKEN_LINE = re.compile(r"acknowledgment token:\s*([0-9A-Za-z]{16,})")
@@ -310,9 +494,11 @@ def _probe(args: argparse.Namespace, cli) -> tuple["_App | None", dict | None]:
     app_input = Path(args.app).expanduser().resolve()
     record = cli.npdev_monitor.probe_app(app_input, include_info=False)
     if not record.get("isAppRoot"):
+        fix = "Point --app at the generated app directory (the one holding _ops/)."
+        if _interrupted_upgrade(app_input) is not None:  # only --check gets here: an upgrade puts _ops/ back first
+            fix = "An upgrade of this app did not finish: run the same command without --check to put it back."
         return None, _refusal(cli, "PREFLIGHT", "NOT_AN_APP",
-                              record.get("detail") or f"not a generated NPDev app: {app_input}",
-                              "Point --app at the generated app directory (the one holding _ops/).")
+                              record.get("detail") or f"not a generated NPDev app: {app_input}", fix)
     return _App(args, cli, record, app_input), None
 
 
@@ -349,10 +535,12 @@ _SOURCE_RECORD = Path("data") / "npdev-source.json"
 def record_app_source(app_root: Path, model: Path, config: Path) -> None:
     """Written by every generate, so `upgrade` needs no --model. A failure to write it never fails the generate."""
     path = Path(app_root) / _SOURCE_RECORD
+    written = {"schemaVersion": "npdev-app-source.v1", "model": str(model), "config": str(config)}
+    if _building_for is not None:  # this generate belongs to an upgrade, which may still be interrupted
+        written["upgradeBackup"] = _building_for.name
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"schemaVersion": "npdev-app-source.v1", "model": str(model),
-                                    "config": str(config)}, indent=2) + "\n", encoding="utf-8")
+        path.write_text(json.dumps(written, indent=2) + "\n", encoding="utf-8")
     except OSError:
         pass
 
@@ -560,9 +748,13 @@ def check_app(args: argparse.Namespace, cli) -> dict:
     else:
         data_backup = "a database dump by deploy/backup.sh"
     steps = [f"stop the app on port {app.port}"] if stop_first else []
+    interrupted = _interrupted_upgrade(app.root)
+    if interrupted is not None and _app_left_behind(app.root, app.data_root, *interrupted, cli._find_jar):
+        steps.append(f"put back the version from before an upgrade that did not finish ({interrupted[0]})")
+        result["unfinishedUpgrade"] = str(interrupted[0])
     steps += [
         "back up the jar, npdev-generated/ and _ops/ to data/backups/pre-upgrade-<UTC>/; data: " + data_backup,
-        "regenerate and build in place (data/, logs/ and secrets/ are kept, everything else is rewritten)",
+        "regenerate and build in place (data/, logs/, secrets/, backups/ and .env are kept, everything else is rewritten)",
         "run the schema-impact check of the new jar; a destructive change is "
         + ("applied (--allow-destructive)" if getattr(args, "allow_destructive", False) else "refused"),
         "boot it and check its health; on any failure restore the backup and boot the old jar",
@@ -584,6 +776,21 @@ def check_app(args: argparse.Namespace, cli) -> dict:
 
 
 def upgrade_app(args: argparse.Namespace, cli) -> dict:
+    global _building_for
+    try:
+        with _children_stop_with_us():
+            return _upgrade(args, cli)
+    except (KeyboardInterrupt, SystemExit):
+        if _building_for is not None:
+            print(f"upgrade interrupted. The backup is {_building_for}. Run the same command again: it puts the "
+                  "version from before this upgrade back first.", file=sys.stderr)
+        raise
+    finally:
+        _building_for = None
+
+
+def _upgrade(args: argparse.Namespace, cli) -> dict:
+    global _building_for
     started = time.monotonic()
     timeout = int(getattr(args, "timeout", None) or 900)
 
@@ -599,6 +806,8 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
         return result
 
     # ---- PREFLIGHT ---------------------------------------------------------------------------
+    with contextlib.suppress(OSError):  # if this cannot be done, _probe says the app is not recognized
+        _put_back_toolbox(Path(args.app).expanduser().resolve())
     app, refusal = _probe(args, cli)
     if app is None:
         return refuse(refusal)
@@ -620,6 +829,17 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
     refusal = _service_refusal(args, cli, app)
     if refusal is not None:
         return refuse(refusal)
+
+    # The app is stopped now. What an interrupted upgrade left in it is not a version to build on.
+    try:
+        put_back = _put_back_previous_version(cli, app)
+    except OSError as exc:
+        result["outcome"] = ROLLBACK_FAILED
+        return refuse(_refusal(cli, "PREFLIGHT", "RESTORE_FAILED",
+                               "an earlier upgrade of this app did not finish, and putting the version from before "
+                               f"it back failed: {exc}.", "Close whatever holds that file, then run this again."))
+    if put_back is not None:
+        result["diagnostics"].append(put_back)
 
     infer_args, failure = _infer_model(args, cli, app, remaining())
     if failure is not None:
@@ -665,14 +885,17 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
     def rollback(reason_phase: str) -> dict:
         result["phase"] = "ROLLBACK"
         result["ok"] = False
+        _write_state(dest, "RESTORE")
         try:
             restore(app_root, dest, embedded=is_embedded, data_root=data_root)
         except OSError as exc:
             result["outcome"] = ROLLBACK_FAILED
             result["diagnostics"].append(cli._diag(
                 "ROLLBACK", "RESTORE_FAILED", f"restoring the backup failed: {exc}. Backup kept at {dest}.",
-                suggested_fix=f"Restore manually from {dest}."))
+                suggested_fix=f"Close whatever holds that file and run the upgrade again (it restores first), or "
+                              f"restore manually from {dest}."))
             return result
+        _write_state(dest, "DONE")  # the files (and embedded data) are those of before this upgrade
         if server_dump is not None:
             result["diagnostics"].append(cli._diag(
                 "ROLLBACK", "DB_RESTORE_MANUAL",
@@ -706,6 +929,8 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
         return rollback(phase)
 
     # ---- BUILD (regenerate + build) -----------------------------------------------------------
+    _write_state(dest, "BUILD", time.time() + remaining())  # the backup is complete and the app is about to change
+    _building_for = dest
     result["phase"] = "BUILD"
     built = cli.run_app(_run_app_args(args, app_root, int(port), remaining(),
                                       model=str(model_path), config=infer_args.config, stop_after_build=True))
@@ -779,6 +1004,7 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
 
     # ---- BOOT + READY --------------------------------------------------------------------------
     result["phase"] = "BOOT"
+    _write_state(dest, "BOOT", time.time() + remaining())
     booted = cli.run_app(_run_app_args(args, app_root, int(port), remaining(), model=str(model_path),
                                        config=infer_args.config, skip_generate_and_build=True))
     if not booted.get("ok"):
@@ -786,6 +1012,7 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
             result["diagnostics"].append(d)
         return fail_and_rollback("UPGRADE_BOOT_FAILED", "the new version did not become healthy; rolling back.",
                                  None, "BOOT", booted)
+    _write_state(dest, "DONE")
     result.update(phase="READY", ok=True, outcome=UPGRADED, baseUrl=booted.get("baseUrl"))
     for key in ("openUrl", "apiKeyFile", "signInFile"):
         if booted.get(key):

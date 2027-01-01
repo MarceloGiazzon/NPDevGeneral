@@ -1,7 +1,8 @@
 """npdev host -- tunnel provider abstraction (H9 of NPDEV_HOST_IMPLEMENTATION_PLAN.md).
 
 No provider-specific code anywhere else in the `npdev host` surface -- `npdev host share`/`down`
-call only `start`/`stop`/`is_alive`/`available_providers` below.
+call only `start`/`stop`/`is_alive`/`available_providers` below, plus the three local probes that
+decide what a tunnel should point at (REG-407).
 
 Implementation notes that would otherwise cost an afternoon (LANDMINES #12):
   - `cloudflared tunnel --url http://127.0.0.1:<port>` prints its URL on STDERR, not stdout -- both
@@ -20,11 +21,14 @@ never require a real tunnel binary to run (H9 warning).
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import queue
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -34,6 +38,14 @@ from datetime import datetime, timezone
 from typing import Callable
 
 _CLOUDFLARED_URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+
+# Where the shared ingress listens (`npdev monitor ingress`: a `:443` site that signs its own certificate).
+INGRESS_SCHEME = "https"
+INGRESS_PORT = 443
+# The text its catch-all route answers, written by npdev_monitor._path_caddyfile.
+_INGRESS_MARKER = b"npdev shared ingress"
+# A public name that exists nowhere: only ever sent as the Host and Origin headers of a request to 127.0.0.1.
+_PUBLIC_PROBE_HOST = "npdev-share-check.invalid"
 
 
 def _now_iso() -> str:
@@ -148,11 +160,58 @@ def available_providers() -> list[str]:
     return [name for name in ("cloudflared", "ngrok") if shutil.which(name)]
 
 
+def _local_get(url: str, headers: dict | None = None) -> tuple[int | None, bytes]:
+    """One GET to this computer: never through a proxy, and without checking the certificate (the
+    shared ingress signs its own; nothing secret is sent). `(None, b"")` when nothing answers."""
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPSHandler(context=ssl._create_unverified_context()),
+    )
+    try:
+        with opener.open(urllib.request.Request(url, headers=headers or {}), timeout=3.0) as response:
+            return response.status, response.read(2048)
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read(2048)
+    except (OSError, ValueError, http.client.HTTPException):
+        return None, b""
+
+
+def ingress_port_owner() -> str:
+    """Who is listening where the shared ingress should be: `"none"`, `"ingress"` (it answers as the
+    NPDev shared ingress) or `"other"`. A tunnel must never be pointed at `"other"`: that would put
+    an unrelated program of this computer on the internet."""
+    try:
+        socket.create_connection(("127.0.0.1", INGRESS_PORT), timeout=1.0).close()
+    except OSError:
+        return "none"
+    _status, body = _local_get(f"{INGRESS_SCHEME}://127.0.0.1:{INGRESS_PORT}/")
+    return "ingress" if _INGRESS_MARKER in body else "other"
+
+
+def ingress_serves(slug: str) -> bool:
+    """Whether the running ingress really passes `/<slug>/` to a healthy app -- the Caddyfile on disk
+    can be newer than the one a running Caddy loaded."""
+    status, body = _local_get(f"{INGRESS_SCHEME}://127.0.0.1:{INGRESS_PORT}/{slug}/actuator/health")
+    return status == 200 and b'"UP"' in body
+
+
+def refuses_public_origin(port: int) -> bool:
+    """Whether the app on `port` answers a browser on a public https address with 403 "Invalid CORS
+    request". It does when it is not told to read the forwarded headers (the `dev` profile, which
+    `_ops/Start-App.ps1` uses): pages open, but nothing can be saved through the tunnel."""
+    status, body = _local_get(f"http://127.0.0.1:{port}/theme.css", {
+        "Host": _PUBLIC_PROBE_HOST,
+        "Origin": f"https://{_PUBLIC_PROBE_HOST}",
+        "X-Forwarded-Proto": "https",
+    })
+    return status == 403 and b"Invalid CORS request" in body
+
+
 def start(provider: str, port: int, *, timeout: float = 30.0, scheme: str = "http") -> dict:
     """Spawns `provider`'s tunnel pointed at `<scheme>://127.0.0.1:<port>`. Returns
     `{"url", "pid", "provider", "startedAt"}` -- write it straight into `data/host-state.json` via
     `npdev_host.write_state`. `scheme="https"` is for H11's shared-ingress target (its `:443` site
-    terminates its own self-signed TLS); plain per-app ports stay `http` (the default)."""
+    terminates its own self-signed TLS); an app's own port stays `http` (the default)."""
     starter = _PROVIDER_STARTERS.get(provider)
     if starter is None:
         raise ValueError(f"unknown tunnel provider {provider!r} (known: {sorted(_PROVIDER_STARTERS)})")

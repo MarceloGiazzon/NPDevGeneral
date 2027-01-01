@@ -82,8 +82,8 @@ an OpenAPI description, the seed data you declared, the screens and navigation, 
 pages, a model map and the authoring page. It then assembles the complete app folder: the generated
 code, NPDev's runtime host (a Spring Boot template) and the pre-built runtime libraries, plus a small
 `_ops` toolbox of scripts to build, start, stop and test the app. Generation is deterministic: the same
-model produces the same files. Regeneration never touches the three directories that hold your state
-(`data`, `logs` and `secrets`), and your hand-made pages and referenced custom code are copied or
+model produces the same files. Regeneration never touches what holds your state
+(`data`, `logs`, `secrets`, `backups`, `.env` and `.env.app`), and your hand-made pages and referenced custom code are copied or
 restored, not overwritten. The commands are `npdev generate`, or `npdev run app` to continue through to
 a running app; in the AppGen folder workflow it is `scripts\appgen\Build-AppGenApp.ps1 -App <name>`.
 

@@ -180,7 +180,7 @@ runs the same verification by itself.
 | Rule | Enforced by |
 |---|---|
 | `model.schema.json` has one source under `NPDevContract/schemas/`; its mirrors are generated with `--fix` | `check-schema-mirror-consistency.py` |
-| Regeneration spares exactly `data`, `logs` and `secrets`, in three seams that must agree | twin-pair rule `app-secrets-dir-spared-three-seams` |
+| Regeneration spares exactly `data`, `logs`, `secrets`, `backups`, `.env` and `.env.app`, in three seams that must agree | twin-pair rule `app-secrets-dir-spared-three-seams` |
 | A new top-level model array field is threaded through the AST, compiled model and pack composition places | twin-pair rules such as `ast-compiled-four-place` and `pack-composition-four-place` |
 | Dialect-bound SQL lives in one package | `check-dialect-sites.py` |
 | The repository root is found by its contents, never by its directory name | twin-pair rule `build-root-resolution-eleven-place` |

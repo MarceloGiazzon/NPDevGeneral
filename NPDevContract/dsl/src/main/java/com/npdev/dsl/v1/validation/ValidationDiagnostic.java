@@ -137,6 +137,12 @@ public final class ValidationDiagnostic {
         return boundaryId;
     }
 
+    /** The same diagnostic with another message. */
+    ValidationDiagnostic withMessage(String newMessage) {
+        return new ValidationDiagnostic(layer, severity, code, newMessage, sourceModule, path, concept, field, section,
+                ruleName, suggestedFix, helpKey, boundaryId);
+    }
+
     private static String sanitize(String value) {
         return value == null ? "" : value.trim();
     }

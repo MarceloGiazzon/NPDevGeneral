@@ -158,7 +158,8 @@ Write-Step "Output root      : $OutRoot"
 # Twin-pair `app-secrets-dir-spared-three-seams` (token: npdev-app-secrets-spared). The other two
 # seams are Build-NpdevApp.ps1's identical list and FinalAppAssembler.PRESERVED_APP_DIRECTORIES,
 # which runs second in the same build and would delete anything this pass spared but that one does not.
-$SparedInsideApp = @('data', 'logs', 'secrets')
+# `backups` (database dumps) and the two .env files (settings the person wrote) cannot be generated again either.
+$SparedInsideApp = @('data', 'logs', 'secrets', 'backups', '.env', '.env.app')
 $PreservedRoots = @($SparedInsideApp | ForEach-Object { Join-Path $OutRoot "App\$_" })
 # An earlier version left the Super User key in the app root or in _ops\, both wiped below: moved into secrets\ first
 # (FinalAppAssembler does the same for a generation that does not come through this script).

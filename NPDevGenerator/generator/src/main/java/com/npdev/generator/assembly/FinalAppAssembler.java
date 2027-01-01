@@ -90,10 +90,12 @@ public final class FinalAppAssembler {
     private static final String PRESERVED_APP_DATA_DIRECTORY = "data";
 
     /**
-     * Every directory under a FinalApp root that regeneration must not remove. {@code data} is
+     * Every directory and file in a FinalApp root that regeneration must not remove. {@code data} is
      * PORT-1's database (above); {@code logs} is MONITOR_PLAN D10's stdout archive; {@code secrets}
      * holds the operator-written {@code agent-proxy.env}, whose API key the generator cannot
-     * reproduce and which nothing else on the machine has a copy of.
+     * reproduce and which nothing else on the machine has a copy of. {@code backups} holds the dumps
+     * {@code deploy/backup.sh} and the compose backup service write, and {@code .env} / {@code .env.app} the settings a
+     * person copies from {@code .env.example}, database password included.
      *
      * <p>Twin-pair {@code app-secrets-dir-spared-three-seams} (token: npdev-app-secrets-spared).
      * The PowerShell twins are {@code Build-NpdevApp.ps1}'s and {@code Build-ClaudeApp.ps1}'s
@@ -104,7 +106,7 @@ public final class FinalAppAssembler {
      * why it is being added now rather than left as a separate item.
      */
     private static final Set<String> PRESERVED_APP_DIRECTORIES =
-            Set.of(PRESERVED_APP_DATA_DIRECTORY, "logs", "secrets");
+            Set.of(PRESERVED_APP_DATA_DIRECTORY, "logs", "secrets", "backups", ".env", ".env.app");
 
     public AssemblyResult assemble(Options options) throws IOException {
         Options normalized = options.normalized();

@@ -13,7 +13,7 @@
     },
     {
       "id": "runtime-artifacts-disposable",
-      "law": "A generated FinalApp can be deleted and regenerated from its model without losing anything that matters -- only `data`, `logs` and `secrets` survive regeneration, and that three-directory list is the same in every seam that spares it.",
+      "law": "A generated FinalApp can be deleted and regenerated from its model without losing anything that matters -- only `data`, `logs`, `secrets`, `backups`, `.env` and `.env.app` survive regeneration, and that list is the same in every seam that spares it.",
       "enforcement": "enforced",
       "checker": {
         "path": "scripts/quality/twin-pair-registry.json",

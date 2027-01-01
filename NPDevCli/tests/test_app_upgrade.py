@@ -11,17 +11,24 @@ Run with:
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import os
+import shutil
+import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+CLI_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(CLI_DIR))
 
 import npdev_app_upgrade  # noqa: E402
 import npdev_cli  # noqa: E402
+import npdev_jobs  # noqa: E402
 
 
 class FakeApp:
@@ -33,6 +40,7 @@ class FakeApp:
         self.engine = engine
         (self.root / "_ops").mkdir(parents=True)
         (self.root / "_ops" / "marker.txt").write_text("old-ops", encoding="utf-8")
+        (self.root / "_ops" / "resolved-db-plan.json").write_text("{}", encoding="utf-8")
         (self.root / "build" / "libs").mkdir(parents=True)
         (self.root / "build" / "libs" / "FinalExec-0.1.0.jar").write_bytes(b"OLD-JAR")
         (self.root / "npdev-generated").mkdir()
@@ -49,8 +57,15 @@ class FakeApp:
         self.build_ok = True
         self.new_boot_ok = True
         self.old_boot_ok = True
+        self.interrupt_at: str | None = None  # "wipe", "build" or "boot": Ctrl+C right there
+
+    def _stop_here(self, step: str) -> None:
+        if self.interrupt_at == step:
+            raise KeyboardInterrupt
 
     def record(self, *, listening: bool = False) -> dict:
+        if not (self.root / "_ops" / "resolved-db-plan.json").is_file():  # what discovery goes by
+            return {"isAppRoot": False, "detail": "not a generated NPDev app"}
         return {"isAppRoot": True, "finalAppRoot": str(self.root), "name": "demo", "port": 8299,
                 "engine": self.engine, "dataRoot": str(self.root / "data"), "listening": listening,
                 "modelPath": str(self.model)}
@@ -59,21 +74,30 @@ class FakeApp:
         self.calls.append({"stop_after_build": ns.stop_after_build, "skip": ns.skip_generate_and_build,
                            "destructive_ack": getattr(ns, "destructive_ack", None)})
         if ns.stop_after_build:
+            server_scripts = (self.root / "deploy" / "backup.sh").is_file()
             for child in list(self.root.iterdir()):
                 if child.name not in ("data", "logs", "secrets"):
                     if child.is_dir():
-                        import shutil
                         shutil.rmtree(child)
                     else:
                         child.unlink()
+            self._stop_here("wipe")  # the generator has deleted the app and written nothing back yet
+            (self.root / "npdev-generated").mkdir()
+            (self.root / "npdev-generated" / "compiled-model.json").write_text("new-model", encoding="utf-8")
+            (self.root / "_ops").mkdir()
+            (self.root / "_ops" / "marker.txt").write_text("new-ops", encoding="utf-8")
+            (self.root / "_ops" / "resolved-db-plan.json").write_text("{}", encoding="utf-8")
+            if server_scripts:
+                (self.root / "deploy").mkdir()
+                (self.root / "deploy" / "backup.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+            npdev_app_upgrade.record_app_source(self.root, self.model, self.model.parent / "config.json")
+            self._stop_here("build")  # Gradle is at work: no jar yet
             if not self.build_ok:
                 return {"ok": False, "phase": "BUILD",
                         "diagnostics": [{"code": "BUILD_FAILED", "message": "boom"}]}
             (self.root / "build" / "libs").mkdir(parents=True)
             jar = self.root / "build" / "libs" / "FinalExec-0.1.0.jar"
             jar.write_bytes(b"NEW-JAR")
-            (self.root / "npdev-generated").mkdir()
-            (self.root / "npdev-generated" / "compiled-model.json").write_text("new-model", encoding="utf-8")
             return {"ok": True, "phase": "BUILD", "jarPath": str(jar), "diagnostics": []}
         # a BOOT: the new JVM "migrates" the embedded data before it fails, the old one just boots
         jar = (self.root / "build" / "libs" / "FinalExec-0.1.0.jar").read_bytes()
@@ -81,6 +105,7 @@ class FakeApp:
         ok = self.new_boot_ok if jar == b"NEW-JAR" else self.old_boot_ok
         if jar == b"NEW-JAR":
             (self.root / "data" / "app.mv.db").write_bytes(b"half-migrated")
+            self._stop_here("boot")  # waiting for the health check
         if not ok:
             return {"ok": False, "phase": "BOOT", "diagnostics": [{"code": "BOOT_FAILED", "message": "x"}],
                     "logExcerpt": "boom"}
@@ -127,6 +152,8 @@ class UpgradeAppTest(unittest.TestCase):
             return True
 
         patches = [
+            # The test runner itself must not be put into a job object; InterruptedProcessTest covers the real one.
+            mock.patch.object(npdev_app_upgrade, "_kill_on_close_job", return_value=lambda: None),
             mock.patch.object(npdev_cli.npdev_monitor, "probe_app",
                               side_effect=lambda *a, **k: app.record(listening=self.listening)),
             mock.patch.object(npdev_cli, "_is_port_in_use", side_effect=lambda port: self.listening),
@@ -461,6 +488,304 @@ class UpgradeAppTest(unittest.TestCase):
             result = npdev_app_upgrade.upgrade_app(_args(self.app), npdev_cli)
         self.assertEqual(result["outcome"], "REFUSED")
         self.assertEqual(result["diagnostics"][0]["code"], "NOT_AN_APP")
+
+
+class InterruptedUpgradeTest(unittest.TestCase):
+    """An upgrade stopped half way (Ctrl+C here; a killed process leaves the same files), and the run after it."""
+
+    _patch_world = UpgradeAppTest._patch_world
+    _upgrade = UpgradeAppTest._upgrade
+    _check = UpgradeAppTest._check
+    _backups = UpgradeAppTest._backups
+
+    def setUp(self):
+        UpgradeAppTest.setUp(self)
+        quiet = mock.patch("sys.stderr", new_callable=io.StringIO)
+        self.stderr = quiet.start()
+        self.addCleanup(quiet.stop)
+
+    # ---- helpers ----------------------------------------------------------------------------------
+    def _interrupt(self, step: str | None = None, **overrides):
+        self.app.interrupt_at = step
+        with self.assertRaises(KeyboardInterrupt):
+            self._upgrade(**overrides)
+        self.app.interrupt_at = None
+        self.app.boot_jars.clear()
+
+    def _jar(self) -> bytes | None:
+        jar = self.app.root / "build" / "libs" / "FinalExec-0.1.0.jar"
+        return jar.read_bytes() if jar.is_file() else None
+
+    def _data(self) -> bytes:
+        return (self.app.root / "data" / "app.mv.db").read_bytes()
+
+    def _codes(self, result: dict) -> list[str]:
+        return [d["code"] for d in result["diagnostics"]]
+
+    def _assert_previous_version_is_back(self):
+        self.assertEqual(self._jar(), b"OLD-JAR")
+        self.assertEqual((self.app.root / "npdev-generated" / "compiled-model.json").read_text(), "old-model")
+        self.assertEqual((self.app.root / "_ops" / "marker.txt").read_text(), "old-ops")
+        self.assertEqual(self._data(), b"customer-1")
+
+    def _next_run_fails_to_build(self) -> dict:
+        self.app.build_ok = False
+        result = self._upgrade()
+        self.assertEqual(result["outcome"], "ROLLED_BACK", result["diagnostics"])
+        self.assertNotIn("NO_PREVIOUS_JAR", self._codes(result))
+        self.assertEqual(self.app.boot_jars, [b"OLD-JAR"])
+        self._assert_previous_version_is_back()
+        return result
+
+    # ---- one interruption per step ----------------------------------------------------------------
+    def test_interrupted_during_the_backup_leaves_the_app_as_it_was(self):
+        def half_a_copy(data_root, dest):
+            (dest / "data").mkdir(parents=True)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(npdev_app_upgrade, "backup_embedded_data", side_effect=half_a_copy):
+            self._interrupt()
+        self._assert_previous_version_is_back()
+        result = self._upgrade()
+        self.assertEqual(result["outcome"], "UPGRADED")
+        self.assertNotIn("PREVIOUS_VERSION_PUT_BACK", self._codes(result))
+        self.assertEqual(len(self._backups()), 2, "never into the interrupted run's folder")
+
+    def test_interrupted_while_gradle_builds_the_next_run_still_has_the_previous_jar(self):
+        self._interrupt("build")
+        self.assertIsNone(self._jar(), "what made the old code report NO_PREVIOUS_JAR")
+        self.assertIn(str(self._backups()[0]), self.stderr.getvalue())
+        result = self._next_run_fails_to_build()
+        self.assertIn("PREVIOUS_VERSION_PUT_BACK", self._codes(result))
+        self.assertEqual((Path(result["backupDir"]) / "code" / "FinalExec-0.1.0.jar").read_bytes(), b"OLD-JAR")
+        self.assertEqual(len(self._backups()), 2, "no backup is deleted")
+
+    def test_interrupted_while_gradle_builds_the_next_run_can_upgrade(self):
+        self._interrupt("build")
+        result = self._upgrade()
+        self.assertEqual(result["outcome"], "UPGRADED", result["diagnostics"])
+        self.assertEqual(self._jar(), b"NEW-JAR")
+        self.assertEqual((Path(result["backupDir"]) / "code" / "FinalExec-0.1.0.jar").read_bytes(), b"OLD-JAR")
+
+    def test_interrupted_after_the_generator_deleted_ops_the_app_is_still_recognized(self):
+        self._interrupt("wipe")
+        self.assertFalse((self.app.root / "_ops").exists())
+        self._next_run_fails_to_build()
+
+    def test_interrupted_twice_the_third_run_still_rolls_back_to_the_first_version(self):
+        self._interrupt("build")
+        self._interrupt("wipe")
+        self._next_run_fails_to_build()
+
+    def test_interrupted_during_the_impact_check_the_new_jar_is_not_the_previous_one(self):
+        self._patch_world()
+        with mock.patch.object(npdev_app_upgrade, "impact_run", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            npdev_app_upgrade.upgrade_app(_args(self.app), npdev_cli)
+        self.assertEqual(self._jar(), b"NEW-JAR")
+        self._next_run_fails_to_build()
+
+    def test_interrupted_during_the_health_check_the_data_from_before_comes_back(self):
+        self._interrupt("boot")
+        self.assertEqual(self._data(), b"half-migrated")
+        result = self._next_run_fails_to_build()
+        put_back = next(d for d in result["diagnostics"] if d["code"] == "PREVIOUS_VERSION_PUT_BACK")
+        kept = list(self._backups()[0].glob("data-as-found-*/data/app.mv.db"))
+        self.assertEqual([k.read_bytes() for k in kept], [b"half-migrated"], "what was there is never deleted")
+        self.assertIn(str(kept[0].parent), put_back["message"])
+
+    def test_interrupted_while_rolling_back_the_next_run_restores_first(self):
+        def half_a_restore(app_root, dest, embedded, data_root=None):
+            (app_root / "data" / "app.mv.db").unlink()
+            raise KeyboardInterrupt
+
+        self.app.new_boot_ok = False
+        with mock.patch.object(npdev_app_upgrade, "restore", side_effect=half_a_restore):
+            self._interrupt()
+        self.assertFalse((self.app.root / "data" / "app.mv.db").exists())
+        self.app.new_boot_ok = True
+        result = self._upgrade()
+        self.assertEqual(result["outcome"], "UPGRADED", result["diagnostics"])
+        self.assertEqual((Path(result["backupDir"]) / "data" / "app.mv.db").read_bytes(), b"customer-1",
+                         "the upgrade ran on the data from before, not on a half restored folder")
+
+    def test_interrupted_at_the_health_check_on_a_server_database_names_the_earlier_dump(self):
+        self.app.engine = "Postgres"
+        (self.app.root / "deploy").mkdir()
+        (self.app.root / "deploy" / "backup.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        dump = self.app.root / "data" / "demo-1.sql"
+        dump.write_text("-- dump", encoding="utf-8")
+        completed = mock.Mock(returncode=0, stdout=f"Done: {dump}\n", stderr="")
+        with mock.patch.object(npdev_app_upgrade.shutil, "which", return_value="bash"), \
+                mock.patch.object(npdev_app_upgrade, "backup_server_data", return_value=completed):
+            self._interrupt("boot")
+            result = self._upgrade()
+        self.assertEqual(result["outcome"], "UPGRADED", result["diagnostics"])
+        put_back = next(d for d in result["diagnostics"] if d["code"] == "PREVIOUS_VERSION_PUT_BACK")
+        self.assertIn("NOT changed back", put_back["message"])
+        self.assertIn(str(self._backups()[0] / "db-dump" / "demo-1.sql"), put_back["message"])
+        self.assertEqual(self._data(), b"half-migrated", "a server database's folder is left alone")
+
+    def test_interrupted_after_the_wipe_on_a_server_database_is_not_refused_for_the_missing_script(self):
+        self.app.engine = "Postgres"
+        (self.app.root / "deploy").mkdir()
+        (self.app.root / "deploy" / "backup.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        completed = mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.object(npdev_app_upgrade.shutil, "which", return_value="bash"), \
+                mock.patch.object(npdev_app_upgrade, "backup_server_data", return_value=completed):
+            self._interrupt("wipe")
+            result = self._upgrade()
+        self.assertEqual(result["outcome"], "UPGRADED", result["diagnostics"])
+
+    # ---- when the earlier backup must NOT be used -------------------------------------------------
+    def test_an_app_the_person_rebuilt_since_is_what_the_next_run_keeps(self):
+        self._interrupt("build")
+        # `run app` afterwards: the same generate, outside an upgrade, and a jar
+        (self.app.root / "build" / "libs").mkdir(parents=True)
+        (self.app.root / "build" / "libs" / "FinalExec-0.1.0.jar").write_bytes(b"THEIR-JAR")
+        npdev_app_upgrade.record_app_source(self.app.root, self.app.model, self.app.model)
+        later = time.time() + 60
+        os.utime(self.app.root / "data" / "npdev-source.json", (later, later))
+        result = self._upgrade()
+        self.assertEqual(result["outcome"], "UPGRADED", result["diagnostics"])
+        self.assertNotIn("PREVIOUS_VERSION_PUT_BACK", self._codes(result))
+        self.assertEqual((Path(result["backupDir"]) / "code" / "FinalExec-0.1.0.jar").read_bytes(), b"THEIR-JAR")
+
+    def _started_later(self, path: Path):
+        after_the_upgrade = time.time() + 7200  # past the run's own deadline
+        os.utime(path, (after_the_upgrade, after_the_upgrade))
+
+    def test_new_version_used_since_the_interrupted_health_check_keeps_its_data(self):
+        self._interrupt("boot")  # the person then ran Start-App.ps1 and worked in it
+        (self.app.root / "data" / "app.mv.db").write_bytes(b"a-week-of-work")
+        self._started_later(self.app.root / "data" / "app.mv.db")
+        self.app.build_ok = False
+        result = self._upgrade()
+        self.assertIn("UNFINISHED_UPGRADE_KEPT", self._codes(result))
+        self.assertNotIn("PREVIOUS_VERSION_PUT_BACK", self._codes(result))
+        backup = Path(result["backupDir"])  # what a rollback returns to: what they were using
+        self.assertEqual((backup / "data" / "app.mv.db").read_bytes(), b"a-week-of-work")
+        self.assertEqual((backup / "code" / "FinalExec-0.1.0.jar").read_bytes(), b"NEW-JAR")
+
+    def test_start_app_since_counts_as_used_even_when_the_data_is_elsewhere(self):
+        self._interrupt("boot")
+        (self.app.root / "_ops" / "app.pid").write_text("123", encoding="utf-8")
+        self._started_later(self.app.root / "_ops" / "app.pid")
+        result = self._upgrade()
+        self.assertIn("UNFINISHED_UPGRADE_KEPT", self._codes(result))
+        self.assertEqual((Path(result["backupDir"]) / "code" / "FinalExec-0.1.0.jar").read_bytes(), b"NEW-JAR")
+
+    def test_a_finished_upgrade_is_never_put_back(self):
+        self.assertEqual(self._upgrade()["outcome"], "UPGRADED")
+        (self.app.root / "build" / "libs" / "FinalExec-0.1.0.jar").unlink()
+        result = self._upgrade()
+        self.assertNotIn("PREVIOUS_VERSION_PUT_BACK", self._codes(result))
+        self.assertIn("NO_PREVIOUS_JAR", self._codes(result))
+
+    def test_a_backup_of_an_earlier_npdev_gives_the_jar_but_never_the_data(self):
+        old = self.app.root / "data" / "backups" / "pre-upgrade-20260101T000000Z"
+        (old / "code").mkdir(parents=True)
+        (old / "code" / "FinalExec-0.1.0.jar").write_bytes(b"OLD-JAR")
+        (old / "data").mkdir()
+        (old / "data" / "app.mv.db").write_bytes(b"months-old")
+        (self.app.root / "build" / "libs" / "FinalExec-0.1.0.jar").unlink()
+        self.app.build_ok = False
+        result = self._upgrade()
+        self.assertEqual(result["outcome"], "ROLLED_BACK", result["diagnostics"])
+        self.assertEqual(self._jar(), b"OLD-JAR")
+        self.assertEqual(self._data(), b"customer-1")
+
+    def test_a_refused_run_does_not_touch_an_app_that_is_running(self):
+        self._interrupt("boot")
+        self.listening = True
+        result = self._upgrade()
+        self.assertEqual(self._codes(result), ["APP_RUNNING"])
+        self.assertEqual(self._data(), b"half-migrated")
+
+    def test_check_says_the_earlier_upgrade_did_not_finish_and_writes_nothing(self):
+        self._interrupt("build")
+        before = npdev_cli._hash_tree(self.app.root)
+        result = self._check()
+        self.assertEqual(result["unfinishedUpgrade"], str(self._backups()[0]))
+        self.assertTrue(any("did not finish" in step for step in result["steps"]))
+        self.assertEqual(npdev_cli._hash_tree(self.app.root), before)
+
+    def test_check_on_an_app_without_ops_says_to_run_the_upgrade(self):
+        self._interrupt("wipe")
+        result = self._check()
+        self.assertEqual(self._codes(result), ["NOT_AN_APP"])
+        self.assertIn("without --check", result["diagnostics"][0]["suggestedFix"])
+
+
+@unittest.skipUnless(os.name == "nt", "the job object is Windows; elsewhere the terminal signals the whole group")
+class InterruptedProcessTest(unittest.TestCase):
+    """Real processes: a Python that runs a .bat (as `gradlew.bat`) which starts the program doing the work."""
+
+    MIDDLE = """
+import subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+import npdev_app_upgrade
+with npdev_app_upgrade._children_stop_with_us():
+    subprocess.Popen([sys.argv[2]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    while not __import__("os").path.exists(sys.argv[3]):
+        time.sleep(0.1)
+    if sys.argv[4] == "wait":
+        time.sleep(120)
+    if sys.argv[4] == "interrupt":
+        raise KeyboardInterrupt
+"""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.worker_pid = self.dir / "worker.pid"
+        (self.dir / "worker.py").write_text(
+            "import os, sys, time\n"
+            "open(sys.argv[1] + '.part', 'w').write(str(os.getpid()))\n"
+            "os.replace(sys.argv[1] + '.part', sys.argv[1])\n"
+            "time.sleep(120)\n", encoding="utf-8")
+        (self.dir / "build.bat").write_text(
+            f'@"{sys.executable}" "{self.dir / "worker.py"}" "{self.worker_pid}"\n', encoding="utf-8")
+        (self.dir / "middle.py").write_text(self.MIDDLE, encoding="utf-8")
+
+    def _start(self, mode: str) -> tuple[subprocess.Popen, int]:
+        middle = subprocess.Popen(
+            [sys.executable, "-B", str(self.dir / "middle.py"), str(CLI_DIR), str(self.dir / "build.bat"),
+             str(self.worker_pid), mode], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(npdev_jobs.kill_tree, middle.pid)
+        self._until(self.worker_pid.is_file, "the worker did not start")
+        worker = int(self.worker_pid.read_text())
+        self.addCleanup(npdev_jobs.kill_tree, worker)
+        return middle, worker
+
+    def _until(self, done, message: str) -> None:
+        deadline = time.monotonic() + 30
+        while not done():
+            self.assertLess(time.monotonic(), deadline, message)
+            time.sleep(0.1)
+
+    def test_a_killed_upgrade_takes_its_build_with_it_and_nothing_else(self):
+        bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        self.addCleanup(bystander.wait, 30)
+        self.addCleanup(bystander.kill)
+        middle, worker = self._start("wait")
+        self.assertTrue(npdev_jobs.pid_alive(worker))
+        middle.kill()  # TerminateProcess: no Python code runs
+        middle.wait(30)
+        self._until(lambda: not npdev_jobs.pid_alive(worker), "the build survived the killed upgrade")
+        self.assertIsNone(bystander.poll(), "a process the upgrade did not start was stopped")
+
+    def test_ctrl_c_takes_the_build_with_it(self):
+        middle, worker = self._start("interrupt")
+        middle.wait(30)
+        self._until(lambda: not npdev_jobs.pid_alive(worker), "the build survived the interrupted upgrade")
+
+    def test_a_finished_upgrade_leaves_what_it_started_running(self):
+        middle, worker = self._start("finish")
+        self.assertEqual(middle.wait(30), 0)
+        time.sleep(1)
+        self.assertTrue(npdev_jobs.pid_alive(worker), "the booted app must outlive the command")
 
 
 class UpgradeFindsTheModelTest(unittest.TestCase):

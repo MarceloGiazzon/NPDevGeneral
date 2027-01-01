@@ -8,6 +8,7 @@ import com.npdev.dsl.v1.validation.ValidationDiagnostic;
 import com.npdev.dsl.v1.validation.ValidationLayer;
 import com.npdev.dsl.v1.validation.ValidationSeverity;
 import com.npdev.dsl.v1.validation.JsonSchemaResourceValidator;
+import com.npdev.dsl.v1.validation.ModelSchemaValidationException;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -231,6 +232,8 @@ public final class ModelSourceResolver {
 
             validateRootAuthoringObject((ObjectNode) root, rootRealPath);
             ObjectNode resolved = resolveRoot((ObjectNode) root, rootRealPath, state);
+            Map<String, String> sourceNotes = new LinkedHashMap<>();
+            takeSourceNotes(resolved, "$", state, sourceNotes);
             addProvenance(state.provenance, resolved, "", rootRealPath);
 
             return new ResolvedModelSource(
@@ -243,7 +246,8 @@ public final class ModelSourceResolver {
                     state.warnings,
                     state.physicalQualifierByConceptName,
                     state.migrationTrackedPacks,
-                    state.originByQualifiedMemberName
+                    state.originByQualifiedMemberName,
+                    sourceNotes
             );
         } catch (UncheckedModelSourceException exception) {
             throw exception.getCause();
@@ -1552,7 +1556,13 @@ public final class ModelSourceResolver {
             throw error(packFile, "/extends", "Pack 'extends' was renamed 'augments' (D-2): 'extends' no longer exists in "
                     + "the DSL ('specializes' is is-a, 'augments' is adds-to). Rename it, same value {\"pack\": ..., \"concept\": ...}.");
         }
-        PACK_SCHEMA_VALIDATOR.validate(node, packFile.toString());
+        try {
+            PACK_SCHEMA_VALIDATOR.validate(node, packFile.toString());
+        } catch (ModelSchemaValidationException refused) {
+            // REG-408: this file is checked alone, so the paths are its own and only its name tells it from model.json
+            String note = "in " + sourceLabel(packFile, state);
+            throw refused.naming(path -> note);
+        }
         // REG-353: the platform's own translations of this pack's labels (the pack stays English on disk).
         PackLabelTranslations.apply((ObjectNode) node);
         state.includedFiles.add(packFile);
@@ -1881,14 +1891,14 @@ public final class ModelSourceResolver {
                 JsonNode included = resolveIncludedFile(includedFile, state, depth + 1, stack);
                 if (included.isObject() && included.has(key) && included.get(key).isArray()) {
                     for (JsonNode expanded : included.get(key)) {
-                        out.add(expanded.deepCopy());
+                        out.add(copyFrom(expanded, includedFile, state));
                     }
                 } else {
-                    out.add(included.deepCopy());
+                    out.add(copyFrom(included, includedFile, state));
                 }
             } else {
                 validateNoMalformedRef(item, sourceFile, "/" + key + "/" + index);
-                out.add(item.deepCopy());
+                out.add(copyFrom(item, sourceFile, state));
             }
             index++;
         }
@@ -2059,11 +2069,11 @@ public final class ModelSourceResolver {
                     childStack.push(includedFile);
                     out.addAll(resolveArray(key, included.get(key), includedFile, state, depth + 1, childStack));
                 } else {
-                    out.add(included.deepCopy());
+                    out.add(copyFrom(included, includedFile, state));
                 }
             } else {
                 validateNoMalformedRef(item, sourceFile, "/" + key + "/" + index);
-                out.add(item.deepCopy());
+                out.add(copyFrom(item, sourceFile, state));
             }
             index++;
         }
@@ -2340,6 +2350,78 @@ public final class ModelSourceResolver {
         }
     }
 
+    /**
+     * REG-408: under this key an element of a composed array remembers, until the end of {@link #resolve}, which file
+     * wrote it. It starts with a control character, so no authored model has it.
+     */
+    private static final String SOURCE_MARK = "\u0000source";
+
+    /** A copy of {@code element}, remembering {@code file} when that is not model.json (see {@link #takeSourceNotes}). */
+    private static JsonNode copyFrom(JsonNode element, Path file, ResolutionState state) {
+        JsonNode copy = element.deepCopy();
+        if (!file.equals(state.rootRealPath)) {
+            if (copy.isObject()) {
+                ((ObjectNode) copy).put(SOURCE_MARK, state.sourceLabels.size());
+                state.sourceLabels.add(sourceLabel(file, state));
+            } else if (copy.isArray()) {
+                state.sourceLabelByList.put(copy, sourceLabel(file, state));
+            }
+        }
+        return copy;
+    }
+
+    /**
+     * How a diagnostic names a file: a downloaded pack by its `from` address (the pack cache may be anywhere, even under
+     * the model's folder), every other file by its path from the model's folder.
+     */
+    private static String sourceLabel(Path file, ResolutionState state) {
+        if (!state.fromByRemoteDirectory.isEmpty()) {
+            Path real = canonicalizeForContainment(file);
+            for (Map.Entry<Path, String> pack : state.fromByRemoteDirectory.entrySet()) {
+                if (real.startsWith(pack.getKey())) {
+                    String inside = pack.getKey().relativize(real).toString().replace('\\', '/');
+                    return ("pack.json".equals(inside) ? "" : "file " + inside + " of ") + "pack " + pack.getValue();
+                }
+            }
+        }
+        return "file " + (file.startsWith(state.rootDirectory)
+                ? state.rootDirectory.relativize(file).toString().replace('\\', '/')
+                : String.valueOf(file.getFileName()));
+    }
+
+    static void recordRemotePack(Path packFile, String fromCoordinate, ResolutionState state) {
+        state.fromByRemoteDirectory.put(canonicalizeForContainment(packFile.getParent()), fromCoordinate);
+    }
+
+    /**
+     * REG-408: takes the marks {@link #copyFrom} left out of the composed tree and notes, for each element path as the
+     * schema diagnostics write it, the file and the element's own name (the path's index is the composed one, which is
+     * not the element's place in its file).
+     */
+    private static void takeSourceNotes(JsonNode node, String path, ResolutionState state, Map<String, String> notes) {
+        if (node.isObject()) {
+            JsonNode mark = node.get(SOURCE_MARK);
+            if (mark != null && mark.isInt()) {
+                ((ObjectNode) node).remove(SOURCE_MARK);
+                String name = textOrBlank(node.get("name"));
+                int qualifier = name.indexOf("::");
+                String element = qualifier < 0 ? name : name.substring(qualifier + 2);
+                notes.put(path, "in " + state.sourceLabels.get(mark.asInt()) + (element.isEmpty() ? "" : ", element " + element));
+            }
+            node.fields().forEachRemaining(entry ->
+                    takeSourceNotes(entry.getValue(), path + "." + entry.getKey(), state, notes));
+        } else if (node.isArray()) {
+            int index = 0;
+            for (JsonNode item : node) {
+                String itemPath = path + "[" + index++ + "]";
+                if (item.isArray() && state.sourceLabelByList.containsKey(item)) {
+                    notes.put(itemPath, "in " + state.sourceLabelByList.get(item));
+                }
+                takeSourceNotes(item, itemPath, state, notes);
+            }
+        }
+    }
+
     private static void addProvenance(Map<String, Path> provenance, JsonNode node, String pointer, Path source) {
         if (node == null) {
             return;
@@ -2443,6 +2525,12 @@ public final class ModelSourceResolver {
          *  {@code specializes}/{@code extends} reference (never for a direct reference), keyed by
          *  qualifier exactly like {@link #privateMembersByQualifier}. */
         final Map<String, Set<String>> extensionPointsByQualifier = new LinkedHashMap<>();
+        /** REG-408: what a source mark in the composed tree stands for (its value is the index here). */
+        final List<String> sourceLabels = new ArrayList<>();
+        /** REG-408: the same for an included file that is a bare list, which has nowhere to carry a mark. */
+        final Map<JsonNode, String> sourceLabelByList = new HashMap<>();
+        /** REG-408: the `from` address of each downloaded pack, by its directory in the pack cache. */
+        final Map<Path, String> fromByRemoteDirectory = new LinkedHashMap<>();
 
         ResolutionState(Path rootRealPath, Path rootDirectory) {
             this.rootRealPath = rootRealPath;

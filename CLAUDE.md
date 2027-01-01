@@ -181,9 +181,9 @@ copy keeps its `canonicalSchema`/`deprecated` provenance lines; compare semantic
   `NPDevContract` + `NPDevGenerator` + `NPDevKernel`), or use `$PSScriptRoot` arithmetic / call
   `Get-NPDevBuildRoot`. The eleven copies carry an `npdev-build-root-resolution` token (twin-pair rule
   `build-root-resolution-eleven-place`).
-- **Regeneration spares exactly three directories — `data`, `logs`, `secrets` —** in THREE seams that must agree
+- **Regeneration spares exactly `data`, `logs`, `secrets`, `backups`, `.env` and `.env.app`,** in THREE seams that must agree
   (`Build-NpdevApp.ps1` / `Build-ClaudeApp.ps1` `$SparedInsideApp`, `FinalAppAssembler.PRESERVED_APP_DIRECTORIES`).
-  The Java layer runs LAST, so a directory added to only a PowerShell list is spared then deleted again with no
+  The Java layer runs LAST, so a name added to only a PowerShell list is spared then deleted again with no
   error (twin-pair rule `app-secrets-dir-spared-three-seams`).
 - **Dialect-bound SQL goes in ONE package** (`NPDevKernel/kernel/.../storage/sql/`, STOR-1);
   `check-dialect-sites.py` fails on `LIMIT ? OFFSET ?` / `ON CONFLICT` / `jsonb` / `information_schema` elsewhere.

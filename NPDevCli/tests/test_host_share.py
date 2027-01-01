@@ -7,14 +7,20 @@ is_alive/stop are exercised against a genuine PID, not a mocked one.
 
 from __future__ import annotations
 
+import io
 import json
+import os
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -23,9 +29,17 @@ import npdev_host  # noqa: E402
 import npdev_tunnel  # noqa: E402
 
 _SLEEPER_SCRIPT = "import time\ntime.sleep(60)\n"
+_REAL_INGRESS = (npdev_tunnel.INGRESS_SCHEME, npdev_tunnel.INGRESS_PORT)  # read before any test patches them
 
 
-def _fake_provider_factory(scratch: Path, spawned: list):
+def _free_port() -> int:
+    """A port nothing listens on (bound, read and released)."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def _fake_provider_factory(scratch: Path, spawned: list, targets: list | None = None):
     """Returns a starter that spawns a real, short-lived-but-controllable child process (a Python
     sleep loop) so is_alive/stop exercise genuine PID semantics rather than a mock. `spawned`
     collects every Popen handle so the test can reap it in tearDown even if `stop()` did the OS-level
@@ -35,6 +49,8 @@ def _fake_provider_factory(scratch: Path, spawned: list):
     script_path.write_text(_SLEEPER_SCRIPT, encoding="utf-8")
 
     def _starter(port: int, *, timeout: float = 30.0, **kwargs) -> dict:
+        if targets is not None:
+            targets.append((port, kwargs.get("scheme")))  # what the tunnel was pointed at
         proc = subprocess.Popen([sys.executable, str(script_path)])
         spawned.append(proc)
         return {"url": f"https://fake-{port}.example.test", "pid": proc.pid,
@@ -212,6 +228,11 @@ class HostShareCliTest(unittest.TestCase):
         self.scratch = Path(self._tmp.name)
         self._spawned: list = []
         npdev_tunnel.register_provider("fake", _fake_provider_factory(self.scratch, self._spawned))
+        # Never look at this machine's real port 443, nor write its real shared-ingress Caddyfile.
+        for patcher in (mock.patch.object(npdev_tunnel, "INGRESS_PORT", _free_port()),
+                        mock.patch.dict(os.environ, {"NPDEV_LOCAL_CACHE_ROOT": str(self.scratch / "cache")})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def tearDown(self):
         for proc in self._spawned:
@@ -298,6 +319,203 @@ class HostShareCliTest(unittest.TestCase):
 
         self.assertEqual(code, 1)
         self.assertEqual(npdev_host.read_state(app_dir), {})
+
+
+class _FakeServer:
+    """A local HTTP server answering with `handle(path, headers) -> (status, body)`."""
+
+    def __init__(self, handle):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                status, body = handle(self.path, self.headers)
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self._server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self._server.server_address[1]
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self._server.shutdown()
+        self._server.server_close()
+
+
+def _app_handler(*, reads_forwarded_headers: bool):
+    """A generated app: healthy, and -- when it does not read X-Forwarded-Proto -- refusing a browser
+    on a public https address, which is what the `dev` profile does."""
+    def handle(path, headers):
+        origin = headers.get("Origin") or ""
+        if (not reads_forwarded_headers and origin.startswith("https://")
+                and headers.get("X-Forwarded-Proto") == "https"):
+            return 403, b"Invalid CORS request"
+        return 200, b'{"status":"UP"}'
+    return handle
+
+
+def _ingress_handler(*served_slugs: str):
+    """The shared ingress's path routing: `/<slug>/...` for a loaded app, else its 404 text."""
+    def handle(path, headers):
+        if any(path.startswith(f"/{slug}/") for slug in served_slugs):
+            return 200, b'{"status":"UP"}'
+        return 404, b"npdev shared ingress: no app matched this path"
+    return handle
+
+
+class HostShareTargetTest(unittest.TestCase):
+    """REG-407: what `host share` points the tunnel at -- the app's own port unless the shared ingress
+    really answers on its port and serves this app. NPDev starts no Caddy, so 443 is usually empty."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="npdev-host-share-target-")
+        self.scratch = Path(self._tmp.name)
+        self._spawned: list = []
+        self.targets: list = []
+        npdev_tunnel.register_provider(
+            "fake", _fake_provider_factory(self.scratch, self._spawned, self.targets))
+        self.ingress_port = _free_port()
+        for patcher in (mock.patch.object(npdev_tunnel, "INGRESS_PORT", self.ingress_port),
+                        mock.patch.object(npdev_tunnel, "INGRESS_SCHEME", "http"),
+                        mock.patch.dict(os.environ, {"NPDEV_LOCAL_CACHE_ROOT": str(self.scratch / "cache")})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.app_dir = self.scratch / "apps" / "app"
+
+    def tearDown(self):
+        for proc in self._spawned:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=5)
+        self._tmp.cleanup()
+
+    def _serve(self, handle) -> _FakeServer:
+        server = _FakeServer(handle)
+        self.addCleanup(server.close)
+        return server
+
+    def _ingress(self, handle) -> None:
+        server = self._serve(handle)
+        patcher = mock.patch.object(npdev_tunnel, "INGRESS_PORT", server.port)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.ingress_port = server.port
+
+    def _app(self, *, running: bool = True, reads_forwarded_headers: bool = True) -> int:
+        if running:
+            port = self._serve(_app_handler(reads_forwarded_headers=reads_forwarded_headers)).port
+        else:
+            port = _free_port()
+        plan = _app_and_plan(self.app_dir, reachable_kind="nobody", server_port=port)
+        npdev_host.write_definition(self.app_dir, {"schemaVersion": "npdev-host-definition.v1", "rung": 1})
+        npdev_host.apply_fixes(self.app_dir, plan=plan)
+        return port
+
+    def _share(self, *extra: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = npdev_cli.main(["host", "share", "--app", str(self.app_dir), "--provider", "fake", *extra])
+        return code, out.getvalue(), err.getvalue()
+
+    def _state(self, *extra: str) -> dict:
+        code, out, err = self._share("--json", *extra)
+        self.assertEqual(code, 0, out + err)
+        return json.loads(out)["state"]
+
+    def test_no_ingress_points_the_tunnel_at_the_app_itself(self):
+        app_port = self._app()
+
+        state = self._state()
+
+        self.assertEqual(self.targets, [(app_port, "http")])
+        self.assertEqual((state["via"], state["port"], state["routedApps"]), ("app", app_port, []))
+        self.assertEqual(state["link"], state["url"])
+        self.assertFalse(state["savesRefused"])
+        self.assertNotIn("restartCommands", state)
+
+    def test_text_output_says_which_way_was_taken(self):
+        app_port = self._app()
+
+        code, out, _err = self._share()
+
+        self.assertEqual(code, 0)
+        self.assertIn(f"points straight at this app (http://127.0.0.1:{app_port}): no shared ingress", out)
+        self.assertNotIn("WARNING", out)
+
+    def test_ingress_serving_this_app_keeps_the_tunnel_on_the_ingress(self):
+        app_port = self._app()
+        self._ingress(_ingress_handler("myapp"))
+
+        state = self._state()
+
+        self.assertEqual(self.targets, [(self.ingress_port, "http")])  # "http" is the patched test scheme
+        self.assertEqual(state["via"], "ingress")
+        self.assertEqual(state["link"], state["url"] + "/myapp/")
+        self.assertEqual([a["port"] for a in state["routedApps"]], [app_port])
+        self.assertTrue(Path(state["ingressCaddyfile"]).is_file())
+
+    def test_ingress_that_has_not_loaded_this_app_is_not_used(self):
+        app_port = self._app()
+        self._ingress(_ingress_handler())
+
+        code, out, _err = self._share()
+
+        self.assertEqual(code, 0)
+        self.assertEqual(self.targets, [(app_port, "http")])
+        self.assertIn("does not serve this app", out)
+
+    def test_another_program_on_the_ingress_port_is_never_published(self):
+        app_port = self._app()
+        self._ingress(lambda path, headers: (200, b"<h1>some other web server</h1>"))
+
+        code, out, _err = self._share()
+
+        self.assertEqual(code, 0)
+        self.assertEqual(self.targets, [(app_port, "http")])
+        self.assertIn("is not the NPDev shared ingress", out)
+
+    def test_app_not_running_opens_nothing_and_names_the_next_step(self):
+        self._app(running=False)
+
+        code, out, err = self._share("--json")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(self.targets, [])
+        self.assertEqual(npdev_host.read_state(self.app_dir), {})
+        result = json.loads(out)
+        self.assertIn("app-running", [f["id"] for f in result["blocking"]])
+        script = "Start-App.ps1" if os.name == "nt" else "start-app.sh"
+        self.assertIn(str(self.app_dir.resolve() / "_ops" / script), result["nextStep"])
+
+    def test_app_that_would_refuse_saves_is_reported_with_the_restart_commands(self):
+        self._app(reads_forwarded_headers=False)
+
+        code, out, _err = self._share()
+
+        self.assertEqual(code, 0)
+        self.assertIn("WARNING", out)
+        self.assertIn("Invalid CORS request", out)
+        self.assertIn("SERVER_FORWARD_HEADERS_STRATEGY", out)
+        state = npdev_host.read_state(self.app_dir)
+        self.assertTrue(state["savesRefused"])
+        self.assertEqual(len(state["restartCommands"]), 3 if os.name == "nt" else 2)
+
+    def test_a_second_share_does_not_orphan_the_first_tunnel(self):
+        self._app()
+        first = self._state()
+
+        code, out, err = self._share("--json")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.targets), 1)
+        self.assertIn("already shared", json.loads(out)["error"]["message"])
+        self.assertEqual(npdev_host.read_state(self.app_dir)["pid"], first["pid"])
+
+    def test_the_real_ingress_is_https_on_443(self):
+        self.assertEqual(_REAL_INGRESS, ("https", 443))
 
 
 if __name__ == "__main__":

@@ -99,9 +99,8 @@ const HELP = {
       <ul>
         <li><strong>Browser</strong>: the visitor opens the link.</li>
         <li><strong>Tunnel</strong>: carries the request to this computer.</li>
-        <li><strong>Shared ingress</strong>: one small web server on this computer that receives
-        every shared request and passes it to the right app. Because of it, one tunnel can serve
-        several apps, each under its own path (<code>/app-name/</code>).</li>
+        <li><strong>Shared ingress</strong> (only when you run one): a small web server on this computer that
+        passes each request to the right app. Without it the tunnel goes straight to your app.</li>
         <li><strong>This machine → Your app</strong>: the app answers.</li>
       </ul>`,
   },

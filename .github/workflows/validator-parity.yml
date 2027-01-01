@@ -11,6 +11,10 @@ on:
     paths:
       - 'NPDevContract/dsl/**'
       - 'NPDevContract/portable-validator/**'
+      - 'NPDevContract/portable-change/**'
+      - 'NPDevGenerator/generator/src/main/**'
+      - 'NPDevKernel/kernel/src/main/**'
+      - 'NPDevCli/npdev_cli.py'
       - 'NPDevContract/packs/**'
       - 'NPDevCli/ai-providers.json'
       - 'NPDevSamples/**/model.json'
@@ -38,7 +42,7 @@ jobs:
   parity:
     name: the same answer in three languages
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -66,6 +70,10 @@ jobs:
       - name: Build, record, ask and compare
         run: python scripts/quality/run-validator-parity.py --broken 3
 
+      # Needs the test models that the step above recorded.
+      - name: The change tools answer the same in Java and JavaScript
+        run: python NPDevContract/portable-change/parity/run.py --combined
+
       - name: Upload the packages
         uses: actions/upload-artifact@v4
         with:
@@ -78,5 +86,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: validator-differences
-          path: Build/gradle/npdev-portable-validator/root/parity/differences-*.ndjson
+          path: |
+            Build/gradle/npdev-portable-validator/root/parity/differences-*.ndjson
+            Build/gradle/npdev-portable-change/parity/differences.ndjson
           if-no-files-found: ignore

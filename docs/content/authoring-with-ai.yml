@@ -217,11 +217,16 @@ sections:
     text: |2
 
       Then ask, for example: "Use NPDev to write a model for a bicycle repair shop, and validate it until it
-      passes." The AI gets 17 of the 30 MCP tools: the ones that need neither Java nor files of your computer.
+      passes." The AI gets 20 of the 30 MCP tools: the ones that need neither Java nor files of your computer.
       It can read the guides and every keyword (`npdev_docs`), look for examples, ready packs and fixes, validate
       a model and answer questions about it. A model split into several files goes as `model` (the `model.json`)
       plus `files` (the others, by name). When a file is missing, the answer names it. A reusable `pack.json` can be
       checked on its own, on the page and by the connector.
+
+      Before changing a model that already has an app with data, ask what the change would do: "I want to add a
+      required field. What happens to the data?" The connector compares the model as it was with the model as it
+      will be (`npdev_impact`, `npdev_migration_diff`, `npdev_author_diff_gate`) and says whether the change is safe,
+      needs a default value for old records, or needs a person to decide.
 
       **Packs that live on GitHub.** A model can name a pack by its address, with `from`. The page and the
       connector read it by themselves when the repository is public:

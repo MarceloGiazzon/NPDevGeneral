@@ -60,12 +60,14 @@ It installs `mini-racer`, a small JavaScript engine; Node is not needed. The com
 - **The page** is a static file. The validator runs in the visitor's browser, so the model is never sent.
 - **`/mcp`** is for a chat AI's custom connector, with every tool of `NPDevMcp/server.py` that needs no computer: the guides and keywords
   (`npdev_docs`), the authoring rules, schemas, examples, fixes, known limits, the public pack catalog, validation, and questions about one
-  model (`npdev_inspect_*`, `npdev_graph_*`, `npdev_app_context`, `npdev_author_tier`). A model is passed as `model`, not as a path, and
+  model (`npdev_inspect_*`, `npdev_graph_*`, `npdev_app_context`, `npdev_author_tier`), and what a change to a model does
+  (`npdev_migration_diff`, `npdev_author_diff_gate`, `npdev_impact`). A model is passed as `model`, not as a path, and
   the files it points to (fragments, modules, packs, and `npdev.lock`) in `files`: `{"fragments/orders.json": <content>}`. `POST /api/validate` takes a
   model, or `{"model": ..., "files": {...}}`. These validate on Cloudflare, in one Durable Object that stays in memory. Nothing is stored
   or logged, there is no token, and each address gets 30 validations and 240 other calls a minute.
 
 ```
+python scripts/quality/run-validator-parity.py                     # builds what build.py needs, and checks it
 python NPDevContract/portable-validator/cloudflare/build.py
 npx wrangler deploy --cwd <build root>/gradle/npdev-portable-validator/cloudflare
 python NPDevContract/portable-validator/cloudflare/check.py --url <the address it printed>
@@ -80,9 +82,26 @@ never sends back unchanged: a lock that does not fit is worked out again from th
 files it points to and the packs that it names by `from` itself (`github.js`): at most 45 requests per call. GitHub sees the address of
 the pack, nothing about the model. Private repositories, other hosts and `oci://` are not read: put those packs in `files` and point to
 them by `$ref`, or validate on a computer. Together the files may have 2 MB. A pack.json alone is checked too, inside a small
-application made for it (`pack.js`); the packs it needs go in `files`, as `packs/<id>/pack.json`, and its own `$ref` files are not supported. Not in it: anything that generates, builds, runs or compares two versions of an app. The first validation of a fresh copy
+application made for it (`pack.js`); the packs it needs go in `files`, as `packs/<id>/pack.json`, and its own `$ref` files are not supported. Not in it: anything that generates, builds or runs an app, or writes files. The first validation of a fresh copy
 costs about half a second of processor time, far above the 10 ms the free plan gives a plain Worker; measured there on 2026-12-31, a
 Durable Object is allowed it. Error 1102 would mean that this changed; the page keeps working even then.
+
+### What a change does
+
+The three tools about a change are the Java that the command line runs (the migration classifier and the authoring diff gate of
+the generator, the reference index and the pack diff of the dsl), converted by `NPDevContract/portable-change`. The Worker gets
+one file with the validator and these tools, so the converted Java is there only once. The page gets the validator alone. In the
+call, the two sides are `baseline` and `current` (`previous` and `submitted` for the diff gate), each with `baselineFiles` and so on
+when it is split. `npdev impact` is put together in JavaScript (`NPDevContract/portable-change/js/host.js`); without a generated app, it names no
+files of one. For a model that cannot be put together, `npdev impact` refuses in the words of the command line's own composer
+and the online tool in the words of the Java; both refuse. `npdev_author_submit` is not online: it writes files.
+
+```
+bash NPDevContract/dsl/gradlew -p NPDevContract/portable-change packageChange -Pcombined
+python NPDevContract/portable-change/parity/run.py --combined     # the same answers as the Java, or it fails
+```
+
+`run.py` changes the sample models and the test models that `run-validator-parity.py` recorded, so run that one first.
 
 ## What is different from Java
 

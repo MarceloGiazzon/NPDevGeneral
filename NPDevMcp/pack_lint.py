@@ -11,11 +11,15 @@ Codes:
   LINT_DERIVED_OPTIONAL      (warning) derivedExpression over an optional number
   LINT_UNENFORCED_PROMISE    (warning) summary promises isolation/immutability with nothing enforcing it
   LINT_CASCADE_BYPASSES_RULE (warning) child guarded by access.delete / a parentField write rule sits under an onDelete cascade or nullify
-  LINT_NON_ENGLISH           (warning) non-ASCII text (everything in a model is English)
+  LINT_NON_ENGLISH           (warning) non-ASCII text (everything in a model is English; a label's own translations are not)
+
+A model in several files: with `files` and `main`, the lint also reads what the author's own {"$ref": "file.json"} entries
+name, and says which file a finding is about. What `packs` and `modules` bring is never read.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -25,11 +29,90 @@ _ROW_FILTER = re.compile(r"&&\s*\w+\s*==")
 _IDENT = re.compile(r"[A-Za-z_]\w*")
 _PROMISE = re.compile(r"separate|isolated|segregat|immutable|append-only|cannot be (edited|deleted)", re.I)
 _NUMERIC = ("decimal", "integer")
+_ROLE_TEST = re.compile(r"\s*\$user\.roles\.contains\(\s*(?:role\(\s*(?:'([^'\"]*)'|\"([^'\"]*)\")\s*\)|'([^'\"]*)'|\"([^'\"]*)\")\s*\)\s*")
+_LABEL_KEYS = ("label", "shortLabel", "actionLabel")  # schema: localizableLabel
+_LOCALE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
+_NOT_A_LOCAL_FILE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[\\/]")
+_END = object()
 
 
 def _diag(severity: str, code: str, path: str, message: str, fix: str) -> dict:
     return {"severity": severity, "code": code, "path": path, "message": message, "suggestedFix": fix,
             "layer": "lint"}
+
+
+def _named_file(item: Any, folder: str) -> "str | None":
+    """The file a {"$ref": "x.json"} entry names, as a path from the model's folder; None when it names none."""
+    if not isinstance(item, dict) or list(item) != ["$ref"]:
+        return None
+    ref = item["$ref"]
+    if not isinstance(ref, str) or not ref.lower().endswith(".json") or _NOT_A_LOCAL_FILE.match(ref):
+        return None
+    out: "list[str]" = []
+    for part in (folder + ref).replace("\\", "/").split("/"):
+        if part == "..":
+            if not out:
+                return None
+            out.pop()
+        elif part not in ("", "."):
+            out.append(part)
+    return "/".join(out)
+
+
+def _fragment(files: dict, path: "str | None") -> "dict | None":
+    """What a file of the author holds; None when it did not come, is no JSON object or is a pack."""
+    def refuse(name: str) -> None:
+        raise ValueError(name)
+
+    text = files.get(path) if path else None
+    try:
+        content = json.loads(text, parse_constant=refuse) if isinstance(text, str) else None
+    except (ValueError, RecursionError):
+        return None
+    return content if isinstance(content, dict) and not isinstance(content.get("pack"), str) else None
+
+
+def _spliced(items: list, key: str, files: dict, main: str, origin: dict) -> list:
+    """`items` with the $ref entries replaced as the DSL composes them: a file with a list of the same name gives its entries
+    (their own $refs count from its folder), any other file is one entry. A file is read once, so a cycle ends."""
+    out: list = []
+    seen = {main}
+    waiting = [(iter(items), main[:main.rfind("/") + 1], "")]
+    while waiting:
+        entries, folder, source = waiting[-1]
+        item = next(entries, _END)
+        if item is _END:
+            waiting.pop()
+            continue
+        path = _named_file(item, folder)
+        content = None if path in seen else _fragment(files, path)
+        if content is None:
+            out.append(item)
+            if source and isinstance(item, dict):
+                origin[id(item)] = source
+            continue
+        seen.add(path)
+        if isinstance(content.get(key), list):
+            waiting.append((iter(content[key]), path[:path.rfind("/") + 1], path))
+        else:
+            out.append(content)
+            origin[id(content)] = path
+    return out
+
+
+def _with_fragments(model: dict, files: "dict | None", main: str) -> "tuple[dict, dict]":
+    """(the model with the author's own files put in, the file of each entry that came from one, by id())."""
+    origin: dict = {}
+    if not isinstance(files, dict) or not files:
+        return model, origin
+    whole = dict(model)
+    for key, value in model.items():
+        if key not in ("packs", "modules") and isinstance(value, list):
+            whole[key] = _spliced(value, key, files, main, origin)
+    back = model.get("backOffice")
+    if isinstance(back, dict) and isinstance(back.get("pages"), list):
+        whole["backOffice"] = dict(back, pages=_spliced(back["pages"], "guidePages", files, main, origin))
+    return whole, origin
 
 
 def _concepts(model: dict) -> "list[dict]":
@@ -56,9 +139,55 @@ def _owner_write(concept: dict, out: list) -> None:
         out.append(_diag(
             "error", "LINT_OWNER_WRITE_NO_BLANK", f"/concepts/{concept['name']}/access/write",
             f"{concept['name']}.access.write requires '{fld} == $user.id' but has no '{fld} == null' alternative. "
-            f"The row check runs before field defaults are applied, so a create that leaves {fld} blank is refused "
-            f"even when {fld} has defaultExpression $user.id.",
+            f"Only the REST create fills field defaults before the row check: a flow, a screen's save and an import are "
+            f"checked as sent, so there a create that leaves {fld} blank is refused even when {fld} has "
+            f"defaultExpression $user.id.",
             f"Add \"|| $user.roles.contains(role('<role>')) && {fld} == null\" to the write rule (see the leave pack)."))
+
+
+def _terms(rule: str, operator: str) -> "list[str]":
+    """The parts of a rule between the `operator`s that stand outside brackets and quotes."""
+    parts: "list[str]" = []
+    depth, quote, start, at = 0, "", 0, 0
+    while at < len(rule):
+        ch = rule[at]
+        if quote:
+            if ch == "\\":
+                at += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        elif depth == 0 and rule.startswith(operator, at):
+            parts.append(rule[start:at])
+            start = at = at + len(operator)
+            continue
+        at += 1
+    parts.append(rule[start:])
+    return parts
+
+
+def _role(term: str) -> "str | None":
+    """The role that a term asks for and nothing else, else None."""
+    found = _ROLE_TEST.fullmatch(term)
+    if not found:
+        return None
+    logical, logical_too, plain, plain_too = found.groups()
+    if plain is None and plain_too is None:
+        return "role " + (logical if logical is not None else logical_too)
+    return plain if plain is not None else plain_too
+
+
+def _shows_no_hidden_row(parent_read: str, child_read: str) -> bool:
+    """True when every way of reading the child goes through a role that reads every row of the parent."""
+    if not child_read or "?" in parent_read + child_read:  # a ternary or ?? binds looser than ||
+        return False
+    every_row = {_role(term) for term in _terms(parent_read, "||")} - {None}
+    return all(any(_role(part) in every_row for part in _terms(term, "&&")) for term in _terms(child_read, "||"))
 
 
 def _children(model: dict, concept: dict, out: list) -> None:
@@ -69,7 +198,8 @@ def _children(model: dict, concept: dict, out: list) -> None:
             ref = fld.get("reference")
             if fld.get("type") != "reference" or not isinstance(ref, dict) or ref.get("target") != concept["name"]:
                 continue
-            if _ROW_FILTER.search(_access(child, "read")):
+            if _ROW_FILTER.search(_access(child, "read")) \
+                    or _shows_no_hidden_row(_access(concept, "read"), _access(child, "read")):
                 continue
             out.append(_diag(
                 "warning", "LINT_CHILD_LESS_RESTRICTED", f"/concepts/{child['name']}/access/read",
@@ -129,33 +259,47 @@ def _promise(model: dict, out: list) -> None:
             return
 
 
-def _language(model: Any, out: list) -> None:
-    def walk(value: Any, path: str) -> bool:
+def _translations(key: "str | None", value: dict) -> "set[str]":
+    """The entries of a translated label that hold another language: {"default": "Refund", "pt-BR": ...}."""
+    if key not in _LABEL_KEYS or not isinstance(value.get("default"), str):
+        return set()
+    return {tag for tag, said in value.items()
+            if isinstance(said, str) and _LOCALE_TAG.fullmatch(tag) and tag.split("-")[0].lower() != "en"}
+
+
+def _language(model: Any, origin: dict, out: list) -> None:
+    def walk(value: Any, path: str, key: "str | None", source: str) -> bool:
+        source = origin.get(id(value), source)
         if isinstance(value, str):
             for ch in value:
                 if ord(ch) > 127:
                     out.append(_diag(
                         "warning", "LINT_NON_ENGLISH", path or "/",
-                        f"Non-ASCII character U+{ord(ch):04X} in '{value[:60]}'. Everything in a model is English and unaccented.",
-                        "Translate it (for example 'correction letter (CC-e)', 'refund')."))
+                        f"Non-ASCII character U+{ord(ch):04X} in '{value[:60]}'. Everything in a model is English and "
+                        f"unaccented." + (f" (in {source})" if source else ""),
+                        "Translate it (for example 'correction letter (CC-e)', 'refund'). Only a label holds another language, "
+                        "beside the English one: {\"default\": \"Refund\", \"pt-BR\": \"Reembolso\"}."))
                     return True
         elif isinstance(value, dict):
-            for key, item in value.items():
-                if walk(item, f"{path}/{key}"):
+            translated = _translations(key, value)
+            for name, item in value.items():
+                if name not in translated and walk(item, f"{path}/{name}", name, source):
                     return True
         elif isinstance(value, list):
             for index, item in enumerate(value):
-                if walk(item, f"{path}/{index}"):
+                if walk(item, f"{path}/{index}", None, source):
                     return True
         return False
 
-    walk(model, "")
+    walk(model, "", None, "")
 
 
-def lint_model(model: Any) -> "list[dict]":
-    """All lint diagnostics for one parsed model, in a stable order. Never raises on odd shapes."""
+def lint_model(model: Any, files: "dict[str, str] | None" = None, main: str = "model.json") -> "list[dict]":
+    """All lint diagnostics for one parsed model, in a stable order. Never raises on odd shapes. `files`: for a model in
+    several files, each one's text under its path from the model's folder; `main` is the model among them."""
     if not isinstance(model, dict):
         return []
+    model, origin = _with_fragments(model, files, main)
     out: "list[dict]" = []
     for concept in _concepts(model):
         _owner_write(concept, out)
@@ -163,7 +307,15 @@ def lint_model(model: Any) -> "list[dict]":
         _derived(concept, out)
         _cascade(concept, out)
     _promise(model, out)
-    _language(model, out)
+    if origin:
+        where: dict = {}
+        for concept in _concepts(model):
+            where.setdefault(concept["name"], origin.get(id(concept)))
+        for finding in out:
+            parts = finding["path"].split("/")
+            if len(parts) > 2 and parts[1] == "concepts" and where.get(parts[2]):
+                finding["message"] += f" (in {where[parts[2]]})"
+    _language(model, origin, out)
     return out
 
 

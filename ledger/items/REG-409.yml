@@ -1,0 +1,16 @@
+id: REG-409
+title: "The health page of an app shared by a link shows the app folder's path without a key"
+type: BUG
+severity: LOW
+status: OPEN
+opened: 2026-12-31
+verification: LOCAL_PROOF_DONE
+source: review of `npdev host share`, 2026-12-31.
+surface: runtime-host
+actor: ai
+detail: |
+  application.properties sets management.endpoint.health.show-details=always, so an app on the dev profile answers
+  /actuator/health to anyone with its details, the full disk path of the app folder included. `npdev host share` puts exactly
+  that profile on the internet. The prod profile is checked and fixed by `npdev host check --fix`.
+  Done when: an app reached through a shared link answers only the status to a caller with no key, and the programs that read
+  the details on this computer (Manager, monitor) still get them or do not need them.

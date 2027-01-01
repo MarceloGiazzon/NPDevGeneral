@@ -6,7 +6,7 @@
   else root.NPDevService = factory(root.NPDevLint, root.NPDevPack);
 })(typeof globalThis === 'object' ? globalThis : this, function (lint, packs) {
   'use strict';
-  var CONTRACT = 'npdev-validation-service.v1', VERSION = '1.3.0', MAX_CHARACTERS = 2 * 1024 * 1024, MAX_FILES = 512;
+  var CONTRACT = 'npdev-validation-service.v1', VERSION = '1.4.0', MAX_CHARACTERS = 2 * 1024 * 1024, MAX_FILES = 512;
   var FIELDS = ['severity', 'code', 'path', 'message', 'suggestedFix', 'hint', 'layer', 'concept', 'section', 'helpKey',
     'boundaryId', 'location', 'why'];
 
@@ -183,8 +183,9 @@
     if (packed) report = packReport(validator, files, main, text === undefined ? model : text);
     else {
       checked = check(validator, files, main);
-      // The access-rule and promise mistakes the validator cannot see; about the main model only, as validation_service.py does.
-      report = lint.mergeIntoReport(checked.report, lint.lintModel(model, text));
+      // The access-rule and promise mistakes the validator cannot see; about the model and its own files, never packs or
+      // modules, as validation_service.py does.
+      report = lint.mergeIntoReport(checked.report, lint.lintModel(model, text, files, main));
     }
     var summary = { errors: report.summary.errors, warnings: report.summary.warnings };
     var answer = envelope(report.status, summary, nextStep(report.status, summary), started);

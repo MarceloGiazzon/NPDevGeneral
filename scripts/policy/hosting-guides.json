@@ -242,10 +242,10 @@
           "id": "start",
           "title": { "en": "Start the app on this computer", "pt": "Iniciar o app neste computador" },
           "body": {
-            "en": "Start it the way you always do (the Manager's Run screen, or this script).",
-            "pt": "Inicie como sempre (a tela Run do Manager, ou este script)."
+            "en": "Stop it if it is running, then start it with one setting that lets visitors save and sign in through the https link. Run the three lines in the same PowerShell window. Without the setting the pages open but saving answers \"Invalid CORS request\". (The Manager's Run screen does not set it.)",
+            "pt": "Pare o app se ele estiver rodando e inicie com um ajuste que permite aos visitantes salvar e entrar pelo link https. Rode as três linhas na mesma janela do PowerShell. Sem o ajuste as páginas abrem, mas salvar responde \"Invalid CORS request\". (A tela Run do Manager não faz esse ajuste.)"
           },
-          "commands": ["& \"{app}\\_ops\\Start-App.ps1\""]
+          "commands": ["& \"{app}\\_ops\\Stop-App.ps1\"", "$env:SERVER_FORWARD_HEADERS_STRATEGY = \"framework\"", "& \"{app}\\_ops\\Start-App.ps1\""]
         },
         {
           "id": "check",
@@ -260,13 +260,13 @@
           "id": "share",
           "title": { "en": "Open the tunnel", "pt": "Abrir o túnel" },
           "body": {
-            "en": "NPDev prints the https address. Send it to whoever should see the app; they sign in with an API key you give them (`npdev host keys --app \"{app}\" --new` makes one).",
-            "pt": "O NPDev imprime o endereço https. Mande para quem deve ver o app; a pessoa entra com uma chave de API que você der (`npdev host keys --app \"{app}\" --new` cria uma)."
+            "en": "NPDev prints the https address and says what the tunnel points at: normally this app itself, on port {port}. Send the address to whoever should see the app; they sign in with an API key you give them (`npdev host keys --app \"{app}\" --new` makes one). Only for sign-in with Google or GitHub, or for an AI assistant, the app also needs this address: set NPDEV_PUBLIC_BASE_URL to it and start the app again.",
+            "pt": "O NPDev imprime o endereço https e diz para onde o túnel aponta: normalmente este próprio app, na porta {port}. Mande o endereço para quem deve ver o app; a pessoa entra com uma chave de API que você der (`npdev host keys --app \"{app}\" --new` cria uma). Somente para login com Google ou GitHub, ou para um assistente de IA, o app também precisa deste endereço: defina NPDEV_PUBLIC_BASE_URL com ele e inicie o app de novo."
           },
           "commands": ["npdev host share --app \"{app}\""],
           "warn": {
-            "en": "The link reaches every app the shared ingress routes on this computer, not only this one. Each app's own API key still applies.",
-            "pt": "O link alcança todos os apps que o ingress compartilhado roteia neste computador, não só este. A chave de API de cada app continua valendo."
+            "en": "The link opens only this app, and its own API key still applies. If a shared ingress of yours already answers on port 443 and serves this app, `share` uses it instead and says so; that link then reaches every app the ingress routes.",
+            "pt": "O link abre só este app, e a chave de API dele continua valendo. Se um ingress compartilhado seu já responde na porta 443 e atende este app, o `share` usa ele e avisa; nesse caso o link alcança todos os apps que o ingress roteia."
           }
         },
         {
@@ -299,6 +299,20 @@
           "fix": {
             "en": "Put cloudflared in a folder on your PATH, open a new terminal and run `cloudflared --version`.",
             "pt": "Coloque o cloudflared numa pasta do PATH, abra um terminal novo e rode `cloudflared --version`."
+          }
+        },
+        {
+          "problem": { "en": "The page opens, but saving or signing in answers \"Invalid CORS request\"", "pt": "A página abre, mas salvar ou entrar responde \"Invalid CORS request\"" },
+          "fix": {
+            "en": "The app was started without the setting of the \"Start the app\" step. Run its three lines; the tunnel stays open and the link stays the same.",
+            "pt": "O app foi iniciado sem o ajuste do passo \"Iniciar o app\". Rode as três linhas dele; o túnel continua aberto e o link continua o mesmo."
+          }
+        },
+        {
+          "problem": { "en": "The link answers an error page (such as 502 Bad Gateway)", "pt": "O link responde uma página de erro (como 502 Bad Gateway)" },
+          "fix": {
+            "en": "The app is not running: start it again. If it now uses another port, run `npdev host down --app \"{app}\"` and then `host share` again.",
+            "pt": "O app não está rodando: inicie de novo. Se ele passou a usar outra porta, rode `npdev host down --app \"{app}\"` e depois o `host share` de novo."
           }
         }
       ]
@@ -394,13 +408,13 @@
           "id": "start",
           "title": { "en": "Start the app and run the tunnel", "pt": "Iniciar o app e rodar o túnel" },
           "body": {
-            "en": "Tell the app its public address (needed for signing in with an AI client such as Claude, or with Google or GitHub), start it the way you always do, then run the tunnel and leave that window open. To keep it running without a window, Cloudflare explains how to install it as a service.",
-            "pt": "Diga ao app qual é o endereço público dele (necessário para entrar com um cliente de IA como o Claude, ou com Google ou GitHub), inicie como sempre e depois rode o túnel e deixe essa janela aberta. Para mantê-lo rodando sem janela, a Cloudflare explica como instalar como serviço."
+            "en": "Stop the app if it is running. Tell it its public address (needed for signing in with an AI client such as Claude, or with Google or GitHub) and to read the tunnel's forwarded headers (without this, saving answers \"Invalid CORS request\"), start it, then run the tunnel and leave that window open. To keep it running without a window, Cloudflare explains how to install it as a service.",
+            "pt": "Pare o app se ele estiver rodando. Diga a ele qual é o endereço público (necessário para entrar com um cliente de IA como o Claude, ou com Google ou GitHub) e para ler os cabeçalhos repassados pelo túnel (sem isso, salvar responde \"Invalid CORS request\"), inicie o app, depois rode o túnel e deixe essa janela aberta. Para mantê-lo rodando sem janela, a Cloudflare explica como instalar como serviço."
           },
           "links": [
             { "label": { "en": "Run as a service on Windows", "pt": "Rodar como serviço no Windows" }, "url": "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/as-a-service/windows/" }
           ],
-          "commands": ["$env:NPDEV_PUBLIC_BASE_URL = \"https://app.your-domain.com\"", "& \"{app}\\_ops\\Start-App.ps1\"", "cloudflared tunnel run npdev-app"]
+          "commands": ["& \"{app}\\_ops\\Stop-App.ps1\"", "$env:NPDEV_PUBLIC_BASE_URL = \"https://app.your-domain.com\"", "$env:SERVER_FORWARD_HEADERS_STRATEGY = \"framework\"", "& \"{app}\\_ops\\Start-App.ps1\"", "cloudflared tunnel run npdev-app"]
         },
         {
           "id": "check",

@@ -7,6 +7,8 @@ Portable-tooling note: no drive-letter-looking literal in this file.
 
 from __future__ import annotations
 
+import copy
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -105,6 +107,26 @@ class ChildTest(unittest.TestCase):
         self.assertEqual([], _codes(model))
 
 
+class ChildReadersTest(unittest.TestCase):
+    STAFF = "$user.roles.contains('agent')"
+
+    def _codes_for(self, child_read):
+        parent = "$user.roles.contains('ADMIN') || " + self.STAFF + " || $user.roles.contains('client') && ownerId == $user.id"
+        return _codes({"concepts": [
+            {"name": "Ticket", "access": {"read": parent}},
+            {"name": "Comment", "access": {"read": child_read},
+             "fields": [_field("ticketId", "reference", reference={"target": "Ticket"})]}]})
+
+    def test_a_child_read_only_by_roles_that_read_every_parent_row_is_clean(self):
+        self.assertEqual([], self._codes_for(self.STAFF + " || $user.roles.contains(\"ADMIN\")"))
+        self.assertEqual([], self._codes_for(self.STAFF + " && hidden != true"))
+
+    def test_a_child_open_to_the_restricted_role_or_to_anyone_is_still_flagged(self):
+        for read in (self.STAFF + " || $user.roles.contains('client')", self.STAFF + " || true",
+                     "$user.roles.contains('other')", "!" + self.STAFF, "true"):
+            self.assertEqual(["LINT_CHILD_LESS_RESTRICTED"], self._codes_for(read), read)
+
+
 class DerivedTest(unittest.TestCase):
     def _line(self, discount):
         return {"concepts": [{"name": "Line", "fields": [
@@ -136,6 +158,66 @@ class PromiseAndLanguageTest(unittest.TestCase):
         self.assertEqual("/metadata/reviewNotes/1", found[0]["path"])
 
 
+class TranslatedLabelTest(unittest.TestCase):
+    """The DSL's localizableLabel: {"default": ..., "<locale>": ...} at label, shortLabel and actionLabel."""
+
+    LABEL = {"default": "Refund", "pt-BR": "Devolu\u00e7\u00e3o"}
+
+    def _codes_at(self, key, value):
+        return _codes({"concepts": [{"name": "A", "fields": [_field("s", ui={key: value})]}]})
+
+    def test_the_translations_of_a_label_are_not_flagged(self):
+        for key in ("label", "shortLabel", "actionLabel"):
+            self.assertEqual([], self._codes_at(key, self.LABEL), key)
+
+    def test_every_other_non_english_text_still_is(self):
+        accented = self.LABEL["pt-BR"]
+        for key, value in (("label", accented), ("help", self.LABEL), ("label", {"pt-BR": accented}),
+                           ("label", {**self.LABEL, "default": accented}), ("label", {**self.LABEL, "en-GB": accented}),
+                           ("label", {**self.LABEL, "note": accented})):
+            self.assertEqual(["LINT_NON_ENGLISH"], self._codes_at(key, value), (key, value))
+
+
+class OwnFilesTest(unittest.TestCase):
+    """A model in several files: the author's own $ref files are linted, packs and modules are not."""
+
+    LEAD = {"name": "Lead", "fields": [_field("ownerId")], "access": {"write": "role('r') && ownerId == $user.id"}}
+
+    def _lint(self, model, **files):
+        texts = {name.replace("__", "/") + ".json": json.dumps(value) for name, value in files.items()}
+        return pack_lint.lint_model(model, texts, "model.json")
+
+    def test_a_concept_in_its_own_file_is_linted_and_the_file_is_named(self):
+        model = {"concepts": [{"$ref": "parts/all.json"}]}
+        before = copy.deepcopy(model)
+        found = self._lint(model, parts__all={"concepts": [{"$ref": "lead.json"}]}, parts__lead=self.LEAD)
+        self.assertEqual(["LINT_OWNER_WRITE_NO_BLANK"], [d["code"] for d in found])
+        self.assertEqual("/concepts/Lead/access/write", found[0]["path"])
+        self.assertTrue(found[0]["message"].endswith("(in parts/lead.json)"), found[0]["message"])
+        self.assertEqual(before, model)
+
+    def test_packs_and_modules_are_never_read(self):
+        model = {"packs": [{"$ref": "c.json"}], "modules": [{"$ref": "c.json"}], "concepts": [{"$ref": "p.json"}]}
+        self.assertEqual([], self._lint(model, c={"concepts": [self.LEAD]}, p={"pack": "x", "concepts": [self.LEAD]}))
+
+    def test_cycles_missing_files_wrong_types_and_outside_names_are_passed_over(self):
+        model = {"concepts": [{"$ref": "a.json"}, {"$ref": "absent.json"}, {"$ref": "../out.json"}, {"$ref": 5},
+                              {"$ref": "bad.json"}]}
+        texts = {"a.json": json.dumps({"concepts": [{"$ref": "a.json"}, self.LEAD]}), "bad.json": "{",
+                 "out.json": json.dumps(self.LEAD)}
+        found = pack_lint.lint_model(model, texts, "model.json")
+        self.assertEqual(["LINT_OWNER_WRITE_NO_BLANK"], [d["code"] for d in found])
+        self.assertEqual([], pack_lint.lint_model(model, "not a map", "model.json"))
+
+
+class BuiltInPacksTest(unittest.TestCase):
+    def test_the_built_in_packs_show_none_of_these_mistakes(self):
+        packs = sorted((Path(__file__).resolve().parents[2] / "NPDevContract" / "packs").glob("*/pack.json"))
+        self.assertTrue(packs)
+        for pack in packs:
+            self.assertEqual([], _codes(json.loads(pack.read_text(encoding="utf-8"))), pack.parent.name)
+
+
 class RobustnessAndMergeTest(unittest.TestCase):
     def test_odd_shapes_never_raise(self):
         for odd in (None, [], "x", {"concepts": "no"}, {"concepts": [1, {"name": 3}, {"name": "A", "fields": "x", "access": 5}]},
@@ -164,6 +246,13 @@ class ServiceIntegrationTest(unittest.TestCase):
         self.assertEqual("failed", body["status"])
         self.assertEqual(1, body["summary"]["errors"])
         self.assertEqual("LINT_OWNER_WRITE_NO_BLANK", body["diagnostics"][0]["code"])
+
+    def test_service_lints_the_files_sent_with_the_model(self):
+        model = {**_model(), "concepts": [{"$ref": "lead.json"}]}
+        body = {"model": model, "files": {"lead.json": OwnFilesTest.LEAD}}
+        status, report = vs.ValidationService(validate_fn=FakeValidator([])).validate_raw(json.dumps(body))
+        self.assertEqual((200, "failed"), (status, report["status"]))
+        self.assertEqual(["LINT_OWNER_WRITE_NO_BLANK"], [d["code"] for d in report["diagnostics"]])
 
     def test_clean_model_is_untouched(self):
         with _Served(_service(FakeValidator([]))) as srv:

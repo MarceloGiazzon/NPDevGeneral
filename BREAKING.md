@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-31 - helpdesk pack 4.0.0: a requester's create may arrive without the login
+
+`Ticket.access.write` gained `|| $user.roles.contains(role('requester')) && requesterId == null`, so a flow, a screen's save or an import that leaves `requesterId` blank is no longer refused. A requester who is also granted update or delete on `Ticket` could change a row that has no `requesterId` if they know its id. A model that requires `helpdesk` at `^3` needs `^4`.
+
 ## 2026-12-31 - a `$ref` path is judged the same way on every operating system
 
 One that starts with `/`, `\` or a drive letter, or holds `< > : " | ? *`, is refused on Linux and macOS too, as it already was on Windows. Write it relative to the file, with `/`.

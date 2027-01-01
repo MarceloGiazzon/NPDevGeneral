@@ -110,10 +110,12 @@ says why) and answers `npdev-validation-service.v1` (`schemas/ai/npdev-validatio
 
 ## Online, with no computer
 
-Every tool above that needs neither Java nor files of a computer (17 of the 30: guides, schemas, searches, packs, validation, and
-questions about one model) also runs on Cloudflare's free plan, with no token and nothing to keep running. Connector for a chat AI:
+Every tool above that needs neither a Java installation nor files of a computer (20 of the 30: guides, schemas, searches, packs,
+validation, questions about one model, and `npdev_migration_diff`, `npdev_author_diff_gate` and `npdev_impact` about a change to one)
+also runs on Cloudflare's free plan, with no token and nothing to keep running. Connector for a chat AI:
 `https://npdev-validator.npdev-app.workers.dev/mcp`; page for a person: `https://npdev-validator.npdev-app.workers.dev`.
-There a model is passed as `model`, not as a path, and the other files of a split model as `files`. A pack that the model names by
+There a model is passed as `model`, not as a path, and the other files of a split model as `files`; the two sides of a change go as
+`baseline` and `current` (`previous` and `submitted` for the diff gate), with `baselineFiles` and so on. A pack that the model names by
 `from` in a public GitHub repository is read from GitHub; private repositories, other hosts and `oci://` are not. `npdev_validate`
 gives the `LINT_*` warnings there too, and checks a `pack.json` on its own. The name to give the connector is `Validador NPDev`. How to use it:
 [`docs/AUTHORING_WITH_AI.md`](../docs/AUTHORING_WITH_AI.md#check-a-model-online-with-nothing-installed); how it is built and how to put

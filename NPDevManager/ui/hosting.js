@@ -144,6 +144,8 @@ function renderReach() {
 // user came for. "Stop sharing" sits beside it, never in a menu -- easy exposure without easy
 // un-exposure is a trap. `state.routedApps` is the array `run_host_share` fixed to carry (name,
 // slug, port), not a bare count -- see npdev_cli.py's `run_host_share` for why that mattered.
+// `state.via` says what the tunnel points at: this app itself ("app", the usual case) or the shared
+// ingress (also what a state written without `via` meant); `state.link` is the address of THIS app.
 // ---------------------------------------------------------------------------------------------
 
 const HOP_LABELS = ["Browser", "Tunnel", "Shared ingress", "This machine", "Your app"];
@@ -185,14 +187,16 @@ function renderLive() {
   }
   el.hidden = false;
   const state = hostingState.status.state || {};
-  const url = state.url || "";
+  const url = state.link || state.url || "";
+  const direct = state.via === "app";
   const keyCount = hostingState.keys && Array.isArray(hostingState.keys.keys) ? hostingState.keys.keys.length : null;
   const keyLine = keyCount === null
     ? ""
     : keyCount === 0
       ? `<p class="status-line key-warning">No access keys yet -- visitors cannot get in. <a href="#" class="keys-link">Make one</a>.</p>`
       : `<p class="status-line">Visitors still need one of your ${keyCount} key${keyCount === 1 ? "" : "s"}. <a href="#" class="keys-link">Manage keys</a>.</p>`;
-  const hops = HOP_LABELS.map((label) => `<span class="hop">${escapeHtml(label)}</span>`).join(`<span class="hop-arrow">&rarr;</span>`);
+  const hops = HOP_LABELS.filter((label) => !(direct && label === "Shared ingress"))
+    .map((label) => `<span class="hop">${escapeHtml(label)}</span>`).join(`<span class="hop-arrow">&rarr;</span>`);
   const routed = Array.isArray(state.routedApps) ? state.routedApps : [];
   const routedRows = routed.length
     ? routed.map((a) => `
@@ -202,6 +206,16 @@ function renderLive() {
         </div>
       `).join("")
     : `<p class="status-line">No apps are currently routed.</p>`;
+  const routedBlock = direct
+    ? `<p class="status-line">Only this app is behind the link.</p>`
+    : `<h2>Routed apps ${helpButton("share-routed")}</h2>
+    <div class="routed-list">${routedRows}</div>`;
+  // The app was started without reading the tunnel's forwarded headers: the CLI found that out and
+  // says how to restart it; the commands are shown as they are, never rebuilt here.
+  const savesLine = state.savesRefused
+    ? `<p class="status-line key-warning">Visitors can open pages but cannot save or sign in yet. Restart the app with these commands; the link stays the same.</p>
+    <pre class="log-view" translate="no">${escapeHtml((state.restartCommands || []).join("\n"))}</pre>`
+    : "";
 
   el.innerHTML = `
     <p class="reach-url">${escapeHtml(url)}</p>
@@ -210,10 +224,10 @@ function renderLive() {
       <button type="button" id="hosting-open-btn">Open it</button>
       <button type="button" id="hosting-stop-btn" class="destructive">Stop sharing</button>
     </div>
+    ${savesLine}
     ${keyLine}
     <div class="hop-strip">${hops} ${helpButton("share-path")}</div>
-    <h2>Routed apps ${helpButton("share-routed")}</h2>
-    <div class="routed-list">${routedRows}</div>
+    ${routedBlock}
   `;
   document.getElementById("hosting-copy-btn").addEventListener("click", () => copyShareUrl(url));
   document.getElementById("hosting-open-btn").addEventListener("click", () => hInvoke("open_url", { url }));
@@ -731,7 +745,7 @@ function primaryLabel() {
 const PROGRESS_STEPS = [
   { id: "check", label: "Checking this app" },
   { id: "fix", label: "Fixing what can be fixed automatically" },
-  { id: "ingress", label: "Refreshing the shared ingress" },
+  { id: "ingress", label: "Choosing where the tunnel points" },
   { id: "tunnel", label: "Opening the tunnel" },
   { id: "confirm", label: "Confirming the address" },
 ];
@@ -792,6 +806,11 @@ async function runPrimaryAction() {
       }
       if (payload.check) hostingState.check = payload.check;
       renderHosting();
+      // `host share` can refuse after the checks passed (already shared, tunnel program failed).
+      const share = payload.share;
+      if (share && share.ok === false && share.error) {
+        document.getElementById("hosting-app-state").textContent = `Could not share this app -- ${share.error.message}`;
+      }
     }
   });
 

@@ -389,7 +389,8 @@ $PlanJsonPath = Join-Path $OutRoot 'migration-plan.json'
 # FinalAppAssembler.PRESERVED_APP_DIRECTORIES, which runs in the SAME build and spares its own list --
 # a directory added here and not there is deleted anyway, which is exactly how `logs` behaved until now.
 # The third seam is Build-ClaudeApp.ps1, which has its own copy of this wipe.
-$SparedInsideApp = @('data', 'logs', 'secrets')
+# `backups` (database dumps) and the two .env files (settings the person wrote) cannot be generated again either.
+$SparedInsideApp = @('data', 'logs', 'secrets', 'backups', '.env', '.env.app')
 $PreservedRoots = @($SparedInsideApp | ForEach-Object { Join-Path $OutRoot "App\$_" })
 # An earlier version left the Super User key in the app root or in _ops\, both wiped below: moved into secrets\ first
 # (FinalAppAssembler does the same for a generation that does not come through this script).

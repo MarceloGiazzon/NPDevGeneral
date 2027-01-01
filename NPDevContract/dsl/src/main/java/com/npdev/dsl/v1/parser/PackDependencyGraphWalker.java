@@ -488,6 +488,7 @@ final class PackDependencyGraphWalker {
         PackCache cache = PackCache.atDefaultRoot();
         if (networkPolicy.isAllowed()) {
             RemotePackFetcher.FetchResult fetched = RemotePackFetcher.fetch(coordinate, networkPolicy, cache);
+            ModelSourceResolver.recordRemotePack(fetched.packJson(), fromCoordinate, state);
             return fetched.packJson();
         }
 
@@ -502,7 +503,9 @@ final class PackDependencyGraphWalker {
             if (fromCoordinate.equals(locked.from())) {
                 String digest = locked.digest();
                 String digestHex = digest.startsWith("sha256:") ? digest.substring("sha256:".length()) : digest;
-                return cache.readOrSeedFromMirrors(digestHex, entry.getKey(), PackCache.configuredMirrors());
+                Path cached = cache.readOrSeedFromMirrors(digestHex, entry.getKey(), PackCache.configuredMirrors());
+                ModelSourceResolver.recordRemotePack(cached, fromCoordinate, state);
+                return cached;
             }
         }
         throw ModelSourceResolver.error(modelFile, path + "/from", "pack 'from: " + fromCoordinate

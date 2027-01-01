@@ -1,0 +1,209 @@
+// The tools about a CHANGE to a model (migration diff, authoring diff gate, impact) for JavaScript, converted from the real
+// Java like NPDevContract/portable-validator, whose stand-in classes are used here from where they are. Nothing here is a
+// second set of rules: the Java run is the CLI's own entry points (ModelChangeClassifierMain, AuthoringDiffGateMain,
+// ModelXrefMain, PackDiffMain).
+//   gradlew -p NPDevContract/portable-change packageChange                  -> <build>/dist/npdev-change.js (these tools only)
+//   gradlew -p NPDevContract/portable-change packageChange -Pcombined       -> <build>/dist/npdev-combined.js (with the validator)
+//   python NPDevContract/portable-change/parity/run.py                      -> the same answers in Java and JavaScript, or it fails
+plugins {
+    id 'java'
+    id 'org.teavm' version '0.17.1'
+}
+
+group = 'com.npdev'
+version = '0.1.0'
+
+def combined = project.hasProperty('combined')
+
+def resolveNpdevBuildRoot = {
+    def configured = System.getenv('NPDEV_BUILD_ROOT')
+    if (configured != null && !configured.trim().isEmpty()) {
+        return file(configured)
+    }
+    // npdev-build-root-resolution: find the repo root by its CONTENTS, not its NAME (see dsl/build.gradle).
+    def sourceRoot = rootDir
+    while (sourceRoot != null && !(new File(sourceRoot, 'NPDevContract').isDirectory()
+            && new File(sourceRoot, 'NPDevGenerator').isDirectory()
+            && new File(sourceRoot, 'NPDevKernel').isDirectory())) {
+        sourceRoot = sourceRoot.parentFile
+    }
+    if (sourceRoot != null && sourceRoot.parentFile != null) {
+        return new File(sourceRoot.parentFile, 'Build')
+    }
+    return new File(rootDir.parentFile, 'Build')
+}
+layout.buildDirectory.set(new File(resolveNpdevBuildRoot(), "gradle/npdev-portable-change/${combined ? 'combined' : 'root'}"))
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+def validator = file('../portable-validator')
+def dslJava = file('../dsl/src/main/java')
+def dslResources = file('../dsl/src/main/resources')
+def generatorJava = file('../../NPDevGenerator/generator/src/main/java')
+def kernelJava = file('../../NPDevKernel/kernel/src/main/java')
+def kernelResources = file('../../NPDevKernel/kernel/src/main/resources')
+
+// The build compiles a generated copy of five Java files, with these edits and no other:
+//   - the four entry points end with System.exit, which a JavaScript function cannot do: the call is renamed;
+//   - they hold command-line options nobody can pass here (--emit..., --theirs) that pull in file writing and half the
+//     platform: those three conditions are made false;
+//   - RenameCandidateScorer writes a percentage with String.format("%.0f"), which fails in TeaVM ("Currency not found: CYP",
+//     while it loads the number symbols): the same text is written with BigDecimal.
+// A copy where one of these edits did not happen is refused.
+def neverHere = ['if (emitCompiledModelTo != null && !emitCompiledModelTo.isBlank()) {',
+                 'if (emitMetadataTo != null && !emitMetadataTo.isBlank()) {',
+                 'if (theirsPath != null) {']
+def percentInJava = '''String.format(Locale.ROOT, "%.0f%% ('%s' vs '%s')", ratio * 100, nullSafe(droppedName), nullSafe(addedName))'''
+def percentHere = '''java.math.BigDecimal.valueOf(ratio * 100).setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + "% ('" + nullSafe(droppedName) + "' vs '" + nullSafe(addedName) + "')"'''
+def platformCopies = tasks.register('platformCopies', Sync) {
+    from(generatorJava) {
+        include 'com/npdev/generator/authoring/AuthoringDiffGateMain.java',
+                'com/npdev/generator/schemaevolution/ModelChangeClassifierMain.java'
+    }
+    from(dslJava) {
+        include 'com/npdev/dsl/v1/cli/ModelXrefMain.java', 'com/npdev/dsl/v1/cli/PackDiffMain.java',
+                'com/npdev/dsl/v1/schemaevolution/RenameCandidateScorer.java'
+    }
+    inputs.property('edits', neverHere + [percentInJava, percentHere])
+    filter { line ->
+        neverHere.contains(line.trim()) ? line.replace(line.trim(), 'if (false) {')
+                : line.replace('System.exit(', 'com.npdev.validator.portable.Exit.with(').replace(percentInJava, percentHere)
+    }
+    filteringCharset = 'UTF-8'
+    into layout.buildDirectory.dir('generated/platform-copies')
+    doLast {
+        def texts = fileTree(destinationDir).matching { include '**/*.java' }.files.collectEntries { [it.name, it.getText('UTF-8')] }
+        def scorer = texts.remove('RenameCandidateScorer.java')
+        def closed = texts.values().sum { it.count('if (false) {') }
+        if (texts.size() != 4 || texts.values().any { !it.contains('Exit.with(') } || closed != neverHere.size()
+                || scorer == null || !scorer.contains(percentHere)) {
+            throw new GradleException("platformCopies: expected 4 entry points that call System.exit, ${neverHere.size()} "
+                    + "closed options and the percentage of RenameCandidateScorer, found ${texts.keySet()} and ${closed}: "
+                    + 'the Java changed, adjust this task')
+        }
+    }
+}
+
+sourceSets {
+    main {
+        java {
+            srcDirs = ['src/main/java', "${validator}/src/main/java", "${validator}/src/jackson/java",
+                       layout.buildDirectory.dir('generated/platform-copies')]
+        }
+        resources {
+            srcDirs = ["${validator}/src/main/resources"]
+        }
+    }
+    // The validator's own tool: asks Java which character families its regular expressions know.
+    families {
+        java {
+            srcDirs = ["${validator}/src/families/java"]
+        }
+    }
+}
+
+dependencies {
+    implementation teavm.libs.jso
+    implementation "org.teavm:teavm-classlib:0.17.1"
+    implementation "org.teavm:teavm-core:0.17.1"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+// Only the classes reachable from the entry class and the validator's stand-ins are compiled, straight from the dsl's,
+// generator's and kernel's folders; a class of the same name in the source folders above wins.
+tasks.named('compileJava') {
+    dependsOn platformCopies
+    inputs.files(fileTree(dslJava), fileTree(generatorJava), fileTree(kernelJava)).withPropertyName('platformJava')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    options.sourcepath = files(dslJava, generatorJava, kernelJava)
+    options.compilerArgs += ['-implicit:class', '-Xlint:none', '-nowarn']
+    options.incremental = false
+}
+
+def regexFamilies = tasks.register('regexFamilies', JavaExec) {
+    def names = layout.buildDirectory.file('regex-families/npdev/regex-families.txt')
+    classpath = sourceSets.families.runtimeClasspath
+    mainClass = 'com.npdev.validator.families.RegexFamilies'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    args names.get().asFile
+    outputs.file(names)
+}
+
+tasks.named('processResources') {
+    dependsOn regexFamilies
+    from(layout.buildDirectory.dir('regex-families'))
+    from(dslResources) {
+        include 'expr/**', 'npdev/**', 'pack-i18n/**', 'schema/**'
+    }
+    from(kernelResources) {
+        include 'npdev/**'
+    }
+    from('../../NPDevCli/ai-providers.json') {
+        into 'npdev/dsl'
+    }
+    doLast {
+        def names = []
+        ['expr', 'npdev', 'pack-i18n', 'schema'].each { folder ->
+            fileTree(new File(destinationDir, folder)).visit { if (!it.directory) names << "${folder}/${it.path}" }
+        }
+        new File(destinationDir, 'portable-validator-resources.txt').setText(names.sort().join('\n') + '\n', 'UTF-8')
+    }
+}
+
+teavm {
+    all {
+        mainClass = combined ? 'com.npdev.validator.portable.PortableCombined' : 'com.npdev.validator.portable.PortableChange'
+    }
+    js {
+        addedToWebApp = false
+        targetFileName = 'core.js'
+        moduleType = org.teavm.gradle.api.JSModuleType.COMMON_JS
+        obfuscated = true
+    }
+}
+
+// The converted Java plus host.js, which hands it the two sets of files. With -Pcombined the validator's own host.js comes
+// first and both use one converted core, so the file answers the validator's calls and the change calls.
+def bundle = tasks.register('bundleChange') {
+    def core = tasks.named('generateJavaScript')
+    def host = file('js/host.js')
+    def validatorHost = file("${validator}/js/host.js")
+    def target = layout.buildDirectory.file(combined ? 'dist/npdev-combined.js' : 'dist/npdev-change.js')
+    dependsOn core
+    inputs.files(core.map { it.outputs.files }).withPropertyName('core')
+    inputs.files(host, validatorHost)
+    inputs.property('combined', combined)
+    outputs.file(target)
+    doLast {
+        def js = fileTree(core.get().outputs.files.singleFile).matching { include '**/core.js' }.singleFile.getText('UTF-8')
+        def header = '// Generated from the NPDev Java by NPDevContract/portable-change. Do not edit.\n'
+        def shared = 'var npdevCore = (function () { var module = { exports: {} }, exports = module.exports; ' + js + '\n  return module.exports; })();\n'
+        def change = host.getText('UTF-8')
+        if (!combined) {
+            target.get().asFile.setText(header + shared + change, 'UTF-8')
+            return
+        }
+        def validation = validatorHost.getText('UTF-8')
+        if (!validation.contains('/*CORE*/')) {
+            throw new GradleException('the validator host.js no longer has the /*CORE*/ place')
+        }
+        target.get().asFile.setText(header + shared + validation.replace('/*CORE*/', 'module.exports = npdevCore;') + change, 'UTF-8')
+    }
+}
+
+tasks.register('packageChange') {
+    group = 'build'
+    description = 'Generate the JavaScript change tools (-Pcombined: with the validator in one file).'
+    dependsOn bundle
+}

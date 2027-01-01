@@ -9,7 +9,9 @@ package both use. This check builds that file and asks all three the same questi
      here by itself; there is no second list of cases to maintain);
   3. asks the Java validator about those models, about the repository's sample models, and about copies with something broken;
   4. asks the JavaScript and the Python packages the same, and compares whole reports: every finding, text, path and order;
-  5. lays out the Cloudflare version of the validation service and compares its answers with NPDevMcp/validation_service.py.
+  5. builds the one file that holds the validator and the change tools (NPDevContract/portable-change), asks its
+     validator the same questions, lays out the Cloudflare version of the validation service and compares its answers
+     with NPDevMcp/validation_service.py.
 
     python scripts/quality/run-validator-parity.py                    # about 3 minutes
     python scripts/quality/run-validator-parity.py --reuse-models     # about 1 minute: keep the models of the last run (skips step 2)
@@ -156,6 +158,17 @@ def main() -> int:
             print("FAIL: a Python program that used the package did not end")
             failed = True
             break
+    # The Worker's file also holds the change tools; NPDevContract/portable-change/parity/run.py compares those with Java.
+    # Its validator is the one people reach online, so it gets the same questions as the two packages.
+    gradle(REPO / "NPDevContract" / "portable-change", "packageChange", "-Pcombined")
+    worker_file = build_root() / "gradle" / "npdev-portable-change" / "combined" / "dist" / "npdev-combined.js"
+    differences = parity / "differences-worker.ndjson"
+    differences.unlink(missing_ok=True)
+    whole = compare(["node", str(MODULE / "parity" / "compare.js"), str(worker_file), str(answers), str(differences), "0", "1"])
+    print(json.dumps({"file": worker_file.name, "answers": whole["answers"], "same": whole["same"]}))
+    if "problem" in whole or whole["same"] != total:
+        print(whole.get("problem", f"FAIL: {worker_file.name} does not answer as Java does; see {differences}"))
+        failed = True
     for script in ("build.py", "check.py"):
         failed |= subprocess.run([sys.executable, "-B", str(MODULE / "cloudflare" / script)], cwd=REPO).returncode != 0
     print(("FAIL" if failed else "PASS") + f": validator parity, {total} models ({recorded} from the Java tests)")

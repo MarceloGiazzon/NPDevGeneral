@@ -16148,6 +16148,11 @@ def _print_host_blocking(blocking: list, *, app: str, as_json: bool) -> dict:
         "schemaVersion": "npdev-cli-result.v1", "ok": False,
         "blocking": blocking,
     }
+    if any(finding["id"] == "app-running" for finding in blocking):
+        start = _host_script(Path(app).expanduser().resolve(), "Start-App.ps1")
+        command = f'& "{start}"' if os.name == "nt" else f'"{start}"'
+        result["nextStep"] = (f"Start the app with the command below, wait until it answers, then run "
+                              f"`npdev host share --app {app}` again:\n  {command}")
     if as_json:
         return result
     for finding in blocking:
@@ -16155,16 +16160,55 @@ def _print_host_blocking(blocking: list, *, app: str, as_json: bool) -> dict:
         print(f"  {finding['detail']}", file=sys.stderr)
         if finding.get("fix"):
             print(f"  fix: {finding['fix']}", file=sys.stderr)
+    if "nextStep" in result:
+        print(result["nextStep"], file=sys.stderr)
     print(f"Resolve the above, or run `npdev host check --app {app} --fix` to repair what can be "
           "repaired automatically.", file=sys.stderr)
     return result
 
 
+def _host_script(app_dir: Path, ps1_name: str) -> Path:
+    """The full path of the app's own `_ops` script, spelled for this OS."""
+    return app_dir / npdev_monitor.ops_script_hint(ps1_name)
+
+
+def _host_restart_commands(app_dir: Path) -> list[str]:
+    """Stop the app and start it again reading the tunnel's forwarded headers, in this OS's shell."""
+    stop, start = _host_script(app_dir, "Stop-App.ps1"), _host_script(app_dir, "Start-App.ps1")
+    if os.name == "nt":
+        return [f'& "{stop}"', '$env:SERVER_FORWARD_HEADERS_STRATEGY = "framework"', f'& "{start}"']
+    return [f'"{stop}"', f'SERVER_FORWARD_HEADERS_STRATEGY=framework "{start}"']
+
+
+def _host_share_target(app_dir: Path, app_port: int, paths: str | None) -> dict:
+    """What the tunnel points at: this app's own port, unless the NPDev shared ingress really answers
+    on port 443 AND really serves this app. NPDev writes that ingress's Caddyfile but starts no Caddy,
+    so pointing at 443 without looking gave a link that answered an error (REG-407)."""
+    import npdev_tunnel
+
+    direct = {"via": "app", "port": app_port, "scheme": "http", "path": "", "routedApps": []}
+    port = npdev_tunnel.INGRESS_PORT
+    owner = npdev_tunnel.ingress_port_owner()
+    if owner == "none":
+        return {**direct, "why": f"no shared ingress is listening on port {port} of this computer"}
+    if owner == "other":
+        return {**direct, "why": f"what holds port {port} is not the NPDev shared ingress, so it is left alone"}
+    ingress_out = _shared_ingress_caddyfile_path()
+    scan_paths = _split_paths(paths) if paths else [str(app_dir.parent)]
+    routed = npdev_monitor.write_shared_ingress(
+        scan_paths, ingress_out, upstream_host="127.0.0.1").get("routed", [])
+    entry = next((app for app in routed if app.get("port") == app_port), None)
+    if entry is None or not npdev_tunnel.ingress_serves(entry["slug"]):
+        return {**direct, "why": f"the shared ingress on port {port} does not serve this app "
+                                 f"(to add it, make Caddy load {ingress_out} again)"}
+    return {"via": "ingress", "port": port, "scheme": npdev_tunnel.INGRESS_SCHEME, "path": f"/{entry['slug']}/",
+            "routedApps": routed, "ingressCaddyfile": str(ingress_out)}
+
+
 def run_host_share(args: argparse.Namespace) -> int:
-    """`npdev host share` (H11): preflight, refresh the shared ingress, start a tunnel pointed at
-    the ingress (NOT at this one app -- one tunnel then fronts every healthy app on the box),
-    record state in `data/host-state.json` (spared by regeneration, so `down` still works after
-    one)."""
+    """`npdev host share` (H11): preflight, then a tunnel pointed at this app's own port -- or at the
+    shared ingress when one really answers on 443 and serves this app -- and record the state in
+    `data/host-state.json` (spared by regeneration, so `down` still works after one)."""
     import npdev_host
     import npdev_tunnel
 
@@ -16180,20 +16224,39 @@ def run_host_share(args: argparse.Namespace) -> int:
             print(json.dumps(result, indent=2))
         return 1
 
-    scan_paths = _split_paths(args.paths) if getattr(args, "paths", None) else [str(app_dir.parent)]
-    ingress_out = _shared_ingress_caddyfile_path()
-    ingress_result = npdev_monitor.write_shared_ingress(scan_paths, ingress_out, upstream_host="127.0.0.1")
+    # A second tunnel would overwrite the first one's pid, and `down` could then never close it.
+    previous = npdev_host.read_state(app_dir)
+    if previous and npdev_tunnel.is_alive(previous):
+        raise CliError(f"this app is already shared at {previous.get('link') or previous.get('url')} -- run "
+                       f"`npdev host down --app {app_dir}` first, then share again.")
+
+    probe = npdev_monitor.probe_app(app_dir)
+    app_port = probe.get("port")
+    if probe.get("health") != "running" or not app_port:
+        raise CliError(f"this app is not running ({probe.get('healthDetail')}). Start it with "
+                       f"{_host_script(app_dir, 'Start-App.ps1')}, then share again.")
+
+    target = _host_share_target(app_dir, app_port, getattr(args, "paths", None))
+    saves_refused = npdev_tunnel.refuses_public_origin(app_port)
 
     provider = getattr(args, "provider", None) or "cloudflared"
     try:
-        state = npdev_tunnel.start(provider, 443, scheme="https")
+        state = npdev_tunnel.start(provider, target["port"], scheme=target["scheme"])
     except (RuntimeError, ValueError) as exc:
         raise CliError(str(exc))
 
-    state["ingressCaddyfile"] = str(ingress_out)
+    state["via"] = target["via"]
+    state["port"] = target["port"]
+    state["appPort"] = app_port
+    state["link"] = state["url"].rstrip("/") + target["path"] if target["path"] else state["url"]
     # The list, not a count: the Share screen renders one row per routed app (name + path), and a
     # count alone would force it to guess at names it has no other way to learn.
-    state["routedApps"] = ingress_result.get("routed", [])
+    state["routedApps"] = target["routedApps"]
+    if "ingressCaddyfile" in target:
+        state["ingressCaddyfile"] = target["ingressCaddyfile"]
+    state["savesRefused"] = saves_refused
+    if saves_refused:
+        state["restartCommands"] = _host_restart_commands(app_dir)
     npdev_host.write_state(app_dir, state)
 
     if as_json:
@@ -16202,10 +16265,25 @@ def run_host_share(args: argparse.Namespace) -> int:
         }, indent=2))
         return 0
 
-    print(f"Shared ingress refreshed: {ingress_out} ({len(state['routedApps'])} app(s) routed)")
-    print(f"URL: {state['url']}")
-    print("Anyone with this link reaches EVERY app currently routed by the shared ingress.")
-    print(f"Stop with: npdev host down --app {args.app}")
+    print(f"URL: {state['link']}")
+    if state["via"] == "app":
+        print(f"The tunnel points straight at this app (http://127.0.0.1:{app_port}): {target['why']}.")
+        print("Only this app is behind the link; its own API key or sign-in still applies.")
+    else:
+        print(f"The tunnel points at the shared ingress on port {state['port']}: "
+              f"{len(state['routedApps'])} app(s) routed, see {state['ingressCaddyfile']}")
+        print("Anyone with this link reaches EVERY app that ingress routes. A generated app's screens ask for "
+              "their scripts from the top of the address, so under a path they do not load fully (API calls "
+              "do): for the screens, stop the ingress and share again.")
+    if saves_refused:
+        print('WARNING: visitors can open pages, but the app refuses every save and sign-in ("Invalid CORS '
+              'request"), because it was not started to read the tunnel\'s forwarded headers. Restart it like '
+              "this and keep the same link:")
+        for command in state["restartCommands"]:
+            print(f"  {command}")
+    print("Only for sign-in with Google, GitHub or OpenID Connect, or an AI assistant: also set "
+          f"NPDEV_PUBLIC_BASE_URL={state['link'].rstrip('/')} before starting the app.")
+    print(f"Stop with: npdev host down --app {app_dir}")
     return 0
 
 
@@ -16883,11 +16961,13 @@ def run_upgrade(args: argparse.Namespace) -> int:
 
     spared_before = {name: _hash_tree(target_final_app_root / name) for name in sorted(PACKAGE_SPARED_DIR_NAMES)}
 
-    # Jar swap: remove every existing FinalExec-*.jar under target/build/libs first, so
-    # Start-App.ps1's own `Select-Object -First 1` over `FinalExec-*.jar` can never pick a stale
-    # jar left sitting alongside the new one.
+    # Jar swap: no other FinalExec-*.jar may stay under target/build/libs, so Start-App.ps1's own
+    # `Select-Object -First 1` over `FinalExec-*.jar` can never pick a stale one. The new jar is copied
+    # beside its place first and takes its name in one step: an interrupted copy leaves no half a jar.
     target_libs = target_final_app_root / "build" / "libs"
     target_libs.mkdir(parents=True, exist_ok=True)
+    jar_part = target_libs / (new_jar.name + ".part")
+    shutil.copy2(new_jar, jar_part)
     removed_jars = []
     if not fresh_install:
         # On a fresh install the copytree above already placed the package's own jar and nothing
@@ -16895,8 +16975,9 @@ def run_upgrade(args: argparse.Namespace) -> int:
         for stale in target_libs.glob("FinalExec-*.jar"):
             if stale.name not in removed_jars:
                 removed_jars.append(stale.name)
-            stale.unlink()
-    shutil.copy2(new_jar, target_libs / new_jar.name)
+            if stale.name != new_jar.name:
+                stale.unlink()
+    os.replace(jar_part, target_libs / new_jar.name)
 
     # `npdev-generated/` is CODE too -- see `run_package`'s own doc for why bundling the WHOLE
     # directory (not just its plugin-packages subfolder) is load-bearing: the plugin discovery AND
@@ -16936,8 +17017,9 @@ def run_upgrade(args: argparse.Namespace) -> int:
     data_preserved = spared_before == spared_after
 
     history_path = target_ops_dir / UPGRADE_HISTORY_NAME
-    history = (read_json(history_path) if history_path.is_file()
-              else {"schemaVersion": "npdev-upgrade-history.v1", "entries": []})
+    history = npdev_monitor._read_json(history_path)  # None also for a file an interrupted run cut short
+    if not isinstance(history, dict):
+        history = {"schemaVersion": "npdev-upgrade-history.v1", "entries": []}
     history.setdefault("entries", []).append({
         "at": _utc_now(),
         "fromPackage": str(Path(args.package).expanduser().resolve()),
@@ -19582,14 +19664,14 @@ def build_parser() -> argparse.ArgumentParser:
     host_check.add_argument("--json", action="store_true")
 
     host_share = host_sub.add_parser("share",
-        help="Open this app to the world through a tunnel, fronted by the shared ingress so one "
-             "tunnel serves every app on this box.",
+        help="Open this app to the world through a tunnel pointed at the app (or at your shared ingress, "
+             "when one answers on port 443 and serves it).",
     )
     host_share.add_argument("--app", required=True)
     host_share.add_argument("--provider", default=None, help="cloudflared (default) or ngrok")
     host_share.add_argument("--paths", default=None,
-                            help="comma-separated roots to scan for the shared ingress (default: "
-                                 "--app's parent directory, so sibling apps on this box are found)")
+                            help="comma-separated roots to scan when a shared ingress answers on port 443 "
+                                 "(default: --app's parent directory)")
     host_share.add_argument("--json", action="store_true")
 
     host_down = host_sub.add_parser("down", help="Stop the tunnel `host share` opened and clear its state.")

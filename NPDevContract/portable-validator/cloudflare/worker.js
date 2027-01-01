@@ -59,8 +59,12 @@ export class Validator extends DurableObject {
       return json(429, { jsonrpc: '2.0', id: message.id ?? null, error: { code: -32000, message: 'Rate limit exceeded' } }, { 'Retry-After': '60' });
     }
     if (message?.method === 'tools/call' && knowledge.HEAVY.includes(message.params?.name)) {
-      const given = message.params.arguments, whole = await github.withPacks(service, given);
-      if (whole !== given) message.params.arguments = { ...given, model: undefined, ...whole };
+      const { name, arguments: given } = message.params;
+      if (knowledge.SIDES[name]) message.params.arguments = await knowledge.withSidePacks(github, name, given);
+      else {
+        const whole = await github.withPacks(service, given);
+        if (whole !== given) message.params.arguments = { ...given, model: undefined, ...whole };
+      }
     }
     const answer = service.mcp(validator, facts, message,
       (name, given) => knowledge.call(name, given, validator, this.known ??= JSON.parse(collected)));

@@ -20,6 +20,8 @@ public final class ResolvedModelSource {
     private final Map<String, String> physicalQualifierByConceptName;
     private final Map<String, PackLockFile.LockedPack> migrationTrackedPacks;
     private final Map<String, Map<String, ModelSourceResolver.PackOrigin>> originByQualifiedMemberName;
+    /** REG-408: keyed by the path of an element of the resolved model ({@code $.concepts[3]}) that another file wrote. */
+    private final Map<String, String> sourceNoteByElementPath;
 
     public ResolvedModelSource(
             Path rootModelPath,
@@ -33,6 +35,24 @@ public final class ResolvedModelSource {
             Map<String, PackLockFile.LockedPack> migrationTrackedPacks,
             Map<String, Map<String, ModelSourceResolver.PackOrigin>> originByQualifiedMemberName
     ) {
+        this(rootModelPath, canonicalRootDirectory, resolvedRoot, includedFiles, provenanceByJsonPointer, diagnostics,
+                warnings, physicalQualifierByConceptName, migrationTrackedPacks, originByQualifiedMemberName, Map.of());
+    }
+
+    ResolvedModelSource(
+            Path rootModelPath,
+            Path canonicalRootDirectory,
+            JsonNode resolvedRoot,
+            List<Path> includedFiles,
+            Map<String, Path> provenanceByJsonPointer,
+            List<ValidationDiagnostic> diagnostics,
+            List<ValidationDiagnostic> warnings,
+            Map<String, String> physicalQualifierByConceptName,
+            Map<String, PackLockFile.LockedPack> migrationTrackedPacks,
+            Map<String, Map<String, ModelSourceResolver.PackOrigin>> originByQualifiedMemberName,
+            Map<String, String> sourceNoteByElementPath
+    ) {
+        this.sourceNoteByElementPath = Map.copyOf(sourceNoteByElementPath);
         this.rootModelPath = Objects.requireNonNull(rootModelPath, "rootModelPath");
         this.canonicalRootDirectory = Objects.requireNonNull(canonicalRootDirectory, "canonicalRootDirectory");
         this.resolvedRoot = Objects.requireNonNull(resolvedRoot, "resolvedRoot");
@@ -96,6 +116,20 @@ public final class ResolvedModelSource {
 
     public String resolvedModelJson() {
         return resolvedRoot.toPrettyString() + System.lineSeparator();
+    }
+
+    /** REG-408: which other file wrote the element a schema diagnostic's path is in; null when model.json did. */
+    String sourceNoteFor(String path) {
+        String at = path;
+        while (at != null) {
+            String note = sourceNoteByElementPath.get(at);
+            if (note != null) {
+                return note;
+            }
+            int cut = Math.max(at.lastIndexOf('.'), at.lastIndexOf('['));
+            at = cut > 0 ? at.substring(0, cut) : null;
+        }
+        return null;
     }
 
     public Path sourceFor(String jsonPointer) {

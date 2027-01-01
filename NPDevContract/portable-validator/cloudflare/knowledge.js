@@ -440,6 +440,47 @@ function specializes(validator, model, proposal, base) {
     + 'reasons unrelated to BASE_NOT_FOUND/ILLEGAL_OVERRIDE/CONFLICT_DUPLICATE_MEMBER: ' + said.join('; ')];
 }
 
+// ---------------------------------------------------------------- a change between two models (NPDevContract/portable-change)
+
+/** The two sides of each of these tools. A side that is split sends its other files in `<side>Files`. */
+const SIDES = { npdev_migration_diff: ['baseline', 'current'], npdev_author_diff_gate: ['previous', 'submitted'],
+  npdev_impact: ['baseline', 'current'] };
+
+/** `given` with the packs that each side names on GitHub put among that side's files (github.js); worker.js calls it first. */
+async function withSidePacks(github, tool, given, get) {
+  let out = given;
+  for (const side of SIDES[tool]) {
+    const asked = { model: out?.[side], files: out?.[`${side}Files`] }, whole = await github.withPacks(service, asked, get);
+    if (whole !== asked) out = { ...out, [side]: undefined, [`${side}Files`]: whole.files };
+  }
+  return out;
+}
+
+function sideOf(given, side) {
+  try {
+    return filesOf({ model: given[side], files: given[`${side}Files`] });
+  } catch (problem) {
+    if (problem instanceof Refusal) throw new Refusal(`${side}: ${problem.message}`);
+    throw problem;
+  }
+}
+
+/** The report of the real Java about the two sides; once more with npdev.lock files that fit when that was the problem. */
+function compared(validator, given, tool, question) {
+  const sides = SIDES[tool].map((side) => sideOf(given, side));
+  let answer = question(...sides);
+  if (answer.problem) {
+    const locked = sides.map((s) => service.withLock(validator, s.files, s.main, answer.problem));
+    if (locked.some(Boolean)) answer = question(...sides.map((s, i) => (locked[i] ? { files: locked[i], main: s.main } : s)));
+  }
+  if (answer.problem) {
+    throw new Refusal(`the models cannot be compared: ${answer.problem}`
+      + sides.map((s) => service.missingNote([answer.problem], s.files, s.main)).join('')
+      + ' Call npdev_validate on each one and fix the errors first.');
+  }
+  return answer.report;
+}
+
 // ---------------------------------------------------------------- the table
 
 const TOOLS = {
@@ -459,9 +500,15 @@ const TOOLS = {
   npdev_graph_explain: (known, given, validator) => graphExplain(graphOf(validator, filesOf(given)), given),
   npdev_graph_reuse: (known, given, validator) => graphReuse(graphOf(validator, filesOf(given)), given),
   npdev_author_tier: (known, given, validator) => authorTier(validator, given),
+  npdev_migration_diff: (known, given, validator) => compared(validator, given, 'npdev_migration_diff',
+    (a, b) => validator.migrationDiff(a, b)),
+  npdev_author_diff_gate: (known, given, validator) => compared(validator, given, 'npdev_author_diff_gate',
+    (a, b) => validator.authorDiffGate(a, b, given.manifest)),
+  npdev_impact: (known, given, validator) => compared(validator, given, 'npdev_impact',
+    (a, b) => validator.impact(a, b, { of: words(given.of), manifest: given.manifest })),
 };
 /** These run the validator, so they cost as much as a validation. */
-const HEAVY = ['npdev_validate', 'npdev_inspect_app', 'npdev_inspect_bonds', 'npdev_app_context', 'npdev_graph_explain', 'npdev_graph_reuse', 'npdev_author_tier'];
+const HEAVY = ['npdev_validate', 'npdev_inspect_app', 'npdev_inspect_bonds', 'npdev_app_context', 'npdev_graph_explain', 'npdev_graph_reuse', 'npdev_author_tier', ...Object.keys(SIDES)];
 
 /** { text, isError }, or null for a name that is not here. */
 function call(name, given, validator, known) {
@@ -476,4 +523,4 @@ function call(name, given, validator, known) {
   }
 }
 
-module.exports = { call, HEAVY, names: Object.keys(TOOLS) };
+module.exports = { call, HEAVY, SIDES, withSidePacks, names: Object.keys(TOOLS) };

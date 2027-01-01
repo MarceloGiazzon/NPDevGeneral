@@ -522,6 +522,8 @@ def _check_app_running(probe: dict) -> Finding:
     if probe.get("health") == "running":
         return _finding("app-running", "ok", "App is running",
                          "The app is up and answering health checks.")
+    if probe.get("health") in ("port-conflict", "starting", "error"):
+        return _finding("app-running", "fix", "App is running", probe.get("healthDetail") or "The app is not healthy.")
     port = probe.get("port")
     where = f":{port}" if port else "its configured port"
     import npdev_monitor  # local import: npdev_monitor is large and nothing else in this module needs it

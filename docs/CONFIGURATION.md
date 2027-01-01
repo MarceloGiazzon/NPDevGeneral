@@ -501,7 +501,8 @@ services:
       NPDEV_AUTH_INVITE_EXPIRY_HOURS: "72"
 ```
 
-Keep a copy outside the app folder: regenerating the app keeps only `data/`, `logs/` and `secrets/`. On a server
+Keep a copy outside the app folder: regenerating the app keeps only `data/`, `logs/`, `secrets/`,
+`backups/`, `.env` and `.env.app`. On a server
 deployed with `npdev host deploy`, an override file marked `managed by npdev host deploy` is rewritten on every deploy:
 delete that comment line when you add your own settings, so the file counts as yours.
 

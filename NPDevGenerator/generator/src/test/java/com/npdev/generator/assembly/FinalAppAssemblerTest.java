@@ -201,7 +201,7 @@ class FinalAppAssemblerTest {
      * assertions and be useless.
      */
     @Test
-    void regenerationSparesDataLogsAndSecretsAndDeletesEverythingElse() throws Exception {
+    void regenerationSparesWhatThePersonOwnsAndDeletesEverythingElse() throws Exception {
         Path workspace = Files.createTempDirectory("npdev-final-app-assembly-preserve-");
         Path host = workspace.resolve("RuntimeHost");
         Path artifact = workspace.resolve("ArtifactNP");
@@ -216,6 +216,10 @@ class FinalAppAssemblerTest {
         write(finalApp.resolve("data/npdev-app.mv.db"), "database bytes");
         write(finalApp.resolve("logs/run-2026-08-12.log"), "previous run stdout");
         write(finalApp.resolve("secrets/agent-proxy.env"), "NPDEV_EXTERNALAI_ANTHROPIC_API_KEY=sk-ant-test\n");
+        write(finalApp.resolve("backups/shop-20261231T000000Z.sql"), "a dump");
+        write(finalApp.resolve(".env"), "DB_PASSWORD=mine\n");
+        write(finalApp.resolve(".env.app"), "MAIL_HOST=mine\n");
+        write(finalApp.resolve(".env.example"), "emitted");
         write(finalApp.resolve("stale.txt"), "emitted by the previous generation");
 
         new FinalAppAssembler().assemble(
@@ -228,6 +232,10 @@ class FinalAppAssemblerTest {
         assertEquals("previous run stdout", Files.readString(finalApp.resolve("logs/run-2026-08-12.log")));
         assertEquals("NPDEV_EXTERNALAI_ANTHROPIC_API_KEY=sk-ant-test\n",
                 Files.readString(finalApp.resolve("secrets/agent-proxy.env")));
+        assertEquals("a dump", Files.readString(finalApp.resolve("backups/shop-20261231T000000Z.sql")));
+        assertEquals("DB_PASSWORD=mine\n", Files.readString(finalApp.resolve(".env")));
+        assertEquals("MAIL_HOST=mine\n", Files.readString(finalApp.resolve(".env.app")));
+        assertFalse(Files.exists(finalApp.resolve(".env.example")));
         assertFalse(Files.exists(finalApp.resolve("stale.txt")),
                 "the wipe must still remove regenerable output -- otherwise the spare list proves nothing");
     }

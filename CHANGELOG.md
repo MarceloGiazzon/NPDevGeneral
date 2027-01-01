@@ -7,10 +7,11 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 ### Added
 
 - Added: the model validator for JavaScript (Node and browsers) and Python, generated from the Java one, with the same answers. It reads models split into files, packs and `npdev.lock`. Not published to npm or PyPI yet; see `NPDevContract/portable-validator/README.md`.
-- Added: a version of the validation service for Cloudflare's free plan: a page that validates in the visitor's browser, and a connector for chat AIs, with no computer to keep on. The connector has 17 of the 30 MCP tools, the ones that need neither Java nor files of a computer: guides, schemas, examples, known limits, fixes, the public pack catalog, validation and questions about one model. See `NPDevContract/portable-validator/README.md`.
+- Added: a version of the validation service for Cloudflare's free plan: a page that validates in the visitor's browser, and a connector for chat AIs, with no computer to keep on. The connector has 20 of the 30 MCP tools, the ones that need neither Java nor files of a computer: guides, schemas, examples, known limits, fixes, the public pack catalog, validation and questions about one model. See `NPDevContract/portable-validator/README.md`.
 - Added: the validation service, its page and the online connector take a model split into several files: `model` plus `files`, or the whole folder on the page. Missing files are all named at once.
 - Added: the online page and connector read the packs that a model names by `from` in any public GitHub repository, so such a model is validated without a computer.
-- Added: the online page and connector check a `pack.json` on its own, and give the `LINT_*` warnings about access rules.
+- Added: the online page and connector check a `pack.json` on its own, and give the `LINT_*` warnings about the access rules of a model.
+- Added: the online connector compares two versions of a model (`npdev_migration_diff`, `npdev_author_diff_gate`, `npdev_impact`), with the Java of the command line converted to JavaScript.
 - Added: the MCP tool `npdev_docs` explains NPDev to an AI: what it is, how it works, its commands and every DSL keyword, one section at a time.
 
 ### Changed
@@ -24,6 +25,13 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 - Fixed: the validation service on a computer refused a good `pack.json` whose access rules use `role(...)`, and answered with an internal error to one with a wrong JSON type.
 - Fixed: some validator messages listed the accepted names in a different order on every run, and one quoted the operating system's own language.
 - Fixed: after a person's data was anonymised, a screen or an API client that had read the record before could still save the old values back, since beta1.22. Anonymising now also moves the record's `version`, so that save is refused. Regenerate the app.
+- Fixed: building an app again, also by `npdev upgrade`, deleted its `backups/` folder with the database dumps of `deploy/backup.sh`, and the `.env` and `.env.app` files with the person's settings. They are now kept, like `data/`, `logs/` and `secrets/`.
+- Fixed: `npdev upgrade --app` that was interrupted (Ctrl+C, a killed process) could leave the app with no jar to roll back to, or no longer recognized as an app. An interruption now stops the build the upgrade started, and the next run first puts the version from before it back. If it was interrupted while the new version was starting, the data from before is put back too and what was there is kept in the backup folder; a server database is not changed back. An app you rebuilt or started since is left as it is.
+- Fixed: `npdev upgrade --package` interrupted while it copied the jar or wrote its history file could leave half a jar, or fail on every later run.
+- Fixed: a schema error inside a pack, a module or a `$ref` file now names that file at the end of the message (a downloaded pack by its `from` address).
+- Fixed: the `LINT_*` warnings also read the fragments of a model split into several files (never `packs` or `modules`), and say which file a finding is in. They no longer flag the translations of a label, nor a child that only roles which read every parent row can read.
+- Fixed: built-in pack `helpdesk` 4.0.0: a flow, a screen's save or an import no longer refuses a requester's new ticket that leaves `requesterId` blank.
+- Fixed: `npdev host share` points the tunnel at the app (it used to point at a web server that nothing starts, so the link answered 502), and warns, with the commands, when the app would refuse saves through the https link. Manager 0.13.71.
 
 ## [beta1.24] - 2026-12-30
 

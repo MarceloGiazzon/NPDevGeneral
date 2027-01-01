@@ -44,10 +44,11 @@ the directory is spared by `Build-NpdevApp.ps1`'s wipe alongside `data`.
 carries a DB password, so anything that copies it off the machine must go through
 `npdev_monitor.redact()`.**
 
-### Regeneration spares exactly three directories, across THREE seams that must agree
+### What regeneration spares, across THREE seams that must agree
 
-`data` (the app's database, PORT-1), `logs`, and `secrets` (the operator-written `agent-proxy.env`
-holding a provider API key).
+Four directories: `data` (the app's database, PORT-1), `logs`, `secrets` (the operator-written
+`agent-proxy.env` holding a provider API key) and `backups` (the dumps of `deploy/backup.sh`). Two files: `.env`
+and `.env.app`, the settings the person wrote.
 
 The seams are `Build-NpdevApp.ps1`'s and `Build-ClaudeApp.ps1`'s `$SparedInsideApp`, and
 `FinalAppAssembler.PRESERVED_APP_DIRECTORIES`. **The Java layer runs LAST, in the same build**, so a
@@ -399,7 +400,7 @@ CLAUDE.md in one line each. The text below is verbatim from CLAUDE.md as it stoo
   dropping it from any one fails `run-ai-knowledge-gate.ps1`. A script default needing the repo root
   should use `$PSScriptRoot`-relative arithmetic or **call** `Get-NPDevBuildRoot` /
   `Get-NPDevRuntimeHostLibsDir` — never repeat their answer as a literal.
-- **Regeneration spares exactly three directories** — `data`, `logs`, `secrets` — and the list lives
+- **Regeneration spares exactly** `data`, `logs`, `secrets`, `backups`, `.env` and `.env.app`; the list lives
   in THREE seams that must agree (`Build-NpdevApp.ps1` / `Build-ClaudeApp.ps1` `$SparedInsideApp`,
   and `FinalAppAssembler.PRESERVED_APP_DIRECTORIES`). The Java layer runs LAST, so a directory added
   to a PowerShell list and not to the Java one is spared and then deleted again with no error. Pinned

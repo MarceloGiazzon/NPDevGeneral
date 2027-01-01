@@ -58,11 +58,16 @@ sleep (`vps`, the tunnels, `shared-ingress`) is not labelled and its manifest ge
   value now, where it came from (`npdev` resolved it, or `you` must supply it), and what breaks if
   it is wrong. Terminal-only twin of the generated `static/hosting.html` screen.
 - **`npdev host share --app <dir> [--provider cloudflared|ngrok]`** — preflight, then a tunnel
-  pointed at the **shared ingress** (not at this one app), so one tunnel serves every healthy app on
-  this box. `npdev host down`/`status` stop it and report what is live. **Known problem (REG-407):** the
-  tunnel points at port 443, where a Caddy server must already be running with the shared Caddyfile; the
-  command writes that file but does not start Caddy, so without one the link answers an error. To share one
-  app without Caddy: `cloudflared tunnel --url http://127.0.0.1:<port of the app>`; `Ctrl+C` stops it.
+  pointed at **this app's own port**, and the command says so. The app must be running. NPDev starts no
+  Caddy; only when a shared ingress of yours already answers on port 443 **and** serves this app does the
+  tunnel point there instead (the command says that too, and the link then reaches every app the ingress
+  routes, each under `/<app>/`; a generated app's screens load their scripts from the top of the address,
+  so under that path only API calls work fully). `npdev host down`/`status` stop it and report what is
+  live; a second `share` of the same app is refused while the first is up.
+  **Start the app with `SERVER_FORWARD_HEADERS_STRATEGY=framework`** before sharing it. A tunnel ends https
+  before the app, and `_ops/Start-App.ps1` runs the `dev` profile, which then refuses every save and sign-in
+  with `403 Invalid CORS request` while pages still open. `share` checks this and prints the commands that
+  restart the app; the link stays the same.
 - **`npdev host keys --app <dir> [--new] [--superuser]`** — list the API keys this app accepts
   (masked), mint a new one, or surface the ControlPanel super-user key.
 - **`npdev host deploy --app <dir>`** — writes the deployment manifest for the app's target
@@ -180,7 +185,8 @@ Koyeb and Azure name it in their own environment variable, which the app reads b
 uses `https://NPDEV_PUBLIC_HOST`. Set `NPDEV_PUBLIC_BASE_URL` for a custom domain, a tunnel, a server reached by an
 IP address, or your own reverse proxy. Without any of these, only a request to `localhost` gets those features: the
 `Host` header of a request is never published (the order of trust: `docs/reference/AGENT_ACCESS.md`). API keys and
-password sign-in work regardless.
+password sign-in work regardless. A quick tunnel gets a new address every time, so set it after `share` has
+printed the address, and start the app again.
 
 **How many proxies are in front.** The login, signup and password-reset throttles take the client address from
 `X-Forwarded-For`. The default trusts one proxy (the shipped Caddy setup) and reads the right-most entry. If your

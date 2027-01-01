@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 public final class ModelSchemaValidationException extends IOException {
     private final String sourceLabel;
@@ -45,6 +46,21 @@ public final class ModelSchemaValidationException extends IOException {
     /** This refusal with the resolved model attached; the diagnostics and the message are unchanged. */
     public ModelSchemaValidationException withResolvedModel(JsonNode root, Map<String, String> packIds) {
         return new ModelSchemaValidationException(sourceLabel, diagnostics, root, packIds);
+    }
+
+    /**
+     * REG-408: this refusal with the file named at the end of each message that {@code noteFor} knows one for, asked by the
+     * diagnostic's {@code path}. Paths, codes and fixes stay as they are, and a diagnostic it answers null for (an error
+     * of model.json itself) is left exactly as it was.
+     */
+    public ModelSchemaValidationException naming(Function<String, String> noteFor) {
+        List<ValidationDiagnostic> named = diagnostics.stream()
+                .map(diagnostic -> {
+                    String note = noteFor.apply(diagnostic.getPath());
+                    return note == null ? diagnostic : diagnostic.withMessage(diagnostic.getMessage() + " (" + note + ")");
+                })
+                .toList();
+        return new ModelSchemaValidationException(sourceLabel, named, resolvedRoot, packIdByConceptName);
     }
 
     public String getSourceLabel() {

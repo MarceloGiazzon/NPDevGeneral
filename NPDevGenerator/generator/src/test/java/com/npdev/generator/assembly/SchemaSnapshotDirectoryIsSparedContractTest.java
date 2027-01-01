@@ -1,5 +1,6 @@
 package com.npdev.generator.assembly;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.npdev.generator.testsupport.WorkspaceRootLocator;
@@ -41,6 +42,24 @@ final class SchemaSnapshotDirectoryIsSparedContractTest {
 
         for (String script : new String[] {"Build-NpdevApp.ps1", "Build-ClaudeApp.ps1"}) {
             assertSparedByScript(root.resolve("scripts").resolve("appgen").resolve(script), topDirectory);
+        }
+    }
+
+    @Test
+    @DisplayName("both build scripts spare exactly what FinalAppAssembler spares")
+    void buildScriptsSpareTheSameNames() throws Exception {
+        var spared = FinalAppAssembler.class.getDeclaredField("PRESERVED_APP_DIRECTORIES");
+        spared.setAccessible(true);
+        Path scripts = WorkspaceRootLocator.resolveWorkspaceRoot().resolve("scripts").resolve("appgen");
+        for (String script : new String[] {"Build-NpdevApp.ps1", "Build-ClaudeApp.ps1"}) {
+            Matcher list = Pattern.compile("\\$SparedInsideApp\\s*=\\s*@\\(([^)]*)\\)")
+                    .matcher(Files.readString(scripts.resolve(script)));
+            assertTrue(list.find(), "no $SparedInsideApp list in " + script);
+            var names = new java.util.HashSet<String>();
+            for (String name : list.group(1).split(",")) {
+                names.add(name.trim().replace("'", ""));
+            }
+            assertEquals(spared.get(null), names, script);
         }
     }
 

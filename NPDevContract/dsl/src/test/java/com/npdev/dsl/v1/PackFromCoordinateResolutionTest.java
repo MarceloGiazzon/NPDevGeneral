@@ -4,8 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.npdev.dsl.v1.pack.NetworkPolicy;
 import com.npdev.dsl.v1.pack.PackCache;
 import com.npdev.dsl.v1.pack.PackLockFile;
+import com.npdev.dsl.v1.parser.JsonModelParser;
 import com.npdev.dsl.v1.parser.ModelSourceResolver;
 import com.npdev.dsl.v1.parser.ResolvedModelSource;
+import com.npdev.dsl.v1.validation.ModelSchemaValidationException;
+import com.npdev.dsl.v1.validation.ValidationDiagnostic;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -576,6 +579,62 @@ class PackFromCoordinateResolutionTest {
 
         ResolvedModelSource resolved = new ModelSourceResolver().resolve(model);
         assertTrue(containsConceptNamed(resolved.resolvedRoot(), "identity::Item"));
+    }
+
+    /**
+     * REG-408: a schema error inside a downloaded pack names the pack by its {@code from} address (and the file inside it),
+     * never by the directory of this machine's pack cache.
+     */
+    @Test
+    void aSchemaErrorInADownloadedPackNamesItsFromAddress() throws Exception {
+        // an error in the downloaded pack.json itself is refused at `pack add`. Here the model sits above the pack cache
+        // (as in the online service), which must not turn the name back into a cache path
+        Path badRepo = initRepo(temp.resolve("bad-repo"));
+        Files.writeString(badRepo.resolve("pack.json"), minimalPackJson()
+                .replace("\"required\": true", "\"required\": true, \"colour\": 1"));
+        commitAndTag(badRepo, "v1.0.0");
+        String badFrom = fileCoordinate(badRepo, "v1.0.0");
+        Path above = write("model.json", appImporting(badFrom));
+
+        ModelSchemaValidationException refused = assertThrows(ModelSchemaValidationException.class,
+                () -> new ModelSourceResolver().resolvePackGraphForCli(above, NetworkPolicy.ALLOWED));
+        assertFalse(refused.getDiagnostics().isEmpty());
+        for (ValidationDiagnostic diagnostic : refused.getDiagnostics()) {
+            assertTrue(diagnostic.getMessage().endsWith(" (in pack " + badFrom + ")"), diagnostic.getMessage());
+        }
+
+        // an error in one of its fragments is only seen when the composed model is validated, from the cache
+        Path appDir = Files.createDirectories(temp.resolve("app"));
+        Path model = appDir.resolve("model.json");
+        Path repo = initRepo(temp.resolve("catalog-repo"));
+        Files.writeString(repo.resolve("pack.json"), """
+                { "dslVersion": "3.0.0", "pack": "catalog", "version": "1.0.0",
+                  "fragments": [ { "$ref": "fragments/variant.json" } ] }
+                """);
+        Files.createDirectories(repo.resolve("fragments"));
+        Files.writeString(repo.resolve("fragments").resolve("variant.json"), """
+                { "concepts": [ { "name": "Variant", "fields": [
+                  { "name": "id", "type": "uuid", "id": true, "required": true, "colour": 1 } ] } ] }
+                """);
+        commitAndTag(repo, "v1.0.0");
+        String from = fileCoordinate(repo, "v1.0.0");
+        Files.writeString(model, appImporting(from));
+        PackLockFile.of(new ModelSourceResolver().resolvePackGraphForCli(model, NetworkPolicy.ALLOWED).lockEntries())
+                .write(appDir);
+        deleteRecursively(repo);
+
+        ModelSchemaValidationException composed = assertThrows(ModelSchemaValidationException.class,
+                () -> new JsonModelParser().parse(model));
+        assertTrue(composed.getDiagnostics().stream().anyMatch(diagnostic -> diagnostic.getMessage()
+                .endsWith(" (in file fragments/variant.json of pack " + from + ", element Variant)")),
+                composed.getMessage());
+    }
+
+    private static String appImporting(String from) {
+        return """
+                { "namespace": "reg408.remote", "dslVersion": "3.0.0", "version": "1.0",
+                  "packs": [ { "from": "%s" } ] }
+                """.formatted(from);
     }
 
     private static void copyTree(Path source, Path dest) throws IOException {

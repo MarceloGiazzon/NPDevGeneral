@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -98,7 +99,8 @@ public final class JsonModelParser {
         }
         ModelAst ast = parse(source.resolvedRoot(), source.rootModelPath().toString(), source.warnings().stream()
                 .map(ValidationDiagnostic::getMessage)
-                .toList(), source.physicalQualifierByConceptName(), source.originByQualifiedMemberName());
+                .toList(), source.physicalQualifierByConceptName(), source.originByQualifiedMemberName(),
+                source::sourceNoteFor);
         // The resolver's own notes (field types a convention filled in) come before the parser's (implicit ids).
         authoringNotes.addAll(0, source.diagnostics().stream()
                 .filter(d -> d.getSeverity() == ValidationSeverity.INFO)
@@ -107,7 +109,7 @@ public final class JsonModelParser {
     }
 
     public ModelAst parse(JsonNode root) throws IOException {
-        return parse(root, "<resolved-model>", List.of(), Map.of(), Map.of());
+        return parse(root, "<resolved-model>", List.of(), Map.of(), Map.of(), path -> null);
     }
 
     /**
@@ -430,7 +432,7 @@ public final class JsonModelParser {
     }
 
     public ModelAst parse(JsonNode root, String sourceLabel) throws IOException {
-        return parse(root, sourceLabel, List.of(), Map.of(), Map.of());
+        return parse(root, sourceLabel, List.of(), Map.of(), Map.of(), path -> null);
     }
 
     private ModelAst parse(
@@ -438,7 +440,8 @@ public final class JsonModelParser {
             String sourceLabel,
             List<String> sourceWarnings,
             Map<String, String> physicalQualifierByConceptName,
-            Map<String, Map<String, ModelSourceResolver.PackOrigin>> originByQualifiedMemberName
+            Map<String, Map<String, ModelSourceResolver.PackOrigin>> originByQualifiedMemberName,
+            Function<String, String> sourceNoteFor
     ) throws IOException {
         if (root == null || !root.isObject()) {
             throw new IOException("model.json root must be an object");
@@ -471,7 +474,8 @@ public final class JsonModelParser {
             Map<String, String> packIdByConceptName = new LinkedHashMap<>();
             originByQualifiedMemberName.getOrDefault("concepts", Map.of())
                     .forEach((conceptName, origin) -> packIdByConceptName.put(conceptName, origin.packId()));
-            throw refused.withResolvedModel(root, packIdByConceptName);
+            // REG-408: an element that another file wrote says which file
+            throw refused.naming(sourceNoteFor).withResolvedModel(root, packIdByConceptName);
         }
 
         String schemaVersion = readText(root, "schemaVersion");

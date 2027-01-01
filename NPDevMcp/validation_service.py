@@ -828,7 +828,7 @@ class ValidationService:
                     "validator_unavailable", "The validator did not produce a report.",
                     validator=self.validator_name, elapsed_ms=elapsed(), detail=detail or None)
             if not pack_mode:
-                report = _pack_lint.merge_into_report(report, _pack_lint.lint_model(model))
+                report = _pack_lint.merge_into_report(report, _pack_lint.lint_model(model, files, main))
             payload = build_service_response(
                 report, max_diagnostics=max_diagnostics, severity=severity, temp_dir=resolved,
                 extra_roots=(scratch, self.repo_root), elapsed_ms=elapsed(),

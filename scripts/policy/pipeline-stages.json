@@ -319,8 +319,8 @@
       ]
     },
     {
-      "name": "Spare data / logs / secrets",
-      "detail": "Regeneration spares exactly these three dirs in three seams that must agree (Build-NpdevApp.ps1, Build-ClaudeApp.ps1, FinalAppAssembler.PRESERVED_APP_DIRECTORIES). The Java layer runs last, so a dir added to only a PowerShell list is spared then deleted again.",
+      "name": "Spare data / logs / secrets / backups / .env",
+      "detail": "Regeneration spares exactly data, logs, secrets, backups, .env and .env.app in three seams that must agree (Build-NpdevApp.ps1, Build-ClaudeApp.ps1, FinalAppAssembler.PRESERVED_APP_DIRECTORIES). The Java layer runs last, so a name added to only a PowerShell list is spared then deleted again.",
       "between": [
         "4-codegen",
         "6-run"
